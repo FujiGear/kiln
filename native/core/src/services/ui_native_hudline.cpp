@@ -29,6 +29,7 @@
 // open frame is the game's fatal layout assert at the column's end), and the lines stay off instead of retrying.
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <string>
 
@@ -41,7 +42,10 @@ namespace hl {
 constexpr const char* kLinesRow = "ui.hud.lines";
 constexpr const char* kBannerRow = "ui.hud.banner";
 constexpr uint64_t kFnvBasis = 0xcbf29ce484222325ull;
-constexpr int64_t kEntryBytes = 0x58;
+// kiln-game-value: not a game value: Kiln's own stack buffer for one centre entry; the build's entry
+// (ui/center.entryBytes) and the fields Kiln writes in it (ui/center.new, main, second, sound) must fit
+constexpr int64_t kEntryCap = 0x100;
+constexpr size_t kSoundBytes = 16;  // the sound reference both drawers' patterns copy whole (one movups)
 constexpr uint32_t kBoth = KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER;
 const char kEmpty[] = "";
 
@@ -53,6 +57,7 @@ struct Layout {
     int32_t frame_open = 0, frame_closed = 0;
     int64_t config = 0, data = 0, style = 0, shown = 0, small = 0, node = 0, flags = 0, size = 0;
     int64_t ring = 0, head = 0, tail = 0, capacity = 0, door_type = 0, door_sound = 0;
+    int64_t entry = 0, e_new = 0, e_main = 0, e_second = 0, e_sound = 0;  // the centre entry's size and fields (sigdb)
     uint8_t margins[16] = {};
 };
 Layout g_l;
@@ -177,6 +182,21 @@ bool load_lines(std::string* why) {
     return true;
 }
 
+// The entry as Kiln fills it: type (u32 at +0), the new byte, the main and the second text (GameText each) and the sound
+// reference, each inside the build's entry, none overlapping another, the entry inside Kiln's buffer.
+bool entry_fits(int64_t entry, int64_t at_new, int64_t at_main, int64_t at_second, int64_t at_sound) {
+    if (entry <= 0 || entry > kEntryCap) return false;
+    struct Span { int64_t at, n; };
+    const int64_t text = static_cast<int64_t>(sizeof(text::GameText));
+    const Span f[] = {{0, 4}, {at_new, 1}, {at_main, text}, {at_second, text}, {at_sound, int64_t(kSoundBytes)}};
+    for (size_t i = 0; i < std::size(f); ++i) {
+        if (f[i].at < 0 || f[i].at > entry - f[i].n) return false;
+        for (size_t j = 0; j < i; ++j)
+            if (f[i].at < f[j].at + f[j].n && f[j].at < f[i].at + f[i].n) return false;
+    }
+    return true;
+}
+
 bool load_banner(std::string* why) {
     Layout& l = g_l;
     int64_t entry = 0;
@@ -188,9 +208,15 @@ bool load_banner(std::string* why) {
         !sig_constant("ui/center.entryBytes", &entry) || !sig_constant("ui/center.doorType", &l.door_type) ||
         !sig_constant("ui/center.doorSound", &l.door_sound))
         return *why = "a constant of the centre ring did not resolve", false;
-    if (entry != kEntryBytes || l.capacity <= 0 || l.capacity > 64 || l.door_type < 0 || l.door_type > 16 ||
-        l.ring < 0 || l.head < 0 || l.tail < 0 || l.door_sound < 0 || l.data < 0)
-        return *why = "the centre ring's layout is not the one Kiln knows (a 0x58-byte entry, a type 0..16)", false;
+    if (!sig_constant("ui/center.new", &l.e_new) || !sig_constant("ui/center.main", &l.e_main) ||
+        !sig_constant("ui/center.second", &l.e_second) || !sig_constant("ui/center.sound", &l.e_sound))
+        return *why = "the centre entry's fields (the drawers' ui/center.new, main, second, sound) did not resolve", false;
+    if (l.capacity <= 0 || l.capacity > 64 || l.door_type < 0 || l.door_type > 16 || l.ring < 0 || l.head < 0 ||
+        l.tail < 0 || l.door_sound < 0 || l.data < 0)
+        return *why = "the centre ring's layout is not one Kiln can use (a ring of 1..64, a type 0..16)", false;
+    if (!entry_fits(entry, l.e_new, l.e_main, l.e_second, l.e_sound))
+        return *why = "the centre entry's fields do not fit its size on this build, or overlap", false;
+    l.entry = entry;
     return true;
 }
 
@@ -222,17 +248,17 @@ void push_banner() {
     if (ring.head < ring.tail || ring.head - ring.tail > capacity) return;
     if (!g_q->ring_seen(ring.data, ring.head, ring.tail, capacity) || ring.head - ring.tail == capacity) return;
     uintptr_t app = 0, cfg = 0;
-    alignas(16) uint8_t e[kEntryBytes] = {};
+    alignas(16) uint8_t e[kEntryCap] = {};
     if (!game_read(g_l.ui_app, &app) || !game_read(app + static_cast<uintptr_t>(g_l.config), &cfg) || !cfg ||
-        !env().read(e + 0x40, cfg + static_cast<uintptr_t>(g_l.door_sound), 16)) return;
+        !env().read(e + g_l.e_sound, cfg + static_cast<uintptr_t>(g_l.door_sound), kSoundBytes)) return;
     hudline::Row r;
     if (!g_q->next_banner(&r)) return;
     const uint32_t type = static_cast<uint32_t>(g_l.door_type);
     std::memcpy(e, &type, 4);
-    e[4] = 1;  // new: the drawer plays the sound once and starts the message
+    e[g_l.e_new] = 1;  // new: the drawer plays the sound once and starts the message
     const text::GameText main{r.p, r.n, r.fnv}, second{kEmpty, 0, kFnvBasis};
-    std::memcpy(e + 0x08, &main, sizeof main);
-    std::memcpy(e + 0x20, &second, sizeof second);
+    std::memcpy(e + g_l.e_main, &main, sizeof main);
+    std::memcpy(e + g_l.e_second, &second, sizeof second);
     // The entry keeps the text pointer in this physical slot until popped.
     g_q->in_ring(r, ring.data, ring.head % capacity);
     uint64_t rax = 0;

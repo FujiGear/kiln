@@ -626,6 +626,13 @@ alone) and compares the live code at its hook sites with the exe file's bytes in
 inventory slot reads take the slot result's size from `ui/slot.resultBytes`.
 `tools/sigport/tests/test_gemforge.py` (`KILN_GEMFORGE_EXE=<copy>`) checks the values on each client and that a lost
 resolve holds only `ui.gemforge.sources`.
+The centre banner (`ui.hud.banner`) writes its entry at the offsets the game's own drawer reads (`ui/center.new`,
+`main`, `second`, `sound`, captured by the probes `@ui/CenterDraw*`; `tools/sigport/tests/test_xp_line.py`). The
+entity screens take each HUD screen and the client view's fields by name from kiln.types (`keen::HudScreenType`,
+`ClientInteractionOffer.isOffered`, `InteractionLock.requiredItem`/`requiredPermission`,
+`ClientInteractionLock.itemUsed`), and the server's check (`ui.entity_check`) captures the lock flags, the spark code
+and the event walk's layout (`ui/EntityCheckSpark`, `ui/EntityCheckEventWalk`); its track stride, which only an
+addressing mode's scale holds, is a fixed value pinned by `ui/EntityCheckTracks`' pattern.
 
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).

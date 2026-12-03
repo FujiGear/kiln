@@ -105,6 +105,38 @@
         }
       ]
     },
+    "@ui/CenterDrawNew": {
+      "comment": "drawCelebratoryMessage (client 26430625 0xcfdbe0, the drawer of centre types 0, 1, 9 and 10) +0xd4: cmp byte [entry + ui/center.new], 0, the entry's new byte (the drawer plays the sound once and clears it). kiln.ui.hudline's banner sets it (ui.hud.banner, since 0.2.0-dev.32.14; checked by tools/sigport/tests/test_xp_line.py)",
+      "find": [
+        {
+          "pattern": "48 BA 00 00 00 00 00 00 00 80 41 38 74 24 {ui/center.new:d8} 0F 84"
+        }
+      ]
+    },
+    "@ui/CenterDrawSound": {
+      "comment": "the same drawer +0x18d: the entry's 16-byte sound reference at entry + ui/center.sound played (movups), then the entry's type read at +0 (mov ecx, [r12]). kiln.ui.hudline's banner copies the door message's sound there (ui.hud.banner)",
+      "find": [
+        {
+          "pattern": "80 48 ?? 04 41 0F 10 44 24 {ui/center.sound:d8} 0F 29 44 24 ?? E8 ?? ?? ?? ?? 41 8B 0C 24"
+        }
+      ]
+    },
+    "@ui/CenterDrawMain": {
+      "comment": "the same drawer +0xf7f: the entry's main text {ptr, len, fnv64} at entry + ui/center.main handed to NativeTextLine. kiln.ui.hudline's banner writes Kiln's text there (ui.hud.banner)",
+      "find": [
+        {
+          "pattern": "48 8D 54 24 ?? 41 0F 10 44 24 {ui/center.main:d8} 48 8D 8D ?? ?? ?? ?? 45 33 C9 F2 41 0F 10 4C 24 ??"
+        }
+      ]
+    },
+    "@ui/CenterDrawSecond": {
+      "comment": "the drawer of centre types 2, 3, 4, 6, 8, 11 and 12 (client 26430625 0xcff2e0) +0x77f: the entry's second text at entry + ui/center.second (its length tested first). kiln.ui.hudline's banner writes the door message's empty second text there (ui.hud.banner)",
+      "find": [
+        {
+          "pattern": "49 39 75 ?? 0F 84 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8D 55 ?? 41 0F 10 45 {ui/center.second:d8} 48 8D 8D ?? ?? ?? ?? 45 33 C9 F2 41 0F 10 4D"
+        }
+      ]
+    },
     "ui/NativeTextLineChildRet": {
       "comment": "NativeTextLine(object, text, style, mode): the return point of its ChildFrame(object, 0) call, which opens the text object's own child frame (client 26430625 and 27054636: entry + 0x29). A fault in a row of Kiln's at or after it (a caller's return address strictly after it) may unwind that child",
       "find": [
@@ -201,6 +233,10 @@
         "ui/XpLineUpdate",
         "ui/CenterMessagePush",
         "@ui/CenterDoorPush",
+        "@ui/CenterDrawNew",
+        "@ui/CenterDrawSound",
+        "@ui/CenterDrawMain",
+        "@ui/CenterDrawSecond",
         "ui/UiApp"
       ],
       "constants": [
@@ -211,6 +247,10 @@
         "ui/center.tail",
         "ui/center.capacity",
         "ui/center.entryBytes",
+        "ui/center.new",
+        "ui/center.main",
+        "ui/center.second",
+        "ui/center.sound",
         "ui/center.doorType",
         "ui/center.doorSound"
       ]

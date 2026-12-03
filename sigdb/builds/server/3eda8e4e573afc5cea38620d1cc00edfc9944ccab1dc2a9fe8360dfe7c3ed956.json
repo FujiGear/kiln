@@ -8,8 +8,8 @@
   "verified": true,
   "note": "Server 27094742 (Steam build of 2026-12-02 16:15 UTC, game version 8d78244d, a hotfix of 27054986): sigport port from 27054986 plus per-build strategies for world/StepPrograms, abilities/ParallelAffinity and events/PlayerMaskTest (gu-27094742). Verified by lab gu-27094742 on the anonymous SteamCMD copy (policy any, the 32.13 release Kiln with this tree's sigdb): 985/986 symbols and 1022/1022 constants resolved, SimStep hooked, the 11 self-test mods' summaries identical to a 27054986 baseline on the same Kiln, a lab bot joined, played and left. Off on this exe for want of per-build data or approvals, not sigdb: registry rows (no regmap record yet), kiln.engine readers and world ecs/named reads and writes (no engine profile), tools actions, filtered terrain and material lookup (exact-build lists), tool wear (no approved frames), the markers catalog's map pair.",
   "declared": {
-    "symbols": 1008,
-    "constants": 1058,
+    "symbols": 1010,
+    "constants": 1065,
     "features": 260
   },
   "features": {
@@ -884,6 +884,7 @@
     "ui/EntityCheckDaytimeLockCall": "0xa56c0",
     "ui/EntityCheckDaytimeNight": "0x95d8a0",
     "ui/EntityCheckDaytimeRange": "0x95b870",
+    "ui/EntityCheckEventWalk": "0x35450",
     "ui/EntityCheckGeometry": "0xa4b84",
     "ui/EntityCheckGeometryExit": "0xa504a",
     "ui/EntityCheckGuidToSeq": "0x41550",
@@ -900,6 +901,7 @@
     "ui/EntityCheckQueryHook": "0xa92ed",
     "ui/EntityCheckRefusal": "0xa504a",
     "ui/EntityCheckSequence": "0x944040",
+    "ui/EntityCheckSpark": "0xa4792",
     "ui/EntityCheckToggleLock": "0xa5690",
     "ui/EntityCheckToggleLockCall": "0xa5690",
     "ui/EntityCheckTracks": "0xa49d3",
@@ -1883,7 +1885,11 @@
     "types/events.map": "0xe189b8",
     "types/events.streams": "0x7b9e58",
     "ui/entity_check.block": "0xe0",
+    "ui/entity_check.buff_enable": "0x64",
+    "ui/entity_check.daytime_enable": "0xa0",
     "ui/entity_check.dyn_used": "0x1",
+    "ui/entity_check.event_payload": "0x4",
+    "ui/entity_check.event_stride": "0xc",
     "ui/entity_check.lock_item": "0x10",
     "ui/entity_check.lock_permission": "0x14",
     "ui/entity_check.lock_success": "0xe0",
@@ -1895,7 +1901,10 @@
     "ui/entity_check.player": "0xf98",
     "ui/entity_check.seq_count": "0x14",
     "ui/entity_check.seq_tracks": "0x10",
+    "ui/entity_check.spark_out": "0x1e",
     "ui/entity_check.toggle_extinguished": "0x10",
+    "ui/entity_check.track_event_count": "0x4",
+    "ui/entity_check.track_stride": "0x48",
     "world.jobs": "0xe19560",
     "world.singleton_map": "0x7462f8",
     "world.singleton_map.bits": "0x746300",
@@ -4951,6 +4960,7 @@
         "ui/EntityCheckDaytimeLockCall": "static",
         "ui/EntityCheckDaytimeNight": "static",
         "ui/EntityCheckDaytimeRange": "static",
+        "ui/EntityCheckEventWalk": "static",
         "ui/EntityCheckGeometry": "static",
         "ui/EntityCheckGeometryExit": "static",
         "ui/EntityCheckGuidToSeq": "static",
@@ -4967,13 +4977,18 @@
         "ui/EntityCheckQueryHook": "static",
         "ui/EntityCheckRefusal": "static",
         "ui/EntityCheckSequence": "static",
+        "ui/EntityCheckSpark": "static",
         "ui/EntityCheckToggleLock": "static",
         "ui/EntityCheckToggleLockCall": "static",
         "ui/EntityCheckTracks": "static"
       },
       "constants": {
         "ui/entity_check.block": "static",
+        "ui/entity_check.buff_enable": "static",
+        "ui/entity_check.daytime_enable": "static",
         "ui/entity_check.dyn_used": "static",
+        "ui/entity_check.event_payload": "static",
+        "ui/entity_check.event_stride": "static",
         "ui/entity_check.lock_item": "static",
         "ui/entity_check.lock_permission": "static",
         "ui/entity_check.lock_success": "static",
@@ -4985,7 +5000,10 @@
         "ui/entity_check.player": "static",
         "ui/entity_check.seq_count": "static",
         "ui/entity_check.seq_tracks": "static",
-        "ui/entity_check.toggle_extinguished": "static"
+        "ui/entity_check.spark_out": "static",
+        "ui/entity_check.toggle_extinguished": "static",
+        "ui/entity_check.track_event_count": "static",
+        "ui/entity_check.track_stride": "static"
       },
       "features": {
         "ui.entity_check": "static"

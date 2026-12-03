@@ -103,6 +103,10 @@ bool frames_ok = true;           // kiln.ui hands out its UI tick
 void (*frame_fn)(uint64_t, void*) = nullptr;
 void* frame_user = nullptr;
 size_t writes = 0;
+// kiln.types as every client has it (reset() sets these): keen::HudScreenType by name, and the struct fields kiln.ui's
+// services read ("Type.field" -> offset, size)
+std::map<std::string, int64_t> huds;
+std::map<std::string, std::pair<uint64_t, uint32_t>> type_fields;
 
 KilnOwner owner(const std::string& name) {
     static KilnOwner next = 1;
@@ -249,6 +253,17 @@ void install() {
         return true;
     };
     e.log = [](int, const char* text) { logs.emplace_back(text); };
+    e.hud_value = [](const char* name) -> int64_t {
+        const auto it = huds.find(name);
+        return it == huds.end() ? -1 : it->second;
+    };
+    e.type_field = [](const char* type, const char* field, uint64_t* offset, uint32_t* size) {
+        const auto it = type_fields.find(std::string(type) + "." + field);
+        if (it == type_fields.end()) return false;
+        *offset = it->second.first;
+        *size = it->second.second;
+        return true;
+    };
 }
 void end_frame(uint64_t frame) {
     if (frame_fn) frame_fn(frame, frame_user);
@@ -291,6 +306,12 @@ void reset() {
     pointer_fn = nullptr;
     pointer_user = nullptr;
     cursor_ok = true;
+    huds = {{"Invalid", 0},     {"InGame", 1},           {"FlameAltar", 12},      {"StorageChest", 22},
+            {"StationBasedCrafting", 25}, {"NpcDialog", 26}, {"NpcCrafting", 27}, {"FactoryCrafting", 28}, {"NoUi", 51}};
+    type_fields = {{"keen::ecs::ClientInteractionOffer.isOffered", {0x8, 1}},
+                   {"keen::ecs::InteractionLock.requiredItem", {0x10, 4}},
+                   {"keen::ecs::InteractionLock.requiredPermission", {0x14, 1}},
+                   {"keen::ecs::ClientInteractionLock.itemUsed", {0, 1}}};
     kiln::uivalues::clicks_reset_for_tests();
 }
 }  // namespace fake
