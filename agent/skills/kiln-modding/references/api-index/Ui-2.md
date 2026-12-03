@@ -9,10 +9,10 @@
 ## ScreenKind — What kind of screen the player looks at (a summary of `GameUiState` and `HudScreen`).
 enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal, Character, Crafting, SkillTree, Storage, Dialog, Chat, Other
 
-## SilhouetteReason `upcoming` — Why a through-walls silhouette was not drawn as asked in the latest overlay frame (`WorldOutline.SilhouetteReason`).
+## SilhouetteReason `0.2.41` — Why a through-walls silhouette was not drawn as asked in the latest overlay frame (`WorldOutline.SilhouetteReason`).
 enum: None, NotThroughWalls, OutlineNotShown, ShapePending, NoMeshShape, MeshUnavailable, NotInView
 
-## SilhouetteShape `upcoming` — The shape of a through-walls silhouette (`OutlineOptions.Silhouette`, `WorldOutline.SilhouetteShown`).
+## SilhouetteShape `0.2.41` — The shape of a through-walls silhouette (`OutlineOptions.Silhouette`, `WorldOutline.SilhouetteShown`).
 enum: Auto, Box, Mesh
 
 ## SlotButton `0.2.12` — A mouse button on a slot.
@@ -142,7 +142,7 @@ enum: End, AfterStats
 - `static Describe(uint workshop = 0) -> string` — The menu configuration and Kiln's additions as JSON (0 = every workshop).
 - `static MenuAvailable { get; } -> bool` — The menu extension works on this build (kiln.craftmenu: the client's kiln.content).
 
-## Ui.GameCompass `upcoming` — A mod's marks on the game's own compass, the strip of bearings at the top of the play HUD (Kiln's own compass strip is another thing: Markers).
+## Ui.GameCompass `0.2.41` — A mod's marks on the game's own compass, the strip of bearings at the top of the play HUD (Kiln's own compass strip is another thing: Markers).
 - `static Available { get; } -> bool` — Marks can show here (capability `ui.game_compass`): a game client whose compass Kiln found, with kiln-core's...
 - `const Capability = "ui.game_compass" -> string` — The capability row: `ui.game_compass`.
 - `static Clear() -> void` — Takes all of your mod's marks away (unloading the mod does too).
@@ -151,7 +151,7 @@ enum: End, AfterStats
 - `static TryPlace(RenderFrameEvent frame, WorldPosition position, out GameCompassPlace place) -> bool` — Where `position` sits on the game's compass in `frame`, to draw a mark of your own there: false while marks cannot...
 - `static UnavailableReason { get; } -> string` — Why `GameCompass.Available` is false, in plain words; empty when it is true.
 
-## Ui.GameHints `upcoming` — A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of the game's menu screens (the inventory, a chest, a crafting...
+## Ui.GameHints `0.2.41` — A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of the game's menu screens (the inventory, a chest, a crafting...
 - `static Available { get; } -> bool` — Entries can show here (capability `ui.game_hints`): a game client whose hint bar Kiln found, with kiln-core's...
 - `const Capability = "ui.game_hints" -> string` — The capability row: `ui.game_hints`.
 - `static Clear() -> void` — Takes all of your mod's entries away (unloading the mod does too).
@@ -231,8 +231,8 @@ enum: End, AfterStats
 ## Ui.World `0.2.13` — The game's world as this player's client draws it: outlines on entities with the game's own highlight (`World.Outline`).
 - `static ClearOutlines() -> void` — Takes every outline of your mod away (their handles end with `OutlineReason.Removed`).
 - `static DefaultOutlineColor { get; } -> Color` — The colour of an outline whose options name none: gold, (255, 196, 64).
-- `const MeshSilhouetteCapability = "ui.world_outline.mesh" -> string` `upcoming` — The capability row of `SilhouetteShape.Mesh` silhouettes (and of `SilhouetteShape.Auto`'s model shape): a sigdb...
-- `static MeshSilhouettesAvailable { get; } -> bool` `upcoming` — Kiln draws through-walls silhouettes in the model's shape in this process: the row `World.MeshSilhouetteCapability`...
+- `const MeshSilhouetteCapability = "ui.world_outline.mesh" -> string` `0.2.41` — The capability row of `SilhouetteShape.Mesh` silhouettes (and of `SilhouetteShape.Auto`'s model shape): a sigdb...
+- `static MeshSilhouettesAvailable { get; } -> bool` `0.2.41` — Kiln draws through-walls silhouettes in the model's shape in this process: the row `World.MeshSilhouetteCapability`...
 - `static Outline(EntityId entity, OutlineOptions? options = null) -> WorldOutline` — Outlines `entity`'s model with the game's own highlight, in this player's game, until you dispose the handle, your...
 - `const OutlineCapability = "ui.world_outline" -> string` — The capability row of `World.Outline`: a sigdb feature of the game client (kiln.render's palette hooks); kiln.render...
 - `static OutlinesAvailable { get; } -> bool` — Outlines work in this process: the row `World.OutlineCapability` is on and kiln.render has its outline functions (v2).

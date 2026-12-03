@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.40): part 4 of 4
+# Native ABI rows (mod API 0.2.41): part 4 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -203,8 +203,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_ui_gamehud.h — service `kiln.ui.gamehud`
 ### KilnUiGameHudApi — 24 bytes
-- kiln_ui_gamehud.h `KilnUiGameHudApi.prepare` @8 `upcoming` — Installs what 'kinds' (KILN_UI_GAMEHUD_*) need that is not in yet, once each (call it on the tick or UI...
-- kiln_ui_gamehud.h `KilnUiGameHudApi.set_hints` @16 `upcoming` — The entries the bar shows from the next frame on, in order (count 0: none), replacing the last set....
+- kiln_ui_gamehud.h `KilnUiGameHudApi.prepare` @8 `0.2.41` — Installs what 'kinds' (KILN_UI_GAMEHUD_*) need that is not in yet, once each (call it on the tick or UI...
+- kiln_ui_gamehud.h `KilnUiGameHudApi.set_hints` @16 `0.2.41` — The entries the bar shows from the next frame on, in order (count 0: none), replacing the last set....
 
 ## services/kiln_ui_hudline.h — service `kiln.ui.hudline`
 ### KilnUiHudLineApi — 32 bytes

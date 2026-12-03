@@ -328,6 +328,14 @@ Kiln.PlayerEvent.Sequence.get -> ulong
 Kiln.PlayerEvent.Sequence.init -> void
 Kiln.PlayerEvent.Step.get -> ulong
 Kiln.PlayerEvent.Step.init -> void
+Kiln.PlayerExperienceGainedEvent
+Kiln.PlayerExperienceGainedEvent.Amount.get -> uint
+Kiln.PlayerExperienceGainedEvent.Entity.get -> Kiln.EntityId
+Kiln.PlayerExperienceGainedEvent.Player.get -> Kiln.Player?
+Kiln.PlayerExperienceGainedEvent.QuestEntryId.get -> uint
+Kiln.PlayerExperienceGainedEvent.Source.get -> Kiln.ExperienceSource
+Kiln.PlayerExperienceGainedEvent.Step.get -> ulong
+Kiln.PlayerExperienceGainedEvent.Withheld.get -> bool
 Kiln.PlayerGlideEvent
 Kiln.PlayerGlideEvent.Duration.get -> System.TimeSpan
 Kiln.PlayerGlideEvent.Ended.get -> bool
@@ -1091,6 +1099,8 @@ Kiln.ProgressionStatus.Deconstruct(out bool Levels, out bool Skills, out bool Sk
 Kiln.ProgressionStatus.Equals(Kiln.ProgressionStatus? other) -> bool
 Kiln.ProgressionStatus.ExperienceEvents.get -> bool
 Kiln.ProgressionStatus.ExperienceEvents.init -> void
+Kiln.ProgressionStatus.ExperienceGains.get -> bool
+Kiln.ProgressionStatus.ExperienceGains.init -> void
 Kiln.ProgressionStatus.Failed.get -> ulong
 Kiln.ProgressionStatus.Failed.init -> void
 Kiln.ProgressionStatus.KnowledgeEntries.get -> int
@@ -1382,6 +1392,7 @@ override Kiln.PlayerConsumeEvent.ToString() -> string!
 override Kiln.PlayerEvent.Equals(object? obj) -> bool
 override Kiln.PlayerEvent.GetHashCode() -> int
 override Kiln.PlayerEvent.ToString() -> string!
+override Kiln.PlayerExperienceGainedEvent.ToString() -> string!
 override Kiln.PlayerItem.Equals(object? obj) -> bool
 override Kiln.PlayerItem.GetHashCode() -> int
 override Kiln.PlayerItem.ToString() -> string!

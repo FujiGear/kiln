@@ -107,10 +107,10 @@ enum: NpcCrafting, StationCrafting, StorageChest `0.2.36`, Factory `0.2.36`, Fla
 ## EntityScreenRefusal `0.2.35` — Why the game did not show the screen (`EntityScreenOpenResult.Refusal`).
 enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`
 
-## GameCompassGlyph `upcoming` — A compass mark's shape (`GameCompassMark.Glyph`).
+## GameCompassGlyph `0.2.41` — A compass mark's shape (`GameCompassMark.Glyph`).
 enum: Star, Diamond, Dot
 
-## GameCompassMark `upcoming` — A mark of a mod on the game's own compass (`GameCompass`).
+## GameCompassMark `0.2.41` — A mark of a mod on the game's own compass (`GameCompass`).
 - `GameCompassMark(WorldPosition position)` — A mark at this world position.
 - `Color { get; init; } -> Color` — The mark's colour (the game's star art is tinted with it).
 - `DisplayName { get; } -> string` — `GameCompassMark.Label`, or "Compass mark"; never null.
@@ -121,14 +121,14 @@ enum: Star, Diamond, Dot
 - `Position { get; } -> WorldPosition` — Where the mark points to: its bearing from the camera's pivot (the character in third person).
 - `Size { get; init; } -> float` — The mark's size in the game's UI units (a pixel of a 1920x1080 screen; it scales with the game's UI).
 
-## GameCompassPlace `upcoming` — Where a world position sits on the game's compass this frame (`GameCompass.TryPlace`).
+## GameCompassPlace `0.2.41` — Where a world position sits on the game's compass this frame (`GameCompass.TryPlace`).
 - `GameCompassPlace()`
 - `GameCompassPlace(Vector2 Center, float Bearing, float PixelsPerUnit)`
 - `Bearing { get; init; } -> float` — Radians from the view's heading: negative left, positive right.
 - `Center { get; init; } -> Vector2` — The point on the compass in screen pixels.
 - `PixelsPerUnit { get; init; } -> float` — Screen pixels per game UI unit this frame (multiply a size in UI units by it).
 
-## GameHint `upcoming` — One entry of a mod in the game's key-hint bar (`GameHints`): a key cap or controller glyph and a label, drawn by the game like its own entries.
+## GameHint `0.2.41` — One entry of a mod in the game's key-hint bar (`GameHints`): a key cap or controller glyph and a label, drawn by the game like its own entries.
 - `GameHint(UiText label)` — An entry with this label.
 - `Binding { get; init; } -> KeyBinding?` — A key binding whose key the entry shows, followed as the player rebinds it: its key goes to the keyboard half, or to...
 - `DisplayName { get; } -> string` — The label in the game's language now; never null.
@@ -139,7 +139,7 @@ enum: Star, Diamond, Dot
 - `Screens { get; init; } -> IReadOnlyList<HudScreen>?` — The game's screens the entry shows on (`GameScreen.Hud`); null or empty: every screen with a hint bar.
 - `When { get; init; } -> Func<GameScreen, bool>?` — Shows the entry only while this answers true (called on the game's UI thread once a UI frame while the screen...
 
-## GameHudResult `upcoming` — The answer of `GameHints.Set` and `GameCompass.Set`.
+## GameHudResult `0.2.41` — The answer of `GameHints.Set` and `GameCompass.Set`.
 - `GameHudResult()`
 - `GameHudResult(bool Ok, string Reason)`
 - `Ok { get; init; } -> bool` — The entry or mark is kept (it shows where its conditions hold).
@@ -361,10 +361,10 @@ enum: MainMenu, PauseMenu
 ## OutlineOptions `0.2.13` — How `World.Outline` outlines an entity.
 - `Color { get; init; } -> Color` — The outline's colour.
 - `Duration { get; init; } -> TimeSpan?` — How long the outline lasts; null (the default) = until you dispose it, your mod unloads, the entity despawns or the...
-- `GlowIntensity { get; init; } -> float` `upcoming` — How strongly the through-walls silhouette glows: its fill, edge and halo are drawn at this share of...
+- `GlowIntensity { get; init; } -> float` `0.2.41` — How strongly the through-walls silhouette glows: its fill, edge and halo are drawn at this share of...
 - `Priority { get; init; } -> int` — Among mods' outlines on the same entity the highest priority shows; on a tie the newest.
 - `Pulse { get; init; } -> bool` — The colour breathes (a 1.2 s period, 40 % to 100 % brightness).
-- `Silhouette { get; init; } -> SilhouetteShape` `upcoming` — The through-walls silhouette's shape (only with `OutlineOptions.ThroughWalls`; no effect without it).
+- `Silhouette { get; init; } -> SilhouetteShape` `0.2.41` — The through-walls silhouette's shape (only with `OutlineOptions.ThroughWalls`; no effect without it).
 - `ThroughWalls { get; init; } -> bool` `0.2.14` — Also seen through walls (default false; client only, like the outline).
 
 ## OutlineReason `0.2.13` — Why an outline waits or ended (`WorldOutline.Reason`).

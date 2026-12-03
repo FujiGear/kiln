@@ -3,7 +3,7 @@
 ## AmmoKinds `0.2.16` — Kinds of ammunition, for `StorageFilter.Ammunition`.
 enum: Arrow, Spell
 
-## ClientItems `upcoming` — Inventories as the game client itself has them, and the local player's item moves sent through the game's own request path, for a mod that runs on a player's client...
+## ClientItems `0.2.41` — Inventories as the game client itself has them, and the local player's item moves sent through the game's own request path, for a mod that runs on a player's client...
 - `static ContainerName(EntityId entity) -> string?` — The name a player gave `entity` with the Rename button, from the client world's copy of the game's name table; null...
 - `static FindInventories(InventoryKinds kinds = InventoryKinds.Containers) -> IReadOnlyList<EntityId>` — The entities of the client's world that hold an initialized inventory of these kinds (one pass over its entities)...
 - `const MaxQueuedMoves = 256 -> int` — Moves queued at once, all mods together; one more is refused `ClientMoveRefusal.Busy`.
@@ -21,7 +21,7 @@ enum: Arrow, Spell
 - `static Status { get; } -> ClientItemsStatus?` — What works and the moves' counts; null when kiln.items.client is not here.
 - `static Transfer(ClientTransfer transfer) -> ClientMoveResult` — Queues one transfer request of the local player with the game's own fields: the same...
 
-## ClientItemsStatus `upcoming` — What `ClientItems` works with now.
+## ClientItemsStatus `0.2.41` — What `ClientItems` works with now.
 - `ClientItemsStatus()`
 - `ClientItemsStatus(bool Reads, bool Moves, bool World, bool Hooked, int Queued, int TransferCommand, ulong Sent, string Detail)`
 - `Detail { get; init; } -> string` — Why the moves (or the reads) are off, or what the last dropped move met; empty otherwise.
@@ -33,7 +33,7 @@ enum: Arrow, Spell
 - `TransferCommand { get; init; } -> int` — The game's transfer command id on this build (0 while moves are off).
 - `World { get; init; } -> bool` — A client world runs now (in game, not in the menu).
 
-## ClientMove `upcoming` — One queued client move (`ClientItems.Move`).
+## ClientMove `0.2.41` — One queued client move (`ClientItems.Move`).
 - `Cancel() -> bool` — Cancels the move while it is still queued.
 - `Id { get; } -> uint` — kiln.items.client's id of the move; never 0.
 - `IsFinal { get; } -> bool` — True once `ClientMove.State` is not `ClientMoveState.Queued`.
@@ -41,17 +41,17 @@ enum: Arrow, Spell
 - `State { get; } -> ClientMoveState` — Where the move is now.
 - `Step { get; } -> ulong` — The client world step it was handed to the game in (0 before `ClientMoveState.Sent`).
 
-## ClientMoveRefusal `upcoming` — Why a client move was refused (`ClientMoveResult.Refusal`).
+## ClientMoveRefusal `0.2.41` — Why a client move was refused (`ClientMoveResult.Refusal`).
 enum: None, Busy, Stale, ModUnloaded, Rejected
 
-## ClientMoveResult `upcoming` — The answer of `ClientItems.Move`, `ClientItems.QuickStack`, `ClientItems.MoveAll` or `ClientItems.Transfer`.
+## ClientMoveResult `0.2.41` — The answer of `ClientItems.Move`, `ClientItems.QuickStack`, `ClientItems.MoveAll` or `ClientItems.Transfer`.
 - `ClientMoveResult(bool Ok, string? Reason, ClientMoveRefusal Refusal, ClientMove? Move)`
 - `Move { get; init; } -> ClientMove?` — The queued move; null when refused.
 - `Ok { get; init; } -> bool` — True when the move was queued.
 - `Reason { get; init; } -> string?` — Why not; null when queued.
 - `Refusal { get; init; } -> ClientMoveRefusal` — Why not, as a value; `ClientMoveRefusal.None` when queued.
 
-## ClientMoveState `upcoming` — Where a client move is (`ClientMove.State`).
+## ClientMoveState `0.2.41` — Where a client move is (`ClientMove.State`).
 enum: Unknown, Queued, Sent, Cancelled, TimedOut, Dropped
 
 ## ClientTransfer — A client's `inventoryTransferAction`.

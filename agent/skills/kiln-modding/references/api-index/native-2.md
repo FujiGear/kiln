@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.40): part 2 of 4
+# Native ABI rows (mod API 0.2.41): part 2 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -273,14 +273,14 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_items_client.h — service `kiln.items.client`
 ### KilnItemsClientApi — 72 bytes
-- kiln_items_client.h `KilnItemsClientApi.status` @8 `upcoming` — Any thread.
-- kiln_items_client.h `KilnItemsClientApi.read` @16 `upcoming` — The reads: the client world's thread.
-- kiln_items_client.h `KilnItemsClientApi.find_inventories` @24 `upcoming`
-- kiln_items_client.h `KilnItemsClientApi.container_name` @32 `upcoming` — KILN_OK: the name in buf (NUL-terminated, cut to capacity - 1), *out_len its full length.
-- kiln_items_client.h `KilnItemsClientApi.position` @40 `upcoming`
-- kiln_items_client.h `KilnItemsClientApi.submit` @48 `upcoming` — The moves: any thread; none waits for the game.
-- kiln_items_client.h `KilnItemsClientApi.move_status` @56 `upcoming` — A copy of one of the caller's moves; UNKNOWN for an id of another owner or one no longer kept.
-- kiln_items_client.h `KilnItemsClientApi.cancel` @64 `upcoming` — *cancelled 1 when the caller's move was still QUEUED (now CANCELLED); 0 otherwise (a SENT move cannot be...
+- kiln_items_client.h `KilnItemsClientApi.status` @8 `0.2.41` — Any thread.
+- kiln_items_client.h `KilnItemsClientApi.read` @16 `0.2.41` — The reads: the client world's thread.
+- kiln_items_client.h `KilnItemsClientApi.find_inventories` @24 `0.2.41`
+- kiln_items_client.h `KilnItemsClientApi.container_name` @32 `0.2.41` — KILN_OK: the name in buf (NUL-terminated, cut to capacity - 1), *out_len its full length.
+- kiln_items_client.h `KilnItemsClientApi.position` @40 `0.2.41`
+- kiln_items_client.h `KilnItemsClientApi.submit` @48 `0.2.41` — The moves: any thread; none waits for the game.
+- kiln_items_client.h `KilnItemsClientApi.move_status` @56 `0.2.41` — A copy of one of the caller's moves; UNKNOWN for an id of another owner or one no longer kept.
+- kiln_items_client.h `KilnItemsClientApi.cancel` @64 `0.2.41` — *cancelled 1 when the caller's move was still QUEUED (now CANCELLED); 0 otherwise (a SENT move cannot be...
 
 ## services/kiln_items_inventory_kinds.h — service `kiln.items.inventory_kinds`
 ### KilnItemsInventoryKindsApi — 16 bytes
@@ -352,12 +352,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.view` @8 `0.2.33` — The view of the last completed UI frame (out->size set first).
 - kiln_map.h `KilnMapApi.state` @16 `0.2.39` — v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- The screen...
 - kiln_map.h `KilnMapApi.request` @24 `0.2.39` — Asks for 'req' (above).
-- kiln_map.h `KilnMapApi.fog` @32 `upcoming` — v3 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMapApi, zoom_steps) + sizeof(void*) ---- The...
-- kiln_map.h `KilnMapApi.fog_read` @40 `upcoming` — Copies the texels of columns [column, column + width) and rows [row, row + height) (fog()'s grid) into...
-- kiln_map.h `KilnMapApi.fog_reveal` @48 `upcoming` — Reveals the disc 'req' names on the explored map: the player's progress, saved with the character (above).
-- kiln_map.h `KilnMapApi.fog_range` @56 `upcoming` — Scales the discovery range the game paints round the local player at each step by 'scale' (in...
-- kiln_map.h `KilnMapApi.zoom_steps` @64 `upcoming` — The map's zoom steps (above): 'scales' in the order the zoom goes, from the widest view (the smallest...
-- kiln_map.h `KilnMapApi.invalidate_markers` @72 `upcoming` — v3 optional tail (since 0.2.0-dev.32.13): header.size must cover this member.
+- kiln_map.h `KilnMapApi.fog` @32 `0.2.41` — v3 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMapApi, zoom_steps) + sizeof(void*) ---- The...
+- kiln_map.h `KilnMapApi.fog_read` @40 `0.2.41` — Copies the texels of columns [column, column + width) and rows [row, row + height) (fog()'s grid) into...
+- kiln_map.h `KilnMapApi.fog_reveal` @48 `0.2.41` — Reveals the disc 'req' names on the explored map: the player's progress, saved with the character (above).
+- kiln_map.h `KilnMapApi.fog_range` @56 `0.2.41` — Scales the discovery range the game paints round the local player at each step by 'scale' (in...
+- kiln_map.h `KilnMapApi.zoom_steps` @64 `0.2.41` — The map's zoom steps (above): 'scales' in the order the zoom goes, from the widest view (the smallest...
+- kiln_map.h `KilnMapApi.invalidate_markers` @72 `0.2.41` — v3 optional tail (since 0.2.0-dev.32.13): header.size must cover this member.
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
 ### KilnMarkersApi — 144 bytes
@@ -394,8 +394,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ## services/kiln_markers_map.h — service `kiln.markers.map`
 ### KilnMarkersMapApi — 32 bytes
 - kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `0.2.33`
-- kiln_markers_map.h `KilnMarkersMapApi.set_game_rules` @16 `upcoming` — v2 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMarkersMapApi, game_rows) + sizeof(void*) ----...
-- kiln_markers_map.h `KilnMarkersMapApi.game_rows` @24 `upcoming` — The game's rows of the normal map list at the last client step, as the game wrote them, with what the...
+- kiln_markers_map.h `KilnMarkersMapApi.set_game_rules` @16 `0.2.41` — v2 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMarkersMapApi, game_rows) + sizeof(void*) ----...
+- kiln_markers_map.h `KilnMarkersMapApi.game_rows` @24 `0.2.41` — The game's rows of the normal map list at the last client step, as the game wrote them, with what the...
 
 ## services/kiln_mod_values.h — service `kiln.mod-values`
 ### KilnModValuesApi — 72 bytes
