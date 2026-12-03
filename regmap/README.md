@@ -226,7 +226,7 @@ entry with the reason, which names the field and the game build and ends "; this
 for this game build (server exe f0d824be) (no verified regmap record for it yet; a Kiln update is needed)"), so Kiln
 never writes a field it has not proven on that exact build; reads of the game's own values are not affected.
 
-**A record from a build pack** (since 0.2.0-dev.32.14, [docs/kiln/build-packs.md](../docs/kiln/build-packs.md)
+**A record from a build pack** (since 0.2.0-dev.32.15, [docs/kiln/build-packs.md](../docs/kiln/build-packs.md)
 "Regmap records"). A build pack in use (`KILN_PATH_PACK`) may hold the record of the running exe. kiln.content
 compares it with the record in `kiln/regmap/<side>/`. Ranks, best first:
 

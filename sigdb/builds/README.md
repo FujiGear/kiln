@@ -10,7 +10,7 @@ and `qualified` (since 0.2.0-dev.32.14; `docs/kiln/sigport.md` "Holds" and "Qual
 are for people and tools. A record is written and kept up to date by `tools/sigport/build_record.py`; nobody edits
 levels, holds or qualifications by hand.
 
-Since 0.2.0-dev.32.14, a data-only build pack may deliver the record of an exe that the installed Kiln has no verified
+Since 0.2.0-dev.32.15, a data-only build pack may deliver the record of an exe that the installed Kiln has no verified
 record of. The pack's copy (`kiln/packs/<id>/sigdb/builds/...`) is read in place of the release's, under the rules in
 [docs/kiln/build-packs.md](../../docs/kiln/build-packs.md). A pack's record follows the same rules as one here:
 `build_record.py check`, no key given twice, and no override of a definition's measured values.

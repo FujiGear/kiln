@@ -278,7 +278,7 @@ every recorded exe's on/off state: the 0.2.0-dev.32.14 release notes).
 
 ## Shipping a port without a release: build packs
 
-Since 0.2.0-dev.32.14, a port's data for a new exe can reach players before the next Kiln release, as a build pack.
+Since 0.2.0-dev.32.15, a port's data for a new exe can reach players before the next Kiln release, as a build pack.
 That data is the record, the definitions changes (as an overlay over the release's definitions), the regmap record and
 the engine profile. `tools/packs/buildpack.py build --base <release>` makes the pack from the ported tree, and the
 release session publishes it with `tools/packs/publish.sh`. The launcher and kilnctl install it; the core uses it only

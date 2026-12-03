@@ -440,7 +440,7 @@
     },
     "buildPack": {
       "type": "object",
-      "description": "Since 0.2.0-dev.32.14: the data-only build pack that stands in for this Kiln's data of the running exe (docs/kiln/build-packs.md, native/core/src/packs.h), chosen once at boot before the build record is read. Older cores do not write it.",
+      "description": "Since 0.2.0-dev.32.15: the data-only build pack that stands in for this Kiln's data of the running exe (docs/kiln/build-packs.md, native/core/src/packs.h), chosen once at boot before the build record is read. Older cores do not write it.",
       "required": ["id", "created", "reason", "skipped"],
       "additionalProperties": false,
       "properties": {
