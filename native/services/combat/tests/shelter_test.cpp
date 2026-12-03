@@ -28,7 +28,7 @@ static int g_fail = 0, g_checks = 0;
 constexpr uint32_t kAlice = 1, kBob = 2, kVukah = 2023, kArrow = 2900, kBarrel = 2901, kWolf = 2050, kGunther = 2022, kProp = 3000,
                    kTrap = 3001, kSpitter = 3002, kAcid = 3003;
 constexpr uint8_t kVukahFaction = 3, kHitAll = 1, kEnvironment = 0, kHitOthers = 9, kSkeleton = 10, kModFaction = 20;
-// keen::FactionType's players' side as all 7 builds reflect it; since 0.2.0-dev.32.14 the DLL reads every faction the rules
+// keen::FactionType's players' side as all 7 builds reflect it; since 0.2.0-dev.32.16 the DLL reads every faction the rules
 // compare by name (combat.cpp on_ready, factions.h); the host test sets them as the builds have them
 constexpr uint8_t kFactionPlayer = 7, kFactionAutomatedPlayer = 8, kFactionPlayerAlly = 11;
 
@@ -380,7 +380,7 @@ static void aggro_decisions() {
     CHECK(!p.any() && p.kept);
 }
 
-// Since 0.2.0-dev.32.14 the factions are the build's, by name. One the build lacks: no rule can tell an enemy from the
+// Since 0.2.0-dev.32.16 the factions are the build's, by name. One the build lacks: no rule can tell an enemy from the
 // players' side, so the rules drop nothing and clear no aggro (shelter.cpp also takes no hold then, with the names).
 static void factions_by_name() {
     Holds h;

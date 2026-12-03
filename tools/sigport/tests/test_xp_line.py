@@ -226,7 +226,7 @@ class XpLineSignatures(unittest.TestCase):
         self.assertEqual(bytes.fromhex("83 e9 08 74 15"), self.at(0xCFDDA2, 5))
         self.assertEqual(bytes.fromhex("41 0f 10 44 24 08"), self.at(0xCFEB64, 6))
         self.assertEqual(bytes.fromhex("40 38 b5 f0 03 00 00 0f 84"), self.at(0xCFEC20, 9))  # badge only when [rbp+0x3f0]
-        # the entry's fields kiln.ui.hudline writes are the drawers' own reads (since 0.2.0-dev.32.14): new +4 and the
+        # the entry's fields kiln.ui.hudline writes are the drawers' own reads (since 0.2.0-dev.32.16): new +4 and the
         # sound +0x40 in drawCelebratoryMessage, its main text +8 (above), the second text +0x20 in the other drawer
         self.assertEqual(bytes.fromhex("41 38 74 24 04"), self.at(CELEBRATORY + 0xDE, 5))
         self.assertEqual(bytes.fromhex("41 0f 10 44 24 40"), self.at(CELEBRATORY + 0x191, 6))

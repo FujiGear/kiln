@@ -11,7 +11,7 @@
 
 namespace kc {
 
-// The entity fields of a HitCandidate: each a u32 entity or impact id. Since 0.2.0-dev.32.14 they come from the build,
+// The entity fields of a HitCandidate: each a u32 entity or impact id. Since 0.2.0-dev.32.16 they come from the build,
 // captured by sigdb from the conclusion's own repeat test and merge key (@combat/HitConclusion.entities:
 // combat/hit.target, .root_target, .source, .root_source, .impact; inputs of combat.hits), with no compiled fallback:
 // -1 until combat.cpp's resolve() reads them, and nothing here runs before it did (combat.hits stays off without them).

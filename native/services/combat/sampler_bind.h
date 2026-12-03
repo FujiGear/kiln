@@ -53,7 +53,7 @@ struct SLayout {
     uint32_t box_type = 0x88154C34u;
     int64_t impact_entity = -0x69, impact_flags = 0x1F3, impact_done = 0x1F4, impact_stream = 0xC0;
     int64_t seq_id = 0, seq_sub = 0x170, seq_time = 0x180;  // ActionSequence (reflection)
-    // keen::AttachmentSlot HandR and HandL: since 0.2.0-dev.32.14 the build's numbers by name (action_speed.cpp on_ready;
+    // keen::AttachmentSlot HandR and HandL: since 0.2.0-dev.32.16 the build's numbers by name (action_speed.cpp on_ready;
     // a slot index into the hand slots, below hand_end / hand_stride and the mask's 64 bits). -1: no hand is read.
     int64_t hand_r = -1, hand_l = -1;
 };
@@ -107,7 +107,7 @@ inline std::optional<bool> melee_sampling_setting(std::string_view text) {
 }
 
 // ---- what the hooks call (action_speed.cpp: SEH-guarded native calls and reads; the tests: fakes) ----
-// Kiln's view of keen::WorldTransform (position 3 x sint64 32.32, orientation, scale); since 0.2.0-dev.32.14 checked
+// Kiln's view of keen::WorldTransform (position 3 x sint64 32.32, orientation, scale); since 0.2.0-dev.32.16 checked
 // against the build's reflection at on_ready (action_speed.cpp): a build where it differs turns the sampler off.
 struct WorldXform {
     int64_t pos[3];

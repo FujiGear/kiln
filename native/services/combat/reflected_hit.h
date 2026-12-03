@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.combat's reflected layouts (since 0.2.0-dev.32.14): what kiln.combat writes or tests that the build's reflection
+// kiln.combat's reflected layouts (since 0.2.0-dev.32.16): what kiln.combat writes or tests that the build's reflection
 // (kiln.types) describes, read once at on_ready (before the game runs): Kiln's WorldTransform view, the two transforms a
 // damage request writes into its HitCandidate, and the HitEventFlags bits it sets or reports. A name the build lacks
 // turns off only what needs it (transform reads, damage requests, one flag bit), never the hit hooks; nothing falls back

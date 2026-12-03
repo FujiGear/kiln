@@ -459,7 +459,7 @@ void image_ranges() {
     CHECK(!range_in_function(img, 0x1000, 0x1010));
     FakeImage empty;
     CHECK(!function_extent(empty, 0x1000, 1).ok && !range_in_function(empty, 0x1000, 0x1001));
-    // since 0.2.0-dev.32.14 the patterns' reach and the deposit range are sigdb symbols of the build
+    // since 0.2.0-dev.32.16 the patterns' reach and the deposit range are sigdb symbols of the build
     // (stations/*Reach, stations/AreaDepositStockCall .. stations/AreaDepositStockEnd; basestock_sigdb_test.py)
     uint32_t reach = 0;
     CHECK(pattern_reach(0x141000, 0x1410de, &reach) && reach == 0xde);

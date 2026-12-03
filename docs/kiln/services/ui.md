@@ -379,7 +379,7 @@ RE: [../../re/client-render.md](../../re/client-render.md#highlight-groups-outli
 
 ## kiln.ui.ammo: the HUD's ammunition and spell lists (0.2.0-dev.30.6)
 
-Since 0.2.0-dev.32.14 the catalog's registry/map fields, ItemInfo category/subtype routing and held-item
+Since 0.2.0-dev.32.16 the catalog's registry/map fields, ItemInfo category/subtype routing and held-item
 pointer come from the running client's sigdb captures (`ui/ammo.catalog_*`, `ui/ammo.held_info`), not an old
 client's offsets. Missing captures hold only `ui.ammo.catalog` or `ui.ammo.context`; they do not hold tool previews,
 brush families or the rest of the UI. Without `ui.ammo.catalog` a list's context reports `KUA_REASON_CATALOG` and no

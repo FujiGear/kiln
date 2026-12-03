@@ -235,7 +235,7 @@ struct Vars {
     uint64_t layout_count = 0;
     uint8_t* data = nullptr;
     uint64_t data_size = 0;
-    // ImpactVariable.offsetInBytes (a u16 in the entry): since 0.2.0-dev.32.14 the build's own, captured from isEnemy's
+    // ImpactVariable.offsetInBytes (a u16 in the entry): since 0.2.0-dev.32.16 the build's own, captured from isEnemy's
     // argument read (sigdb combat/pvp.var_offset; the same pattern pins the 24-byte entry). -1: not captured, and no
     // variable is read (every native then runs as the game's).
     int64_t var_offset = -1;

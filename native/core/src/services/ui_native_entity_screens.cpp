@@ -91,7 +91,7 @@ constexpr const char* kRow = "ui.entity_screens";
 // (clients 26430625 and, since 0.2.0-dev.32.6, 27054636). Matching signatures alone do not qualify another build,
 // whatever the pattern policy.
 constexpr const char* kMergeLabel = "ui.entity_screens/PlayerUiMerge";
-// keen::HudScreenType: the screens are the running build's, by name (kiln.types; since 0.2.0-dev.32.14 no number of
+// keen::HudScreenType: the screens are the running build's, by name (kiln.types; since 0.2.0-dev.32.16 no number of
 // Kiln's): NoUi (PlayStateUi draws nothing), the two crafting screens, v2's chest, factory and altar
 // (ui_entity_screens_sigdb_test.py and ui_entity_screens_v2_sigdb_test.py decode each from the game's code and check it
 // is the reflection's value of the name on every client). 0 is the play data's HUD byte before any screen; 1 (InGame) is
@@ -159,7 +159,7 @@ constexpr Twin kNpcTwins[] = {{"ui/EntityScreenDispatch", "ui/EntityNpcWindowCal
 constexpr uint32_t kViewOffer = 0x8598ad86u;  // keen::ecs::ClientInteractionOffer {verbId, lastAcceptionId, isOffered}
 constexpr uint32_t kViewLockState = 0xf4158d17u;  // keen::ecs::ClientInteractionLock {itemUsed}
 constexpr uint32_t kViewLock = 0xfba1f222u;       // keen::ecs::InteractionLock (template data)
-// The fields the client view reads, the running build's by name (kiln.types; since 0.2.0-dev.32.14), each of the width
+// The fields the client view reads, the running build's by name (kiln.types; since 0.2.0-dev.32.16), each of the width
 // Kiln reads (a byte, the item id a u32)
 struct ViewField {
     const char *type, *field;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""0.2.0-dev.32.14 (pr-s5-hooks): where the resource service keeps its content reader comes from the build (sigdb
+"""0.2.0-dev.32.16 (pr-s5-hooks): where the resource service keeps its content reader comes from the build (sigdb
 assets/svc.reader, the d8 of ContentSubmit's `mov rcx,[r14+d8]` right before it calls KfcContentMap) instead of a +8 in
 kiln-assets. Read as files, never run.
 

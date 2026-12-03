@@ -278,7 +278,7 @@ does not know is refused, never guessed. Not confirmed on a real client yet: a d
 On the server side, hooks on machine and player sockets use the same `NetPeer.Id` as `Peers` and `Network.Peers`.
 For player sockets such as `GameChannel.AdminInfo`, Kiln resolves this id from the session's player and machine
 records. The player table's layout comes from the build (sigdb `repl/players.*`, captured in ServerReceive's player loop;
-since 0.2.0-dev.32.14): on a build where it is lost or has another shape, only these ids are unknown and everything
+since 0.2.0-dev.32.16): on a build where it is lost or has another shape, only these ids are unknown and everything
 else keeps working. The handler's `rewrite.PeerId` carries the id even when the `peer` argument is null because the peer is
 absent from `Network.Peers`. When Kiln cannot resolve the id, `rewrite.PeerId` is `0`, `rewrite.PeerUnknown` is `true`,
 and `peer` is null. On the client side, `peer` is null, `rewrite.PeerId` is `0`, and `rewrite.PeerUnknown` is `false`

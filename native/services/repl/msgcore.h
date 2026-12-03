@@ -202,7 +202,7 @@ inline uint8_t inject_socket(uint32_t ch) {
 
 // ---- a receive loop's dispatch site (rax = channel there) ----
 enum : uint8_t { kPeerAtRdi = 0, kPeerInEdi = 1, kPeerServer = 2 };
-// ServerReceive's player table as sigdb captures it (repl/players.*, since 0.2.0-dev.32.14): the set's table pointer and an
+// ServerReceive's player table as sigdb captures it (repl/players.*, since 0.2.0-dev.32.16): the set's table pointer and an
 // entry's Socket*[] pointer are aligned one-byte displacements, an entry is 1 << shift bytes and holds the u32 handle and that
 // pointer, and the slot mask is a power of two minus one within the handle's low byte. Anything else: player peers unknown.
 inline bool player_table_ok(int64_t table, int64_t shift, int64_t sockets, int64_t mask) {

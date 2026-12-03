@@ -18,7 +18,7 @@ dll=${2:?$usage}
 [[ -f $lab/kiln/plugins/kiln-set.dll ]] || { echo "no kiln/plugins/kiln-set.dll in $lab: deploy Kiln first" >&2; exit 2; }
 [[ -f $dll ]] || { echo "no $dll" >&2; exit 2; }
 # The probe scans for the catalog's own pattern: refuse a probe whose copy differs from the catalog's (since
-# 0.2.0-dev.32.14 the sigdb name set/CombatXp in sigdb/symbols/server.d/set.json, no longer bytes in contracts.cpp).
+# 0.2.0-dev.32.16 the sigdb name set/CombatXp in sigdb/symbols/server.d/set.json, no longer bytes in contracts.cpp).
 python3 -I - "$here/../../../../../sigdb/symbols/server.d/set.json" "$here/xp_probe.cpp" <<'EOF'
 import json, re, sys
 def literal(path, decl):

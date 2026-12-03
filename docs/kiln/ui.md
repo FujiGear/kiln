@@ -2512,7 +2512,7 @@ catch (KilnUnavailableException e)
   qualification, checked by `sigdb::qualified`. Since 0.2.0-dev.32.11, both crafting kinds also need kiln.ui's view of
   the game's crafting menu (`ui.crafting`). `NpcCrafting` also needs its own row, `ui.entity_screens.npc`. If either is
   missing, `Ui.CanOpenEntityScreen` is false only for the kinds that need it (other kinds still open), and `kiln.log`
-  says why. Since 0.2.0-dev.32.14 each kind's game screen (`keen::HudScreenType`, and its `NoUi`) is the running build's
+  says why. Since 0.2.0-dev.32.16 each kind's game screen (`keen::HudScreenType`, and its `NoUi`) is the running build's
   by name, through kiln.types, not a number compiled into Kiln. Until kiln.types has loaded, every kind waits with that
   reason; a build whose types do not name a kind's screen keeps only that kind off. On 27054636 and 27063612 a chest,
   factory or altar whose lock needs an item stays closed (`Locked`): Kiln has no measured client copy of the lock's
@@ -2595,7 +2595,7 @@ catch (KilnUnavailableException e)
   permission checks. `ui.entity_screens.view_item` says whether Kiln can read the client's replicated item-used state
   of a lock (`ClientInteractionLock.itemUsed`). It is qualified only on client 26430625. Without it, a lock requiring
   an item is refused (`Locked`) even after the server's yes; other locks still use the normal checks.
-  Since 0.2.0-dev.32.14 the fields these read (`ClientInteractionOffer.isOffered`, `InteractionLock.requiredItem` and
+  Since 0.2.0-dev.32.16 the fields these read (`ClientInteractionOffer.isOffered`, `InteractionLock.requiredItem` and
   `requiredPermission`, `ClientInteractionLock.itemUsed`) are found by name through kiln.types: one that is missing or
   not of the width Kiln reads keeps its row off (`ui.entity_screens.view`, so chest, factory and altar, or only
   `ui.entity_screens.view_item`).
@@ -2634,7 +2634,7 @@ catch (KilnUnavailableException e)
   27054986 (since 0.2.0-dev.32.4) and client builds 26430625, 27054636 (since 0.2.0-dev.32.6), 27063612
   (since 0.2.0-dev.32.8) and 27093864, for hosting only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
   `sigdb::qualified`); on any other build every question is answered `NotConfirmed` with the reason, so nothing opens.
-  Since 0.2.0-dev.32.14 the layout it reads beyond the qualification's fields comes from the build too: the buff and
+  Since 0.2.0-dev.32.16 the layout it reads beyond the qualification's fields comes from the build too: the buff and
   daytime locks' enable flags, the candidate test's spark code and the sequence's track and event layout are sigdb
   values (`ui/entity_check.buff_enable`, `daytime_enable`, `spark_out`, `track_stride`, `track_event_count`,
   `event_payload`, `event_stride`), each part of the measured values the qualification checks.

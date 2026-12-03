@@ -482,7 +482,7 @@ void test_repeat_rule() {
     std::vector<KilnDamageHit> parts{blizzard_parts(true)};
     HitLayout none;
     CHECK(land(l.b.data(), l.count(), none, already, parts, &d, &direct, c) == 0 && c.repeats == 0);
-    // every other field set but one entity capture lost (since 0.2.0-dev.32.14 the entity fields are sigdb's): still nothing
+    // every other field set but one entity capture lost (since 0.2.0-dev.32.16 the entity fields are sigdb's): still nothing
     HitLayout lost = hit_layout();
     lost.root_source = -1;
     CHECK(land(l.b.data(), l.count(), lost, already, parts, &d, &direct, c) == 0 && c.repeats == 0);

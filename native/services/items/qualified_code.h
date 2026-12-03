@@ -27,7 +27,7 @@ bool qualified_code(const KilnHooksApi* hooks, uintptr_t address, const uint8_t 
         hooks->code_state(address, N, &state, &generation) == KILN_OK &&
         (state == KILN_CODE_ORIGINAL || state == KILN_CODE_MANAGED);
 }
-// Since 0.2.0-dev.32.14, for a site whose sigdb pattern is the byte check: the exe file's bytes in [address, end) are the
+// Since 0.2.0-dev.32.16, for a site whose sigdb pattern is the byte check: the exe file's bytes in [address, end) are the
 // pattern's (end is the build's symbol that closes the relied-on code), so only the live code is asked about. An end that is
 // not after the address (lost, moved) or a range kiln.hooks cannot check at once refuses.
 inline bool qualified_range(const KilnHooksApi* hooks, uintptr_t address, uintptr_t end) {

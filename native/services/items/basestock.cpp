@@ -64,7 +64,7 @@ constexpr uint64_t kTransformSize = 0x38;         // WorldTransform (docs/re/spa
 // Live hooks inside it, C 0x46fb65), their lengths read from the loaded image's own .pdata at resolve (function_extent), and
 // the area deposit's call from its lea of the view (stations/AreaDepositStockCall) to the end of the pattern
 // (stations/AreaDepositStockEnd), which must lie inside one function (range_in_function). The extents must cover the
-// patterns' reach, the build's stations/<function>Reach symbols (since 0.2.0-dev.32.14).
+// patterns' reach, the build's stations/<function>Reach symbols (since 0.2.0-dev.32.16).
 constexpr uint64_t kRecheckEvery = 256;           // steps between code-state checks while the hooks are in
 
 template <typename T>

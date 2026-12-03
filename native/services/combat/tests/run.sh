@@ -25,7 +25,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/hold_test.cpp" -o "$out/hold-test"
 "$out/hold-test"
-# the reflected layouts (since 0.2.0-dev.32.14): the transform view, damage requests' transforms, HitEventFlags bits by name
+# the reflected layouts (since 0.2.0-dev.32.16): the transform view, damage requests' transforms, HitEventFlags bits by name
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
     -I"$here/../../../core/abi" "$here/reflected_test.cpp" -o "$out/reflected-test"
 "$out/reflected-test"
@@ -69,7 +69,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/guard_test
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -D__fastcall= -I"$here/../../npcai/tests/stubs" \
     -I"$here/../../../core/abi" "$here/../shelter.cpp" "$here/shelter_ready_test.cpp" -o "$out/shelter-ready-test"
 timeout 10 "$out/shelter-ready-test"
-# ... and on a build whose reflection lacks the keen::FactionType names (since 0.2.0-dev.32.14): off at Ready with the
+# ... and on a build whose reflection lacks the keen::FactionType names (since 0.2.0-dev.32.16): off at Ready with the
 # names in the row and the status, every hold refused
 timeout 10 "$out/shelter-ready-test" no-factions
 # combat.shelter's row follows kiln.world's ai.target binder (game update 27054986): aggro: false with the binder's reason

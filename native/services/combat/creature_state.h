@@ -89,7 +89,7 @@ inline FieldMap map_field(std::string_view n) {
     return m;
 }
 
-// Kiln's view of the client world's keen::ecs::NetworkHealth (health, healthMax). Since 0.2.0-dev.32.14 checked against
+// Kiln's view of the client world's keen::ecs::NetworkHealth (health, healthMax). Since 0.2.0-dev.32.16 checked against
 // the build's reflection at on_ready (combat.cpp, reflected_view.h check_view): a build where it differs reads no
 // replicated health (gate_binder.cpp set_network_health).
 struct NetworkHealth {

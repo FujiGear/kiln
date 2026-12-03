@@ -402,7 +402,7 @@ void checkRuleListRace() {
     CHECK(out.a[1] == 1);
 }
 
-// Catalog entries against a fake sigdb (since 0.2.0-dev.32.14 an entry names its function and anchors in sigdb,
+// Catalog entries against a fake sigdb (since 0.2.0-dev.32.16 an entry names its function and anchors in sigdb,
 // sigdb/symbols/server.d/set.json): the build record's qualification, the names and the anchors' offsets, each entry on
 // its own.
 void checkCatalog() {

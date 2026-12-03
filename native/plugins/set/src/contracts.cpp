@@ -8,7 +8,7 @@
 // field/block/return rules on that build (docs/kiln/set.md "Lab tests": tests/lab/combat_xp_static.py, then
 // kiln-set-labprobe + setxplab); hit remains client-only without gameplay proof.
 // Kiln's changes: an entry names the typed return-change link Kiln has for it
-// (hk::AfterThunk), and since 0.2.0-dev.32.14 its function and anchors are sigdb names (sigdb/symbols/server.d/set.json
+// (hk::AfterThunk), and since 0.2.0-dev.32.16 its function and anchors are sigdb names (sigdb/symbols/server.d/set.json
 // holds SET's patterns and anchor bytes, unchanged; tests/set_catalog_sigdb_test.py checks every build finds what the
 // compiled-in patterns found), each anchor's live code still compared with the file's through kiln.hooks (hk::liveIsFile).
 #include "contracts.h"

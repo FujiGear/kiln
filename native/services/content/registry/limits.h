@@ -43,7 +43,7 @@ bool known(const std::string& name);
 // value read as the game reads it (nullopt: not readable). At or below game_cap: min(original, cap). Above it: min(value, cap),
 // and the game's own answer when the value cannot be read (never more than the game allows by guesswork).
 uint32_t altar_answer(uint32_t original, int64_t game_cap, int64_t cap, std::optional<uint32_t> value);
-// Where the game's BalancingRegistry keeps its table pointer (sigdb limits/altars.registry since 0.2.0-dev.32.14: the disp8 of
+// Where the game's BalancingRegistry keeps its table pointer (sigdb limits/altars.registry since 0.2.0-dev.32.16: the disp8 of
 // AltarLimit's `mov rax,[rcx+d8]`, 0x20 on every build so far): a positive, pointer-aligned one-byte displacement, or the
 // altar value has another shape on this build.
 inline bool registry_slot_ok(int64_t slot) { return slot > 0 && slot < 128 && slot % static_cast<int64_t>(sizeof(void*)) == 0; }
@@ -75,7 +75,7 @@ struct Answers {
     int64_t altar_cap = 0;     // 0: the game's own
     int64_t game_altar_cap = 0;
     int64_t altar_table = 0;   // limits/altars.table
-    int64_t altar_registry = 0;  // limits/altars.registry (since 0.2.0-dev.32.14)
+    int64_t altar_registry = 0;  // limits/altars.registry (since 0.2.0-dev.32.16)
     float gift_squared = 0;
     bool gift_answers = false; // false: the game's own distance
 };

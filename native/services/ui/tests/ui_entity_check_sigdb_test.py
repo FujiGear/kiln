@@ -142,7 +142,7 @@ _COMMON = {"ui/entity_check.perm": 0xF88, "ui/entity_check.offer_offered": 0x2D,
            "ui/entity_check.lock_permission": 0x14, "ui/entity_check.toggle_extinguished": 0x10,
            "ui/entity_check.lock_water": 0x19, "ui/entity_check.lock_success": 0xE0,
            "ui/entity_check.seq_tracks": 0x10, "ui/entity_check.seq_count": 0x14,
-           # since 0.2.0-dev.32.14 (pr-s5-core): the lock helpers' enable flags (their own bodies), the candidate test's
+           # since 0.2.0-dev.32.16 (pr-s5-core): the lock helpers' enable flags (their own bodies), the candidate test's
            # spark code (ui/EntityCheckSpark), the event walk's layout (ui/EntityCheckEventWalk) and the track stride
            # (a fixed value: only the scale of ui/EntityCheckTracks' lea rcx,[rax+rax*8] / [rdx+rcx*8] holds it)
            "ui/entity_check.buff_enable": 0x64, "ui/entity_check.daytime_enable": 0xA0,
@@ -186,7 +186,7 @@ LAYOUT = {CSHA: dict(_OLD, event_walk=0x217680, track=0xE8B790), SSHA: dict(_OLD
           C3SHA: dict(_NEW, event_walk=0x219AF0, track=0xEABC40, daytime_slot=0x418),
           C4SHA: dict(_NEW, event_walk=0x219C20, track=0xEAC2D0, daytime_slot=0x418),
           S3SHA: dict(_NEW, event_walk=0x35450, daytime_slot=0x418)}
-# since 0.2.0-dev.32.14: the candidate test's spark refusal (+0xb2: its last rule's test, then out = {0x1e, 0, 0, 0}) and
+# since 0.2.0-dev.32.16: the candidate test's spark refusal (+0xb2: its last rule's test, then out = {0x1e, 0, 0, 0}) and
 # the event walk (the whole function, the same bytes on every exe but one call's rel32) anchor their captures
 for _sha, _names in NAMES.items():
     _names.update({"ui/EntityCheckSpark": _names["ui/EntityCheckCandidate"] + 0xB2,
@@ -792,7 +792,7 @@ def cases(client, server):
                              self.norm("s", self.lay("s")["event_walk"], 0x1F8))
 
         def test_spark_walk_and_track_stride_anchors(self):
-            # since 0.2.0-dev.32.14: where ui.entity_check's spark code, event layout and track stride come from
+            # since 0.2.0-dev.32.16: where ui.entity_check's spark code, event layout and track stride come from
             for side in "cs":
                 self.require(side)
                 spark = self.rva(side, "ui/EntityCheckSpark")
@@ -936,7 +936,7 @@ def cases(client, server):
                 m = re.search(rf"\b{k} = (-?0x[0-9a-fA-F]+|-?\d+)", text)
                 self.assertTrue(m, k)
                 self.assertEqual(int(m.group(1), 0), v, k)
-            # since 0.2.0-dev.32.14 these are the build's sigdb values (kFieldNames above), not compiled in
+            # since 0.2.0-dev.32.16 these are the build's sigdb values (kFieldNames above), not compiled in
             for k in ("kTrackStride", "kEventStride", "kSparkOut", "kBuffEnable", "kDaytimeEnable"):
                 self.assertNotRegex(text, rf"\b{k}\b", k)
             for n in ("buff_enable", "daytime_enable", "spark_out", "track_stride", "track_event_count",

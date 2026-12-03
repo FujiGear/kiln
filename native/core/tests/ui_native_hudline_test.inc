@@ -416,7 +416,7 @@ void run() {
         CHECK(checked.ready == KILN_UI_HUDLINE_BANNER && !mid_at("ui.hudline/LootLogXpDrawCall"),
               "hudline: an absent/odd constructor extent keeps only lines off (%d)", bad);
     }
-    // Since 0.2.0-dev.32.14 the entry's size and the fields Kiln writes are the build's (the drawers' captures,
+    // Since 0.2.0-dev.32.16 the entry's size and the fields Kiln writes are the build's (the drawers' captures,
     // ui/center.new, main, second and sound): a build that moved them gets its own entry; one whose fields are missing,
     // leave the entry or overlap keeps only the banner off.
     setup();

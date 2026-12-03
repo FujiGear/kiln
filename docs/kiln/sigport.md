@@ -822,7 +822,7 @@ for a human (NEXT.txt + symbols.patch).
 
 ## Game values come from the build
 
-The tools readers migrated in 0.2.0-dev.32.14 keep separate scoped probes for the ammo catalog's access,
+The tools readers migrated in 0.2.0-dev.32.16 keep separate scoped probes for the ammo catalog's access,
 hash map and held-item pointer (`@ui/AmmoCatalogAccess`, `@ui/AmmoCatalogMap`, `@ui/AmmoHeldInfo`). Each is an
 input only of its own reader: `ui.ammo.catalog` (access/map) or `ui.ammo.context` (held pointer). A lost probe
 holds exactly that reader feature, never the shared list/pick qualification or terrain picker. ItemInfo and
@@ -847,7 +847,7 @@ running build**.
 | A byte check on game code (a prologue, an instruction the hook relies on) | The symbol's sigdb pattern. The pattern is what sigport ports; bytes compared in the code are not ported. When a rel32 hole elsewhere also captures the symbol, the capture alone resolves it: put the checked bytes in a probe scoped to the symbol's start (`@dyes/TintPayEntry`, `@stations/AddToBaseStock.entry`) and list it in the features that rely on them |
 | How far the checked code reaches (a range kiln.hooks' code-state check covers, a function's reach) | An end symbol: a pattern scoped to the start symbol whose `offset` is where the checked code ends (`items/PideSpawnEnd`, `stations/RebuildBaseStockReach`). The code checks `[start, end)`; a lost end turns off only the features that list it |
 
-Since **0.2.0-dev.32.14** the core's own UI services take their layouts from sigdb as well. `ui.gemforge.sources`
+Since **0.2.0-dev.32.16** the core's own UI services take their layouts from sigdb as well. `ui.gemforge.sources`
 reads every view and selection offset (`ui/view.*`, `ui/gemforge.selected`, `ui/gemforge.selectedView` and
 `ui/gemforge.selectedViewLast`, the last captured in the hooked resolve's own pattern, so losing it holds that row
 alone) and compares the live code at its hook sites with the exe file's bytes instead of byte strings in the code; the
@@ -911,14 +911,14 @@ quest_layout_types_test.py --exe <static-copy> ...` parses the same tables, reso
 `kiln_game_enum.hpp` does, checks every build gives one value equal to the host tests' fixture
 (`tests/quest_layout_fixture.h`) and the replaced literal, and that each lost capture holds exactly its features
 (the blob capture none, a flame capture `quests.flame` and nothing else).
-Since 0.2.0-dev.32.14, kiln.combat's first literal batch follows both routes by who reads the value. The HitCandidate's
+Since 0.2.0-dev.32.16, kiln.combat's first literal batch follows both routes by who reads the value. The HitCandidate's
 entity fields are read by the hit hooks, which install at boot before kiln.types is available. So sigdb captures them
 (`@combat/HitConclusion.entities`, the five `combat/hit.*` entity constants), and they are inputs of `combat.hits` only.
 The transforms a damage request writes, Kiln's WorldTransform view and the HitEventFlags bits are read by kiln.types at
 `on_ready` (`native/services/combat/reflected_hit.h`); a missing name turns off only damage requests, transform reads or
 that bit. `native/services/combat/tests/hit_fields_sigdb_test.py --exe <static-copy> ...` checks the values and that a
 lost probe holds exactly `combat.hits`; `tests/reflected_test.cpp` checks the reflected part over a fake kiln.types.
-Skill-screen records (since 0.2.0-dev.32.14) illustrate narrow dependencies: the existing map captures feed the reader
+Skill-screen records (since 0.2.0-dev.32.16) illustrate narrow dependencies: the existing map captures feed the reader
 and writer, while `skills/ui.rec_low` is needed only by the shadow-node screen writer. It is checked there, after the
 screen hook's own feature check; it is not an input of `skills.shadow` or the read-only client view. A missing write
 capture leaves the other skill features unchanged. The static regression removes each record/map probe and checks the

@@ -182,7 +182,7 @@
       ]
     },
     "stations/BaseStockForPlayerReach": {
-      "comment": "Since 0.2.0-dev.32.14: where BaseStockForPlayer's list copy ends, the end of the range of stations/BaseStockForPlayer kiln-items checks for another module's code (the function's .pdata extent must cover it): @stations/BaseStockForPlayer.fields's strategy 0, operands as wildcards, offset its length.",
+      "comment": "Since 0.2.0-dev.32.16: where BaseStockForPlayer's list copy ends, the end of the range of stations/BaseStockForPlayer kiln-items checks for another module's code (the function's .pdata extent must cover it): @stations/BaseStockForPlayer.fields's strategy 0, operands as wildcards, offset its length.",
       "find": [
         {
           "scope": {
@@ -221,7 +221,7 @@
       ]
     },
     "stations/RebuildBaseStockReach": {
-      "comment": "Since 0.2.0-dev.32.14: where RebuildBaseStock's add loop ends, the end of the range of stations/RebuildBaseStock kiln-items checks for another module's code (the function's .pdata extent must cover it): @stations/RebuildBaseStock.calls's strategy 1, operands as wildcards, offset its length.",
+      "comment": "Since 0.2.0-dev.32.16: where RebuildBaseStock's add loop ends, the end of the range of stations/RebuildBaseStock kiln-items checks for another module's code (the function's .pdata extent must cover it): @stations/RebuildBaseStock.calls's strategy 1, operands as wildcards, offset its length.",
       "find": [
         {
           "scope": {
@@ -242,7 +242,7 @@
       ]
     },
     "@stations/AddToBaseStock.entry": {
-      "comment": "Since 0.2.0-dev.32.14: stations/AddToBaseStock's own pattern again, scoped to the symbol's start: the record Kiln builds for the call (id at +0, the position at +8..+0x28, the water byte) and the base count (+0x24). @stations/RebuildBaseStock.calls captures stations/AddToBaseStock, so the symbol resolves on that capture alone when its own pattern does not match; this probe keeps the call's record layout pinned then too. An input of stations.stock_overlay alone.",
+      "comment": "Since 0.2.0-dev.32.16: stations/AddToBaseStock's own pattern again, scoped to the symbol's start: the record Kiln builds for the call (id at +0, the position at +8..+0x28, the water byte) and the base count (+0x24). @stations/RebuildBaseStock.calls captures stations/AddToBaseStock, so the symbol resolves on that capture alone when its own pattern does not match; this probe keeps the call's record layout pinned then too. An input of stations.stock_overlay alone.",
       "find": [
         {
           "scope": {
@@ -273,7 +273,7 @@
       ]
     },
     "stations/AddToBaseStockReach": {
-      "comment": "Since 0.2.0-dev.32.14: where AddToBaseStock's append ends, the end of the range of stations/AddToBaseStock kiln-items checks for another module's code (the function's .pdata extent must cover it): @stations/AddToBaseStock.fields's strategy 1, operands as wildcards, offset its length.",
+      "comment": "Since 0.2.0-dev.32.16: where AddToBaseStock's append ends, the end of the range of stations/AddToBaseStock kiln-items checks for another module's code (the function's .pdata extent must cover it): @stations/AddToBaseStock.fields's strategy 1, operands as wildcards, offset its length.",
       "find": [
         {
           "scope": {
@@ -363,7 +363,7 @@
       ]
     },
     "stations/AreaDepositStockCall": {
-      "comment": "Since 0.2.0-dev.32.14: the start of the area deposit's base-stock call range kiln-items checks for another module's code (lea rdx,[rbp+view] .. the view loop's reads): stations/AreaDepositStockRet's pattern, operands as wildcards, at its start. stations/AreaDepositStockEnd closes the range; both must lie in one function (.pdata).",
+      "comment": "Since 0.2.0-dev.32.16: the start of the area deposit's base-stock call range kiln-items checks for another module's code (lea rdx,[rbp+view] .. the view loop's reads): stations/AreaDepositStockRet's pattern, operands as wildcards, at its start. stations/AreaDepositStockEnd closes the range; both must lie in one function (.pdata).",
       "find": [
         {
           "pattern": "48 8D 55 ?? F3 0F 11 5D ?? 48 03 C8 41 0F 28 DE 48 8D 45 ?? F3 0F 5D D9 48 89 44 24 20 F3 44 0F 5F F1 0F 57 C9 F3 48 0F 2A C1 F3 0F 11 5D ?? 41 0F 28 DF F3 0F 7F 4D ?? F3 41 0F 59 C1 F3 0F 5D D8 F3 44 0F 5F F8 0F 57 C0 F3 0F 7F 45 ?? F3 0F 11 5C 24 40 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 45 32 E4 48 8D 4D ?? 44 88 A5 ?? ?? ?? ?? E8 ?? ?? ?? ?? 41 B8 80 00 00 00 48 8D 55 ?? 48 8D 4D ?? E8 ?? ?? ?? ?? 48 8B 4D ?? 48 8B 45 ?? 44 88 A5 ?? ?? ?? ?? 48 89 4D ?? 48 8D 04 81"
@@ -371,7 +371,7 @@
       ]
     },
     "stations/AreaDepositStockEnd": {
-      "comment": "Since 0.2.0-dev.32.14: the end of the area deposit's checked range: the rest of stations/AreaDepositStockRet's pattern after the return, scoped to exactly that, offset its length.",
+      "comment": "Since 0.2.0-dev.32.16: the end of the area deposit's checked range: the rest of stations/AreaDepositStockRet's pattern after the return, scoped to exactly that, offset its length.",
       "find": [
         {
           "scope": {

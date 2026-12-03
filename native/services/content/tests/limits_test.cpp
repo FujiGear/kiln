@@ -264,7 +264,7 @@ int main() {
         lm::probe_clear("altarCap"), lm::probe_clear("giftRange");
         CHECK(lm::game_answer("altarCap", 255, &why) == 16.0 && lm::game_answer("giftRange", 0, &why) == 50.0, "taken back: the game's own again");
     }
-    // ---- where the registry keeps its table pointer comes from the build (limits/altars.registry, 0.2.0-dev.32.14): Kiln's
+    // ---- where the registry keeps its table pointer comes from the build (limits/altars.registry, 0.2.0-dev.32.16): Kiln's
     // scratch registry and its hook's read follow the captured slot, and a build without it holds altarCap with a reason
     {
         CHECK(lm::registry_slot_ok(0x20) && lm::registry_slot_ok(8) && lm::registry_slot_ok(0x78) && !lm::registry_slot_ok(0) &&

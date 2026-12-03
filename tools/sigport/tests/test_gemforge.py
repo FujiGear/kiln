@@ -160,13 +160,13 @@ class GemForgeSignatures(unittest.TestCase):
         resolve = symbols['ui/GemForgeSelectResolve']['rva']
         view = struct.unpack('<b', bytes([want['view']]))[0]
         self.assertEqual(bytes.fromhex('f20f104240f20f1145') + bytes([(view + 0x40) & 0xff]), self.image.img[resolve - 10:resolve])
-        # since 0.2.0-dev.32.14 that last store is a capture of the build (the core holds the feature unless it is the
+        # since 0.2.0-dev.32.16 that last store is a capture of the build (the core holds the feature unless it is the
         # view slot + ui/view.stride - 8), not bytes compiled into Kiln
         self.assertEqual((view + 0x40) & 0xff, constants['ui/gemforge.selectedViewLast']['value'])
         self.assertIn('captures', constants['ui/gemforge.selectedViewLast']['source'])
 
     def test_sources_layout_is_the_builds(self):
-        """ui.gemforge.sources reads and writes the view and the selection at sigdb's offsets (0.2.0-dev.32.14): each is
+        """ui.gemforge.sources reads and writes the view and the selection at sigdb's offsets (0.2.0-dev.32.16): each is
         what kiln.ui.values compiled in before (0.2.0-dev.32.13) on this build. The selection and the view's item,
         count, item entity, level and rarity are captures; the key's page (+0), slot (+4) and the stride (0x48) are
         fixed values the hooked resolve loop's own pattern pins (cmp [rdx], eax; cmp [rdx+4], r10b; add rdx, 0x48)."""

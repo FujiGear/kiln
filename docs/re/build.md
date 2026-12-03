@@ -588,7 +588,7 @@ S `f0d824be…`, C `5d9ef2f1…`, svn 1287369. capstone over the read-only copie
 (`sigdb_check.py` resolves every name on both). [static] unless tagged.
 
 - **The altar check** `limits/AltarLimit` (S `0x93dea0`, C `0xe96c80`, the same 67 bytes on both sides): `mov rax,[rcx+0x20]`
-  (the BalancingRegistry's table; none: answer 1; the `0x20` is `limits/altars.registry` since 0.2.0-dev.32.14, the same on all
+  (the BalancingRegistry's table; none: answer 1; the `0x20` is `limits/altars.registry` since 0.2.0-dev.32.16, the same on all
   seven builds, where kiln.content puts the table in its scratch registry and its hook reads it), `add rax,0x1b8` (`limits/altars.table`: `altarsPerFlameLevel`, a byte list),
   `movsxd rcx,[rax]` (the list's self-relative offset), then in both paths `movzx eax, byte [data + level]; mov ecx,0x10; cmp
   al,cl; cmova eax,ecx; ret`. So the answer is `min(altarsPerFlameLevel[level], 16)`, the 16 an immediate in both paths

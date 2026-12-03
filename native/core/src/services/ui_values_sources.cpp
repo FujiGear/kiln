@@ -72,7 +72,7 @@ SrcGridFn g_src_grid_next = nullptr;
 thread_local std::vector<uint8_t> t_src_buf;
 // Set before the hooks are published (g_src_active's release), read by them: the selected view's frame slot (rbp-
 // relative, sigdb ui/gemforge.selectedView), the selected key's place in the forge's state (ui/gemforge.selected) and
-// the view's fields Kiln reads and writes (ui/view.*). Since 0.2.0-dev.32.14 every offset is the build's: sigdb's
+// the view's fields Kiln reads and writes (ui/view.*). Since 0.2.0-dev.32.16 every offset is the build's: sigdb's
 // (ui.gemforge.sources lists each), never a number of Kiln's; one that does not fit the view or the key holds the
 // feature (src_install_locked).
 int64_t g_src_view = 0, g_src_view_item = 0;
@@ -271,7 +271,7 @@ void KILN_CALL on_price_counted(KilnRegisters* r, void*) {
     if (src_price(r->r13, c.material, static_cast<uint32_t>(r->rax), true, &have)) r->rax = have;
 }
 
-// The instructions each mid hook relies on are pinned by its sigdb pattern in the exe file (since 0.2.0-dev.32.14 no
+// The instructions each mid hook relies on are pinned by its sigdb pattern in the exe file (since 0.2.0-dev.32.16 no
 // byte of them is compiled into Kiln): the resolve's meeting point (mov rax, [rip+UiApp]) with the view copy's last
 // movsd before it, and on client 26430625's shape the price tests (cmp esi, r15d; setae / cmp r12d, [r14+8]; jae;
 // cmp esi, r15d; jb). Here the live code over each site must still be the file's: another module's detour there

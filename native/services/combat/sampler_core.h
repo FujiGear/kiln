@@ -180,7 +180,7 @@ private:
 
 // ---- contacts ----
 // Kiln's view of a keen::ecs::CollisionEvent, the records the shape cast writes and the impact's contact stream holds.
-// Since 0.2.0-dev.32.14 checked against the build's reflection at on_ready (action_speed.cpp, reflected_view.h): its size
+// Since 0.2.0-dev.32.16 checked against the build's reflection at on_ready (action_speed.cpp, reflected_view.h): its size
 // and the fields the merge reads (entityA, entityB, queryId, position, normal, colliderFlagsB); a build where one differs
 // turns the sampler off.
 struct CollisionEvent {

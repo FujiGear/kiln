@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln-emf host tests: a stand-in for kiln.types (no game) that answers what native/core/abi/kiln_game_enum.hpp asks:
 // a struct's own fields and size, a type's size, an enum's values, by qualified name. The game numbers and layouts
-// kiln-emf reads by name since 0.2.0-dev.32.14 come from here in the tests, so a test can rename, renumber or drop one.
+// kiln-emf reads by name since 0.2.0-dev.32.16 come from here in the tests, so a test can rename, renumber or drop one.
 #pragma once
 #include <cstring>
 #include <map>

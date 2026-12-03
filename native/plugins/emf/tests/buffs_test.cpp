@@ -771,7 +771,7 @@ static void test_server() {
     collection_constant = 0x20;
     CHECK(t.buff_types(server(), nullptr, 0) == 0);  // nothing at +0x20 on that build
     make_collection(4);
-    collection_constant = -1;  // not resolved: off (before 0.2.0-dev.32.14, EMF's +0x20)
+    collection_constant = -1;  // not resolved: off (before 0.2.0-dev.32.16, EMF's +0x20)
     CHECK(t.buff_types(server(), nullptr, 0) == 0 && !t.buff_type(server(), kPotion, &bt));
     collection_constant = 0x20;
     types_loaded = false;  // no kiln.types: off

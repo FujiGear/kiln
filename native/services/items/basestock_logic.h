@@ -246,7 +246,7 @@ inline bool removals_apply(uint32_t status) { return adds_apply(status) || statu
 // ---- the checked code ranges, from the loaded image's own .pdata (0.2.0-dev.32.3 follow-up A) ----
 // kiln.hooks' code-state check needs each range's length. They come from the image's RUNTIME_FUNCTION entries (the function's
 // primary entry and the contiguous fragments whose unwind info chains back to it), not from numbers fixed for one build. The
-// sigdb patterns of each function reach as far as the build's stations/<function>Reach symbol (since 0.2.0-dev.32.14; the
+// sigdb patterns of each function reach as far as the build's stations/<function>Reach symbol (since 0.2.0-dev.32.16; the
 // end of the farthest pattern, basestock_sigdb_test.py): an extent shorter than that disagrees with the pattern. The area
 // deposit's range is the AreaDepositStockRet pattern's own, stations/AreaDepositStockCall .. stations/AreaDepositStockEnd,
 // with the hooked return inside it, and must lie inside one function.

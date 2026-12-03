@@ -76,7 +76,7 @@ int64_t c_rx_gs_register = -1, c_gs_records = -1, c_rec_stride = -1, c_rec_count
 bool g_player_peers = false;
 
 // GameServer's socket set points to the player table (docs/re/network.md, ServerReceive's player loop). Each entry starts
-// with its full player handle and points to Socket*[25], indexed by game channel. Since 0.2.0-dev.32.14 the table's layout is
+// with its full player handle and points to Socket*[25], indexed by game channel. Since 0.2.0-dev.32.16 the table's layout is
 // the build's, captured where that loop finds a player's sockets (@repl/ServerReceiveFn.players: and slot mask; shl stride;
 // add [set+table]; mov [entry+sockets]): table +0x10, entries 1 << 5 apart, sockets +0x10, slot mask 0x3f on every build so
 // far. Without them the player peers alone are unknown (g_player_peers), nothing else.

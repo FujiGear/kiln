@@ -7,7 +7,7 @@ terraforming code consults. Native table `native/core/abi/services/kiln_gameplay
 (`managed/services/Kiln.Gameplay/`), evidence `docs/re/gameplay.md`, sample `mods/samples/Claims`, test
 `mods/tests/gameplay-test`.
 
-Since 0.2.0-dev.32.14, pending craft, interaction, loot, pickup and interaction-result payloads use their named
+Since 0.2.0-dev.32.16, pending craft, interaction, loot, pickup and interaction-result payloads use their named
 fields and sizes from this build's reflection. A missing field stops only the event kind that reads or writes it;
 other kinds and the building, spawning and teleport features keep their existing gates. Cancellation of an interaction
 or loot request also requires the reflected decline payload to fit in the original record. Injected craft, interaction
@@ -316,7 +316,7 @@ Kiln.Gameplay follows [the API contract](../modding/contract.md). Server side on
   `Gameplay.Enable()`, or a subscription to one of Kiln.Gameplay's events. A handler of every event (`KilnEvent`,
   `CancelableEvent`) is not a use, so a server whose mods never use Kiln.Gameplay has no listener, as before dev.27.
 - Not changed: `IsDenied` and `Offers.TryAdd` keep their `out` reasons; no result record exists in this service.
-- Since 0.2.0-dev.32.14, an offer's identity read resolves `InteractionOfferRuntime.defaultSequence.value` and `defaultVerbId.value` once through `kiln.types`. Missing or invalid fields refuse that identity read and log the reason, without holding unrelated component reads or the gameplay service.
+- Since 0.2.0-dev.32.16, an offer's identity read resolves `InteractionOfferRuntime.defaultSequence.value` and `defaultVerbId.value` once through `kiln.types`. Missing or invalid fields refuse that identity read and log the reason, without holding unrelated component reads or the gameplay service.
 
 ## Walk-over pickups (since 0.2.0-dev.29)
 `ItemPickingUpEvent`: the game's walk-over pickup (an item it gives a player standing on it) is held at the entry of

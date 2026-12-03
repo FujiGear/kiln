@@ -21,7 +21,7 @@ Fails soft: the service is always published; a part that does not resolve on a b
 `KILN_ERR_UNAVAILABLE` (logged at boot: `resolved: health on, hits on (record 0x150), deaths on`). Death events need
 kiln.world (its program registration); drop cancel needs kiln.spawn.
 
-### What comes from the game build (since 0.2.0-dev.32.14)
+### What comes from the game build (since 0.2.0-dev.32.16)
 
 The hit record's entity fields (target, root target, source, root source, impact id) are no longer compiled in. sigdb
 captures them from the conclusion's own repeat test and merge key (`@combat/HitConclusion.entities`:

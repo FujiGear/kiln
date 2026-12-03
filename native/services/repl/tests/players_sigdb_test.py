@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""0.2.0-dev.32.14 (pr-s5-hooks): the player table kiln.repl reads for a player socket's peer comes from the build (sigdb
+"""0.2.0-dev.32.16 (pr-s5-hooks): the player table kiln.repl reads for a player socket's peer comes from the build (sigdb
 @repl/ServerReceiveFn.players: repl/players.table, stride_shift, sockets, slot_mask, captured where ServerReceive's player
 loop finds a player's sockets) instead of kPlayerTableOffset/kPlayerEntryStride/kPlayerSocketsOffset/kPlayerSlotMask in
 messages.cpp. Read as files, never run.

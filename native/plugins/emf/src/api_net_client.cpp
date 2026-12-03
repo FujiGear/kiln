@@ -5,7 +5,7 @@
 // The three game calls and the GameClient's chat slot (emf/gc.chat, 0xF8) were checked upstream on the reviewed images,
 // since 0.2.0-dev.32.6 the qualification of the sigdb feature emf.net_client (client.d/emf-net.json): data, not a list here.
 // Where a consumed line's u32 result goes (emf/chat_add.value, 4) is captured from ChatLogAdd's own early-out since
-// 0.2.0-dev.32.14, not compiled in.
+// 0.2.0-dev.32.16, not compiled in.
 // The two hooks (ChatLogAdd, ClientOutboxFlush) are kiln.hooks v2 raw links owned by kiln-emf, so they share the one
 // detour per function with kiln.chat's and with other Kiln components', and ChatLogAdd runs after kiln.chat's. ChatClientSend
 // is not hooked: it is called directly. Links stay for process lifetime; shutdown turns their work off.

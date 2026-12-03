@@ -427,7 +427,7 @@ bool map_view(uintptr_t map, MapView* m) {
     return m->cap && (m->cap & (m->cap - 1)) == 0 && m->cap <= (1ull << 24) && m->count <= m->cap && b && k && v;
 }
 // The bytes map_view reads from a candidate header: where its farthest field ends, from the build's content/hmap.* captures
-// (the u32 count at +0x54 on every build so far: 0x58). Since 0.2.0-dev.32.14 the id-map scan's candidate size; 0: a field
+// (the u32 count at +0x54 on every build so far: 0x58). Since 0.2.0-dev.32.16 the id-map scan's candidate size; 0: a field
 // before the header's start, nothing to scan.
 uintptr_t map_header_extent() {
     const MapView m;

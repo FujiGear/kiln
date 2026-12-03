@@ -73,7 +73,7 @@ def check(path, side, doc):
     assert 0 < values["array"] <= 0x1000000 - 40 and values["array"] % 8 == 0
     assert 0 <= values["list"] <= 0x7f - 24 and values["list"] % 8 == 0
     assert values["list"] + 40 <= values["stride"] <= 0x10000 and values["stride"] % 8 == 0
-    # Since 0.2.0-dev.32.14 the allocator word comes from the list's own grow callback: the base-info initializer
+    # Since 0.2.0-dev.32.16 the allocator word comes from the list's own grow callback: the base-info initializer
     # stores limits/AltarUiGrow into the list's grow slot, it tail-calls limits/AltarUiGrowTail, and that reads the
     # word (and its inline-storage bit) at the list + limits/ui.allocator: the word after grow.
     assert values["allocator"] == values["grow"] - values["list"] + 8, values

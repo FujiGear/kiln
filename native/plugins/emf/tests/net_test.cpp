@@ -1069,7 +1069,7 @@ static void client_hooks() {
     CHECK(sent == before_reset);
 }
 // A consumed line's result, as the game's own early-out writes one: the code byte at +0 and a u32 at sigdb's
-// emf/chat_add.value (the ChatLogAdd displacement, not a number in kiln-emf since 0.2.0-dev.32.14), nothing else; on a
+// emf/chat_add.value (the ChatLogAdd displacement, not a number in kiln-emf since 0.2.0-dev.32.16), nothing else; on a
 // build whose capture says 8, at 8.
 static void client_result_layout() {
     for (const size_t value : {size_t{4}, size_t{8}}) {

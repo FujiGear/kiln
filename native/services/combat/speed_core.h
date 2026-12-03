@@ -44,7 +44,7 @@ struct Mark {
 
 // ---- the game's enums ----
 // The keen::actor::ActionSequenceTrigger numbers the routes compare and keen::ranged_weapon::WeaponType's Bow: since
-// 0.2.0-dev.32.14 by name from the build's reflection at on_ready (action_speed.cpp), never compiled in. -1: not read yet,
+// 0.2.0-dev.32.16 by name from the build's reflection at on_ready (action_speed.cpp), never compiled in. -1: not read yet,
 // or the build lacks the name; a trigger (u16) or a weapon type (u8) never equals -1, so that route keeps the game's
 // timing. Primary, Primary_Tap, Primary_Hold and Heavy are the attacks; Tool and SpecialAbility a tool's own swings (the
 // axe's and the pickaxe's skill swing; a weapon's special is not classified); ExternalAbortAndOverride is how
@@ -615,7 +615,7 @@ struct Layout {
     int64_t client_actor = 0;   // the same in client_update_animation_graph_2
     int64_t bow_params = -1;    // rbp-relative WeaponParameters at the bow site
     int64_t bow_type = 0, bow_charge = 8, bow_fire = 0x10;  // WeaponParameters fields
-    Routes routes;              // the trigger and weapon type numbers the routes compare (since 0.2.0-dev.32.14)
+    Routes routes;              // the trigger and weapon type numbers the routes compare (since 0.2.0-dev.32.16)
 };
 
 // What a hook needs from the process (action_speed.cpp: world/CurrentEntityId, kiln.client, the wrap marks).
@@ -632,7 +632,7 @@ struct Env {
     uint32_t now_ms = 0;
 };
 
-// The game's ActionSequenceTrigger names by number, for kiln.log: since 0.2.0-dev.32.14 the build's own (action_speed.cpp
+// The game's ActionSequenceTrigger names by number, for kiln.log: since 0.2.0-dev.32.16 the build's own (action_speed.cpp
 // fills them from kiln.types at on_ready, before the game runs; read-only after). A number without a name: "trigger N".
 inline std::vector<std::string>& trigger_names() {
     static std::vector<std::string> names;

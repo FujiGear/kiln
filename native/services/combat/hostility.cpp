@@ -80,7 +80,7 @@ struct Fns {
     StorageFn storage = nullptr;
     ReadFn read = nullptr;
     int64_t list_store = 0x110, ctx_impact = 0x40, acc_hierarchy = 0x168, root_field = 4;
-    int64_t var_offset = -1;  // ImpactVariable.offsetInBytes (sigdb combat/pvp.var_offset, since 0.2.0-dev.32.14)
+    int64_t var_offset = -1;  // ImpactVariable.offsetInBytes (sigdb combat/pvp.var_offset, since 0.2.0-dev.32.16)
 };
 Fns F;
 constexpr int64_t kCtxIter = 0x30;  // NativeCtx.iter_ctx: pinned by the combat-pvp patterns (mov rcx, [r8 + 0x30])

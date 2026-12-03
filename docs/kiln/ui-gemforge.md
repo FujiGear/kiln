@@ -89,7 +89,7 @@ Safety: the hooks (a link on the GEMS grid, a mid hook on the selected-row resol
 after each site's instruction bytes were compared with the measured ones (client 26430625) or proven against the game's
 exe file (since 27054636: the call before each test must call the game's count function, and the live call and test
 must equal the file's); a mismatch (another game build, another tool's hook there) turns the row off for the process
-and the forge stays the game's. Since 0.2.0-dev.32.14 no number of the game is compiled into this: the instructions
+and the forge stays the game's. Since 0.2.0-dev.32.16 no number of the game is compiled into this: the instructions
 each hook relies on are the ones sigdb's patterns pin in the exe file (the live code over each site must still equal
 the file's, so the client 26430625 shape now needs the exe file's bytes as the call shape does), and every offset the
 hooks read or write comes from the build (sigdb `ui/gemforge.selected`, `ui/view.*`, the selected view's frame slot

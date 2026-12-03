@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""0.2.0-dev.32.14 (pr-s5-hooks): the code kiln.items checks before it hooks the dye and gear-option sites is the sites'
+"""0.2.0-dev.32.16 (pr-s5-hooks): the code kiln.items checks before it hooks the dye and gear-option sites is the sites'
 sigdb patterns, closed by end symbols, instead of byte arrays compiled into dyes.cpp and item_info.h. Read as files, never run.
 
     python3 -I native/services/items/tests/checked_code_sigdb_test.py --exe <enshrouded.exe> --exe <enshrouded_server.exe> ...
@@ -29,7 +29,7 @@ from sigdb_check import Resolver  # noqa: E402
 
 checks = 0
 
-# the bytes dyes.cpp compared with read_original before 0.2.0-dev.32.14 (dyes/TintAction 15, items/InventoryRemoveItems 15,
+# the bytes dyes.cpp compared with read_original before 0.2.0-dev.32.16 (dyes/TintAction 15, items/InventoryRemoveItems 15,
 # PaletteGrid 14, PaletteBuild 13, RowCount 3, DetailCount 7) and item_info.h's pide_spawn_code (35, with captured holes)
 DYE_BYTES = {
     'dyes/TintAction': '48 89 5C 24 18 48 89 74 24 20 55 41 56 41 57',

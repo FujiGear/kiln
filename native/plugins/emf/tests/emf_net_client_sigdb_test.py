@@ -7,7 +7,7 @@
 Requires Capstone. No game code is run and no file is mutated. api_net_client.cpp hooks the client's ChatLogAdd and
 ClientOutboxFlush and calls ChatClientSend with the GameClient's chat system, GameClient+emf/gc.chat. Checked here:
 the names resolve once on this client; emf/gc.chat is the slot the game's own ClientOutboxFlush loads the chat system
-from before its calls (0xf8); emf/chat_add.value (since 0.2.0-dev.32.14) is where ChatLogAdd's own early-out writes
+from before its calls (0xf8); emf/chat_add.value (since 0.2.0-dev.32.16) is where ChatLogAdd's own early-out writes
 its result's u32 (4: api_net_client.cpp compiled in +4 before), and losing its capture turns off emf.net_client and
 nothing else; the feature's qualification (data, sigdb::qualified; the plugin asks
 KilnApi.feature("qualified/emf.net_client")) names this exe, with the values measured on it; the plugin compiles in

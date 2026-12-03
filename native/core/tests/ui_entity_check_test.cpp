@@ -44,7 +44,7 @@ constexpr const char* kClient = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1
 constexpr const char* kClientNew = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c";  // 27054636
 // What sigdb resolves on each measured build (ui_entity_check_sigdb_test.py checks these against the exes): the query
 // update's player slot, permission byte and iterator block (the raw disp8 of lea rdx,[rbp+block]) moved in 27054986
-// (and client 27054636, which carries its code). Since 0.2.0-dev.32.14 the lock helpers' enable flags, the candidate
+// (and client 27054636, which carries its code). Since 0.2.0-dev.32.16 the lock helpers' enable flags, the candidate
 // test's spark code and the sequence's track and event layout are sigdb's too (the same on every measured build);
 // `g_moved` stands in for a build measured with other values (ec_moved).
 std::map<std::string, int64_t> g_moved;
@@ -861,7 +861,7 @@ void ec_wait_fault_delivery() {
 }
 }  // namespace
 
-// A build measured with another layout (0.2.0-dev.32.14): the lock helpers' enable flags, the spark code and the
+// A build measured with another layout (0.2.0-dev.32.16): the lock helpers' enable flags, the spark code and the
 // sequence's track and event layout are each the build's own sigdb value, never a number compiled into Kiln.
 void ec_moved() {
     auto moved_build = [] {

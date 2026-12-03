@@ -171,7 +171,7 @@ both defaults and one warning in `kiln.log`; the chosen limits are logged at sta
 as they were at the step the game answered. It arrives some server steps later (four to six observed for a short walk).
 A pending request times out once both 10 seconds and 150 server steps have passed.
 
-Since 0.2.0-dev.32.14, `QueryPathPoint.Move` translates `RawMove` by the running game's `keen::ecs::PathMoveType` name, cached once. Kiln's public `QueryPathMove` numbers stay stable (`Walk` names the game's `Move`, `JumpAcross` its `JumpHorizontal`, and `WalkUnderWater` its `MoveOnWaterGround`). A missing or ambiguous name gives null for that point's `Move`, without holding other moves or path queries. `RawMove` is unchanged.
+Since 0.2.0-dev.32.16, `QueryPathPoint.Move` translates `RawMove` by the running game's `keen::ecs::PathMoveType` name, cached once. Kiln's public `QueryPathMove` numbers stay stable (`Walk` names the game's `Move`, `JumpAcross` its `JumpHorizontal`, and `WalkUnderWater` its `MoveOnWaterGround`). A missing or ambiguous name gives null for that point's `Move`, without holding other moves or path queries. `RawMove` is unchanged.
 
 ```csharp
 var result = await Queries.FindPath(new QueryPathRequest(anchor, from, to));

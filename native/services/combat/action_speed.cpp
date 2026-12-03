@@ -491,7 +491,7 @@ bool enum_value(const char* type, const char* name, int64_t* out) {
 void note(const char* what);  // below
 
 // The routes' trigger and weapon type numbers and kiln.log's trigger names, by name from the game's reflection (on_ready,
-// g_mu held; since 0.2.0-dev.32.14). A name the build lacks leaves its route at the game's timing, with a note.
+// g_mu held; since 0.2.0-dev.32.16). A name the build lacks leaves its route at the game's timing, with a note.
 void read_routes() {
     static const char kTrigger[] = "keen::actor::ActionSequenceTrigger";
     constexpr int64_t kU16 = std::numeric_limits<uint16_t>::max(), kU8 = std::numeric_limits<uint8_t>::max();
@@ -1015,7 +1015,7 @@ void on_ready() {
                 break;
             }
         }
-        // since 0.2.0-dev.32.14 by name, failing closed: the hands the sampler follows (keen::AttachmentSlot HandR,
+        // since 0.2.0-dev.32.16 by name, failing closed: the hands the sampler follows (keen::AttachmentSlot HandR,
         // HandL: slots of the captured hand buffer and bits of its 64-bit mask) and Kiln's views of
         // keen::ecs::CollisionEvent and keen::WorldTransform. A name the build lacks or a view that differs turns the
         // sampler off; action speed keeps working.

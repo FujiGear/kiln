@@ -436,7 +436,7 @@ void rx_jump_refusal() {
     reset(0, false, KILN_OK);
 }
 
-// ServerReceive's player table as the build's sigdb captures it (repl/players.*, since 0.2.0-dev.32.14); the fixture's
+// ServerReceive's player table as the build's sigdb captures it (repl/players.*, since 0.2.0-dev.32.16); the fixture's
 // constants answer these while g_players_known holds
 struct PlayersLayout {
     int64_t table, shift, sockets, mask;

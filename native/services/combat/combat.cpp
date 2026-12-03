@@ -2821,7 +2821,7 @@ void resolve() {
          E.actor_flags >= 0 ? " through the game's state test (override flag, on/off layers resolved)" : " raw bits (state test unresolved)");
     const bool singletons = g_api->size >= offsetof(KilnApi, singleton) + sizeof(void*) && g_api->singleton &&
                             g_api->server_world && feat("singletons");
-    // the attribute layout the game's add-to-attribute reads (since 0.2.0-dev.32.14 captured: @combat/AttrAdd.layout,
+    // the attribute layout the game's add-to-attribute reads (since 0.2.0-dev.32.16 captured: @combat/AttrAdd.layout,
     // inputs of combat.health): positive disp8 operands of those reads
     int64_t slot = -1, storage = -1, aflags = -1, count = -1;
     const auto disp8_pos = [](int64_t v) { return v >= 0 && v < 0x80; };  // a positive disp8 (x86-64 encoding)
@@ -2834,7 +2834,7 @@ void resolve() {
         E.attr_min = (std::max)({int64_t{sizeof(uint32_t)}, storage + int64_t{sizeof(uint16_t)}, aflags + 1, count + 1});
     }
     int64_t size = 0, kind = 0, flags = 0, hc = 0;
-    HitFields ent;  // the entity ids (since 0.2.0-dev.32.14 captured: @combat/HitConclusion.entities, inputs of combat.hits)
+    HitFields ent;  // the entity ids (since 0.2.0-dev.32.16 captured: @combat/HitConclusion.entities, inputs of combat.hits)
     g_hits_ok = g_health_ok && feat("combat.hits") && E.alloc_hit && E.apply_hit && E.conclusion && E.get_transform &&
                 cst("combat/hits.pool", &E.hits_pool) && cst("combat/hits.count", &E.hits_count) &&
                 cst("combat/hit.size", &size) && cst("combat/hit.kind", &kind) && cst("combat/hit.flags", &flags) &&
@@ -2917,7 +2917,7 @@ void report_vg_row() {
 }
 
 // ============================================================================ reflected layouts (on_ready) =======
-// Since 0.2.0-dev.32.14: what kiln.combat writes or tests that the build's reflection (kiln.types) describes is read
+// Since 0.2.0-dev.32.16: what kiln.combat writes or tests that the build's reflection (kiln.types) describes is read
 // here, once, before the game runs (on_ready precedes the game's entry point): Kiln's WorldTransform view, the two
 // transforms of a damage request's HitCandidate and the HitEventFlags bits it sets or reports. A name the build lacks
 // turns off only what needs it, with a kiln.log line; nothing falls back to a compiled value.
@@ -2955,7 +2955,7 @@ void resolve_reflected() {
 
 void KILN_CALL on_ready(void*) {
     // the factions the shelter's and the villager guard's rules compare (factions.h), by name from the build's reflection,
-    // before either reads them (since 0.2.0-dev.32.14); a missing name turns off the shelter (its on_ready) and the guard
+    // before either reads them (since 0.2.0-dev.32.16); a missing name turns off the shelter (its on_ready) and the guard
     kc::game_factions() = read_factions(kiln::game_enum::types(g_api));
     if (g_vg_on.load() && !kc::game_factions().players_known()) {
         g_vg_on.store(false);
@@ -2995,7 +2995,7 @@ void KILN_CALL on_ready(void*) {
     LOGI("attributes: kiln.types %s, kiln.assets %s", g_types_api ? "found" : "MISSING", g_assets_api ? "found" : "MISSING");
     g_changes = kiln_component_changes_find(g_api);  // 07 S7: Kiln's own attribute writes are named in component watches
     if (!g_deaths_ok) return;
-    // the event's own layout, by name (since 0.2.0-dev.32.14), and a record that fits the queue's blocks (evq.block_shift
+    // the event's own layout, by name (since 0.2.0-dev.32.16), and a record that fits the queue's blocks (evq.block_shift
     // is 8..16 here): without it no death is read
     if (std::string why; !died_layout(g_types_api, (int64_t{1} << E.evq_shift) - 8, &E.died_rec, &E.died_entity, &why)) {
         LOGW("%s: no death events", why.c_str());

@@ -2069,7 +2069,7 @@ void slots_basics() {
           "copy: the right frame number of another session is stale");
 }
 
-// Since 0.2.0-dev.32.14 the ItemSlot result's size is the build's (sigdb ui/slot.resultBytes), not a size of Kiln's: a
+// Since 0.2.0-dev.32.16 the ItemSlot result's size is the build's (sigdb ui/slot.resultBytes), not a size of Kiln's: a
 // build with a larger result installs; state bytes that overlap the rect or leave the result refuse.
 void slots_result_from_build() {
     prime_slots();

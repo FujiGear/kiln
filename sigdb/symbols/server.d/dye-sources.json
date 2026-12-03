@@ -54,7 +54,7 @@
       ]
     },
     "@dyes/TintPayEntry": {
-      "comment": "Since 0.2.0-dev.32.14: the entry of the payment kiln-items hooks (the register saves of items/InventoryRemoveItems, the 15 bytes kiln.items compared before it hooked there). Scoped to the symbol's start: dyes/TintPayRet's call captures items/InventoryRemoveItems, so the symbol resolves on that capture alone when its own pattern does not match; this probe keeps the entry checked then too. An input of crafting.dye_sources alone.",
+      "comment": "Since 0.2.0-dev.32.16: the entry of the payment kiln-items hooks (the register saves of items/InventoryRemoveItems, the 15 bytes kiln.items compared before it hooked there). Scoped to the symbol's start: dyes/TintPayRet's call captures items/InventoryRemoveItems, so the symbol resolves on that capture alone when its own pattern does not match; this probe keeps the entry checked then too. An input of crafting.dye_sources alone.",
       "find": [
         {
           "scope": { "symbol": "items/InventoryRemoveItems", "size": 15 },

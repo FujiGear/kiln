@@ -72,7 +72,7 @@
         "native/services/combat/action_speed.cpp:318-338"
       ],
       "confidence": "checked",
-      "note": "since 0.2.0-dev.32.14 the routes' trigger and weapon type numbers come from kiln.types by name (action_speed.cpp on_ready): a missing name leaves only the actions it names at the game's timing, with a note in the status"
+      "note": "since 0.2.0-dev.32.16 the routes' trigger and weapon type numbers come from kiln.types by name (action_speed.cpp on_ready): a missing name leaves only the actions it names at the game's timing, with a note in the status"
     },
     "combat.action_speed.client": {
       "kind": "sigdb-feature",
@@ -255,7 +255,7 @@
         "native/services/combat/action_speed.cpp:332"
       ],
       "confidence": "checked",
-      "note": "since 0.2.0-dev.32.14 Bow comes from kiln.types by name (action_speed.cpp on_ready): without it the bow keeps the game's durations"
+      "note": "since 0.2.0-dev.32.16 Bow comes from kiln.types by name (action_speed.cpp on_ready): without it the bow keeps the game's durations"
     },
     "combat.deaths": {
       "kind": "sigdb-feature",
@@ -272,7 +272,7 @@
         "native/services/combat/combat.cpp:2415-2418"
       ],
       "confidence": "checked",
-      "note": "walks the game's event queue blocks (evq.*) and the actor state for deaths; reads only. Since 0.2.0-dev.32.14 the death record's size and its dead entity id come from kiln.types at on_ready: without them only death events are off",
+      "note": "walks the game's event queue blocks (evq.*) and the actor state for deaths; reads only. Since 0.2.0-dev.32.16 the death record's size and its dead entity id come from kiln.types at on_ready: without them only death events are off",
       "inputs": {
         "layouts": [
           "keen::ecs::EntityDiedEvent@size",
@@ -423,7 +423,7 @@
         "native/services/combat/combat.cpp:2972-3009"
       ],
       "confidence": "checked",
-      "note": "since 0.2.0-dev.32.14 the entity ids come from @combat/HitConclusion.entities (inputs of this row only); Kiln's own damage requests also need the HitCandidate transforms and HitEventFlags bits from kiln.types (read at on_ready): without them damage() refuses alone and the hooks stay on"
+      "note": "since 0.2.0-dev.32.16 the entity ids come from @combat/HitConclusion.entities (inputs of this row only); Kiln's own damage requests also need the HitCandidate transforms and HitEventFlags bits from kiln.types (read at on_ready): without them damage() refuses alone and the hooks stay on"
     },
     "combat.hold_filter": {
       "kind": "managed-row",
@@ -542,7 +542,7 @@
         "native/services/combat/sampler_bind.h:70-78"
       ],
       "confidence": "guess",
-      "note": "the sampler's links are listed as installed; which of them change state (the hand capture looks read-only) was not read hook by hook. Since 0.2.0-dev.32.14 the hand slots (AttachmentSlot HandR/HandL), the collision event and the world transform are checked by name in kiln.types at on_ready: a mismatch turns only the sampler off (the game's own sampling stays)"
+      "note": "the sampler's links are listed as installed; which of them change state (the hand capture looks read-only) was not read hook by hook. Since 0.2.0-dev.32.16 the hand slots (AttachmentSlot HandR/HandL), the collision event and the world transform are checked by name in kiln.types at on_ready: a mismatch turns only the sampler off (the game's own sampling stays)"
     },
     "combat.pvp": {
       "kind": "sigdb-feature",
@@ -598,7 +598,7 @@
         "native/services/combat/hostility.cpp:184"
       ],
       "confidence": "checked",
-      "note": "since 0.2.0-dev.32.14 the impact variable's value offset comes from @combat/pvp.IsEnemy.args (the game's own isEnemy): without it these answers stay the game's"
+      "note": "since 0.2.0-dev.32.16 the impact variable's value offset comes from @combat/pvp.IsEnemy.args (the game's own isEnemy): without it these answers stay the game's"
     },
     "combat.pvp.masks": {
       "kind": "sigdb-feature",
@@ -730,7 +730,7 @@
         "native/services/combat/shelter.cpp:155-165"
       ],
       "confidence": "checked",
-      "note": "the row says available with the hit path; aggro and buffs are parts its text names; since 0.2.0-dev.32.14 the factions its rules compare come from kiln.types by name (combat.cpp on_ready): without one the shelter is off at on_ready with the names in its text and takes no hold"
+      "note": "the row says available with the hit path; aggro and buffs are parts its text names; since 0.2.0-dev.32.16 the factions its rules compare come from kiln.types by name (combat.cpp on_ready): without one the shelter is off at on_ready with the names in its text and takes no hold"
     },
     "combat.shelter.buffs": {
       "kind": "sigdb-feature",
@@ -823,7 +823,7 @@
         "native/services/content/villagercombat.hpp:38"
       ],
       "confidence": "checked",
-      "note": "since 0.2.0-dev.32.14 the players' side factions come from kiln.types by name (combat.cpp on_ready): without one the guard is off and its row is reported again before kiln.content's boot prepare reads it"
+      "note": "since 0.2.0-dev.32.16 the players' side factions come from kiln.types by name (combat.cpp on_ready): without one the guard is off and its row is reported again before kiln.content's boot prepare reads it"
     },
     "kiln.combat": {
       "kind": "service",

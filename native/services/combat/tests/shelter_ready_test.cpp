@@ -21,7 +21,7 @@ void on_ready();
 }
 }
 
-// argv[1] "no-factions" (since 0.2.0-dev.32.14): Ready on a build whose reflection lacks a keen::FactionType name the
+// argv[1] "no-factions" (since 0.2.0-dev.32.16): Ready on a build whose reflection lacks a keen::FactionType name the
 // rules compare (combat.cpp read none): the shelter turns off at Ready with the names in its row and status, and refuses
 // holds. Otherwise the factions are as all 7 builds have them and the row ends on kiln.world's reason.
 static std::string g_last;

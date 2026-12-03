@@ -22,7 +22,7 @@ static int g_fail = 0;
         }                                                                    \
     } while (0)
 
-// The entity fields as the build gives them (since 0.2.0-dev.32.14 sigdb's captures, never compiled in). The test's own
+// The entity fields as the build gives them (since 0.2.0-dev.32.16 sigdb's captures, never compiled in). The test's own
 // layout, not a game's: the filter reads where the fields say, so any layout inside the record does.
 constexpr HitFields kF = [] {
     HitFields f;

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Check kiln.combat's captured layouts against explicit static executable copies; never run the game.
 
-Run with --exe for each supported build (no installed-game defaults). Since 0.2.0-dev.32.14 two layouts kiln.combat
+Run with --exe for each supported build (no installed-game defaults). Since 0.2.0-dev.32.16 two layouts kiln.combat
 compiled in come from the game's own code: the attribute layout the health and attribute reads use
 (@combat/AttrAdd.layout, in the game's add-to-attribute) and the variable offset the player-against-player natives read
 (@combat/pvp.IsEnemy.args, in the game's isEnemy native). Per exe: each capture resolves to its historical value (no
@@ -20,7 +20,7 @@ from peimg import Image
 from sides import merged
 from sigdb_check import Resolver
 
-# probe -> (the values kiln.combat compiled in before 0.2.0-dev.32.14, the features whose code reads them)
+# probe -> (the values kiln.combat compiled in before 0.2.0-dev.32.16, the features whose code reads them)
 PROBES = {
     # engine.cpp: AttributeComponent storageOffset +4, flags +6 (bit 0 initialised), storageCount +7; the attribute
     # descriptor's u16 index +0xC. Read by every health and attribute read and write (combat.health's code).

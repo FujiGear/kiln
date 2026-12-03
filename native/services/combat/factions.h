@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // keen::FactionType numbers kiln.combat compares (the shelter's and the villager guard's hit rules, the shelter's aggro
-// scan and buff rule). Since 0.2.0-dev.32.14 they come by name from the build's reflection (kiln.types), read once by
+// scan and buff rule). Since 0.2.0-dev.32.16 they come by name from the build's reflection (kiln.types), read once by
 // combat.cpp's on_ready before the game runs (game_factions(); reflected_hit.h read_factions), never compiled in: -1
 // until read, or when the build lacks the name. A faction byte (0..255) never equals -1, so an unread number matches
 // nothing. The shelter and the villager guard turn themselves off while one they need is missing (players_known(),

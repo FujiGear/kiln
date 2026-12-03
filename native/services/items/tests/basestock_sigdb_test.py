@@ -11,7 +11,7 @@ for InventoryCraftingStock, the deposit's two unchecked reads (template byte, th
 follow the view, the code ranges basestock.cpp checks match .pdata and the pattern, the new rows capture no shared name, and
 a changed byte at any site disables this feature alone (every other feature of the full composed set unchanged).
 @stations/RebuildBaseStock.calls captures stations/AddToBaseStock, so the symbol resolves on that capture alone when its own
-pattern does not match: @stations/AddToBaseStock.entry (since 0.2.0-dev.32.14) keeps the record layout and base count Kiln's
+pattern does not match: @stations/AddToBaseStock.entry (since 0.2.0-dev.32.16) keeps the record layout and base count Kiln's
 call relies on checked at its start; a changed byte there leaves the symbol resolved and turns off the overlay alone.
 """
 import argparse
@@ -129,9 +129,9 @@ def main():
     paths = {'server': Path(args.server), 'client': Path(args.client)}
     src = (ROOT / 'native/services/items/basestock_logic.h').read_text()
     check(not re.search(r'k(?:RebuildReach|AddReach|StockReach|DepositBefore|DepositSize)\b', src),
-          'basestock_logic.h compiles in no reach or deposit range (since 0.2.0-dev.32.14 they are sigdb symbols)')
+          'basestock_logic.h compiles in no reach or deposit range (since 0.2.0-dev.32.16 they are sigdb symbols)')
     # the lengths kiln-items checks come from the loaded image's .pdata (function_extent); the reach each must cover is
-    # where the function's farthest sigdb pattern ends, a symbol of the build (since 0.2.0-dev.32.14)
+    # where the function's farthest sigdb pattern ends, a symbol of the build (since 0.2.0-dev.32.16)
     reach_of = {'stations/RebuildBaseStock': 'stations/RebuildBaseStockReach', 'stations/AddToBaseStock': 'stations/AddToBaseStockReach',
                 'stations/BaseStockForPlayer': 'stations/BaseStockForPlayerReach'}
     PDATA = {'stations/RebuildBaseStock': 0x18b, 'stations/AddToBaseStock': 0x174, 'stations/BaseStockForPlayer': 0x174}

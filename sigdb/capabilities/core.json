@@ -3180,7 +3180,7 @@
         "native/core/src/services/ui_values_service.cpp:634-687"
       ],
       "confidence": "checked",
-      "note": "the server decides the rows (Kiln.Abilities GemSources); the hooks go in at the first rows. Since 0.2.0-dev.32.14 every offset the hooks read or write is sigdb's (the selection, the view's fields, the view slot and the copy's last store, ui/gemforge.selectedViewLast); the instructions each mid relies on are pinned by its pattern and the live code must still be the exe file's there. The registers (esi/eax have, r15d cost, r10d material, rcx item) are fixed by those patterns"
+      "note": "the server decides the rows (Kiln.Abilities GemSources); the hooks go in at the first rows. Since 0.2.0-dev.32.16 every offset the hooks read or write is sigdb's (the selection, the view's fields, the view slot and the copy's last store, ui/gemforge.selectedViewLast); the instructions each mid relies on are pinned by its pattern and the live code must still be the exe file's there. The registers (esi/eax have, r15d cost, r10d material, rcx item) are fixed by those patterns"
     },
     "ui.hud.banner": {
       "kind": "sigdb-feature",
@@ -3203,7 +3203,7 @@
       ],
       "writes": [
         {
-          "what": "a banner pushed into the game's centre-message ring: the door-unlocked entry's type and sound with Kiln's text at the entry's fields as the game's drawers read them (since 0.2.0-dev.32.14), through the game's CenterMessagePush",
+          "what": "a banner pushed into the game's centre-message ring: the door-unlocked entry's type and sound with Kiln's text at the entry's fields as the game's drawers read them (since 0.2.0-dev.32.16), through the game's CenterMessagePush",
           "via": [
             "ui/CenterMessagePush",
             "@ui/CenterDrawNew",

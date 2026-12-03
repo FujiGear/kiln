@@ -448,7 +448,7 @@ def cases(client, server):
                              {"kViewOffer": VIEW["ClientInteractionOffer"][0],
                               "kViewLockState": VIEW["ClientInteractionLock"][0],
                               "kViewLock": VIEW["InteractionLock"][0]})
-            # since 0.2.0-dev.32.14 the fields are the build's by name (kiln.types), each of the width Kiln reads: the
+            # since 0.2.0-dev.32.16 the fields are the build's by name (kiln.types), each of the width Kiln reads: the
             # names are VIEW's (whose offsets the reflection check above compares on this build), the widths the dump's
             named = re.findall(r'ViewField kView[A-Za-z]+\{"keen::ecs::([A-Za-z]+)", "([A-Za-z]+)", (\d+)\}', source)
             self.assertEqual({(c, f) for c, f, _ in named}, {(c, f) for c, (_, fs) in VIEW.items() for f in fs})
@@ -514,7 +514,7 @@ def cases(client, server):
             self.assertIn("env().qualified(row, &q)", source)
             self.assertEqual(set(re.findall(r'"(ui\.entity_screens\.[a-z_]+)"', source)),
                              set(FEATURES) | {"ui.entity_screens.view_item", "ui.entity_screens.npc"})
-            # the screens by name (kiln.types keen::HudScreenType, since 0.2.0-dev.32.14); 1 (InGame) the setter's back
+            # the screens by name (kiln.types keen::HudScreenType, since 0.2.0-dev.32.16); 1 (InGame) the setter's back
             self.assertEqual(dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source)).get("kHudInGame"), str(HUD_INGAME))
             names = re.findall(r'"([A-Za-z]+)"', re.search(r"kHudNames\[\] = \{([^}]*)\}", source).group(1))
             self.assertTrue({"StorageChest", "FactoryCrafting", "FlameAltar"} <= set(names))

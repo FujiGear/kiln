@@ -82,7 +82,7 @@ struct SourcesFixture {
         fake::symbols["ui/GemForgeAffordSlot"] = slot;
         fake::symbols["ui/GemForgeAffordUpgrade"] = upgrade;
         fake::symbols["stations/client.UiAvailableCount"] = avail;  // resolves on every client (the call shape uses it)
-        // the view's fields as every client has them (sigdb ui/view.*; since 0.2.0-dev.32.14 the sources read them all)
+        // the view's fields as every client has them (sigdb ui/view.*; since 0.2.0-dev.32.16 the sources read them all)
         const std::pair<const char*, int64_t> view_fields[] = {
             {"ui/view.stride", 0x48}, {"ui/view.inventoryPage", 0}, {"ui/view.slotIndex", 4}, {"ui/view.item", 8},
             {"ui/view.count", 0x10},  {"ui/view.pide", 0x14},       {"ui/view.level", 0x24},  {"ui/view.rarity", 0x2c}};
@@ -409,7 +409,7 @@ void sources_tests() {
               "sources: client 26430625's shape: without the exe file's bytes the sites cannot be proven: off");
     }
     {
-        // Since 0.2.0-dev.32.14 every offset the hooks read and write is the build's: a build whose selection and view
+        // Since 0.2.0-dev.32.16 every offset the hooks read and write is the build's: a build whose selection and view
         // fields moved (selected key at +0x18, slot at +6, count +0x18, entity +0x1c, level +0x28, rarity +0x30) is
         // served at its own offsets, never at client 26430625's.
         SourcesFixture f;

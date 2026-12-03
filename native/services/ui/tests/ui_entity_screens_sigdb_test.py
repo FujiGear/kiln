@@ -673,7 +673,7 @@ def cases(client, server):
             self.assertIn('"ui.entity_screens/PlayerUiMerge"', source)
             self.assertIn('"ui.entity_screens"', source)
             self.assertEqual(re.findall(r'\{"(ui/entity_screens\.[a-z_]+)", (0x[0-9a-f]+)\}', source), [])
-            # since 0.2.0-dev.32.14 the HUD screens are the build's by name (kiln.types keen::HudScreenType): only the
+            # since 0.2.0-dev.32.16 the HUD screens are the build's by name (kiln.types keen::HudScreenType): only the
             # play data's empty byte and the setter's back (both pinned by ui/EntityScreenSetter's pattern) are numbers
             self.assertEqual(dict(re.findall(r"(kHud[A-Za-z]+) = (\d+)", source)), {"kHudNone": "0", "kHudInGame": "1"})
             self.assertIn('kHudNoUiName = "NoUi"', source)

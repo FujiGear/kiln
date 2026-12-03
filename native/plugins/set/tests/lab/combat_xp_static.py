@@ -4,7 +4,7 @@
 (docs/kiln/set.md "Lab tests"; the lab half is xp_probe.cpp + setxplab/). Reads the exes only, never runs them.
 
 The pattern and anchors are the catalog's as written: the xp entry's sigdb names and anchor offsets from
-native/plugins/set/src/contracts.cpp, their patterns from sigdb/symbols/server.d/set.json (since 0.2.0-dev.32.14). Per exe: TimeDateStamp (what GetGameBuild() reports and the catalog lists), every match of the
+native/plugins/set/src/contracts.cpp, their patterns from sigdb/symbols/server.d/set.json (since 0.2.0-dev.32.16). Per exe: TimeDateStamp (what GetGameBuild() reports and the catalog lists), every match of the
 pattern in every section (the catalog needs exactly one, in .text), the three anchors, the body up to the last anchor
 disassembled (capstone) with every rip-relative operand resolved to its section and loaded value, a leaf check (no
 call, no jump out, no memory write, no push/pop/lock), every direct reference to the entry (call/jmp/jcc rel32) in

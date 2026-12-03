@@ -106,7 +106,7 @@ servers 26430253, 27054986 and 27094742. A new build is a record entry after the
 
 The native client-Post observer copies the actual main-hand/action selection into an owned scalar snapshot tagged by
 actor, owner, generation, session and step. A missing, changed or older-than-one-step sample does not admit a tool.
-Since 0.2.0-dev.32.14 its actionbar index is read by the reflected names
+Since 0.2.0-dev.32.16 its actionbar index is read by the reflected names
 `keen::ecs::SlotSelection.actionbarSlotSelection` and `keen::ActionbarSlotSelection.index`. A missing field,
 wrong width or field outside the copied component refuses the held-tool observer, with a log reason; there is no
 old-offset fallback. As with any other observer refusal, the selector and brush-frame hooks that need it then stay

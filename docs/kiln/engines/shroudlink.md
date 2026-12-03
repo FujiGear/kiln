@@ -26,7 +26,7 @@ shroudlink. Kiln adds:
 - **status**: `kiln/state/shroudlink.json` (each mod DLL with `loaded`/`skipped` and the reason, the features that are
   on, and why any is off, the EML hand-over).
 - **chaining onto other hooks**: shroudlink's 14 game functions (its hook points) come from Kiln's sigdb, as
-  `shroudlink/<name>` (since 0.2.0-dev.32.14; `sigdb/symbols/server.d/shroudlink.json` holds shroudlink's own
+  `shroudlink/<name>` (since 0.2.0-dev.32.16; `sigdb/symbols/server.d/shroudlink.json` holds shroudlink's own
   signatures, so sigport carries them across game updates). Sigdb matches them against the code in the exe file, so
   when Kiln (or another mod) already hooked one, shroudlink's detour chains onto the existing one. On build 26430253
   this is the game-event dispatcher, which Kiln.Gameplay hooks.

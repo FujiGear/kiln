@@ -49,7 +49,7 @@ constexpr const char* kFeature = "ui.entity_check";
 constexpr const char* kQueryLabel = "ui.entity_check/QueryHook";
 constexpr const char* kGeometryLabel = "ui.entity_check/Geometry";
 // ui_entity_check_sigdb_test.py checks every value below against the exe bytes. The track and event layout, the
-// spark code and the helpers' enable flags are the build's sigdb values since 0.2.0-dev.32.14 (Layout below).
+// spark code and the helpers' enable flags are the build's sigdb values since 0.2.0-dev.32.16 (Layout below).
 constexpr uint32_t kOpenHudType = 0x30f29e01, kOpenHudScreen = 0x60;  // the OpenHudScreen event; its screen byte
 constexpr uint8_t kRefusedOut = 6;  // the candidate test's rules' refusal (ui/EntityCheckRefusal's pattern pins it)
 // bounds of the walk (data is never trusted): a longer sequence is refused, never judged on the part walked
@@ -66,7 +66,7 @@ constexpr const char* kFieldNames[] = {
     "ui/entity_check.lock_item",       "ui/entity_check.dyn_used",       "ui/entity_check.lock_permission",
     "ui/entity_check.toggle_extinguished", "ui/entity_check.lock_water", "ui/entity_check.lock_success",
     "ui/entity_check.seq_tracks",      "ui/entity_check.seq_count",
-    // since 0.2.0-dev.32.14: the buff and daytime helpers' enable flags (their own bodies), the candidate test's spark
+    // since 0.2.0-dev.32.16: the buff and daytime helpers' enable flags (their own bodies), the candidate test's spark
     // code (ui/EntityCheckSpark), the sequence's track stride (fixed: only ui/EntityCheckTracks' addressing scale holds
     // it) and the event walk's layout (ui/EntityCheckEventWalk: a track's event count, an event's payload, its stride)
     "ui/entity_check.buff_enable",     "ui/entity_check.daytime_enable", "ui/entity_check.spark_out",

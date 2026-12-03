@@ -190,7 +190,7 @@ struct Env {
     // keen::HudScreenType's value of `name` on the running build (kiln.types by name); -1 = not there (no kiln.types).
     int64_t (*hud_value)(const char* name) = nullptr;
     // An own field of the game's struct `type` by name on the running build (kiln.types): its offset and its type's size;
-    // false = not there (no kiln.types, no such type or field). kiln.ui.entityscreens' client view (0.2.0-dev.32.14).
+    // false = not there (no kiln.types, no such type or field). kiln.ui.entityscreens' client view (0.2.0-dev.32.16).
     bool (*type_field)(const char* type, const char* field, uint64_t* offset, uint32_t* size) = nullptr;
     // The game's toggleHudScreen fn(ctx, type) under a structured-exception guard; false = it faulted.
     bool (*call_map_toggle)(uintptr_t fn, uintptr_t ctx, uint8_t type) = nullptr;

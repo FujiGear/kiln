@@ -45,7 +45,7 @@ constexpr double kGuardFactor = 1.2;
 constexpr double kGuardFallback = 3.0;      // guardSetup.targetDistance when the template's value cannot be read
 constexpr uint32_t kReplaceMax = 3;         // a vanished waypoint is placed again this often, then the move is stuck
 // The game's numbers the rules compare: keen::enemy01::State's fight states and Guard, keen::FactionType's PlayerAlly
-// (docs/re/creatures.md). Since 0.2.0-dev.32.14 they are read by name from the running build's own reflection
+// (docs/re/creatures.md). Since 0.2.0-dev.32.16 they are read by name from the running build's own reflection
 // (kiln.types: api_orders.cpp), never compiled in, so a game update that renumbers them is followed; -1: not read.
 struct GameNames {
     int64_t combat = -1, controlled_by_attack = -1, hit = -1, circling = -1, block_projectile = -1, stunned = -1,

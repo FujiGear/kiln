@@ -189,7 +189,7 @@
       ]
     },
     "@ui/AmmoCatalogAccess": {
-      "comment": "Since 0.2.0-dev.32.14: data-reader operands, not a hook-site register/stack contract. Missing operands refuse only the catalog or held-context reader; never gate the shared selector installer.",
+      "comment": "Since 0.2.0-dev.32.16: data-reader operands, not a hook-site register/stack contract. Missing operands refuse only the catalog or held-context reader; never gate the shared selector installer.",
       "find": [
         {
           "scope": {
@@ -215,7 +215,7 @@
       ]
     },
     "@ui/AmmoCatalogMap": {
-      "comment": "Since 0.2.0-dev.32.14: data-reader operands, not a hook-site register/stack contract. Missing operands refuse only the catalog or held-context reader; never gate the shared selector installer.",
+      "comment": "Since 0.2.0-dev.32.16: data-reader operands, not a hook-site register/stack contract. Missing operands refuse only the catalog or held-context reader; never gate the shared selector installer.",
       "find": [
         {
           "scope": {
@@ -248,7 +248,7 @@
       ]
     },
     "@ui/AmmoHeldInfo": {
-      "comment": "Since 0.2.0-dev.32.14: data-reader operands, not a hook-site register/stack contract. Missing operands refuse only the catalog or held-context reader; never gate the shared selector installer.",
+      "comment": "Since 0.2.0-dev.32.16: data-reader operands, not a hook-site register/stack contract. Missing operands refuse only the catalog or held-context reader; never gate the shared selector installer.",
       "find": [
         {
           "scope": {

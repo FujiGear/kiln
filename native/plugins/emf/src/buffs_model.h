@@ -5,7 +5,7 @@
 // put onto what Kiln's services give:
 //  - a buff type is a keen::BuffType record of the one buff collection (the BuffRegistry's collection resource at sigdb
 //    gamedata/buffreg.collection; docs/re/gamedata.md; its `buffs` array), read field by field where this game build
-//    has the fields EMF reads (since 0.2.0-dev.32.14 from kiln.types, TypeLayout; before, EMF's compiled-in offsets:
+//    has the fields EMF reads (since 0.2.0-dev.32.16 from kiln.types, TypeLayout; before, EMF's compiled-in offsets:
 //    a 184-byte record, buffTypeId +0, slot +4, applyType +5, defaultLifeTime +8, name +0x10, description +0x20,
 //    isFoodPoison/hideInUi/showAsTag +0x30..0x32, despawnOnDeath +0x49, isSaved +0x4a, factionExcludeMask +0x5c,
 //    onTimeout +0x88, onTimeoutIsSet +0x98, the collection's buffs +0x18, as every build Kiln has a record of has them;

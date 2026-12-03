@@ -23,7 +23,7 @@
 using namespace kc::speed;
 
 // keen::actor::ActionSequenceTrigger and keen::ranged_weapon::WeaponType as all 7 builds reflect them (26430625 ..
-// 27093864, 26430253 .. 27094742). Since 0.2.0-dev.32.14 the DLL reads them by name at on_ready (action_speed.cpp); the
+// 27093864, 26430253 .. 27094742). Since 0.2.0-dev.32.16 the DLL reads them by name at on_ready (action_speed.cpp); the
 // host test pins the reflected numbers here.
 enum : uint16_t {
     kPrimary = 1, kPrimaryTap = 2, kPrimaryHold = 3, kHeavy = 4, kSecondary = 5, kToolTrigger = 6, kSpecialAbility = 15,
@@ -136,7 +136,7 @@ static void routes() {
     CHECK(classify(24, KILN_ACTION_MELEE, kRangedUnknown, kRoutes) == kNone && classify(24, KILN_ACTION_TOOL, kRangedUnknown, kRoutes) == kNone);
     // no item kind: the game's timing (eating, interacting, unarmed)
     CHECK(classify(kPrimary, kNone, kWeaponBow, kRoutes) == kNone);
-    // since 0.2.0-dev.32.14 the numbers are the build's, by name (Routes): nothing read, or a build without the names,
+    // since 0.2.0-dev.32.16 the numbers are the build's, by name (Routes): nothing read, or a build without the names,
     // routes nothing, and every action keeps the game's timing
     const Routes none;
     CHECK(!none.complete() && kRoutes.complete());
@@ -413,7 +413,7 @@ static void census() {
     SeqFrame odd(3, 400, 0x9999);
     seq_clock(odd.r, w.L, w.env(kAuthority, kProgSim), w.counters);
     CHECK(w.counters.summary().find("another trigger with an item Kiln does not classify (last 0x00009999) x1") != std::string::npos);
-    // a number the build's reflection does not name is "trigger N" (since 0.2.0-dev.32.14 the names are the build's)
+    // a number the build's reflection does not name is "trigger N" (since 0.2.0-dev.32.16 the names are the build's)
     trigger_names().resize(8);
     CHECK(w.counters.summary().find("trigger 8 with a melee weapon x3") != std::string::npos);
     trigger_names().clear();

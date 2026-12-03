@@ -21,7 +21,7 @@ static int g_fail = 0, g_checks = 0;
 
 constexpr uint32_t kGunther = 2022, kVukah = 2023, kPlayer = 1, kSkeleton = 2100, kHannah = 2024;
 constexpr uint8_t kVukahFaction = 3;
-// keen::FactionType's players' side as all 7 builds reflect it; since 0.2.0-dev.32.14 the DLL reads it by name (combat.cpp
+// keen::FactionType's players' side as all 7 builds reflect it; since 0.2.0-dev.32.16 the DLL reads it by name (combat.cpp
 // on_ready, factions.h); the host test sets it as the builds have it
 constexpr uint8_t kFactionPlayer = 7, kFactionAutomatedPlayer = 8, kFactionPlayerAlly = 11;
 
@@ -109,7 +109,7 @@ static void hits_by_him() {
     CHECK(decide(f, &c) == Verdict::Pass);
 }
 
-// Since 0.2.0-dev.32.14 the players' side is the build's, by name. Without it the guard is off (combat.cpp: its row says
+// Since 0.2.0-dev.32.16 the players' side is the build's, by name. Without it the guard is off (combat.cpp: its row says
 // which names are missing) and the rule here tells nothing by faction: a player id still is the players' side.
 static void factions_by_name() {
     int32_t c = 0;

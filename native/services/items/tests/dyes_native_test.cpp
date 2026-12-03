@@ -168,7 +168,7 @@ int main(){
  check(!server_ok.load()&&installs==0,"foreign live tint code refuses both hooks before installation");
  live_code=KILN_CODE_UNKNOWN;server_ok.store(false);installs=0;dyes_register();
  check(!server_ok.load()&&installs==0,"unreadable live tint code refuses both hooks");
- // Since 0.2.0-dev.32.14 the file's prologues are the sigdb patterns' (dyes/TintAction, items/InventoryRemoveItems):
+ // Since 0.2.0-dev.32.16 the file's prologues are the sigdb patterns' (dyes/TintAction, items/InventoryRemoveItems):
  // kiln.items reads no file bytes of its own, it only asks whether another module changed the live code.
  live_code=KILN_CODE_ORIGINAL;wrong_original=true;server_ok.store(false);installs=code_reads=state_reads=0;dyes_register();
  check(server_ok.load()&&installs==2&&code_reads==0&&state_reads>=2,"the sigdb patterns qualify the file prologues: no byte check of its own");
@@ -177,7 +177,7 @@ int main(){
  check(server_ok.load()&&installs==2&&code_reads==0&&state_reads>=2,"registry-managed live code permits both hooks");
  entry_hook.revoke();pay_hook.revoke();fail_entry=true;server_ok.store(false);dyes_register();
  check(!server_ok.load()&&!entry_hook&&!pay_hook,"entry installation failure revokes the unused payment link");fail_entry=false;
- // The checked client code ends where the build's sigdb dyes/client.*End symbols say (since 0.2.0-dev.32.14).
+ // The checked client code ends where the build's sigdb dyes/client.*End symbols say (since 0.2.0-dev.32.16).
  grid_at=0x3000;build_fn=reinterpret_cast<BuildFn>(0x4000);row_at=0x5000;detail_at=0x6000;
  build_end=0x4000+13;row_end=row_at+3;detail_end=detail_at+7;code_reads=0;
  check(client_code()&&code_reads==0,"pattern-qualified client grid builder and both count seams permit palette hooks");

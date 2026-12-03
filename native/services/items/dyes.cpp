@@ -34,7 +34,7 @@ kiln::MidHook2 row_hook,detail_hook;
 ActorFn actor_fn=nullptr;
 BuildFn build_fn=nullptr;
 uintptr_t pay_ret=0,grid_at=0,row_at=0,detail_at=0,app_at=0,wire_at=0;
-uintptr_t build_end=0,row_end=0,detail_end=0;  // sigdb dyes/client.*End: where the checked code ends (since 0.2.0-dev.32.14)
+uintptr_t build_end=0,row_end=0,detail_end=0;  // sigdb dyes/client.*End: where the checked code ends (since 0.2.0-dev.32.16)
 uint32_t play_local=0;  // PlayStateUi's local player entity, per build (sigdb ui/play.localEntity: 0x18 on 26430625, 0x20 on 27054636)
 std::atomic<bool> server_ok{false},ui_ok{false},faulted{false};
 bool server_feature=false,ui_feature=false;
@@ -80,7 +80,7 @@ bool read(void* out,const void* p,size_t n){__try {if(!p)return false;std::memcp
 bool write(void* p,const void* in,size_t n){__try {if(!p)return false;std::memcpy(p,in,n);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 template<class T> bool load(const void* p,size_t off,T* out){return p&&reinterpret_cast<uintptr_t>(p)<=UINTPTR_MAX-off&&read(out,static_cast<const uint8_t*>(p)+off,sizeof(T));}
 // Symbols describe the shipped executable, not another module's current edits. The exe file's bytes at each site are its
-// sigdb pattern's (since 0.2.0-dev.32.14 the pattern is the check: the dyes/* and items/InventoryRemoveItems patterns
+// sigdb pattern's (since 0.2.0-dev.32.16 the pattern is the check: the dyes/* and items/InventoryRemoveItems patterns
 // start with the entries, the dyes/client.*End symbols close the checked instructions). Refuse foreign/unreadable live
 // code before installing a hook; registry-owned detours remain valid after revocation.
 bool unmodified(uintptr_t at,size_t extent){

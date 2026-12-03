@@ -56,7 +56,7 @@
       ]
     },
     "@combat/pvp.IsEnemy.args": {
-      "comment": "isEnemy's argument read (since 0.2.0-dev.32.14): the variable behind an argument handle is at data ([ctx + 0x10]) + the program's ImpactVariable[handle & 0xFFFF].offsetInBytes (24-byte entries: lea rcx, [rax + rax*2] then [r10 + rcx*8 + var_offset]). Every wrapped native reads its arguments this way (kiln.combat.hostility's Vars::var)",
+      "comment": "isEnemy's argument read (since 0.2.0-dev.32.16): the variable behind an argument handle is at data ([ctx + 0x10]) + the program's ImpactVariable[handle & 0xFFFF].offsetInBytes (24-byte entries: lea rcx, [rax + rax*2] then [r10 + rcx*8 + var_offset]). Every wrapped native reads its arguments this way (kiln.combat.hostility's Vars::var)",
       "find": [
         {
           "scope": {

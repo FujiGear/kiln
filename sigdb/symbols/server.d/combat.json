@@ -11,7 +11,7 @@
       ]
     },
     "@combat/AttrAdd.layout": {
-      "comment": "the game's add-to-attribute (since 0.2.0-dev.32.14): AttrFind's descriptor gives the attribute's u16 index at desc + attr.desc_slot; the AttributeComponent is initialised when bit 0 of comp + attr.flags is set, its values start at comp + [u16 comp + attr.storage] (4 bytes each), attr.count of them (u8 comp + attr.count). kiln.combat's health and attribute reads and writes use the same layout",
+      "comment": "the game's add-to-attribute (since 0.2.0-dev.32.16): AttrFind's descriptor gives the attribute's u16 index at desc + attr.desc_slot; the AttributeComponent is initialised when bit 0 of comp + attr.flags is set, its values start at comp + [u16 comp + attr.storage] (4 bytes each), attr.count of them (u8 comp + attr.count). kiln.combat's health and attribute reads and writes use the same layout",
       "find": [
         {
           "scope": {

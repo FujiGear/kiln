@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln's view of a game struct against the build's reflection (kiln.types), by name (since 0.2.0-dev.32.14): the struct's
+// Kiln's view of a game struct against the build's reflection (kiln.types), by name (since 0.2.0-dev.32.16): the struct's
 // size and each field Kiln reads, where Kiln reads it and at its size. kiln.combat checks its views once at on_ready,
 // before the game runs; a view that differs (or a name the build lacks) turns off only what reads it. Header-only and
 // free of kiln.combat's internals, so action_speed.cpp, combat.cpp and the host tests share it (all in kiln-combat).

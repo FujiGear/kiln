@@ -58,7 +58,7 @@ struct FakeGame {
     }
 };
 
-// ImpactVariable.offsetInBytes as all 7 builds' isEnemy reads it (sigdb combat/pvp.var_offset since 0.2.0-dev.32.14).
+// ImpactVariable.offsetInBytes as all 7 builds' isEnemy reads it (sigdb combat/pvp.var_offset since 0.2.0-dev.32.16).
 constexpr int64_t kVarOffset = 0x0e;
 
 // An instance's variables: slot i at offset 16 * i (handles 0xFFFF0000 | i), the offset at `at` of each 24-byte entry.
@@ -239,7 +239,7 @@ void test_pair() {
     CHECK(rows.empty());  // census off: nothing recorded
 }
 
-// Since 0.2.0-dev.32.14 the variable offset is the build's (sigdb combat/pvp.var_offset). Not captured: no variable is
+// Since 0.2.0-dev.32.16 the variable offset is the build's (sigdb combat/pvp.var_offset). Not captured: no variable is
 // read, so every native runs as the game's; a build that moves it: the variables are read where it says.
 void test_var_offset() {
     auto s = two_teams();

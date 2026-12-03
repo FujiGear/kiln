@@ -38,7 +38,7 @@ int main() {
     fake_types::current = &wrong;
     t = fake_types::api(&wrong);
     check(kitems::item_info::level_range(&t) == -1, "a field that is not 8 bytes: unknown, never read as a range");
-    // createPide's spawn site (items/PideSpawn): since 0.2.0-dev.32.14 its sigdb pattern holds the whole sequence the mid
+    // createPide's spawn site (items/PideSpawn): since 0.2.0-dev.32.16 its sigdb pattern holds the whole sequence the mid
     // hook relies on (mov rcx,[rbp+pide.list] .. mov [rbp+0x88],rcx; pidEntity +0x54c on 26430253 / client 26430625,
     // +0x550 on 27054986, captured), and items/PideSpawnEnd closes it: kiln.items only asks kiln.hooks whether another
     // module changed [items/PideSpawn, items/PideSpawnEnd) before it hooks (qualified_range)

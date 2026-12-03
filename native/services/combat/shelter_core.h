@@ -35,7 +35,7 @@ namespace kc::shelter {
 constexpr uint32_t kMaxPlayer = 1023;  // player entities are 1..1023 (16 on a dedicated server: slot + 1)
 inline bool player_id(uint32_t e) { return e >= 1 && e <= kMaxPlayer; }
 // keen::FactionType of the players' side (Player, AutomatedPlayer, PlayerAlly), and of traps, hazards and the
-// environment, not of creatures (Environment, HitAll, HitOthers). Since 0.2.0-dev.32.14 the build's numbers by name
+// environment, not of creatures (Environment, HitAll, HitOthers). Since 0.2.0-dev.32.16 the build's numbers by name
 // (factions.h game_factions()). A source of a hazard faction is a creature only with an enemy's brain (DynamicAggro: the
 // HitOthers plant spitters, the Environment fish). On a build without one of the names the shelter takes no hold
 // (shelter.cpp), and the rules below drop nothing and clear no aggro.

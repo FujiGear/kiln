@@ -537,7 +537,7 @@ void on_ready() {
     if (!target_api()) LOGW("kiln.internal.world.aitarget is not here: no enemy's aggro is cleared (hits and buffs still are)");
     g_types = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), 1));
     if (g_types && g_types->header.size < offsetof(KilnTypesApi, type_field) + sizeof(void*)) g_types = nullptr;
-    // the factions every rule compares (combat.cpp read them from kiln.types before this, since 0.2.0-dev.32.14): without
+    // the factions every rule compares (combat.cpp read them from kiln.types before this, since 0.2.0-dev.32.16): without
     // one, no rule could tell an enemy from the players' side, so the shelter takes no hold (the row says which)
     if (g_hits && !factions_known()) {
         g_hits = false;

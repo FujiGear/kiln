@@ -12,7 +12,7 @@ advertise `0.6.20-kiln` as the implementation and API 48.
 The client side runs only on the client images its layout was reviewed on: the qualification of the sigdb feature
 `emf.net_client` (`sigdb/symbols/client.d/emf-net.json`: EMF upstream's three images and, since 0.2.0-dev.32.6, client
 27054636, whose ChatClientSend, ClientOutboxFlush and ChatLogAdd are client 26430625's instructions). The GameClient's
-chat system slot is captured from the game's own ClientOutboxFlush (`emf/gc.chat`, 0xf8), and, since 0.2.0-dev.32.14,
+chat system slot is captured from the game's own ClientOutboxFlush (`emf/gc.chat`, 0xf8), and, since 0.2.0-dev.32.16,
 where a consumed `#!emf1` line's result goes from ChatLogAdd's own early-out (`emf/chat_add.value`, 4: the code byte at
 +0, a u32 there; kiln-emf compiled in +4 before). Both are inputs of `emf.net_client` alone and are pinned per build
 in its qualification; `tests/emf_net_client_sigdb_test.py` checks them on each client exe and that losing the result

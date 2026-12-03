@@ -16,7 +16,7 @@ static void layout_tests() {
     assert(!(Layout{8, 24, 80, 32, 32}).valid(40, 48, 56));
     assert(!(Layout{8, 16, 64, 32, 32}).valid(40, 48, 56));
     assert(!(Layout{INT64_MAX, INT64_MIN, 80, 32, 32}).valid(40, 48, 56));
-    // limits/ui.allocator (since 0.2.0-dev.32.14): the grow callback's allocator word, the one after grow
+    // limits/ui.allocator (since 0.2.0-dev.32.16): the grow callback's allocator word, the one after grow
     assert(!(Layout{8, 16, 80, 32, 24}).valid(40, 48, 56));
     assert(!(Layout{8, 16, 80, 32, 40}).valid(40, 48, 56));
     assert(!(Layout{8, 16, 80, 32, -1}).valid(40, 48, 56));
@@ -141,7 +141,7 @@ void install_tests() {
     held.clear();
     missing = "hooks.read_original"; expect(KILN_CAP_REASON_SERVICE_MISSING); missing.clear();
     have_layout = false; expect(KILN_CAP_REASON_SYMBOL_MISSING); have_layout = true;
-    // Since 0.2.0-dev.32.14 the allocator word is the build's capture: without it, or with one that is not the word
+    // Since 0.2.0-dev.32.16 the allocator word is the build's capture: without it, or with one that is not the word
     // after grow, the guard stays out (nothing read, nothing installed) with the layout's reason.
     lost = "allocator"; expect(KILN_CAP_REASON_SYMBOL_MISSING); lost = {};
     assert(detail.find("layout could not be verified") != std::string::npos);

@@ -925,7 +925,7 @@
         "native/services/tools/ammo_runtime.inl:201"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.32.14. A data reader only, not an input of the shared selector installer. Missing captures refuse the reader with a core feature reason; existing list/pick/tool feature states are unchanged."
+      "note": "Since 0.2.0-dev.32.16. A data reader only, not an input of the shared selector installer. Missing captures refuse the reader with a core feature reason; existing list/pick/tool feature states are unchanged."
     },
     "ui.ammo.context": {
       "kind": "sigdb-feature",
@@ -944,7 +944,7 @@
         "native/services/tools/ammo_runtime.inl:282"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.32.14. A data reader only, not an input of the shared selector installer. Missing captures refuse the reader with a core feature reason; existing list/pick/tool feature states are unchanged."
+      "note": "Since 0.2.0-dev.32.16. A data reader only, not an input of the shared selector installer. Missing captures refuse the reader with a core feature reason; existing list/pick/tool feature states are unchanged."
     }
   }
 }

@@ -12,7 +12,7 @@ void arm(const KilnApi* api, KilnOwner owner);
 
 // The fill's operands describe the two neighboring UI array fields and the
 // fixed vector inside each base info. Check their relationships before using them.
-// `allocator` (sigdb limits/ui.allocator, since 0.2.0-dev.32.14) is relative to the list, as the list's own grow
+// `allocator` (sigdb limits/ui.allocator, since 0.2.0-dev.32.16) is relative to the list, as the list's own grow
 // callback reads it: the word after grow, and inside the base info's stride.
 struct Layout {
     int64_t array, count, stride, list, allocator;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.combat's reflected layouts (reflected_hit.h, since 0.2.0-dev.32.14), on the host over a fake kiln.types: Kiln's
+// kiln.combat's reflected layouts (reflected_hit.h, since 0.2.0-dev.32.16), on the host over a fake kiln.types: Kiln's
 // WorldTransform view, the HitCandidate transforms a damage request writes and the HitEventFlags bits, as the reflection
 // of every supported build has them (sigdb/types: client 26430625 .. server 27094742 agree). A name a build lacks or
 // moves turns off only what reads it: the transform view, damage requests, or one flag bit; never the others.
@@ -140,7 +140,7 @@ static bool all_bits(const HitBits& b) {
 }
 
 int main() {
-    // every supported build: everything on, the values Kiln compiled in before 0.2.0-dev.32.14
+    // every supported build: everything on, the values Kiln compiled in before 0.2.0-dev.32.16
     fake::build();
     Result r = resolve(fake::api());
     CHECK(r.transform_ok && r.dl.ok && r.dl.target_transform == 0x8 && r.dl.source_transform == 0x108 && all_bits(r.bits));
@@ -212,7 +212,7 @@ int main() {
     r = resolve(fake::api());
     CHECK(r.bits.killing_blow == 0x8000);
 
-    // EntityDiedEvent (the deaths program's queue records, since 0.2.0-dev.32.14): 16 bytes, deadEntityId +8 on every
+    // EntityDiedEvent (the deaths program's queue records, since 0.2.0-dev.32.16): 16 bytes, deadEntityId +8 on every
     // supported build; missing, moved out of the record or no entity id: no death is read (combat.deaths alone)
     {
         constexpr int64_t kBlock = 256 - 8;  // the records a queue block of 1 << 8 bytes holds (evq.block_shift's least)
@@ -243,7 +243,7 @@ int main() {
         CHECK(r.transform_ok && r.dl.ok && all_bits(r.bits));
     }
 
-    // check_view (reflected_view.h, since 0.2.0-dev.32.14), as combat.cpp checks Kiln's NetworkHealth view for the
+    // check_view (reflected_view.h, since 0.2.0-dev.32.16), as combat.cpp checks Kiln's NetworkHealth view for the
     // replicated health reads: every supported build matches; a size, a moved field, a field of another size, a missing
     // field or type, or no kiln.types: refused with the reason
     {

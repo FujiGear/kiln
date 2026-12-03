@@ -4,7 +4,7 @@
 // Covers: order, cancel, target, move with arrive and the guard hold at the waypoint, moving, every refusal with its
 // `why`, the broker's lease (admission, Active, preemption, failure, release and unbinding), death, despawn, a mod
 // that stopped, and the world closing. The enemy states and PlayerAlly come from a fake kiln.types (since
-// 0.2.0-dev.32.14 kiln-emf reads them by name): `orders_test renumbered` runs everything again on a game that
+// 0.2.0-dev.32.16 kiln-emf reads them by name): `orders_test renumbered` runs everything again on a game that
 // renumbered them, and a build without one of the names refuses orders and moves alone, with the name.
 #include "emf_internal.h"
 #include "fake_game_types.h"

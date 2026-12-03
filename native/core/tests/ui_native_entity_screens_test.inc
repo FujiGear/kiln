@@ -1661,7 +1661,7 @@ void es2_client_view() {
           "entity screens v2 client view: an NPC's crafting screen (v1) does not read it");
 }
 
-// Since 0.2.0-dev.32.14 the HUD screens are the running build's by name (kiln.types keen::HudScreenType) and the client
+// Since 0.2.0-dev.32.16 the HUD screens are the running build's by name (kiln.types keen::HudScreenType) and the client
 // view's fields its reflection's (ClientInteractionOffer.isOffered, InteractionLock.requiredItem/requiredPermission,
 // ClientInteractionLock.itemUsed): no number of Kiln's. kiln.types not loaded yet is no verdict; a build that renumbers
 // a screen gets its own number; a name or field the build lacks turns off only what needs it.

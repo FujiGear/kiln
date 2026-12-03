@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "The base-menu per-altar fill. The site is cmp r15,[r13+count] immediately before jae skips an invalid base. r13 is the UI state and r15 the base index. The operands describe the fixed altar vector inside each base info. Since 0.2.0-dev.32.14 the allocator word after grow (limits/ui.allocator) is captured from the list's own grow callback, which the base-info initializer stores in the grow slot.",
+  "comment": "The base-menu per-altar fill. The site is cmp r15,[r13+count] immediately before jae skips an invalid base. r13 is the UI state and r15 the base index. The operands describe the fixed altar vector inside each base info. Since 0.2.0-dev.32.16 the allocator word after grow (limits/ui.allocator) is captured from the list's own grow callback, which the base-info initializer stores in the grow slot.",
   "symbols": {
     "limits/AltarUiFill": {
       "find": [
@@ -23,7 +23,7 @@
       ]
     },
     "@limits/AltarUiInit": {
-      "comment": "Since 0.2.0-dev.32.14: the base-info initializer's loop (rcx = base info + 0x18) points each base's altar list at its inline storage ([rcx+0x10]), zeroes used ([rcx+0x18]) and the allocator word ([rcx+0x30]), sets the capacity ([rcx+0x20]) and stores limits/AltarUiGrow into the grow slot ([rcx+0x28]). The other lists' fields are wildcards.",
+      "comment": "Since 0.2.0-dev.32.16: the base-info initializer's loop (rcx = base info + 0x18) points each base's altar list at its inline storage ([rcx+0x10]), zeroes used ([rcx+0x18]) and the allocator word ([rcx+0x30]), sets the capacity ([rcx+0x20]) and stores limits/AltarUiGrow into the grow slot ([rcx+0x28]). The other lists' fields are wildcards.",
       "find": [
         {
           "pattern": "4C 8D 0D {limits/AltarUiGrow:rel32} 49 8B D7 4C 8D 05 ?? ?? ?? ?? 48 89 69 F8 33 C0 48 89 29 48 89 41 08 48 8D 41 38 48 89 41 10 48 8D 81 ?? ?? ?? ?? 48 89 81 ?? ?? ?? ?? 48 8D 81 ?? ?? ?? ?? 48 89 81 ?? ?? ?? ?? 48 89 69 30 48 89 69 18 48 C7 41 20 ?? 00 00 00 4C 89 49 28"
@@ -31,7 +31,7 @@
       ]
     },
     "@limits/AltarUiGrow.tail": {
-      "comment": "Since 0.2.0-dev.32.14: the altar list's grow callback (a leaf, no exception-table entry) tail-calls the array's grow (movzx r8d, r9b; jmp).",
+      "comment": "Since 0.2.0-dev.32.16: the altar list's grow callback (a leaf, no exception-table entry) tail-calls the array's grow (movzx r8d, r9b; jmp).",
       "find": [
         {
           "scope": {
@@ -43,7 +43,7 @@
       ]
     },
     "@limits/AltarUiGrowTail.allocator": {
-      "comment": "Since 0.2.0-dev.32.14: limits/ui.allocator, the list's allocator word relative to the list (the word after grow): the grow tests its inline-storage bit, and a growth past the inline storage with no allocator ((word & ~1) == 0) fails. The guard reads the same word to tell a full list that cannot grow.",
+      "comment": "Since 0.2.0-dev.32.16: limits/ui.allocator, the list's allocator word relative to the list (the word after grow): the grow tests its inline-storage bit, and a growth past the inline storage with no allocator ((word & ~1) == 0) fails. The guard reads the same word to tell a full list that cannot grow.",
       "find": [
         {
           "scope": {

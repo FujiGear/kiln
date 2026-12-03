@@ -19,7 +19,7 @@
 namespace ks = kc::sampler;
 namespace sp = kc::speed;
 
-// keen::AttachmentSlot HandR, HandL as all 7 builds reflect them; since 0.2.0-dev.32.14 the DLL reads them by name at
+// keen::AttachmentSlot HandR, HandL as all 7 builds reflect them; since 0.2.0-dev.32.16 the DLL reads them by name at
 // on_ready (action_speed.cpp, SLayout.hand_r / hand_l)
 constexpr uint32_t kHandR = 8, kHandL = 9;
 
@@ -302,7 +302,7 @@ static void capture_sweep_merge() {
     CHECK(g.st->counters.merged == 1);
 }
 
-// ---- since 0.2.0-dev.32.14 the hands are the build's (keen::AttachmentSlot by name): none read, nothing sampled ----
+// ---- since 0.2.0-dev.32.16 the hands are the build's (keen::AttachmentSlot by name): none read, nothing sampled ----
 static void hands_by_name() {
     {
         Game g;

@@ -13,7 +13,7 @@
 //    template's guardSetup.targetDistance (ai_get).
 //  - kiln.spawn: the hidden waypoint (EMF's own: the game's TestTransform template, not saved, not tracked).
 //  - kiln.world: positions, PlayerState.
-//  - kiln.types: the enemy01::State and FactionType numbers the rules compare, by name (since 0.2.0-dev.32.14; a build
+//  - kiln.types: the enemy01::State and FactionType numbers the rules compare, by name (since 0.2.0-dev.32.16; a build
 //    without one of them turns off enemy_order and enemy_move alone, with the name: orders_model.h GameNames).
 // Server-authoritative, as EMF: orders and moves are taken only inside a world callback on the server world (the host or
 // a dedicated server). A joined client's world is answered as EMF answers it: "not a server world (host only)", 0.

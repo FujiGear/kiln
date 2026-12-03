@@ -87,7 +87,7 @@ int main() {
     Def bounded; bounded.section=KILN_GD_SEQUENCES; bounded.data=16;
     for (int attempt=0; attempt<20; ++attempt) ensure_seq(bounded, 3);
     if (!bounded.sequence_failures[3].permanent) throw std::runtime_error("recoverable retries were unbounded");
-    // the id-map scan's candidate size is where the captured HashMap fields end (content/hmap.*, 0.2.0-dev.32.14): 0x58 with
+    // the id-map scan's candidate size is where the captured HashMap fields end (content/hmap.*, 0.2.0-dev.32.16): 0x58 with
     // the u32 count at +0x54 on every build so far; a moved count moves it, a field before the header scans nothing
     if (map_header_extent() != 0x58) throw std::runtime_error("the id-map header is not the captured fields' extent");
     {

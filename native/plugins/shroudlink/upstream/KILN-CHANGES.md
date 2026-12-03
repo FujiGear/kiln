@@ -85,7 +85,7 @@ stack, area deposit, give and take), the functions shroudlink hooks or calls dif
 the same stores (world system, context constructor and builder) or in fields shroudlink never reads (the event
 scheduler's program table, the running impact program's context).
 
-Hook points from Kiln's sigdb, inventory fields from kiln.types (0.2.0-dev.32.14, marked `kiln:`; Kiln's build
+Hook points from Kiln's sigdb, inventory fields from kiln.types (0.2.0-dev.32.16, marked `kiln:`; Kiln's build
 compiled in the 14 hook point signatures, the `init_ctx` alternative and two inventory component offsets, so a game
 update that moved one needed a new plugin build):
 

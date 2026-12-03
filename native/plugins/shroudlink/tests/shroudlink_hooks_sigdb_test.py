@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""kiln-shroudlink's hook points as sigdb names (since 0.2.0-dev.32.14), against explicit static executable copies.
+"""kiln-shroudlink's hook points as sigdb names (since 0.2.0-dev.32.16), against explicit static executable copies.
 
     python3 -I native/plugins/shroudlink/tests/shroudlink_hooks_sigdb_test.py --exe <enshrouded_server.exe> --exe ...
 

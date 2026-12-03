@@ -342,7 +342,7 @@ bool pide_install(const KilnApi* api, KilnOwner owner) {
     const bool sockets = api->feature(KilnStr{"gems.sockets", 12}) && cst("items/item.gem_override", &gem_override) &&
                          gem_override > g_category && gem_override < 0x1000;
     // the site as measured, with this build's ItemInfo.pidEntity (+0x54c on 26430253 / client 26430625, +0x550 on 27054986).
-    // Since 0.2.0-dev.32.14 items/PideSpawn's pattern holds the whole spawn sequence the hook relies on (the list's copies
+    // Since 0.2.0-dev.32.16 items/PideSpawn's pattern holds the whole spawn sequence the hook relies on (the list's copies
     // to the frame after it) and items/PideSpawnEnd closes it: only the live code in between is asked about here.
     int64_t pid_entity = 0;
     uintptr_t end = 0;

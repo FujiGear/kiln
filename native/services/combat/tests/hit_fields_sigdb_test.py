@@ -3,7 +3,7 @@
 """Check kiln.combat's captured hit-record entity fields against explicit static executable copies; never run the game.
 
 Run with --exe for each supported build (no installed-game defaults). Per exe: every entity field of a HitCandidate
-that kiln.combat's hit hooks read (target, root target, source, root source, impact id; since 0.2.0-dev.32.14) resolves
+that kiln.combat's hit hooks read (target, root target, source, root source, impact id; since 0.2.0-dev.32.16) resolves
 from @combat/HitConclusion.entities to its historical value (no fixed fallback), the captures are inputs of combat.hits
 alone (the hooks that read them), and losing the probe holds exactly the features that read them and nothing else.
 """
@@ -18,7 +18,7 @@ from peimg import Image
 from sides import merged
 from sigdb_check import Resolver
 
-# The values hold_filter.h compiled in before 0.2.0-dev.32.14 (kHitTarget .. kHitImpact).
+# The values hold_filter.h compiled in before 0.2.0-dev.32.16 (kHitTarget .. kHitImpact).
 EXPECTED = {
     'combat/hit.target': 0x94,
     'combat/hit.root_target': 0xA0,

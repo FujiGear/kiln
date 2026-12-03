@@ -170,7 +170,7 @@ int main() {
     const uint32_t health = gate.field_by_name("creatureState", "health");
     KilnGateKey stamped{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature,
                         kiln::entitystamp::spawn(true, client_spawn_time, 0)};
-    // since 0.2.0-dev.32.14 the replica is read only once on_ready found the build's NetworkHealth to be Kiln's view
+    // since 0.2.0-dev.32.16 the replica is read only once on_ready found the build's NetworkHealth to be Kiln's view
     KilnResult read_rc = gate.read(svc, health, &stamped, &v);
     check(read_rc != KILN_OK, "before on_ready's NetworkHealth check (or on a build where it differs) a joined client reads no "
                               "replicated health (rc " + std::to_string(read_rc) + ")");
