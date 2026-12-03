@@ -142,11 +142,15 @@ fn local_build(dir: &Path) -> Option<crate::direct::BuildCheck> {
     let sha = crate::filecache::sha256(&dir.join(super::game::EXE)).ok()?.to_ascii_lowercase();
     let policy = std::fs::read_to_string(dir.join("kiln/kiln.json"))
         .map(|text| crate::config::build_policy(&text, "server")).unwrap_or_default();
-    Some(crate::direct::BuildCheck {
-        short: sha.chars().take(12).collect(),
-        known: crate::direct::known_in_game(dir, "server", &sha).unwrap_or(false),
-        sha256: sha, from: "game".into(), policy,
-    })
+    let short: String = sha.chars().take(12).collect();
+    let known = crate::direct::known_in_game(dir, "server", &sha).unwrap_or(false);
+    // a build pack standing in for Kiln's data of this exe: as direct::build_check judges a game's (pr-s2)
+    let pack = pack_note(dir);
+    if !known && pack.as_ref().is_some_and(|p| p.used.is_some()) {
+        let verified = pack.as_ref().is_some_and(|p| p.verified);
+        return Some(crate::direct::BuildCheck { short, known: verified, sha256: sha, from: "pack".into(), policy, pack });
+    }
+    Some(crate::direct::BuildCheck { short, known, sha256: sha, from: "game".into(), policy, pack })
 }
 
 #[derive(Deserialize, Serialize)]
