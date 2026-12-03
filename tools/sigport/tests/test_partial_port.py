@@ -37,6 +37,31 @@ class BuildSpecificPort(unittest.TestCase):
                 '--prove-identical', '--table-bindings', str(root/'missing-bindings.json')])
             self.assertEqual(bad_proof, 2, 'bad proof inputs are not an incomplete-port exit 1')
 
+    def test_existing_new_build_probe_group_scores_every_matching_capture(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old, new = root/'old.exe', root/'new.exe'
+            build_pe(old, [([h('B8 11 22 33 44 C3')], True)])
+            build_pe(new, [([h('B8 55 66 77 88 C3')], True)])
+            scope = {'symbol': 'Fn', 'size': 6}
+            defs = root/'server.json'
+            defs.write_text(json.dumps({'symbols': {
+                'Fn': {'find': [{'pattern': 'B8 ?? ?? ?? ?? C3'}]},
+                '@mixed': {'find': [{'scope': scope, 'pattern': 'B8 {value:d32} C3'},
+                                   {'scope': scope, 'pattern': '55 66 77 88 C3'}]},
+                '@new_only': {'find': [{'scope': scope, 'pattern': 'B8 55 66 77 88 C3'}]}},
+                'constants': {'value': {}},
+                'features': {'feature': {'symbols': ['Fn', '@mixed', '@new_only'], 'constants': ['value']}}}))
+            out = root/'out'
+            rc = port.main(['--old', str(old), '--new', str(new), '--defs', str(defs), '--out', str(out),
+                            '--cache', str(root/'cache'), '--quiet'])
+            r = json.loads((out/'report.json').read_text())
+            self.assertEqual(rc, 0, r['summary'])
+            self.assertEqual(r['symbols']['@mixed']['confidence'], 1.0)
+            self.assertEqual(r['symbols']['@new_only']['confidence'], 1.0)
+            self.assertEqual(r['constants']['value']['confidence'], 1.0)
+            self.assertEqual(r['summary']['partial']['holds'], [])
+
     def test_incomplete_candidate_contains_the_reported_holds(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

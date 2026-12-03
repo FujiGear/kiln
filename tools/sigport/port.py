@@ -736,8 +736,10 @@ class Porter:
         initial, _, _ = Resolver(self.b.image, copy.deepcopy(self.doc)).run()
         self.new_rva.update({n: r['rva'] for n, r in initial.items() if r.get('ok') and 'rva' in r})
         existing = set()
+        new_only_names = {s.name for s in self.strats if s.old_hit is None and initial.get(s.name, {}).get('ok')}
         for s in self.strats:
-            if s.old_hit is not None or not initial.get(s.name, {}).get('ok'):
+            if not initial.get(s.name, {}).get('ok') or (s.old_hit is not None and
+                    not (s.probe and s.name in new_only_names)):
                 continue
             rng = self.new_range(s)
             hits = scan(self.b.img, s.rx, *rng) if rng else []
@@ -900,7 +902,10 @@ def build_report(porter, final_syms, final_consts, final_feats, min_conf, old_fi
         best = max((s for s in ss if s.new_pattern), key=lambda s: s.conf, default=None)
         conf = 0.0
         if name.startswith("@"):
-            conf = min(((s.conf if s.new_pattern else 0.0) for s in ss if s.old_hit is not None), default=0.0)
+            # A probe is an AND group, not alternative strategies. If its already-added new-build profile matches,
+            # score every new capture, including the ones with no old hit, rather than skipped old hits (or min([])).
+            scored = ss if all(s.method == 'existing' and s.new_pattern for s in ss) else [s for s in ss if s.old_hit is not None]
+            conf = min(((s.conf if s.new_pattern else 0.0) for s in scored), default=0.0)
         else:
             src = fin.get("source", "")
             if src.startswith("captured by "):

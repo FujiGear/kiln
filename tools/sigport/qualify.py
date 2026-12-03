@@ -690,10 +690,29 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
     # Absence of a record qualification already holds it. Do not emit a fake sigdb feature hold for a record-only
     # name: the core would ignore that hold. Keep the reason in the proof instead.
     record['holds'] = [h for h in record['holds'] if h['feature'] not in record_only]
+    partial = report.get('summary', {}).get('partial', {})
+    if not isinstance(partial, dict):
+        raise ValueError('invalid port holds: partial plan is not an object')
+    port_holds = partial.get('holds', [])
+    problems = build_record.hold_problems(port_holds, build_record.holdable_features(report['side'], Path(defs).parent), caps)
+    if problems:
+        raise ValueError('invalid port holds: ' + '; '.join(problems))
+    merged_holds = {build_record.hold_entry(h): h for h in record['holds']}
+    for h in port_holds:
+        kind, name = build_record.hold_entry(h)
+        # Keep the original object/reason exactly: kilnctl verifies each proposed hold survives marking.
+        merged_holds[(kind, name)] = h
+        record['qualified'].pop(name, None)
+        legacy.pop(name, None)
+        selected.discard(name)
+        if name in rows and not any(r['feature'] == name for r in refusals):
+            refusals.append({'feature': name, 'reason': h['reason']})
+    record['holds'] = [h for _, h in sorted(merged_holds.items())]
     proof = {'format': 1, 'side': report['side'], 'old_sha256': old.sha, 'sha256': new.sha,
              'scope': 'declared symbols, capture bodies, required features and direct-call closure; fresh .pdata/leaf CFG bounds',
              'features': rows, 'test_features': {n: r for n, r in sorted(stage.rows.items()) if n not in rows},
-             'refusals': refusals, 'qualified_features': sorted(selected), 'adapter_refusals': adapter_refusals,
+             'refusals': refusals, 'port_holds': port_holds,
+             'qualified_features': sorted(selected), 'adapter_refusals': adapter_refusals,
              'functions': {f'{a:x}:{b:x}': r for (a, b), r in sorted(stage.proven.items())},
              'pin_functions': {f'{a:x}:{b:x}': stage.body.cache[(a, b)]
                                for a, b in sorted({tuple(p) for t in tables if t['status'] == 'proven'
@@ -719,6 +738,7 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
     for name, r in rows.items():
         held = next((h['reason'] for h in refusals if h['feature'] == name), None)
         text.append(f"{'HELD' if held else 'QUALIFIED'} {name}: {held or 'every dependency identical; source qualification present'}")
+    text += [f"PORT HOLD {build_record.hold_entry(h)}: {h['reason']}" for h in port_holds]
     text += [f'RECORD ADAPTER {name}: {why}' for name, why in sorted(adapter_refusals.items())]
     text += [f"TEST {t['status']} {t['file']} {t['table']} ({t.get('scope', 'no proof')}): {t.get('reason', 'row generated')}" for t in tables]
     text.append(f"Qualified {len(selected)}/{len(rows)}; held {len(refusals)}; test rows {len(lines)}/{len(tables)}")

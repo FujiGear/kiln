@@ -461,7 +461,8 @@ Outputs are proposals, not a verified record and not modifications of live defin
   explicit feature `holds`. The writer creates an **unverified output-only candidate** at
   `builds/<side>/<new-sha>.json` with `build_record.py` and invokes its `qualify` command for each proven entry.
   `qualification-writer.json` records those command arguments. A refused record-only qualification is absent, so it
-  remains off; its reason is in the proof, not a fictitious sigdb feature hold. No repository record is edited.
+  remains off; its reason is in the proof, not a fictitious sigdb feature hold. Explicit holds from the port's
+  partial plan survive unchanged; a code qualification never silently clears them. No repository record is edited.
   A legacy core-only guard without a `"qualified/NAME"` literal uses the legacy adapter instead: the stage never
   bypasses `build_record.py qualify`'s name validation. `--writer record` holds such a guard with an adapter reason.
 - `qualifications.legacy.json` and `qualifications.patch`: new entries for the existing per-feature qualification
@@ -527,7 +528,9 @@ verified record: **port → gate → mark → registry proof** → summary → s
 
 Build-specific alternatives are ordinary `find` strategies, not a new runtime schema. `port.py` now accounts for
 an existing unique match on the new build even when that alternative has no site on the old build; the old alternative
-is preserved rather than regenerated over the hand port. This is a static match, not an identical-code proof.
+is preserved rather than regenerated over the hand port. For an already-matching new-build probe profile, every
+strategy in its AND group is scored, including captures with no old site; skipped old hits cannot manufacture a
+zero-confidence hold. This is a static match, not an identical-code proof.
 
 Then kilnctl writes `kiln/sigdb/builds/server/<sha>.json` with `"verified": true` into the instance (never replacing a
 verified record), preserving every proposed hold exactly, a copy for the repository into the port's folder, and the

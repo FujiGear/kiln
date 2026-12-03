@@ -70,6 +70,17 @@ class QualificationStage(unittest.TestCase):
         written = json.loads((self.d/'out/builds/server'/f'{self.nsha}.json').read_text())
         self.assertNotIn('feature', written.get('qualified', {}))
 
+    def test_qualification_writer_keeps_the_ports_explicit_holds(self):
+        self.report['summary'] = {'partial': {'holds': [{'feature': 'feature', 'reason': 'port fixture hold'}]}}
+        _, record, _ = self.run_stage()
+        self.assertEqual(record['qualified'], {})
+        self.assertIn({'feature': 'feature', 'reason': 'port fixture hold'}, record['holds'])
+        legacy = json.loads((self.d/'out/qualifications.legacy.json').read_text())
+        self.assertEqual(legacy, {})
+        self.report['summary']['partial']['holds'] = [{'feature': 'missing', 'reason': 'bad fixture'}]
+        with self.assertRaisesRegex(ValueError, 'invalid port holds'):
+            self.run_stage()
+
     def test_literal_change_holds_not_qualifies(self):
         build_pe(self.new, [([h('b8 02 00 00 00 c3')], True)])
         self.report['new']['sha256'] = sha256(self.new)
