@@ -50,7 +50,9 @@ maximum message size(%u) for game channel %u`, `channel %u tried to send %u mess
 
 ## Server side (dedicated server)
 
-- `GameServer+0x30` = the game's socket set: `[0]` session, `[2]` player table (0x20-byte entries, `handle & 0x3F`),
+- `GameServer+0x30` = the game's socket set: `[0]` session, `[2]` player table (0x20-byte entries, `handle & 0x3F`,
+  `+0` handle, `+0x10` `Socket*[25]`; ServerReceive's player loop reads it with `and r8d,0x3f; shl r8,5; add r8,[set+0x10];
+  cmp [r8],edi; …; mov r8,[r8+0x10]`, where sigdb captures all four: `@repl/ServerReceiveFn.players`, `repl/players.*`),
   `[5]` (+0x28) machine table (0x20-byte entries, `peer & 0x7F`: `+0` handle, `+0x10` `Socket*[25]`, `+0x18` count).
 - `GameServer+0x16A0`: 17 machine slots `{u32 peer handle; u8 flags}` (flag bit 0 = logged in; ChatSend's loop).
 - `ServerReceive(GameServer)` `0x7bdb20` (the GameServer frame's receive step, tick thread, before the sim step):

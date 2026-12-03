@@ -8,8 +8,8 @@
   "verified": true,
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
-    "symbols": 1732,
-    "constants": 1770,
+    "symbols": 1733,
+    "constants": 1774,
     "features": 403
   },
   "features": {
@@ -2554,6 +2554,10 @@
     "repl/obj.count": "0x11",
     "repl/obj.pred_ctx": "0x92c18",
     "repl/obj.stride": "0x125850",
+    "repl/players.slot_mask": "0x3f",
+    "repl/players.sockets": "0x10",
+    "repl/players.stride_shift": "0x5",
+    "repl/players.table": "0x10",
     "repl/world.objects": "0x15feea8",
     "repl/world.tick": "0xe19a9c",
     "respec/client.header.modrm": "0x8f",
@@ -5241,6 +5245,7 @@
       "date": "2026-12-03",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@repl/ServerReceiveFn.players": "static",
         "repl/ClientMachineDispatch": "static",
         "repl/ClientMachineFree": "static",
         "repl/ClientPlayerDispatch": "static",
@@ -5257,7 +5262,12 @@
         "repl/ServerReceiveFn": "static",
         "repl/Snapshot": "static"
       },
-      "constants": {},
+      "constants": {
+        "repl/players.slot_mask": "static",
+        "repl/players.sockets": "static",
+        "repl/players.stride_shift": "static",
+        "repl/players.table": "static"
+      },
       "features": {
         "repl.filter": "static",
         "repl.messages.client": "static",
