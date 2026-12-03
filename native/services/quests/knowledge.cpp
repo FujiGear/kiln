@@ -2706,6 +2706,7 @@ void install_hooks() {
 }
 
 void KILN_CALL on_ready(void*) {
+    ensure_layout();      // the game's quest layouts by name (kiln.types, sigdb): every service is loaded now
     roster_ready();       // the npcs.* rows
     report_share_rows();  // quests.catch_up, quests.experience_guard
     kiln::survivors::survivors_ready();  // kiln.survivors: services, the bed program, its rows

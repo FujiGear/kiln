@@ -75,6 +75,17 @@ clients, and its own quest engine can react to dialogue.
   dialogue lines (via kiln.gamedata, on demand). Texts are loca tags (client data): the server has no quest names.
 - **Fail soft**: six sigdb features; a missing part answers `KILN_ERR_UNAVAILABLE`; with `quests.knowledge` off the
   service is not published. Every call into the game and every read of game memory is SEH-guarded.
+- **Layouts from the build** (since 0.2.0-dev.32.14): the boot build's resources (the knowledge maps and objects, the
+  journal, the NPC collection, NPC templates and dialogue lines, `KnowledgeQueryData`) are read and written with the
+  running build's own layout: every field offset, struct size, base class and enum number (`KnowledgeType`,
+  `KnowledgeQueryDataType`, `CompareOperator`) by name through kiln.types, and where a `BlobArray` keeps its count
+  from the game's own static-map lookups (sigdb `quests/blob.count`, probe `@quests/StaticFind.blob`, part of
+  `quests.knowledge`). The layout is read once every service is loaded (`ensure_layout`, at `on_ready` and before
+  any build). A part that does not read (a name missing, a field of another size, a base class changed) is off with
+  its reason, and only what needs it refuses with that reason ("the game's journal layout does not read on this build
+  (keen::JournalEntryResource.voiceover is missing)"): nothing is built with an older layout. All seven supported
+  builds give the same values as the literals they replace (`native/services/quests/tests/quest_layout_types_test.py
+  --exe <static copy> ...` proves each name on each exe without running it).
 
 ## Names
 | Name | Means |

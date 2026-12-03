@@ -555,6 +555,16 @@ running build**.
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
 
+Since 0.2.0-dev.32.14 kiln.knowledge's quest builders (`native/services/quests/questbuild.cpp`) read every layout they
+write by name: five tables (constants, sizes, fields with the width Kiln reads, base classes, enum values) resolved
+through kiln.types once all services are loaded, plus `quests/blob.count`, the `BlobArray` count's offset captured
+from the game's `StaticWorldFind` / `StaticPlayerFind` (`@quests/StaticFind.blob`, two strategies, in
+`quests.knowledge`). A row that does not resolve turns off only the parts that use it (knowledge, journal, NPC roster,
+template, dialogue line, knowledge query, dialogue event), with the row named. `native/services/quests/tests/
+quest_layout_types_test.py --exe <static-copy> ...` parses the same tables, resolves each row on each exe as
+`kiln_game_enum.hpp` does, checks every build gives one value equal to the host tests' fixture
+(`tests/quest_layout_fixture.h`) and the replaced literal, and that a lost capture holds `quests.knowledge`.
+
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
 services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game; tests, cook tools, the C ABI headers

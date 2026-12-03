@@ -30,8 +30,11 @@ template <class T>
 bool rd(uintptr_t a, T* out) {
     return a && copy_guarded(out, reinterpret_cast<const void*>(a), sizeof(T));
 }
-// A BlobArray / BlobString field {i32 self-relative offset, u32 count} at `field`: the element base (0 when empty).
+// A BlobArray / BlobString field {i32 self-relative offset, u32 count at sigdb quests/blob.count} at `field`: the
+// element base (0 when empty).
 bool blob(uintptr_t field, uintptr_t* base, uint32_t* count);
+// The game's quest layouts (questbuild.h qb::layout()), read once all services are loaded (native_pack.cpp).
+void ensure_layout();
 
 // ---- catalog (catalog.cpp): names, NPC roster, journal, query db; built on the tick thread at the world's first step.
 struct CatNpc {

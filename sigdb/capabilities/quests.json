@@ -160,11 +160,29 @@
       "writes": [
         {
           "what": "boot packs' quests and NPCs applied",
-          "at": "native/services/quests/native_pack.cpp:901"
+          "constants": [
+            "quests/blob.count"
+          ],
+          "layouts": [
+            "keen::GameKnowledgeResource@size",
+            "keen::KnowledgeObjectResource.type",
+            "keen::JournalQuestResource@size",
+            "keen::JournalEntryResource@size",
+            "keen::NpcResource@size",
+            "keen::ecs::TemplateResource.components",
+            "keen::NpcDialogOptionResourceBase.knowledgeUnlockOperations",
+            "keen::KnowledgeQueryData@size"
+          ],
+          "enums": [
+            "keen::KnowledgeType.Flags",
+            "keen::KnowledgeQueryDataType.SimpleCount",
+            "keen::CompareOperator.Equals"
+          ],
+          "at": "native/services/quests/native_pack.cpp:936"
         }
       ],
       "evidence": [
-        "native/services/quests/native_pack.cpp:901"
+        "native/services/quests/native_pack.cpp:936"
       ],
       "confidence": "guess",
       "note": "quest and NPC data packs applied at boot into the game's data"
@@ -362,12 +380,12 @@
       "writes": [
         {
           "what": "NPC body templates",
-          "at": "native/services/quests/native_pack.cpp:1003"
+          "at": "native/services/quests/native_pack.cpp:1038"
         }
       ],
       "evidence": [
-        "native/services/quests/native_pack.cpp:908",
-        "native/services/quests/native_pack.cpp:1003"
+        "native/services/quests/native_pack.cpp:943",
+        "native/services/quests/native_pack.cpp:1038"
       ],
       "confidence": "guess",
       "note": "NPC bodies of packs (templates registered at boot)"

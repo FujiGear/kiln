@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Prove the quest layouts kiln.knowledge reads by name (since 0.2.0-dev.32.14) on explicitly supplied static exe copies,
+never by execution: every row of questbuild.cpp's layout tables resolves on each build as kiln_game_enum.hpp resolves
+it, with the width Kiln reads; every build gives the same value; that value is the fixture's (quest_layout_fixture.h,
+which the host tests build with) and the literal it replaced. quests/blob.count is captured from the game's code on
+each build, and a missing capture holds quests.knowledge.
+
+    python3 native/services/quests/tests/quest_layout_types_test.py --exe <copy>/enshrouded.exe [--exe ...]
+
+No installed-game defaults; the reflection is read in memory (tools/kfc refl.extract), nothing is cached.
+"""
+import argparse
+import copy
+import re
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+sys.path.insert(0, str(ROOT / 'tools/sigport'))
+sys.path.insert(0, str(ROOT / 'tools/kfc'))
+from peimg import Image  # noqa: E402
+from sides import merged  # noqa: E402
+from sigdb_check import Resolver  # noqa: E402
+from kfc.refl import extract  # noqa: E402
+
+K_TYPEDEF, K_STRUCT, K_ENUM, K_BM64 = 0x11, 0x12, 0x0C, 0x10
+FEATURE = 'quests.knowledge'
+PROBE = '@quests/StaticFind.blob'
+# The literals 0.2.0-dev.32.13 compiled in (questbuild.cpp/.h), by the layout member that replaces them.
+REPLACED = {
+    'blob_count': 4, 'world_obj': 12, 'player_obj': 24, 'know_player': 0x18, 'quest_size': 44, 'step_size': 72,
+    'npc_size': 136, 'init_size': 68, 'transition_size': 64, 'farewell_size': 64, 'option_size': 68,
+    'dialog_resource': 0x14, 'kt_bool': 0, 'kt_counter': 1, 'kt_flags': 2, 'qt_extern': 0, 'qt_bool': 1, 'qt_count': 2,
+    'qt_flag': 3, 'cmp_greater': 0, 'cmp_less': 1, 'cmp_equals': 2, 'query_size': 12, 'npc_debug_name': 0x80,
+}
+
+
+def tables():
+    s = (HERE.parent / 'questbuild.cpp').read_text()
+
+    def body(name):
+        return re.search(r'const \w+ ' + name + r'\[\] = \{(.*?)\n\};', s, re.S).group(1)
+    return {
+        'const': re.findall(r'\{[^{}]*?"([^"]+)", &Layout::(\w+)\}', body('kConstRows')),
+        'size': re.findall(r'\{[^{}]*?"([^"]+)", &Layout::(\w+)\}', body('kSizeRows')),
+        'field': re.findall(r'\{[^{}]*?"([^"]+)", "([^"]+)", (k\w+), &Layout::(\w+)\}', body('kFieldRows')),
+        'base': re.findall(r'\{[^{}]*?"([^"]+)", "([^"]+)"\}', body('kBaseRows')),
+        'enum': re.findall(r'\{[^{}]*?"([^"]+)", "([^"]+)", &Layout::(\w+)\}', body('kEnumRows')),
+    }
+
+
+def fixture():
+    s = (HERE / 'quest_layout_fixture.h').read_text()
+
+    def body(name):
+        return re.search(r'k' + name + r'\[\] = \{(.*?)\n\};', s, re.S).group(1)
+    return {
+        'const': {n: int(v) for n, v in re.findall(r'\{"([^"]+)", (\d+)\}', body('Constants'))},
+        'size': {t: int(v) for t, v in re.findall(r'\{"([^"]+)", (\d+)\}', body('Sizes'))},
+        'field': {(t, f): (int(a), int(z)) for t, f, a, z in re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (\d+)\}', body('Fields'))},
+        'base': dict(re.findall(r'\{"([^"]+)", "([^"]+)"\}', body('Bases'))),
+        'enum': {(t, n): int(v) for t, n, v in re.findall(r'\{"([^"]+)", "([^"]+)", (-?\d+)\}', body('Values'))},
+    }
+
+
+class Types:
+    """What kiln.types answers on one build (kiln_game_enum.hpp: field, type_size, value; KilnTypeInfo.inner)."""
+
+    def __init__(self, exe):
+        self.by = {t['name']: t for t in extract(exe)['types']}
+
+    def strip(self, name):
+        t = self.by.get(name)
+        for _ in range(8):
+            if t is None or t['kind'] != K_TYPEDEF:
+                return t
+            t = self.by.get(t['inner'])
+        return None
+
+    def size(self, name):
+        t = self.by.get(name)
+        return t['size'] if t else 0
+
+    def field(self, type_, name):
+        st = self.strip(type_)
+        if not st or st['kind'] != K_STRUCT:
+            return None
+        for f in st.get('fields', []):
+            if f['name'] == name:
+                ft = self.strip(f['type'])
+                return None if ft is None else (f['offset'], ft['size'])
+        return None
+
+    def base(self, name):
+        t = self.by.get(name)
+        return t['inner'] if t and t['kind'] == K_STRUCT else None
+
+    def value(self, type_, name):
+        t = self.strip(type_)
+        if not t or not K_ENUM <= t['kind'] <= K_BM64:
+            return -1
+        return next((v['value'] for v in t.get('values', []) if v['name'] == name), -1)
+
+
+def width_ok(width, size, blob, query):
+    return {'kByte': size >= 1, 'kWord': size == 4, 'kBlob': size >= blob + 4, 'kQueryData': query and size == query,
+            'kRef': size == 16, 'kAny': True}[width]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--exe', type=Path, action='append', required=True)
+    args = parser.parse_args()
+    rows, fix = tables(), fixture()
+    assert all(rows.values()), 'questbuild.cpp layout tables did not parse'
+    checks, seen = 0, {}
+    for exe in args.exe:
+        build = exe.parent.name
+        side = 'server' if 'server' in build else 'client'
+        image = Image(exe)
+        doc = merged(ROOT / f'sigdb/symbols/{side}.json')
+        assert PROBE in doc['features'][FEATURE]['symbols'] and 'quests/blob.count' in doc['features'][FEATURE]['constants']
+        assert 'value' not in doc['constants']['quests/blob.count'], 'quests/blob.count is a capture, not compiled data'
+        test = 'test.quests.layout'
+        doc['features'][test] = {'symbols': [PROBE], 'constants': ['quests/blob.count']}
+        _, constants, features = Resolver(image, doc).run()
+        got = {}
+        for name, member in rows['const']:
+            c = constants.get(name, {})
+            assert c.get('ok'), f'{build}: {name}: {c}'
+            got[member] = c['value']
+            checks += 1
+        assert features[test], f'{build}: the blob capture did not resolve'
+        # a rewritten lookup: the capture is gone, quests.knowledge holds (and the builders refuse: quest_layout_test)
+        changed = copy.deepcopy(doc)
+        changed['symbols'][PROBE]['find'] = [{'pattern': 'DE AD BE EF 11 22 33 44 55 66 77 88'}]
+        _, held_c, held = Resolver(image, changed).run()
+        assert not held[test] and not held[FEATURE] and not held_c.get('quests/blob.count', {}).get('ok'), \
+            f'{build}: a lost blob capture must hold {FEATURE}'
+        checks += 2
+
+        types = Types(exe)
+        blob, query = got['blob_count'], types.size('keen::KnowledgeQueryData')
+        for t, member in rows['size']:
+            got[member] = types.size(t)
+            assert got[member] and got[member] == fix['size'][t], f'{build}: sizeof {t} = {got[member]}'
+            checks += 1
+        for t, f, width, member in rows['field']:
+            r = types.field(t, f)
+            assert r is not None, f'{build}: {t}.{f} is missing'
+            assert width_ok(width, r[1], blob, query), f'{build}: {t}.{f} is {r[1]} bytes ({width})'
+            assert r == fix['field'][(t, f)], f'{build}: {t}.{f} = {r}, fixture {fix["field"][(t, f)]}'
+            got[member] = r[0]
+            checks += 1
+        for t, b in rows['base']:
+            assert types.base(t) == b == fix['base'][t], f'{build}: {t} derives from {types.base(t)}'
+            checks += 1
+        for t, n, member in rows['enum']:
+            got[member] = types.value(t, n)
+            assert 0 <= got[member] <= 255 and got[member] == fix['enum'][(t, n)], f'{build}: {t}::{n} = {got[member]}'
+            checks += 1
+        assert got['blob_count'] == fix['const']['quests/blob.count']
+        assert types.field('keen::WorldKnowledgeMap', 'keys') == types.field('keen::PlayerKnowledgeMap', 'keys')
+        assert types.size('keen::KnowledgeId') == 4 and types.size('keen::LocaTagId') == 4
+        for member, value in REPLACED.items():
+            assert got[member] == value, f'{build}: {member} = {got[member]}, the replaced literal was {value}'
+            checks += 1
+        for other, values in seen.items():
+            assert values == got, f'{build} differs from {other}: ' + str({k: (v, values[k]) for k, v in got.items() if values[k] != v})
+        seen[build] = got
+        print(f'PASS {build}: {len(got)} layout values = fixture = the replaced literals; lost capture holds {FEATURE}',
+              flush=True)
+    print(f'quest layout: {checks} checks passed across {len(args.exe)} static exes, all identical')
+
+
+if __name__ == '__main__':
+    main()

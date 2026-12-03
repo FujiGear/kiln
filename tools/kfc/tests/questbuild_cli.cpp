@@ -13,6 +13,7 @@
 #include <sstream>
 
 #include "questpack.h"
+#include "tests/quest_layout_fixture.h"
 #include "bodypack.h"
 #include "motionclose.h"
 
@@ -31,6 +32,7 @@ static void spit(const fs::path& p, const void* d, size_t n) {
 }
 
 int main(int argc, char** argv) {
+    quest_fixture::use();  // the layouts every supported build has (quest_layout_types_test.py)
     fs::path res, names, out, body, body_spec;
     std::vector<fs::path> mod_dirs;
     uint32_t roster_max = 0;  // --roster-max 128: as a side where the roster's second page installs (default 64)

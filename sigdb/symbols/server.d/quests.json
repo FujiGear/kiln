@@ -16,6 +16,13 @@
         }
       ]
     },
+    "@quests/StaticFind.blob": {
+      "comment": "Since 0.2.0-dev.32.14: where a BlobArray header keeps its count, as the game's own static-map lookups read it (StaticWorldFind and StaticPlayerFind: mov ecx, [rcx+count] on the bucket array, then movsxd rax, [rbx], the offset at the field). kiln-quests reads every BlobArray and BlobString of the knowledge, journal, roster and template resources with it (questbuild.h Layout, knowledge.cpp blob, roster.cpp read_span).",
+      "find": [
+        { "scope": { "symbol": "quests/StaticWorldFind", "size": 32 }, "pattern": "40 53 48 8B D9 45 33 C0 8B 49 {quests/blob.count:d8} 85 C9 75 ?? 41 8B C0 5B C3 48 63 03" },
+        { "scope": { "symbol": "quests/StaticPlayerFind", "size": 32 }, "pattern": "40 53 48 8B D9 45 33 C0 8B 49 {quests/blob.count:d8} 85 C9 75 ?? 41 8B C0 5B C3 48 63 03" }
+      ]
+    },
     "@quests/Apply.player": {
       "find": [
         {
@@ -200,7 +207,10 @@
     "quests/journal.quests": {},
     "quests/npcreg.version": {},
     "quests/npcreg.npcs": {},
-    "quests/npcreg.state": {}
+    "quests/npcreg.state": {},
+    "quests/blob.count": {
+      "min_votes": 2
+    }
   },
   "features": {
     "quests.knowledge": {
@@ -209,10 +219,12 @@
         "players/KnowledgeIndex",
         "players/KnowledgePlayerContext",
         "quests/StaticWorldFind",
-        "quests/StaticPlayerFind"
+        "quests/StaticPlayerFind",
+        "@quests/StaticFind.blob"
       ],
       "constants": [
         "players/know.system",
+        "quests/blob.count",
         "quests/reg.data",
         "quests/data.resource",
         "quests/data.player_map",

@@ -8,8 +8,8 @@
   "verified": true,
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
-    "symbols": 1691,
-    "constants": 1680,
+    "symbols": 1692,
+    "constants": 1681,
     "features": 396
   },
   "features": {
@@ -2439,6 +2439,7 @@
     "queries/ray_grid.shift": "0x10",
     "queries/ray_grid.vertical_count": "0x18",
     "queries/realm.stride": "0x3870",
+    "quests/blob.count": "0x4",
     "quests/block.bits": "0x8",
     "quests/block.cap": "0x10",
     "quests/block.changes": "0x58",
@@ -6682,6 +6683,7 @@
         "@quests/JournalQuests.field": "static",
         "@quests/NpcRegistry.fields": "static",
         "@quests/QuestRewards.calls": "static",
+        "@quests/StaticFind.blob": "static",
         "quests/BlockStore": "static",
         "quests/ChangeListAppend": "static",
         "quests/DialogLineFound": "static",
@@ -6699,6 +6701,7 @@
         "quests/StaticWorldFind": "static"
       },
       "constants": {
+        "quests/blob.count": "static",
         "quests/block.bits": "static",
         "quests/block.cap": "static",
         "quests/block.changes": "static",
