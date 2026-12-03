@@ -2,7 +2,8 @@
 // kiln.ui.entityscreens v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.16, kiln#181) on the entity screens' fakes
 // (ui_native_entity_screens_test.inc): the screen's header is a fake that, each UI frame its screen draws, calls the
 // bar's provider (Kiln's raw hook in front of the game's) with the header's list (64-byte entries, count at +8, room
-// for 10 inline, the grow callback doubles it), draws each entry it finds, reads the returned selection, applies the
+// for 10 inline at +0x10, no allocator: a push past the room is the game's fatal stop, never a grow; the fake records it
+// and every test requires it never happened), draws each entry it finds, reads the returned selection, applies the
 // frame's navigation (Q/E, LB/RB: one step; the mouse: an entry) clamped to the list, and writes it back. The game's
 // provider pushes the game's own entries (an NPC's: its name | Item Upgrades | Manual Crafting | Backpack | Skills; a
 // station's: the last four) with its look and returns the screen's own tab selection. Covers: availability and its
@@ -33,13 +34,14 @@ struct FakeList {  // the header's list
     uint64_t count;
     uint64_t cap;
     void* grow;
+    void* allocator;  // none (the header's): the list cannot grow
 };
-static_assert(offsetof(FakeList, count) == 8);
+static_assert(offsetof(FakeList, count) == 8 && offsetof(FakeList, cap) == 16);
 alignas(16) uint8_t tabs_code[16];  // the provider's stand-in (the hook target)
 alignas(16) uint8_t room[10 * kEntry];
-std::vector<uint8_t> heap;  // the grown room
 FakeList list;
-bool grow_ok = true;     // the header's grow callback can double the room
+uint64_t list_room = 10;  // the room the header gives its list (10: every measured build)
+int past_room = 0;        // pushes past the list's room: the game's fatal error ("No allocator set in BaseDynamicArray")
 bool push_faults = false;
 int push_fault_at = -1;  // the push call (from 0, counted by `pushes`) that faults
 int pushes = 0;
@@ -51,13 +53,9 @@ text::GameText game_labels[5];
 
 uint64_t fake_push(uintptr_t l, const void* entry) {
     auto* L = reinterpret_cast<FakeList*>(l);
-    if (L->count == L->cap) {
-        if (!grow_ok) return 0;
-        std::vector<uint8_t> more(L->cap * 2 * kEntry);
-        std::memcpy(more.data(), L->data, L->count * kEntry);
-        heap.swap(more);
-        L->data = heap.data();
-        L->cap *= 2;
+    if (L->count >= L->cap) {  // the grow callback without an allocator: the game stops there (the fake counts it)
+        ++past_room;
+        return 0;
     }
     uint8_t* at = L->data + L->count * kEntry;
     std::memcpy(at, entry, kEntry);
@@ -115,9 +113,8 @@ bool hooked() {
 
 // The screen's header in a UI frame: the bar from the provider, drawn, the frame's navigation on its selection.
 void header(uint8_t hud) {
-    heap.clear();
     std::memset(room, 0xEE, sizeof room);
-    list = FakeList{room, 0, 10, reinterpret_cast<void*>(&fake_push)};
+    list = FakeList{room, 0, list_room, reinterpret_cast<void*>(&fake_push), nullptr};
     bar = Bar{};
     const uintptr_t sel = call_tabs(hud, addr(&list));
     if (!sel) {  // no UI data: the list is freed, no bar
@@ -219,7 +216,7 @@ bool qualified(const char* f, std::string* why) {
         {"ui/entity_nav.npc", 27},      {"ui/entity_nav.station", 25},  {"ui/entity_nav.count", 8},
         {"ui/entity_nav.shift", 6},     {"ui/entity_nav.selected", 48}, {"ui/entity_nav.text", 24},
         {"ui/entity_nav.text_hash", 40}, {"ui/entity_nav.mark_a", 56},  {"ui/entity_nav.mark_b", 57},
-        {"ui/entity_nav.mark_c", 58}};
+        {"ui/entity_nav.mark_c", 58},   {"ui/entity_nav.capacity", 16}};
     for (const auto& [n, v] : want) {
         const auto it = fake::constants.find(n);
         if (it == fake::constants.end()) return *why = n + " did not resolve", false;
@@ -237,7 +234,7 @@ void setup() {
     std::memset(tabs_code, 0xCC, sizeof tabs_code);
     for (size_t i = 0; i < 5; ++i)
         game_labels[i] = {kGameLabels[i], std::strlen(kGameLabels[i]), text::fnv64(kGameLabels[i], std::strlen(kGameLabels[i]))};
-    grow_ok = true;
+    list_room = 10;  // past_room is never reset: the last check covers every test
     push_faults = false;
     push_fault_at = -1;
     pushes = 0;
@@ -247,7 +244,6 @@ void setup() {
     input = 0;
     click = -1;
     bar = Bar{};
-    heap.clear();
     events.clear();
     on_event_once = nullptr;
     subs.clear();
@@ -257,7 +253,7 @@ void setup() {
         {"ui/entity_nav.npc", 27},      {"ui/entity_nav.station", 25},  {"ui/entity_nav.count", 8},
         {"ui/entity_nav.shift", 6},     {"ui/entity_nav.selected", 48}, {"ui/entity_nav.text", 24},
         {"ui/entity_nav.text_hash", 40}, {"ui/entity_nav.mark_a", 56},  {"ui/entity_nav.mark_b", 57},
-        {"ui/entity_nav.mark_c", 58}};
+        {"ui/entity_nav.mark_c", 58},   {"ui/entity_nav.capacity", 16}};
     for (const auto& [n, v] : values) fake::constants[n] = v;
     fake::rows.insert(kNavRow);
     estest::open.insert(kNavRow);
@@ -476,6 +472,18 @@ void nav_unavailable() {
          "does not agree", true, true},
         {"a value not measured", [] { fake::constants["ui/entity_nav.count"] = 0x10; }, "not the value measured", true,
          true},
+        {"the capacity unresolved",
+         [] {
+             qualify_values = false;
+             fake::constants.erase("ui/entity_nav.capacity");
+         },
+         "ui/entity_nav.capacity did not resolve", true, true},
+        {"the capacity as the count",
+         [] {
+             qualify_values = false;
+             fake::constants["ui/entity_nav.capacity"] = 8;
+         },
+         "does not agree", true, true},
         {"no UI tick", [] { estest::ticks_ok = false; }, "UI tick", false, false},
     };
     for (const auto& c : cases) {
@@ -963,13 +971,16 @@ void nav_room() {
     const KilnOwner o = fake::owner("mod:room");
     const Nav n(KILN_UI_ENTITY_NAV_MAX);
     show(o, 500, NPC, n);
-    CHECK(kiln_bar(n, 0) && list.cap == 20, "entity nav room: %u entries: the header's grow callback doubles its room",
+    CHECK(KILN_UI_ENTITY_NAV_MAX <= 10 && kiln_bar(n, 0) && list.cap == 10 && past_room == 0,
+          "entity nav room: %u entries (the most) fit the header's inline room of 10; no push past it",
           KILN_UI_ENTITY_NAV_MAX);
-    grow_ok = false;
-    frame();
-    CHECK(bar.labels.size() == 10 && bar.sel_ptr == addr(&entnav::g_sel) && count_of(KILN_UI_ENTITY_NAV_ENDED) == 0,
-          "entity nav room: a list that cannot grow shows the entries that fit, no fault");
-    grow_ok = true;
+    {
+        const Nav more(KILN_UI_ENTITY_NAV_MAX + 1);
+        uint64_t s2 = 0;
+        CHECK(begin_rc(fake::owner("mod:more"), 500, NPC, &more.nav, &s2) == KILN_ERR_INVALID_ARGUMENT && s2 == 0 &&
+                  T()->nav_set(o, entnav::g->s.id, &more.nav) == KILN_ERR_INVALID_ARGUMENT,
+              "entity nav room: one entry more than KILN_UI_ENTITY_NAV_MAX is refused (begin and set): INVALID_ARGUMENT");
+    }
     ui_data = false;
     const size_t writes_before = estest::writes.size();
     frame();
@@ -980,6 +991,18 @@ void nav_room() {
     CHECK(game_bar(kStation), "entity nav room: the provider for another HUD screen than the session's: the game's bar");
     frame();
     CHECK(kiln_bar(n, 0), "entity nav room: the session's screen again: the mod's bar");
+    // a list with less room than the session's entries (never on a measured build): nothing pushed past it, the game's
+    // bar in that frame, the session ends UNAVAILABLE and the override is off (the reason says the room)
+    list_room = 5;  // the game's own five NPC entries fit
+    const size_t writes_before2 = estest::writes.size();
+    frame();
+    const KilnUiEntityNavStatus st = status_now();
+    CHECK(past_room == 0 && game_bar() && estest::writes.size() == writes_before2 &&
+              ended_with(KILN_UI_ENTITY_NAV_END_UNAVAILABLE) && std::strstr(last()->reason.c_str(), "room for 5") &&
+              st.available == 0 && !entnav::g_on.load(),
+          "entity nav room: a list with room for 5 of 10 entries: the game's bar, nothing written, ENDED UNAVAILABLE "
+          "('%.80s'), off", last() ? last()->reason.c_str() : "");
+    list_room = 10;
 }
 
 }  // namespace navtest
@@ -995,6 +1018,7 @@ static void native_entity_nav_tests() {
     navtest::nav_ends();
     navtest::nav_faults();
     navtest::nav_room();
+    CHECK(navtest::past_room == 0, "entity nav: no test pushed past the header's list room (the game's fatal stop)");
     entity_nav_reset_for_tests();
     Env& e = env();
     if (navtest::hook_raw_before) e.hook_raw = navtest::hook_raw_before;

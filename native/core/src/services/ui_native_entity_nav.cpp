@@ -26,8 +26,12 @@
 //                           of Kiln's, never freed) instead of the screen's. The game's input then moves Kiln's entries
 //                           and writes Kiln's selection; the game's own entries, their content, input and focus targets
 //                           are not there. Anything else: the game's provider's answer as it is.
-//   call ui/EntityNavPush   the list's push (count + 1 within its room, else the header's grow callback doubles it into
-//                           the heap; the header frees it), under a structured-exception guard.
+//   call ui/EntityNavPush   the list's push (count + 1 within its room), under a structured-exception guard. The header's
+//                           list has inline room for 10 entries and no allocator: a push past its room is the game's
+//                           fatal error ("No allocator set in BaseDynamicArray"), never a grow. Kiln reads the list's
+//                           room (its capacity field, ui/entity_nav.capacity) and pushes only what fits: a session with
+//                           more entries than the room keeps the game's bar and ends (UNAVAILABLE, off: never measured
+//                           so; KILN_UI_ENTITY_NAV_MAX is within the room on every measured build, the qualification).
 //   mid  (ui.entity_screens' merge point, ui_native_entity_screens.cpp on_merge) the local player's play data after the
 //                           open path's own work: a waiting session shows when the HUD shows its screen about its entity
 //                           (SHOWN); a shown session whose screen is not up any more ends CLOSED. A session's switch
@@ -63,11 +67,11 @@ namespace entnav {
 constexpr const char* kNavRow = "ui.entity_screens.nav";
 constexpr const char* kTabsLabel = "ui.entity_screens/NavTabs";
 // The bar's values, each its build's measured value (the qualification): the provider's two HUD screens, the list's
-// count field, an entry's size (a shift) and the fields Kiln writes in it.
+// count field, an entry's size (a shift), the fields Kiln writes in it, and the list's capacity field (its room).
 constexpr const char* kNavFields[] = {"ui/entity_nav.npc",      "ui/entity_nav.station",   "ui/entity_nav.count",
                                       "ui/entity_nav.shift",    "ui/entity_nav.selected",  "ui/entity_nav.text",
                                       "ui/entity_nav.text_hash", "ui/entity_nav.mark_a",   "ui/entity_nav.mark_b",
-                                      "ui/entity_nav.mark_c"};
+                                      "ui/entity_nav.mark_c",   "ui/entity_nav.capacity"};
 // ui.entity_screens' play data fields (its qualification checked them): what tells a session's screen at the merge point
 constexpr const char* kPlayFields[] = {"ui/entity_screens.target", "ui/entity_screens.hud", "ui/entity_screens.entity"};
 constexpr size_t kEntryRoom = 256;  // kiln-game-value: not a game value: Kiln's room for one entry (an entry must fit)
@@ -78,7 +82,7 @@ constexpr bool crafting_kind(uint32_t kind) {
 
 struct Layout {
     uintptr_t tabs = 0, push = 0;
-    int64_t count = 0, selected = 0, text = 0, mark_a = 0, mark_b = 0, mark_c = 0;
+    int64_t count = 0, capacity = 0, selected = 0, text = 0, mark_a = 0, mark_b = 0, mark_c = 0;
     size_t entry = 0;                         // 1 << shift
     int64_t target = 0, hud = 0, entity = 0;  // the play data's fields
 };
@@ -216,10 +220,20 @@ uintptr_t steer(uint8_t hud, uintptr_t list, uintptr_t own) {
         pick = std::min<uint64_t>(g_sel.load(std::memory_order_acquire), n ? n - 1 : 0);
     }
     const Layout& l = g_layout;
-    uint64_t count = 0;
+    uint64_t count = 0, room = 0;
     uintptr_t data = 0;
-    // the list's entries (its data pointer is the list's first field: the push reads it so) and their count
-    if (!n || !game_read(list + l.count, &count) || !count || !game_read(list, &data) || !data) return own;
+    // the list's entries (its data pointer is the list's first field: the push reads it so), their count and its room
+    if (!n || !game_read(list + l.count, &count) || !count || !game_read(list, &data) || !data ||
+        !game_read(list + l.capacity, &room))
+        return own;
+    // Kiln's entries only within the list's room: a push past it would be the game's fatal error (no allocator), so a
+    // session that does not fit keeps the game's bar, before anything is written (never on a measured build)
+    if (room < n || count > room) {
+        off(KILN_UI_ENTITY_NAV_END_UNAVAILABLE, "the game's navigation list has room for " + std::to_string(room) +
+                                                     " entries, not the session's " + std::to_string(n) +
+                                                     " (the game's bar stays)");
+        return own;
+    }
     uint8_t look[kEntryRoom];
     if (!env().read || !env().read(look, data, l.entry)) return own;  // the game's first entry: the bar's look
     const uint64_t zero = 0;
@@ -247,7 +261,7 @@ uintptr_t steer(uint8_t hud, uintptr_t list, uintptr_t own) {
             restore();
             return pushed ? reinterpret_cast<uintptr_t>(&g_sel) : own;
         }
-        if (!rax) break;  // not pushed (the list's room could not grow): the bar shows what fits
+        if (!rax) break;  // not pushed (never within the room): the bar shows what was pushed
         ++pushed;
     }
     if (!pushed) {
@@ -423,6 +437,7 @@ bool ensure(std::string* why) {
             return *why = std::string(kNavFields[i]) + " did not resolve", refuse(*why, true);
     const int64_t npc = v[0], station = v[1], shift = v[3];
     l.count = v[2];
+    l.capacity = v[10];
     l.selected = v[4];
     l.text = v[5];
     l.mark_a = v[7];
@@ -435,6 +450,7 @@ bool ensure(std::string* why) {
     const auto inside = [&](int64_t at, int64_t n) { return at > 0 && at + n <= static_cast<int64_t>(l.entry); };
     if (npc != entity_screen_hud(KILN_UI_ENTITY_SCREEN_NPC_CRAFTING) ||
         station != entity_screen_hud(KILN_UI_ENTITY_SCREEN_STATION_CRAFTING) || !fits || l.count <= 0 ||
+        l.capacity <= 0 || l.capacity == l.count ||
         !inside(l.selected, 1) || !inside(l.mark_a, 1) || !inside(l.mark_b, 1) || !inside(l.mark_c, 1) ||
         !inside(l.text, static_cast<int64_t>(sizeof(text::GameText))) ||
         v[6] != l.text + static_cast<int64_t>(offsetof(text::GameText, fnv)))

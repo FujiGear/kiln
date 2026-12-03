@@ -51,8 +51,8 @@ public enum EntityScreenNavEnd
     /// its unload).</summary>
     ByMod = 4,
 
-    /// <summary>The navigation override went unavailable (Kiln could not link the game's bar, or the screens about an
-    /// entity went off).</summary>
+    /// <summary>The navigation override went unavailable (Kiln could not link the game's bar, the game's bar had less
+    /// room than the entries, or the screens about an entity went off).</summary>
     Unavailable = 5,
 
     /// <summary>A fault of the game's code that Kiln called or wrote: off for the game session.</summary>
@@ -158,11 +158,11 @@ public sealed class EntityScreenSession : IDisposable
 
     /// <summary>Shows <paramref name="entries"/> with <paramref name="selected"/> selected from the next UI frame (no
     /// <see cref="SelectionChanged"/> for it). Any thread.</summary>
-    /// <param name="entries">1 to 16 entries, each label 1 to 128 UTF-8 bytes in every language, no two the same in
+    /// <param name="entries">1 to 10 entries, each label 1 to 128 UTF-8 bytes in every language, no two the same in
     /// the game's language.</param>
     /// <param name="selected">The entry shown selected.</param>
     /// <exception cref="ArgumentNullException"><paramref name="entries"/> or an entry is null.</exception>
-    /// <exception cref="ArgumentException">No entries, more than 16, or a label refused (empty, too long, a NUL, the
+    /// <exception cref="ArgumentException">No entries, more than 10, or a label refused (empty, too long, a NUL, the
     /// same as another).</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="selected"/> is not an index of
     /// <paramref name="entries"/>.</exception>
@@ -295,13 +295,13 @@ public static partial class Ui
     /// showed cancels the task and ends the session. Since 0.2.0-dev.32.16.</para></summary>
     /// <param name="target">The entity: a crafting NPC or a crafting station of this client's world.</param>
     /// <param name="screen"><see cref="EntityScreenKind.NpcCrafting"/> or <see cref="EntityScreenKind.StationCrafting"/>.</param>
-    /// <param name="entries">1 to 16 entries, each label 1 to 128 UTF-8 bytes in every language, no two the same in the
+    /// <param name="entries">1 to 10 entries, each label 1 to 128 UTF-8 bytes in every language, no two the same in the
     /// game's language (the game tells its entries apart by their text).</param>
     /// <param name="selected">The entry shown selected first.</param>
     /// <param name="cancellationToken">Cancels the task, the open and the session.</param>
     /// <returns>The session, or why there is none.</returns>
     /// <exception cref="ArgumentException"><paramref name="target"/> is <see cref="EntityId.None"/>; no entries, more than
-    /// 16, or a label refused (empty, too long, a NUL, the same as another).</exception>
+    /// 10, or a label refused (empty, too long, a NUL, the same as another).</exception>
     /// <exception cref="ArgumentNullException"><paramref name="entries"/> or an entry is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="screen"/> is not a crafting screen, or
     /// <paramref name="selected"/> not an index of <paramref name="entries"/>.</exception>
@@ -315,7 +315,7 @@ public static partial class Ui
 
 internal static unsafe class UiEntityNav
 {
-    internal const int MaxEntries = 16, LabelBytes = 128, WaitFrames = 120;
+    internal const int MaxEntries = 10, LabelBytes = 128, WaitFrames = 120;
     internal const uint Shown = 1, Selected = 2, Ended = 3;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -376,7 +376,7 @@ internal static unsafe class UiEntityNav
                 "a navigation session is over an NPC's or a station's crafting screen");
     }
 
-    /// <summary>The entries checked (a copy): 1..16, each label 1..128 UTF-8 bytes in every language with no NUL, no two
+    /// <summary>The entries checked (a copy): 1..10, each label 1..128 UTF-8 bytes in every language with no NUL, no two
     /// the same in the game's language now, and the selection an index.</summary>
     internal static EntityScreenNavEntry[] Check(IReadOnlyList<EntityScreenNavEntry> entries, int selected)
     {

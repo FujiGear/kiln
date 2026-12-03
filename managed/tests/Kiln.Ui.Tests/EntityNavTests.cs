@@ -249,7 +249,7 @@ public sealed class EntityNavTests : IDisposable
             Marshal.OffsetOf<UiEntityNav.NativeEvent>(nameof(UiEntityNav.NativeEvent.Reason)).ToInt32()));
         // the header's numbers: KILN_UI_ENTITY_NAV_END_* and the bounds
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6 }, Enum.GetValues<EntityScreenNavEnd>().Select(v => (int)v));
-        Assert.Equal((16, 128, 120), (UiEntityNav.MaxEntries, UiEntityNav.LabelBytes, UiEntityNav.WaitFrames));
+        Assert.Equal((10, 128, 120), (UiEntityNav.MaxEntries, UiEntityNav.LabelBytes, UiEntityNav.WaitFrames));
     }
 
     [Fact]
@@ -298,7 +298,7 @@ public sealed class EntityNavTests : IDisposable
             _ = Ui.OpenEntityScreenSession(Npc, EntityScreenKind.NpcCrafting, [three[0], null!], 0, Ct);
         });
         Assert.Throws<ArgumentException>(() => { _ = Ui.OpenEntityScreenSession(Npc, EntityScreenKind.NpcCrafting, [], 0, Ct); });
-        Assert.Throws<ArgumentException>(() => { _ = Ui.OpenEntityScreenSession(Npc, EntityScreenKind.NpcCrafting, Survivors(17), 0, Ct); });
+        Assert.Throws<ArgumentException>(() => { _ = Ui.OpenEntityScreenSession(Npc, EntityScreenKind.NpcCrafting, Survivors(UiEntityNav.MaxEntries + 1), 0, Ct); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Ui.OpenEntityScreenSession(Npc, EntityScreenKind.NpcCrafting, three, 3, Ct); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Ui.OpenEntityScreenSession(Npc, EntityScreenKind.NpcCrafting, three, -1, Ct); });
         foreach (var bad in new UiText[] { "", new string('x', 129), "a\0b", UiText.Of(("en", "Ok"), ("de", "")) })

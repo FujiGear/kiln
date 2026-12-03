@@ -12,6 +12,9 @@ Requires Capstone. No game code is run and no file is mutated. Checked here on c
   - the provider keeps `out` (r13) and pushes the NPC case's and the station case's entries into it with the list's push,
     whose callers are only these two; the push copies one 64-byte entry (1 << shift) at the list's count and counts it,
     and returns the entry (0: not pushed);
+  - the header's list has inline room for 10 entries and no allocator (list + 0x20 left 0): a push past that room is
+    the game's fatal error, never a grow, so KILN_UI_ENTITY_NAV_MAX must fit the room (Kiln also pushes only within
+    the list's captured capacity);
   - the header draws each entry of the list (64 bytes, up to the count) with the tab button, which reads exactly the
     fields Kiln writes: the hidden byte (+0), the selected byte, the label's string view and hash, the three markers;
   - every name resolves once at its measured address, the feature's qualification holds each build's values, no server
@@ -52,7 +55,8 @@ NAMES = ("ui/EntityNavTabs", "ui/EntityNavNpcTabs", "ui/EntityNavStationTabs", "
 UNSCOPED = ("ui/EntityNavTabs", "ui/EntityNavPush", "ui/EntityNavHeader", "ui/EntityNavButton")
 VALUES = {"ui/entity_nav.npc": 27, "ui/entity_nav.station": 25, "ui/entity_nav.count": 8, "ui/entity_nav.shift": 6,
           "ui/entity_nav.selected": 0x30, "ui/entity_nav.text": 0x18, "ui/entity_nav.text_hash": 0x28,
-          "ui/entity_nav.mark_a": 0x38, "ui/entity_nav.mark_b": 0x39, "ui/entity_nav.mark_c": 0x3A}
+          "ui/entity_nav.mark_a": 0x38, "ui/entity_nav.mark_b": 0x39, "ui/entity_nav.mark_c": 0x3A,
+          "ui/entity_nav.capacity": 0x10}
 
 
 def build(tabs, npc, station, npc_loop, station_loop, push, header, header_loop, button, npc_entries):
@@ -217,10 +221,20 @@ def cases(client, server):
             self.at(code, call + 5, "mov", "rbx, rax")
             self.at(code, call + 8, "test", "rax, rax")
             self.assertEqual(code[call + 11].mnemonic, "jne", "a null result skips the bar")
-            # the list's room: inline storage for 10 entries before the call
+            # the list's room: inline storage for 10 entries (data = rbp + 0x1e8, capacity at list + capacity) before
+            # the call, and no allocator (list + 0x20 = rdi = 0): the list never grows, a push past its room is the
+            # game's fatal error. Kiln's bound fits the room.
             before = self.text(code, site - 0x60, site)
-            self.assertIn("mov qword ptr [rbp + 0x1d0], 0xa", before)
+            room_at = 0x1C0 + VALUES["ui/entity_nav.capacity"]
+            self.assertIn(f"mov qword ptr [rbp + {room_at:#x}], 0xa", before)
+            self.assertIn("lea rax, [rbp + 0x1e8]", before)
             self.assertIn("mov qword ptr [rbp + 0x1c0], rax", before)
+            self.at(code, site + 0x0E, "xor", "edi, edi")
+            self.at(code, site + 0x1B, "mov", "qword ptr [rbp + 0x1e0], rdi")  # the allocator: none
+            header = (ROOT / "native/core/abi/services/kiln_ui_entity_screens.h").read_text(encoding="utf-8")
+            bound = int(re.search(r"#define KILN_UI_ENTITY_NAV_MAX (\d+)u", header).group(1))
+            self.assertLessEqual(bound, 10, "every entry Kiln allows fits the header's list (it cannot grow)")
+            self.assertEqual(0x1E8 - 0x1C0, 0x28, "the inline room follows the list's five fields")
             # the result is the navigation scope's selection: read (is the first tab selected), stored at params + 0x10
             # (rbp + 0x120; params at rbp + 0x110), then the params go to the scope's begin
             after = self.text(code, call, call + 0x260)
@@ -255,7 +269,8 @@ def cases(client, server):
             text = self.text(code)
             count = VALUES["ui/entity_nav.count"]
             self.assertIn(f"mov rdx, qword ptr [rcx + {count}]", text)
-            self.assertIn("lea r8, [rcx + 0x10]", text)          # capacity
+            self.assertIn(f"lea r8, [rcx + {VALUES['ui/entity_nav.capacity']:#x}]", text)  # capacity
+            self.assertIn(f"cmp rdx, qword ptr [r8]", text)  # count + 1 against it: past it, the grow callback
             self.assertIn("mov rax, qword ptr [rcx + 0x18]", text)  # the grow callback
             self.assertIn(f"shl rcx, {VALUES['ui/entity_nav.shift']}", text)
             for k in range(4):

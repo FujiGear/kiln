@@ -60,10 +60,10 @@
       ]
     },
     "ui/EntityNavPush": {
-      "comment": "The list's push bool(List* list, const Entry* e) (C 0xd6c0c0, 27054636 0xd85160, 27063612 0xd85050, 27093864 0xd856e0; whole body to the copy): count = list+count, capacity list+0x10, the grow callback list+0x18 (the header's own: it doubles into the heap; false: not pushed); copies the 64-byte entry (data list+0, entry index << shift) and counts it. kiln.ui.entityscreens calls it (under a structured-exception guard) for each of a mod's entries. Captures the count field and the entry shift.",
+      "comment": "The list's push bool(List* list, const Entry* e) (C 0xd6c0c0, 27054636 0xd85160, 27063612 0xd85050, 27093864 0xd856e0; whole body to the copy): count = list+count, capacity list+capacity, the grow callback list+0x18 (the header's own grows only with an allocator at list+0x20, which the header leaves 0: past its inline room of 10 the game stops on \"No allocator set in BaseDynamicArray\"); copies the 64-byte entry (data list+0, entry index << shift) and counts it. kiln.ui.entityscreens calls it (under a structured-exception guard) for each of a mod's entries, never past the list's capacity. Captures the count field, the capacity field and the entry shift.",
       "find": [
         {
-          "pattern": "48 89 5C 24 10 57 48 83 EC 20 48 8B FA 4C 8D 41 10 48 8B 51 {ui/entity_nav.count:d8} 48 8B D9 48 FF C2 48 89 54 24 30 49 3B 10 76 ?? 48 8B 41 18 48 85 C0 74 ?? 48 F7 DA 45 33 C0 FF D0 84 C0 75 ?? 33 C0 48 8B 5C 24 38 48 83 C4 20 5F C3 48 8B 4B {ui/entity_nav.count:d8} 48 8B 03 0F 10 07 48 C1 E1 {ui/entity_nav.shift:d8} 0F 11 04 01 0F 10 4F 10 0F 11 4C 01 10 0F 10 47 20 0F 11 44 01 20 0F 10 4F 30 0F 11 4C 01 30 48 FF 43 {ui/entity_nav.count:d8}"
+          "pattern": "48 89 5C 24 10 57 48 83 EC 20 48 8B FA 4C 8D 41 {ui/entity_nav.capacity:d8} 48 8B 51 {ui/entity_nav.count:d8} 48 8B D9 48 FF C2 48 89 54 24 30 49 3B 10 76 ?? 48 8B 41 18 48 85 C0 74 ?? 48 F7 DA 45 33 C0 FF D0 84 C0 75 ?? 33 C0 48 8B 5C 24 38 48 83 C4 20 5F C3 48 8B 4B {ui/entity_nav.count:d8} 48 8B 03 0F 10 07 48 C1 E1 {ui/entity_nav.shift:d8} 0F 11 04 01 0F 10 4F 10 0F 11 4C 01 10 0F 10 47 20 0F 11 44 01 20 0F 10 4F 30 0F 11 4C 01 30 48 FF 43 {ui/entity_nav.count:d8}"
         }
       ]
     },
@@ -184,6 +184,10 @@
     "ui/entity_nav.mark_c": {
       "min_votes": 1,
       "comment": "An entry's badge byte (+0x3a). Capture: ButtonBadge."
+    },
+    "ui/entity_nav.capacity": {
+      "min_votes": 1,
+      "comment": "The list's capacity (+0x10: its room; the header's list has inline room for 10 and no allocator, so it never grows). Kiln pushes only within it. Capture: Push."
     }
   },
   "features": {
@@ -213,7 +217,8 @@
         "ui/entity_nav.text_hash",
         "ui/entity_nav.mark_a",
         "ui/entity_nav.mark_b",
-        "ui/entity_nav.mark_c"
+        "ui/entity_nav.mark_c",
+        "ui/entity_nav.capacity"
       ],
       "qualification": {
         "side": "client",
@@ -232,7 +237,8 @@
               "ui/entity_nav.text_hash": 40,
               "ui/entity_nav.mark_a": 56,
               "ui/entity_nav.mark_b": 57,
-              "ui/entity_nav.mark_c": 58
+              "ui/entity_nav.mark_c": 58,
+              "ui/entity_nav.capacity": 16
             }
           },
           {
@@ -248,7 +254,8 @@
               "ui/entity_nav.text_hash": 40,
               "ui/entity_nav.mark_a": 56,
               "ui/entity_nav.mark_b": 57,
-              "ui/entity_nav.mark_c": 58
+              "ui/entity_nav.mark_c": 58,
+              "ui/entity_nav.capacity": 16
             }
           },
           {
@@ -264,7 +271,8 @@
               "ui/entity_nav.text_hash": 40,
               "ui/entity_nav.mark_a": 56,
               "ui/entity_nav.mark_b": 57,
-              "ui/entity_nav.mark_c": 58
+              "ui/entity_nav.mark_c": 58,
+              "ui/entity_nav.capacity": 16
             }
           },
           {
@@ -280,11 +288,12 @@
               "ui/entity_nav.text_hash": 40,
               "ui/entity_nav.mark_a": 56,
               "ui/entity_nav.mark_b": 57,
-              "ui/entity_nav.mark_c": 58
+              "ui/entity_nav.mark_c": 58,
+              "ui/entity_nav.capacity": 16
             }
           }
         ],
-        "runtime_requirement": "kiln.ui.entityscreens v3 (sigdb::qualified, since 0.2.0-dev.32.16, kiln#181) overrides an entity screen's navigation bar only on one of these exact client SHAs with that build's measured values (constants, decimal), every anchor of this feature and of ui.entity_screens, ui/entity_nav.npc and .station equal to its NpcCrafting and StationBasedCrafting, an entry of at most 256 bytes and its fields inside it, text_hash = text + 16, and its raw link on ui/EntityNavTabs; ui_entity_screens_nav_sigdb_test.py checks each entry against its exe. Elsewhere only the navigation override is off (kiln.log says why); opening the screens is ui.entity_screens'. A dedicated server has no game UI: the feature is client-only and no server build lists it. Static analysis of clients 26430625, 27054636, 27063612 and 27093864; no runtime behaviour (the bar drawn, the game's input on Kiln's entries) is claimed by it."
+        "runtime_requirement": "kiln.ui.entityscreens v3 (sigdb::qualified, since 0.2.0-dev.32.16, kiln#181) overrides an entity screen's navigation bar only on one of these exact client SHAs with that build's measured values (constants, decimal), every anchor of this feature and of ui.entity_screens, ui/entity_nav.npc and .station equal to its NpcCrafting and StationBasedCrafting, an entry of at most 256 bytes and its fields inside it, text_hash = text + 16, KILN_UI_ENTITY_NAV_MAX entries within the header's list room (10 inline, no allocator: the static test checks it) and never more pushed than the list's capacity, and its raw link on ui/EntityNavTabs; ui_entity_screens_nav_sigdb_test.py checks each entry against its exe. Elsewhere only the navigation override is off (kiln.log says why); opening the screens is ui.entity_screens'. A dedicated server has no game UI: the feature is client-only and no server build lists it. Static analysis of clients 26430625, 27054636, 27063612 and 27093864; no runtime behaviour (the bar drawn, the game's input on Kiln's entries) is claimed by it."
       }
     }
   }

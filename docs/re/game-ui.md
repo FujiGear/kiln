@@ -1124,7 +1124,8 @@ names and values are `sigdb/symbols/client.d/ui-entity-nav.json` (feature `ui.en
 
 - **The provider.** Each UI frame the screen header (`0xbea4c0`, its call at `+0x33b`: `0xbea7fb` /
   `0xbf500b` / `0xbf4fab` / `0xbf551b`) builds a list on its stack (`rbp+0x1c0`: data `+0`, count `+8`, capacity
-  `+0x10`, a grow callback `+0x18`; inline room for 10 entries, count 0) and calls the bar's provider
+  `+0x10`, a grow callback `+0x18`, an allocator `+0x20` left 0; inline room for 10 entries at `+0x28`, count 0) and
+  calls the bar's provider
   `u64* Tabs(u8 hud, List* out)` (`0xd24f50` / `0xd3d270` / `0xd3d120` / `0xd3d770`). The header is the provider's
   only caller. A null result frees the list and draws no bar.
 - **The provider's cases.** A switch on the HUD screen. NPC crafting (27, the case at `+0x950`) pushes 4 entries on
@@ -1132,8 +1133,11 @@ names and values are `sigdb/symbols/client.d/ui-entity-nav.json` (feature `ui.en
   Backpack | Skills. Station crafting (25, `+0x75e`) pushes 3. It returns the screen's tab selection, a u64 in the UI's
   data (`GameUiData+0x31e90` for 27 on 26430625: 0 is the crafting menu), or 0 without the UI's data.
 - **The push.** `bool Push(List* list, const Entry* e)` (`0xd6c0c0` / `0xd85160` / `0xd85050` / `0xd856e0`): when the
-  count reaches the capacity, the grow callback doubles the list into the heap (the header frees it; false: not pushed);
-  then it copies the 64-byte entry (`index << 6`) and counts it. Its only callers are the provider's two push loops
+  count reaches the capacity (`lea r8, [rcx+0x10]`, captured as `ui/entity_nav.capacity`), it calls the grow callback
+  (`0xb2ee50` on 26430625: double the capacity, then the list's reallocation `0xd83e10`). The header's list has no
+  allocator, so past its inline room of 10 that reallocation stops the game (`"No allocator set in BaseDynamicArray"`,
+  then a deliberate fault and an endless loop, `0x8a0d90`): the header's list never grows. Otherwise it copies the
+  64-byte entry (`index << 6`) and counts it. Its only callers are the provider's two push loops
   (`+0xadf` NPC, `+0x927` station).
 - **An entry** (64 bytes): `+0` hidden (the tab button draws nothing and steps the focus), `+4` a frame-id part,
   `+0x18` the label, the game's string view {UTF-8 bytes, length, FNV-1a 64 hash at `+0x28`}, `+0x30` selected (the
@@ -1149,7 +1153,9 @@ names and values are `sigdb/symbols/client.d/ui-entity-nav.json` (feature `ui.en
 entity, seen at ui.entity_screens' merge point) and the game's provider built a bar for that HUD screen, Kiln runs
 after the game's provider. It takes the game's first entry as the look, empties the list (count 0), and pushes the
 session's entries with the game's push: each a copy of the look, shown, with Kiln's interned label and hash, the
-session's selection marked, and no markers. It puts the screen's own selection back on 0 when it is elsewhere and
+session's selection marked, and no markers. A session has at most `KILN_UI_ENTITY_NAV_MAX` (10) entries, and Kiln
+reads the list's capacity and never pushes past it (a list with less room than the session's entries keeps the game's
+bar and turns the override off), so the game's push never calls its grow path. It puts the screen's own selection back on 0 when it is elsewhere and
 returns a u64 of Kiln's instead of the screen's, so the game's navigation moves the mod's entries and the screen keeps
 its crafting menu. Anything else returns the game's answer as it is. Nothing is restored by hand: the provider rebuilds
 the bar every frame. A fault of the push or a write turns the feature off for the session.

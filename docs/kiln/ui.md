@@ -2650,7 +2650,7 @@ session stays the mod's across switches, with its entries and selection. The gam
 the session ends.
 ```csharp
 // One entry per survivor; picking one shows that survivor's crafting screen, in the same session.
-EntityId[] survivors = CraftingSurvivors();   // the mod's own list: 1 to 16
+EntityId[] survivors = CraftingSurvivors();   // the mod's own list: 1 to 10
 var entries = survivors.Select(s => new EntityScreenNavEntry(SurvivorName(s))).ToArray();  // a string or a UiText.Of(...)
 
 if (!Ui.EntityScreenNavAvailable)
@@ -2693,11 +2693,11 @@ async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
   `Ui.OpenEntityScreenSession` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason.
 - **The screens.** `NpcCrafting` and `StationCrafting` only; another `EntityScreenKind` throws
   `ArgumentOutOfRangeException`. `SwitchTo` may go from an NPC's screen to a station's and back.
-- **The entries.** 1 to 16 `EntityScreenNavEntry`, each a `UiText` label of 1 to 128 UTF-8 bytes in every language with
-  no NUL, and no two the same in the game's language (the game tells its entries apart by their text). Anything else
-  throws `ArgumentException` (`ArgumentNullException` for a null entry) before Kiln is asked; `selected` must be an index
-  of them (`ArgumentOutOfRangeException`). Labels follow the game's language when it changes. `SetEntries(entries,
-  selected)` shows new ones from the next UI frame, with no `SelectionChanged` for it.
+- **The entries.** 1 to 10 `EntityScreenNavEntry` (the game's bar has room for 10 and cannot grow), each a `UiText`
+  label of 1 to 128 UTF-8 bytes in every language with no NUL, and no two the same in the game's language (the game
+  tells its entries apart by their text). Anything else throws `ArgumentException` (`ArgumentNullException` for a null
+  entry) before Kiln is asked; `selected` must be an index of them (`ArgumentOutOfRangeException`). Labels follow the
+  game's language when it changes. `SetEntries(entries, selected)` shows new ones from the next UI frame, silently.
 - **The result.** An `EntityScreenSessionResult` (an `IKilnResult`): `Session` when the game shows the screen with the
   mod's bar (`Ok`), else null and `Open` (the screen's `EntityScreenOpenResult`) says why, with the same refusals as
   `Ui.OpenEntityScreen`. A screen about the entity that was already up counts. `Busy` also means another navigation
@@ -2708,7 +2708,7 @@ async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
 - **The end.** `Ended` is the last event, with `EndReason` (`EntityScreenNavEnd`) and `EndMessage`: `Closed` (the
   screen closed or another took the HUD: the player's back, death, a teleport, another interaction or screen request),
   `NotShown` (its screen did not show within 120 UI frames of the session), `WorldChanged`, `ByMod` (`End` or
-  `Dispose`), `Unavailable` (the link was refused, or the screens about an entity went off) and `Failed` (a fault of
+  `Dispose`), `Unavailable` (the link was refused, the bar's room, or the entity screens went off), `Failed` (a fault of
   the game's code Kiln called or wrote: off for the game session). Ending the session leaves the screen up with the
   game's own bar.
 - **A switch.** A switch refused before Kiln asks the game (`Busy`, `HudHidden`, `NoUpdate`, ...) leaves the session on
@@ -2727,7 +2727,7 @@ async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
 
 Not verified in a real game (static analysis of clients 26430625, 27054636, 27063612 and 27093864, and host tests only):
 - the mod's entries drawn with the game's look (Kiln copies the game's first entry, the NPC's name or the station's
-  first tab, and clears its markers), and the bar's width with 10 or 16 entries;
+  first tab, and clears its markers), and the bar's width with 10 entries;
 - Q/E, LB/RB and the mouse moving between the mod's entries, and the pick reported once;
 - the screen's content when the player was on another tab (Backpack, Skills) as the session began: Kiln puts it back
   on the crafting menu, which may show the other tab for one frame;

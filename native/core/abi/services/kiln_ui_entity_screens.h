@@ -151,7 +151,8 @@ typedef void(KILN_CALL* KilnUiEntityScreenDoneFn)(const KilnUiEntityScreenResult
 typedef uint32_t(KILN_CALL* KilnUiEntityScreenAskFn)(uint64_t id, KilnEntity target, uint32_t screen, void* user);
 
 /* v3 (since 0.2.0-dev.32.16): a navigation session's bounds */
-#define KILN_UI_ENTITY_NAV_MAX 16u          /* entries of one session's bar */
+#define KILN_UI_ENTITY_NAV_MAX 10u          /* entries of one session's bar (within the game's bar room on every
+                                               measured build) */
 #define KILN_UI_ENTITY_NAV_LABEL 128u       /* UTF-8 bytes of an entry's label at most (without its NUL) */
 #define KILN_UI_ENTITY_NAV_WAIT_FRAMES 120u /* UI frames a session waits for its screen to show before NOT_SHOWN */
 
@@ -166,7 +167,8 @@ typedef uint32_t(KILN_CALL* KilnUiEntityScreenAskFn)(uint64_t id, KilnEntity tar
 #define KILN_UI_ENTITY_NAV_END_NOT_SHOWN 2u     /* the screen did not show within KILN_UI_ENTITY_NAV_WAIT_FRAMES */
 #define KILN_UI_ENTITY_NAV_END_WORLD_CHANGED 3u /* the client world ended, or another began */
 #define KILN_UI_ENTITY_NAV_END_BY_MOD 4u        /* nav_end */
-#define KILN_UI_ENTITY_NAV_END_UNAVAILABLE 5u   /* the override went unavailable (kiln.hooks refused its link) */
+#define KILN_UI_ENTITY_NAV_END_UNAVAILABLE 5u   /* the override went unavailable (kiln.hooks refused its link, or the
+                                                   game's bar had less room than the entries) */
 #define KILN_UI_ENTITY_NAV_END_FAILED 6u        /* a fault of the game's code Kiln called or wrote: off for the session */
 
 typedef struct KilnUiEntityNavStatus {

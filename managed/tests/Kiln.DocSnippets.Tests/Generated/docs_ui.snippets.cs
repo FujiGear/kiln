@@ -77,7 +77,7 @@ namespace DocSnippets.docs_ui_31
         {
 #line 2652 "docs/kiln/ui.md"
 // One entry per survivor; picking one shows that survivor's crafting screen, in the same session.
-EntityId[] survivors = CraftingSurvivors();   // the mod's own list: 1 to 16
+EntityId[] survivors = CraftingSurvivors();   // the mod's own list: 1 to 10
 var entries = survivors.Select(s => new EntityScreenNavEntry(SurvivorName(s))).ToArray();  // a string or a UiText.Of(...)
 
 if (!Ui.EntityScreenNavAvailable)
