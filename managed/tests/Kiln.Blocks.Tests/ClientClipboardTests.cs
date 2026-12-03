@@ -69,9 +69,6 @@ public sealed class ClientClipboardTests : IDisposable
     [InlineData("escape\u001b[2J")]
     [InlineData("c1\u0085")]
     [InlineData("del\u007f")]
-    [InlineData("lone \ud83d high")]
-    [InlineData("lone \ude00 low")]
-    [InlineData("ends high \ud83d")]
     public void Refuses_text_that_breaks_the_rules_and_never_logs_it(string text)
     {
         Assert.Equal(ClipboardResult.Refused, Client.CopyToClipboard(text));
@@ -79,6 +76,18 @@ public sealed class ClientClipboardTests : IDisposable
         var line = Assert.Single(_warnings);
         Assert.StartsWith("Client.CopyToClipboard: a copy was refused: ", line);
         if (text.Length > 3) Assert.DoesNotContain(text, line);
+    }
+
+    // Built here, not in [InlineData]: xUnit's theory data round-trips through UTF-8, which turns a lone surrogate into U+FFFD.
+    [Fact]
+    public void Refuses_lone_surrogates()
+    {
+        foreach (var text in new[] { "lone " + (char)0xd83d + " high", "lone " + (char)0xde00 + " low", "ends high " + (char)0xd83d })
+        {
+            Assert.Equal(ClipboardResult.Refused, Client.CopyToClipboard(text));
+            Assert.Contains("lone surrogate", Assert.Single(_warnings));
+        }
+        Assert.Empty(_written);
     }
 
     [Fact]
