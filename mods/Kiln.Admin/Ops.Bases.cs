@@ -223,6 +223,8 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
     // the members given to Kiln's base members, by altar, and the last refusal said in the log for each
     private readonly Dictionary<string, ulong[]> _given = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _refused = new(StringComparer.OrdinalIgnoreCase);
+    // the altars whose members another mod wrote (left as they are), and which mod, as said in the log
+    private readonly Dictionary<string, string> _others = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<BaseInfo> Bases => _bases;
     public bool Read { get; private set; }
@@ -317,9 +319,10 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
     public ulong[] Owners(BaseRecord r) => (r.Team is { } t ? teams.MembersOf(t) : []).Concat(r.Players).Distinct().Order().ToArray();
 
     /// <summary>Gives each base's owners (<see cref="Owners"/>) to Kiln's base members by the record's altar, when they changed
-    /// (and once after each start: Kiln does not keep them, bases.json does). A base with none has its members taken away,
-    /// unless another mod wrote that base's members since (the last write is theirs). A founder grants nothing here either.
-    /// Waits while the members are off here; a refusal is logged once and tried again at the next check.</summary>
+    /// (and once after each start: Kiln does not keep them, bases.json does). A base with none has its members taken away.
+    /// Kiln.Admin writes only where there is no membership or the one there is its own: one another mod wrote (before this
+    /// start or since) is never replaced or taken away; that is logged once per altar. A founder grants nothing here
+    /// either. Waits while the members are off here; a refusal is logged once and tried again at the next check.</summary>
     private void GiveMembers()
     {
         if (members is null || !members.Available) return;
@@ -328,16 +331,37 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
             if (Owners(r) is { Length: > 0 } owners) want[r.Altar] = owners;
         foreach (var (altar, owners) in want)
         {
-            if (_given.TryGetValue(altar, out var had) && had.SequenceEqual(owners)) continue;
+            var now = members.Get(altar);
+            if (now is { } other && !Ours(other))
+            {
+                Others(altar, other.By);
+                _given.Remove(altar);
+                continue;
+            }
+            _others.Remove(altar);
+            if (now is not null && _given.TryGetValue(altar, out var had) && had.SequenceEqual(owners)) continue;
             if (Refused(altar, members.Set(altar, owners))) continue;
             _given[altar] = owners;
         }
         foreach (var altar in _given.Keys.Where(a => !want.ContainsKey(a)).ToList())
         {
-            // still what Kiln.Admin gave (no owner, not kept, the same members)? Otherwise another mod's now: left as it is
-            if (members.Get(altar) is (0, { } now, false, _) && now.SequenceEqual(_given[altar]) && Refused(altar, members.Remove(altar))) continue;
+            // only its own is taken away; another mod's (written since) is left as it is
+            if (members.Get(altar) is { } now && Ours(now) && Refused(altar, members.Remove(altar))) continue;
             _given.Remove(altar);
         }
+        foreach (var altar in _others.Keys.Where(a => !want.ContainsKey(a)).ToList()) _others.Remove(altar);
+    }
+
+    // Kiln.Admin's own: written by it (By) and not kept by Kiln (it never asks Kiln to keep one)
+    private bool Ours((ulong Owner, IReadOnlyList<ulong> Members, bool Kept, string By) m) =>
+        !m.Kept && string.Equals(m.By, members!.Self, StringComparison.Ordinal);
+
+    private void Others(string altar, string by)
+    {
+        if (_others.TryGetValue(altar, out var said) && said == by) return;
+        _others[altar] = by;
+        log.Info($"kiln-admin: base of altar {altar}: its owners were not given to Kiln's base members: the mod {by} wrote that " +
+                 "base's members, and another mod's are never replaced (left as they are)");
     }
 
     private bool Refused(string altar, string? why)

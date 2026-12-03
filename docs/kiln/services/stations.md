@@ -138,9 +138,10 @@ if (Bases.MayBuildAvailable)
 - **Kept in a file.** Kiln keeps memberships in `kiln/data/kiln-bases/members.json` (one file for every world the server
   runs: altar ids are GUIDs), written whole through a temporary file. `keep: false` holds one for the session only: its
   writer keeps it itself and writes it again after each start. Kiln.Admin gives each base's owners that way (below).
-- **Fails closed.** A members file that cannot be read is left as it is for the operator: both rows are off (`faulted`,
-  naming the file and the error) until it is fixed or removed (read again at the rows' next refresh, within 25 steps; no
-  restart needed), and `MayBuild` throws instead of answering "unowned".
+- **Fails closed.** A members file that cannot be read (or holds more than 4096 memberships, or a base with more than 64
+  members: the caps hold on read too, and such a file is not cut down) is left as it is for the operator: both rows are
+  off (`faulted`, naming the file and the error or the cap) until it is fixed or removed (read again at the rows' next
+  refresh, within 25 steps; no restart needed), and `MayBuild` throws instead of answering "unowned".
 - **What `MayBuild` answers** (`BaseBuildCheck`: `Allowed`, `Answer`, `Base`, `Membership`, `Reason`, `DisplayName`, the
   altar's name or "Flame Altar base" and the altar id's first 8 digits). Outside bases (the game's own lookup, `Bases.At`):
   `NotInBase`, allowed. In a base, in this order: `GroupRightUnknown` (the player's rights cannot be read: refused, not
@@ -154,8 +155,11 @@ if (Bases.MayBuildAvailable)
 **Kiln.Admin's owners.** Kiln.Admin (the launcher's server admin) keeps each base's owners, a team or players, in its own
 `kiln/data/kiln-admin/bases.json` as before. It also gives them to `BaseMembers` by the record's altar, with no owner (0)
 and the team's members or the players as members, `keep: false`: again after each start, and whenever they change. A base
-it has no owners for has its membership taken away, unless another mod wrote that base's members since. The founder (the
-player seen placing the altar) grants nothing there either. Its protection zones and its ops are unchanged.
+it has no owners for has its membership taken away. **Other mods' records win over Kiln.Admin's sync:** Kiln.Admin writes
+only where a base's altar has no membership or the one there is its own (`By` is Kiln.Admin, not kept). A membership
+another mod wrote, before the start or since, is never replaced or taken away by it; that is logged once per altar
+(`the mod <id> wrote that base's members`). The founder (the player seen placing the altar) grants nothing there either.
+Its protection zones and its ops are unchanged.
 
 ## Reading stations
 ```csharp

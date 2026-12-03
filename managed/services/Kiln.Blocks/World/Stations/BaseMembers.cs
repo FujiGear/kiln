@@ -570,9 +570,14 @@ internal sealed class MemberStore(string path)
                 var owner = row.Owner is null ? 0 : ulong.Parse(row.Owner, System.Globalization.CultureInfo.InvariantCulture);
                 var members = (row.Members ?? []).Select(m => ulong.Parse(m, System.Globalization.CultureInfo.InvariantCulture))
                     .Where(m => m != 0 && m != owner).Distinct().ToArray();
+                // the caps of Set hold on read too: a file over them is broken (hand-edited, or from another Kiln), not cut
+                if (members.Length > BaseMembers.MaxMembers)
+                    throw new JsonException($"the base of altar {g} has {members.Length} members, over the cap of {BaseMembers.MaxMembers} members");
                 if (owner == 0 && members.Length == 0) continue;
                 var id = new BaseId(g);
                 records[id] = new BaseMembership(id, owner, members, row.By ?? "kiln", row.Changed, kept: true);
+                if (records.Count > BaseMembersCore.MaxRecords)
+                    throw new JsonException($"it keeps the members of more than {BaseMembersCore.MaxRecords} bases, over the cap");
             }
             _records = records;
             _logged = null;
