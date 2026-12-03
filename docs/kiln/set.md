@@ -180,8 +180,9 @@ mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-s
   unique pattern, anchors). SET lists client builds 1792148057, 1792507660 and 1793791052. Kiln additionally enables
   `combat_xp` on the dedicated-server builds 1793791038 (server 26430253, RVA `0x937270`), 1796113531 (server
   27054986, RVA `0x948570`) and 1796228137 (server hotfix 27094742, RVA `0x948b00`, 27054986's code moved): on each the
-  pattern resolves uniquely, the anchors match, and the headless lab exercised
-  field writes, blocking and the typed return/after link on the actual game function (see [Lab tests](#lab-tests)).
+  pattern resolves uniquely and the anchors match; on the first two the headless lab exercised
+  field writes, blocking and the typed return/after link on the actual game function (see [Lab tests](#lab-tests)), on
+  1796228137 the static check found 27054986's body and call site but for moved addresses (setxplab not rerun there).
   `hit` also resolves uniquely on server 26430253 (RVA `0x190fb0`), but has no server damage-behavior proof, so it
   stays **client-only** (on 27054986 its third anchor differs too). On other builds the target stays off:
   `Hooks.rule` returns nil with a yellow line, as on SET.
@@ -363,6 +364,11 @@ in the table above, the entry the exe's bytes before the first rule and kiln.hoo
 on 26430253; 37 PASS, 2 FAIL on 27054986, both failures its own `Hooks.observe` sample, whose pattern it lists for
 1793791038 only. The lab ran the kiln-set that lists 1796113531 (the candidate); the one before it kept `combat_xp`
 off there ("Untested build") and reported `game_build` as not tested.
+
+**Server hotfix 27094742 (2026-12-03, link stamp 1796228137, `0x948b00`).** Static: the verdict holds, the body and its
+one call site are 27054986's at moved addresses. setxplab was not rerun there; the gu-27094742 smoke lab (every Kiln DLL
+from one tree and stamp, the SteamCMD copy of the server) logged `[set] Catalog: combat_xp checked out` and
+`hit off (Untested build)`.
 
 ### Earlier lab
 The disposable headless `d24-set` lab, on server build 1793791038 with the merged current-main sources, reported

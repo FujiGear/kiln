@@ -1668,6 +1668,10 @@ debit's frames read again statically first (`ToolWearUpdate` the same code but f
 frames, every `items/spawn.*` capture equal, the two programs' contracts unchanged in `sigdb/programs/server/d6037fd6…`),
 then `wear.h` approves that build as well; `native/services/items/tests/wear_catalog_test.py` checks every approved build
 against its program catalog.
+On server hotfix 27094742 (3eda8e4e, lab `dev32-gu2709-wear` on the SteamCMD copy, 2026-12-03) the same run is 12 of 12
+PASS as well, native owner included: statically `ToolWearUpdate` and `ActorSpawnUpdate` are 27054986's code at the same
+addresses and `sigdb/programs/server/3eda8e4e…` equals d6037fd6's program catalog but for the build ids, then `wear.h`
+approves it.
 
 **Limits (not run):** worker threads: the two programs whose debits a rule changes (`durability_loss`,
 `actor_spawn_entity`) run on the world thread also in parallel mode, by their flags, so the hooks ran on one thread;
