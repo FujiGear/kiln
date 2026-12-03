@@ -1684,6 +1684,10 @@
       ],
       "capabilities": [
         {
+          "name": "identity.entities",
+          "members": 1
+        },
+        {
           "name": "kiln.decisions",
           "members": 9
         },

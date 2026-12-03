@@ -4,7 +4,24 @@
 
 namespace DocSnippets.docs_services_map_1
 {
-    using static DocSnippets.docs_services_map_1.Stubs;
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 56 "docs/kiln/services/map.md"
+Map.Clicked += click =>
+{
+    if (click.Button == MapButton.Left && click.Mods.HasFlag(KeyMods.Alt) && click.View.GameMarker is { } pin)
+        Log.Info($"{pin.DisplayName} at {pin.Position} (height {pin.Height?.ToString() ?? "unknown"})");
+};
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_map_2
+{
+    using static DocSnippets.docs_services_map_2.Stubs;
     internal static class Stubs
     {
         public static void Inspect(MapClick click) { }
@@ -13,7 +30,7 @@ namespace DocSnippets.docs_services_map_1
     {
         public async Task Run()
         {
-#line 44 "docs/kiln/services/map.md"
+#line 82 "docs/kiln/services/map.md"
 MapMenuRegistration[] entries =
 [
     MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground, Action = "teleport-here" }),
@@ -26,13 +43,13 @@ foreach (var r in entries) if (!r.Ok) Log.Warn($"map menu: {r.Reason}");   // no
     }
 }
 
-namespace DocSnippets.docs_services_map_2
+namespace DocSnippets.docs_services_map_3
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 78 "docs/kiln/services/map.md"
+#line 116 "docs/kiln/services/map.md"
 // the game's waypoint menu on Shift+right-click; a plain right-click opens Kiln's menu (this mod's entries)
 var binding = MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift));
 if (!binding.Ok) Log.Warn($"the game's map menu stays on right-click: {binding.Reason}");
@@ -43,13 +60,13 @@ MapGameMenu.Opening += e => { if (e.Click.Marker?.IsOwnedBy("my-mod") == true) e
     }
 }
 
-namespace DocSnippets.docs_services_map_3
+namespace DocSnippets.docs_services_map_4
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 113 "docs/kiln/services/map.md"
+#line 151 "docs/kiln/services/map.md"
 // both halves in one mod (side "both")
 MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node("mymod.remove")), r =>
 {
@@ -62,13 +79,13 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
     }
 }
 
-namespace DocSnippets.docs_services_map_4
+namespace DocSnippets.docs_services_map_5
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 191 "docs/kiln/services/map.md"
+#line 229 "docs/kiln/services/map.md"
 var teleport = MapMenu.AddProvider(MapScope.Ground, click =>
 [
     new MapMenuEntry("Teleport here")
@@ -88,9 +105,9 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
     }
 }
 
-namespace DocSnippets.docs_services_map_5
+namespace DocSnippets.docs_services_map_6
 {
-    using static DocSnippets.docs_services_map_5.Stubs;
+    using static DocSnippets.docs_services_map_6.Stubs;
     internal static class Stubs
     {
         public static WorldPosition home => default!;
@@ -99,7 +116,7 @@ namespace DocSnippets.docs_services_map_5
     {
         public async Task Run()
         {
-#line 237 "docs/kiln/services/map.md"
+#line 275 "docs/kiln/services/map.md"
 var opened = await Map.Open();
 if (opened.Ok)
 {

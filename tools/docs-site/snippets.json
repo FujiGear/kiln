@@ -78,11 +78,12 @@
       "3": { "wrap": "file" }
     } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
-      "1": { "wrap": "method", "stubs": ["void Inspect(MapClick click) { }"] },
-      "2": { "wrap": "method" },
+      "1": { "wrap": "method" },
+      "2": { "wrap": "method", "stubs": ["void Inspect(MapClick click) { }"] },
       "3": { "wrap": "method" },
       "4": { "wrap": "method" },
-      "5": { "wrap": "method", "stubs": ["WorldPosition home"] }
+      "5": { "wrap": "method" },
+      "6": { "wrap": "method", "stubs": ["WorldPosition home"] }
     } },
     "docs/kiln/services/pins.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["uint chestIcon"] }
