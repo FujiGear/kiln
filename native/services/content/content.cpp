@@ -47,7 +47,12 @@ static_assert(sizeof(KilnContentStack) == 32);
 static_assert(sizeof(KilnContentStatus) == 208 && offsetof(KilnContentStatus, detail) == 48);
 static_assert(sizeof(KilnContentTextInfo) == 192 && offsetof(KilnContentTextInfo, language_key) == 16 && offsetof(KilnContentTextInfo, detail) == 32);
 static_assert(offsetof(KilnContentApi, text) == offsetof(KilnContentApi, txn_end) + sizeof(void*) && offsetof(KilnContentApi, text_info) == offsetof(KilnContentApi, text) + sizeof(void*));
-static_assert(offsetof(KilnContentApi, pack_mod_reloaded) == offsetof(KilnContentApi, text_info) + sizeof(void*) && sizeof(KilnContentApi) == offsetof(KilnContentApi, pack_mod_reloaded) + sizeof(void*));
+static_assert(offsetof(KilnContentApi, pack_mod_reloaded) == offsetof(KilnContentApi, text_info) + sizeof(void*));
+static_assert(offsetof(KilnContentApi, text_language) == offsetof(KilnContentApi, pack_mod_reloaded) + sizeof(void*) &&
+              offsetof(KilnContentApi, item_name) == offsetof(KilnContentApi, text_language) + sizeof(void*) &&
+              sizeof(KilnContentApi) == offsetof(KilnContentApi, item_name) + sizeof(void*));
+static_assert(sizeof(KilnContentTextLanguage) == 248 && offsetof(KilnContentTextLanguage, generation) == 32 &&
+              offsetof(KilnContentTextLanguage, selected_key) == 40 && offsetof(KilnContentTextLanguage, detail) == 88);
 // kiln.stationmenus v1 (kiln_station_menus.h; managed mirror: Kiln.Content/StationMenuNative.cs)
 static_assert(sizeof(KilnStationMenusInfo) == 216 && offsetof(KilnStationMenusInfo, generation) == 16 &&
               offsetof(KilnStationMenusInfo, remote_generation) == 24 && offsetof(KilnStationMenusInfo, layers) == 32 &&
@@ -1245,6 +1250,7 @@ const KilnContentApi kTable = {
     /* appended to v4, since 0.2.0-dev.28 */ &t_txn_begin, &t_txn_end,
     /* appended to v4, since 0.2.0-dev.29.18 */ &nc_text_api, &nc_text_info_api,
     /* appended to v4, since 0.2.0-dev.31.13 */ &t_pack_mod_reloaded,
+    /* appended to v4, since 0.2.0-dev.32.17 */ &nc_text_language_api, &nc_item_name_api,
 };
 
 // ============================================================================================= boot ============

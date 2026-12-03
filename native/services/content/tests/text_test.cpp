@@ -11,6 +11,15 @@
 //    UI sees them; an unknown id and id 0 are not found; the English table still loading is unavailable
 //  - another thread: wrong thread, and the game's lookup is not called
 //  - the text is copied out (a buffer too small says how long it is); text_info names the language
+// Since 0.2.0-dev.32.17, text_language() and item_name() (the rows content.text_language and content.item_names) over the
+// same fake pool, now with its two slots (the selected language's table and the fallback one's, either missing), a fake
+// per-slot search and a fake client-world item registry:
+//  - off on a dedicated server, and on a client build where content.loca_tables did not resolve (with why)
+//  - the effective language: the selected one while its table is loaded, else the fallback one (EMF's "English" case);
+//    any thread; a changed table changes the generation; a pool that does not read as sigdb says is refused
+//  - item names from any thread, from the copy the client world's Pre makes (a few hundred items a step): the language
+//    shown and the fallback one, Kiln's own names per language, an item without a name, an unknown item, a language
+//    change (unavailable until the next copy), the English table still loading, a buffer too small, unknown flags
 // Each case runs in a child process: the hook, the pool and the texts live as long as the process, as in the game.
 #include <windows.h>
 #include <sys/wait.h>
@@ -56,10 +65,30 @@ struct Row { std::string name; uint32_t state, reason; std::string text; };
 std::vector<Row> rows;             // kiln.caps reports, in order
 
 alignas(16) uint8_t pool[0x200];
-void set_language(uint32_t l) { std::memcpy(pool + 0xd8, &l, 4); }
+// the pool as this test lays it out (content.loca_tables gives the game's per build): selected language +0xd8, fallback
+// language +0x88, fallback slot +0x90 and selected slot +0xe0, each slot's table pointer at +0x20
+constexpr size_t kLang = 0xd8, kFallbackLang = 0x88, kFallbackSlot = 0x90, kSelectedSlot = 0xe0, kSlotTable = 0x20;
+uint8_t table_storage[2];
+void set_table(size_t slot, bool loaded) {
+    const uint64_t t = loaded ? reinterpret_cast<uint64_t>(&table_storage[slot == kSelectedSlot]) : 0;
+    std::memcpy(pool + slot + kSlotTable, &t, 8);
+}
+bool table_loaded(size_t slot) {
+    uint64_t t = 0;
+    std::memcpy(&t, pool + slot + kSlotTable, 8);
+    return t != 0;
+}
+// the settings' language with its table loaded; the fallback language (En_Us) as the game writes it
+void set_language(uint32_t l) {
+    std::memcpy(pool + kLang, &l, 4);
+    const uint32_t en = 1;
+    std::memcpy(pool + kFallbackLang, &en, 4);
+    set_table(kSelectedSlot, true);
+    set_table(kFallbackSlot, true);
+}
 
 constexpr uint32_t kManaCost = 0xbe5b2600, kRadius = 0xc9d82dea;
-const std::map<uint32_t, std::map<uint32_t, std::string>> tables = {
+std::map<uint32_t, std::map<uint32_t, std::string>> tables = {
     {1, {{kManaCost, "Mana Cost"}, {kRadius, "Radius"}}},
     {3, {{kManaCost, "Manakosten"}}},  // German has no Radius: the game falls back to English
 };
@@ -72,7 +101,7 @@ kc::LocaResult* game_lookup(kc::LocaResult* out, void* p, uint32_t id) {
     uint32_t lang = 0;
     std::memcpy(&lang, static_cast<uint8_t*>(p) + 0xd8, 4);
     for (uint32_t l : {lang, 1u})
-        if (auto t = tables.find(l); t != tables.end())
+        if (auto t = tables.find(l); t != tables.end() && table_loaded(l == lang ? kSelectedSlot : kFallbackSlot))
             if (auto it = t->second.find(id); it != t->second.end()) {
                 out->text = it->second.c_str();
                 out->len = it->second.size();
@@ -81,6 +110,34 @@ kc::LocaResult* game_lookup(kc::LocaResult* out, void* p, uint32_t id) {
     out->error = 0x1f;
     return out;
 }
+// the game's search of one slot (content/LocaSlotFind): the fallback slot's table is the fallback language's
+int slot_finds = 0;
+bool slot_find(kc::LocaView* out, void* slot, uint32_t tag) {
+    ++slot_finds;
+    if (slot != pool + kFallbackSlot || !table_loaded(kFallbackSlot)) return false;
+    uint32_t lang = 0;
+    std::memcpy(&lang, pool + kFallbackLang, 4);
+    const auto t = tables.find(lang);
+    if (t == tables.end()) return false;
+    const auto it = t->second.find(tag);
+    if (it == t->second.end()) return false;
+    out->text = it->second.c_str();
+    out->len = it->second.size();
+    return true;
+}
+
+// the client world's item registry: id -> ItemInfo (its name tag's 16 bytes at +0x48, the test's layout)
+std::vector<uint32_t> item_ids;
+std::vector<std::vector<uint8_t>> item_infos;
+void add_item(uint32_t id, const uint8_t* name_guid) {
+    std::vector<uint8_t> info(0x100, 0);
+    if (name_guid) std::memcpy(info.data() + 0x48, name_guid, 16);
+    item_ids.push_back(id);
+    item_infos.push_back(std::move(info));
+}
+alignas(16) uint8_t item_registry[0x40] = {};
+constexpr uintptr_t kClientWorld = 0x7000;
+
 using Lookup = kc::LocaResult* (*)(kc::LocaResult*, void*, uint32_t);
 Lookup detour = nullptr;
 kc::LocaResult* entry(kc::LocaResult* out, void* p, uint32_t id) { return detour ? detour(out, p, id) : game_lookup(out, p, id); }
@@ -253,8 +310,16 @@ void drops_apply_rules(const Entry&) {}
 void kitbash(const Schema&, const std::string&, const nlohmann::ordered_json&, const ItemFind&, const std::vector<uintptr_t>&,
              KitbashOut*, uintptr_t) {}
 void set_kitbash_mod(const std::string*) {}
-uint32_t map_count(uintptr_t) { return 0; }
-bool map_read(uintptr_t, std::vector<uint32_t>*, std::vector<uint64_t>*) { return false; }
+uint32_t map_count(uintptr_t) { return static_cast<uint32_t>(fake::item_ids.size()); }
+bool map_read(uintptr_t, std::vector<uint32_t>* keys, std::vector<uint64_t>* vals) {
+    keys->clear();
+    vals->clear();
+    for (size_t i = 0; i < fake::item_ids.size(); ++i) {
+        keys->push_back(fake::item_ids[i]);
+        vals->push_back(reinterpret_cast<uint64_t>(fake::item_infos[i].data()));
+    }
+    return !keys->empty();
+}
 std::string near_alloc_report() { return "-"; }
 std::string read_blob_string(uintptr_t) { return ""; }
 uint64_t next_code_seq() { return 1; }
@@ -415,6 +480,203 @@ void case_copy_out() {
     check(kc::nc_text_info_api(&i) == KILN_ERR_INVALID_ARGUMENT, "text_info with a short struct: invalid argument");
 }
 
+// ---- text_language() and item_name() (since 0.2.0-dev.32.17) ----
+
+// nc_boot on a client build where content.loca_tables resolved too.
+void client_boot_tables() {
+    kc::LT.language = fake::kLang;
+    kc::LT.fallback_language = fake::kFallbackLang;
+    kc::LT.selected_slot = fake::kSelectedSlot;
+    kc::LT.fallback_slot = fake::kFallbackSlot;
+    kc::LT.slot_table = fake::kSlotTable;
+    kc::LT.slot_find = reinterpret_cast<uintptr_t>(&fake::slot_find);
+    kc::LT.on = true;
+    client_boot();
+}
+
+KilnContentTextLanguage language() {
+    KilnContentTextLanguage l{};
+    l.size = sizeof l;
+    check(kc::nc_text_language_api(&l) == KILN_OK, "text_language() answers");
+    return l;
+}
+
+const fake::Row* row(const char* name) {
+    for (auto it = fake::rows.rbegin(); it != fake::rows.rend(); ++it)
+        if (it->name == name) return &*it;
+    return nullptr;
+}
+
+std::string name_of(uint32_t item, uint32_t flags, KilnResult* rc, size_t cap = 64, size_t* len_out = nullptr) {
+    std::vector<char> buf(cap ? cap : 1, 'x');
+    size_t len = 99;
+    *rc = kc::nc_item_name_api(item, flags, cap ? buf.data() : nullptr, cap, &len);
+    if (len_out) *len_out = len;
+    return cap ? std::string(buf.data()) : std::string();
+}
+
+// The client world with its item registry, as sync_world leaves it.
+void client_world() {
+    kc::E.items_loading = 0x10;
+    kc::E.items_started = 0x11;
+    fake::item_registry[0x10] = 0;  // loaded
+    fake::item_registry[0x11] = 1;  // started
+    kc::g_ws[KILN_WORLD_CLIENT].world = fake::kClientWorld;
+    kc::g_ws[KILN_WORLD_CLIENT].ireg = reinterpret_cast<uintptr_t>(fake::item_registry);
+}
+
+// GUIDs whose FNV-1a-32 the fake tables do not know: their tags are made into fake texts below
+const uint8_t kSwordGuid[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+const uint8_t kNewGuid[16] = {9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+
+void case_language_server() {
+    fake::client = false;
+    kc::nc_text_boot();
+    const KilnContentTextLanguage l = language();
+    check(l.state == KILN_CAP_UNAVAILABLE && l.reason == KILN_CAP_REASON_WRONG_SIDE && l.effective == 0,
+          std::string("a dedicated server: text_language is unavailable, wrong-side: ") + l.detail);
+    const fake::Row* r = row("content.text_language");
+    const fake::Row* n = row("content.item_names");
+    check(r && r->state == KILN_CAP_UNAVAILABLE && n && n->state == KILN_CAP_UNAVAILABLE && n->reason == KILN_CAP_REASON_WRONG_SIDE,
+          "both rows say so at boot");
+    KilnResult rc;
+    name_of(10, 0, &rc);
+    check(rc == KILN_ERR_UNAVAILABLE, "item_name() answers unavailable");
+}
+
+void case_language_no_tables() {
+    client_boot();  // content.loca resolved, content.loca_tables did not
+    fake::set_language(3);
+    fake::ui_draws(fake::kManaCost);
+    const KilnContentTextLanguage l = language();
+    check(l.state == KILN_CAP_UNAVAILABLE && l.reason == KILN_CAP_REASON_SYMBOL_MISSING &&
+              std::string(l.detail).find("content.loca_tables") != std::string::npos,
+          std::string("without content.loca_tables: unavailable, naming it: ") + l.detail);
+    const fake::Row* r = row("content.item_names");
+    check(r && r->state == KILN_CAP_UNAVAILABLE && r->reason == KILN_CAP_REASON_SYMBOL_MISSING, "content.item_names: unavailable too");
+}
+
+void case_language() {
+    client_boot_tables();
+    host_thread_id = 9;  // not the main thread: text_language() is any thread
+    KilnContentTextLanguage l = language();
+    check(l.state == KILN_CAP_PENDING && l.effective == 0, "before the game's first text lookup: pending, no language");
+    fake::set_language(3);
+    fake::ui_draws(fake::kManaCost);
+    const fake::Row* r = row("content.text_language");
+    check(r && r->state == KILN_CAP_AVAILABLE, "the first lookup turns content.text_language available");
+    l = language();
+    check(l.state == KILN_CAP_AVAILABLE && l.selected == 3 && l.effective == 3 && l.fallback == 1 &&
+              std::string(l.selected_key) == "de-de" && std::string(l.effective_key) == "de-de" && std::string(l.fallback_key) == "en-us",
+          "German with its table: selected and effective de-de, fallback en-us");
+    check(l.flags == (KILN_CONTENT_TEXT_SELECTED_LOADED | KILN_CONTENT_TEXT_FALLBACK_LOADED), "both tables loaded");
+    const uint64_t g = l.generation;
+    check(g != 0 && language().generation == g, "a generation, the same while nothing changes");
+    fake::set_table(fake::kSelectedSlot, false);  // a language the game has no texts for
+    l = language();
+    check(l.selected == 3 && l.effective == 1 && std::string(l.effective_key) == "en-us" && l.flags == KILN_CONTENT_TEXT_FALLBACK_LOADED,
+          "the selected language without a table: its texts come in the fallback language (effective en-us)");
+    check(l.generation != g, "and the generation changed");
+    std::string s;
+    host_thread_id = 7;
+    check(text(fake::kManaCost, &s) == KILN_OK && s == "Mana Cost", "the game's own lookup agrees: English");
+    host_thread_id = 9;
+    uint32_t bad = 77;  // not a keen::LanguageId (the fake reflection has 0..3)
+    std::memcpy(fake::pool + fake::kLang, &bad, 4);
+    l = language();
+    check(l.state == KILN_CAP_UNAVAILABLE && l.reason == KILN_CAP_REASON_FAULTED && l.effective == 0,
+          std::string("a pool that does not read as sigdb says: refused, nothing guessed: ") + l.detail);
+    KilnContentTextLanguage small{};
+    small.size = 16;
+    check(kc::nc_text_language_api(&small) == KILN_ERR_INVALID_ARGUMENT && kc::nc_text_language_api(nullptr) == KILN_ERR_INVALID_ARGUMENT,
+          "a short struct or none: invalid argument");
+}
+
+void case_item_names() {
+    client_boot_tables();
+    fake::set_language(3);
+    fake::ui_draws(fake::kManaCost);
+    // the sword's name tag is the fake tables' "Mana Cost" entry in both languages; another item has no name tag; Kiln's own
+    // item has Kiln's texts; then enough nameless items that the copy takes more than one step
+    const uint32_t sword_tag = kc::fnv1a(kSwordGuid, 16), new_tag = kc::fnv1a(kNewGuid, 16);
+    fake::tables[1][sword_tag] = "Iron Sword";
+    fake::tables[3][sword_tag] = "Eisenschwert";
+    kc::set_texts(new_tag, kc::TextSet{{"en", "Frost Edge"}, {"de", "Frostklinge"}});
+    fake::add_item(10, kSwordGuid);
+    fake::add_item(11, nullptr);
+    fake::add_item(12, kNewGuid);
+    for (uint32_t i = 0; i < 1100; ++i) fake::add_item(1000 + i, nullptr);
+    KilnResult rc;
+    host_thread_id = 9;  // a server world's thread, say: any thread
+    name_of(10, 0, &rc);
+    check(rc == KILN_ERR_UNAVAILABLE, "before the client world: unavailable");
+    const fake::Row* r = row("content.item_names");
+    check(r && r->state == KILN_CAP_PENDING, "content.item_names: pending at boot");
+    client_world();
+    int steps = 0;
+    for (; steps < 10; ++steps) {
+        kc::item_names_step(fake::kClientWorld);
+        if (language().flags & KILN_CONTENT_TEXT_ITEM_NAMES) break;
+    }
+    check(steps >= 2 && steps < 10, "the copy takes a few client-world steps (" + std::to_string(steps + 1) + ")");
+    r = row("content.item_names");
+    check(r && r->state == KILN_CAP_AVAILABLE, "then content.item_names is available");
+    check(language().items == 2, "two items have a name");
+    std::string s = name_of(10, 0, &rc);
+    check(rc == KILN_OK && s == "Eisenschwert", "any thread: the name in the language shown: \"" + s + "\"");
+    s = name_of(10, KILN_CONTENT_ITEM_NAME_FALLBACK, &rc);
+    check(rc == KILN_OK && s == "Iron Sword", "and in the fallback language (the game's per-slot search): \"" + s + "\"");
+    s = name_of(12, 0, &rc);
+    check(rc == KILN_OK && s == "Frostklinge", "Kiln's own item, in German: \"" + s + "\"");
+    s = name_of(12, KILN_CONTENT_ITEM_NAME_FALLBACK, &rc);
+    check(rc == KILN_OK && s == "Frost Edge", "and in English: \"" + s + "\"");
+    name_of(11, 0, &rc);
+    check(rc == KILN_ERR_NOT_FOUND, "an item without a name tag: not found");
+    name_of(4242, 0, &rc);
+    check(rc == KILN_ERR_NOT_FOUND, "an item the registry does not have: not found");
+    size_t len = 0;
+    s = name_of(10, 0, &rc, 5, &len);
+    check(rc == KILN_ERR_BUFFER_TOO_SMALL && len == 12 && s == "Eise", "a buffer too small: cut, and the whole length");
+    name_of(10, 0, &rc, 0, &len);
+    check(rc == KILN_ERR_BUFFER_TOO_SMALL && len == 12, "no buffer: the length only");
+    name_of(10, 8, &rc);
+    check(rc == KILN_ERR_INVALID_ARGUMENT, "unknown flags: invalid argument");
+    // the player switches to English: the German copy is not answered, the next step makes the English one
+    fake::set_language(1);
+    name_of(10, 0, &rc);
+    check(rc == KILN_ERR_UNAVAILABLE && !(language().flags & KILN_CONTENT_TEXT_ITEM_NAMES), "a language change: unavailable until the copy is made again");
+    const int finds = fake::slot_finds;
+    for (int i = 0; i < 10 && !(language().flags & KILN_CONTENT_TEXT_ITEM_NAMES); ++i) kc::item_names_step(fake::kClientWorld);
+    s = name_of(10, 0, &rc);
+    check(rc == KILN_OK && s == "Iron Sword", "then English: \"" + s + "\"");
+    s = name_of(10, KILN_CONTENT_ITEM_NAME_FALLBACK, &rc);
+    check(rc == KILN_OK && s == "Iron Sword" && fake::slot_finds == finds, "English shown: the fallback name is the same text, no second search");
+    // German without its table: the game shows English, and so does item_name
+    fake::set_language(3);
+    fake::set_table(fake::kSelectedSlot, false);
+    for (int i = 0; i < 10 && !(language().flags & KILN_CONTENT_TEXT_ITEM_NAMES); ++i) kc::item_names_step(fake::kClientWorld);
+    s = name_of(10, 0, &rc);
+    check(rc == KILN_OK && s == "Iron Sword", "the selected language without a table: the fallback language's name: \"" + s + "\"");
+    // the English table still loading: no copy is made from a half-loaded pool
+    fake::set_table(fake::kSelectedSlot, true);
+    fake::loading = true;
+    for (int i = 0; i < 5; ++i) kc::item_names_step(fake::kClientWorld);
+    name_of(10, 0, &rc);
+    check(rc == KILN_ERR_UNAVAILABLE, "the game's table still loading: unavailable, no copy made");
+    fake::loading = false;
+    for (int i = 0; i < 10 && !(language().flags & KILN_CONTENT_TEXT_ITEM_NAMES); ++i) kc::item_names_step(fake::kClientWorld);
+    s = name_of(10, 0, &rc);
+    check(rc == KILN_OK && s == "Eisenschwert", "loaded: German again: \"" + s + "\"");
+    // another client world (a new session): the old copy is not answered
+    kc::g_ws[KILN_WORLD_CLIENT].world = fake::kClientWorld + 0x100;
+    kc::item_names_step(fake::kClientWorld + 0x100);
+    name_of(10, 0, &rc);
+    check(rc == KILN_ERR_UNAVAILABLE, "a new client world: the last world's copy is not answered while its own is made");
+    for (int i = 0; i < 10 && !(language().flags & KILN_CONTENT_TEXT_ITEM_NAMES); ++i) kc::item_names_step(fake::kClientWorld + 0x100);
+    s = name_of(10, 0, &rc);
+    check(rc == KILN_OK && s == "Eisenschwert", "then from its own");
+}
+
 }  // namespace
 
 int main() {
@@ -425,6 +687,10 @@ int main() {
         {"texts on the main thread", &case_texts},
         {"the client world's thread", &case_client_world_thread},
         {"copied out", &case_copy_out},
+        {"text_language on a dedicated server", &case_language_server},
+        {"text_language without content.loca_tables", &case_language_no_tables},
+        {"text_language", &case_language},
+        {"item names", &case_item_names},
     };
     std::string failed;
     for (const auto& [name, fn] : cases) {

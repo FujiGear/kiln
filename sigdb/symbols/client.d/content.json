@@ -87,6 +87,46 @@
         }
       ]
     },
+    "@content/LocaLookup.tables": {
+      "comment": "content.loca_tables (since 0.2.0-dev.32.17): LocaLookup's first search, `add rdx, active_slot` then `cmp [rdx+slot_table], rdi` (the slot's table pointer, null while that language has no table) and the call of the per-slot search content/LocaSlotFind (`bool (StringView* out, Slot* slot, u32 tag)`, a read of one table). 26430625: LocaLookup 0x12169b0 +0x67, active slot +0xe0, table +0x20, LocaSlotFind 0x1216280. The selected language's table (the one 0x1216b60 loads from the settings) sits in this slot; docs/re/content.md section 8.1.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LocaLookup",
+            "size": 256
+          },
+          "pattern": "48 81 C2 {content/loca.active_slot:d32} 48 89 6C 24 ?? 48 89 7C 24 ?? 48 89 7C 24 ?? 48 39 7A {content/loca.slot_table:d8} 74 ?? 48 8D 4C 24 ?? E8 {content/LocaSlotFind:rel32} 84 C0"
+        }
+      ]
+    },
+    "@content/LocaLookup.fallback": {
+      "comment": "content.loca_tables: LocaLookup's search of the fallback language's slot (`lea rdx, [rsi+fallback_slot]`, the same table check and per-slot search; 26430625 +0xae, slot +0x90). The pattern alone also matches LocaRecord's twin (its own per-slot search); the scope keeps LocaLookup's, and its LocaSlotFind must agree with @content/LocaLookup.tables'.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/LocaLookup",
+            "size": 256
+          },
+          "pattern": "48 8D 96 {content/loca.fallback_slot:d32} 48 39 7A {content/loca.slot_table:d8} 74 ?? 48 8D 4C 24 ?? E8 {content/LocaSlotFind:rel32} 84 C0"
+        }
+      ]
+    },
+    "@content/LocaLoad.languages": {
+      "comment": "content.loca_tables: the pool's table loader compares a table's language with the selected language (+loca.language) and the fallback language (+loca.fallback_language: En_Us, written when the game makes the pool) before it fills the matching slot (26430625 0x1217097). A second vote for content/loca.language.",
+      "find": [
+        {
+          "pattern": "44 8B 8F {content/loca.language:d32} 48 8B CE 48 63 43 ?? 85 C0 75 ?? 4C 8B C6 B8 ?? 00 00 00 EB ?? 4C 8D 43 ?? 4C 03 C0 48 83 C0 ?? 48 03 C3 46 8B 04 01 45 3B C1 75 ?? 0F 10 04 01 0F 11 45 ?? 0F 10 4C 01 10 0F 11 4D ?? EB ?? 44 3B 87 {content/loca.fallback_language:d32} 75"
+        }
+      ]
+    },
+    "@content/LocaLoad.slots": {
+      "comment": "content.loca_tables: the same loader hands the fallback slot, then the active slot, to the slot fill (26430625 0x1217106): second votes for both slot offsets.",
+      "find": [
+        {
+          "pattern": "48 8D 97 {content/loca.fallback_slot:d32} 48 8B CF 4C 8D 45 ?? E8 ?? ?? ?? ?? 48 8D 97 {content/loca.active_slot:d32} 48 8B CF 4C 8D 45 ?? E8"
+        }
+      ]
+    },
     "content/ItemShown": {
       "comment": "The item view helper (26430625 0xd3e130, 27054636 0xd56800, 27063612 0xd566b0; docs/re/building.md \"In an inventory\"): {item, name tag, description tag, present}* (out, ItemInfo*). It reads ItemInfo.flags (the d32 after 8B 82: +0x5d8 on 26430625, +0x5dc since 27054636) and swaps the item for a tool by the first flag it finds (test al,8: IsBlueprint, the Construction Hammer's id; then al,0x10 / 0x20 / 0x40 and bt 8), present 1; none: present 0. Callers (27063612) 0xc054b7, 0xc1bc06, 0xc30484, 0xd32508 take the item's own name, description and icon when present is 0. Same function as tools/RootIdentity (kiln.tools' family roots, 26430625 only). content.shown_self: a new item swapped to its root base gets present 0 (shown_self.h).",
       "find": [
@@ -161,6 +201,10 @@
     "content/loca.language": {
       "min_votes": 1
     },
+    "content/loca.active_slot": { "min_votes": 2 },
+    "content/loca.fallback_slot": { "min_votes": 2 },
+    "content/loca.slot_table": { "min_votes": 2 },
+    "content/loca.fallback_language": { "min_votes": 1 },
     "content/shown.name": { "min_votes": 1 },
     "content/shown.description": { "min_votes": 1 },
     "content/shown.present": { "min_votes": 1 }
@@ -224,6 +268,24 @@
       ],
       "constants": [
         "content/loca.language"
+      ]
+    },
+    "content.loca_tables": {
+      "comment": "since 0.2.0-dev.32.17: the LocaPool's selected and fallback languages and their tables, and the game's per-table search: kiln.content's text_language() (the language texts really come in) and item_name() (an item's name, also in the fallback language)",
+      "symbols": [
+        "content/LocaLookup",
+        "@content/LocaLookup.tables",
+        "@content/LocaLookup.fallback",
+        "@content/LocaLoad.languages",
+        "@content/LocaLoad.slots",
+        "content/LocaSlotFind"
+      ],
+      "constants": [
+        "content/loca.language",
+        "content/loca.active_slot",
+        "content/loca.fallback_slot",
+        "content/loca.slot_table",
+        "content/loca.fallback_language"
       ]
     },
     "content.shown_self": {

@@ -9,7 +9,7 @@ it comes off when the mod unloads or reloads, and it is applied again at the nex
 | Layer | Where |
 |---|---|
 | Symbols | `sigdb/symbols/server.d/content.json` (features `content.reflection`, `content.items`, `content.recipes`, `content.loot`, `content.drops`, `content.stack_guard`, `content.new`); client overlay `client.d/content.json` (`content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_ui_refresh`, `content.shown_self`, `content.shown_self_tooltip`, `content.shown_self_presentation`) |
-| C table | `native/core/abi/services/kiln_content.h` (`kiln.content` v4: v2 `export_changes`, v3 `define` / `definitions`, v4 `set_ref` / `undefine_owner` / `info`; appended to v4: `icon_alias`, `txn_begin` / `txn_end` (0.2.0-dev.28), `text` / `text_info` (0.2.0-dev.29.18, [the game's own texts](#the-games-own-texts))) |
+| C table | `native/core/abi/services/kiln_content.h` (`kiln.content` v4: v2 `export_changes`, v3 `define` / `definitions`, v4 `set_ref` / `undefine_owner` / `info`; appended to v4: `icon_alias`, `txn_begin` / `txn_end` (0.2.0-dev.28), `text` / `text_info` (0.2.0-dev.29.18, [the game's own texts](#the-games-own-texts)), `text_language` / `item_name` (0.2.0-dev.32.17, [languages and item names from any thread](#languages-and-item-names-from-any-thread-c-since-020-dev3217))) |
 | Native | `native/services/content/` → `kiln/services/kiln-content.dll` |
 | Managed | `managed/services/Kiln.Content/` → `kiln/host/Kiln.Content.dll` (namespace `Kiln`, class `Content`) |
 | Test | `mods/tests/content-test/` (PASS / FAIL lines) + `Observer/` (logs value changes); `mods/tests/newcontent-test/` (new items / recipes); `mods/tests/kitbash-test/` (references, texts, distribution; `syncdefs.py`: definitions in the content sync); `mods/tests/placeholder-test/` (+ `Items/`: missing content over four restarts); `mods/tests/craftmatch-test/` (a made item is what its recipe tooltip promises); `native/services/content/tests/run.sh` (`text_test.cpp`: the game's own texts over a fake lookup; near memory: the allocation policy on simulated address spaces and, under Wine, on a real fragmented one) |
@@ -1146,6 +1146,43 @@ if (Content.TextAvailable)                                   // false on a dedic
 - C: `text(loca_id, buffer, cap, out_len)` and `text_info(KilnContentTextInfo*)` in `kiln_content.h` (check
   `header.size`); `text` answers `KILN_ERR_WRONG_THREAD` off the main thread and `KILN_ERR_UNAVAILABLE` where the row is not
   available.
+
+### Languages and item names from any thread (C, since 0.2.0-dev.32.17)
+The game keeps two text tables: the selected language's (the settings' choice) and a fallback language's (En_Us,
+written when the game makes its text pool). Its lookup searches the selected table first, then the fallback one; a
+selected language the game has no table for (or one still loading) shows the fallback language's texts. Two C functions
+appended to `kiln.content` (check `header.size`) expose this, for native plugins such as kiln-emf (EMF's v29
+`game_language` and `item_name`):
+
+```c
+KilnContentTextLanguage l = { sizeof l };
+if (content->text_language(&l) == KILN_OK && l.state == KILN_CAP_AVAILABLE) {
+    /* l.selected, l.effective (the language the texts really come in), l.fallback; their keys "de-de"; l.generation */
+}
+char name[256]; size_t len = 0;
+KilnResult rc = content->item_name(item_id, 0, name, sizeof name, &len);                                /* as shown */
+rc = content->item_name(item_id, KILN_CONTENT_ITEM_NAME_FALLBACK, name, sizeof name, &len);             /* English */
+```
+
+| Function | Thread | What |
+|---|---|---|
+| `text_language(KilnContentTextLanguage*)` | any | `selected`, `effective` (`selected` while its table is loaded, else `fallback`), `fallback` (keen::LanguageId values, with the reflection's keys), `flags` (`KILN_CONTENT_TEXT_SELECTED_LOADED`, `_FALLBACK_LOADED`, `_ITEM_NAMES`: item_name answers for these tables now), `items` (items with a name in the copy), `generation` (changes with the selected language or a table) and the row `content.text_language`'s state, reason and text |
+| `item_name(item_id, flags, buffer, cap, out_len)` | any | an item's name (its `ItemInfo.name` tag's text) as the game shows it, or with `KILN_CONTENT_ITEM_NAME_FALLBACK` in the fallback language; UTF-8 with the game's markup; `KILN_ERR_NOT_FOUND` for an unknown item or one without a name; `KILN_ERR_UNAVAILABLE` where the row `content.item_names` is off or the copy for the current tables is being made |
+
+- **A copy made on the main thread.** The game frees and loads its tables on its main thread, so `item_name` never calls
+  the game: kiln.content copies every item's name (Kiln's own texts of new items first, then the game's lookup; the
+  fallback text through the game's search of the fallback table alone) in the client world's Pre, a few hundred items a
+  step, whenever the client world's items, the selected language or a table change, and answers from that copy on any
+  thread. Right after a language change or a new world, `item_name` answers `KILN_ERR_UNAVAILABLE` for a few frames
+  (`KILN_CONTENT_TEXT_ITEM_NAMES` is off meanwhile); it never answers from another language's copy.
+- **Rows.** `content.text_language`: pending until the game looks up its first text, then available; unavailable
+  `wrong-side` on a dedicated server, `symbol-missing` without the sigdb feature `content.loca_tables` (the pool's
+  layout per build: `content/loca.active_slot`, `content/loca.fallback_slot`, `content/loca.slot_table`,
+  `content/loca.fallback_language`, `content/LocaSlotFind`), `faulted` when the pool's values are not languages of the
+  build's reflection (nothing is guessed). `content.item_names`: pending until the first copy of a client world is made,
+  then available; unavailable as `content.text_language`.
+- Kiln strips nothing: the game's markup stays in the text, as `text()`. What a caller shows (EMF strips the markup and
+  falls back to English where its screens cannot draw a script) is the caller's policy.
 
 ### Tooltip rows with their labels
 `Content.TooltipValues(ItemId)` gives the rows of an item's tooltip (its `uiValues`: the numbers a spell or a tool
