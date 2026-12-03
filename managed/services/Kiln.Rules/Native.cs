@@ -19,7 +19,7 @@ internal static unsafe class RulesNative
         IgnoreWater = 0x80000;
     public const uint NoGlider = 0x100000;  // since 0.2.0-dev.32.12. kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
 
-    public const uint IgnoreActiveAltarRemoval = 0x200000; // Kiln's C ABI flag bit (kiln_rules.h)
+    public const uint IgnoreActiveAltarRemoval = 0x200000; // kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
@@ -29,7 +29,7 @@ internal static unsafe class RulesNative
         HookPlayerCompass = 0x40000, HookPlayerNameplate = 0x80000, HookPlayerNear = 0x100000, HookPlayerNearExtra = 0x200000;  // since 0.2.0-dev.32.2
     public const uint HookNoGlider = 0x400000, HookFallSpeed = 0x800000;  // since 0.2.0-dev.32.12. kiln-game-value: not a game value: Kiln's own C ABI status bits (kiln_rules.h)
 
-    public const uint HookActiveAltarPlacement = 0x1000000, HookActiveAltarRemoval = 0x2000000; // Kiln's C ABI status bits
+    public const uint HookActiveAltarPlacement = 0x1000000, HookActiveAltarRemoval = 0x2000000; // kiln-game-value: not a game value: Kiln's own C ABI status bits (kiln_rules.h)
 
     // map_reveal modes
     public const uint MapDefault = 0, MapRadius = 1, MapWhole = 2;

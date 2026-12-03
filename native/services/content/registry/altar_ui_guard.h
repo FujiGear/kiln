@@ -32,9 +32,12 @@ inline uintptr_t checked_base(const Layout& layout, uintptr_t ui, uintptr_t base
     const auto bases = *reinterpret_cast<const uintptr_t*>(ui + layout.array);
     if (!bases) return base;
     const uintptr_t list = bases + base * layout.stride + layout.list;
+    // kiln-game-value: sigdb limits/ui.used: Layout::valid requires the build's used == list + 8 before arming
     const auto used = *reinterpret_cast<const uint64_t*>(list + 8);
+    // kiln-game-value: sigdb limits/ui.capacity: Layout::valid requires the build's capacity == list + 16 before arming
     const auto capacity = *reinterpret_cast<const uint64_t*>(list + 16);
     if (used < capacity) return base;
+    // kiln-game-value: sigdb limits/ui.grow: the fixed vector's word after grow (list + 24), inside the 40 bytes Layout::valid requires (stride >= list + 40)
     const auto allocator = *reinterpret_cast<const uintptr_t*>(list + 32);
     return (allocator & ~uintptr_t{1}) == 0 ? count : base;
 }
