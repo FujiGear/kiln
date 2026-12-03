@@ -534,6 +534,7 @@ internal static partial class KilnApis
         "M:Kiln.Knowledge.Has(Kiln.Player,System.String)", // Knowledge.Has(Player, string): via Knowledge.Has(EntityId, string)
         "M:Kiln.Knowledge.List(Kiln.EntityId)", // Knowledge.List(EntityId): Services.RequireTickThread
         "M:Kiln.Knowledge.Objects(Kiln.KnowledgeObjectKind)", // Knowledge.Objects(KnowledgeObjectKind): Services.RequireTickThread
+        "M:Kiln.Knowledge.ObjectsIn(Kiln.KnowledgeObjectKind,Kiln.KnowledgeCategory)", // Knowledge.ObjectsIn(KnowledgeObjectKind, KnowledgeCategory): Services.RequireTickThread
         "M:Kiln.Knowledge.Query(Kiln.EntityId,Kiln.KnowledgeQuery,Kiln.KnowledgeMode)", // Knowledge.Query(EntityId, KnowledgeQuery, KnowledgeMode): Services.RequireTickThread
         "M:Kiln.Knowledge.Resolve(System.String)", // Knowledge.Resolve(string): via Knowledge.TryResolve(string, out KnowledgeName)
         "M:Kiln.Knowledge.Revoke(Kiln.EntityId,System.String,System.Int32)", // Knowledge.Revoke(EntityId, string, int): via KnowledgeScope.Revoke(string, int)
