@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1646,
-    "constants": 1587,
-    "features": 379
+    "symbols": 1648,
+    "constants": 1590,
+    "features": 380
   },
   "features": {
     "abilities.attributes": true,
@@ -180,6 +180,7 @@
     "log.write": true,
     "map.center": true,
     "map.close": true,
+    "map.hover": true,
     "map.open": true,
     "map.tabs": true,
     "map.view": true,
@@ -1383,6 +1384,7 @@
     "ui/MainMenuSettingsB": "0xc38b18",
     "ui/MapCanvasDraw": "0xd959f0",
     "ui/MapCenteringOpen": "0xc3bc1f",
+    "ui/MapHoverTest": "0xc437c6",
     "ui/MapViewFocus": "0xdaaa30",
     "ui/NativeTextDraw": "0xb2b6f0",
     "ui/NativeTextLine": "0xb23c60",
@@ -2054,8 +2056,11 @@
     "locks/paid.result": "0x50",
     "locks/paid.tx": "0x1f0",
     "map/centering.scope": "0x60",
+    "map/entry.loca": "0x38",
     "map/menu.tab": "0x323f0",
     "map/menu.tab_last": "0x6",
+    "map/screen.hovered": "0x20",
+    "map/screen.tooltip": "0x28",
     "map/tab.character": "0x5",
     "map/tab.crafting": "0x3",
     "map/tab.inventory": "0x4",
@@ -5844,6 +5849,23 @@
         "map.open": "static",
         "map.tabs": "static",
         "map.zoom": "static"
+      }
+    },
+    "map-hover": {
+      "level": "static",
+      "date": "2026-12-02",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@map/EntryLoca": "static",
+        "ui/MapHoverTest": "static"
+      },
+      "constants": {
+        "map/entry.loca": "static",
+        "map/screen.hovered": "static",
+        "map/screen.tooltip": "static"
+      },
+      "features": {
+        "map.hover": "static"
       }
     },
     "map-view": {
