@@ -113,7 +113,7 @@ public readonly record struct GameCompassPlace(Vector2 Center, float Bearing, fl
 /// <summary>The answer of <see cref="Ui.GameHints.Set"/> and <see cref="Ui.GameCompass.Set"/>. Since 0.2.0-dev.32.13.</summary>
 /// <param name="Ok">The entry or mark is kept (it shows where its conditions hold).</param>
 /// <param name="Reason">Why not, in plain words; empty when <paramref name="Ok"/>.</param>
-public readonly record struct GameHudResult(bool Ok, string Reason)
+public readonly record struct GameHudResult(bool Ok, string Reason) : IKilnResult
 {
     internal static readonly GameHudResult Kept = new(true, "");
     internal static GameHudResult No(string why) => new(false, why);
