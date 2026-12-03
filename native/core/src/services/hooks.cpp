@@ -182,7 +182,7 @@ KilnResult KILN_CALL h_load_symbols(KilnOwner owner, KilnStr modid, KilnStr json
     sigdb::FragmentSummary fs;
     std::string err;
     const auto report = paths().logs / (L"sigdb-" + to_wide(id) + L".json");
-    if (!sigdb::load_fragment(id, to_wide(path), report, &fs, &err)) {
+    if (!sigdb::load_fragment(id, to_wide(path), report, &fs, &err, owner)) {  // owner: whose entry refusals hold it
         KLOG_W("hooks: mod %s symbols rejected: %s", id.c_str(), err.c_str());
         return KILN_ERR_INVALID_ARGUMENT;
     }
@@ -199,7 +199,6 @@ KilnResult KILN_CALL h_load_symbols(KilnOwner owner, KilnStr modid, KilnStr json
         summary->features = static_cast<uint32_t>(fs.features);
         summary->features_ok = static_cast<uint32_t>(fs.features_ok);
     }
-    (void)owner;
     return KILN_OK;
 }
 
@@ -738,8 +737,11 @@ KilnResult detour_typed_impl(KilnOwner owner, uintptr_t target, const KilnHookOr
     const uint32_t nstack = positions > 4 ? static_cast<uint32_t>(positions - 4) : 0;
     const KilnResult checked = typed_check(target, sig, order);
     if (checked != KILN_OK) return checked;
-    return chain::install_typed(owner, target, order_of(order), nstack, fn, user, out, sig->sret ? sig->ret_size : 0,
-                                unchecked);
+    const KilnResult rc = chain::install_typed(owner, target, order_of(order), nstack, fn, user, out,
+                                               sig->sret ? sig->ret_size : 0, unchecked);
+    // the host's entry check refused the target (not where a function starts): typed_refusal says why
+    if (rc == KILN_ERR_UNAVAILABLE && !chain::entry_refusal().empty()) typed_refusal_text() = chain::entry_refusal();
+    return rc;
 }
 
 KilnResult KILN_CALL h_detour_typed(KilnOwner owner, uintptr_t target, const KilnHookOrder* order, const KilnSig* sig,

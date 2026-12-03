@@ -8,6 +8,7 @@
 // tools/kfc/tests/test_questbuild.py. refuse_start is a stub that records the call and returns, as it does once a world
 // ran (start_stop.cpp ends the process otherwise). Also the texts of both stops (start_stop.h).
 // Run by tests/run.sh: g++ -fsanitize=address,undefined.
+#include "quest_layout_fixture.h"
 #include <windows.h>  // tests/host/windows.h
 
 #include <cstdarg>
@@ -879,6 +880,7 @@ void recipe_records() {
 }
 
 int main(int argc, char** argv) {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them
     t_root = fs::path(argc > 1 ? argv[1] : "/tmp") / "native-pack-test";
     g_api = &t_api;
     served_and_single_mod_errors();

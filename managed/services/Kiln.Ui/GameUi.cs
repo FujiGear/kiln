@@ -98,7 +98,8 @@ public enum GameUiState : byte
 }
 
 /// <summary>keen::HudScreenType (reflected enum of client 26404966): the screen open in game.</summary>
-/// <remarks>The names and numbers are the game's. Kiln reads the screens named in <see cref="ScreenKind"/> and <see cref="GameScreen.Target"/>; for the others the description here only says what the name says.</remarks>
+/// <remarks>The names follow the game; numbers are stable Kiln ids, mapped by reflected name since 0.2.0-dev.32.15. Kiln reads the screens named in <see cref="ScreenKind"/> and <see cref="GameScreen.Target"/>; for the others the description here only says what the name says.</remarks>
+// kiln-game-value: not a game value: stable Kiln screen ids; HudScreenNames maps all native reads by reflected name
 public enum HudScreen : byte
 {
     /// <summary>Not a screen: the game's invalid value. <see cref="ScreenKind"/> treats it as in game.</summary>
@@ -374,7 +375,12 @@ public readonly record struct GameScreen(GameUiState State, HudScreen Hud, Scree
     internal static GameScreen From(in UiNative.Screen s)
     {
         var state = (GameUiState)s.UiState;
-        var hud = (HudScreen)s.HudScreen;
+        var hud = HudScreen.Invalid;
+        if (state == GameUiState.Play && !HudScreenNames.TryFrom(s.HudScreen, out hud, out var why))
+        {
+            HudScreenNames.Warn(why);
+            return None;
+        }
         var target = state == GameUiState.Play && TargetScreen(hud) ? UiNative.ScreenTarget() : 0u;
         CraftingScreen? c = s.Crafting != 0 ? new CraftingScreen(s.Station != 0, s.Workshop != 0 ? s.Workshop : s.Station, s.Recipe, s.Crafting == 2)
             : hud == HudScreen.FactoryCrafting ? FactoryScreen(state, hud, s.Interaction, target) : null;
@@ -434,7 +440,7 @@ public static class Screens
         s.Size = (uint)sizeof(UiNative.Screen);
         if (UiNative.T->GetScreen(&s) != UiNative.Ok) return false;
         screen = GameScreen.From(s);
-        return true;
+        return screen != GameScreen.None;
     }
 
     /// <summary>The game-UI integration runs on this build (feature ui.screens).</summary>
@@ -542,6 +548,8 @@ public static class Screens
             var cur = GameScreen.From(*now);
             try { GameHintsRuntime.Tick(cur); }  // Ui.GameHints: what the game's key-hint bar shows from the next frame on
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game hints: {e}"); }
+            try { GameScreenRowsRuntime.Tick(cur); }  // Ui.GameScreenRows: presses, then the rows on the game's screen
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game screen rows: {e}"); }
             foreach (var (h, owner) in TickHandlers.Snapshot()) UiModCalls.Invoke(owner, h, cur, "Ui.Screens.UiTick");
         }
         catch (Exception e)

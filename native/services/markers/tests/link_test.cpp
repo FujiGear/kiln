@@ -65,9 +65,13 @@ std::shared_ptr<Catalog> synthetic_catalog(bool variant = false) {
     c->digest = digest_of(c->rows);
     return c;
 }
-const std::string kServerExe(64, '1'), kClientExe(64, '2');
+const std::string kServerExe(64, '1'), kClientExe(64, '2'), kHotfixExe(64, '3'), kUnpairedExe(64, '4');
 std::string g_digest_hex;
-BuildPair g_pair{kServerExe.c_str(), kClientExe.c_str(), nullptr};
+// the record's "markers.map_pair" of this synthetic build (catalog.h): two client builds (a client and its hotfix) with
+// the synthetic catalog
+bool synthetic_pair(std::string_view client, std::string_view catalog) {
+    return (client == kClientExe || client == kHotfixExe) && catalog == g_digest_hex;
+}
 constexpr uint32_t kCamp = 0x101, kTravel = 0x303, kUnknownIcon = 0x999;
 
 // ---- a fake process -----------------------------------------------------------------------------------------------------
@@ -112,7 +116,7 @@ struct Proc {
         };
         env.exe = exe;
         env.side = side;
-        env.pair = &g_pair;
+        env.map_pair = &synthetic_pair;
         server = std::make_unique<Server>(store, catalog, inbox[0], env);
         receiver = std::make_unique<Receiver>(store, catalog, sw, inbox[1], env);
         bridge = std::make_unique<Bridge>(server.get(), receiver.get(), &inbox[0], &inbox[1]);
@@ -330,8 +334,8 @@ struct World {
         srv.server->world_started();
         CHECK_EQ(srv.store.bind(5, KilnStr{"author", 6}), KILN_OK);
     }
-    Proc& client(bool catalog = true, bool surfaces = true) {
-        clients.push_back(std::make_unique<Proc>(KILN_SIDE_CLIENT, kClientExe, surfaces));
+    Proc& client(bool catalog = true, bool surfaces = true, const std::string& exe = kClientExe) {
+        clients.push_back(std::make_unique<Proc>(KILN_SIDE_CLIENT, exe, surfaces));
         Proc& c = *clients.back();
         if (catalog) c.catalog.publish(synthetic_catalog(), true, "");
         c.store.world_started(KILN_WORLD_CLIENT);
@@ -407,6 +411,27 @@ void handshake_and_catalog() {  // M13 server half, M08 protocol: HELLO, CATALOG
     r = w.send(0, travel, KILN_ERR_INVALID_ARGUMENT);
     CHECK(std::strstr(r.reason, "fast-travel") != nullptr);
     kmk_test::end("link.m13_catalog_from_a_verified_client");
+}
+
+void paired_client_builds() {  // M13: the record pairs the server with each client build by its own value, no other
+    kmk_test::begin();
+    World w(false);
+    Proc& hotfix = w.client(true, true, kHotfixExe);
+    Proc& other = w.client(true, true, kUnpairedExe);
+    w.net.join(&other, 0x82, 102);
+    w.net.settle();
+    Server::LinkInfo li;
+    CHECK(w.srv.server->link_info(0x82, &li));
+    CHECK(li.welcomed && !li.map_ok && !li.need_catalog);  // its catalog is the right one, its build is paired with none
+    CHECK_EQ(w.srv.published, 0);
+    w.net.join(&hotfix, 0x81, 101);
+    w.net.settle();
+    CHECK(w.srv.server->link_info(0x81, &li));
+    CHECK(li.welcomed && li.map_ok && !li.need_catalog);
+    CHECK_EQ(w.srv.published, 1);
+    CHECK(w.srv.server->link_info(0x82, &li));
+    CHECK(!li.map_ok);
+    kmk_test::end("link.m13_the_record_pairs_each_client_build");
 }
 
 void wrong_catalog() {  // M13: a client whose catalog is not the build pair's never turns the map on
@@ -1519,10 +1544,10 @@ void schema_change_replaces_queued_controls() {
 int main(int argc, char** argv) {
     g_verbose = argc > 1 && std::strcmp(argv[1], "-v") == 0;
     g_digest_hex = synthetic_catalog()->digest_hex();
-    g_pair.catalog_sha256 = g_digest_hex.c_str();
     negotiated_styles_per_peer();
     schema_change_replaces_queued_controls();
     handshake_and_catalog();
+    paired_client_builds();
     wrong_catalog();
     m09_layers();
     updates_in_place();

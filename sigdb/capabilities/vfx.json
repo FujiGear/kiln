@@ -225,10 +225,11 @@
       ],
       "evidence": [
         "native/services/vfx/game.cpp:591",
-        "native/services/vfx/game.cpp:614-615"
+        "native/services/vfx/game.cpp:614-615",
+        "managed/services/Kiln.Vfx/VfxSlots.cs:22"
       ],
       "confidence": "guess",
-      "note": "VFX instances created and their start/update driven by Kiln"
+      "note": "VFX instances created and their start/update driven by Kiln; managed attachments resolve the receiving client's slot by name through kiln.types, with no numeric fallback. These wrapper enum checks are per request/program, not prerequisites of this broad feature; a missing name must not hold unrelated playback, screens or block products."
     },
     "vfx.relay": {
       "kind": "managed-row",

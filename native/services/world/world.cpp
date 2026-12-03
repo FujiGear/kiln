@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "wraps.h"
+#include "transform_layout.h"
 
 namespace kw {
 
@@ -440,6 +441,15 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_owner = owner;
     if (info->size >= offsetof(KilnPluginInfo, on_ready) + sizeof(info->on_ready))
         info->on_ready = [](void*) {
+            const KilnTypesApi* types = program_types();
+            std::string why;
+            // Not tied to world.entities: kiln.engine's ECS position reads (ecs_engine.cpp) and the frame binder use it too.
+            if (!read_transform_source(types, "keen::ecs::CurrentTransform", "transform", kTransformMinSize,
+                                       &g_transform_source, &why)) KW_W("transform fields: %s", why.c_str());
+            if (F.teleport && F.queue && F.programs && F.entities &&
+                !read_transform_source(types, "keen::ecs::Teleport", "targetTransform",
+                                       L.tp_target_entity > 0 && L.tp_target_entity <= 80 ? static_cast<uint32_t>(L.tp_target_entity) : 0,
+                                       &g_teleport_source, &why)) KW_W("teleport transform: %s", why.c_str());
             ecs_prod_ready();
             named_services_ready();
             ecs_check_init();

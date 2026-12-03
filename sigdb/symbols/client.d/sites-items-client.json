@@ -1,0 +1,143 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Mid-link site contracts of items-client (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "build/client.MaterialRowsBody": {
+      "reads": {
+        "rcx": [
+          "entry"
+        ]
+      }
+    },
+    "build/client.StockRowsRet": {
+      "reads": {
+        "rsi": [
+          "mov rsi, rcx"
+        ],
+        "r15": [
+          "mov r15, qword [rax+rbx*8]"
+        ],
+        "r14": [
+          "xor r14d, r14d"
+        ],
+        "r12": [
+          "mov r12b, ?"
+        ]
+      }
+    },
+    "dyes/client.DetailCount": {
+      "reads": {
+        "rax": [
+          "lea eax, [rdi+r8*1]"
+        ],
+        "r15": [
+          "movd r15d, xmm1"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: cmp eax, ?"
+        ]
+      }
+    },
+    "dyes/client.RowCount": {
+      "reads": {
+        "rax": [
+          "lea eax, [r10+r8*1]"
+        ],
+        "rbx": [
+          "add rbx, r13"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: mov dword [rbx+?], eax"
+        ]
+      }
+    },
+    "locks/client.LockRowCount": {
+      "reads": {
+        "r14": [
+          "lea r14, [r15+?]"
+        ],
+        "r8": [
+          "add r8d, dword [r10+rdx*8+?]"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: mov dword [rbp+?], r8d"
+        ]
+      },
+      "wildcards": {
+        "r14": "41 0F B7 ?? leaves the movzx's ModRM open because its destination is ecx on 26430625 and ebx later; the record base r14 is pinned by the literal 45 8B 9E (mov r11d, [r14 + row_item]) in the same match, and every instruction between them is literal and leaves r14 alone"
+      }
+    },
+    "locks/client.UiLockCountRet": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "rdi": [
+          "mov rdi, qword [rsp+?]"
+        ],
+        "[rbp+{locks/client.ui_result}]": [
+          "lea rcx, [rbp+{locks/client.ui_result}]"
+        ],
+        "[rbp+{locks/client.ui_count}]": [
+          "entry"
+        ]
+      }
+    },
+    "respec/client.AltarCountRet": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rdi": [
+          "mov rdi, qword [rdi+?]"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: cmp eax, ecx"
+        ]
+      }
+    },
+    "respec/client.HeaderCountRet": {
+      "comment": "The row's G38UiPlayData is in the register respec/client.header.modrm captures per build (rbx on client 26430625, rdi since 27054636; 0.2.0-dev.32.14, gcx-stations), which a contract cannot name: kiln-items checks it is rbx, rsi or rdi (a register the call keeps) and that the call before the site is UiAvailableCount. The count's first use behind the site is its store into the row's frame (rbp-relative below rbp on 26430625, above it since 27054636).",
+      "reads": {
+        "rax": [
+          "call rel"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: mov dword [rbp-?], eax",
+          "use: mov dword [rbp+?], eax"
+        ]
+      }
+    },
+    "respec/client.NodeCountRet": {
+      "comment": "r12 is G38UiPlayData, loaded from the frame before the mirror call: mov r12, [rsp+0x50] on client 26430625 (find[1]), mov r12, [rbp-0x70] since 27054636 (find[0]); both loads are literal in their strategy, followed by mov ecx, [r12+respec/client.ui.item].",
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "r12": [
+          "mov r12, qword [rsp+?]",
+          "mov r12, qword [rbp-?]"
+        ],
+        "r14": [
+          "movzx r14d, word [rax+?]"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: mov esi, eax"
+        ]
+      }
+    }
+  }
+}

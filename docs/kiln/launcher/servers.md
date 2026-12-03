@@ -5,6 +5,20 @@ Dedicated servers the launcher lists, installs, runs and administers. Code: `cra
 `launcher/src/pages/servers/**`. Contracts: [contracts.md](contracts.md) sections 4, 7, 9;
 admin transport: [admin-protocol.md](admin-protocol.md).
 
+## Build & features (since 0.2.0-dev.32.15)
+
+A dedicated server's overview shows the same **Build & features** panel as Play: verification status, how many
+capabilities are off, and an expandable list of readable feature names and Kiln's reasons. Pending session rows have
+a separate count. This is read-only information, not a switch or permission to run an unverified build.
+
+For local servers, `server_status.build` checks the executable now against the installed build records, even when
+stopped. `server_status.capabilities` reads `kiln/state/capabilities.json` only when `boot.json` belongs to the running
+server and the two reports agree on process, executable, side, core version and write time. A missing file or a stale
+report means an unknown count, never zero off. After an update an old boot cannot certify the new executable.
+Remote SSH and rented hosts do not currently supply this snapshot or executable check, so their overview leaves the
+panel out (it could only say "unknown") and never reuses a local server's report. See [capabilities](../services/caps.md#launcher-display-since-020-dev3215)
+for the count's meaning and the source schemas.
+
 ## Kinds of server (`ServerInstance.runner`)
 | Runner | What | Start | Stop |
 |---|---|---|---|

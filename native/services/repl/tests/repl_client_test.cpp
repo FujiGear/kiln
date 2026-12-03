@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "layout_fixture.h"
 // kiln.repl on a game client (no game; built with the service's own sources, run under plain Wine by tests/run.sh): the
 // client's own receive counters. stats_enable / peer_stats called on the client world's thread hold and read what this
 // client receives: the test calls the message-store hook kiln.repl installed (a stand-in kiln.hooks hands it back) with
@@ -67,6 +68,7 @@ KilnResult KILN_CALL api_symbol(KilnStr name, uintptr_t* out) {
     return KILN_OK;
 }
 KilnResult KILN_CALL api_constant(KilnStr name, int64_t* out) {
+    if (repl_layout_constant(std::string_view(name.ptr, name.len), out)) return KILN_OK;
     if (std::string(name.ptr, name.len) != "world.storage") return KILN_ERR_NOT_FOUND;
     *out = 0xe179c0;
     return KILN_OK;

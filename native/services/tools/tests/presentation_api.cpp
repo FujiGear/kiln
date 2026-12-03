@@ -51,6 +51,10 @@ static KilnResult KILN_CALL revoke_owner(KilnOwner owner) {
         (!fake_caps.report||capabilities["tools.identity"].state==KILN_CAP_UNAVAILABLE);return KILN_OK;
 }
 static void KILN_CALL owner_revoke(KilnOwner owner) {revoked_owner=owner;}
+// the core's answer: the build record of the reported client qualifies tools.presentation (no other name here)
+static bool KILN_CALL record_feature(KilnStr name) {return std::string(name.ptr,name.len)=="qualified/tools.presentation";}
+static unsigned parent_returns;
+static KilnOwner KILN_CALL counted_parent(KilnStr id) {++parent_returns;return parent_returned(id);}
 static bool teardown_on_lease,retire_on_lease,lease_owner_gone;
 static KilnResult KILN_CALL tick(KilnOwner owner,int32_t,KilnTickFn,void*,KilnHandle* out) {
     if(lease_owner_gone)return KILN_ERR_REVOKED;
@@ -125,9 +129,14 @@ int main() {
     CHECK(capabilities["tools.identity"].state==KILN_CAP_AVAILABLE);
     kiln_tools_presentation_uninstall();CHECK(revoked_owner==88&&statuses_closed);
     CHECK(capabilities["tools.identity"].state==KILN_CAP_UNAVAILABLE);
-    fake.owner_create=&parent_returned;fake.build_info=&client_build;fake_hooks.subscribe_owner_retiring=&retire_refused;
-    revoked_owner=0;retiring_attempts=0;kiln_tools_presentation_install(&fake,66);
-    CHECK(child==0&&revoked_owner==0&&retiring_attempts==0); // Never revoke the parent when child creation aliases it.
+    fake.owner_create=&counted_parent;fake.build_info=&client_build;fake_hooks.subscribe_owner_retiring=&retire_refused;
+    // no build record qualification: nothing is created or hooked
+    revoked_owner=0;retiring_attempts=0;parent_returns=0;kiln_tools_presentation_install(&fake,66);
+    CHECK(child==0&&parent_returns==0&&revoked_owner==0&&retiring_attempts==0);
+    fake.feature=&record_feature;
+    revoked_owner=0;retiring_attempts=0;parent_returns=0;kiln_tools_presentation_install(&fake,66);
+    CHECK(child==0&&parent_returns==1&&revoked_owner==0&&retiring_attempts==0); // Never revoke the parent when child creation aliases it.
+    fake.feature=nullptr;
     KilnToolPresentationStatus status{};status.size=sizeof status;
     reported_online=false;CHECK(kiln_tools_presentation_status(&status)==KILN_OK&&status.reason==KILN_CAP_REASON_OFFLINE);
     reported_online=true;reported_side=KILN_SIDE_SERVER;
