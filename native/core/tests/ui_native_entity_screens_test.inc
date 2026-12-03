@@ -1187,9 +1187,9 @@ void answer_head(uint32_t why, const char* reason = nullptr) {
 
 void es2_table_and_kinds() {
     setup2();
-    CHECK(T()->header.version == 2 && T()->header.size == sizeof(KilnUiEntityScreensApi) && sizeof(KilnUiEntityScreensApi) == 48 &&
-              T()->link && T()->answer,
-          "entity screens v2: version 2, 48 bytes, link and answer appended");
+    CHECK(T()->header.version >= 2 && T()->header.size == sizeof(KilnUiEntityScreensApi) &&
+              offsetof(KilnUiEntityScreensApi, answer) + sizeof(void*) == 48 && T()->link && T()->answer,
+          "entity screens v2: link and answer appended, v2's table 48 bytes (v3 appends after them)");
     prepared();
     CHECK(status_now().screens == ((1u << NPC) | (1u << STATION) | (1u << CHEST) | (1u << FACTORY) | (1u << ALTAR)),
           "entity screens v2: every kind resolved -> screens has bits 1..5 (%#x)", status_now().screens);

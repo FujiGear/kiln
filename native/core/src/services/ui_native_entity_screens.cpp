@@ -185,6 +185,7 @@ struct Request {
     uint64_t ask_frame = 0;    // crafting kinds: kiln.ui's last completed UI frame when the game was asked
     uint32_t ask_menu = 0;     // crafting kinds: the workshop of the crafting menu kiln.ui still showed then (0: none)
     bool was_up = false;       // crafting kinds: the same screen about the entity was up before the ask (not Kiln's)
+    uint64_t nav = 0;          // v3: the navigation session it switches (nav_switch; 0: none), told at the ask
 };
 struct Ended {
     KilnOwner owner = 0;
@@ -603,6 +604,7 @@ void merge(uintptr_t play) {
     h.ask_frame = have_ui ? ui.frame : 0;  // its look counts only kiln.ui's frames after this one
     h.ask_menu = have_ui && ui.crafting == KILN_UI_CRAFTING_MENU ? ui.station : 0;
     h.was_up = hud == h.hud && target == h.target;  // what this update showed before Kiln's writes
+    if (h.nav) entity_nav_asked(h.nav, want, h.kind);  // v3: the session follows its screen (lock order: this, then nav)
 }
 
 void KILN_CALL on_merge(KilnRegisters* r, void*) {
@@ -615,6 +617,7 @@ void KILN_CALL on_merge(KilnRegisters* r, void*) {
     if (!g_on.load(std::memory_order_acquire)) return;
     try {
         merge(r->rsi);
+        entity_nav_update(r->rsi);  // v3: a navigation session's screen, as this update shows it
     } catch (...) {
         // The production guards catch SEH; a C++ exception from a guard wrapper is contained the same way, the flag
         // restored, before the game's update goes on.
@@ -945,8 +948,8 @@ KilnResult KILN_CALL status(KilnUiEntityScreenStatus* out) {
     }
 }
 
-KilnResult KILN_CALL request(KilnOwner owner, KilnEntity target, uint32_t screen, KilnUiEntityScreenDoneFn done,
-                             void* user, uint64_t* id) {
+KilnResult request_for(KilnOwner owner, KilnEntity target, uint32_t screen, KilnUiEntityScreenDoneFn done, void* user,
+                       uint64_t* id, uint64_t nav) {
     if (!id) return KILN_ERR_INVALID_ARGUMENT;
     *id = 0;
     if (!owner || !target || !screen || !done) return KILN_ERR_INVALID_ARGUMENT;
@@ -973,6 +976,7 @@ KilnResult KILN_CALL request(KilnOwner owner, KilnEntity target, uint32_t screen
         q.kind = screen;
         q.hud = hud;
         q.session = c.session;
+        q.nav = nav;
         if (in_world)
             g->queue.push_back(q);
         else
@@ -982,6 +986,11 @@ KilnResult KILN_CALL request(KilnOwner owner, KilnEntity target, uint32_t screen
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
+}
+
+KilnResult KILN_CALL request(KilnOwner owner, KilnEntity target, uint32_t screen, KilnUiEntityScreenDoneFn done,
+                             void* user, uint64_t* id) {
+    return request_for(owner, target, screen, done, user, id, 0);
 }
 
 KilnResult KILN_CALL cancel(KilnOwner owner, uint64_t id) {
@@ -1047,7 +1056,8 @@ KilnResult KILN_CALL answer(uint64_t id, uint32_t why, const char* reason) {
 }
 
 const KilnUiEntityScreensApi g_api = {{sizeof(KilnUiEntityScreensApi), KILN_UI_ENTITY_SCREENS_VERSION}, &status,
-                                      &request, &cancel, &link, &answer};
+                                      &request, &cancel, &link, &answer, &entity_nav_status, &entity_nav_begin,
+                                      &entity_nav_set, &entity_nav_switch, &entity_nav_end};
 
 }  // namespace entscreens
 
@@ -1067,6 +1077,27 @@ void entity_screens_owner_retired(KilnOwner owner) {
     auto& s = *entscreens::g;
     std::erase_if(s.queue, [owner](const entscreens::Request& q) { return q.owner == owner; });
     std::erase_if(s.ended, [owner](const entscreens::Ended& e) { return e.owner == owner; });
+}
+
+// v3 (ui_native_entity_nav.cpp): what a navigation session needs of the open path.
+bool entity_screens_ensure(std::string* why) {
+    try {
+        return entscreens::ensure(why);
+    } catch (...) {
+        return *why = "kiln.ui.entityscreens could not answer", false;
+    }
+}
+uint32_t entity_screens_kinds() { return entscreens::kinds_now(); }  // after entity_screens_ensure said yes
+bool entity_screens_off(std::string* why) {
+    std::lock_guard lk(entscreens::g->mu);
+    if (entscreens::g->ready >= 0) return false;
+    *why = entscreens::g->reason;
+    return true;
+}
+uint8_t entity_screen_hud(uint32_t kind) { return entscreens::hud_of(kind); }
+KilnResult entity_screens_request_for(KilnOwner owner, KilnEntity target, uint32_t screen, KilnUiEntityScreenDoneFn done,
+                                      void* user, uint64_t* id, uint64_t nav) {
+    return entscreens::request_for(owner, target, screen, done, user, id, nav);
 }
 
 void entity_screens_reset_for_tests() {

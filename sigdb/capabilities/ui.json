@@ -589,11 +589,11 @@
             "ui/entity_screens.workshop",
             "ui/entity_screens.target"
           ],
-          "at": "native/core/abi/services/kiln_ui_entity_screens.h:52"
+          "at": "native/core/abi/services/kiln_ui_entity_screens.h:53"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_entity_screens.h:52"
+        "native/core/abi/services/kiln_ui_entity_screens.h:53"
       ],
       "confidence": "checked",
       "note": "the client's open path of entity screens (ui.entity_screens); registered on both sides, used on a game client"

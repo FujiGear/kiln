@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "symbols": 1731,
+    "constants": 1777,
+    "features": 404
   },
   "features": {
     "abilities.attributes": true,
@@ -360,6 +360,7 @@
     "ui.entity_screens.altar": true,
     "ui.entity_screens.chest": true,
     "ui.entity_screens.factory": true,
+    "ui.entity_screens.nav": true,
     "ui.entity_screens.npc": true,
     "ui.entity_screens.view": true,
     "ui.entity_screens.view_item": true,
@@ -1372,6 +1373,19 @@
     "ui/EntityFactoryRow": "0xba7d5b",
     "ui/EntityFactoryRowExit": "0xba991d",
     "ui/EntityFactorySilent": "0xba991d",
+    "ui/EntityNavButton": "0xcfbe70",
+    "ui/EntityNavButtonBadge": "0xcfc336",
+    "ui/EntityNavButtonMarks": "0xcfc420",
+    "ui/EntityNavButtonSelected": "0xcfbfde",
+    "ui/EntityNavButtonText": "0xcfc1e2",
+    "ui/EntityNavHeader": "0xbf4fab",
+    "ui/EntityNavHeaderLoop": "0xbf5400",
+    "ui/EntityNavNpcLoop": "0xd3dc2b",
+    "ui/EntityNavNpcTabs": "0xd3da8a",
+    "ui/EntityNavPush": "0xd85050",
+    "ui/EntityNavStationLoop": "0xd3da47",
+    "ui/EntityNavStationTabs": "0xd3d87e",
+    "ui/EntityNavTabs": "0xd3d120",
     "ui/EntityNpcDraw": "0xc572bf",
     "ui/EntityNpcGate": "0xc565c7",
     "ui/EntityNpcModeGate": "0xbf2f8d",
@@ -3011,6 +3025,16 @@
     "ui/entity_chest.target": "0x2c50",
     "ui/entity_factory.base_valid": "0x844",
     "ui/entity_factory.row": "0x2cc0",
+    "ui/entity_nav.count": "0x8",
+    "ui/entity_nav.mark_a": "0x38",
+    "ui/entity_nav.mark_b": "0x39",
+    "ui/entity_nav.mark_c": "0x3a",
+    "ui/entity_nav.npc": "0x1b",
+    "ui/entity_nav.selected": "0x30",
+    "ui/entity_nav.shift": "0x6",
+    "ui/entity_nav.station": "0x19",
+    "ui/entity_nav.text": "0x18",
+    "ui/entity_nav.text_hash": "0x28",
     "ui/entity_npc.dialog": "0x1a",
     "ui/entity_npc.hud": "0x1cd8",
     "ui/entity_npc.npc": "0x1b",
@@ -8064,6 +8088,41 @@
       },
       "features": {
         "ui.entity_check": "static"
+      }
+    },
+    "ui-entity-nav": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "ui/EntityNavButton": "static",
+        "ui/EntityNavButtonBadge": "static",
+        "ui/EntityNavButtonMarks": "static",
+        "ui/EntityNavButtonSelected": "static",
+        "ui/EntityNavButtonText": "static",
+        "ui/EntityNavHeader": "static",
+        "ui/EntityNavHeaderLoop": "static",
+        "ui/EntityNavNpcLoop": "static",
+        "ui/EntityNavNpcTabs": "static",
+        "ui/EntityNavPush": "static",
+        "ui/EntityNavStationLoop": "static",
+        "ui/EntityNavStationTabs": "static",
+        "ui/EntityNavTabs": "static"
+      },
+      "constants": {
+        "ui/entity_nav.count": "static",
+        "ui/entity_nav.mark_a": "static",
+        "ui/entity_nav.mark_b": "static",
+        "ui/entity_nav.mark_c": "static",
+        "ui/entity_nav.npc": "static",
+        "ui/entity_nav.selected": "static",
+        "ui/entity_nav.shift": "static",
+        "ui/entity_nav.station": "static",
+        "ui/entity_nav.text": "static",
+        "ui/entity_nav.text_hash": "static"
+      },
+      "features": {
+        "ui.entity_screens.nav": "static"
       }
     },
     "ui-entity-screens": {
