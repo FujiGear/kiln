@@ -1108,6 +1108,8 @@ internal static partial class KilnApis
         "P:Kiln.Render.TexturesAvailable=ui.render_texture", // Is("ui.render_texture")
         "P:Kiln.Render.WorldImagesAvailable=ui.world_image", // Is("ui.world_image")
         "P:Kiln.Rules.Available=kiln.rules", // RulesNative.T != null: Services.Get("kiln.rules")
+        "P:Kiln.Rules.MineAnyMaterialAvailable=rules.mine_any", // Is("rules.mine_any")
+        "P:Kiln.Rules.ToolRadiusAvailable=rules.tool_radius", // Is("rules.tool_radius")
         "P:Kiln.Saves.Available=kiln.saves", // SavesNative.T != null: Services.Get("kiln.saves")
         "P:Kiln.Settings.Available=kiln.settings", // T != null: Services.Get("kiln.settings")
         "P:Kiln.Settings.Ready=kiln.settings", // T != null: Services.Get("kiln.settings")
