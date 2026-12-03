@@ -1078,7 +1078,15 @@ const KilnAssetsApi kTable = {
 // kiln.internal.assets v1 (kiln_assets_internal.h, review of G12): kiln.content rewrites registry.json's assets member when the
 // registry's generation moved since its last write
 uint64_t KILN_CALL t_registry_generation() { return store_registry_generation(); }
-const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation};
+uint32_t KILN_CALL t_carry_now(const void* data, size_t offset, size_t length) {
+    try {
+        return carry_now(data, offset, length);
+    } catch (...) {  // never throws across the table: a range that could not be carried now is carried by the next pass
+        return 0;
+    }
+}
+const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
+                                              &t_carry_now};
 
 const KilnAssetsVfxApi kVfxTable = {
     {sizeof(KilnAssetsVfxApi), KILN_ASSETS_VFX_VERSION}, &op_vfx_budget, &op_vfx_set_capacity, &op_vfx_resource_put,

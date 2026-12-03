@@ -71,6 +71,11 @@ struct Source {
     bool (*served)(void* user, const KilnAssetKey& key, std::vector<std::uint8_t>* out, bool* is_new) = nullptr;
     // The mods' new keys of `type`, in kiln.assets' order.
     void (*new_keys)(void* user, std::uint32_t type, std::vector<KilnAssetKey>* out) = nullptr;
+    // A served key kiln.assets keeps in step with the game's copy (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT, 0.2.0-dev.32.14):
+    // one scalar compare-exchange in the served copy the game reads, which must be `expected_full` (size bytes) with
+    // `expected` at offset (no engine gate: Kiln's own memory). NULL or kNotCarried: the key is not such a copy.
+    int (*served_exchange)(void* user, const KilnAssetKey& key, const void* expected_full, std::size_t size, std::size_t offset,
+                           std::uint32_t width, std::uint64_t expected, std::uint64_t desired, std::uint64_t* observed) = nullptr;
 
     // ---- the scalar compare-exchange (loaded_scalar_compare_exchange) ----
     // The server world's session now (kiln.world game_world_session(KILN_WORLD_SERVER)), 0 without one.
@@ -89,6 +94,14 @@ struct Source {
                 std::uint64_t* observed) = nullptr;
     // A committed write (after the hold, for kiln.assets' record and log).
     void (*committed)(void* user, const Commit& commit) = nullptr;
+};
+
+// Source::served_exchange's answers.
+enum ServedExchange : int {
+    kNotCarried = 0,  // not a copy kiln.assets keeps in step: NOT_WRITABLE (WHY_NOT_PLAIN), as before 0.2.0-dev.32.14
+    kWritten = 1,     // the scalar is `desired` in the served copy
+    kConflict = 2,    // the served copy or the scalar is not the expected one (*observed: the scalar now)
+    kRefused = 3,     // a word a Kiln layer set (Kiln's value stays), or past the game copy's size: NOT_WRITABLE (WHY_NOT_PLAIN)
 };
 
 // ShroudForge's ScalarDataProtection state (the caller's, on its stack).
