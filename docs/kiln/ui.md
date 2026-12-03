@@ -2639,7 +2639,7 @@ Not verified in a real game (static analysis of clients 26430625, 27054636, 2706
 - the screen closing when its entity disappears;
 - the game's own interactions and screens taking over while a request waits.
 
-### Navigation sessions: the mod's own top bar (since 0.2.0-dev.32.17)
+### Navigation sessions: the mod's own top bar (since 0.2.0-dev.32.16)
 `await Ui.OpenEntityScreenSession(target, screen, entries, selected, cancellationToken)` opens an NPC's or a station's
 crafting screen (as `Ui.OpenEntityScreen`) with the mod's own entries in the screen's top navigation bar, in place of
 the game's (the NPC's name | Item Upgrades | Manual Crafting | Backpack | Skills; a station's three). The game draws the

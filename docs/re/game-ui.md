@@ -1115,7 +1115,7 @@ the HUD went from 26 to 27 and the menu appeared in the first frame.
 **Not seen in a game:** the drawn NPC menu after Kiln's change to the record, Esc closing it, and the camera after the
 put-back.
 
-## Entity screen navigation: the crafting screens' top bar (kiln#181; clients 26430625, 27054636, 27063612, 27093864; 0.2.0-dev.32.17)
+## Entity screen navigation: the crafting screens' top bar (kiln#181; clients 26430625, 27054636, 27063612, 27093864; 0.2.0-dev.32.16)
 
 This section uses static evidence only. The exes were read as bytes with Capstone; nothing was run. RVAs below are
 client 26430625, then 27054636 / 27063612 / 27093864 where they are given. `native/services/ui/tests/ui_entity_screens_nav_sigdb_test.py`
@@ -1144,7 +1144,7 @@ names and values are `sigdb/symbols/client.d/ui-entity-nav.json` (feature `ui.en
   navigation scope as the selection (`params+0x10`). Q/E, LB/RB and the mouse read and write the u64 there, clamped to
   the list, and the screen's content follows it the next frame.
 
-**What Kiln does (0.2.0-dev.32.17).** kiln.ui.entityscreens v3 links the provider raw (`ui.entity_screens/NavTabs`,
+**What Kiln does (0.2.0-dev.32.16).** kiln.ui.entityscreens v3 links the provider raw (`ui.entity_screens/NavTabs`,
 `native/core/src/services/ui_native_entity_nav.cpp`). While a mod's session owns the screen shown (its HUD screen and
 entity, seen at ui.entity_screens' merge point) and the game's provider built a bar for that HUD screen, Kiln runs
 after the game's provider. It takes the game's first entry as the look, empties the list (count 0), and pushes the

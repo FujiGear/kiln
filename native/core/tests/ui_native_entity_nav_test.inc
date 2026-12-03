@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.ui.entityscreens v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.17, kiln#181) on the entity screens' fakes
+// kiln.ui.entityscreens v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.16, kiln#181) on the entity screens' fakes
 // (ui_native_entity_screens_test.inc): the screen's header is a fake that, each UI frame its screen draws, calls the
 // bar's provider (Kiln's raw hook in front of the game's) with the header's list (64-byte entries, count at +8, room
 // for 10 inline, the grow callback doubles it), draws each entry it finds, reads the returned selection, applies the

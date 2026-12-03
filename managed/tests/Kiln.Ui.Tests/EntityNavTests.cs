@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Ui.OpenEntityScreenSession (0.2.0-dev.32.17, kiln#181) over a fake kiln.ui.entityscreens v3 table: the layouts, the
+// Ui.OpenEntityScreenSession (0.2.0-dev.32.16, kiln#181) over a fake kiln.ui.entityscreens v3 table: the layouts, the
 // availability guard, the argument checks before kiln-core is asked, the session's begin and its open through nav_switch,
 // Kiln's own bounds as results, the events (shown, a pick, the end) raised as the mod, a switch to another survivor and
 // to a station in the same session, new entries, the end by the mod, unload, the labels in the game's new language.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Ui.OpenEntityScreenSession (0.2.0-dev.32.17, kiln#181): a mod's own entries in the top navigation bar of an NPC's or a
+// Ui.OpenEntityScreenSession (0.2.0-dev.32.16, kiln#181): a mod's own entries in the top navigation bar of an NPC's or a
 // station's crafting screen, over kiln-core's kiln.ui.entityscreens v3 (native/core/abi/services/kiln_ui_entity_screens.h,
 // ui_native_entity_nav.cpp). kiln-core draws the entries with the game's look in place of the game's own (the NPC's name |
 // Item Upgrades | Manual Crafting | Backpack | Skills), the game's Q/E, LB/RB and mouse move between them, and it reports
@@ -13,7 +13,7 @@ using System.Text;
 namespace Kiln;
 
 /// <summary>One entry of a navigation session's bar (<see cref="Ui.OpenEntityScreenSession"/>): its label, drawn by the
-/// game in the crafting screen's top bar with the game's look. Since 0.2.0-dev.32.17.</summary>
+/// game in the crafting screen's top bar with the game's look. Since 0.2.0-dev.32.16.</summary>
 public sealed class EntityScreenNavEntry
 {
     /// <summary>An entry with this label.</summary>
@@ -31,7 +31,7 @@ public sealed class EntityScreenNavEntry
     public override string ToString() => DisplayName;
 }
 
-/// <summary>Why a navigation session ended (<see cref="EntityScreenSession.EndReason"/>). Since 0.2.0-dev.32.17.</summary>
+/// <summary>Why a navigation session ended (<see cref="EntityScreenSession.EndReason"/>). Since 0.2.0-dev.32.16.</summary>
 public enum EntityScreenNavEnd
 {
     /// <summary>Not ended: the session is open.</summary>
@@ -66,7 +66,7 @@ public enum EntityScreenNavEnd
 /// <see cref="SwitchTo"/> (another survivor's crafting screen, or a station's) in the same session. The game's own bar is
 /// back when the session ends (<see cref="Ended"/>): the screen closed, the world changed, the mod ended it or unloaded.
 /// One session at a time for the whole client. Events come on the game's main thread after a UI frame, run as the mod
-/// that opened the session. Since 0.2.0-dev.32.17.</summary>
+/// that opened the session. Since 0.2.0-dev.32.16.</summary>
 public sealed class EntityScreenSession : IDisposable
 {
     internal readonly ModContext? Mod;
@@ -230,7 +230,7 @@ public sealed class EntityScreenSession : IDisposable
 }
 
 /// <summary>What <see cref="Ui.OpenEntityScreenSession"/> did: <see cref="Session"/> when the game shows the screen with the
-/// mod's entries; otherwise null and <see cref="Open"/> says why. Since 0.2.0-dev.32.17.</summary>
+/// mod's entries; otherwise null and <see cref="Open"/> says why. Since 0.2.0-dev.32.16.</summary>
 public sealed class EntityScreenSessionResult : IKilnResult
 {
     internal EntityScreenSessionResult(EntityScreenSession? session, EntityScreenOpenResult open) =>
@@ -260,20 +260,20 @@ public sealed class EntityScreenSessionResult : IKilnResult
 public static partial class Ui
 {
     /// <summary>The capability of <see cref="OpenEntityScreenSession"/>: a navigation session over an NPC's or a station's
-    /// crafting screen. Since 0.2.0-dev.32.17.</summary>
+    /// crafting screen. Since 0.2.0-dev.32.16.</summary>
     public const string EntityScreenNavCapability = "ui.entity_screens.nav";
 
     /// <summary>True when <see cref="OpenEntityScreenSession"/> can open a session now (capability
     /// <c>ui.entity_screens.nav</c>): a game client on a build Kiln measured the crafting screens' navigation bar on, the
     /// screens about an entity available (<see cref="CanOpenEntityScreen"/>), Kiln's link on the bar in or scheduled for
     /// the next post-frame UI tick (the first read only schedules it; it never patches on the caller's thread), and no
-    /// fault since. <see cref="EntityScreenNavUnavailableReason"/> says why not. Any thread. Since 0.2.0-dev.32.17.</summary>
+    /// fault since. <see cref="EntityScreenNavUnavailableReason"/> says why not. Any thread. Since 0.2.0-dev.32.16.</summary>
     // its true answer is kiln-core's: the native status needs the row ui.entity_screens.nav available
     [AnyThread, CapabilityGuard(EntityScreenNavCapability)]
     public static bool EntityScreenNavAvailable => UiEntityNav.Available(out _);
 
     /// <summary>Why <see cref="EntityScreenNavAvailable"/> is false, in plain words; empty when it is true. Any thread.
-    /// Since 0.2.0-dev.32.17.</summary>
+    /// Since 0.2.0-dev.32.16.</summary>
     [AnyThread]
     public static string EntityScreenNavUnavailableReason => UiEntityNav.Available(out var why) ? "" : why;
 
@@ -292,7 +292,7 @@ public static partial class Ui
     /// next UI frame. Labels follow the game's language. One session at a time for the whole client: another open one is
     /// <see cref="EntityScreenRefusal.Busy"/>. Opening grants nothing: every craft is the server's decision.</para>
     /// <para>Completion as <see cref="OpenEntityScreen"/>. Canceling <paramref name="cancellationToken"/> before the screen
-    /// showed cancels the task and ends the session. Since 0.2.0-dev.32.17.</para></summary>
+    /// showed cancels the task and ends the session. Since 0.2.0-dev.32.16.</para></summary>
     /// <param name="target">The entity: a crafting NPC or a crafting station of this client's world.</param>
     /// <param name="screen"><see cref="EntityScreenKind.NpcCrafting"/> or <see cref="EntityScreenKind.StationCrafting"/>.</param>
     /// <param name="entries">1 to 16 entries, each label 1 to 128 UTF-8 bytes in every language, no two the same in the
@@ -342,7 +342,7 @@ internal static unsafe class UiEntityNav
     }
 
     internal const string NoService =
-        "kiln.ui.entityscreens has no navigation sessions: a dedicated server, or a kiln-core older than 0.2.0-dev.32.17";
+        "kiln.ui.entityscreens has no navigation sessions: a dedicated server, or a kiln-core older than 0.2.0-dev.32.16";
 
     private static readonly object Lock = new();
     private static readonly Dictionary<long, EntityScreenSession> Sessions = new();

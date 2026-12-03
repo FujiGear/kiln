@@ -81,7 +81,7 @@ internal static unsafe class UiCaps
         // lowered by kiln-core where it cannot be (another build, a refused hook, a fault)
         if (UiEntityScreens.T == null)
             ServiceCaps.LowerOff(Ui.EntityScreensCapability, CapabilityReason.ServiceOlder, UiEntityScreens.NoService);
-        // Ui.OpenEntityScreenSession (0.2.0-dev.32.17, kiln#181): kiln.ui.entityscreens v3; the row itself is the sigdb
+        // Ui.OpenEntityScreenSession (0.2.0-dev.32.16, kiln#181): kiln.ui.entityscreens v3; the row itself is the sigdb
         // feature, lowered by kiln-core where the bar cannot be (another build, a refused link, a fault)
         if (UiEntityScreens.T3 == null)
             ServiceCaps.LowerOff(Ui.EntityScreenNavCapability, CapabilityReason.ServiceOlder, UiEntityNav.NoService);

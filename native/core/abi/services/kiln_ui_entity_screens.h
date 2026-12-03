@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * kiln.ui.entityscreens v3, client only, v1 since 0.2.0-dev.32.2, v2 since 0.2.0-dev.32.3 (EMBER #14d), v3 since
- * 0.2.0-dev.32.17 (kiln#181). Opens one of the game's own screens about
+ * 0.2.0-dev.32.16 (kiln#181). Opens one of the game's own screens about
  * an entity for the local player, the screen the game opens itself when the player talks to that NPC or uses that
  * station: an NPC's crafting screen (KILN_UI_ENTITY_SCREEN_NPC_CRAFTING) or a crafting station's
  * (KILN_UI_ENTITY_SCREEN_STATION_CRAFTING); since v2 a storage chest (STORAGE_CHEST), a factory (FACTORY) or a Flame
@@ -54,7 +54,7 @@
  * after a UI frame (never inside the game's update or drawing). When the owner is revoked its requests go without a
  * call. Any thread.
  *
- * v3 (since 0.2.0-dev.32.17, kiln#181): a navigation session (nav_status, nav_begin, nav_set, nav_switch, nav_end). A
+ * v3 (since 0.2.0-dev.32.16, kiln#181): a navigation session (nav_status, nav_begin, nav_set, nav_switch, nav_end). A
  * mod's own entries in the top navigation bar of an NPC's or a station's crafting screen, in place of the game's (the
  * NPC's name | Item Upgrades | Manual Crafting | Backpack | Skills): the game draws them with its look, and its own
  * navigation (Q/E, LB/RB, the mouse) moves between them; the game's own entries, their screens, input and focus are not
@@ -150,7 +150,7 @@ typedef void(KILN_CALL* KilnUiEntityScreenDoneFn)(const KilnUiEntityScreenResult
  * frame. 1: asked (answer() comes); 0: no server to ask (the request ends SERVER_MISSING). */
 typedef uint32_t(KILN_CALL* KilnUiEntityScreenAskFn)(uint64_t id, KilnEntity target, uint32_t screen, void* user);
 
-/* v3 (since 0.2.0-dev.32.17): a navigation session's bounds */
+/* v3 (since 0.2.0-dev.32.16): a navigation session's bounds */
 #define KILN_UI_ENTITY_NAV_MAX 16u          /* entries of one session's bar */
 #define KILN_UI_ENTITY_NAV_LABEL 128u       /* UTF-8 bytes of an entry's label at most (without its NUL) */
 #define KILN_UI_ENTITY_NAV_WAIT_FRAMES 120u /* UI frames a session waits for its screen to show before NOT_SHOWN */

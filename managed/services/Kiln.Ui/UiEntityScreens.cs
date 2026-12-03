@@ -7,7 +7,7 @@
 // turns that into a Task<EntityScreenOpenResult> completed from there: through Client.Post in a world (before the client
 // world's next step), through Kiln.Ui's UI dispatcher (after the next UI frame) out of one. Same completion and ownership
 // rules as Ui.Confirm after its review (d1a246f5): an arrived native result wins over the token, unload during the native
-// request still closes it, a task stays owned until its completion actually runs. v3 (0.2.0-dev.32.17, kiln#181): a
+// request still closes it, a task stays owned until its completion actually runs. v3 (0.2.0-dev.32.16, kiln#181): a
 // navigation session's switch is the same request through nav_switch (UiEntityNav.cs).
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -258,7 +258,7 @@ internal static unsafe class UiEntityScreens
         // v2 (0.2.0-dev.32.3): the link to the server and its answers (read only when Header.Size covers them)
         public delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<ulong, uint, uint, void*, uint>, void*, int> Link;
         public delegate* unmanaged[Cdecl]<ulong, uint, byte*, int> Answer;
-        // v3 (0.2.0-dev.32.17, kiln#181): navigation sessions (UiEntityNav.cs; read only when Header.Size covers them)
+        // v3 (0.2.0-dev.32.16, kiln#181): navigation sessions (UiEntityNav.cs; read only when Header.Size covers them)
         public delegate* unmanaged[Cdecl]<UiEntityNav.NativeStatus*, int> NavStatus;
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, UiEntityNav.NativeNav*,
             delegate* unmanaged[Cdecl]<UiEntityNav.NativeEvent*, void*, void>, void*, ulong*, int> NavBegin;
@@ -298,7 +298,7 @@ internal static unsafe class UiEntityScreens
         }
     }
 
-    /// <summary>The table with its v3 members (navigation sessions: a kiln-core of 0.2.0-dev.32.17 or newer), else null.</summary>
+    /// <summary>The table with its v3 members (navigation sessions: a kiln-core of 0.2.0-dev.32.16 or newer), else null.</summary>
     internal static Table* T3
     {
         get

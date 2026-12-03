@@ -179,7 +179,7 @@ struct Env {
     uintptr_t (*template_component)(uintptr_t world, uint32_t hash, uint32_t entity) = nullptr;
     uintptr_t (*singleton)(uintptr_t world, const char* name) = nullptr;
     bool (*call_permissions)(uintptr_t fn, uint32_t id, uintptr_t infos, uint8_t* out) = nullptr;
-    // v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.17, kiln#181): the game's tab-list push fn(list, entry) under a
+    // v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.16, kiln#181): the game's tab-list push fn(list, entry) under a
     // structured-exception guard, *rax its return (the pushed entry, 0: not pushed); false = it faulted. A navigation
     // session's event callback under a structured-exception guard: false = it faulted.
     bool (*call_entity_nav_push)(uintptr_t fn, uintptr_t list, const void* entry, uint64_t* rax) = nullptr;
@@ -255,7 +255,7 @@ bool entity_screens_off(std::string* why);
 uint8_t entity_screen_hud(uint32_t kind);
 KilnResult entity_screens_request_for(KilnOwner owner, KilnEntity target, uint32_t screen, KilnUiEntityScreenDoneFn done,
                                       void* user, uint64_t* id, uint64_t nav);
-// kiln.ui.entityscreens v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.17, kiln#181): a mod's navigation session over an NPC's
+// kiln.ui.entityscreens v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.16, kiln#181): a mod's navigation session over an NPC's
 // or a station's crafting screen (the table's nav_* members).
 KilnResult KILN_CALL entity_nav_status(KilnUiEntityNavStatus* out);
 KilnResult KILN_CALL entity_nav_begin(KilnOwner owner, KilnEntity target, uint32_t screen, const KilnUiEntityNav* nav,

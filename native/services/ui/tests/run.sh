@@ -286,7 +286,7 @@ else
 fi
 # 0.2.0-dev.32.3: what proves a chest, factory or altar screen opened (client), and the server's check before it
 # (ui.entity_check, both exes); 0.2.0-dev.32.11 (kiln#179): NPC crafting through the game's NPC window. Static PE copies
-# only, read, never launched. 0.2.0-dev.32.17 (kiln#181): an entity screen's navigation bar (ui.entity_screens.nav).
+# only, read, never launched. 0.2.0-dev.32.16 (kiln#181): an entity screen's navigation bar (ui.entity_screens.nav).
 for t in ui_entity_screens_v2_sigdb_test.py ui_entity_check_sigdb_test.py ui_entity_screens_npc_sigdb_test.py \
     ui_entity_screens_nav_sigdb_test.py; do
     echo "== $t"

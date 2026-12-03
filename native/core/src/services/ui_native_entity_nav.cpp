@@ -2,7 +2,7 @@
 // gate: binder localUi (the game's own UI kiln.ui.entityscreens v3 steers on this client: the navigation bar of the
 // entity screen the local player sees, rebuilt in the game's UI frame; a session is kept with its owner and nothing of
 // it reaches another player; DESIGN 8.1 G15)
-// kiln.ui.entityscreens v3 (abi/services/kiln_ui_entity_screens.h, since 0.2.0-dev.32.17, kiln#181): a mod's navigation
+// kiln.ui.entityscreens v3 (abi/services/kiln_ui_entity_screens.h, since 0.2.0-dev.32.16, kiln#181): a mod's navigation
 // session over an NPC's crafting screen (HudScreenType 27) or a station's (25): the mod's own entries in the screen's
 // top navigation bar in place of the game's (the NPC's name | Item Upgrades | Manual Crafting | Backpack | Skills), moved
 // by the game's own navigation, and the player's pick reported to the mod. Evidence:

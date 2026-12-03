@@ -2816,7 +2816,7 @@
         "native/services/ui/tests/ui_entity_screens_nav_sigdb_test.py:1"
       ],
       "confidence": "checked",
-      "note": "kiln#181 (0.2.0-dev.32.17): a static port on clients 26430625, 27054636, 27063612 and 27093864 (the feature's qualification: those builds and every value measured on each); no server has the bar (client only). The provider HUD values must be the open path's (ui/entity_nav.npc 27, .station 25), the entry must fit Kiln's room and every field Kiln writes must be inside it after the hidden byte, else the row is off with the reason. A fault of the push or a write turns it off for the session (the session ends FAILED, the game's bar is back the next frame); the game rebuilds its bar every frame, so nothing needs restoring."
+      "note": "kiln#181 (0.2.0-dev.32.16): a static port on clients 26430625, 27054636, 27063612 and 27093864 (the feature's qualification: those builds and every value measured on each); no server has the bar (client only). The provider HUD values must be the open path's (ui/entity_nav.npc 27, .station 25), the entry must fit Kiln's room and every field Kiln writes must be inside it after the hidden byte, else the row is off with the reason. A fault of the push or a write turns it off for the session (the session ends FAILED, the game's bar is back the next frame); the game rebuilds its bar every frame, so nothing needs restoring."
     },
     "ui.entity_screens.npc": {
       "kind": "sigdb-feature",

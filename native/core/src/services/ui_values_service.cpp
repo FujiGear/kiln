@@ -522,7 +522,7 @@ bool call_entity_screen_ask(KilnUiEntityScreenAskFn fn, uint64_t id, uint32_t ta
     }
 }
 
-// kiln.ui.entityscreens v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.17, kiln#181): the game's navigation list push
+// kiln.ui.entityscreens v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.16, kiln#181): the game's navigation list push
 // entry* push(list, entry) from Kiln's link on the bar's provider, inside the game's UI frame; and a session's event
 // callback after the UI frame. No C++ objects with destructors here (__try).
 using EntityNavPushFn = uint64_t(__fastcall*)(uintptr_t list, const void* entry);

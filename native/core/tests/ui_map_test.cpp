@@ -38,7 +38,7 @@ using namespace kiln::uivalues;
 namespace kiln::uivalues {
 void confirm_owner_retired(KilnOwner) {}
 void entity_screens_owner_retired(KilnOwner) {}
-void entity_nav_owner_retired(KilnOwner) {}  // kiln.ui.entityscreens v3 (0.2.0-dev.32.17)
+void entity_nav_owner_retired(KilnOwner) {}  // kiln.ui.entityscreens v3 (0.2.0-dev.32.16)
 }  // namespace kiln::uivalues
 
 static int g_fail = 0, g_pass = 0;
