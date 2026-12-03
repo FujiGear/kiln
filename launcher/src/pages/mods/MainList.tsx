@@ -12,6 +12,7 @@
 import { SfSelfHostedNotice } from "../../components/SfSelfHostedNotice";
 import { EmlRNotice } from "../../components/EmlRNotice";
 import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
+import { ForeignClashNotice } from "../../components/ForeignClashNotice";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, MoreHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -456,6 +457,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       <SfSelfHostedNotice profile={mods.profile} found={mods.found.data} />
       <EmlRNotice found={mods.found.data} />
       <ShroudlinkNotice game={game} mods={mods} />
+      <ForeignClashNotice game={game} mods={mods} />
       <div ref={barEl} className="k-mods-bar">
         <canvas ref={fxEl} className="k-mods-fx" width={0} height={0} aria-hidden="true" />
         {many && (

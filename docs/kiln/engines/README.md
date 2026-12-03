@@ -538,13 +538,78 @@ match, that the bytes the mod checks after it (`checks`), the calls it follows (
 it compares through a call (`target`) hold, that no Kiln symbol lies
 on any of them without an entry, and that each site where Kiln hooks such a function instead (`kiln_sites`) resolves inside
 it and clear of them, so a new Kiln hook there fails the test instead of a player's game. The next mod with this problem is one file (or one scan) there; a clash between two other mods that Kiln
-can only report is one `warn` rule in `compat-rules.json`.
+can only report is one `warn` rule in `compat-rules.json` (it warns before the first start), and since 0.2.0-dev.32.12 the
+launcher finds such clashes by itself after a start ([below](#when-two-other-mods-change-the-same-game-code)). The
+runtime ships the registry as `<game>/kiln/sigdb/foreign/*.json` (core component) for that.
 
 **For mod authors.** Kiln does not move or undo its hooks for a mod that scans later. If yours finds functions by their
 bytes: accept a jump at the start and follow it (`E9 rel32`, `FF 25`, `mov rax/r11, imm64; jmp`), as Building Tools
 does for most of its hooks; or scan the exe file's bytes rather than the live code; or, as a Kiln mod, use
 `Symbols.Find` / `OriginalCode` (they read the file, so another engine's jump does not hide a match, [../hooks.md](../hooks.md)).
 `state/hooks.json` `codePatches` lists every patched range in the game's code at runtime, with who made it.
+
+## When two other mods change the same game code
+
+Since 0.2.0-dev.32.12 the launcher's Mods page warns about any two mods that are not Kiln mods (ShroudForge, EML,
+Greeneye, Library natives, any other DLL in the game) whose patches met at the last game start. ShroudForge, EML,
+Greeneye and plain DLL loaders do not see each other's patches, so two mods on the same code can interfere
+silently (Building Tools' menu stayed off next to Transmogrification Station, #general 2026-12-02). Kiln mods and Kiln's own
+services are left out: they go through Kiln's registries and chained hooks. Mechanism, not policy: the warning names
+both mods (as the Mods list shows them) and the place, and its fix is "switch one of them off", with a "Switch <mod> off"
+button for each side the profile has on (the list's own switch). It never blocks a start and changes nothing by itself;
+**Hide** folds it until another pair shows up. Backend `kiln_manage::foreign_overlap` (command `foreign_clashes`), banner
+`components/ForeignClashNotice.tsx`, words `shell/foreignClash.ts`.
+
+**What it reads.** `state/hooks.json` `codePatches` of the last start ([../services/hooks.md](../services/hooks.md)): each
+place where the live code differed from the exe file's, and the module its jump or redirected call goes into (kiln-core
+follows a relay stub to the module it serves: `jmp to a relay at ... for transmog_station.dll+...`). A row whose jump goes
+into no module (Kiln's own detours) or into Kiln's own folder is left out. `kiln/chain/` and `kiln/profiles/` are
+not Kiln ownership: foreign DLLs there count even when their names start with `kiln-`. A Library path must be below
+this launcher's real Library root; an unrelated folder named `library` does not identify a mod. A module is its mod's
+by Kiln's marker in its game-folder copy
+(`.kiln-library.json`), by a Library or Copy-mode path (`library/<kind>/<id>/`, `kiln/profiles/<pid>/<kind>/<id>/`), by its
+folder's name among the profile's mods (`mods/<id>/`, `greeneye/<id>/`, an EML or XHL mod's original folder), or as a
+Library native by its DLL's name; else it is named by its file and folder. Unmanaged DLLs are identified by their
+Windows-normalized paths (`ClashMod.modulePath`), so two folders' DLLs with the same file name do not disappear into
+one owner. Patches of one mod (two DLLs of one mod too) never pair.
+Before attribution, boot.json and hooks.json must both name the same nonzero PID, and boot.json must name this game
+folder and profile. Missing or mismatched identity turns the warning off, with a reason, rather than offering another
+profile's switches. Marker reads are capped and resolved inside the game or Library; external links are not read.
+
+**When two mods meet.**
+
+| Kind | Means | Needs |
+|---|---|---|
+| bytes | their patched ranges overlap; this can overwrite a change, but does not prove breakage (mods can chain hooks) | a matched last-start snapshot |
+| function | both patch inside one function of the game: by the exe's own function table (its x64 exception directory, one entry per function chunk, as tools/sigport's `chunk_of`) | the exe that start ran: boot.json `exe.sha256` of the same `pid` equal to the game's exe now; else this test is off |
+| needs | one changed bytes the other looks for when it starts: a Kiln symbol on a scan's bytes in `sigdb/foreign/<id>.json` (the scan's bytes from that symbol, at most the signature's length, by the build record `kiln/sigdb/builds/<side>/<sha>.json`), or a row on exactly that symbol. Wildcard-only changes do not count. A `jump-tolerant` scan accepts a jump of at most `head` bytes at its start | the registry in the game (an older Kiln has none) and the mod of that file's `id` (any kind) in the profile, on |
+
+The last one is how Building Tools with Transmogrification Station shows, though Building Tools only reads there:
+Transmogrification Station 1.1.3 jumps from `ui/NativeTextLine`'s first 5 bytes, which Building Tools' `UiBeginText` scan
+(its menu, required) looks for, so the warning reads "Transmogrification Station changes game code that Building Tools
+looks for when it starts (the game's menu and on-screen text code (ui/NativeTextLine)). This may stop part of Building
+Tools from working: its menu (required)." The two also patch one function (client build 27063612, the chunk at `+0x2dbe24`: Transmog's
+relay jump and Building Tools' redirected ApplyMaterials calls). Its 18-byte jump on `ui/PlayStateUi` is not a clash:
+Building Tools accepts those bytes changed (`PlayUi` is jump-tolerant, `head` 18).
+
+**The place in words.** The launcher says a sigdb symbol by its area ("the game's menu and on-screen text code
+(ui/NativeTextLine)"; the areas are `shell.foreignClash.area.*` in the launcher's texts), by its name when it has no
+words for the area, and "the same game code" without one. A `needs` place adds the feature of the other mod that may
+stay off, as the registry says it. The snapshot does not prove scan failure or load order; warnings do not assert either.
+
+**One warning per pair**, whichever way round, worst first (needs, bytes, function), with up to 8 places. A pair a compat
+rule names, one `when` matcher for each side (`module` globs against the mod's DLLs, `mod` as `<engine>:<id>`), is left
+to that rule only when all its conditions are accounted for by the pair: the curated rules (`compat-rules.json`, e.g.
+Creative Mode with Building Tools) warn before the first start and say more. A pair with a side switched off in the profile since that start is gone: that was the fix.
+
+**Limits.** It sees the last start only, and only patches that were still in the code when kiln-core wrote the map
+(`codePatches`: after the boot, again at a world and on changes). Two mods writing the very same bytes leave one row,
+the last writer's, so that case shows only through the function or the registry test. A function split into chunks
+counts per chunk. `needs` knows only the mods in `sigdb/foreign` (Building Tools today). A mod Kiln does not manage has
+no switch here: the warning names its DLL. Input limits are 4,096 patch rows, 256 owners and 32 DLL labels per owner;
+8 places are retained per pair during calculation, not only when the result is returned. Registry reads inspect at
+most 512 directory entries, 64 files of at most 1 MiB, 128 scans per file and 1,024 scan-symbol comparisons overall.
+Signature matching uses at most 4,096 bytes per pattern. Over-limit or malformed data is ignored; no start is blocked.
 
 ## Off in the profile, the player's own folder
 

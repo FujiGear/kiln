@@ -84,6 +84,11 @@ text is about Kiln's own kind it says "Kiln mods".
   folder"), "Does not run yet" (Ember),
   "Needs XHL-Core" (when `engine_status` found none), "Failed at the last start" (mods.json/native.json of the run that
   wrote boot.json), "Left in the game folder" (an off mod whose placed copy the last activation kept: `Activation.retained`).
+- **Two other mods on the same game code** (0.2.0-dev.32.12, `components/ForeignClashNotice.tsx` above the list
+  and on the Deck's Mods screen,
+  `foreign_clashes`): a warning banner for each pair of non-Kiln mods whose patches met at the last start, both named as
+  the list names them, the place in words (`shell/foreignClash.ts`), and "Switch <mod> off" for each side the profile
+  has on; Hide folds it until another pair shows up. Warns only ([../engines/README.md](../engines/README.md#when-two-other-mods-change-the-same-game-code)).
 - **On** means in the loaded profile and enabled. Switching on a mod the profile lacks adds the Library's newest
   version, enabled; switching off keeps the entry, disabled, so its version, order and settings stay. Edits go through
   the profile's save queue (`pages/profiles/useProfileEdit.ts`), and `profile_save` writes the game's profile.json again

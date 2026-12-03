@@ -2131,6 +2131,42 @@ export const chainView = (profileId: ProfileId, gameId: GameId) => call<ChainVie
 export const chainSetLate = (profileId: ProfileId, gameId: GameId, path: string, late: boolean) =>
   call<ChainView>("chain_set_late", { profileId, gameId, path, late });
 
+// foreign_overlap.rs (kiln_manage::foreign_overlap, 0.2.0-dev.32.12): two other mods whose patches met at the last start
+/** needs: `a` changed bytes `b` looks for when it starts; bytes: their patches overlap; function: both patch one function. */
+export type ClashHow = "needs" | "bytes" | "function";
+export interface ClashMod {
+  /** null: a DLL the launcher knows no mod for (named by its file). */
+  kind: ModKind | null;
+  id: string | null;
+  /** The Library's name, else the id, else the DLL's file name and folder. */
+  name: string;
+  modules: string[];
+  /** Unmanaged DLL identity only; never opened. Distinguishes same-named DLLs in different folders. */
+  modulePath?: string;
+  /** In the profile: on or off; null: the profile does not list it (no switch for it here). */
+  on: boolean | null;
+}
+export interface ClashPlace {
+  how: ClashHow;
+  rva: string;
+  /** sigdb's name of the place (shell/foreignClash.ts says it in words). */
+  symbol: string | null;
+  /** needs: the other mod's scan and the feature of it that stays off, as the registry (sigdb/foreign) says them. */
+  scan?: string;
+  feature?: string;
+}
+export interface ForeignClash { key: string; a: ClashMod; b: ClashMod; how: ClashHow; places: ClashPlace[] }
+export interface ForeignClashes {
+  /** When kiln-core wrote hooks.json; null: no game start with Kiln yet. */
+  session: string | null;
+  clashes: ForeignClash[];
+  /** Pairs a compat rule names (its own warning says them). */
+  curated: { rule: string; key: string }[];
+  /** Tests that did not run on this start's data, and why. */
+  off: string[];
+}
+export const foreignClashes = (profileId: ProfileId, gameId: GameId) => call<ForeignClashes>("foreign_clashes", { profileId, gameId });
+
 // found.rs (kiln_manage::found): mods in the game folder that Kiln did not put there
 /** loads: at the next start with this profile (`via`); off: not with this profile (`reason`, `fix`); inProfile: the
  *  profile has the same mod and its copy wins; cannotRun: nothing Kiln can run. */
@@ -2779,7 +2815,7 @@ export const COMMANDS = [
   "deck_browse", "deck_gamepad", "deck_fullscreen", "deck_quit",
   "nexus_account", "nexus_sign_in", "nexus_sign_out", "nexus_search", "nexus_mod", "nexus_installed", "nexus_download", "nexus_links", "nexus_link_install", "nexus_link_dismiss", "nexus_handler_status", "nexus_handler_set",
   "engine_settings_get", "engine_settings_set", "engine_status", "engine_own_folders", "engine_adopt_folder", "engine_config_default", "engine_config_restore", "eml_backup", "eml_restore", "eml_data_plan", "eml_data_apply", "eml_data_undo", "eml_data_latest",
-  "chain_view", "chain_set_late", "shroudlink_notice",
+  "chain_view", "chain_set_late", "shroudlink_notice", "foreign_clashes",
   "found_scan", "found_add",
   "cook_plan", "cook_run", "boot_snapshot_run",
   "report_save", "report_summary", "report_preview", "report_note",

@@ -1,0 +1,43 @@
+{
+  "comment": "Rows of a player's kiln/state/hooks.json (client build 27063612, exe sha256 20f1d447..., Kiln 0.2.0-dev.32.10, 2026-12-02): Building Tools 0.35.2, Transmogrification Station 1.1.3 and InventoryLock 1.3.5 as ShroudForge mods, Greeneye's Radiance, two of Kiln's own detours; only the rows the foreign-overlap tests need, nothing else of the report. testFunctions: those rows' function chunks in that exe's exception directory (read statically from the pinned client-27063612 exe); not part of hooks.json.",
+  "format": 1,
+  "kiln": "0.2.0-dev.32.10",
+  "phase": "change",
+  "generated": "2026-12-03T00:29:06Z",
+  "pid": 8740,
+  "worldChecked": true,
+  "targets": [],
+  "foreign": [],
+  "overlaps": [],
+  "rules": [],
+  "codePatches": {
+    "available": true,
+    "total": 252,
+    "rows": [
+      { "by": "call redirected to radiance.dll+0xe740 [greeneye/radiance/radiance.dll]", "called": "0x117680", "rva": "0x12e170", "size": 5 },
+      { "by": "jmp to BuildingTools.dll+0x1000 [mods/building-tools/BuildingTools.dll]", "rva": "0x1418f0", "size": 5 },
+      { "by": "jmp to 0x162ab0f3cc0", "rva": "0x19a190", "size": 5, "symbol": "vfx/CreateInstance" },
+      { "by": "jmp to 0x162ab0f60c0", "rva": "0x21ccaf", "size": 10, "symbol": "speed/SeqClock" },
+      { "by": "call redirected to radiance.dll+0xa910 [greeneye/radiance/radiance.dll]", "called": "0x9c8e30", "calledSymbol": "world/IterNext", "rva": "0x2ba6f3", "size": 5 },
+      { "by": "call redirected to BuildingTools.dll+0x33d80 [mods/building-tools/BuildingTools.dll]", "called": "0x49b9a0", "calledSymbol": "rules/ApplyMaterials", "rva": "0x2dbafc", "size": 5 },
+      { "by": "jmp to a relay at 0x7ff79e480000 for transmog_station.dll+0x202c0 [mods/transmog-station/transmog_station.dll]", "rva": "0x2dc500", "size": 10 },
+      { "by": "call redirected to BuildingTools.dll+0x33d80 [mods/building-tools/BuildingTools.dll]", "called": "0x49b9a0", "calledSymbol": "rules/ApplyMaterials", "rva": "0x2dc7db", "size": 5 },
+      { "by": "call redirected to BuildingTools.dll+0x33d80 [mods/building-tools/BuildingTools.dll]", "called": "0x49b9a0", "calledSymbol": "rules/ApplyMaterials", "rva": "0x2dcda4", "size": 5 },
+      { "by": "call redirected to BuildingTools.dll+0x33d80 [mods/building-tools/BuildingTools.dll]", "called": "0x49b9a0", "calledSymbol": "rules/ApplyMaterials", "rva": "0x2dcefd", "size": 5 },
+      { "by": "jmp to transmog_station.dll+0x1feb0 [mods/transmog-station/transmog_station.dll]", "rva": "0x402700", "size": 5, "symbol": "gameplay/InventoryTransfer" },
+      { "by": "jmp to InventoryLock.dll+0x9b70 [mods/inventorylock/InventoryLock.dll]", "rva": "0x403260", "size": 5, "symbol": "gameplay/InventorySort" },
+      { "by": "jmp to InventoryLock.dll+0x9970 [mods/inventorylock/InventoryLock.dll]", "rva": "0x416510", "size": 5, "symbol": "items/InventoryRemoveItems" },
+      { "by": "jmp to transmog_station.dll+0x227f0 [mods/transmog-station/transmog_station.dll]", "rva": "0xb23c60", "size": 5, "symbol": "ui/NativeTextLine" },
+      { "by": "jmp to transmog_station.dll+0x20100 [mods/transmog-station/transmog_station.dll]", "rva": "0xc09b80", "size": 5 },
+      { "by": "call redirected to transmog_station.dll+0x1c8c0 [mods/transmog-station/transmog_station.dll]", "called": "0xeb4930", "calledSymbol": "build/ItemFind", "rva": "0xc09ca6", "size": 5 },
+      { "by": "jmp to transmog_station.dll+0x22a60 [mods/transmog-station/transmog_station.dll]", "rva": "0xc70570", "size": 18, "symbol": "ui/PlayStateUi" }
+    ]
+  },
+  "testFunctions": [
+    ["0x12dfe8", "0x12e465"], ["0x1418f0", "0x149ca8"], ["0x19a190", "0x19a1c6"], ["0x21cc70", "0x21cefd"],
+    ["0x2ba6c0", "0x2ba700"], ["0x2db395", "0x2dbdaf"], ["0x2dbdc0", "0x2dbe24"], ["0x2dbe24", "0x2dd1ee"],
+    ["0x402700", "0x402827"], ["0x403260", "0x4032f8"], ["0x416510", "0x4167ed"], ["0xb23c60", "0xb23e1f"],
+    ["0xc09b80", "0xc09d58"], ["0xc70570", "0xc7059c"]
+  ],
+  "testSymbols": { "ui/NativeTextLine": "0xb23c60", "ui/PlayStateUi": "0xc70570", "gameplay/InventoryTransfer": "0x402700" }
+}

@@ -6,6 +6,7 @@
 import { SfSelfHostedNotice } from "../../components/SfSelfHostedNotice";
 import { EmlRNotice } from "../../components/EmlRNotice";
 import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
+import { ForeignClashNotice } from "../../components/ForeignClashNotice";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
@@ -162,6 +163,7 @@ export default function Mods() {
       <SfSelfHostedNotice profile={mods.profile} found={mods.found.data} />
       <EmlRNotice found={mods.found.data} />
       <ShroudlinkNotice game={game} mods={mods} deck />
+      <ForeignClashNotice game={game} mods={mods} deck />
       {params.has("filter") && <DeckButton id="clear-filter" onClick={() => nav("/deck/mods")}>{t("deck.mods.showAll")}</DeckButton>}
       {!game ? (
         <DeckButton id="go-home" onClick={() => nav("/deck")}>{t("deck.shared.home")}</DeckButton>

@@ -319,6 +319,7 @@ pub fn run() {
             commands::compat::chain_view,
             commands::compat::chain_set_late,
             commands::compat::shroudlink_notice,
+            commands::compat::foreign_clashes,
             commands::found::found_scan,
             commands::found::found_add,
             commands::cook::cook_plan,

@@ -1,9 +1,11 @@
 //! Tauri commands: closed DLL mods on a profile's native page (dev.21). The chain entries with their late switch, the
-//! compat rules and the last session's overlaps (kiln_manage::compat::view); the late switch of one entry.
+//! compat rules and the last session's overlaps (kiln_manage::compat::view); the late switch of one entry. 0.2.0-dev.32.12:
+//! two other mods whose patches met at the last start (kiln_manage::foreign_overlap), for the Mods page's warning.
 
 use crate::state::{blocking, dirs};
 use kiln_manage::Error;
 use kiln_manage::compat::{self, ChainView};
+use kiln_manage::foreign_overlap::{self, ForeignClashes};
 use kiln_manage::profile;
 use tauri::AppHandle;
 
@@ -47,4 +49,16 @@ pub(crate) fn set_late(profile_id: &str, game_id: &str, path: &str, late: bool) 
 #[tauri::command]
 pub async fn shroudlink_notice(profile: profile::Profile, game_id: String) -> Result<Option<compat::ShroudlinkNotice>, Error> {
     blocking(move || compat::shroudlink_notice(&dirs()?, &profile, &crate::state::game(&game_id)?)).await
+}
+
+/// Every pair of non-Kiln mods whose patches met at the last start (the same bytes, one function, or bytes the other
+/// looks for), for the profile that start ran; pairs a compat rule names are left to that rule. Read only.
+#[tauri::command]
+pub async fn foreign_clashes(profile_id: String, game_id: String) -> Result<ForeignClashes, Error> {
+    blocking(move || {
+        let d = dirs()?;
+        let g = crate::state::game(&game_id)?;
+        foreign_overlap::view(&d, &profile::get(&d, &profile_id)?, &g)
+    })
+    .await
 }

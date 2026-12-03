@@ -30,6 +30,7 @@
 //! | [`blocked`] | a DLL or exe the install could not write because Windows refused it (an antivirus, another program): `detail.blocked`, the report's finding from launcher.log |
 //! | [`chain`] | `kiln/chain.ini`, `kiln/chain/once.ini` |
 //! | [`compat`] | closed DLL mods: compat rules, the last session's hooks.json overlaps, chain.ini [late] plans |
+//! | [`foreign_overlap`] | two non-Kiln mods whose patches met at the last start (hooks.json `codePatches`, the exe's function table, sigdb/foreign): the launcher's warning |
 //! | [`manifest`] | `kiln.mod.json` (port of Manifest.cs), `native.json` |
 //! | [`mod_icons`] | which icon a mod shows: its own (`kiln.mod.json` or its engine's `mod.json` `"icon"`) or its engine's default emblem |
 //! | [`semver`] | port of SemVer.cs |
@@ -111,6 +112,7 @@ pub mod winpath;
 pub mod bundle;
 pub mod chain;
 pub mod compat;
+pub mod foreign_overlap;
 pub mod install;
 pub mod blocked;
 pub mod archive;

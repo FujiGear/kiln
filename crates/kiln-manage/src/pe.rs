@@ -308,6 +308,108 @@ pub fn code_facts(b: &[u8]) -> Result<CodeFacts> {
     Ok(facts)
 }
 
+/// The exception directory read at most (x64 `.pdata`, 12 bytes a function chunk; the game's exe has ~0.9 MB).
+pub const MAX_FUNCTION_TABLE: u32 = 32 << 20;
+
+/// The function chunks of a PE32+ x64 image, from its exception directory (`.pdata`: RUNTIME_FUNCTION {begin, end,
+/// unwind}): (begin RVA, end RVA), sorted by begin, only entries with begin < end. These are the bounds the unwinder
+/// knows; a function split into chunks has one entry per chunk (tools/sigport's `chunk_of` uses the same). Reads the
+/// headers and that directory only, not the whole file (the game's exe is ~100 MB). An image without the directory
+/// gives an empty table.
+pub fn function_table(path: &Path) -> Result<Vec<(u32, u32)>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
+    let bad = |m: &str| Error::new(ErrorCode::Parse, format!("{}: not a PE32+ image: {m}", path.display()));
+    let mut head = Vec::new();
+    (&mut f).take(64 << 10).read_to_end(&mut head).map_err(crate::util::io_at(path, "reading"))?;
+    if head.get(0..2) != Some(b"MZ") {
+        return Err(bad("no MZ header"));
+    }
+    let nt = u32_at(&head, 0x3c).ok_or_else(|| bad("truncated DOS header"))? as usize;
+    if head.get(nt..nt.saturating_add(4)) != Some(b"PE\0\0") {
+        return Err(bad("no PE signature in its first 64 KiB"));
+    }
+    let coff = nt + 4;
+    if u16_at(&head, coff) != Some(IMAGE_FILE_MACHINE_AMD64) {
+        return Err(bad("not x64 (exception directory layout differs)"));
+    }
+    let nsect = u16_at(&head, coff + 2).ok_or_else(|| bad("truncated COFF header"))? as usize;
+    let opt_size = u16_at(&head, coff + 16).ok_or_else(|| bad("truncated COFF header"))? as usize;
+    let opt = coff + 20;
+    if u16_at(&head, opt) != Some(PE32_PLUS) {
+        return Err(bad("not PE32+"));
+    }
+    let ndirs = u32_at(&head, opt + 108).ok_or_else(|| bad("short optional header"))? as usize;
+    if ndirs < 4 || opt_size < 112 + 4 * 8 {
+        return Ok(Vec::new());
+    }
+    let (rva, size) = (u32_at(&head, opt + 112 + 24).unwrap_or(0), u32_at(&head, opt + 112 + 28).unwrap_or(0));
+    if rva == 0 || size < 12 {
+        return Ok(Vec::new());
+    }
+    if size > MAX_FUNCTION_TABLE {
+        return Err(bad("exception directory too large"));
+    }
+    let sections = opt + opt_size;
+    let mut at = None;
+    for i in 0..nsect.min(96) {
+        let s = sections + i * 40;
+        let (Some(vsize), Some(va), Some(raw_size), Some(raw)) = (u32_at(&head, s + 8), u32_at(&head, s + 12), u32_at(&head, s + 16), u32_at(&head, s + 20)) else {
+            return Err(bad("truncated section table"));
+        };
+        let span = vsize.max(raw_size);
+        if rva >= va && rva - va < span {
+            let delta = rva - va;
+            // only file-backed bytes of that one section
+            if delta.checked_add(size).is_none_or(|end| end > raw_size) {
+                return Err(bad("exception directory outside its section's file bytes"));
+            }
+            at = Some(raw as u64 + delta as u64);
+            break;
+        }
+    }
+    let at = at.ok_or_else(|| bad("exception directory in no section"))?;
+    f.seek(SeekFrom::Start(at)).map_err(crate::util::io_at(path, "reading"))?;
+    let mut data = vec![0u8; size as usize - size as usize % 12];
+    f.read_exact(&mut data).map_err(crate::util::io_at(path, "reading"))?;
+    let mut out: Vec<(u32, u32)> = data
+        .chunks_exact(12)
+        .filter_map(|c| {
+            let (b, e) = (u32_at(c, 0)?, u32_at(c, 4)?);
+            (b < e).then_some((b, e))
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    Ok(out)
+}
+
+/// A PE32+ image whose exception directory lists `functions` (begin, end RVA), for tests of [`function_table`]; it is
+/// never meant to be loaded.
+#[doc(hidden)]
+pub fn build_test_exe_with_functions(functions: &[(u32, u32)]) -> Vec<u8> {
+    let mut b = build_test_dll(&[], b"");
+    let opt = 0x84 + 20;
+    let dirs = opt + 112;
+    // the export directory moves out; the exception directory is the section's data (file offset 0x200, RVA 0x1000)
+    b[dirs..dirs + 8].copy_from_slice(&[0; 8]);
+    let size = (functions.len() * 12) as u32;
+    b[dirs + 24..dirs + 28].copy_from_slice(&0x1000u32.to_le_bytes());
+    b[dirs + 28..dirs + 32].copy_from_slice(&size.to_le_bytes());
+    let raw = size.div_ceil(0x200).max(1) * 0x200;
+    let sec = opt + 240;
+    b[sec + 8..sec + 12].copy_from_slice(&size.to_le_bytes());
+    b[sec + 16..sec + 20].copy_from_slice(&raw.to_le_bytes());
+    b.truncate(0x200);
+    for (i, (begin, end)) in functions.iter().enumerate() {
+        b.extend_from_slice(&begin.to_le_bytes());
+        b.extend_from_slice(&end.to_le_bytes());
+        b.extend_from_slice(&(0x2000u32 + i as u32 * 8).to_le_bytes());
+    }
+    b.resize(0x200 + raw as usize, 0);
+    b
+}
+
 /// Exported names of a PE DLL.
 pub fn exports(path: &Path) -> Result<Vec<String>> {
     let b = std::fs::read(path).map_err(crate::util::io_at(path, "reading"))?;

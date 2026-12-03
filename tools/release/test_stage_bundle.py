@@ -177,6 +177,14 @@ class StageBundle(unittest.TestCase):
     def test_a_every_path_has_one_component(self):
         self.assertEqual(self.problems, [], "kilnctl bundle create would refuse this stage")
 
+    def test_foreign_scans_belong_to_core_on_both_sides(self):
+        names = sorted(p.name for p in (REPO / "sigdb" / "foreign").glob("*.json"))
+        self.assertTrue(names, "the foreign-scan registry must not be empty")
+        got = {p: cs for p, cs in self.owners.items() if p.startswith("kiln/sigdb/foreign/")}
+        self.assertEqual(got, {f"kiln/sigdb/foreign/{n}": ["core"] for n in names})
+        for side in SIDES:
+            self.assertIn(side, self.manifest["components"]["core"]["sides"])
+
     def test_b_common_regmap_in_core_only(self):
         got = {p: cs for p, cs in self.owners.items() if p.startswith("kiln/regmap/common/")}
         self.assertEqual(sorted(got), [f"kiln/regmap/common/{n}" for n in self.common])

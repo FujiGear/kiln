@@ -4963,6 +4963,13 @@
     "title": "Shroudlink client addon",
     "switchOn": "Switch addon on"
   },
+  "foreignClashNotice": {
+    "title.one": "Two mods change the same game code",
+    "title.other": "{count} pairs of mods change the same game code",
+    "lastStart": "Seen at the last game start ({when}).",
+    "fix": "Kiln does not stop either of them. To be sure both work, switch one of them off.",
+    "switchOff": "Switch {name} off"
+  },
   "reportContents": {
     "title": "What's in this report",
     "intro": "Every file in the report, and what Kiln replaced in it before anything leaves your PC. Kiln's own logs always stay in: support needs them to see what went wrong. Other mods' logs you can leave out.",
@@ -5732,6 +5739,50 @@
     },
     "sfSelfHosted": {
       "text": "ShroudForge's own loader is installed ({file}). If it loads, Kiln's adapter steps aside and ShroudForge reads its own mods folder. Profile switches still update copies Kiln manages. Folders you installed yourself keep their own switches. Remove that loader or let Kiln manage ShroudForge to use Kiln's adapter."
+    },
+    "foreignClash": {
+      "needs": "{a} changes game code that {b} looks for when it starts ({place}). This may stop part of {b} from working: {feature}.",
+      "needsNoFeature": "{a} changes game code that {b} looks for when it starts ({place}). This may stop part of {b} from working.",
+      "bytes": "{a} and {b} both change the same bytes of {place}: their changes may overwrite each other, though mods that chain their hooks can still work together.",
+      "function": "{a} and {b} both change {place}. Their changes may affect each other, though they can still work together.",
+      "placeArea": "the game's {area} code ({symbol})",
+      "placeSymbol": "the game function {symbol}",
+      "placeNone": "the same game code",
+      "area": {
+        "ui": "menu and on-screen text",
+        "chatui": "chat window",
+        "chat": "chat",
+        "items": "item and inventory",
+        "rules": "game rules",
+        "combat": "combat",
+        "build": "building",
+        "players": "player",
+        "stations": "crafting station",
+        "gameplay": "gameplay",
+        "net": "network",
+        "repl": "network sync",
+        "creatures": "creature",
+        "gems": "gem",
+        "speed": "game speed",
+        "quests": "quest",
+        "world": "world",
+        "content": "game content",
+        "tools": "tool",
+        "skills": "skill",
+        "time": "time of day",
+        "dyes": "dye",
+        "saves": "saving",
+        "taming": "taming",
+        "audio": "sound",
+        "vfx": "visual effects",
+        "camera": "camera",
+        "weather": "weather",
+        "pins": "map",
+        "markers": "map marker",
+        "characters": "character",
+        "abilities": "ability",
+        "respec": "respec"
+      }
     },
     "shroudlinkNotice": {
       "notice": "Shroudlink's MODS tab comes from its client addon, which this profile does not load. Your Shroudlink mods still run; switch the addon on to get the tab.",
