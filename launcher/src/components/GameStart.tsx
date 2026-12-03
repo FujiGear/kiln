@@ -161,16 +161,17 @@ function quote(v: string): string {
   return /^[\w./:=,@+-]*$/.test(v) && v !== "" ? v : `"${v.replace(/(["\\$`])/g, "\\$1")}"`;
 }
 
-/** (0.2.0-dev.32.14) Data-only build packs (docs/kiln/build-packs.md): the pack that stands in for Kiln's data of this
- *  game build until a Kiln update includes it, and the packs the last read of the index removed (Kiln withdrew them, or
- *  they were made for another Kiln), with the reason. Nothing when there is neither. */
+/** (0.2.0-dev.32.15) Data-only build packs (docs/kiln/build-packs.md), in players' words "downloaded support for this
+ *  game version": the pack that stands in for Kiln's data of this game build until a Kiln update includes it, and the
+ *  packs Kiln withdrew at the last read of the index, with Kiln's reason. The pack's id only in the hover. Nothing when
+ *  there is neither. */
 export function BuildPackNote({ pack, compact }: { pack: PackNote | null | undefined; compact?: boolean }) {
   const t = useT();
   if (!pack || (!pack.used && !pack.removed.length)) return null;
   const date = pack.created ? pack.created.slice(0, 10) : "";
   const lines = [
     ...(pack.used ? [<span key="used" data-testid="build-pack-used" title={pack.used}>{t("gameStart.packUsed", { date })}</span>] : []),
-    ...pack.removed.map((r) => <span key={`removed-${r.id}`} data-testid="build-pack-removed">{t("gameStart.packRemoved", { id: r.id, reason: r.reason })}</span>),
+    ...pack.removed.map((r) => <span key={`removed-${r.id}`} data-testid="build-pack-removed" title={r.id}>{t("gameStart.packRemoved", { reason: r.reason })}</span>),
   ];
   if (compact) return <span className="k-item-sub" data-testid="build-pack">{lines}</span>;
   return (

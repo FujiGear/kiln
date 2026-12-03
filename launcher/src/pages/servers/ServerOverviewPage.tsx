@@ -157,7 +157,7 @@ function Steady({ id }: { id: string }) {
           {running ? t("servers.overview.kilnUpdateRunning", { latest: update.latest, current: update.current }) : t("servers.overview.kilnUpdateStopped", { latest: update.latest, current: update.current })}
         </Banner>
       )}
-      {/* (0.2.0-dev.32.14) a build pack stands in for Kiln's data of this server's game build, or one was removed */}
+      {/* (0.2.0-dev.32.15) a build pack stands in for Kiln's data of this server's game build, or Kiln withdrew one */}
       {!noKiln && <BuildPackNote pack={status?.pack} />}
       {webPanel && <OpenWebPanel key={id} id={id} />}
       <dl className="k-sstats">
