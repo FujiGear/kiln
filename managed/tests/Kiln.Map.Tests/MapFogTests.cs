@@ -161,6 +161,62 @@ public sealed class MapFogTests : MapTestBase
         Assert.False(Map.CanSetZoomSteps);
     }
 
+    [Theory]
+    [InlineData(0, false)] // discovery range: update/publication
+    [InlineData(1, false)] // zoom steps: update/publication
+    [InlineData(2, false)] // game-marker rules: update/publication
+    [InlineData(0, true)]  // discovery range: disposal
+    [InlineData(1, true)]  // zoom steps: disposal
+    [InlineData(2, true)]  // game-marker rules: disposal
+    public async Task ConcurrentSettingsKeepTheNewestNativeValue(int kind, bool disposal)
+    {
+        MapGameMarkerCalls.CapOverride = _ => (true, "");
+        using var blocked = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var newerEntered = new ManualResetEventSlim();
+        var active = 0;
+        var blockValue = -1;
+        int Native(int value)
+        {
+            if (value != 0) Volatile.Write(ref active, value);
+            if (value == 4) newerEntered.Set();
+            if (value == Volatile.Read(ref blockValue))
+            {
+                blocked.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("setting test was not released");
+            }
+            if (value == 0) Volatile.Write(ref active, value);
+            return MapNative.Ok;
+        }
+        MapFogCalls.RangeOverride = (_, scale) => Native(scale == 1 ? 0 : (int)scale);
+        MapFogCalls.ZoomOverride = (_, scales) => Native(scales.Length == 0 ? 0 : (int)scales[0]);
+        MapGameMarkerCalls.SetOverride = (_, rules) => Native(rules.Length == 0 ? 0 : (int)rules[0].Type);
+        IDisposable Set(int value) => kind switch
+        {
+            0 => MapFog.ScaleDiscoveryRange(value),
+            1 => Map.SetZoomSteps(value, value * 2),
+            _ => MapGameMarkers.SetRules(MapGameMarkerRule.Hide(new MarkerIcon((uint)value))),
+        };
+        Task<T> Thread<T>(Func<T> action) => Task.Factory.StartNew(action, CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        // Pause A after its native update but before publication, or before its native disposal takes effect.
+        using var initial = Set(2);
+        blockValue = disposal ? 0 : 2;
+        var older = Thread(() => { if (disposal) { initial.Dispose(); return initial; } return Set(2); });
+        Assert.True(blocked.Wait(TimeSpan.FromSeconds(10)));
+        var newer = Thread(() => Set(4));
+        try { _ = newerEntered.Wait(TimeSpan.FromSeconds(1)); }
+        finally { release.Set(); }
+        var a = await older.WaitAsync(TimeSpan.FromSeconds(10));
+        var b = await newer.WaitAsync(TimeSpan.FromSeconds(10));
+        a.Dispose();
+        Assert.Equal(4, Volatile.Read(ref active));
+        blockValue = -1;
+        b.Dispose();
+        Assert.Equal(0, Volatile.Read(ref active));
+    }
+
     [Fact]
     public void GameMarkerRulesGoToKilnMarkersAndRowsComeBackNamed()
     {

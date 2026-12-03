@@ -543,9 +543,12 @@ internal static unsafe class MapFogCalls
 
     internal static IDisposable SetRange(float scale)
     {
-        var owner = Setting(RevealCap, MapNative.FogRevealOn);
-        Check(Range(owner, scale), RevealCap);
-        return Hold(owner, RangeKind, () => Range(owner, 1f));
+        lock (Lock)
+        {
+            var owner = Setting(RevealCap, MapNative.FogRevealOn);
+            Check(Range(owner, scale), RevealCap);
+            return Hold(owner, RangeKind, () => Range(owner, 1f));
+        }
     }
 
     private static int Range(ulong owner, float scale)
@@ -557,9 +560,12 @@ internal static unsafe class MapFogCalls
 
     internal static IDisposable SetZoom(float[] scales)
     {
-        var owner = Setting(ZoomCap, MapNative.FogZoomSteps);
-        Check(Zoom(owner, (float[])scales.Clone()), ZoomCap);
-        return Hold(owner, ZoomKind, () => Zoom(owner, []));
+        lock (Lock)
+        {
+            var owner = Setting(ZoomCap, MapNative.FogZoomSteps);
+            Check(Zoom(owner, (float[])scales.Clone()), ZoomCap);
+            return Hold(owner, ZoomKind, () => Zoom(owner, []));
+        }
     }
 
     private static int Zoom(ulong owner, float[] scales)
@@ -595,7 +601,7 @@ internal static unsafe class MapFogCalls
     private static IDisposable Hold(ulong owner, int kind, Func<int> drop)
     {
         var h = new Handle(owner, kind, drop);
-        lock (Lock) Newest[(owner, kind)] = h;
+        Newest[(owner, kind)] = h; // SetRange / SetZoom hold Lock across the native update and publication.
         return h;
     }
 
@@ -610,15 +616,15 @@ internal static unsafe class MapFogCalls
             {
                 if (!Newest.TryGetValue((owner, kind), out var h) || !ReferenceEquals(h, this)) return;  // a newer one replaced it
                 Newest.Remove((owner, kind));
-            }
-            try
-            {
-                if (drop() is var rc && rc != MapNative.Ok && rc != MapNative.Revoked)
-                    MapCalls.Log(LogLevel.Warn, $"giving the game's own back answered {rc}");
-            }
-            catch (Exception e)
-            {
-                MapCalls.Log(LogLevel.Warn, $"giving the game's own back failed: {e.Message}");
+                try
+                {
+                    if (drop() is var rc && rc != MapNative.Ok && rc != MapNative.Revoked)
+                        MapCalls.Log(LogLevel.Warn, $"giving the game's own back answered {rc}");
+                }
+                catch (Exception e)
+                {
+                    MapCalls.Log(LogLevel.Warn, $"giving the game's own back failed: {e.Message}");
+                }
             }
         }
     }

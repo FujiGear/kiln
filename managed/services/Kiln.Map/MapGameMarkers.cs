@@ -255,39 +255,39 @@ internal static unsafe class MapGameMarkerCalls
 
     internal static IDisposable Set(MapGameMarkerRule[] rules)
     {
-        if (!Can(RowsCap, out var why)) throw new KilnUnavailableException(RowsCap, why);
-        var mod = ModContext.CurrentMod;
-        if (mod is { Alive: false }) throw new KilnUnavailableException(RowsCap, "the mod is unloading");
-        // the mod's own native owner (retired at its unload: kiln-markers drops its rules), else Kiln.Map's
-        var owner = mod is { Owner: not 0 } ? mod.Owner : Own();
-        var native = rules.Select(r => new MapNative.GameRule
-        {
-            Size = (uint)sizeof(MapNative.GameRule),
-            Action = (uint)r.Action,
-            Type = r.Type.Id,
-            Value = r.Action switch
-            {
-                MapGameMarkerAction.Retype => r.DrawAs.Id,
-                MapGameMarkerAction.Show => (uint)r.ShowAs,
-                _ => 0,
-            },
-        }).ToArray();
-        var rc = Call(owner, native);
-        switch (rc)
-        {
-            case MapNative.Ok: break;
-            case MapNative.NotFound: throw new ArgumentException("a Retype rule draws as a type the icon catalog does not have", nameof(rules));
-            case MapNative.InvalidArgument: throw new ArgumentException("kiln-markers refused the rules (an argument it does not take)", nameof(rules));
-            case MapNative.Revoked: throw new KilnUnavailableException(RowsCap, "the mod is unloading");
-            default: throw new KilnUnavailableException(RowsCap, Can(RowsCap, out var w) ? $"kiln-markers answered {rc}" : w);
-        }
-        var h = new Handle(owner);
         lock (Lock)
         {
+            if (!Can(RowsCap, out var why)) throw new KilnUnavailableException(RowsCap, why);
+            var mod = ModContext.CurrentMod;
+            if (mod is { Alive: false }) throw new KilnUnavailableException(RowsCap, "the mod is unloading");
+            // the mod's own native owner (retired at its unload: kiln-markers drops its rules), else Kiln.Map's
+            var owner = mod is { Owner: not 0 } ? mod.Owner : Own();
+            var native = rules.Select(r => new MapNative.GameRule
+            {
+                Size = (uint)sizeof(MapNative.GameRule),
+                Action = (uint)r.Action,
+                Type = r.Type.Id,
+                Value = r.Action switch
+                {
+                    MapGameMarkerAction.Retype => r.DrawAs.Id,
+                    MapGameMarkerAction.Show => (uint)r.ShowAs,
+                    _ => 0,
+                },
+            }).ToArray();
+            var rc = Call(owner, native);
+            switch (rc)
+            {
+                case MapNative.Ok: break;
+                case MapNative.NotFound: throw new ArgumentException("a Retype rule draws as a type the icon catalog does not have", nameof(rules));
+                case MapNative.InvalidArgument: throw new ArgumentException("kiln-markers refused the rules (an argument it does not take)", nameof(rules));
+                case MapNative.Revoked: throw new KilnUnavailableException(RowsCap, "the mod is unloading");
+                default: throw new KilnUnavailableException(RowsCap, Can(RowsCap, out var w) ? $"kiln-markers answered {rc}" : w);
+            }
+            var h = new Handle(owner);
             if (native.Length == 0) Newest.Remove(owner);
             else Newest[owner] = h;
+            return h;
         }
-        return h;
     }
 
     private static int Call(ulong owner, MapNative.GameRule[] rules)
@@ -309,15 +309,15 @@ internal static unsafe class MapGameMarkerCalls
             {
                 if (!Newest.TryGetValue(owner, out var h) || !ReferenceEquals(h, this)) return;  // newer rules replaced these
                 Newest.Remove(owner);
-            }
-            try
-            {
-                if (Call(owner, []) is var rc && rc != MapNative.Ok && rc != MapNative.Revoked)
-                    MapCalls.Log(LogLevel.Warn, $"dropping the game markers' rules answered {rc}");
-            }
-            catch (Exception e)
-            {
-                MapCalls.Log(LogLevel.Warn, $"dropping the game markers' rules failed: {e.Message}");
+                try
+                {
+                    if (Call(owner, []) is var rc && rc != MapNative.Ok && rc != MapNative.Revoked)
+                        MapCalls.Log(LogLevel.Warn, $"dropping the game markers' rules answered {rc}");
+                }
+                catch (Exception e)
+                {
+                    MapCalls.Log(LogLevel.Warn, $"dropping the game markers' rules failed: {e.Message}");
+                }
             }
         }
     }
