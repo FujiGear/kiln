@@ -1,0 +1,89 @@
+Redirecting stderr to '/tmp/steamhome/.steam/logs/stderr.txt'
+[  0%] Checking for available updates...
+[----] Verifying installation...
+Steam Console Client (c) Valve Corporation - version 1764881234
+-- type 'quit' to exit --
+Loading Steam API...OK
+Connecting anonymously to Steam Public...OK
+Waiting for client config...OK
+Waiting for user info...OK
+[0mAppID : 2278520, change number : 31555111/0, last change : Wed Dec  3 10:05:12 2026
+"2278520"
+{
+	"common"
+	{
+		"name"		"Enshrouded Dedicated Server"
+		"type"		"Tool"
+		"oslist"		"windows"
+	}
+	"config"
+	{
+		"installdir"		"EnshroudedServer"
+	}
+	"depots"
+	{
+		"2278521"
+		{
+			"config"
+			{
+				"oslist"		"windows"
+			}
+			"manifests"
+			{
+				"public"
+				{
+					"gid"		"1234567890123456789"
+					"size"		"8104153167"
+					"download"		"3301234567"
+				}
+			}
+		}
+		"branches"
+		{
+			"public"
+			{
+				"buildid"		"27094742"
+				"timeupdated"		"1796292290"
+			}
+		}
+		"privatebranches"		"1"
+	}
+}
+[0mAppID : 1203620, change number : 31555222/0, last change : Wed Dec  3 13:21:40 2026
+"1203620"
+{
+	"common"
+	{
+		"name"		"Enshrouded"
+		"type"		"Game"
+	}
+	"depots"
+	{
+		"1203621"
+		{
+			"manifests"
+			{
+				"public"
+				{
+					"gid"		"9876543210987654321"
+				}
+			}
+		}
+		"branches"
+		{
+			"public"
+			{
+				"buildid"		"27093864"
+				"timeupdated"		"1796304100"
+			}
+			"experimental"
+			{
+				"buildid"		"27100001"
+				"description"		"Testing \"next\" patch"
+				"pwdrequired"		"1"
+				"timeupdated"		"1796310000"
+			}
+		}
+	}
+}
+[0m
