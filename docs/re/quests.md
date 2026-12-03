@@ -241,7 +241,8 @@ knowledge**, `{recipeId, Flags, flag 0}`:
    `0x1d7dd102`) with an XPGainedEvent. **Item rewards are not given here**: `CreateItemAction {itemId, type
    ClaimQuestItem}` in the player input is the claim **[refl]**; the handler and its checks were not traced **[hyp]**
    (inventory_actions).
-   **The payment helper [dis]** (server 27054986 `0x1bed50`, 26430253 `0x1bbbb0`; one call site, in trigger_quest_rewards
+   **The payment helper [dis]** (server 27054986 `0x1bed50`, 26430253 `0x1bbbb0`; client 26430625 `0x41b7e0`, 27054636 and
+   27063612 `0x4208f0` by the same patterns, the paid site at +0x155 on all five; one call site, in trigger_quest_rewards
    `0x1c0b80` / `0x1bd9e0`): `(out, program ctx, &player, &rewards {data, count}, knowledge id)`, the id being the quest's
    `entryId` through an identity getter. It resolves each reward's `experienceValueId` in the BalancingRegistry into a
    local list of up to three `{source u8 +0, amount u32 +8}` (12-byte entries), pushes `{id, Bool 1}`, and only if the

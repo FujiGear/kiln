@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1660,
-    "constants": 1594,
-    "features": 382
+    "symbols": 1664,
+    "constants": 1596,
+    "features": 383
   },
   "features": {
     "abilities.attributes": true,
@@ -243,6 +243,7 @@
     "quests.npc": true,
     "quests.npc_pages": true,
     "quests.objects": true,
+    "quests.quest_rewards": true,
     "render.camera": true,
     "repl.client": true,
     "repl.filter": true,
@@ -964,6 +965,8 @@
     "quests/NpcRegistryVersion": "0xe97cd0",
     "quests/ProgramEntity": "0x9bf9e0",
     "quests/QueryEval": "0xf0aa90",
+    "quests/QuestReward": "0x41b7e0",
+    "quests/QuestRewardPaid": "0x41b935",
     "quests/StaticPlayerFind": "0x121a820",
     "quests/StaticWorldFind": "0x121a950",
     "render/client.CameraWritten": "0x3af578",
@@ -2340,6 +2343,8 @@
     "quests/npcreg.npcs": "0x20",
     "quests/npcreg.state": "0x98",
     "quests/npcreg.version": "0x90",
+    "quests/qreward.amount": "0x8",
+    "quests/qreward.stride": "0xc",
     "quests/queue.capacity": "0x800",
     "quests/queue.count": "0x8",
     "quests/queue.entries": "0xc",
@@ -5057,6 +5062,24 @@
       "features": {
         "ui.hud.banner": "static",
         "ui.hud.lines": "static"
+      }
+    },
+    "dev32-kf-quest-xp": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@quests/QuestReward.call": "static",
+        "@quests/QuestReward.xp": "static",
+        "quests/QuestReward": "static",
+        "quests/QuestRewardPaid": "static"
+      },
+      "constants": {
+        "quests/qreward.amount": "static",
+        "quests/qreward.stride": "static"
+      },
+      "features": {
+        "quests.quest_rewards": "static"
       }
     },
     "dev32-knowledge-share": {

@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1660,
-    "constants": 1594,
-    "features": 382
+    "symbols": 1664,
+    "constants": 1596,
+    "features": 383
   },
   "features": {
     "abilities.attributes": true,
@@ -242,6 +242,7 @@
     "quests.npc": true,
     "quests.npc_pages": true,
     "quests.objects": true,
+    "quests.quest_rewards": true,
     "render.camera": true,
     "repl.client": true,
     "repl.filter": true,
@@ -982,6 +983,8 @@
     "quests/NpcRegistryVersion": "0xeb76d0",
     "quests/ProgramEntity": "0x9c6120",
     "quests/QueryEval": "0xf2a550",
+    "quests/QuestReward": "0x4208f0",
+    "quests/QuestRewardPaid": "0x420a45",
     "quests/StaticPlayerFind": "0x1249670",
     "quests/StaticWorldFind": "0x12497a0",
     "render/client.CameraWritten": "0x3b3e78",
@@ -2393,6 +2396,8 @@
     "quests/npcreg.npcs": "0x20",
     "quests/npcreg.state": "0x98",
     "quests/npcreg.version": "0x90",
+    "quests/qreward.amount": "0x8",
+    "quests/qreward.stride": "0xc",
     "quests/queue.capacity": "0x800",
     "quests/queue.count": "0x8",
     "quests/queue.entries": "0xc",
@@ -5094,6 +5099,24 @@
       "features": {
         "ui.hud.banner": "static",
         "ui.hud.lines": "static"
+      }
+    },
+    "dev32-kf-quest-xp": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@quests/QuestReward.call": "static",
+        "@quests/QuestReward.xp": "static",
+        "quests/QuestReward": "static",
+        "quests/QuestRewardPaid": "static"
+      },
+      "constants": {
+        "quests/qreward.amount": "static",
+        "quests/qreward.stride": "static"
+      },
+      "features": {
+        "quests.quest_rewards": "static"
       }
     },
     "dev32-knowledge-share": {

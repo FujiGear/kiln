@@ -693,7 +693,8 @@
     "quests.quest_rewards": {
       "kind": "sigdb-feature",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "core",
       "class": 4,
@@ -735,8 +736,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/dev32-kf-quest-xp.json:1-52",
-        "native/services/quests/knowledge.cpp:888-959",
-        "native/services/quests/knowledge.cpp:2528-2537"
+        "native/services/quests/knowledge.cpp:876-960",
+        "native/services/quests/knowledge.cpp:2530-2538",
+        "native/services/quests/knowledge.cpp:2574-2583"
       ],
       "confidence": "checked",
       "note": "kiln.knowledge's hooks on trigger_quest_rewards' payment helper, installed at load; the entry ids of paid rewards go to kiln.progression for PlayerExperienceGainedEvent.QuestEntryId"
@@ -744,7 +746,8 @@
     "quests.quest_reward_guard": {
       "kind": "service-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.knowledge",
       "class": 4,
@@ -781,9 +784,9 @@
         "PlayerExperienceGainedEvent.Withheld"
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:888-959",
-        "native/services/quests/knowledge.cpp:2390-2420",
-        "native/services/quests/knowledge.cpp:2451-2455",
+        "native/services/quests/knowledge.cpp:876-960",
+        "native/services/quests/knowledge.cpp:2396-2406",
+        "native/services/quests/knowledge.cpp:2449-2454",
         "native/services/players/progression.cpp:1346-1358"
       ],
       "confidence": "checked",
