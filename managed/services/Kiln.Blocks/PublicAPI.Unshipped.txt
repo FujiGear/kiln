@@ -1,1 +1,70 @@
 #nullable enable
+Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.GroupRightUnknown = 6 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.Member = 2 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.NoGroupRight = 5 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.NotInBase = 0 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.NotMember = 4 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.Owner = 1 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildAnswer.Unowned = 3 -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildCheck
+Kiln.BaseBuildCheck.<Clone>$() -> Kiln.BaseBuildCheck!
+Kiln.BaseBuildCheck.Allowed.get -> bool
+Kiln.BaseBuildCheck.Answer.get -> Kiln.BaseBuildAnswer
+Kiln.BaseBuildCheck.Base.get -> Kiln.BaseInfo?
+Kiln.BaseBuildCheck.DisplayName.get -> string!
+Kiln.BaseBuildCheck.Equals(Kiln.BaseBuildCheck? other) -> bool
+Kiln.BaseBuildCheck.Membership.get -> Kiln.BaseMembership?
+Kiln.BaseBuildCheck.Reason.get -> string!
+Kiln.BaseMembers
+Kiln.BaseMembership
+Kiln.BaseMembership.<Clone>$() -> Kiln.BaseMembership!
+Kiln.BaseMembership.Altar.get -> Kiln.BaseId
+Kiln.BaseMembership.By.get -> string!
+Kiln.BaseMembership.Changed.get -> System.DateTimeOffset
+Kiln.BaseMembership.DisplayName.get -> string!
+Kiln.BaseMembership.Equals(Kiln.BaseMembership? other) -> bool
+Kiln.BaseMembership.Has(ulong steamId) -> bool
+Kiln.BaseMembership.Kept.get -> bool
+Kiln.BaseMembership.Members.get -> System.Collections.Generic.IReadOnlyList<ulong>!
+Kiln.BaseMembership.Owner.get -> ulong
+Kiln.BaseMembershipRefusal
+Kiln.BaseMembershipRefusal.Full = 2 -> Kiln.BaseMembershipRefusal
+Kiln.BaseMembershipRefusal.None = 0 -> Kiln.BaseMembershipRefusal
+Kiln.BaseMembershipRefusal.NotFound = 1 -> Kiln.BaseMembershipRefusal
+Kiln.BaseMembershipRefusal.NotSaved = 3 -> Kiln.BaseMembershipRefusal
+Kiln.BaseMembershipResult
+Kiln.BaseMembershipResult.<Clone>$() -> Kiln.BaseMembershipResult!
+Kiln.BaseMembershipResult.Equals(Kiln.BaseMembershipResult? other) -> bool
+Kiln.BaseMembershipResult.Membership.get -> Kiln.BaseMembership?
+Kiln.BaseMembershipResult.Ok.get -> bool
+Kiln.BaseMembershipResult.Reason.get -> string?
+Kiln.BaseMembershipResult.Refusal.get -> Kiln.BaseMembershipRefusal
+const Kiln.BaseMembers.Capability = "bases.members" -> string!
+const Kiln.BaseMembers.MaxMembers = 64 -> int
+const Kiln.BaseMembers.MaxRecords = 4096 -> int
+const Kiln.Bases.MayBuildCapability = "bases.may_build" -> string!
+override Kiln.BaseBuildCheck.Equals(object? obj) -> bool
+override Kiln.BaseBuildCheck.GetHashCode() -> int
+override Kiln.BaseBuildCheck.ToString() -> string!
+override Kiln.BaseMembership.Equals(object? obj) -> bool
+override Kiln.BaseMembership.GetHashCode() -> int
+override Kiln.BaseMembership.ToString() -> string!
+override Kiln.BaseMembershipResult.Equals(object? obj) -> bool
+override Kiln.BaseMembershipResult.GetHashCode() -> int
+override Kiln.BaseMembershipResult.ToString() -> string!
+static Kiln.BaseBuildCheck.operator !=(Kiln.BaseBuildCheck? left, Kiln.BaseBuildCheck? right) -> bool
+static Kiln.BaseBuildCheck.operator ==(Kiln.BaseBuildCheck? left, Kiln.BaseBuildCheck? right) -> bool
+static Kiln.BaseMembers.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.BaseMembership!>!
+static Kiln.BaseMembers.Available.get -> bool
+static Kiln.BaseMembers.Get(Kiln.BaseId altar) -> Kiln.BaseMembership?
+static Kiln.BaseMembers.Of(Kiln.BaseInfo! base) -> Kiln.BaseMembership?
+static Kiln.BaseMembers.Remove(Kiln.BaseId altar) -> Kiln.BaseMembershipResult!
+static Kiln.BaseMembers.Set(Kiln.BaseId altar, ulong owner, System.Collections.Generic.IReadOnlyCollection<ulong>! members, bool keep = true) -> Kiln.BaseMembershipResult!
+static Kiln.BaseMembership.operator !=(Kiln.BaseMembership? left, Kiln.BaseMembership? right) -> bool
+static Kiln.BaseMembership.operator ==(Kiln.BaseMembership? left, Kiln.BaseMembership? right) -> bool
+static Kiln.BaseMembershipResult.operator !=(Kiln.BaseMembershipResult? left, Kiln.BaseMembershipResult? right) -> bool
+static Kiln.BaseMembershipResult.operator ==(Kiln.BaseMembershipResult? left, Kiln.BaseMembershipResult? right) -> bool
+static Kiln.Bases.MayBuild(Kiln.Player! player, Kiln.BaseInfo! base) -> Kiln.BaseBuildCheck!
+static Kiln.Bases.MayBuild(Kiln.Player! player, Kiln.WorldPosition position) -> Kiln.BaseBuildCheck!
+static Kiln.Bases.MayBuildAvailable.get -> bool

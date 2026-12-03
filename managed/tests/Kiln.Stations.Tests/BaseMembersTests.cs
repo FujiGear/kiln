@@ -198,8 +198,11 @@ public sealed unsafe class BaseMembersTests : IDisposable
         using var kiln = Kiln();
         Assert.True(BaseMembers.Available);
         Assert.True(Bases.MayBuildAvailable);
-        _fake.State = null;  // no server world here: the bases cannot be read
+        _fake.State = null;  // no server world here (a joined client): the bases cannot be read
         Assert.False(Bases.MayBuildAvailable);
+        Assert.False(BaseMembers.Available);  // nor the members: "none" would be wrong, the server keeps them
+        Assert.Equal(BaseMembers.Capability, kiln.Run(() => Assert.Throws<KilnUnavailableException>(() => BaseMembers.Get(Altar1))).Capability);
+        Assert.Equal(BaseMembers.Capability, kiln.Run(() => Assert.Throws<KilnUnavailableException>(() => BaseMembers.Set(Altar1, Ann, []))).Capability);
     }
 
     [Fact]
