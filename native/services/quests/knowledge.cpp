@@ -931,13 +931,16 @@ void hk_quest_reward_paid(safetyhook::Context& c) {
 
 void* hk_quest_reward(void* out, void* ctx, const uint32_t* player, void* rewards, uint32_t knowledge) {
     QuestCall& t = t_quest;
-    if (t.active) return g_quest_hook.call<void*>(out, ctx, player, rewards, knowledge);  // not re-entered by the game
+    // not re-entered by the game; once a fault turned the part off (or it never went on) the call passes through: no
+    // list is read and kiln.progression is told nothing, so QuestEntryId stays 0 while quests.quest_rewards is off
+    if (t.active || g_quest_state.load(std::memory_order_relaxed) <= 0)
+        return g_quest_hook.call<void*>(out, ctx, player, rewards, knowledge);
     t = QuestCall{};
     uint32_t p = 0;
     if (player) rd(reinterpret_cast<uintptr_t>(player), &p);
     t.player = p;
     t.entry = knowledge;
-    t.withhold = g_quest_state.load(std::memory_order_relaxed) > 0 && guarded(p, knowledge);
+    t.withhold = guarded(p, knowledge);
     t.active = true;
     void* r = g_quest_hook.call<void*>(out, ctx, player, rewards, knowledge);
     t.active = false;

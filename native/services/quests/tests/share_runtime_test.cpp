@@ -307,9 +307,10 @@ void quest_rewards_guarded() {
     st = {};
     st.size = sizeof st;
     CHECK(t_share_status(&st) == KILN_OK && st.quest_guard == 0 && std::strstr(st.reason, "quest rewards not guarded"));
-    // off: an id that is a quest's rewarded mark is refused, others are not; unknown while the journal is not read
+    // off: the game pays as it would, and nothing is read or told any more (QuestEntryId stays 0 while the row is off)
     hk_quest_reward(out, nullptr, &player, nullptr, quest);
-    CHECK(paid == 750);
+    CHECK(paid == 750 && told.calls == 4);
+    // off: an id that is a quest's rewarded mark is refused, others are not; unknown while the journal is not read
     cat_ready = true;
     CHECK(t_experience_guard(7, 1, &quest, 1) == KILN_ERR_UNAVAILABLE);
     const uint32_t plain = 0x99;
