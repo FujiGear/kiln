@@ -4589,7 +4589,7 @@
         "managed/services/Kiln.Items/ClientItems.cs:376"
       ],
       "confidence": "checked",
-      "note": "Credit: GreeneyeDS (MIT, enshrouded-quick-deposit, find-enshrouded) found the path. Static: sigdb resolves on 26430625, 27054636, 27063612; the captured event offsets equal the build's reflection; the transfer command id comes from UiDispatch's jump tables (0x2c, 0x30, 0x30). The event layout and the enums are checked by name at the first move; a missing amount or flag value refuses only that move. Not run in a game yet."
+      "note": "Credit: GreeneyeDS (MIT, enshrouded-quick-deposit, find-enshrouded) found the path. Static: sigdb resolves on 26430625, 27054636, 27063612, 27093864; the captured event offsets equal the build's reflection; the transfer command id comes from UiDispatch's jump tables (0x2c, 0x30, 0x30). The event layout and the enums are checked by name at the first move; a missing amount or flag value refuses only that move. Not run in a game yet."
     },
     "items.client_reads": {
       "kind": "service-row",
