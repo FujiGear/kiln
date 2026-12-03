@@ -269,6 +269,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_settings.h `KilnSettingsApi.save` @80 — Writes the live values into enshrouded_server.json (status.config_path) with "gameSettingsPreset"...
 - kiln_settings.h `KilnSettingsApi.last_error` @88 — The calling thread's last refusal or error text of set/reset/save ("" if none).
 
+## services/kiln_skills_canvas.h — service `kiln.skills.canvas`
+### KilnSkillsCanvasApi — 40 bytes
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.state` @8 `upcoming`
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.nodes` @16 `upcoming`
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.glide` @24 `upcoming`
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.cancel` @32 `upcoming`
+
 ## services/kiln_skills_client.h — service `kiln.skills.client`
 ### KilnSkillsClientApi — 32 bytes
 - kiln_skills_client.h `KilnSkillsClientApi.state` @8 `0.2.22`
