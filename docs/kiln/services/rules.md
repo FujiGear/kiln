@@ -803,7 +803,8 @@ rules on what a player's tools do to terrain, as `PlayerRules` members and `kiln
   without kiln.gameplay there are no Kiln zones). `SmallestWins` zones ([rule zones](rule-zones.md) among them) count
   as they do at a point: inside a small zone that allows terraforming within a bigger one that denies it, a scaled hit
   runs when its whole sphere lies inside the small zone, and at factor 1 when the sphere crosses the small zone's edge.
-  A hit inside a base may cross out of it into open land, not into another base. Anything the check cannot decide (no point, an unreadable or changing base list, a base shape other
+  A hit inside a base may cross out of it into open land, not into another base. Anything the check cannot decide (no
+  point, an unreadable or changing base list, a base shape other
   than a box, a fault) also runs at factor 1: it fails closed. Each counts in `ToolsSkipped`, and kiln.log says the
   reason once. The base list's names resolve on every pinned server build; on client 26430625 they do not (as
   `tools.build_area`), so `rules.tool_radius` is off there.

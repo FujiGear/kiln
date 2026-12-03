@@ -309,7 +309,8 @@ thread. Kiln notes the impact's player argument (arg 0, read as kiln.gameplay do
   its list at `tools/area.bases`, records of `build/zone.stride`, lower bound inclusive, upper exclusive) that does not
   hold the hit's point (arg 1 `transform`, `WorldTransform.position`), and kiln.gameplay's `zone_denies_sphere` finds no
   zone denying the player terraforming within it (a `SMALLEST_WINS` zone's deny counts unless the whole sphere lies in a
-  flagged zone that ranks before it and allows the player: zones.cpp, zone_rank.h `holds_sphere`). Unreadable or untestable (no point, the list changing while read, a
+  flagged zone that ranks before it and allows the player: zones.cpp, zone_rank.h `holds_sphere`). Unreadable or
+  untestable (no point, the list changing while read, a
   base shape other than 0, a fault): factor 1. **[dec]** for the point rule; the check itself is host-tested only.
 - **Reference (untrusted, read only):** ATE 1.5.3's pickaxe radius (a mid hook in the same native that scales the
   radius and the damage by the cube of the factor) and "All Mats Mineable" (a substituted small positive damage for a
