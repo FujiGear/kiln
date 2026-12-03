@@ -372,6 +372,10 @@ install -m 644 "$repo"/regmap/common/*.json "$stage/core/kiln/regmap/common/"
 # the advanced registry views' alias table (regmap/README.md "views.json"): both sides, so core's too
 if [ -f "$repo/regmap/views.json" ]; then install -m 644 "$repo/regmap/views.json" "$stage/core/kiln/regmap/views.json"; fi
 for side in server client; do
+  for override in "$repo/sigdb/mods/$side/"*.json; do
+    [[ -f "$override" ]] || continue
+    install -D -m 644 "$override" "$stage/sigdb-$side/kiln/sigdb/mods/$side/${override##*/}"
+  done
   r=$stage/sigdb-$side/kiln/regmap
   mkdir -p "$r/$side"
   cp "$repo"/regmap/$side/*.json "$r/$side/" 2>/dev/null || true

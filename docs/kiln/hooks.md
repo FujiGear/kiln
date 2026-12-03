@@ -111,9 +111,11 @@ a Creative Mode update that moves the code does not break the search patch.
 
 ## Mod-shipped symbols (coremods that survive game updates)
 A coremod ships `sigdb/<side>.json` (`server.json` on a dedicated server, `client.json` on the client) with every
-name prefixed `<modid>/`. `Symbols.LoadShipped()` (call once in `OnLoad`) resolves it against the running exe with
-Kiln's own rules (typed holes, votes, uniqueness), so the coremod's addresses are found by pattern on each build
-exactly as Kiln's services are — no hard-coded offsets.
+name prefixed `<modid>/`. Call `Symbols.LoadShipped()` once in `OnLoad`. The resolver uses a shipped strategy
+when it matches exactly once. When the shipped strategies cannot find the symbol, Kiln tries its port for the same
+mod, side and executable build. The source appears in `kiln.log`. `Symbols.TryGet` returns false when neither
+source resolves. Named symbols can carry forward with the game-build sigdb update. Raw addresses and inline
+`Symbols.Find(pattern) + offset` expressions have no name for the port to update.
 
 ```csharp
 public override void OnLoad()
@@ -122,6 +124,32 @@ public override void OnLoad()
     Hooks.Detour("mycoremod/DoThing", OnDoThing);
 }
 ```
+
+### Named sites inside a function
+
+Define the site as a regular named symbol. The strategy's `offset` is the byte distance from the pattern start to
+the instruction to hook. Name any operands the handler needs as typed holes. Kiln resolves them from the strategy
+that matched. Read integer holes with `Constants` and branch targets (`rel32`) with `Symbols.TryGet`.
+A mod-owned branch target named only by a hole can receive its own build override.
+
+```json
+{
+  "format": 1,
+  "side": "client",
+  "symbols": {
+    "mycoremod/BeforeCheck": {
+      "find": [{ "pattern": "41 8B C7 4D 3B BD {mycoremod/check.count:d32} 0F 83 ?? ?? ?? ??", "offset": 3 }]
+    }
+  }
+}
+```
+
+After loading the fragment, check `Symbols.TryGet("mycoremod/BeforeCheck", out _)` and any required constants.
+Pass the name to `Hooks.Mid("mycoremod/BeforeCheck", OnCheck)`. Use enough surrounding instructions to make
+the real site unique and check that captured operands fit the handler's assumptions on each build.
+
+To submit a symbol for porting, give Kiln maintainers the mod's runtime ID, shipped side fragment, source build
+and a description of the hooked instruction or entry and its operands. See [porting mod signatures](sigport.md#porting-mod-signatures).
 
 ## Typed hooks (since 0.2.0-dev.29)
 `Hooks.Detour` sees the first four integer arguments. For floats, stack arguments and struct returns, use the typed

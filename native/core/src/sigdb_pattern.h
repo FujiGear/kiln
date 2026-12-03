@@ -135,6 +135,24 @@ inline std::vector<const uint8_t*> scan(const Pattern& p, const uint8_t* begin, 
     return hits;
 }
 
+inline int64_t read_hole(const Hole& h, const uint8_t* match, intptr_t live_delta) {
+    const uint8_t* at = match + h.offset;
+    int64_t v = 0;
+    switch (h.kind) {
+        case Hole::U8: v = at[0]; break;
+        case Hole::U16: { uint16_t x; std::memcpy(&x, at, 2); v = x; } break;
+        case Hole::U32: { uint32_t x; std::memcpy(&x, at, 4); v = x; } break;
+        case Hole::S32: { int32_t x; std::memcpy(&x, at, 4); v = x; } break;
+        case Hole::Rel32: {
+            int32_t x;
+            std::memcpy(&x, at, 4);
+            v = static_cast<int64_t>(reinterpret_cast<uintptr_t>(at + 4) + static_cast<uintptr_t>(live_delta) +
+                                     static_cast<uintptr_t>(static_cast<intptr_t>(x)));
+        } break;
+    }
+    return v;
+}
+
 // Value of hole `name` in a match of `p` at `match` (rel32: the absolute target). False when there is no such hole.
 // `live_delta` is added to `match` to get the live address of the matched bytes: 0 when `match` points into the live
 // code, CodeView::delta() when it points into the file's copy (only rel32 targets depend on where the bytes are).
@@ -142,21 +160,7 @@ inline bool hole_value(const Pattern& p, const uint8_t* match, std::string_view 
                        intptr_t live_delta = 0) {
     for (const Hole& h : p.holes) {
         if (h.name != name) continue;
-        const uint8_t* at = match + h.offset;
-        int64_t v = 0;
-        switch (h.kind) {
-            case Hole::U8: v = at[0]; break;
-            case Hole::U16: { uint16_t x; std::memcpy(&x, at, 2); v = x; } break;
-            case Hole::U32: { uint32_t x; std::memcpy(&x, at, 4); v = x; } break;
-            case Hole::S32: { int32_t x; std::memcpy(&x, at, 4); v = x; } break;
-            case Hole::Rel32: {
-                int32_t x;
-                std::memcpy(&x, at, 4);
-                v = static_cast<int64_t>(reinterpret_cast<uintptr_t>(at + 4) + static_cast<uintptr_t>(live_delta) +
-                                         static_cast<uintptr_t>(static_cast<intptr_t>(x)));
-            } break;
-        }
-        if (out) *out = v;
+        if (out) *out = read_hole(h, match, live_delta);
         return true;
     }
     return false;
