@@ -661,6 +661,7 @@ public:
             if (r.error.empty()) r.error = "unresolved";
         }
         promote_symbol_votes();  // one last promotion in case the loop hit the guard
+        check_agreement(cv);
         finalize_constants();
 
         for (const FeatureDef& f : features_) {
@@ -1276,6 +1277,52 @@ private:
             }
         }
         return progress;
+    }
+
+    // Since 0.2.0-dev.32.14 (tools/sigport/sigdb_check.py has the same rule offline): every strategy of a resolved symbol
+    // that matches exactly once must name the symbol's address, else the symbol is not resolved ("strategies disagree").
+    // try_resolve takes the first strategy that matches once and looks no further; a later one is the one in use when
+    // the first cannot match (another engine's hook on the function's first bytes while the live code is scanned), so a
+    // stale offset in it would show only then, as a hook in the wrong place: a pattern anchored in a function's body
+    // keeps matching when a game update changes the length of the code before it. Asked once every symbol and capture is
+    // settled, so a scoped strategy is judged whatever the order of the definitions; the failures are applied together
+    // (a symbol that fails keeps its address for the judging of a strategy scoped to it). Probes and symbols with one
+    // strategy are not judged; nothing is captured or resolved here. The unscoped scans are the prescan's.
+    void check_agreement(const pe::CodeView& cv) {
+        std::vector<std::pair<std::string, std::string>> failed;
+        const int64_t base = static_cast<int64_t>(image().base);
+        for (auto& [name, def] : defs_) {
+            if (def.probe || def.find.size() < 2) continue;
+            const auto it = symbols_.find(name);
+            if (it == symbols_.end() || !it->second.ok) continue;
+            const int64_t at = it->second.value;
+            for (size_t j = 0; j < def.find.size(); ++j) {
+                const FindSpec& f = def.find[j];
+                std::vector<const uint8_t*> hits;
+                if (f.scope_symbol.empty()) {
+                    const auto pre = prescan_.find(name + ".find[" + std::to_string(j) + "]");
+                    hits = pre != prescan_.end() ? pre->second : scan(f.pattern, cv.scan, cv.end(), 2);
+                } else {
+                    int64_t scope = 0;
+                    if (!address_of(f.scope_symbol, &scope)) continue;
+                    const uint8_t* begin = cv.to_scan(static_cast<uintptr_t>(scope));
+                    if (!begin) continue;
+                    hits = scan(f.pattern, begin, cv.scope_end(begin, f.scope_size), 2);
+                }
+                if (hits.size() != 1) continue;
+                const int64_t gives = static_cast<int64_t>(cv.to_live(hits[0]) + f.offset);
+                if (gives == at) continue;
+                failed.emplace_back(name, "strategies disagree: " + name + " is " + hex(at - base) + ", " + name +
+                                              ".find[" + std::to_string(j) + "] gives " + hex(gives - base));
+                break;
+            }
+        }
+        for (auto& [name, error] : failed) {
+            Resolved& r = symbols_[name];
+            r.ok = false;
+            r.error = std::move(error);
+            conflicted_.insert(name);
+        }
     }
 
     void finalize_constants() {

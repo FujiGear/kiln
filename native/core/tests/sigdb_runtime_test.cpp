@@ -235,6 +235,74 @@ static void pool_and_resolver(const char* dir) {
     std::filesystem::remove(file);
 }
 
+// Since 0.2.0-dev.32.14 (pr-q3; tools/sigport/sigdb_check.py's rule): every strategy of a resolved symbol that matches
+// exactly once must name the address the symbol resolved to, else the symbol is not resolved, with the reason. Judged
+// once everything is settled: scoped strategies too, failures applied together (a failed symbol keeps its address for
+// the judging of a strategy scoped to it), probes and one-strategy symbols left alone. Fragments follow the same rule.
+static void strategies_agree(const char* dir) {
+    Loaded x;
+    sigdb::init_code();
+    const auto file = std::filesystem::path(dir) / "agree.json";
+    {
+        // the function at kFunc: 48 B8 <imm64> E8 <rel32> | 8B 81 34 12 00 00 C3 (at kFunc + 15); CC elsewhere
+        std::ofstream out(file);
+        out << R"({"format":1,"symbols":{
+          "root":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 {helper:rel32}"}]},
+          "agree":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},{"pattern":"8B 81 34 12 00 00 C3","offset":-15}]},
+          "split":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},{"pattern":"8B 81 34 12 00 00 C3"}]},
+          "scoped_split":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},
+                                  {"pattern":"8B 81 34 12 00 00 C3","scope":{"symbol":"root","size":64}}]},
+          "many":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},{"pattern":"CC CC CC CC"}]},
+          "later":{"find":[{"pattern":"11 22 33 44 55"},{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"}]},
+          "zscoped":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},
+                             {"pattern":"8B 81 34 12 00 00 C3","offset":-15,"scope":{"symbol":"split","size":64}}]}
+        },"features":{"f.agree":{"symbols":["agree","root"]},"f.split":{"symbols":["root","split"]}}})";
+    }
+    sigdb::Resolver r;
+    CHECK(r.load(file, ""), "agree: definitions load");
+    r.resolve();
+    const uintptr_t fn = kiln::test_image.base + TestPe::kFunc;
+    uintptr_t a = 0;
+    CHECK(r.symbol("agree", &a) && a == fn, "agree: two strategies that name one address resolve");
+    CHECK(!r.symbol("split", &a), "agree: two strategies that name two addresses leave the symbol unresolved");
+    std::string name, text;
+    bool constant = true;
+    CHECK(!r.feature("f.split") && r.feature_problem("f.split", &name, &text, &constant) && name == "split" && !constant &&
+              text == "strategies disagree: split is 0x1010, split.find[1] gives 0x101f",
+          "agree: the feature is off and names the symbol with sigdb_check's words (got '%s')", text.c_str());
+    CHECK(r.feature("f.agree"), "agree: a feature whose strategies agree stays on");
+    CHECK(!r.symbol("scoped_split", &a) && r.feature_problem("f.split", nullptr, nullptr, nullptr),
+          "agree: a scoped strategy that names another address counts too");
+    CHECK(r.symbol("many", &a) && a == fn, "agree: a strategy that matches more than once names no address");
+    CHECK(r.symbol("later", &a) && a == fn, "agree: a strategy that matches nowhere names no address");
+    CHECK(r.symbol("zscoped", &a) && a == fn,
+          "agree: the failures are applied together (a strategy scoped to a failed symbol is judged by its address)");
+    sigdb::FragmentSummary fs;
+    r.summarize(fs);
+    CHECK(std::count_if(fs.problems.begin(), fs.problems.end(), [](const std::string& p) {
+              return p.rfind("split: strategies disagree", 0) == 0 || p.rfind("scoped_split: strategies disagree", 0) == 0;
+          }) == 2,
+          "agree: the summary lists both symbols with the reason");
+
+    // a mod's fragment: the same rule, its strategies scoped to a core symbol too
+    const auto frag = std::filesystem::path(dir) / "agree-m.json";
+    {
+        std::ofstream out(frag);
+        out << R"({"format":1,"symbols":{
+          "m/split":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},
+                             {"pattern":"8B 81 34 12 00 00 C3","scope":{"symbol":"root","size":64}}]},
+          "m/agree":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},
+                             {"pattern":"8B 81 34 12 00 00 C3","offset":-15,"scope":{"symbol":"root","size":64}}]}
+        }})";
+    }
+    sigdb::Resolver m(&r);
+    CHECK(m.load(frag, "m/"), "agree: a fragment loads");
+    m.resolve();
+    CHECK(!m.symbol("m/split", &a) && m.symbol("m/agree", &a) && a == fn, "agree: a fragment's strategies must agree too");
+    std::filesystem::remove(frag);
+    std::filesystem::remove(file);
+}
+
 // kiln.hooks v2's accessors: the exe file's bytes at a live address, the symbol name at an address, and the symbols whose
 // live bytes differed from the file's when they were resolved (with the 16 live bytes found then).
 static void live_diff_accessors(const char* dir) {
@@ -868,6 +936,7 @@ int main(int argc, char** argv) {
     if (argc < 2) return 2;
     views_and_holes();
     pool_and_resolver(argv[1]);
+    strategies_agree(argv[1]);
     live_diff_accessors(argv[1]);
     sig_blocks(argv[1]);
     in_place_patch(argv[1]);
