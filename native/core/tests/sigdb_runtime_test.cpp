@@ -1078,7 +1078,8 @@ static void mod_build_overrides(const std::filesystem::path& dir) {
     CHECK(sigdb::load_and_resolve(core), "overrides: core and release data load");
     sigdb::FragmentSummary summary;
     std::string err;
-    CHECK(sigdb::load_fragment("mod", fragment, report, &summary, &err) && summary.symbols_ok == 6,
+    const KilnOwner mod_owner = 7;  // a mod loads its fragment (pr-q3: the owner whose refused entry detours hold it)
+    CHECK(sigdb::load_fragment("mod", fragment, report, &summary, &err, mod_owner) && summary.symbols_ok == 6,
           "overrides: valid symbols resolve while invalid and ambiguous overrides do not");
     const uintptr_t original = kiln::test_image.base + TestPe::kFunc;
     uintptr_t at = 0;
