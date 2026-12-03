@@ -111,3 +111,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   -I"$here/.." -I"$here/../../../third_party" \
   "$here/test_scan.cpp" "$here/../scan.cpp" "$here/../cooktrust.cpp" -o "$out/test_scan"
 "$out/test_scan" "$out/scan-scratch"
+
+# Where the resource service keeps its content reader comes from sigdb (assets/svc.reader, svc_reader_sigdb_test.py): the
+# source and definition checks, and on read-only exe copies (KILN_SERVER_EXE / KILN_CLIENT_EXE, read as files, never run)
+# the captured slot, ResourceInit's store and the lost capture.
+python3 -I "$here/svc_reader_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"}

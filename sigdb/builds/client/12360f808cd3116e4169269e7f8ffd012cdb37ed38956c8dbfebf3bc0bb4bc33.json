@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
     "symbols": 1732,
-    "constants": 1769,
+    "constants": 1770,
     "features": 403
   },
   "features": {
@@ -1583,6 +1583,7 @@
     "assets/svc.by_type": "0x7d0",
     "assets/svc.data": "0x7e8",
     "assets/svc.key_of": "0x7e0",
+    "assets/svc.reader": "0x8",
     "assets/svc.submit": "0x808",
     "assets/uitex.free_count": "0x3510",
     "assets/uitex.map": "0x3548",
@@ -3478,6 +3479,7 @@
         "assets/svc.by_type": "static",
         "assets/svc.data": "static",
         "assets/svc.key_of": "static",
+        "assets/svc.reader": "static",
         "assets/svc.submit": "static",
         "assets/uitex.free_count": "static",
         "assets/uitex.map": "static",
