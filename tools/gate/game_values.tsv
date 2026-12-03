@@ -1286,7 +1286,6 @@ native/services/net/steam_messages.cpp	layout	kCallbackFlagGameServer=0x02	1	not
 native/services/net/steam_messages.cpp	layout	offsetof(MessagePrefix,peer)==16	1	not a game value: Steamworks SDK ABI, not Enshrouded (Steamworks callback flag, SteamNetworkingIdentity/message/CCallbackBase layouts; GV-0373)
 native/services/net/steam_messages.cpp	layout	sizeof(Identity)==136	1	not a game value: Steamworks SDK ABI, not Enshrouded (Steamworks callback flag, SteamNetworkingIdentity/message/CCallbackBase layouts; GV-0373)
 native/services/net/steam_messages.cpp	layout	sizeof(SessionRequestCallback)==16	1	not a game value: Steamworks SDK ABI, not Enshrouded (Steamworks callback flag, SteamNetworkingIdentity/message/CCallbackBase layouts; GV-0373)
-native/services/npcspeech/npcspeech.cpp	build	5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77	1	pending build record field (per-feature level / hold instead of an exact-SHA list) (measured client exe SHA-256 for the close path (26430625); write; GV-0374)
 native/services/playeranim/states.cpp	bytes	0x53,0xc1,0x5c,0x52	1	not a game value: Kiln's id namespace; JSON parser (UUID namespace bytes; UTF-16 surrogate math; GV-0375)
 native/services/playeranim/states.cpp	bytes	0x6e,0x1f,0x2b,0x77	1	not a game value: Kiln's id namespace; JSON parser (UUID namespace bytes; UTF-16 surrogate math; GV-0375)
 native/services/playeranim/states.cpp	bytes	0x6f,0x6d,0x2a,0x44	1	not a game value: Kiln's id namespace; JSON parser (UUID namespace bytes; UTF-16 surrogate math; GV-0375)

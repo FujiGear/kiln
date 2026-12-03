@@ -19,6 +19,11 @@
       "date": "2026-11-13",
       "evidence": "the weapon return site and the spawn call's frame slots read on this exe (6ea7d758)"
     },
+    "npcspeech.close": {
+      "level": "static",
+      "date": "2026-11-30",
+      "evidence": "DialogWindow, its NPC-layer call site and the game's leave, SayLine's entry copy and the end-action read measured on this exe; test_npcdialog_close.py (04392d37)"
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-11-22",
