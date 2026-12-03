@@ -106,26 +106,27 @@
       }
     },
     "respec/client.HeaderCountRet": {
+      "comment": "The row's G38UiPlayData is in the register respec/client.header.modrm captures per build (rbx on client 26430625, rdi since 27054636; 0.2.0-dev.32.14, gcx-stations), which a contract cannot name: kiln-items checks it is rbx, rsi or rdi (a register the call keeps) and that the call before the site is UiAvailableCount. The count's first use behind the site is its store into the row's frame (rbp-relative below rbp on 26430625, above it since 27054636).",
       "reads": {
         "rax": [
           "call rel"
-        ],
-        "rbx": [
-          "mov rbx, qword [rbx+?]"
         ]
       },
       "writes": {
         "rax": [
-          "use: mov dword [rbp-?], eax"
+          "use: mov dword [rbp-?], eax",
+          "use: mov dword [rbp+?], eax"
         ]
       }
     },
     "respec/client.NodeCountRet": {
+      "comment": "r12 is G38UiPlayData, loaded from the frame before the mirror call: mov r12, [rsp+0x50] on client 26430625 (find[1]), mov r12, [rbp-0x70] since 27054636 (find[0]); both loads are literal in their strategy, followed by mov ecx, [r12+respec/client.ui.item].",
       "reads": {
         "rax": [
           "call rel"
         ],
         "r12": [
+          "mov r12, qword [rsp+?]",
           "mov r12, qword [rbp-?]"
         ],
         "r14": [
