@@ -44,7 +44,8 @@ CLIENT_27054636 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af043984702
 CLIENT_27063612 = "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d"
 # Only used to show that no client definition resolves on a server: any of these dedicated server copies.
 SERVERS = {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2": 26430253,
-           "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": 27054986}
+           "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": 27054986,
+           "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956": 27094742}
 # ---- client 26430625 (5d9ef2f1): the tables below; another build's differences are in BUILDS (after the tables). ----
 ENTRIES = {
     "Factory": 0x241CC0, "Destroy": 0x242440, "Update": 0x243ED0, "Render": 0x243100,
