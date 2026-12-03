@@ -6,7 +6,7 @@ runtime only" keeps the SDK of the patch before it. The release notes are in the
 `docs/kiln/release-notes/`; the dated wiki page https://frostdev.io/kiln/wiki/status is the source for what has
 been seen in a game.
 
-**Current:** Kiln 0.2.0-dev.32.13, mod API 0.2.41, MDK packs 0.2.0-dev.32.13.
+**Current:** Kiln 0.2.0-dev.32.14, mod API 0.2.42, MDK packs 0.2.0-dev.32.14.
 The native checks are measured on client builds 27063612 and 27054636 and dedicated-server builds 27054986 and 26430253.
 Availability still depends on the capability row for the API you use.
 
@@ -85,6 +85,7 @@ Availability still depends on the capability row for the API you use.
 | dev.32.11 | 0.2.39 | dev.32.11 | Items received events (`ItemsReceivedEvent`, with `Replaces`), `MoveOptions.AsPickup`, `Items.MoveWithin`, `Items.Replace` and `Items.TakeChecked`; `Game.IsHost`/`IsHostPlayer`; `Progression.CheckBuild` and `SkillRespec.Price`; creature max health (`Combat.RaiseMaxHealth`); map control (`Map.Open`/`Close`/`SwitchTab`/`CenterOn`/`State`); rich, clickable chat lines (`ChatText`, `Chat.TellRich`, `ClickAction.Callback`). |
 | dev.32.12 | 0.2.40 | dev.32.12 | Move marks (`InventorySlot.MoveMark`) and `ItemsReceivedEvent.SourceOrigin`/`SourceMod`; doors in line of sight (`VoxelSightOptions.SeeDoors`, `Doors.State`); `ClientTime`; `Content.CategoryLabel`/`RarityLabel`; `Client.CopyToClipboard`; `MapView.GameMarker`; `PlayerRules.NoGlider`/`FallSpeed`; `Vfx.Move` |
 | dev.32.13 | 0.2.41 | dev.32.13 | Shared progression: `KnowledgeScope.GrantWith` (`SuppressExperience`), `WithholdExperience` (quest rewards too), `Knowledge.CatchUp`, `Knowledge.Objects`/`ObjectsIn` with `KnowledgeCategory`, `PlayerExperienceGainedEvent`; native map (explored map, zoom, `MapGameMarkerRow`); client item moves; hint bar and compass; mesh silhouettes; chat choices list |
+| dev.32.14 | 0.2.42 | dev.32.14 | Render textures (`Render.CreateTexture`); `SkillTreeCanvas`; `World.KeepAreaLoaded`; `Queries.WaterAt`/`WaterDepth`; `PlayerRules.ActiveAltarPlacement`; built-in altar base-menu guard (`limits.altar_ui_guard`); named mod signatures ported on game updates; `Knowledge.List()` types and guard "not ready" status |
 | dev.32.10 | 0.2.38 | dev.32.10 | Skill-point rewards for Shroud Roots, Elixir Wells and level-ups, by data pack; `RegistryStage.Knowledge`, `KnowledgeRewardEntry` and `BalanceEntry.SkillPoints` are experimental registry APIs. Also: generator links open a launcher review, spell/ammo hooks on the updated client, and `MapActionRequest.FindGround` returns a real surface crossing. |
 
 Every API bump since dev.27 was additive: no public member was removed or changed.
