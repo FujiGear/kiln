@@ -148,7 +148,6 @@ struct Engine {
     int64_t system_registry = 8;
     int64_t inst_program = 4, inst_entity = 8, inst_flags = 0x1f2;
     static constexpr int64_t inst_data = 0x18, inst_data_size = 0x20;  // checked against the program at run time
-    static constexpr int64_t actor_sequence = 0xc08;                   // Actor.sequenceRuntimeId (reflection)
 };
 extern Engine E;
 

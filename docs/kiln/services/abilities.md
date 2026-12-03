@@ -15,6 +15,11 @@ registration of new Impact programs, and playing the game's action sequences on 
 | Item use | `Abilities.UseItem` (0.2.0-dev.30.3): `native/services/abilities/item_use.h`, tests `native/services/abilities/tests/item_use_test.cpp`, `managed/tests/Kiln.Abilities.Tests/ItemUseTests.cs`, lab steps in `mods/tests/playerstate-test` |
 | Sample | `mods/samples/FireNova/` (side both: a keybind ability + a per-cast tweak of the game's Fireball) |
 
+Since 0.2.0-dev.32.14, sequence-state reads and held-sequence actor writes resolve their field paths through
+`kiln.types`. A missing playback field refuses only the hold flag, not ordinary sequence triggers or other abilities.
+A missing runtime call-index field refuses only the state read: the hold does not read that field. Kiln logs the
+specific part that is unavailable instead of using compiled actor offsets. The resource event parser is unchanged.
+
 ## What the game does (one paragraph)
 Every spell, weapon attack, perk, buff and enemy attack is data plus one VM: an **action sequence** (timed events:
 animation state, VFX/SFX, SpawnImpact/SpawnEntity, PayUsageCost, ability locks) spawns entities from **templates**
