@@ -428,7 +428,7 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
         sym("rules/AltarCursorMainReturn", &g_altar.cursor_main_return) &&
         cst("rules/altar.zones", &g_altar.zones_offset) && g_altar.zones_offset > 0 &&
         cst("rules/altar.bounds", &g_altar.bounds_offset) && g_altar.bounds_offset > 0 &&
-        cst("rules/altar.bounds_end", &bounds_end) && bounds_end == g_altar.bounds_offset + offsetof(altar::Bounds, high) &&
+        cst("rules/altar.bounds_end", &bounds_end) && bounds_end - g_altar.bounds_offset == static_cast<int64_t>(offsetof(altar::Bounds, high)) &&
         cst("rules/altar.query_item", &g_altar.item_offset) && g_altar.item_offset > 0 &&
         cst("rules/altar.helper_frame", &helper_frame) && helper_frame < 0 && helper_frame >= -4096 &&
         cst("rules/altar.outer_locals", &outer_locals) && outer_locals > 0 && outer_locals < 4096) {
