@@ -589,11 +589,11 @@
             "ui/entity_screens.workshop",
             "ui/entity_screens.target"
           ],
-          "at": "native/core/abi/services/kiln_ui_entity_screens.h:52"
+          "at": "native/core/abi/services/kiln_ui_entity_screens.h:53"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_entity_screens.h:52"
+        "native/core/abi/services/kiln_ui_entity_screens.h:53"
       ],
       "confidence": "checked",
       "note": "the client's open path of entity screens (ui.entity_screens); registered on both sides, used on a game client"
@@ -749,7 +749,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_ui_screenrows.h:83-103",
-        "native/core/src/services/ui_values_service.cpp:911"
+        "native/core/src/services/ui_values_service.cpp:942"
       ],
       "confidence": "checked",
       "note": "Kiln.Ui's Ui.GameScreenRows calls it; a native plugin may call it with its own owner. The table itself only keeps rows; every screen's own row decides whether anything is drawn."

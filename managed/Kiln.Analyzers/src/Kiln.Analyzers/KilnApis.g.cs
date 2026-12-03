@@ -1126,6 +1126,7 @@ internal static partial class KilnApis
         "P:Kiln.Ui.Available=kiln.ui", // via Kiln.UiNative.Available
         "P:Kiln.Ui.CanConfirm=ui.confirm", // [CapabilityGuard("ui.confirm")]
         "P:Kiln.Ui.Crafting.MenuAvailable=kiln.craftmenu", // UiNative.Craft != null: Services.Get("kiln.craftmenu")
+        "P:Kiln.Ui.EntityScreenNavAvailable=ui.entity_screens.nav", // [CapabilityGuard("ui.entity_screens.nav")]
         "P:Kiln.Ui.GameCompass.Available=ui.game_compass", // [CapabilityGuard("ui.game_compass")]
         "P:Kiln.Ui.GameHints.Available=ui.game_hints", // [CapabilityGuard("ui.game_hints")]
         "P:Kiln.Ui.ItemIconsAvailable=kiln.assets", // via Kiln.ResourceStore.HasTextureRgba

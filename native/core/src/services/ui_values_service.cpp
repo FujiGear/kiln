@@ -570,6 +570,33 @@ bool call_entity_screen_ask(KilnUiEntityScreenAskFn fn, uint64_t id, uint32_t ta
     }
 }
 
+// kiln.ui.entityscreens v3 (ui_native_entity_nav.cpp, 0.2.0-dev.32.16, kiln#181): the game's navigation list push
+// entry* push(list, entry) from Kiln's link on the bar's provider, inside the game's UI frame; and a session's event
+// callback after the UI frame. No C++ objects with destructors here (__try).
+using EntityNavPushFn = uint64_t(__fastcall*)(uintptr_t list, const void* entry);
+bool call_entity_nav_push(uintptr_t fn, uintptr_t list, const void* entry, uint64_t* rax) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        *rax = reinterpret_cast<EntityNavPushFn>(fn)(list, entry);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.entityscreens: the game's navigation list push", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+bool call_entity_nav_event(KilnUiEntityNavEventFn fn, const KilnUiEntityNavEvent* event, void* user) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        fn(event, user);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.entityscreens navigation event callback", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+
 // kiln.ui.entityscreens v2's client view (review-es2): the client world's components and singletons, and the game's
 // PlayerPermissions, read inside the player-UI update for the local player. GetComponent and GetTemplateComponent are
 // the core's sigdb names (as kiln.ui.entitycheck uses them on the server world). No C++ objects with destructors (__try).
@@ -784,6 +811,8 @@ void wire() {
     e.call_screen_setter = &call_screen_setter;
     e.call_entity_screen_done = &call_entity_screen_done;
     e.call_entity_screen_ask = &call_entity_screen_ask;
+    e.call_entity_nav_push = &call_entity_nav_push;
+    e.call_entity_nav_event = &call_entity_nav_event;
     if (sigdb::symbol("GetComponent", &g_get_component) && g_get_component &&
         sigdb::symbol("GetTemplateComponent", &g_get_template) && g_get_template) {
         // else the v2 kinds stay off (ui_native_entity_screens.cpp: no client view)
@@ -841,12 +870,14 @@ bool init() {
                                             "ui.tooltip.lines", "ui.tooltip.values", "ui.slots.click",
                                             "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons", "map.view",
                                             "map.view.clip", "ui.hud.lines", "ui.hud.banner", "ui.confirm",
-                                            "ui.entity_screens", "ui.game_hints", "ui.game_compass"};
+                                            "ui.entity_screens", "ui.entity_screens.nav", "ui.game_hints",
+                                            "ui.game_compass"};
     if (!env().layout_supported())
         for (uint32_t k = 0; k < kLists; ++k)
             if (row_of(k)) disable_kind(k, "private UI layout is not measured for this client image");
     confirm_boot();  // kiln.ui.confirm: its row off on a client build the dialog was not measured on
     entity_screens_boot();  // kiln.ui.entityscreens: the same for the game's screens about an entity
+    entity_nav_boot();      // v3: the same for an entity screen's navigation bar
     std::string on, off;
     for (const char* f : kFeatures) {
         std::string& to = sigdb::feature(f) ? on : off;

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
- * kiln.ui.entityscreens v2, client only, v1 since 0.2.0-dev.32.2, v2 since 0.2.0-dev.32.3 (EMBER #14d). Opens one of the game's own screens about
+ * kiln.ui.entityscreens v3, client only, v1 since 0.2.0-dev.32.2, v2 since 0.2.0-dev.32.3 (EMBER #14d), v3 since
+ * 0.2.0-dev.32.16 (kiln#181). Opens one of the game's own screens about
  * an entity for the local player, the screen the game opens itself when the player talks to that NPC or uses that
  * station: an NPC's crafting screen (KILN_UI_ENTITY_SCREEN_NPC_CRAFTING) or a crafting station's
  * (KILN_UI_ENTITY_SCREEN_STATION_CRAFTING); since v2 a storage chest (STORAGE_CHEST), a factory (FACTORY) or a Flame
@@ -52,6 +53,20 @@
  * for the session: every open request finishes FAILED. done() is called once per request, on the game's main thread
  * after a UI frame (never inside the game's update or drawing). When the owner is revoked its requests go without a
  * call. Any thread.
+ *
+ * v3 (since 0.2.0-dev.32.16, kiln#181): a navigation session (nav_status, nav_begin, nav_set, nav_switch, nav_end). A
+ * mod's own entries in the top navigation bar of an NPC's or a station's crafting screen, in place of the game's (the
+ * NPC's name | Item Upgrades | Manual Crafting | Backpack | Skills): the game draws them with its look, and its own
+ * navigation (Q/E, LB/RB, the mouse) moves between them; the game's own entries, their screens, input and focus are not
+ * there while the session shows (the screen keeps its crafting menu). Each entry the player picks is an event
+ * (SELECTED); the mod answers it, for example by switching the screen to another entity with nav_switch (the session
+ * stays the owner's across it, also from an NPC's screen to a station's and back). The session ends (ENDED, why) when
+ * its screen closes or another takes the HUD (the player's back, death, a teleport, another interaction), the world
+ * changes, the mod ends it, or the feature goes off; the game's own bar is back at the next UI frame. A revoked owner's
+ * session ends without a call. One session at a time for the whole client (the HUD shows one screen). Availability
+ * (sigdb feature and capability row ui.entity_screens.nav): the open path above (ui.entity_screens) and the bar's own
+ * names, values and link, each measured on clients 26430625, 27054636, 27063612 and 27093864 (its qualification);
+ * nav_status says why not. Events come on the game's main thread after a UI frame. Any thread.
  */
 #ifndef KILN_UI_ENTITY_SCREENS_H
 #define KILN_UI_ENTITY_SCREENS_H
@@ -60,7 +75,7 @@
 extern "C" {
 #endif
 #define KILN_UI_ENTITY_SCREENS_SERVICE "kiln.ui.entityscreens"
-#define KILN_UI_ENTITY_SCREENS_VERSION 2u
+#define KILN_UI_ENTITY_SCREENS_VERSION 3u
 
 #define KILN_UI_ENTITY_SCREENS_WAITING 16u  /* requests open at once (asked or waiting), process-wide */
 #define KILN_UI_ENTITY_SCREENS_FRAMES 30u   /* UI frames each step may take (to be asked, to be seen) */
@@ -135,6 +150,58 @@ typedef void(KILN_CALL* KilnUiEntityScreenDoneFn)(const KilnUiEntityScreenResult
  * frame. 1: asked (answer() comes); 0: no server to ask (the request ends SERVER_MISSING). */
 typedef uint32_t(KILN_CALL* KilnUiEntityScreenAskFn)(uint64_t id, KilnEntity target, uint32_t screen, void* user);
 
+/* v3 (since 0.2.0-dev.32.16): a navigation session's bounds */
+#define KILN_UI_ENTITY_NAV_MAX 10u          /* entries of one session's bar (within the game's bar room on every
+                                               measured build) */
+#define KILN_UI_ENTITY_NAV_LABEL 128u       /* UTF-8 bytes of an entry's label at most (without its NUL) */
+#define KILN_UI_ENTITY_NAV_WAIT_FRAMES 120u /* UI frames a session waits for its screen to show before NOT_SHOWN */
+
+/* KilnUiEntityNavEvent.kind */
+#define KILN_UI_ENTITY_NAV_SHOWN 1u    /* the session's screen is up: the game draws the mod's entries from now */
+#define KILN_UI_ENTITY_NAV_SELECTED 2u /* the player picked an entry (the game's Q/E, LB/RB or the mouse): selected */
+#define KILN_UI_ENTITY_NAV_ENDED 3u    /* the session ended (why, reason): the game's own bar is back; the last event */
+
+/* KilnUiEntityNavEvent.why for ENDED (0 otherwise) */
+#define KILN_UI_ENTITY_NAV_END_CLOSED 1u        /* the screen closed or another took the HUD (the player's back, death, a
+                                                   teleport, another interaction or screen request) */
+#define KILN_UI_ENTITY_NAV_END_NOT_SHOWN 2u     /* the screen did not show within KILN_UI_ENTITY_NAV_WAIT_FRAMES */
+#define KILN_UI_ENTITY_NAV_END_WORLD_CHANGED 3u /* the client world ended, or another began */
+#define KILN_UI_ENTITY_NAV_END_BY_MOD 4u        /* nav_end */
+#define KILN_UI_ENTITY_NAV_END_UNAVAILABLE 5u   /* the override went unavailable (kiln.hooks refused its link, or the
+                                                   game's bar had less room than the entries) */
+#define KILN_UI_ENTITY_NAV_END_FAILED 6u        /* a fault of the game's code Kiln called or wrote: off for the session */
+
+typedef struct KilnUiEntityNavStatus {
+    uint32_t size;      /* sizeof(KilnUiEntityNavStatus): set by the caller */
+    uint32_t available; /* 1: nav_begin takes a session; 0: reason says why not */
+    uint32_t screens;   /* bit (1u << kind) for each kind a session can be over (NPC_CRAFTING, STATION_CRAFTING) */
+    uint32_t open;      /* sessions open now (0 or 1) */
+    char reason[KILN_UI_ENTITY_SCREENS_REASON]; /* why available is 0; "" otherwise. UTF-8, NUL-terminated */
+} KilnUiEntityNavStatus;
+
+typedef struct KilnUiEntityNav {
+    uint32_t size;             /* sizeof(KilnUiEntityNav) */
+    uint32_t count;            /* entries: 1 .. KILN_UI_ENTITY_NAV_MAX */
+    uint32_t selected;         /* the entry shown selected: < count */
+    uint32_t reserved;         /* 0 */
+    const char* const* labels; /* count labels, borrowed for the call: UTF-8, NUL-terminated, 1 .. KILN_UI_ENTITY_NAV_LABEL
+                                  bytes, each different (the game tells its entries apart by their text) */
+} KilnUiEntityNav;
+
+typedef struct KilnUiEntityNavEvent {
+    uint32_t size;      /* sizeof(KilnUiEntityNavEvent) */
+    uint32_t kind;      /* KILN_UI_ENTITY_NAV_SHOWN .. ENDED */
+    uint64_t session;   /* nav_begin's *session */
+    KilnEntity target;  /* the entity the session's screen is about now */
+    uint32_t screen;    /* its KILN_UI_ENTITY_SCREEN_* kind now */
+    uint32_t selected;  /* the entry selected now */
+    uint32_t why;       /* ENDED: KILN_UI_ENTITY_NAV_END_*; 0 otherwise */
+    char reason[KILN_UI_ENTITY_SCREENS_REASON]; /* ENDED: why in words; "" otherwise */
+} KilnUiEntityNavEvent;
+
+/* A session's event: on the game's main thread after a UI frame. `event` is borrowed for the call. */
+typedef void(KILN_CALL* KilnUiEntityNavEventFn)(const KilnUiEntityNavEvent* event, void* user);
+
 typedef struct KilnUiEntityScreensApi {
     KilnServiceHeader header; /* { sizeof(KilnUiEntityScreensApi), KILN_UI_ENTITY_SCREENS_VERSION } */
     /* Puts the hook in once when it is not in yet (a hook briefly stops the game's other threads) and fills *out
@@ -160,6 +227,32 @@ typedef struct KilnUiEntityScreensApi {
      * NOT_OPENED with NOT_CONFIRMED. Any thread. OK; NOT_FOUND: no request waits for that answer (ended, cancelled, or
      * not asked). */
     KilnResult(KILN_CALL* answer)(uint64_t id, uint32_t why, const char* reason);
+    /* v3 (check header.size): fills *out (out->size set first); schedules what a session needs, as status() does.
+     * INVALID_ARGUMENT: out NULL or too small. */
+    KilnResult(KILN_CALL* nav_status)(KilnUiEntityNavStatus* out);
+    /* v3: a session over the screen `screen` (NPC_CRAFTING or STATION_CRAFTING) about `target`, with `nav`'s entries.
+     * It waits for that screen (request() opens it; a screen already up counts) for KILN_UI_ENTITY_NAV_WAIT_FRAMES UI
+     * frames, then the game draws its entries (SHOWN). OK: *session is its id (never 0) and events(user) gets its
+     * events, ENDED last. UNAVAILABLE: not available here (nav_status says why) or a kind it is not available for.
+     * BUFFER_TOO_SMALL: a session is open already (one for the whole client), or the mod's text budget is spent.
+     * INVALID_ARGUMENT: owner 0, target 0, screen 0, events or session NULL, nav NULL or too small, a count of 0 or over
+     * KILN_UI_ENTITY_NAV_MAX, selected not below count, a label NULL, empty, too long, not UTF-8 or the same as another.
+     * REVOKED: a retired owner. Every answer but OK leaves *session 0 (when session is not NULL). */
+    KilnResult(KILN_CALL* nav_begin)(KilnOwner owner, KilnEntity target, uint32_t screen, const KilnUiEntityNav* nav,
+                                     KilnUiEntityNavEventFn events, void* user, uint64_t* session);
+    /* v3: the owner's session `session` shows `nav`'s entries and selection from the next UI frame (a new language,
+     * another set). OK; NOT_FOUND: no such open session of this owner; INVALID_ARGUMENT, BUFFER_TOO_SMALL: as
+     * nav_begin. */
+    KilnResult(KILN_CALL* nav_set)(KilnOwner owner, uint64_t session, const KilnUiEntityNav* nav);
+    /* v3: request() for the owner's session `session`: when the game is asked, the session follows the screen to
+     * `screen` (NPC_CRAFTING or STATION_CRAFTING) about `target` and stays the owner's; done() as request(). A request
+     * the game does not open leaves the session as its screen is (a screen the game closed ends it CLOSED). OK: *id as
+     * request(); NOT_FOUND: no such open session of this owner; the rest as request(). */
+    KilnResult(KILN_CALL* nav_switch)(KilnOwner owner, uint64_t session, KilnEntity target, uint32_t screen,
+                                      KilnUiEntityScreenDoneFn done, void* user, uint64_t* id);
+    /* v3: ends the owner's session: the game's own bar is back at the next UI frame (the screen stays up), ENDED with
+     * BY_MOD comes after it. OK; NOT_FOUND: no such open session of this owner. INVALID_ARGUMENT: owner or session 0. */
+    KilnResult(KILN_CALL* nav_end)(KilnOwner owner, uint64_t session);
 } KilnUiEntityScreensApi;
 #ifdef __cplusplus
 }
@@ -173,11 +266,28 @@ static_assert(offsetof(KilnUiEntityScreenResult, target) == 16);
 static_assert(offsetof(KilnUiEntityScreenResult, screen) == 20);
 static_assert(offsetof(KilnUiEntityScreenResult, why) == 24);
 static_assert(offsetof(KilnUiEntityScreenResult, reason) == 32);
-static_assert(sizeof(KilnUiEntityScreensApi) == 48);
+static_assert(sizeof(KilnUiEntityNavStatus) == 208);
+static_assert(offsetof(KilnUiEntityNavStatus, open) == 12);
+static_assert(offsetof(KilnUiEntityNavStatus, reason) == 16);
+static_assert(sizeof(KilnUiEntityNav) == 24);
+static_assert(offsetof(KilnUiEntityNav, labels) == 16);
+static_assert(sizeof(KilnUiEntityNavEvent) == 224);
+static_assert(offsetof(KilnUiEntityNavEvent, session) == 8);
+static_assert(offsetof(KilnUiEntityNavEvent, target) == 16);
+static_assert(offsetof(KilnUiEntityNavEvent, screen) == 20);
+static_assert(offsetof(KilnUiEntityNavEvent, selected) == 24);
+static_assert(offsetof(KilnUiEntityNavEvent, why) == 28);
+static_assert(offsetof(KilnUiEntityNavEvent, reason) == 32);
+static_assert(sizeof(KilnUiEntityScreensApi) == 88);
 static_assert(offsetof(KilnUiEntityScreensApi, status) == 8);
 static_assert(offsetof(KilnUiEntityScreensApi, request) == 16);
 static_assert(offsetof(KilnUiEntityScreensApi, cancel) == 24);
 static_assert(offsetof(KilnUiEntityScreensApi, link) == 32);
 static_assert(offsetof(KilnUiEntityScreensApi, answer) == 40);
+static_assert(offsetof(KilnUiEntityScreensApi, nav_status) == 48);
+static_assert(offsetof(KilnUiEntityScreensApi, nav_begin) == 56);
+static_assert(offsetof(KilnUiEntityScreensApi, nav_set) == 64);
+static_assert(offsetof(KilnUiEntityScreensApi, nav_switch) == 72);
+static_assert(offsetof(KilnUiEntityScreensApi, nav_end) == 80);
 #endif
 #endif

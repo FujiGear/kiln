@@ -4,8 +4,8 @@
 // value chain; the detail and slot bars against fake descriptors; the player-UI update (HUD pairs, the held item, the
 // pre-provider stage) against fake play data and a scripted update; kiln.ui.confirm's questions in the game's confirmation
 // dialog (ui_native_confirm_test.inc); kiln.ui.entityscreens' game screens about an entity
-// (ui_native_entity_screens_test.inc); kiln.ui.screenrows' mod rows on the game's own screens
-// (ui_native_screenrows_test.inc). The service's environment (owners, kiln.caps,
+// (ui_native_entity_screens_test.inc) and their navigation sessions (ui_native_entity_nav_test.inc); kiln.ui.screenrows'
+// mod rows on the game's own screens (ui_native_screenrows_test.inc). The service's environment (owners, kiln.caps,
 // kiln.client, kiln.hooks, game memory) is the fake below; "game memory" is this process's memory. Run by
 // test-ui-values.sh (ASan/UBSan, host compiler, no Wine).
 #include <cmath>
@@ -40,6 +40,7 @@
 #include "../src/services/ui_native_confirm.cpp"
 #include "../src/services/ui_native_entity_screens.cpp"
 #include "../src/services/ui_native_screenrows.cpp"
+#include "../src/services/ui_native_entity_nav.cpp"
 
 // kiln.map v2 lives in ui_map.cpp (tested by test-ui-map.sh); this build leaves it out, so a retired owner's map
 // requests have nothing to end here.
@@ -3107,6 +3108,7 @@ void moved_layout() {
 #include "ui_native_confirm_test.inc"
 #include "ui_native_entity_screens_test.inc"
 #include "ui_native_screenrows_test.inc"
+#include "ui_native_entity_nav_test.inc"
 #include "ui_slot_subscription_compat_test.inc"
 #include "ui_values_gate_test.inc"
 }  // namespace
@@ -3172,6 +3174,7 @@ int main() {
     native_confirm_tests();
     native_entity_screens_tests();
     native_screenrows_tests();
+    native_entity_nav_tests();
     slot_subscription_compat_tests();
     gate_noted_tests();
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
