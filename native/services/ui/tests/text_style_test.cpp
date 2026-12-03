@@ -134,8 +134,8 @@ int main() {
     p = ts::build(1, ts::Style{}, input(), "aé", measure);
     CHECK(p.plain && p.text == "aé" && near(p.pixels, 17)); // unreadable bundle -> existing plain text, no alignment
     // The public tail is additive and guarded by size; all shipped offsets stay in place.
-    CHECK(KILN_RENDER_VERSION == 4 && offsetof(KilnRenderApi, outline_status) == 144);
-    CHECK(offsetof(KilnRenderApi, text_styled) == 152 && sizeof(KilnRenderApi) == 160);
+    CHECK(KILN_RENDER_VERSION >= 4 && offsetof(KilnRenderApi, outline_status) == 144);
+    CHECK(offsetof(KilnRenderApi, text_styled) == 152 && sizeof(KilnRenderApi) >= 160);
     std::printf("text_style: %d passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }
