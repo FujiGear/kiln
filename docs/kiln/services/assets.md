@@ -407,10 +407,11 @@ or is new lies past that size. Kiln's own layers are built that way: a copy of t
 place, moved lists and new data appended. These layers carry the bit: kiln.content's resource patches, restart registry
 fields and impact templates, kiln.knowledge's knowledge, journal and NPC tables and its templates (the shared build and
 each mod's boot pack), and kiln.skills' tree. kiln.assets then keeps the served copy in step with the game's copy:
-- **Words.** It compares the two in 8-byte words from the resource's start, up to the smaller of their sizes.
+- **Words.** It compares complete 8-byte words from the resource's start, below both sizes. A partial trailing word is
+  not carried: publishing it with `memcpy` would not guarantee an untorn scalar read.
 - **Kiln's words.** A word is Kiln's when a layer changed it. The first served copy is compared with the game's copy
   when it is put. Each later put of the key is compared with the copy served before it, since a layer is composed over
-  that copy. A layer that writes the game's current value claims nothing.
+  that copy. A layer that writes the last sampled game word claims nothing (and releases an earlier claim).
 - **Carrying.** A thread looks every 250 ms. It calls the game's lookup, makes a fault-guarded copy and calls the lookup
   again. For every word that is not Kiln's and that changed in the game's copy since the last look, it writes the
   changed bytes into the served copy with one aligned 8-byte store. A reader sees the old word or the new one.
@@ -420,8 +421,8 @@ each mod's boot pack), and kiln.skills' tree. kiln.assets then keeps the served 
 - **A reader can ask first.** kiln.players' 32-bit KnowledgePoints sum asks for its range before it adds
   (`kiln.internal.assets` `carry_now`, Kiln-internal). So the game's join check sees an amount written just before it,
   without waiting for the next pass.
-- **When it stops.** A game copy that moved (the game loaded it again) becomes the new base, and nothing is carried
-  from it. A game copy whose size changed ends carrying for the key. So does a live item of the key put without the bit,
+- **When it stops.** A game copy that moved (the game loaded it again), changed handle or changed size ends carrying
+  for the key. A copy over 64 MiB is refused and logged at first serve. A live item put without the bit also ends carrying,
   for example a mod's own replacement in `assets.json`, `Assets.Override` or a Gate override: that copy is the mod's,
   not the game's with edits. Carrying stays off for that key for the process, and kiln.log says "no longer kept in step"
   with the key and the owner.
@@ -432,6 +433,25 @@ each mod's boot pack), and kiln.skills' tree. kiln.assets then keeps the served 
   kiln.knowledge's rebuilt knowledge maps (the `unlockedSkillPoints` values) or kiln.skills' node array: the game reads
   the moved copy, and a write to the old place in the game's copy changes nothing, as before. A new resource has no game
   copy, so it is never carried. An older kiln.assets ignores the bit.
+
+**Current limits of the mechanism.** Carrying is not a transaction across words. Another reader can observe some old
+words and some new words while a pass runs; this must not be used to publish coupled pointer/count or variant changes
+that require an atomic multi-word update. The game-copy read is fault-guarded and its address/size are checked again,
+but no lifetime lease pins that allocation across the read. Equal address/size checks do not prove against free/reuse.
+
+Claims are inferred, not supplied by the layer. If a layer reads a copy, a carry changes that copy, and the layer then
+puts its stale composition, stale bytes can be mistaken for an explicit edit and block later foreign writes. This needs
+an exact composition baseline/claim protocol; the flag alone does not establish one. Re-putting a word equal to the
+last sampled game word releases its earlier claim. Returning to an older previously served copy restores that copy's
+claims, so removing a later claiming layer does not retain its claims there.
+
+The 250 ms is the worker's sleep between scans, not a delivery deadline. For N resources of at most 64 MiB each, a pass
+copies up to N × 64 MiB of game bytes and scans the same amount while holding the carry mutex (plus the served/seen
+reads and changed-word stores). There is no aggregate byte budget. `carry_now`, puts/removals and served scalar writes
+can wait for that mutex, including a KnowledgePoints call on a game thread. Small ranges use a 4 KiB stack buffer;
+large ones allocate on the calling thread. A range skipped after a concurrent publication is retried by a later pass.
+Served scalar writes recheck the world session after taking their served snapshot, but do not hold a session lease
+while waiting for the carry mutex. They must not be treated as proven synchronized with world stop.
 
 ## Limits
 - **Client only** for anything drawn (icons, textures, meshes). The dedicated server verifies the resource/content

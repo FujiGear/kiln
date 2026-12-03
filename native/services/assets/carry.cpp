@@ -12,13 +12,13 @@
 //
 // Per carried key, in 8-byte words from the resource's start, below span = min(game copy's size, served copy's size):
 // - claimed: a Kiln layer changed the word (the served copy differs there from the bytes it was composed over: the game's copy
-//   for the first layer, the copy served before it for each later one). Claims only grow. A claimed word keeps Kiln's value:
+//   for the first layer, the copy served before it for each later one). Restoring an older copy restores its claims. A claimed word keeps Kiln's value:
 //   a Kiln layer's explicit edit wins over another writer (docs/kiln/services/assets.md).
 // - seen: the game's copy as last read. Every pass (a thread, every 250 ms; carry_now for a reader about to use a range) reads
 //   the game's copy (the game's ResourceData before and after a guarded copy: a copy that moved or cannot be read carries
 //   nothing) and stores, for each unclaimed word whose bytes changed since `seen`, those bytes into the served copy (one
 //   aligned 8-byte store: a reader sees the old word or the new one).
-// - a moved game copy (the game loaded it again) is the new base, nothing carried from it; another size ends carrying.
+// - a moved game copy (the game loaded it again), another handle or another size ends carrying; partial trailing words are not carried.
 // - an item of the key put without the flag ends carrying for the key for the process (logged): its bytes need not keep the
 //   game's layout.
 // Lock order: store.cpp's g_mu, then g_carry_mu. No game call is made under g_carry_mu.
@@ -47,6 +47,8 @@ struct Carry {
     uint8_t* served = nullptr;  // keep_alloc'd (never freed, writable): the served copy now
     size_t served_size = 0;
     uint64_t registration = 0;
+    uint64_t revision = 0;  // invalidates a read in flight across another merge, publication, or removal/re-serve
+    std::unordered_map<const uint8_t*, std::vector<uint8_t>> saved_claims;  // claims of a previously served layer
     const uint8_t* game = nullptr;  // the game's copy the base was read from; nullptr: no base yet
     size_t game_size = 0;
     size_t span = 0;                // min(game_size, served_size) once there is a base
@@ -58,6 +60,7 @@ struct Carry {
 };
 
 std::mutex g_carry_mu;
+uint64_t g_revision = 0;  // process-wide: a removed key cannot reuse the revision of an in-flight read
 std::unordered_map<Key, Carry, KeyHash> g_carry;
 std::unordered_map<const uint8_t*, Key> g_by_served;    // served copy -> key (carry_now)
 std::unordered_map<Key, std::string, KeyHash> g_carry_off;  // keys whose carrying ended, for the process: why
@@ -124,7 +127,9 @@ bool read_game(uint32_t handle, size_t lo, size_t hi, uint8_t* out, DataSpan* wh
 void set_base_locked(Carry& c, const DataSpan& at, std::vector<uint8_t>&& whole) {
     c.game = at.data;
     c.game_size = static_cast<size_t>(at.size);
-    c.span = std::min(c.game_size, c.served_size);
+    // Never publish a partial word with memcpy: another thread may read that tail as one scalar.
+    c.span = std::min(c.game_size, c.served_size) / kWord * kWord;
+    c.revision = ++g_revision;
     whole.resize(c.span);
     c.seen = std::move(whole);
     c.claimed.assign(words_of(c.span), 0);
@@ -212,11 +217,12 @@ size_t merge_locked(const Key& k, Carry& c, size_t lo, size_t hi, const uint8_t*
 }
 
 // One key: the game's copy read (outside the lock), then merged. whole: a pass (the whole span; a key with no base takes it
-// from this read, a moved copy is the new base); else carry_now's [lo, hi), which only carries.
+// from this read; a moved copy stops carrying); else carry_now's [lo, hi), which only carries.
 size_t carry_key(const Key& k, uint32_t handle, size_t lo, size_t hi, bool whole) {
     DataSpan at{};
     if (!read_game(handle, 0, 0, nullptr, &at)) return 0;
     const size_t game_size = static_cast<size_t>(at.size);
+    uint64_t revision = 0;
     {
         std::lock_guard lock(g_carry_mu);
         const auto it = g_carry.find(k);
@@ -230,8 +236,13 @@ size_t carry_key(const Key& k, uint32_t handle, size_t lo, size_t hi, bool whole
             stop_locked(k, "the game's copy is over 64 MiB (" + std::to_string(game_size) + " bytes)", true);
             return 0;
         }
-        if (!whole && (!c.game || at.data != c.game)) return 0;  // the pass takes the base
-        const size_t limit = c.game ? c.span : std::min(game_size, c.served_size);
+        if (c.game && at.data != c.game) {
+            stop_locked(k, "the game's copy moved (loaded again)", true);
+            return 0;
+        }
+        if (!whole && !c.game) return 0;  // the pass takes the base
+        revision = c.revision;
+        const size_t limit = c.game ? c.span : std::min(game_size, c.served_size) / kWord * kWord;
         if (whole) lo = 0, hi = limit;
         lo = std::min(limit, lo / kWord * kWord);
         hi = hi >= limit ? limit : std::min(limit, (hi + kWord - 1) / kWord * kWord);
@@ -250,7 +261,10 @@ size_t carry_key(const Key& k, uint32_t handle, size_t lo, size_t hi, bool whole
         const auto it = g_carry.find(k);
         if (it == g_carry.end() || it->second.handle != handle) return 0;
         Carry& c = it->second;
-        const bool all = lo == 0 && hi == (c.game ? c.span : std::min(static_cast<size_t>(read.size), c.served_size));
+        // Game reads are outside this lock. Never merge a snapshot sampled before a newer scan or into a different copy.
+        if (c.revision != revision) return 0;
+        if (read.data != at.data || read.size != at.size) return 0;
+        const bool all = lo == 0 && hi == (c.game ? c.span : std::min(static_cast<size_t>(read.size), c.served_size) / kWord * kWord);
         if (!c.game) {
             if (!whole || !all) return 0;
             set_base_locked(c, read, big.empty() ? std::vector<uint8_t>(buf, buf + hi) : std::move(big));
@@ -258,14 +272,10 @@ size_t carry_key(const Key& k, uint32_t handle, size_t lo, size_t hi, bool whole
         } else if (static_cast<size_t>(read.size) != c.game_size) {
             stop_locked(k, "the game's copy changed its size (" + std::to_string(c.game_size) + " -> " + std::to_string(read.size) + " bytes)", true);
         } else if (read.data != c.game) {
-            if (!whole || !all) return 0;
-            c.game = read.data;
-            std::memcpy(c.seen.data(), buf, c.span);
-            ++c.moved;
-            lines.push_back({KILN_LOG_INFO, "assets: resource " + key_str(k) +
-                                                ": the game loaded its copy again; its bytes are the new base (nothing carried from them)"});
+            stop_locked(k, "the game's copy moved (loaded again)", true);
         } else {
             carried = merge_locked(k, c, lo, hi, buf, &lines);
+            c.revision = ++g_revision;
         }
     }
     flush_lines(lines);
@@ -311,11 +321,16 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
     DataSpan at{};
     std::vector<uint8_t> base;
     if (!tracked && read_game(handle, 0, 0, nullptr, &at)) {
-        const size_t n = std::min(static_cast<size_t>(at.size), size);
-        if (at.size <= kMaxSpan) {
-            base.resize(n);
-            if (!read_game(handle, 0, n, base.data(), &at)) base.clear(), at = DataSpan{};
-        } else at = DataSpan{};
+        if (at.size > kMaxSpan) {
+            std::lock_guard lock(g_carry_mu);
+            stop_locked(key, "the game's copy is over 64 MiB (" + std::to_string(at.size) + " bytes)", false);
+            return;
+        }
+        const size_t n = std::min(static_cast<size_t>(at.size), size) / kWord * kWord;
+        const DataSpan before = at;
+        base.resize(n);
+        if (!read_game(handle, 0, n, base.data(), &at) || at.data != before.data || at.size != before.size)
+            base.clear(), at = DataSpan{};
     }
     std::vector<Line> lines;
     {
@@ -330,23 +345,24 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
             c.served = now;
             c.served_size = size;
             c.registration = registration;
+            c.revision = ++g_revision;
             g_by_served[now] = key;
-            if (at.data && base.size() == std::min(static_cast<size_t>(at.size), size)) {
+            if (at.data && base.size() == std::min(static_cast<size_t>(at.size), size) / kWord * kWord) {
                 set_base_locked(c, at, std::move(base));
                 lines.push_back({KILN_LOG_INFO, based_line(key, c)});
             }
             start_poller();
         } else if (c.handle != handle) {
-            // another game resource behind the key: start again from it at the next pass
-            g_by_served.erase(c.served);
-            c = Carry{};
-            c.handle = handle, c.served = now, c.served_size = size, c.registration = registration;
-            g_by_served[now] = key;
+            stop_locked(key, "the game's resource handle changed", true);
         } else {
             const uint8_t* old = c.served;
             const size_t old_size = c.served_size;
-            const size_t span = std::min(c.game_size, size);
-            const bool newer = registration > c.registration;
+            const size_t span = std::min(c.game_size, size) / kWord * kWord;
+            c.saved_claims[old] = c.claimed;
+            const auto saved = c.saved_claims.find(now);
+            const bool restored = saved != c.saved_claims.end();
+            if (restored) c.claimed = saved->second;
+            const bool newer = !restored && registration > c.registration;
             c.claimed.resize(words_of(span), 0);
             c.reported.resize(c.claimed.size(), 0);
             c.seen.resize(span, 0);
@@ -356,7 +372,8 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
                 if (newer) {
                     // a later layer, composed over the copy served before it: what it changed is Kiln's
                     const bool differs = a + n > std::min(old_size, c.span) || std::memcmp(now + a, old + a, n) != 0;
-                    if (differs && !c.claimed[w] && (a + n > c.span || std::memcmp(now + a, c.seen.data() + a, n) != 0)) c.claimed[w] = 1, ++claimed;
+                    if (a + n <= c.span && std::memcmp(now + a, c.seen.data() + a, n) == 0) c.claimed[w] = 0;
+                    else if (differs && !c.claimed[w]) c.claimed[w] = 1, ++claimed;
                 } else if (!c.claimed[w] && a + n <= c.span && std::memcmp(now + a, c.seen.data() + a, n) != 0) {
                     // an older item served again (the newer one was taken off): its unclaimed words from the game's copy
                     uint64_t v = 0;
@@ -369,6 +386,7 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
             c.served = now;
             c.served_size = size;
             c.registration = std::max(c.registration, registration);
+            c.revision = ++g_revision;
             c.span = span;
             g_by_served[now] = key;
             if (claimed || synced)
@@ -444,6 +462,7 @@ CarryWrite carry_exchange(const Key& key, const void* expected_full, size_t size
     if (observed) *observed = now;
     if (size != c.served_size || std::memcmp(expected_full, c.served, size) != 0 || now != expected) return CarryWrite::conflict;
     store_scalar(p, width, desired);
+    c.revision = ++g_revision;
     return CarryWrite::written;
 }
 

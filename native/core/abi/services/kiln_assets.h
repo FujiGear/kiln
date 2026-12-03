@@ -104,8 +104,9 @@ enum {
  *   word into the served copy with one aligned 8-byte store (a reader sees the old word or the new one). A word that a
  *   Kiln layer changed (the served bytes differed from the game's copy when the key was first served, or a later put of
  *   the key changed it from the copy served before it) keeps Kiln's value: Kiln's edit wins, and kiln.log says so once
- *   per word. Bytes past the game copy's size are the layers' own and are never carried into. A game copy that moved
- *   (loaded again) is the new base, nothing carried from it; one whose size changed ends carrying for the key.
+ *   per word. Only complete 8-byte words below both sizes are carried; a partial trailing word is left alone.
+ *   Bytes past the game copy's size are the layers' own and are never carried into. A game copy that moved (loaded
+ *   again), changed handle or changed size ends carrying for the key, as does a game copy over 64 MiB.
  *  Every live item of the key must carry the bit: a put of the key without it ends carrying for that key for the
  *   process (kiln.log says so). A mod's own replacement of a resource (assets.json, a managed Override, a Gate override)
  *   does not carry it: its bytes are the mod's, not the game's with edits.

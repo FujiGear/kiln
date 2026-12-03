@@ -145,12 +145,6 @@ int main() {
     check(carry_poll() == 0 && served(know)[10] != 'u', "an unreadable copy: nothing carried");
     g_fake_copy_faults = false;
     check(carry_poll() == 1 && served(know)[10] == 'u', "carried once it reads again");
-    std::string moved = game_bytes(know);
-    moved[56] = 'm';
-    game_bytes(know).swap(moved);  // another buffer: the game loaded its copy again
-    check(carry_poll() == 0 && served(know)[56] != 'm', "a moved copy: its bytes are the new base, nothing carried");
-    game_bytes(know)[58] = 'n';
-    check(carry_poll() == 1 && served(know)[58] == 'n', "then its later changes are carried");
 
     // 8. Keys that are not carried.
     std::puts("-- 8: what is not carried");
@@ -175,6 +169,88 @@ int main() {
     game_bytes(know)[11] = 'w';
     check(carry_poll() == 0 && served(know) == pattern(80, 'K'), "the mod's bytes are served unchanged");
     check(remove(mod, know) == KILN_OK && !carry_tracked(know), "and it stays off when the mod's item goes");
+
+    // Review: deterministic interleavings at the fault-guarded copy seam, with no real game or timing sleeps.
+    const Key race = key("aa000001-1111-2222-3333-444444444444", kCarryType);
+    g_game[race] = {310, pattern(32, 'A')};
+    check(put(content, race, game_bytes(race), layout) == KILN_OK, "interleaving resource served");
+    game_bytes(race)[8] = '1';
+    g_fake_after_copy = [&] {
+        game_bytes(race)[8] = '2';
+        carry_poll();
+    };
+    carry_poll();
+    check(served(race)[8] == '2', "an older scan cannot undo a newer scan");
+    game_bytes(race)[8] = '3';
+    g_fake_after_copy = [&] {
+        remove(content, race);
+        std::string replacement = game_bytes(race);
+        replacement[16] = 'K';
+        put(content, race, replacement, layout);
+    };
+    carry_poll();
+    check(served(race)[8] == '3' && served(race)[16] == 'K', "a scan cannot merge across removal and re-serve");
+    remove(content, race);
+
+    const Key moving = key("aa000002-1111-2222-3333-444444444444", kCarryType);
+    g_game[moving] = {311, pattern(32, 'A')};
+    put(content, moving, game_bytes(moving), layout);
+    std::string moved = game_bytes(moving);
+    moved[8] = 'm';
+    game_bytes(moving).swap(moved);
+    mark = g_log.size();
+    check(carry_poll() == 0 && !carry_tracked(moving) && served(moving)[8] != 'm', "a moved copy stops carrying");
+    check(logged(mark, "no longer", "moved"), "a moved copy logs its stop");
+    game_bytes(moving)[9] = 'n';
+    check(carry_poll() == 0 && served(moving)[9] != 'n', "a moved copy stays off");
+    remove(content, moving);
+
+    const Key resizing = key("aa000003-1111-2222-3333-444444444444", kCarryType);
+    g_game[resizing] = {312, pattern(32, 'A')};
+    put(content, resizing, game_bytes(resizing), layout);
+    game_bytes(resizing).resize(24);  // same allocation, different size
+    mark = g_log.size();
+    check(carry_poll() == 0 && !carry_tracked(resizing) && logged(mark, "no longer", "size"), "a size change stops and logs");
+    remove(content, resizing);
+
+    const Key oversized = key("aa000004-1111-2222-3333-444444444444", kCarryType);
+    g_game[oversized] = {313, pattern(32, 'A')};
+    g_fake_resource_size = (size_t{64} << 20) + 1;
+    mark = g_log.size();
+    put(content, oversized, game_bytes(oversized), layout);
+    check(!carry_tracked(oversized) && logged(mark, "64 MiB", "aa000004"), "an oversized copy stops and logs at serve, not a later tick");
+    g_fake_resource_size = 0;
+    remove(content, oversized);
+
+    const Key tail = key("aa000005-1111-2222-3333-444444444444", kCarryType);
+    g_game[tail] = {314, pattern(19, 'A')};
+    put(content, tail, game_bytes(tail), layout);
+    game_bytes(tail)[8] = 'x';
+    game_bytes(tail)[18] = 'y';
+    check(carry_poll() == 1 && served(tail)[8] == 'x' && served(tail)[18] != 'y', "only complete aligned words carry, never a partial tail memcpy");
+    remove(content, tail);
+
+    const Key reverting = key("aa000006-1111-2222-3333-444444444444", kCarryType);
+    g_game[reverting] = {315, pattern(32, 'A')};
+    put(content, reverting, game_bytes(reverting), layout);
+    std::string layer = served(reverting);
+    layer[8] = 'K';
+    put(quests, reverting, layer, layout);
+    remove(quests, reverting);
+    game_bytes(reverting)[8] = 'F';
+    check(carry_poll() == 1 && served(reverting)[8] == 'F', "removing the claiming layer restores the older copy's claims");
+    remove(content, reverting);
+
+    const Key equal_game = key("aa000007-1111-2222-3333-444444444444", kCarryType);
+    g_game[equal_game] = {316, pattern(32, 'A')};
+    std::string edit = game_bytes(equal_game);
+    edit[8] = 'K';
+    put(content, equal_game, edit, layout);
+    edit[8] = game_bytes(equal_game)[8];
+    put(content, equal_game, edit, layout);
+    game_bytes(equal_game)[8] = 'F';
+    check(carry_poll() == 1 && served(equal_game)[8] == 'F', "re-putting the game's value releases the earlier claim");
+    remove(content, equal_game);
 
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

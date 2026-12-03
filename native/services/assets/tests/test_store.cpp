@@ -111,11 +111,12 @@ uint32_t game_handle(uintptr_t S, const Key& k) {  // as hooks.cpp: nothing befo
     const auto it = g_game.find(k);
     return it == g_game.end() ? 0 : it->second.handle;
 }
+size_t g_fake_resource_size = 0;  // carry tests: report an oversized copy without allocating it
 bool game_data(uintptr_t S, uint32_t handle, DataSpan* out) {
     if (!S) return false;
     for (const auto& [k, r] : g_game)
         if (r.handle == handle) {
-            *out = {reinterpret_cast<const uint8_t*>(r.bytes.data()), r.bytes.size(), 0};
+            *out = {reinterpret_cast<const uint8_t*>(r.bytes.data()), g_fake_resource_size ? g_fake_resource_size : r.bytes.size(), 0};
             return true;
         }
     return false;
@@ -149,9 +150,15 @@ std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>, GameBlob> g_fake_ga
 std::vector<std::string> g_fake_containers;
 int g_fake_lazy_asks = 0, g_fake_resident_asks = 0;  // game_blob_find calls that may / may not ask the game's accessor
 bool g_fake_copy_faults = false;                      // the game's resident bytes cannot be read (moved, unmapped)
+std::function<void()> g_fake_after_copy;  // carry tests: interleave another scan/publication after the bytes were read
 bool game_copy(void* out, const void* game, size_t n) {
     if (g_fake_copy_faults) return false;
     std::memcpy(out, game, n);
+    if (g_fake_after_copy) {
+        auto after = std::move(g_fake_after_copy);
+        g_fake_after_copy = nullptr;
+        after();
+    }
     return true;
 }
 bool game_blob_find(const HashK& h, GameBlob* out, bool lazy) {
