@@ -453,7 +453,9 @@ boundaries. Only RIP displacement fields, consistently mapped relative branch op
 address fields/table entries may move. Import transfers must name the same import. Relocation mappings must be
 one-to-one across the whole dependency closure; changed switch bounds, byte maps or targets are not relocations.
 There is no skeleton mode. Unproven code/data addresses, unresolved dependencies and changed values stay held with
-specific reasons; a source build must already qualify the feature. A code proof records `static`, never a new lab run.
+specific reasons; a source build must already qualify the feature. A supplied source record's feature holds (including
+required features) and holds of the qualification itself block carry: identical code cannot reapprove a held contract.
+Malformed source holds are refused. A code proof records `static`, never a new lab run.
 
 Outputs are proposals, not a verified record and not modifications of live definitions:
 

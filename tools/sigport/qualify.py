@@ -406,6 +406,17 @@ def qualification_outputs(rows, doc, old_sha, new_sha, steam_build, date, baseli
         old = baseline_entry(doc['features'][name], old_sha)
         record = record_old.get(name)
         why = list(row['reasons'])
+        # Equal code does not reapprove a contract that the source record explicitly holds.
+        dependencies, todo = set(), [name]
+        while todo:
+            dependency = todo.pop()
+            if dependency in dependencies:
+                continue
+            dependencies.add(dependency)
+            todo.extend(doc['features'].get(dependency, {}).get('requires', []))
+        for hold in (baseline_record or {}).get('holds', []):
+            if hold.get('feature') in dependencies or hold.get('capability') in (name, 'qualified/' + name):
+                why.append('source build holds ' + (hold.get('feature') or hold['capability']) + ': ' + hold['reason'])
         if old is None and record is None:
             why.append('source build has no qualification to carry')
         if old and any(row['constants'].get(c) != v for c, v in old.get('constants', {}).items()):
@@ -631,6 +642,11 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
         problems = build_record.qualified_problems(baseline['qualified'], build_record.CapabilityNames(capability_roots))
         if problems:
             raise ValueError('invalid source qualifications: ' + '; '.join(problems))
+    if baseline:
+        problems = build_record.hold_problems(baseline.get('holds', []),
+            build_record.holdable_features(report['side'], Path(defs).parent), build_record.CapabilityNames(capability_roots))
+        if problems:
+            raise ValueError('invalid source holds: ' + '; '.join(problems))
     specs = json.loads((Path(__file__).with_name('qualification_guards.json')).read_text())['guards']
     record_only = set(baseline.get('qualified', {})) - set(doc.get('features', {}))
     for name in sorted(record_only):

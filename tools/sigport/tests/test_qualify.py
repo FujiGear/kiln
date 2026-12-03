@@ -81,6 +81,29 @@ class QualificationStage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'invalid port holds'):
             self.run_stage()
 
+    def test_source_record_hold_is_not_cleared_by_identical_code(self):
+        self.doc['features']['dependency'] = {'symbols': ['Fn']}
+        self.doc['features']['feature']['requires'] = ['dependency']
+        source = self.d/'source.json'
+        for kind, name in [('feature', 'feature'), ('feature', 'dependency'), ('capability', 'qualified/feature')]:
+            with self.subTest(kind=kind, name=name):
+                source.write_text(json.dumps({'sha256': self.osha, 'side': 'server', 'verified': True,
+                    'holds': [{kind: name, 'reason': 'source contract remains unproven'}]}))
+                _, record, _ = self.run_stage(old_record=source)
+                self.assertEqual(record['qualified'], {})
+                self.assertIn('source contract remains unproven', record['holds'][0]['reason'])
+                legacy = json.loads((self.d/'out/qualifications.legacy.json').read_text())
+                self.assertEqual(legacy, {})
+        self.doc['features']['feature'].pop('requires')
+        source.write_text(json.dumps({'sha256': self.osha, 'side': 'server', 'verified': True,
+            'holds': [{'feature': 'dependency', 'reason': 'unrelated feature stays held'}]}))
+        _, record, _ = self.run_stage(old_record=source)
+        self.assertIn('feature', record['qualified'], 'an unrelated source hold must not infect this feature')
+        source.write_text(json.dumps({'sha256': self.osha, 'side': 'server', 'verified': True,
+            'holds': [{'feature': 'missing', 'reason': 'invalid source feature'}]}))
+        with self.assertRaisesRegex(ValueError, 'invalid source holds'):
+            self.run_stage(old_record=source)
+
     def test_literal_change_holds_not_qualifies(self):
         build_pe(self.new, [([h('b8 02 00 00 00 c3')], True)])
         self.report['new']['sha256'] = sha256(self.new)
