@@ -723,8 +723,10 @@ No temporary dye is transferred to the bag and no separate inventory transaction
 
 Since 0.2.0-dev.32.14 the code these hooks rely on is checked through sigdb, not bytes compiled into kiln-items: each site's
 pattern holds the instructions the old byte check compared (the Tint entry, the payment's removal call, the palette grid
-and build entries, the row and detail counts), and the client's end symbols say how far the checked code reaches. Before
-it hooks, kiln-items only asks kiln.hooks whether another module changed that code.
+and build entries, the row and detail counts), and the client's end symbols say how far the checked code reaches. The
+payment's entry bytes are the probe `@dyes/TintPayEntry`, scoped to `items/InventoryRemoveItems`' start, because the Tint
+payment's call also finds that function. Before it hooks, kiln-items only asks kiln.hooks whether another module changed
+that code.
 
 The TestKit's `h.Crafting.Dyes(player)` records filtered dye counts from the shared fake registrations, with the same
 permission and player-session checks. Native Tint transactions and screen hooks are **offline**, not simulated; their

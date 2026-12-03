@@ -1529,7 +1529,9 @@ out/research/rcstock/ANSWER.md. S = server, C = client, RVAs from image base 0x1
   (both links in stand-down, only the guard in removals-only mode). Until then the guard must stay active for those tails;
   kiln.hooks retains the physical detours and continuations, as for every revoked link. The host
   `tests/basestock_runtime_test.cpp` exercises this cleanup across both worlds and a stop without another frame.
-- **sigdb** (`server.d/stations.json`, the client uses it unchanged): `stations/AddToBaseStock`, `@stations/AddToBaseStock.fields`,
+- **sigdb** (`server.d/stations.json`, the client uses it unchanged): `stations/AddToBaseStock`, `@stations/AddToBaseStock.entry`
+  (since 0.2.0-dev.32.14: its own pattern scoped to its start, because `@stations/RebuildBaseStock.calls` captures the
+  function and a capture alone resolves the symbol), `@stations/AddToBaseStock.fields`,
   `@stations/RebuildBaseStock.calls`, `stations/AreaDepositStockRet` (constants `stations/deposit.view` 0x60,
   `stations/deposit.view_count` 0x68), `@stations/TemplateComponentMap` (`stations/registry.tpl_components` 0x30). The new
   patterns write the shared offsets as fixed bytes and capture no shared name, so a changed build disables this feature alone;

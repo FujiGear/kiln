@@ -9,8 +9,8 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-12-01 (dev32; a coordinator-approved human mark): gu-final gate round 3 (Kiln f89bdd8, policy any) GREEN against a 26430253 baseline; then gu-recheck after gu-gems and gu-engine merged: Kiln 0.2.0-dev+20261201.028a1ad built from dev32/gu-27054986 (all 55 build stamps equal; bundled ShroudForge kiln.3075807 with this exe's profile), policy verified-only, the lab base save: the gate's 11 self-test mods GREEN with PASS/FAIL counts and masked FAIL lines identical to the 26430253 baseline (the lab world's usual: world 2, chat 2, items 2, gameplay 1, combat 1, spawn 1, content 1; registry proof 4 PASS; the first run missed settings-test's real-time daytime.speed window once, the second run was identical), the core resolved 923/924 symbols and 970/970 constants, SimStep hooked; gemforge-chest-test 52/0 and gems-forge-test 42/0 as on 26430253; kiln.engine selects enshrouded-server-27054986 and ShroudForge reads ecs::GameSettings and 97 Health entities through it; gems.craft, gems.payers, gems.sources, items.pide_options, gems.sockets, items.give_equip and content.level_guard available. Still off on this exe, each with a reason: tools.actions (add, remove) and tools.build_area (TerraformImpact's entry changed, the tools impact binding is not re-qualified); Gate ai.target writes and holds, CreatureRef.PreferTarget and the shelter's aggro clear (DynamicAggro is 0xaf0 bytes, kiln.world's ai.target codec checks 0xb20); kiln-set's SET catalog target combat_xp and Features().game_build (link time stamp 1796113531 is not in its tested builds); the markers catalog's map pair pending client 27054636; fishingDifficulty, removed by the game (setting and difficultyPresets row).",
   "declared": {
-    "symbols": 1008,
-    "constants": 1058,
+    "symbols": 1017,
+    "constants": 1064,
     "features": 260
   },
   "features": {
@@ -545,6 +545,7 @@
     "items/PideLevelMaxIndex": "0x14ccde0",
     "items/PideRarity": "0x1b4e67",
     "items/PideSpawn": "0x1b5091",
+    "items/PideSpawnEnd": "0x1b50b4",
     "items/PlayerItemsLoot": "0x1ada00",
     "items/QuickStack": "0x1b6a70",
     "items/ReadOther": "0x6525d0",
@@ -819,12 +820,16 @@
     "speed/SeqServerRet": "0x384be",
     "speed/SlotToWorld": "0x8265d0",
     "stations/AddToBaseStock": "0x20d690",
+    "stations/AddToBaseStockReach": "0x20d7da",
+    "stations/AreaDepositStockCall": "0x1b605e",
+    "stations/AreaDepositStockEnd": "0x1b60fb",
     "stations/AreaDepositStockRet": "0x1b60be",
     "stations/AutoTransferAction": "0xb3a30",
     "stations/AutoTransferItem": "0x19bf70",
     "stations/AutoTransferRecipe": "0x19c0d0",
     "stations/BaseAtPosition": "0x20c7d0",
     "stations/BaseStockForPlayer": "0x20bd30",
+    "stations/BaseStockForPlayerReach": "0x20bdec",
     "stations/FactoryComplete": "0xefb80",
     "stations/FactoryInfoInvalidate": "0x242540",
     "stations/FactorySpeed": "0x948810",
@@ -836,6 +841,7 @@
     "stations/PlayerCraftingUpdate": "0xd3f60",
     "stations/PlayerPermissions": "0x166280",
     "stations/RebuildBaseStock": "0x20c100",
+    "stations/RebuildBaseStockReach": "0x20c1de",
     "stations/ResolveRecipeInputs": "0x93e7b0",
     "stations/StationWrite": "0xad940",
     "survivors/AssignNpcProgram": "0xc5c30",
@@ -953,6 +959,7 @@
     "assets/svc.by_type": "0x7d0",
     "assets/svc.data": "0x7e8",
     "assets/svc.key_of": "0x7e0",
+    "assets/svc.reader": "0x8",
     "assets/svc.submit": "0x808",
     "build/base_column.compressed": "0x50",
     "build/base_column.data": "0x20",
@@ -1403,6 +1410,7 @@
     "labbot/snap.players": "0x178",
     "labbot/store.peer_slots": "0x10",
     "limits/altars.cap": "0x10",
+    "limits/altars.registry": "0x20",
     "limits/altars.table": "0x1b8",
     "locks/lock.amount": "0x16",
     "locks/lock.item": "0x10",
@@ -1592,6 +1600,10 @@
     "repl/obj.count": "0x11",
     "repl/obj.pred_ctx": "0x92c18",
     "repl/obj.stride": "0x125850",
+    "repl/players.slot_mask": "0x3f",
+    "repl/players.sockets": "0x10",
+    "repl/players.stride_shift": "0x5",
+    "repl/players.table": "0x10",
     "repl/world.objects": "0x15feea8",
     "repl/world.slot_mask": "0x15d5890",
     "repl/world.tick": "0xe19a9c",
@@ -2102,6 +2114,7 @@
         "assets/svc.by_type": "static",
         "assets/svc.data": "static",
         "assets/svc.key_of": "static",
+        "assets/svc.reader": "static",
         "assets/svc.submit": "static"
       },
       "features": {
@@ -3109,6 +3122,7 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@repl/ServerReceiveFn.players": "static",
         "repl/Enqueue": "static",
         "repl/MarkReplication": "static",
         "repl/SchemaDecode": "static",
@@ -3120,7 +3134,12 @@
         "repl/ServerReceiveFn": "static",
         "repl/Snapshot": "static"
       },
-      "constants": {},
+      "constants": {
+        "repl/players.slot_mask": "static",
+        "repl/players.sockets": "static",
+        "repl/players.stride_shift": "static",
+        "repl/players.table": "static"
+      },
       "features": {
         "repl.filter": "static",
         "repl.messages.server": "static",
@@ -3206,6 +3225,7 @@
       "symbols": {
         "@dyes/TintActor": "static",
         "@dyes/TintPaletteCheck": "static",
+        "@dyes/TintPayEntry": "static",
         "@dyes/TintSetup": "static",
         "@dyes/TintSlotReads": "static",
         "@dyes/WireRoot": "static",
@@ -3593,6 +3613,7 @@
         "items/PideLevelMaxIndex": "static",
         "items/PideRarity": "static",
         "items/PideSpawn": "static",
+        "items/PideSpawnEnd": "static",
         "items/QuickStack": "static",
         "items/ReadOther": "static",
         "items/ReadOtherImpl": "static",
@@ -3792,6 +3813,7 @@
       },
       "constants": {
         "limits/altars.cap": "static",
+        "limits/altars.registry": "static",
         "limits/altars.table": "static"
       },
       "features": {}
@@ -4630,6 +4652,7 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@stations/AddToBaseStock.entry": "static",
         "@stations/AddToBaseStock.fields": "static",
         "@stations/AutoTransferAction.calls": "static",
         "@stations/AutoTransferAction.item": "static",
@@ -4645,12 +4668,16 @@
         "@stations/ResolveInput.calls": "static",
         "@stations/TemplateComponentMap": "static",
         "stations/AddToBaseStock": "static",
+        "stations/AddToBaseStockReach": "static",
+        "stations/AreaDepositStockCall": "static",
+        "stations/AreaDepositStockEnd": "static",
         "stations/AreaDepositStockRet": "static",
         "stations/AutoTransferAction": "static",
         "stations/AutoTransferItem": "static",
         "stations/AutoTransferRecipe": "static",
         "stations/BaseAtPosition": "static",
         "stations/BaseStockForPlayer": "static",
+        "stations/BaseStockForPlayerReach": "static",
         "stations/FactoryComplete": "static",
         "stations/FactoryInfoInvalidate": "static",
         "stations/FactorySpeed": "static",
@@ -4660,6 +4687,7 @@
         "stations/PlayerCraftingUpdate": "static",
         "stations/PlayerPermissions": "static",
         "stations/RebuildBaseStock": "static",
+        "stations/RebuildBaseStockReach": "static",
         "stations/ResolveRecipeInputs": "static",
         "stations/StationWrite": "static"
       },

@@ -9,7 +9,11 @@ Checks: the sources compile in no expected bytes; each checked symbol has one st
 wildcard, the bytes the old check compared; on every exe given, each end symbol closes exactly the old checked length
 (PaletteBuild 13, RowCount 3, DetailCount 7, PideSpawn 35) and the file bytes are the old ones; each end symbol is an input
 only of the features whose code reads it, and on the first exe of each side a lost one turns off exactly those features.
+items/InventoryRemoveItems also resolves on dyes/TintPayRet's rel32 capture alone, so its 15 checked entry bytes are a probe
+scoped to its start (@dyes/TintPayEntry): on the first exe of each side a changed entry byte leaves the symbol resolved (on
+the capture) and turns off exactly crafting.dye_sources, as the old byte check did.
 """
+import copy
 import argparse
 import hashlib
 import re
@@ -37,6 +41,11 @@ DYE_BYTES = {
 }
 PIDE = ('48 8B 4D {items/pide.list:d8} 48 8D 97 {items/item.pid_entity:d32} 48 89 8D 80 00 00 00 45 8B CC 48 8B 4D '
         '{items/pide.count:d8} 44 8B C3 48 89 8D 88 00 00 00')
+# a probe of checked bytes at a symbol that a rel32 capture can resolve without its own pattern:
+# (the symbol, its checked bytes, the features whose code relies on them)
+ENTRY_PROBES = {
+    '@dyes/TintPayEntry': ('items/InventoryRemoveItems', DYE_BYTES['items/InventoryRemoveItems'], ['crafting.dye_sources']),
+}
 # end symbol: (start symbol, length, the features whose code reads it)
 ENDS = {
     'dyes/client.PaletteBuildEnd': ('dyes/client.PaletteBuild', 13, ['crafting.dye_ui']),
@@ -59,6 +68,14 @@ def at_offset(find, want):
     parts = find['pattern'].split()
     lead = parts[find.get('offset', 0):][:len(want.split())]
     return ' '.join(lead).upper() == want.upper()
+
+
+def altered(image, at, xor=0x01):
+    out = copy.copy(image)
+    b = bytearray(image.img)
+    b[at] ^= xor
+    out.img = bytes(b)
+    return out
 
 
 def main():
@@ -84,6 +101,12 @@ def main():
             check(len(finds) == 1 and at_offset(finds[0], want), f'{side}: {name}\'s one pattern holds the checked bytes {want}')
         finds = doc['symbols']['items/PideSpawn']['find']
         check(len(finds) == 1 and finds[0]['pattern'] == PIDE, f'{side}: items/PideSpawn\'s one pattern is the whole checked spawn code')
+        for name, (start, want, owners) in ENTRY_PROBES.items():
+            f = doc['symbols'][name]['find']
+            check(len(f) == 1 and f[0]['scope'] == {'symbol': start, 'size': len(want.split())} and f[0]['pattern'] == want
+                  and 'offset' not in f[0], f'{side}: {name} is {start}\'s checked entry bytes {want}, scoped to its start')
+            users = sorted(n for n, d in doc['features'].items() if name in d.get('symbols', []))
+            check(users == owners, f'{side}: {name} is an input of {", ".join(owners)} alone ({users})')
         for name, (start, length, owners) in ENDS.items():
             if name not in doc['symbols']:
                 continue
@@ -106,6 +129,24 @@ def main():
             if name in doc['symbols']:
                 at = symbols[name]['rva']
                 check(symbols[name]['ok'] and image.img[at:at + len(want.split())] == bytes.fromhex(want), f'{tag}: {name} is {want}')
+        for name, (start, want, owners) in ENTRY_PROBES.items():
+            # a probe has no address of its own: its pattern fills the whole scope, so a match is at the symbol's start
+            check(symbols[name]['ok'] and symbols[start]['ok'], f'{tag}: {name} matches at {start}\'s start')
+            if (side, name) in lost_done:
+                continue
+            lost_done.add((side, name))
+            cut = {**doc, 'symbols': {n: d for n, d in doc['symbols'].items() if n != name}}
+            lost = Resolver(image, cut).run()[2]
+            diff = sorted(n for n in features if features[n] != lost.get(n))
+            check(diff == owners, f'{tag}: without {name} exactly {", ".join(owners)} go off ({diff})')
+            # a build whose entry bytes changed: the symbol's own pattern does not match, the capture still resolves it,
+            # and the probe keeps the hook out as the old byte check did
+            at = symbols[start]['rva']
+            moved_syms, _, moved = Resolver(altered(image, at + 2), doc).run()
+            check(moved_syms[start]['ok'] and moved_syms[start]['rva'] == at and moved_syms[start]['source'].startswith('captured by'),
+                  f'{tag}: a changed entry byte at {start} leaves it resolved on its capture ({moved_syms[start].get("source")})')
+            diff = sorted(n for n in features if features[n] != moved.get(n))
+            check(diff == owners, f'{tag}: a changed entry byte at {start} turns off exactly {", ".join(owners)} ({diff})')
         for name, (start, length, owners) in ENDS.items():
             if name not in doc['symbols']:
                 continue

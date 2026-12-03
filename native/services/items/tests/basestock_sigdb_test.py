@@ -10,6 +10,9 @@ feature is on, the area deposit's call returns to the hooked site and calls Base
 for InventoryCraftingStock, the deposit's two unchecked reads (template byte, then the override that can only switch it off)
 follow the view, the code ranges basestock.cpp checks match .pdata and the pattern, the new rows capture no shared name, and
 a changed byte at any site disables this feature alone (every other feature of the full composed set unchanged).
+@stations/RebuildBaseStock.calls captures stations/AddToBaseStock, so the symbol resolves on that capture alone when its own
+pattern does not match: @stations/AddToBaseStock.entry (since 0.2.0-dev.32.14) keeps the record layout and base count Kiln's
+call relies on checked at its start; a changed byte there leaves the symbol resolved and turns off the overlay alone.
 """
 import argparse
 import copy
@@ -31,7 +34,8 @@ checks = 0
 
 FEATURE = 'stations.stock_overlay'
 GUARD = 'stations.stock_overlay_guard'  # follow-up B: the area deposit's guard apart: without it removals only
-OWN = ['stations/RebuildBaseStock', '@stations/RebuildBaseStock.calls', 'stations/AddToBaseStock', '@stations/AddToBaseStock.fields',
+OWN = ['stations/RebuildBaseStock', '@stations/RebuildBaseStock.calls', 'stations/AddToBaseStock', '@stations/AddToBaseStock.entry',
+       '@stations/AddToBaseStock.fields',
        'stations/AreaDepositStockRet', '@stations/TemplateComponentMap']
 # names the new rows may capture: their own (a changed build must not take a shared constant or symbol down with them)
 OWN_CAPTURES = {'stations/AddToBaseStock', 'stations/deposit.view', 'stations/deposit.view_count', 'stations/registry.tpl_components'}
@@ -234,6 +238,19 @@ def main():
                          (rebuild + 0x1f, 'RebuildBaseStock\'s count reset'), (gtc + 0x1e, 'GetTemplateComponent\'s map lookup')):
             check(not Resolver(altered(image, at), od).run()[2]['own'], f'{side}: a changed byte at {at:#x} ({what}) disables the rows')
         if side == 'server':
+            # AddToBaseStock's start changed (its base count, a byte of the record Kiln builds for the call): its own pattern
+            # misses, the call capture still resolves it, @stations/AddToBaseStock.entry takes the overlay alone off
+            entry_syms, _, entry = Resolver(altered(image, add + 0x3f), full_doc(side)).run()
+            check(entry_syms['stations/AddToBaseStock']['ok'] and entry_syms['stations/AddToBaseStock']['rva'] == add and
+                  entry_syms['stations/AddToBaseStock']['source'].startswith('captured by'),
+                  f'{side}: a changed byte at {add + 0x3f:#x} leaves AddToBaseStock resolved on its capture '
+                  f'({entry_syms["stations/AddToBaseStock"].get("source")})')
+            diff = sorted(n for n in features if features[n] != entry.get(n))
+            check(diff == [FEATURE], f'{side}: AddToBaseStock\'s base count changed: only {FEATURE} goes off ({diff})')
+            cut = full_doc(side)
+            del cut['symbols']['@stations/AddToBaseStock.entry']
+            diff = sorted(n for n, v in Resolver(image, cut).run()[2].items() if v != features.get(n))
+            check(diff == [FEATURE], f'{side}: without @stations/AddToBaseStock.entry only {FEATURE} goes off ({diff})')
             # a changed build disables only what it touches: the deposit's call changed takes the guard alone (removals keep
             # working); AddToBaseStock and RebuildBaseStock changed take the overlay alone; every other feature as before
             guardless = Resolver(altered(image, ret - 5), full_doc(side)).run()[2]

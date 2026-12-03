@@ -8,7 +8,7 @@
   "verified": true,
   "note": "Server 27094742 (Steam build of 2026-12-02 16:15 UTC, game version 8d78244d, a hotfix of 27054986): sigport port from 27054986 plus per-build strategies for world/StepPrograms, abilities/ParallelAffinity and events/PlayerMaskTest (gu-27094742). Verified by lab gu-27094742 on the anonymous SteamCMD copy (policy any, the 32.13 release Kiln with this tree's sigdb): 985/986 symbols and 1022/1022 constants resolved, SimStep hooked, the 11 self-test mods' summaries identical to a 27054986 baseline on the same Kiln, a lab bot joined, played and left. Off on this exe for want of per-build data or approvals, not sigdb: registry rows (no regmap record yet), kiln.engine readers and world ecs/named reads and writes (no engine profile), tools actions, filtered terrain and material lookup (exact-build lists), tool wear (no approved frames), the markers catalog's map pair.",
   "declared": {
-    "symbols": 1015,
+    "symbols": 1017,
     "constants": 1064,
     "features": 260
   },
@@ -3224,6 +3224,7 @@
       "symbols": {
         "@dyes/TintActor": "static",
         "@dyes/TintPaletteCheck": "static",
+        "@dyes/TintPayEntry": "static",
         "@dyes/TintSetup": "static",
         "@dyes/TintSlotReads": "static",
         "@dyes/WireRoot": "static",
@@ -4650,6 +4651,7 @@
       "date": "2026-12-03",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@stations/AddToBaseStock.entry": "static",
         "@stations/AddToBaseStock.fields": "static",
         "@stations/AutoTransferAction.calls": "static",
         "@stations/AutoTransferAction.item": "static",

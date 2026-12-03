@@ -212,6 +212,18 @@
         }
       ]
     },
+    "@stations/AddToBaseStock.entry": {
+      "comment": "Since 0.2.0-dev.32.14: stations/AddToBaseStock's own pattern again, scoped to the symbol's start: the record Kiln builds for the call (id at +0, the position at +8..+0x28, the water byte) and the base count (+0x24). @stations/RebuildBaseStock.calls captures stations/AddToBaseStock, so the symbol resolves on that capture alone when its own pattern does not match; this probe keeps the call's record layout pinned then too. An input of stations.stock_overlay alone.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "stations/AddToBaseStock",
+            "size": 64
+          },
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 81 EC 80 00 00 00 41 8B 18 45 33 DB 45 0F B6 F1 0F 29 74 24 70 48 8B EA 48 8B F9 41 0F 10 50 08 41 0F 10 58 18 44 39 5A 24"
+        }
+      ]
+    },
     "@stations/AddToBaseStock.fields": {
       "comment": "0.2.0-dev.32.3: AddToBaseStock's base loop (records 0x130 apart, error 0x1f after the last base) and its append: water 0 selects list A at +0x30 (list B +0x58), a full list asks its grow callback (+0x18) and answers 0x27 when it cannot, the id goes to ptr[count] and the count (+8) rises. Fixed bytes, not captures of the shared stations/* constants: a changed build disables this feature alone.",
       "find": [
@@ -651,6 +663,7 @@
         "stations/RebuildBaseStock",
         "@stations/RebuildBaseStock.calls",
         "stations/AddToBaseStock",
+        "@stations/AddToBaseStock.entry",
         "@stations/AddToBaseStock.fields",
         "@stations/TemplateComponentMap",
         "GetTemplateComponent",

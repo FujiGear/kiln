@@ -9,8 +9,8 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-11-11, Kiln 0.2.0-dev+20261112.68988ae, policy any, standard lab save copied fresh for each group, one group per boot (or per run of boots): the running core resolved sigdb 447/447 symbols (355 defined, 92 captured), 542/542 constants (493 defined, 49 captured) and 146/146 features, each to the same value as the offline resolve (compared per name from sigdb-report.json); base world 24/0, players 30/0, chat+time 50/0, hooks 17/0, content 33/0, newcontent 24/0; api 74/0; settings 70/0; items 95/0 (kiln.items self-test on); combat 203/0 (watch-all); spawn 57/0 over 3 boots; gameplay 48/0; creatures 63/0; assets 17/0; rules 53/0; pacing 21/0; types 32/0 + types-peer 8/0; progression 45/0 (no player); net 168/0 with nettest 95 PASS, 0 FAIL; quests 188/0 over 3 boots; skills 124/0 over 2 boots; characters 53/0 over 3 boots; gamedata 71/0 over 2 boots (reload, restart); saves 54/0 over 8 boots (SIGINT, kill -9 x3, restore, game backup); build 79/0 over 4 boots; placeholder 34/0 over 4 boots (kill -9). Failing, so their names stay static: abilities 70/3, 70/3, 71/2 over three runs (the bow shot is refused by the core's PlaySequence guard every time, the Greet emote ran 73/66/79 steps of the 80 the test wants, the staff cast 38/35 then passed, the PC under heavy load); npcai 25/6 twice (force ready unavailable on four spawned creatures, the peacekeeper's relations not applied). Not run: emf (its probe needs third-party EMF mods). Levels: lab 1093 names in 24 services, static 42 (abilities, npcai, emf). With this record under verified-only: build verified, SimStep hooked, every server service loaded (27; audio, screen, ui and vfx skipped as client-only), 0 error lines.",
   "declared": {
-    "symbols": 1008,
-    "constants": 1058,
+    "symbols": 1017,
+    "constants": 1064,
     "features": 260
   },
   "features": {
@@ -544,6 +544,7 @@
     "items/PideLevelMaxIndex": "0x14b0de0",
     "items/PideRarity": "0x1b1c27",
     "items/PideSpawn": "0x1b1e51",
+    "items/PideSpawnEnd": "0x1b1e74",
     "items/PlayerItemsLoot": "0x1aa7a0",
     "items/QuickStack": "0x1b3830",
     "items/ReadOther": "0x64e9e0",
@@ -815,12 +816,16 @@
     "speed/SeqServerRet": "0x3768e",
     "speed/SlotToWorld": "0x81c080",
     "stations/AddToBaseStock": "0x209b20",
+    "stations/AddToBaseStockReach": "0x209c6a",
+    "stations/AreaDepositStockCall": "0x1b2e1e",
+    "stations/AreaDepositStockEnd": "0x1b2ebb",
     "stations/AreaDepositStockRet": "0x1b2e7e",
     "stations/AutoTransferAction": "0xb2080",
     "stations/AutoTransferItem": "0x198bf0",
     "stations/AutoTransferRecipe": "0x198d50",
     "stations/BaseAtPosition": "0x208c60",
     "stations/BaseStockForPlayer": "0x2081c0",
+    "stations/BaseStockForPlayerReach": "0x20827c",
     "stations/FactoryComplete": "0xedc60",
     "stations/FactoryInfoInvalidate": "0x23ec60",
     "stations/FactorySpeed": "0x937510",
@@ -832,6 +837,7 @@
     "stations/PlayerCraftingUpdate": "0xd2250",
     "stations/PlayerPermissions": "0x163040",
     "stations/RebuildBaseStock": "0x208590",
+    "stations/RebuildBaseStockReach": "0x20866e",
     "stations/ResolveRecipeInputs": "0x92d4c0",
     "stations/StationWrite": "0xabf70",
     "survivors/AssignNpcProgram": "0xc4170",
@@ -949,6 +955,7 @@
     "assets/svc.by_type": "0x7d0",
     "assets/svc.data": "0x7e8",
     "assets/svc.key_of": "0x7e0",
+    "assets/svc.reader": "0x8",
     "assets/svc.submit": "0x808",
     "build/base_column.compressed": "0x50",
     "build/base_column.data": "0x20",
@@ -1399,6 +1406,7 @@
     "labbot/snap.players": "0x178",
     "labbot/store.peers_capacity_at": "0x10",
     "limits/altars.cap": "0x10",
+    "limits/altars.registry": "0x20",
     "limits/altars.table": "0x1b8",
     "locks/lock.amount": "0x16",
     "locks/lock.item": "0x10",
@@ -1587,6 +1595,10 @@
     "repl/obj.count": "0x11",
     "repl/obj.pred_ctx": "0x92c18",
     "repl/obj.stride": "0x125850",
+    "repl/players.slot_mask": "0x3f",
+    "repl/players.sockets": "0x10",
+    "repl/players.stride_shift": "0x5",
+    "repl/players.table": "0x10",
     "repl/world.objects": "0x15fd2a8",
     "repl/world.slot_mask": "0x15d3c90",
     "repl/world.tick": "0xe17e9c",
@@ -2085,6 +2097,7 @@
         "assets/svc.by_type": "lab",
         "assets/svc.data": "lab",
         "assets/svc.key_of": "lab",
+        "assets/svc.reader": "static",
         "assets/svc.submit": "lab"
       },
       "features": {
@@ -3092,6 +3105,7 @@
       "date": "2026-11-21",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@repl/ServerReceiveFn.players": "static",
         "repl/Enqueue": "static",
         "repl/MarkReplication": "static",
         "repl/SchemaDecode": "static",
@@ -3103,7 +3117,12 @@
         "repl/ServerReceiveFn": "static",
         "repl/Snapshot": "static"
       },
-      "constants": {},
+      "constants": {
+        "repl/players.slot_mask": "static",
+        "repl/players.sockets": "static",
+        "repl/players.stride_shift": "static",
+        "repl/players.table": "static"
+      },
       "features": {
         "repl.filter": "static",
         "repl.messages.server": "static",
@@ -3189,6 +3208,7 @@
       "symbols": {
         "@dyes/TintActor": "static",
         "@dyes/TintPaletteCheck": "static",
+        "@dyes/TintPayEntry": "static",
         "@dyes/TintSetup": "static",
         "@dyes/TintSlotReads": "static",
         "@dyes/WireRoot": "static",
@@ -3579,6 +3599,7 @@
         "items/PideLevelMaxIndex": "lab",
         "items/PideRarity": "static",
         "items/PideSpawn": "lab",
+        "items/PideSpawnEnd": "static",
         "items/QuickStack": "lab",
         "items/ReadOther": "lab",
         "items/ReadOtherImpl": "lab",
@@ -3778,6 +3799,7 @@
       },
       "constants": {
         "limits/altars.cap": "static",
+        "limits/altars.registry": "static",
         "limits/altars.table": "static"
       },
       "features": {}
@@ -4640,6 +4662,7 @@
       "date": "2026-11-16",
       "evidence": "lab dev29-stations, policy any, 2 boots, Kiln 0.2.0-dev, 2026-11-16: station-actions-test 66/0 (2 boots of stations-restart) (passed/failed); the core resolved the same values as the offline resolve",
       "symbols": {
+        "@stations/AddToBaseStock.entry": "static",
         "@stations/AddToBaseStock.fields": "static",
         "@stations/AutoTransferAction.calls": "lab",
         "@stations/AutoTransferAction.item": "static",
@@ -4655,12 +4678,16 @@
         "@stations/ResolveInput.calls": "lab",
         "@stations/TemplateComponentMap": "static",
         "stations/AddToBaseStock": "static",
+        "stations/AddToBaseStockReach": "static",
+        "stations/AreaDepositStockCall": "static",
+        "stations/AreaDepositStockEnd": "static",
         "stations/AreaDepositStockRet": "static",
         "stations/AutoTransferAction": "lab",
         "stations/AutoTransferItem": "static",
         "stations/AutoTransferRecipe": "lab",
         "stations/BaseAtPosition": "lab",
         "stations/BaseStockForPlayer": "lab",
+        "stations/BaseStockForPlayerReach": "static",
         "stations/FactoryComplete": "lab",
         "stations/FactoryInfoInvalidate": "lab",
         "stations/FactorySpeed": "lab",
@@ -4670,6 +4697,7 @@
         "stations/PlayerCraftingUpdate": "lab",
         "stations/PlayerPermissions": "lab",
         "stations/RebuildBaseStock": "lab",
+        "stations/RebuildBaseStockReach": "static",
         "stations/ResolveRecipeInputs": "lab",
         "stations/StationWrite": "lab"
       },
