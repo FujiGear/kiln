@@ -39,12 +39,13 @@ export default function ServerBackupsPage() {
     { key: "name", header: t("servers.backups.backup"), render: (b) => <span className="k-mono">{b.name}</span> },
     { key: "source", header: t("servers.backups.kind"), width: "120px", render: (b) => (b.source === "kiln" ? <Badge tone="ember">Kiln.Saves</Badge>
       : b.source === "mods-off" ? <Badge tone="warn" title={t("servers.backups.modsOffHint")}>{t("servers.backups.modsOff")}</Badge>
+      : b.source === "new-build" ? <Badge tone="warn" title={t("servers.backups.newBuildHint")}>{t("servers.backups.newBuild")}</Badge>
       : <Badge>{t("servers.backups.tarball")}</Badge>) },
     { key: "created", header: t("servers.backups.madeCol"), width: "200px", render: (b) => <span title={fmtTime(b.created)}>{fmtAgo(b.created)}</span>, sort: (a, b) => a.created.localeCompare(b.created) },
     { key: "bytes", header: t("servers.backups.size"), width: "100px", align: "right", render: (b) => fmtBytes(b.bytes) },
     { key: "act", header: "", width: "56px", render: (b) => (
       <IconButton icon={<ArchiveRestore size={16} />}
-        label={running && b.source !== "kiln" ? t(b.source === "mods-off" ? "servers.backups.stopToRestoreModsOff" : "servers.backups.stopToRestore") : t("servers.backups.restore")}
+        label={running && b.source !== "kiln" ? t(b.source === "mods-off" || b.source === "new-build" ? "servers.backups.stopToRestoreModsOff" : "servers.backups.stopToRestore") : t("servers.backups.restore")}
         disabled={running && b.source !== "kiln"} onClick={() => setRestore(b)} />
     ) },
   ];

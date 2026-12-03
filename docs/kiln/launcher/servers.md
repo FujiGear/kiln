@@ -141,13 +141,44 @@ or a web panel says changes which program the launcher or kilnctl runs (Kilnward
 
 | Where the server runs | Requested restarts (and the update first) | Crash restarts | While |
 |---|---|---|---|
-| Started by the Kiln Launcher (Windows or Linux) | the launcher | the launcher, with supervisor.json's backoff and limit | **only while the launcher runs**: closing its window quits it unless **Keep running in the tray when closed** is on (0.2.0-dev.32.9); a quit launcher leaves the servers running, unsupervised (Kiln.Admin then says "restart: unknown"). A launcher started again takes over the servers its earlier run started that still run |
+| Started by the Kiln Launcher (Windows or Linux) | the launcher | the launcher, with supervisor.json's backoff and limit | **only while the launcher runs**: closing its window quits it unless **Keep running in the tray when closed** is on (0.2.0-dev.32.9); a quit launcher leaves the servers running, unsupervised (Kiln.Admin then says "restart: unknown"). A launcher started again takes over the servers its earlier run started that still run (by their run record, below) |
 | kilnctl's systemd unit (Linux, 24/7) | `kilnctl run` exits 75, the unit starts it again; `kilnctl run` runs SteamCMD first when asked | systemd: `Restart=on-failure`, 15 s, at most 5 starts in 10 minutes (the unit's numbers; supervisor.json's are not used) | always (the unit) |
 | A plain Windows dedicated server | `kilnctl supervise <server folder>` | `kilnctl supervise`, with supervisor.json's backoff and limit | while `kilnctl supervise` runs (below) |
 | A rented host or a container | the host decides; with `KILN_RESTART=host` (a container with `restart: unless-stopped`) Kiln.Admin says "supported" | the host's own | the host |
 
 The launcher supervises the local servers it starts (kilnctl instances, Steam installs, Windows servers), never a
 remote one (that machine's kilnctl does), and never a kilnctl instance whose `kiln@` unit is active (systemd does).
+
+**After a launcher restart (0.2.0-dev.32.14).** A start records the server's process once it is there
+(`kiln_manage::server::adopt`): `<id>.run.proc.json` beside the capture file (`~/.local/state/kiln/` on Linux,
+`%LOCALAPPDATA%\Kiln\state\` on Windows) with the pid, the program's path, the process start (`linux:<boot id>:<start
+ticks>` from /proc, `windows:<creation time>` from GetProcessTimes), the run id and who supervises it. A launcher started
+again (after its self-update, a crash or a quit) takes a running server back only while all three still match, so a pid
+the system gave to another process is never taken; console, status, Stop and the supervision then work as before the
+restart. Before a self-update's restart or installer, and on exit, the launcher checks its supervised servers' records
+(`Supervised::leaving`: a missing record is recreated only with positive process run provenance). A server started by
+0.2.0-dev.32.13 or earlier has no record: on Linux its `supervisor-state.json` counts only when it names the pid, its
+heartbeat is no older than the process, and the process's initial `KILN_RUN_ID` and `KILN_RESTART` match. Windows cannot
+prove legacy ownership through its limited-query process API, so these older runs show the notice instead. A corrupt
+or mismatching record never falls back to the legacy heuristic. A stop that ended the run, and Remove, drop the record.
+Concurrent writers use separate exclusively created temporary files and atomic replacement, never a shared temp file.
+
+When a server process runs from the folder that the launcher cannot plainly call its own run, `ServerStatus.stillRunning`
+says why: `noRecord` (no record names it: started from Steam, by hand or by an older launcher), `otherProcess` (the
+recorded run ended and another process runs), `rights` (Windows: it runs with rights this launcher does not have, i.e. it
+was started while the launcher ran as administrator) or `hidden` (Windows does not let this launcher read its program).
+The server's pages then show a notice with **Stop** (the normal stop) and **Keep running** (`server_keep_running`: that
+process is the server's run from then on, without supervision; refused when another process runs by then). A Start is
+refused with the same words while any server process runs from the folder: nothing is blocked silently. A process whose
+program the launcher may not read no longer reads as "not running" on Windows. When the system refuses a stop (Ctrl-C
+and the end need rights the launcher lacks), the launcher asks Kiln.Admin to save and stop the server from inside
+(`server_restart` with no countdown, by "Kiln Launcher (Stop)"); this requires the native process identity and its
+loopback TCP listener's OS-reported owner to match. A shared file bridge is never used for this destructive fallback.
+Without a verifiable Kiln.Admin endpoint the error says how to stop it (start the launcher as administrator once, or
+end enshrouded_server.exe in Task Manager). Every local stop holds the original process (a Linux pidfd or Windows
+process handle) and rechecks its exact identity before signalling, force-ending, or asking Kiln.Admin to save/stop.
+An unreadable identity is never signalled on the strength of a recorded pid alone. A server that kilnctl's systemd unit
+runs gets no notice.
 
 **A plain Windows server: `kilnctl supervise`.** `kilnctl.exe` is in the runtime package:
 
@@ -309,7 +340,11 @@ local servers). It holds the shared admin session while the server runs.
   mods off": `<backup_dir>/<id>-before-mods-off/<stamp>/`, made by a start whose world loads without Kiln's mods
   ([dedicated-servers.md](../dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)).
   It is restored only with the server stopped, file by file and all or nothing, after a backup of what it replaces
-  (listed as `before-restore-<stamp>`).
+  (listed as `before-restore-<stamp>`). Since 0.2.0-dev.32.14 a fourth, marked "before a new game version":
+  `<server>/kiln/backups/new-build/<stamp>-<build>/`, made by Kiln's core at the first start of a server build it has no
+  verified record of, whoever started the server
+  ([dedicated-servers.md](../dedicated-servers.md#a-new-game-versions-first-start-backs-up-the-world-first-020-dev3214)),
+  restored the same way (what it replaces is listed as `new-build-before-restore-<stamp>`).
 - **modpack**: [modpacks.md](modpacks.md).
 - **admin/**: the admin pages over `AdminHub` ([admin-pages.md](admin-pages.md)).
 
@@ -447,6 +482,15 @@ every topic; `false`: final, after admin_disconnect or an auth failure), `error 
 `detail {op, transport, kapCode}`, `busy`, `timeout`.
 
 ## Tests
+- After a launcher restart (0.2.0-dev.32.14): `cargo test -p kiln-manage --features server,admin --lib server::adopt`
+  (adoption by pid, program and start against a fake process table: a reused pid, another folder, a 32.13 state file,
+  rights, Keep running), `server::tests::` `a_server_the_launcher_started_is_its_own_again_after_a_restart`,
+  `a_server_running_from_the_folder_without_a_record_is_said_plainly`,
+  `an_earlier_launchers_run_is_taken_back_only_when_it_started_before_the_heartbeat`,
+  `another_process_in_the_recorded_runs_place_and_keep_running` and
+  `a_launcher_leaving_records_the_run_it_started_for_the_next_one` (Linux: a forked child named like the server in a
+  scratch folder, never a real server), `proc::tests::windows_finds_own_exe_by_image_path` (Windows: the record's facts
+  on a helper process), `bun test unit/server-still-running.test.tsx` (the notice).
 - Supervision: `cargo test -p kiln-manage --lib server::supervise` (restarts on the marker and after crashes, one
   backoff and limit for both, never after a deliberate stop or a stop that logged the shutdown, a Restart whose stop and
   start end between two looks, a failed start, systemd's servers, the update request, the settings and state files, the

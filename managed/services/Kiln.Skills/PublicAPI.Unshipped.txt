@@ -1,1 +1,120 @@
 #nullable enable
+Kiln.SkillTreeCanvas
+Kiln.SkillTreeCanvasNode
+Kiln.SkillTreeCanvasNode.Deconstruct(out uint Id, out Kiln.SkillNodeType Type, out System.Numerics.Vector2 Position, out System.Numerics.Vector2 Screen, out bool Visible) -> void
+Kiln.SkillTreeCanvasNode.DisplayName.get -> string!
+Kiln.SkillTreeCanvasNode.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.SkillTreeCanvasNode.Equals(Kiln.SkillTreeCanvasNode other) -> bool
+Kiln.SkillTreeCanvasNode.Id.get -> uint
+Kiln.SkillTreeCanvasNode.Id.init -> void
+Kiln.SkillTreeCanvasNode.Position.get -> System.Numerics.Vector2
+Kiln.SkillTreeCanvasNode.Position.init -> void
+Kiln.SkillTreeCanvasNode.Screen.get -> System.Numerics.Vector2
+Kiln.SkillTreeCanvasNode.Screen.init -> void
+Kiln.SkillTreeCanvasNode.SkillTreeCanvasNode() -> void
+Kiln.SkillTreeCanvasNode.SkillTreeCanvasNode(uint Id, Kiln.SkillNodeType Type, System.Numerics.Vector2 Position, System.Numerics.Vector2 Screen, bool Visible) -> void
+Kiln.SkillTreeCanvasNode.Type.get -> Kiln.SkillNodeType
+Kiln.SkillTreeCanvasNode.Type.init -> void
+Kiln.SkillTreeCanvasNode.Visible.get -> bool
+Kiln.SkillTreeCanvasNode.Visible.init -> void
+Kiln.SkillTreeCanvasRefusal
+Kiln.SkillTreeCanvasRefusal.InvalidArgument = 5 -> Kiln.SkillTreeCanvasRefusal
+Kiln.SkillTreeCanvasRefusal.None = 0 -> Kiln.SkillTreeCanvasRefusal
+Kiln.SkillTreeCanvasRefusal.NotOnClient = 4 -> Kiln.SkillTreeCanvasRefusal
+Kiln.SkillTreeCanvasRefusal.NotOpen = 2 -> Kiln.SkillTreeCanvasRefusal
+Kiln.SkillTreeCanvasRefusal.Unavailable = 1 -> Kiln.SkillTreeCanvasRefusal
+Kiln.SkillTreeCanvasRefusal.UnknownNode = 3 -> Kiln.SkillTreeCanvasRefusal
+Kiln.SkillTreeCanvasResult
+Kiln.SkillTreeCanvasResult.<Clone>$() -> Kiln.SkillTreeCanvasResult!
+Kiln.SkillTreeCanvasResult.Deconstruct(out Kiln.SkillTreeCanvasRefusal Refusal, out string? Reason, out Kiln.SkillTreeHighlight? Highlight) -> void
+Kiln.SkillTreeCanvasResult.Equals(Kiln.SkillTreeCanvasResult? other) -> bool
+Kiln.SkillTreeCanvasResult.Highlight.get -> Kiln.SkillTreeHighlight?
+Kiln.SkillTreeCanvasResult.Highlight.init -> void
+Kiln.SkillTreeCanvasResult.Ok.get -> bool
+Kiln.SkillTreeCanvasResult.Reason.get -> string?
+Kiln.SkillTreeCanvasResult.Reason.init -> void
+Kiln.SkillTreeCanvasResult.Refusal.get -> Kiln.SkillTreeCanvasRefusal
+Kiln.SkillTreeCanvasResult.Refusal.init -> void
+Kiln.SkillTreeCanvasResult.SkillTreeCanvasResult(Kiln.SkillTreeCanvasRefusal Refusal, string? Reason, Kiln.SkillTreeHighlight? Highlight = null) -> void
+Kiln.SkillTreeHighlight
+Kiln.SkillTreeHighlight.Dispose() -> void
+Kiln.SkillTreeHighlight.IsActive.get -> bool
+Kiln.SkillTreeHighlight.Nodes.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.SkillTreeHighlight.Remove() -> void
+Kiln.SkillTreeHighlight.Style.get -> Kiln.SkillTreeHighlightStyle!
+Kiln.SkillTreeHighlight.Style.set -> void
+Kiln.SkillTreeHighlightShape
+Kiln.SkillTreeHighlightShape.Disc = 1 -> Kiln.SkillTreeHighlightShape
+Kiln.SkillTreeHighlightShape.Ring = 0 -> Kiln.SkillTreeHighlightShape
+Kiln.SkillTreeHighlightShape.Square = 2 -> Kiln.SkillTreeHighlightShape
+Kiln.SkillTreeHighlightStyle
+Kiln.SkillTreeHighlightStyle.<Clone>$() -> Kiln.SkillTreeHighlightStyle!
+Kiln.SkillTreeHighlightStyle.Color.get -> Kiln.Color
+Kiln.SkillTreeHighlightStyle.Color.init -> void
+Kiln.SkillTreeHighlightStyle.Deconstruct(out Kiln.Color Color, out Kiln.SkillTreeHighlightShape Shape, out float Size, out bool Pulse, out float Thickness, out System.TimeSpan? Duration) -> void
+Kiln.SkillTreeHighlightStyle.Duration.get -> System.TimeSpan?
+Kiln.SkillTreeHighlightStyle.Duration.init -> void
+Kiln.SkillTreeHighlightStyle.Equals(Kiln.SkillTreeHighlightStyle? other) -> bool
+Kiln.SkillTreeHighlightStyle.Pulse.get -> bool
+Kiln.SkillTreeHighlightStyle.Pulse.init -> void
+Kiln.SkillTreeHighlightStyle.Shape.get -> Kiln.SkillTreeHighlightShape
+Kiln.SkillTreeHighlightStyle.Shape.init -> void
+Kiln.SkillTreeHighlightStyle.Size.get -> float
+Kiln.SkillTreeHighlightStyle.Size.init -> void
+Kiln.SkillTreeHighlightStyle.SkillTreeHighlightStyle(Kiln.Color Color, Kiln.SkillTreeHighlightShape Shape = Kiln.SkillTreeHighlightShape.Ring, float Size = 1, bool Pulse = true, float Thickness = 3, System.TimeSpan? Duration = null) -> void
+Kiln.SkillTreeHighlightStyle.Thickness.get -> float
+Kiln.SkillTreeHighlightStyle.Thickness.init -> void
+Kiln.SkillTreeView
+Kiln.SkillTreeView.<Clone>$() -> Kiln.SkillTreeView!
+Kiln.SkillTreeView.AgeMilliseconds.get -> long
+Kiln.SkillTreeView.AgeMilliseconds.init -> void
+Kiln.SkillTreeView.CanvasToScreen(System.Numerics.Vector2 canvas) -> System.Numerics.Vector2
+Kiln.SkillTreeView.Center.get -> System.Numerics.Vector2
+Kiln.SkillTreeView.Center.init -> void
+Kiln.SkillTreeView.Deconstruct(out float Zoom, out System.Numerics.Vector2 Center, out Kiln.UiRect Visible, out float PixelsPerCanvasUnit, out long AgeMilliseconds) -> void
+Kiln.SkillTreeView.Equals(Kiln.SkillTreeView? other) -> bool
+Kiln.SkillTreeView.PixelsPerCanvasUnit.get -> float
+Kiln.SkillTreeView.PixelsPerCanvasUnit.init -> void
+Kiln.SkillTreeView.ScreenToCanvas(System.Numerics.Vector2 pixel) -> System.Numerics.Vector2
+Kiln.SkillTreeView.SkillTreeView(float Zoom, System.Numerics.Vector2 Center, Kiln.UiRect Visible, float PixelsPerCanvasUnit, long AgeMilliseconds) -> void
+Kiln.SkillTreeView.Visible.get -> Kiln.UiRect
+Kiln.SkillTreeView.Visible.init -> void
+Kiln.SkillTreeView.Zoom.get -> float
+Kiln.SkillTreeView.Zoom.init -> void
+const Kiln.SkillTreeCanvas.Capability = "skills.canvas" -> string!
+override Kiln.SkillTreeCanvasNode.GetHashCode() -> int
+override Kiln.SkillTreeCanvasResult.Equals(object? obj) -> bool
+override Kiln.SkillTreeCanvasResult.GetHashCode() -> int
+override Kiln.SkillTreeCanvasResult.ToString() -> string!
+override Kiln.SkillTreeHighlightStyle.Equals(object? obj) -> bool
+override Kiln.SkillTreeHighlightStyle.GetHashCode() -> int
+override Kiln.SkillTreeHighlightStyle.ToString() -> string!
+override Kiln.SkillTreeView.Equals(object? obj) -> bool
+override Kiln.SkillTreeView.GetHashCode() -> int
+override Kiln.SkillTreeView.ToString() -> string!
+static Kiln.SkillTreeCanvas.Available.get -> bool
+static Kiln.SkillTreeCanvas.CenterOn(System.Numerics.Vector2 canvasPoint) -> Kiln.SkillTreeCanvasResult!
+static Kiln.SkillTreeCanvas.CenterOn(string! displayName) -> Kiln.SkillTreeCanvasResult!
+static Kiln.SkillTreeCanvas.CenterOn(uint nodeId) -> Kiln.SkillTreeCanvasResult!
+static Kiln.SkillTreeCanvas.ClearHighlights() -> int
+static Kiln.SkillTreeCanvas.FindNodes(string! text) -> System.Collections.Generic.IReadOnlyList<Kiln.SkillTreeCanvasNode>!
+static Kiln.SkillTreeCanvas.Highlight(System.Collections.Generic.IEnumerable<uint>! nodeIds, Kiln.SkillTreeHighlightStyle? style = null) -> Kiln.SkillTreeCanvasResult!
+static Kiln.SkillTreeCanvas.Highlight(string! displayName, Kiln.SkillTreeHighlightStyle? style = null) -> Kiln.SkillTreeCanvasResult!
+static Kiln.SkillTreeCanvas.Highlight(uint nodeId, Kiln.SkillTreeHighlightStyle? style = null) -> Kiln.SkillTreeCanvasResult!
+static Kiln.SkillTreeCanvas.Highlights.get -> System.Collections.Generic.IReadOnlyList<Kiln.SkillTreeHighlight!>!
+static Kiln.SkillTreeCanvas.IsOpen.get -> bool
+static Kiln.SkillTreeCanvas.Nodes.get -> System.Collections.Generic.IReadOnlyList<Kiln.SkillTreeCanvasNode>!
+static Kiln.SkillTreeCanvas.PanBy(System.Numerics.Vector2 pixels) -> Kiln.SkillTreeCanvasResult!
+static Kiln.SkillTreeCanvas.Unhighlight(Kiln.SkillTreeHighlight! highlight) -> void
+static Kiln.SkillTreeCanvas.View.get -> Kiln.SkillTreeView?
+static Kiln.SkillTreeCanvasNode.operator !=(Kiln.SkillTreeCanvasNode left, Kiln.SkillTreeCanvasNode right) -> bool
+static Kiln.SkillTreeCanvasNode.operator ==(Kiln.SkillTreeCanvasNode left, Kiln.SkillTreeCanvasNode right) -> bool
+static Kiln.SkillTreeCanvasResult.operator !=(Kiln.SkillTreeCanvasResult? left, Kiln.SkillTreeCanvasResult? right) -> bool
+static Kiln.SkillTreeCanvasResult.operator ==(Kiln.SkillTreeCanvasResult? left, Kiln.SkillTreeCanvasResult? right) -> bool
+static Kiln.SkillTreeHighlightStyle.Default.get -> Kiln.SkillTreeHighlightStyle!
+static Kiln.SkillTreeHighlightStyle.operator !=(Kiln.SkillTreeHighlightStyle? left, Kiln.SkillTreeHighlightStyle? right) -> bool
+static Kiln.SkillTreeHighlightStyle.operator ==(Kiln.SkillTreeHighlightStyle? left, Kiln.SkillTreeHighlightStyle? right) -> bool
+static Kiln.SkillTreeView.operator !=(Kiln.SkillTreeView? left, Kiln.SkillTreeView? right) -> bool
+static Kiln.SkillTreeView.operator ==(Kiln.SkillTreeView? left, Kiln.SkillTreeView? right) -> bool
+~override Kiln.SkillTreeCanvasNode.Equals(object obj) -> bool
+~override Kiln.SkillTreeCanvasNode.ToString() -> string

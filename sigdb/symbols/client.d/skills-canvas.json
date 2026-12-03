@@ -1,0 +1,441 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.skills.canvas (kiln-skills.dll, feature skills.canvas, lane gel-skilltree, 0.2.0-dev.32.14; Greeneye gap row 15): the game's own skill-tree page on the client: a copy of its view (zoom, centre, pivot, the view's size, middle and widget rectangle) and its nodes (id, type, uiPosition), and the game's own glide of the view. Every piece comes from GreeneyeDS' Find mod (find-enshrouded src/skills.cpp, MIT; 'build of 2026-12-01'): every way to the skill tree (the Skills page, the Skills tab of the tabbed menu and the backpack, Reskill) ends in its page function skills/TreePage(respec, ...), which Kiln links; before the page draws, Kiln finds the UI system behind a widget node of an empty layer of its own (skills/UiLayerBegin, ui/UiScopeOpen, skills/UiScopeClose, skills/UiLayerEnd: Find's probe), walks the system's hash-keyed state store for the tree block (its hash and size are the ones the page passes to ui/UiFrameState, captured here per build) and takes its canvas block (whose hash the page passes to the canvas maker; its size is inside the maker), copies the canvas numbers and the node entries' records, and writes a glide as Find does: from = the centre drawn, centre = target = the point, glide start = the UI clock's now (UiApp's frame context, ui/UiApp). A node shows at view origin + middle + pivot - scaled + zoom * uiPosition (UI units). Static only: the hashes, sizes and the four probe functions resolve on clients 27054636, 27063612 and 27093864 (26430625 has another layout: the canvas lookup does not resolve, so the feature is off there); the fixed offsets are Find's for the build it was ported to (27063612), and 27054636 and 27093864 qualify because the page's code and its callees are the same instructions there (review-gel-skilltree; 27093864: int3214). Nothing of it was run here. Proofs: native/services/skills/tests/canvas_sigdb_test.py.",
+  "symbols": {
+    "skills/TreePage": {
+      "comment": "The skill tree's page function (Find: FUN_140cba6f0 in the build of 2026-11-04; 27054636 0xcd3130, 27063612 0xcd2fc0): every way to the tree ends in it. Two 32-bit arguments (respec, ...). Entry: mov rax, rsp; mov [rax+10h], edx; mov [rax+8], ecx; pushes; lea rbp.",
+      "find": [
+        {
+          "pattern": "48 8B C4 89 50 10 89 48 08 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 ?? ?? FF FF"
+        }
+      ]
+    },
+    "@skills/TreePage.states": {
+      "comment": "The page's two state lookups: the tree block (mov rdx, hash; flag 1; mov r8d, size; call ui/UiFrameState; then ui/UiStateIsNew of it) and the canvas block (mov rdx, hash; mov r8d, 1; call the canvas maker). 27063612: 0xcd3273 and 0xcd30b2.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "48 BA {skills/tree.hash_lo:d32} {skills/tree.hash_hi:d32} C7 44 24 20 01 00 00 00 41 B8 {skills/tree.state_size:d32} E8 {ui/UiFrameState:rel32} 48 8B C8 4C 8B F0 E8 {ui/UiStateIsNew:rel32} 84 C0"
+        },
+        {
+          "scope": {
+            "symbol": "skills/TreePage",
+            "size": 4096
+          },
+          "pattern": "48 8B 4D ?? 48 BA {skills/canvas.hash_lo:d32} {skills/canvas.hash_hi:d32} 41 B8 01 00 00 00 E8"
+        }
+      ]
+    },
+    "skills/UiLayerBegin": {
+      "comment": "Begin a UI layer (layer, const GameText* name, u8 full screen, u32 order, i32, u32): Find's BeginLayer.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 50 48 8B 05 ?? ?? ?? ?? 45 8B D9 44 8B 8C 24 80 00 00 00 41 0F B6 D8"
+        }
+      ]
+    },
+    "skills/UiLayerEnd": {
+      "comment": "End a UI layer (layer): Find's EndLayer.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 89 74 24 38 48 8B D9 48 8B 35 ?? ?? ?? ?? 48 89 7C 24 40 48 8B 79 10 48 8B 09 E8"
+        }
+      ]
+    },
+    "skills/UiScopeClose": {
+      "comment": "End a widget scope (scope): Find's EndWidget, the close of ui/UiScopeOpen (Find's BeginNamedWidget).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 74 24 20 57 48 83 EC 60 80 79 20 00"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "skills/tree.hash_lo": {
+      "min_votes": 1
+    },
+    "skills/tree.hash_hi": {
+      "min_votes": 1
+    },
+    "skills/tree.state_size": {
+      "min_votes": 1
+    },
+    "skills/canvas.hash_lo": {
+      "min_votes": 1
+    },
+    "skills/canvas.hash_hi": {
+      "min_votes": 1
+    },
+    "skills/canvas.node_system": {
+      "comment": "any widget node's UI system (Find: 'any widget + 0x48: the UI system')",
+      "value": 72
+    },
+    "skills/canvas.store_buckets": {
+      "comment": "the UI system's state store: its bucket array (Find kStateBuckets)",
+      "value": 472
+    },
+    "skills/canvas.store_mask": {
+      "comment": "the state store's mask, a power of two minus one (Find kStateMask)",
+      "value": 504
+    },
+    "skills/canvas.entry_hash": {
+      "comment": "a store entry {widget, hash, next, prev, record}: the hash",
+      "value": 8
+    },
+    "skills/canvas.entry_next": {
+      "comment": "a store entry: the next entry of its bucket",
+      "value": 16
+    },
+    "skills/canvas.entry_record": {
+      "comment": "a store entry: its record",
+      "value": 32
+    },
+    "skills/canvas.record_hash": {
+      "comment": "a record header: the block's hash (Find kRecordHash)",
+      "value": 56
+    },
+    "skills/canvas.record_size": {
+      "comment": "a record header: the block's size, u32 (Find kRecordSize)",
+      "value": 72
+    },
+    "skills/canvas.record_data": {
+      "comment": "a record: where the block starts after its header (Find kRecordData)",
+      "value": 96
+    },
+    "skills/canvas.state_size": {
+      "comment": "the canvas block's size (made inside the canvas maker the page calls, not in the page's code; Find kCanvasSize)",
+      "value": 584
+    },
+    "skills/tree.canvas": {
+      "comment": "the tree block: its canvas block (Find kTreeCanvas)",
+      "value": 64
+    },
+    "skills/tree.entries": {
+      "comment": "the tree block: its first node entry (Find kTreeEntries)",
+      "value": 128
+    },
+    "skills/tree.entry_size": {
+      "comment": "the tree block: one node entry's size (Find kEntrySize)",
+      "value": 80
+    },
+    "skills/tree.count": {
+      "comment": "the tree block: the node entries' count, u16 (Find kTreeCount)",
+      "value": 20608
+    },
+    "skills/tree.entry_node": {
+      "comment": "a node entry: the node's record (0x44 bytes, made by skilltree_ui; Find kEntryRecord)",
+      "value": 72
+    },
+    "skills/node.id": {
+      "comment": "a node record: the SkillNodeId",
+      "value": 0
+    },
+    "skills/node.type": {
+      "comment": "a node record: the SkillNodeType (Find kRecordType)",
+      "value": 4
+    },
+    "skills/node.position": {
+      "comment": "a node record: uiPosition {x, y}, canvas units (Find kRecordPos)",
+      "value": 20
+    },
+    "skills/canvas.glide_start": {
+      "comment": "the canvas block: the glide's start, the UI clock in ns (Find kCanvasGlideStart)",
+      "value": 8
+    },
+    "skills/canvas.zoom": {
+      "comment": "the canvas block: the zoom (Find kCanvasZoom)",
+      "value": 16
+    },
+    "skills/canvas.widget": {
+      "comment": "the canvas block: the view's widget node (Find kCanvasWidget)",
+      "value": 24
+    },
+    "skills/canvas.centre": {
+      "comment": "the canvas block: the centre, also the centre drawn (Find kCanvasCentre / kCanvasShown)",
+      "value": 32
+    },
+    "skills/canvas.target": {
+      "comment": "the canvas block: the centre where input moves it (Find kCanvasTarget)",
+      "value": 48
+    },
+    "skills/canvas.pivot": {
+      "comment": "the canvas block: the zoom pivot (Find kCanvasPivot)",
+      "value": 392
+    },
+    "skills/canvas.from": {
+      "comment": "the canvas block: where a glide starts (Find kCanvasFrom)",
+      "value": 424
+    },
+    "skills/canvas.view_size": {
+      "comment": "the canvas block: the view's size (Find kCanvasSizeXY)",
+      "value": 448
+    },
+    "skills/canvas.middle": {
+      "comment": "the canvas block: the view's middle (Find kCanvasMiddle)",
+      "value": 456
+    },
+    "skills/canvas.scaled": {
+      "comment": "the canvas block: zoom * the centre drawn (Find kCanvasScaledShown)",
+      "value": 464
+    },
+    "skills/canvas.app_time": {
+      "comment": "UiApp's frame context: the UI clock (Find kUiTime)",
+      "value": 16
+    },
+    "skills/canvas.time_now": {
+      "comment": "the UI clock: now, ns (Find UiTimeNs)",
+      "value": 8
+    },
+    "skills/canvas.probe_order": {
+      "comment": "the probe layer's order argument (Find LayerScope)",
+      "value": 22
+    },
+    "skills/probe.layer_full": {
+      "comment": "the probe layer's full-screen argument (Find LayerScope: 1)",
+      "value": 1
+    },
+    "skills/probe.layer_index": {
+      "comment": "the probe layer's parent index argument, -1 as a 32-bit value (Find LayerScope)",
+      "value": 4294967295
+    },
+    "skills/probe.layer_flags": {
+      "comment": "the probe layer's flags argument (Find LayerScope: 0)",
+      "value": 0
+    },
+    "skills/probe.text_len": {
+      "comment": "the game's text view (the layer's and widget's name): its byte length (Find MakeText; the UTF-8 pointer at +0)",
+      "value": 8
+    },
+    "skills/probe.text_hash": {
+      "comment": "the game's text view: its 64-bit hash (Find MakeText)",
+      "value": 16
+    },
+    "skills/probe.text_size": {
+      "comment": "the game's text view's size (Find MakeText)",
+      "value": 24
+    }
+  },
+  "features": {
+    "skills.canvas": {
+      "symbols": [
+        "skills/TreePage",
+        "@skills/TreePage.states",
+        "skills/UiLayerBegin",
+        "skills/UiLayerEnd",
+        "skills/UiScopeClose",
+        "ui/UiScopeOpen",
+        "ui/UiApp",
+        "ui/UiFrameState",
+        "ui/UiStateIsNew"
+      ],
+      "constants": [
+        "skills/tree.hash_lo",
+        "skills/tree.hash_hi",
+        "skills/tree.state_size",
+        "skills/canvas.hash_lo",
+        "skills/canvas.hash_hi",
+        "skills/canvas.node_system",
+        "skills/canvas.store_buckets",
+        "skills/canvas.store_mask",
+        "skills/canvas.entry_hash",
+        "skills/canvas.entry_next",
+        "skills/canvas.entry_record",
+        "skills/canvas.record_hash",
+        "skills/canvas.record_size",
+        "skills/canvas.record_data",
+        "skills/canvas.state_size",
+        "skills/tree.canvas",
+        "skills/tree.entries",
+        "skills/tree.entry_size",
+        "skills/tree.count",
+        "skills/tree.entry_node",
+        "skills/node.id",
+        "skills/node.type",
+        "skills/node.position",
+        "skills/canvas.glide_start",
+        "skills/canvas.zoom",
+        "skills/canvas.widget",
+        "skills/canvas.centre",
+        "skills/canvas.target",
+        "skills/canvas.pivot",
+        "skills/canvas.from",
+        "skills/canvas.view_size",
+        "skills/canvas.middle",
+        "skills/canvas.scaled",
+        "skills/canvas.app_time",
+        "skills/canvas.time_now",
+        "skills/canvas.probe_order",
+        "skills/probe.layer_full",
+        "skills/probe.layer_index",
+        "skills/probe.layer_flags",
+        "skills/probe.text_len",
+        "skills/probe.text_hash",
+        "skills/probe.text_size",
+        "ui/node.rect",
+        "ui/scope.node"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "skills/tree.hash_lo": 1779647525,
+              "skills/tree.hash_hi": 1671955884,
+              "skills/tree.state_size": 24072,
+              "skills/canvas.hash_lo": 1628105270,
+              "skills/canvas.hash_hi": 1396689836,
+              "skills/canvas.node_system": 72,
+              "skills/canvas.store_buckets": 472,
+              "skills/canvas.store_mask": 504,
+              "skills/canvas.entry_hash": 8,
+              "skills/canvas.entry_next": 16,
+              "skills/canvas.entry_record": 32,
+              "skills/canvas.record_hash": 56,
+              "skills/canvas.record_size": 72,
+              "skills/canvas.record_data": 96,
+              "skills/canvas.state_size": 584,
+              "skills/tree.canvas": 64,
+              "skills/tree.entries": 128,
+              "skills/tree.entry_size": 80,
+              "skills/tree.count": 20608,
+              "skills/tree.entry_node": 72,
+              "skills/node.id": 0,
+              "skills/node.type": 4,
+              "skills/node.position": 20,
+              "skills/canvas.glide_start": 8,
+              "skills/canvas.zoom": 16,
+              "skills/canvas.widget": 24,
+              "skills/canvas.centre": 32,
+              "skills/canvas.target": 48,
+              "skills/canvas.pivot": 392,
+              "skills/canvas.from": 424,
+              "skills/canvas.view_size": 448,
+              "skills/canvas.middle": 456,
+              "skills/canvas.scaled": 464,
+              "skills/canvas.app_time": 16,
+              "skills/canvas.time_now": 8,
+              "skills/canvas.probe_order": 22,
+              "skills/probe.layer_full": 1,
+              "skills/probe.layer_index": 4294967295,
+              "skills/probe.layer_flags": 0,
+              "skills/probe.text_len": 8,
+              "skills/probe.text_hash": 16,
+              "skills/probe.text_size": 24,
+              "ui/node.rect": 276,
+              "ui/scope.node": 8
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "skills/tree.hash_lo": 1779647525,
+              "skills/tree.hash_hi": 1671955884,
+              "skills/tree.state_size": 24072,
+              "skills/canvas.hash_lo": 1628105270,
+              "skills/canvas.hash_hi": 1396689836,
+              "skills/canvas.node_system": 72,
+              "skills/canvas.store_buckets": 472,
+              "skills/canvas.store_mask": 504,
+              "skills/canvas.entry_hash": 8,
+              "skills/canvas.entry_next": 16,
+              "skills/canvas.entry_record": 32,
+              "skills/canvas.record_hash": 56,
+              "skills/canvas.record_size": 72,
+              "skills/canvas.record_data": 96,
+              "skills/canvas.state_size": 584,
+              "skills/tree.canvas": 64,
+              "skills/tree.entries": 128,
+              "skills/tree.entry_size": 80,
+              "skills/tree.count": 20608,
+              "skills/tree.entry_node": 72,
+              "skills/node.id": 0,
+              "skills/node.type": 4,
+              "skills/node.position": 20,
+              "skills/canvas.glide_start": 8,
+              "skills/canvas.zoom": 16,
+              "skills/canvas.widget": 24,
+              "skills/canvas.centre": 32,
+              "skills/canvas.target": 48,
+              "skills/canvas.pivot": 392,
+              "skills/canvas.from": 424,
+              "skills/canvas.view_size": 448,
+              "skills/canvas.middle": 456,
+              "skills/canvas.scaled": 464,
+              "skills/canvas.app_time": 16,
+              "skills/canvas.time_now": 8,
+              "skills/canvas.probe_order": 22,
+              "skills/probe.layer_full": 1,
+              "skills/probe.layer_index": 4294967295,
+              "skills/probe.layer_flags": 0,
+              "skills/probe.text_len": 8,
+              "skills/probe.text_hash": 16,
+              "skills/probe.text_size": 24,
+              "ui/node.rect": 276,
+              "ui/scope.node": 8
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "skills/tree.hash_lo": 1779647525,
+              "skills/tree.hash_hi": 1671955884,
+              "skills/tree.state_size": 24072,
+              "skills/canvas.hash_lo": 1628105270,
+              "skills/canvas.hash_hi": 1396689836,
+              "skills/canvas.node_system": 72,
+              "skills/canvas.store_buckets": 472,
+              "skills/canvas.store_mask": 504,
+              "skills/canvas.entry_hash": 8,
+              "skills/canvas.entry_next": 16,
+              "skills/canvas.entry_record": 32,
+              "skills/canvas.record_hash": 56,
+              "skills/canvas.record_size": 72,
+              "skills/canvas.record_data": 96,
+              "skills/canvas.state_size": 584,
+              "skills/tree.canvas": 64,
+              "skills/tree.entries": 128,
+              "skills/tree.entry_size": 80,
+              "skills/tree.count": 20608,
+              "skills/tree.entry_node": 72,
+              "skills/node.id": 0,
+              "skills/node.type": 4,
+              "skills/node.position": 20,
+              "skills/canvas.glide_start": 8,
+              "skills/canvas.zoom": 16,
+              "skills/canvas.widget": 24,
+              "skills/canvas.centre": 32,
+              "skills/canvas.target": 48,
+              "skills/canvas.pivot": 392,
+              "skills/canvas.from": 424,
+              "skills/canvas.view_size": 448,
+              "skills/canvas.middle": 456,
+              "skills/canvas.scaled": 464,
+              "skills/canvas.app_time": 16,
+              "skills/canvas.time_now": 8,
+              "skills/canvas.probe_order": 22,
+              "skills/probe.layer_full": 1,
+              "skills/probe.layer_index": 4294967295,
+              "skills/probe.layer_flags": 0,
+              "skills/probe.text_len": 8,
+              "skills/probe.text_hash": 16,
+              "skills/probe.text_size": 24,
+              "ui/node.rect": 276,
+              "ui/scope.node": 8
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.skills.canvas (canvas.cpp init) requires one of these client SHAs (qualified/skills.canvas) as well as the symbols and constants; canvas_sigdb_test.py checks the page's anchors, its two state lookups and their captures on each client exe, each build's measured constants, and that 26430625 stays off. 27063612 is the build Find's offsets are for; 27054636 (review-gel-skilltree, static): every constant resolves to the same value, and skills/TreePage, the probe's four functions, ui/UiFrameState, ui/UiStateIsNew and the page's direct callees are the same instructions on both (relocations aside; canvas_sigdb_test.py), as the page's call tree three calls deep is (176 functions). 27093864 (the December 3 hotfix client; int3214, static, coordinator decision): every constant resolves to 27063612's value, and the page's functions and the 60 functions they call are the same instructions as on 27063612 (relocations aside; canvas_sigdb_test.py check 6). Not run in a game."
+      }
+    }
+  }
+}

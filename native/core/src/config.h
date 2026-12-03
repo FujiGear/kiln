@@ -20,6 +20,10 @@
 // "tooltipProbe": true | "<key>": the tooltip probe of the guided client session (kiln.ui.values, a client test build's
 // switch; also in the "client" section; the environment variable KILN_TOOLTIP_PROBE does the same): a fixed test block
 // in the game's item detail view, stepped through with the key (default F3), and "tooltip-probe:" lines in kiln.log.
+// "new_build_backup": { "enabled": true, "max_mib": 4096, "keep": 3 } (since 0.2.0-dev.32.14; save_backup.h): the copy of the
+// saves and Kiln's world records at the first start of a game build Kiln has no verified record of. enabled false: none;
+// max_mib 1..1048576: a bigger backup is not made (kiln.log says so); keep 1..50: the newest automatic backups kept in
+// <game>/kiln/backups/new-build. Also in a side section (key by key, as "tasks").
 // "boot": { "testRefuse": { "<mod id>": "<collector>" } }: labs only (policy any, ignored otherwise): kiln.boot hands that
 // collector an unreadable document of that mod, so the collector refuses it and the mod is dropped from the boot generation
 // (the forced-drop proof of chapter 08; a release never sets it).
@@ -48,6 +52,14 @@ struct TasksConfig {
     uint32_t watchdog_queued_s = 30;   // 5..600
 };
 
+// kiln.json "new_build_backup" (see above): an absent key keeps the value before it; a wrong type or a value out of its
+// bound gives the default and one kiln.log warning naming the key and the bound.
+struct NewBuildBackupConfig {
+    bool enabled = true;
+    uint32_t max_mib = 4096;  // 1..1048576
+    uint32_t keep = 3;        // 1..50
+};
+
 struct Config {
     BuildPolicy policy = BuildPolicy::Ask;
     bool policy_any() const { return policy == BuildPolicy::Any; }
@@ -63,6 +75,7 @@ struct Config {
     std::map<std::string, std::string> boot_test_fault;   // "boot": {"testFault": {mod: collector}} (labs, policy any)
     TasksConfig tasks;                                    // "tasks": {...} (a side section overrides key by key)
     std::string tooltip_probe;                            // "tooltipProbe": "" off, "default" (true) or a key name
+    NewBuildBackupConfig new_build_backup;                // "new_build_backup": {...} (a side section overrides key by key)
 };
 
 const char* build_policy_name(BuildPolicy p);

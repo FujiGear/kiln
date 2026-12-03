@@ -30,7 +30,8 @@
  *          Kiln world program's update, a wrap stage on a game program's slice or a kiln.types system_hook callback,
  *          on the world's own thread too (the world is mid-step there; kiln.world's in_program, since 0.2.0-dev.28):
  *          cast the ray or submit the request in a tick handler and hand the result in.
- * Capabilities: "kiln.queries" (this table), "queries.voxel_ray" (ray_voxels; a sigdb feature).
+ * Capabilities: "kiln.queries" (this table), "queries.voxel_ray" (ray_voxels; a sigdb feature), "queries.water" (water;
+ * a sigdb feature, since 0.2.0-dev.32.14).
  */
 #ifndef KILN_QUERIES_H
 #define KILN_QUERIES_H
@@ -165,8 +166,36 @@ typedef struct KilnQueryPathUpdate { /* 88 bytes */
     KilnStr reason;
 } KilnQueryPathUpdate;
 
+/* ---- water (since 0.2.0-dev.32.14) -------------------------------------------------------------------------------
+ * The server's water simulation, read only: whether a point is under the water's surface, and how far the water
+ * reaches above it. The question is the game's own in-water test (Town Portals 2.0.4 by GreeneyeDS, MIT, found it and
+ * its level search), asked at `at` and, with max_rise above 0, up from there in 0.25 m steps to at.y + max_rise, the
+ * last step halved four times (about 2 cm). Kiln writes no water. */
+#define KILN_QUERY_WATER_MAX_RISE 16.0        /* metres */
+#define KILN_QUERY_WATER_PROBES_PER_STEP 4096u /* in-water tests per server step, every caller together */
+
+typedef struct KilnQueryWaterRequest { /* 40 bytes */
+    uint32_t size;     /* sizeof(KilnQueryWaterRequest) */
+    uint32_t reserved; /* 0 */
+    KilnVec3 at;       /* metres, finite and within the game's coordinate range (2^31 m) */
+    double max_rise;   /* 0: only whether `at` is under water; up to KILN_QUERY_WATER_MAX_RISE: also the depth above it */
+} KilnQueryWaterRequest;
+
+typedef struct KilnQueryWaterResult { /* 48 bytes */
+    uint32_t size; /* set by the caller: sizeof(KilnQueryWaterResult) */
+    uint32_t ok;
+    KilnStr reason;    /* empty when ok */
+    uint32_t wet;      /* 1: `at` is under the water's surface */
+    uint32_t surface;  /* 1: the surface is within max_rise above `at` (depth is its height); 0 with wet and max_rise:
+                          the water goes on above at.y + max_rise (depth = max_rise) */
+    double depth;      /* metres from `at` up to the surface; 0 when dry or when max_rise is 0 */
+    uint32_t probes;   /* in-water tests this answer took (of the step's KILN_QUERY_WATER_PROBES_PER_STEP) */
+    uint32_t reserved;
+} KilnQueryWaterResult;
+
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 72 (56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 80 (72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32),
+                                 KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
                                     KilnQueryEntityResult* result);
@@ -185,6 +214,18 @@ typedef struct KilnQueriesApi {
     KilnResult(KILN_CALL* ray_voxels_by)(KilnOwner owner, const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities_by)(KilnOwner owner, const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
                                        KilnQueryEntityResult* result);
+    /* ---- since 0.2.0-dev.32.14. Check header.size before calling it. ----
+     * water: tick thread. KILN_OK with ok = 1: wet, surface and depth are the answer. KILN_OK with ok = 0 and a reason:
+     * nothing is known. "WorldNotReady": no server world, or the game has not updated its water in it yet.
+     * "OtherThread": the game updates its water on another thread than this one, so a read here could race it (a
+     * hosting game client may; ask from the server's own thread). "BudgetExceeded": the step's in-water tests are used
+     * up (a refused call takes none): ask next step. "FrameBudget": over `owner`'s strict frame-read budget (one read a
+     * call, as ray_voxels_by; owner 0 counts for nobody). KILN_ERR_INVALID_ARGUMENT: a request or result NULL or short,
+     * `at` not finite or out of range, max_rise outside 0..KILN_QUERY_WATER_MAX_RISE, reserved not 0.
+     * KILN_ERR_WRONG_THREAD: not the tick thread; with reason "InsideProgram" inside a Kiln world program's update, a
+     * wrap stage or a system hook (the world is mid-step). KILN_ERR_UNAVAILABLE: "queries.water" is off (not on this
+     * build, or the game's test faulted: off for the process). */
+    KilnResult(KILN_CALL* water)(KilnOwner owner, const KilnQueryWaterRequest* request, KilnQueryWaterResult* out);
 } KilnQueriesApi;
 
 #ifdef __cplusplus

@@ -1,5 +1,21 @@
 # World (Kiln.World)
 
+## AreaLease `upcoming` — A kept area (`World.KeepAreaLoaded`): held by the mod that took it until it is disposed, its time runs out (renew it), the mod unloads, the server world stops, or...
+- `Center { get; } -> WorldPosition` — The circle's centre, in metres.
+- `DisplayName { get; } -> string` — A name for logs and UI: where and how far.
+- `Dispose() -> void` — Releases the area.
+- `End { get; } -> AreaLeaseEnd` — Live, or why it ended.
+- `Id { get; } -> ulong` — The server's id of the lease (this process only).
+- `IsActive { get; } -> bool` — True while it is held.
+- `Parts { get; } -> KeepAreaParts` — The parts it gets now (a part whose hook faulted drops out); `KeepAreaParts.None` once ended.
+- `PlayerSlot { get; } -> int?` — The player slot (`Player.Slot`) whose relevance it holds; null without a player.
+- `Radius { get; } -> double` — The circle's radius, in metres.
+- `Remaining { get; } -> TimeSpan` — How long until it expires; zero once ended.
+- `Renew(TimeSpan? duration = null) -> bool` — Keeps it for `duration` from now (default `World.KeepAreaDefaultDuration`).
+
+## AreaLeaseEnd `upcoming` — Why a kept area ended (`AreaLease.End`).
+enum: Live, Released, Expired, OwnerRetired, WorldStopped, PlayerLeft, Forgotten
+
 ## AttributeValueChangedEvent `0.2.4` — The typed face of a `ComponentValueChangedEvent` of Health, Stamina, Mana or Fuel whose current or maximum value changed: the values as the game's attribute code...
 - `AttributeValueChangedEvent(ComponentValueChangedEvent change, ObservedAttribute attribute, int before, int after, int maximumBefore, int maximumAfter)`
 - `After { get; } -> int` — The current value after.
@@ -228,6 +244,28 @@ enum: None, Written, NoOp, Confirmed, RolledBack, TargetLatched, EventQueued
 ## ExchangeStatus `0.2.16` — The outcome of a `WorldConcurrent` compare-exchange, and the status of a `ComponentWritePolicy`.
 enum: Ok, Absent, Stale, Unreadable, Unavailable, Busy, Conflict, NotWritable, Uncertain
 
+## KeepAreaParts `upcoming` — What a kept area holds (`World.KeepAreaLoaded`).
+enum: None, Cells, Creatures, Relevance
+
+## KeepAreaResult `upcoming` — The answer of `World.KeepAreaLoaded`.
+- `KeepAreaResult(bool Ok, string? Reason, AreaLease? Lease)`
+- `Lease { get; init; } -> AreaLease?` — The lease; null when not `KeepAreaResult.Ok`.
+- `Ok { get; init; } -> bool` — True when the area is kept: `Lease` holds it.
+- `Reason { get; init; } -> string?` — Why nothing is kept; null when `KeepAreaResult.Ok`.
+
+## KeepAreaStatus `upcoming` — What kiln.world.area did since the server started (diagnostics: `World.KeepAreaStatus`).
+- `KeepAreaStatus()`
+- `KeepAreaStatus(KeepAreaParts Parts, KeepAreaParts Hooked, int Leases, ulong HotPoints, ulong HotSkipped, ulong CreaturePoints, ulong CreatureSkipped, ulong CellsKept, ulong Faults)`
+- `CellsKept { get; init; } -> ulong` — Scene cell unloads refused.
+- `CreaturePoints { get; init; } -> ulong` — Points added to the despawn check's player list.
+- `CreatureSkipped { get; init; } -> ulong` — Points that found no room in that list (16 places, players first).
+- `Faults { get; init; } -> ulong` — Faults in the hooks (each turns its part off for the process).
+- `Hooked { get; init; } -> KeepAreaParts` — The parts whose hook is in (a part is hooked when the first lease asks for it).
+- `HotPoints { get; init; } -> ulong` — Second streaming points set for players (one per player and step).
+- `HotSkipped { get; init; } -> ulong` — Steps a lease's point was left to the game (it set the point itself, or sends that player less).
+- `Leases { get; init; } -> int` — Kept areas held now, by every mod.
+- `Parts { get; init; } -> KeepAreaParts` — The parts that work on this build and have not faulted.
+
 ## Nearby — Entities near a point or another entity.
 - `static Entities(EntityId center, double radius, string component) -> IReadOnlyList<EntityId>` — Entities with the per-entity component `component` within `radius` metres of `center`, nearest first; `center`...
 - `static Entities(WorldPosition at, double radius, string component) -> IReadOnlyList<EntityId>` — Entities with `component` within `radius` metres of a point, nearest first.
@@ -326,6 +364,17 @@ enum: Failed, Moved
 - `static GetProgramBudget(CapacityWorldKind kind = CapacityWorldKind.Server) -> ProgramBudgetResult` `0.2.4` — The room for world programs, for the live world of `kind`: Kiln's own 64 program slots (process wide: Kiln's...
 - `static GetWaitingTransformScales() -> IReadOnlyList<WaitingTransformScale>` `0.2.4` — Kept scales waiting for the calling mod (all mods in service context), on the tick thread.
 - `static Has(EntityId entity, string component) -> bool` — True if the entity has the per-entity component `component`.
+- `static KeepAreaAvailable { get; } -> bool` `upcoming` — True when `World.KeepAreaLoaded` works here: kiln.world.area is loaded and at least one part works on this game...
+- `const KeepAreaCapability = "world.keep_area" -> string` `upcoming` — The capability row of `World.KeepAreaLoaded`: on when at least one part works on this build.
+- `static readonly KeepAreaDefaultDuration -> TimeSpan` `upcoming` — How long a kept area lives without a duration (5 minutes).
+- `static KeepAreaLoaded(WorldPosition center, double radius, int? playerSlot = null, TimeSpan? duration = null) -> KeepAreaResult` `upcoming` — Keeps the area within `radius` metres of `center` loaded, its spawned creatures alive and, with `playerSlot`...
+- `static readonly KeepAreaMaxDuration -> TimeSpan` `upcoming` — The longest a kept area lives before it is renewed (30 minutes).
+- `const KeepAreaMaxLeases = 32 -> int` `upcoming` — Kept areas on the server, every mod together.
+- `const KeepAreaMaxPerMod = 8 -> int` `upcoming` — Kept areas one mod may hold.
+- `const KeepAreaMaxRadius = 256 -> double` `upcoming` — The largest radius, in metres (one scene cell).
+- `const KeepAreaMinRadius = 1 -> double` `upcoming` — The smallest radius, in metres.
+- `static KeepAreaParts { get; } -> KeepAreaParts` `upcoming` — The parts a kept area gets on this build (and that have not faulted); `KeepAreaParts.None` without kiln.world.area.
+- `static KeepAreaStatus { get; } -> KeepAreaStatus` `upcoming` — What kiln.world.area did since the server started; default without it.
 - `static Position(EntityId entity) -> WorldPosition?` — The entity's position in metres, or null when it does not exist or has no transform.
 - `static Query(IEnumerable<string> with, IEnumerable<string>? without) -> EntitySet` `0.2.2` — The entities that have every one of `with` and none of `without`, read now.
 - `static Query(params string[] with) -> EntitySet` `0.2.2` — The entities that have every one of `with` (component short names), read now.

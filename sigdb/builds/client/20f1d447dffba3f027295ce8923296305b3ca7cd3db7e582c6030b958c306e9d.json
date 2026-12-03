@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1691,
-    "constants": 1680,
-    "features": 396
+    "symbols": 1718,
+    "constants": 1767,
+    "features": 403
   },
   "features": {
     "abilities.attributes": true,
@@ -177,6 +177,7 @@
     "items.transfer": true,
     "items.transfer.sort": true,
     "items.volume": true,
+    "limits.altar_ui_layout": true,
     "log.mirror": true,
     "log.write": true,
     "map.center": true,
@@ -203,11 +204,10 @@
     "models.cloth.readers": true,
     "mods.boot": true,
     "net.client": true,
-    "net.client_guard": false,
+    "net.client_guard": true,
     "net.client_ready": true,
     "net.client_take": true,
     "net.create_game_drops": true,
-    "net.disconnect": false,
     "net.gate": true,
     "net.host": true,
     "net.host_take": true,
@@ -240,6 +240,7 @@
     "players.xp_gained": true,
     "queries.path": true,
     "queries.voxel_ray": true,
+    "queries.water": true,
     "quests.changes": true,
     "quests.client_input": true,
     "quests.dialogue": true,
@@ -260,6 +261,8 @@
     "repl.touch": true,
     "routines.decisions": true,
     "routines.keep_home": true,
+    "rules.active_altar_placement": true,
+    "rules.active_altar_removal": true,
     "rules.camera_check": true,
     "rules.consume": true,
     "rules.consume_buff": true,
@@ -298,6 +301,7 @@
     "settings.world": true,
     "settings.world_save": true,
     "singletons": true,
+    "skills.canvas": true,
     "skills.client_view": true,
     "skills.functions": true,
     "skills.login_guard": true,
@@ -320,7 +324,7 @@
     "stations.read": true,
     "stations.stock_overlay": true,
     "stations.stock_overlay_guard": true,
-    "stations.stock_ui": false,
+    "stations.stock_ui": true,
     "steam.achievement_guard": true,
     "survivors.assignment.layout": true,
     "taming.native": true,
@@ -363,7 +367,7 @@
     "ui.game_compass": true,
     "ui.game_hints": true,
     "ui.gemforge.inspect": true,
-    "ui.gemforge.sources": false,
+    "ui.gemforge.sources": true,
     "ui.hud.banner": true,
     "ui.hud.lines": true,
     "ui.inventory.panels": true,
@@ -398,6 +402,9 @@
     "world.dead_check": true,
     "world.entities": true,
     "world.find": true,
+    "world.keep_area.cells": true,
+    "world.keep_area.creatures": true,
+    "world.keep_area.relevance": true,
     "world.lifecycle": true,
     "world.names": true,
     "world.names.events": true,
@@ -819,6 +826,8 @@
     "items/WriteComponentTick": "0x9b95b0",
     "items/WriteOther": "0x9b8f90",
     "limits/AltarLimit": "0xeb7150",
+    "limits/AltarUiFill": "0x31d790",
+    "limits/AltarUiNext": "0x31d9ee",
     "limits/GiftRange": "0xeb7120",
     "locks/InventoryItemCount": "0xeb3620",
     "locks/LockCountRet": "0x2c8317",
@@ -848,6 +857,7 @@
     "net/ClientReceive": "0x87b3f0",
     "net/CreateEntityReader": "0x968240",
     "net/CreateTemplateCall": "0x9683fa",
+    "net/CreateTemplateMiss": "0x968370",
     "net/MachineLogin": "0xe736b0",
     "net/ReplicationEnqueue": "0x9d38f0",
     "net/SendLoginResult": "0xe7a600",
@@ -857,7 +867,6 @@
     "net/SessionAlloc": "0xa75b40",
     "net/SessionCommit": "0xa6c3d0",
     "net/SessionFree": "0xa6c370",
-    "net/SessionKickMachine": "0xa753f0",
     "net/SessionRead": "0xa759b0",
     "net/SyncReturn": "0xe81b38",
     "net/SyncSockets": "0xe813b0",
@@ -987,6 +996,8 @@
     "queries/ResetPathQueryResults": "0x966b20",
     "queries/VoxelCellRead": "0x9cb4e0",
     "queries/VoxelRay": "0xa161f0",
+    "queries/WaterInside": "0x1161200",
+    "queries/WaterServerUpdate": "0xe7cfa0",
     "quests/BlockStore": "0x124ac40",
     "quests/ChangeListAppend": "0x1249c90",
     "quests/DialogLineFound": "0x468878",
@@ -1041,6 +1052,7 @@
     "respec/Payer": "0x2d0aa0",
     "respec/RespecPaid": "0x2d0c2e",
     "respec/client.AltarCountRet": "0xc90c04",
+    "respec/client.HeaderCountRet": "0xcd262c",
     "respec/client.NodeCountRet": "0xcd096b",
     "routines/BaseAdoption": "0x45e9b0",
     "routines/DecideTask": "0x468cc0",
@@ -1056,6 +1068,12 @@
     "routines/UpdateImportantLocations": "0x4656b0",
     "routines/VillagerWorker": "0x462410",
     "rules/ActorStateTest": "0x220960",
+    "rules/AltarCursorMain": "0x29d530",
+    "rules/AltarCursorMainReturn": "0x29e6bd",
+    "rules/AltarPlacementCapture": "0x29db96",
+    "rules/AltarPlacementFinal": "0x29e908",
+    "rules/AltarRemovalInhibitor": "0x2913e8",
+    "rules/AltarRemovalLayout": "0x291343",
     "rules/AmmoConsumed": "0x22770d",
     "rules/ApplyMaterials": "0x49b9a0",
     "rules/BuffConsumed": "0x26541b",
@@ -1140,8 +1158,12 @@
     "skills/Reset": "0x2d1130",
     "skills/TreeConnected": "0xee8340",
     "skills/TreeLoad": "0xee7510",
+    "skills/TreePage": "0xcd2fc0",
     "skills/TreeUi": "0x31ba10",
+    "skills/UiLayerBegin": "0xa45af0",
+    "skills/UiLayerEnd": "0xa46050",
     "skills/UiRebuild": "0xea69a0",
+    "skills/UiScopeClose": "0xa46640",
     "skills/WriteAccess": "0x2c4c20",
     "spawn/CreateEntity": "0x98e5a0",
     "spawn/DestroyEntity": "0x9a91f0",
@@ -1186,6 +1208,7 @@
     "stations/ResolveRecipeInputs": "0xea67f0",
     "stations/StationWrite": "0x2c3a80",
     "stations/client.AvailableListRet": "0xbffab5",
+    "stations/client.AvailableOptionRet": "0xbfdf4c",
     "stations/client.AvailableRowRet1": "0xbbc788",
     "stations/client.AvailableRowRet2": "0xbbd5da",
     "stations/client.CraftAltStockRead": "0x3feab4",
@@ -1385,6 +1408,8 @@
     "ui/GameUiDataGet": "0xa52670",
     "ui/GameUiFrame": "0xbdbe70",
     "ui/GemForgeActions": "0xd3bfb0",
+    "ui/GemForgeAffordSlot": "0xd3c4a9",
+    "ui/GemForgeAffordUpgrade": "0xd3c7c9",
     "ui/GemForgeCandidates": "0xd3fea0",
     "ui/GemForgeCarrierMask": "0xd3ff70",
     "ui/GemForgeEnd": "0xcc7025",
@@ -1500,6 +1525,9 @@
     "vfx/SetTransform": "0x1a7460",
     "weather/SampleAt": "0xab0b50",
     "world/CurrentEntityId": "0x9c6090",
+    "world/DespawnCheck": "0x3363d0",
+    "world/DespawnGather": "0x9e5cd0",
+    "world/DespawnGatherReturn": "0x336440",
     "world/FinalizePrograms": "0xa2c270",
     "world/GetComponentByHash": "0x9b9430",
     "world/GetComponentByHashWrite": "0x9b90f0",
@@ -1509,6 +1537,7 @@
     "world/JobCmdBuf": "0x9c3a90",
     "world/JobStorage": "0x9c6230",
     "world/MarkWritten": "0x9d9830",
+    "world/ObserverList": "0x9cfe80",
     "world/QueuePush": "0x964ac0",
     "world/ReadOther": "0x9b91e0",
     "world/RegisterAllPrograms": "0x4b28d0",
@@ -1517,6 +1546,7 @@
     "world/ResolveEvents": "0x990a50",
     "world/ResolveSingletons": "0x990db0",
     "world/RunInitPrograms": "0x9b3880",
+    "world/SceneCellUnload": "0x99baf0",
     "world/SliceTaskFn": "0x9f5620",
     "world/StepPrograms": "0x9b47a0"
   },
@@ -2110,6 +2140,13 @@
     "items/world.program_stride": "0x1f30",
     "limits/altars.cap": "0x10",
     "limits/altars.table": "0x1b8",
+    "limits/ui.array": "0x44ede0",
+    "limits/ui.capacity": "0x38",
+    "limits/ui.count": "0x44ede8",
+    "limits/ui.grow": "0x40",
+    "limits/ui.list": "0x28",
+    "limits/ui.stride": "0xbc8",
+    "limits/ui.used": "0x30",
     "locks/client.row_amount": "0xde",
     "locks/client.row_item": "0xd8",
     "locks/client.ui_count": "0x6a8",
@@ -2183,12 +2220,12 @@
     "net/channel.mode": "0x3",
     "net/client.server_sockets": "0x18",
     "net/create.entity": "0x3cc0",
+    "net/create.guid": "0x10",
     "net/create.parent": "0x3cd0",
     "net/gc.sockets": "0x180",
     "net/gs.machine_count": "0x11",
     "net/gs.machines": "0x16a0",
     "net/gs.records": "0x1e0",
-    "net/gs.session": "0x10",
     "net/gs.sockets": "0x30",
     "net/machine.sockets": "0x10",
     "net/machine.stride": "0x20",
@@ -2439,6 +2476,7 @@
     "queries/ray_grid.shift": "0x10",
     "queries/ray_grid.vertical_count": "0x18",
     "queries/realm.stride": "0x3870",
+    "queries/water.server_sim": "0x1a8",
     "quests/block.bits": "0x8",
     "quests/block.cap": "0x10",
     "quests/block.changes": "0x58",
@@ -2504,6 +2542,7 @@
     "repl/obj.stride": "0x125850",
     "repl/world.objects": "0x15feea8",
     "repl/world.tick": "0xe19a9c",
+    "respec/client.header.modrm": "0x8f",
     "respec/client.ui.cost": "0x44e80c",
     "respec/client.ui.item": "0x44e808",
     "respec/item": "0x41a792dc",
@@ -2527,6 +2566,19 @@
     "routines/phase.exit": "0x2",
     "routines/state.count": "0x12",
     "routines/time.now": "0x48",
+    "rules/altar.bounds": "0x50",
+    "rules/altar.bounds_end": "0x68",
+    "rules/altar.helper_frame": "-0x158",
+    "rules/altar.outer_locals": "0x140",
+    "rules/altar.query_item": "0x70",
+    "rules/altar.removal_handle": "0x10",
+    "rules/altar.removal_item": "0x60",
+    "rules/altar.removal_kind": "0x18",
+    "rules/altar.removal_point": "0x20",
+    "rules/altar.removal_registry": "0x1b8",
+    "rules/altar.removal_result": "0xe8",
+    "rules/altar.removal_zones": "0x198",
+    "rules/altar.zones": "0x198",
     "rules/client.cam.distance": "0x14a4",
     "rules/client.cam.obj": "0x5c8",
     "rules/client.cam.offset": "0x148c",
@@ -2648,19 +2700,61 @@
     "singleton.hash": "0xa0",
     "singleton.object": "0xa8",
     "singleton.stride": "0xe8",
+    "skills/canvas.app_time": "0x10",
+    "skills/canvas.centre": "0x20",
+    "skills/canvas.entry_hash": "0x8",
+    "skills/canvas.entry_next": "0x10",
+    "skills/canvas.entry_record": "0x20",
+    "skills/canvas.from": "0x1a8",
+    "skills/canvas.glide_start": "0x8",
+    "skills/canvas.hash_hi": "0x533fcbac",
+    "skills/canvas.hash_lo": "0x610aea36",
+    "skills/canvas.middle": "0x1c8",
+    "skills/canvas.node_system": "0x48",
+    "skills/canvas.pivot": "0x188",
+    "skills/canvas.probe_order": "0x16",
+    "skills/canvas.record_data": "0x60",
+    "skills/canvas.record_hash": "0x38",
+    "skills/canvas.record_size": "0x48",
+    "skills/canvas.scaled": "0x1d0",
+    "skills/canvas.state_size": "0x248",
+    "skills/canvas.store_buckets": "0x1d8",
+    "skills/canvas.store_mask": "0x1f8",
+    "skills/canvas.target": "0x30",
+    "skills/canvas.time_now": "0x8",
+    "skills/canvas.view_size": "0x1c0",
+    "skills/canvas.widget": "0x18",
+    "skills/canvas.zoom": "0x10",
     "skills/input.unlock": "0x180",
     "skills/login.reset_span": "0xc",
     "skills/login.tree": "0xd0",
     "skills/login.ui": "0x20",
     "skills/login.unlocked": "0x80",
+    "skills/node.id": "0x0",
     "skills/node.level_index": "0x89",
+    "skills/node.position": "0x14",
+    "skills/node.type": "0x4",
+    "skills/probe.layer_flags": "0x0",
+    "skills/probe.layer_full": "0x1",
+    "skills/probe.layer_index": "0xffffffff",
+    "skills/probe.text_hash": "0x10",
+    "skills/probe.text_len": "0x8",
+    "skills/probe.text_size": "0x18",
+    "skills/tree.canvas": "0x40",
+    "skills/tree.count": "0x5080",
     "skills/tree.data": "0x20",
+    "skills/tree.entries": "0x80",
+    "skills/tree.entry_node": "0x48",
+    "skills/tree.entry_size": "0x50",
     "skills/tree.guid": "0x38",
+    "skills/tree.hash_hi": "0x63a805ac",
+    "skills/tree.hash_lo": "0x6a134425",
     "skills/tree.ids": "0x150",
     "skills/tree.index_map": "0xf8",
     "skills/tree.link_map": "0xa0",
     "skills/tree.node_map": "0x48",
     "skills/tree.roots": "0x178",
+    "skills/tree.state_size": "0x5e08",
     "skills/ui.map_cap": "0x10",
     "skills/ui.map_values": "0x40",
     "skills/ui.masks": "0x44e7e8",
@@ -2750,6 +2844,8 @@
     "stations/cfi.water": "0xa8",
     "stations/cfi.water_max": "0xa4",
     "stations/cfi.workshop": "0x4",
+    "stations/client.menu.stock_flag": "0x25",
+    "stations/client.option.menu_slot": "0x658",
     "stations/consumed.crafting_action": "0x44",
     "stations/craft.outputs_only": "0x10",
     "stations/deposit.view": "0x60",
@@ -2942,6 +3038,7 @@
     "ui/gemforge.carrierMask": "0x4c",
     "ui/gemforge.mode": "0x0",
     "ui/gemforge.selected": "0x10",
+    "ui/gemforge.selectedView": "0xf0",
     "ui/gemforge.socketCount": "0x6b48",
     "ui/gemforge.sockets": "0x6b40",
     "ui/gemforge.switchMap": "0xc71454",
@@ -3139,6 +3236,8 @@
     "world.singletons": "0x7462d0",
     "world.storage": "0xe195c0",
     "world/actor.state": "0xbf8",
+    "world/cell.index": "0x30",
+    "world/cell_grid.columns": "0x10",
     "world/cmdbuf.queue": "0x10",
     "world/ctx.index": "0x8",
     "world/desc.flags": "0x180",
@@ -3149,6 +3248,13 @@
     "world/entry.flags": "0x20",
     "world/entry.id": "0x8",
     "world/entry.interval": "0x24",
+    "world/gather_entry.id_from_end": "0xc0",
+    "world/gather_entry.stride": "0x40",
+    "world/gather_entry.transform_from_end": "0xc8",
+    "world/gather_list.capacity": "0x10",
+    "world/gather_list.count": "0x8",
+    "world/hot.count": "0x10",
+    "world/hot.stride": "0xc",
     "world/job.cmdbuf": "0x8",
     "world/job.entity_count": "0x840",
     "world/job.entity_list": "0x838",
@@ -3187,16 +3293,27 @@
     "world/registry.singletons.keys": "0x7459f8",
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
+    "world/scene_cell.size": "0x100",
+    "world/send_state.factor": "0x125844",
+    "world/send_state.player": "0x4",
+    "world/send_state.stride": "0x125850",
+    "world/send_states.count": "0x10",
+    "world/send_states.data": "0x8",
     "world/singletons.count": "0x400",
     "world/slice.end": "0x2c",
     "world/slice.entry": "0x10",
     "world/slice.first": "0x28",
     "world/slice.group": "0x20",
     "world/slice.layout": "0x18",
+    "world/storage.cell_grid": "0x7bc028",
     "world/storage.entities": "0x148",
     "world/storage.entities.cap": "0x158",
     "world/storage.entities.values": "0x188",
+    "world/storage.hot_set": "0x7ddc18",
+    "world/storage.hot_x": "0x7ddc10",
+    "world/storage.hot_z": "0x7ddc14",
     "world/storage.players_mask": "0x7ddc0a",
+    "world/storage.send_states": "0x7bc2c8",
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
@@ -3293,6 +3410,28 @@
         "abilities.natives": "static",
         "abilities.programs": "static",
         "abilities.sequences": "static"
+      }
+    },
+    "altar-ui-guard": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@limits/AltarUiNextStep": "static",
+        "limits/AltarUiFill": "static",
+        "limits/AltarUiNext": "static"
+      },
+      "constants": {
+        "limits/ui.array": "static",
+        "limits/ui.capacity": "static",
+        "limits/ui.count": "static",
+        "limits/ui.grow": "static",
+        "limits/ui.list": "static",
+        "limits/ui.stride": "static",
+        "limits/ui.used": "static"
+      },
+      "features": {
+        "limits.altar_ui_layout": "static"
       }
     },
     "assets": {
@@ -4878,26 +5017,6 @@
         "repl.observe": "static"
       }
     },
-    "dev28-15a-net-admission": {
-      "level": "static",
-      "date": "2026-12-01",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "@net.account_kick": "static",
-        "@net.session_kick_command": "unresolved",
-        "net/SessionKickMachine": "static"
-      },
-      "constants": {
-        "net/gs.session": "static"
-      },
-      "features": {
-        "net.disconnect": "unresolved"
-      },
-      "unresolved": {
-        "@net.session_kick_command": "no match",
-        "net.disconnect": "needs @net.session_kick_command"
-      }
-    },
     "dev28-16b-tool-durability": {
       "level": "static",
       "date": "2026-12-01",
@@ -5616,8 +5735,8 @@
         "@ui/gemforge.modelFields": "static",
         "@ui/gemforge.socketFields": "static",
         "ui/GemForgeActions": "static",
-        "ui/GemForgeAffordSlot": "unresolved",
-        "ui/GemForgeAffordUpgrade": "unresolved",
+        "ui/GemForgeAffordSlot": "static",
+        "ui/GemForgeAffordUpgrade": "static",
         "ui/GemForgeCandidates": "static",
         "ui/GemForgeEnd": "static",
         "ui/GemForgeGemsCall": "static",
@@ -5639,6 +5758,7 @@
         "ui/gemforge.arrayData": "static",
         "ui/gemforge.mode": "static",
         "ui/gemforge.selected": "static",
+        "ui/gemforge.selectedView": "static",
         "ui/gemforge.socketCount": "static",
         "ui/gemforge.sockets": "static",
         "ui/gemforge.switchMap": "static",
@@ -5647,12 +5767,7 @@
       },
       "features": {
         "ui.gemforge.inspect": "static",
-        "ui.gemforge.sources": "unresolved"
-      },
-      "unresolved": {
-        "ui.gemforge.sources": "needs ui/GemForgeAffordSlot, ui/GemForgeAffordUpgrade",
-        "ui/GemForgeAffordSlot": "ui/GemForgeAffordSlot.find[0]: 0 matches",
-        "ui/GemForgeAffordUpgrade": "ui/GemForgeAffordUpgrade.find[0]: 0 matches"
+        "ui.gemforge.sources": "static"
       }
     },
     "gems-forge": {
@@ -6167,7 +6282,7 @@
         "@net.client_read": "static",
         "@net.create_fields": "static",
         "@net.create_game_drops": "static",
-        "@net.create_guard_shape": "unresolved",
+        "@net.create_guard_shape": "static",
         "@net.machine_lookup": "static",
         "@net.machines": "static",
         "@net.player_state_map": "static",
@@ -6178,6 +6293,7 @@
         "net/ClientReceive": "static",
         "net/CreateEntityReader": "static",
         "net/CreateTemplateCall": "static",
+        "net/CreateTemplateMiss": "static",
         "net/MachineLogin": "static",
         "net/ReplicationEnqueue": "static",
         "net/SendLoginResult": "static",
@@ -6197,6 +6313,7 @@
         "net/channel.mode": "static",
         "net/client.server_sockets": "static",
         "net/create.entity": "static",
+        "net/create.guid": "static",
         "net/create.parent": "static",
         "net/gc.sockets": "static",
         "net/gs.machine_count": "static",
@@ -6217,7 +6334,7 @@
       },
       "features": {
         "net.client": "static",
-        "net.client_guard": "unresolved",
+        "net.client_guard": "static",
         "net.client_ready": "static",
         "net.client_take": "static",
         "net.create_game_drops": "static",
@@ -6227,10 +6344,6 @@
         "net.kick": "static",
         "net.players": "static",
         "net.withhold": "static"
-      },
-      "unresolved": {
-        "@net.create_guard_shape": "no match",
-        "net.client_guard": "needs @net.create_guard_shape"
       }
     },
     "npcai": {
@@ -6669,6 +6782,21 @@
         "players.skills": "static"
       }
     },
+    "queries-water": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "queries/WaterInside": "static",
+        "queries/WaterServerUpdate": "static"
+      },
+      "constants": {
+        "queries/water.server_sim": "static"
+      },
+      "features": {
+        "queries.water": "static"
+      }
+    },
     "quests": {
       "level": "static",
       "date": "2026-12-01",
@@ -6778,19 +6906,17 @@
         "respec/Payer": "static",
         "respec/RespecPaid": "static",
         "respec/client.AltarCountRet": "static",
-        "respec/client.HeaderCountRet": "unresolved",
+        "respec/client.HeaderCountRet": "static",
         "respec/client.NodeCountRet": "static"
       },
       "constants": {
+        "respec/client.header.modrm": "static",
         "respec/client.ui.cost": "static",
         "respec/client.ui.item": "static",
         "respec/item": "static"
       },
       "features": {
         "crafting.respec_sources": "static"
-      },
-      "unresolved": {
-        "respec/client.HeaderCountRet": "respec/client.HeaderCountRet.find[0]: 0 matches"
       }
     },
     "rules": {
@@ -6798,6 +6924,8 @@
       "date": "2026-12-01",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@rules/AltarCursorMainLayout": "static",
+        "@rules/AltarRemovalTarget": "static",
         "@rules/FlightGravity.actor": "static",
         "@rules/FlightMover.actor": "static",
         "@rules/FlightMover.dynloco": "static",
@@ -6811,7 +6939,7 @@
         "@rules/GlideStep.xform": "static",
         "@rules/Input.camera": "static",
         "@rules/Input.mask": "static",
-        "@rules/Input.stick": "unresolved",
+        "@rules/Input.stick": "static",
         "@rules/Input.trigger": "static",
         "@rules/Loco.input": "static",
         "@rules/ResolveActorCollider.dynloco": "static",
@@ -6833,6 +6961,12 @@
         "@rules/client.NearSquared.check": "static",
         "@rules/client.NearTarget": "static",
         "rules/ActorStateTest": "static",
+        "rules/AltarCursorMain": "static",
+        "rules/AltarCursorMainReturn": "static",
+        "rules/AltarPlacementCapture": "static",
+        "rules/AltarPlacementFinal": "static",
+        "rules/AltarRemovalInhibitor": "static",
+        "rules/AltarRemovalLayout": "static",
         "rules/AmmoConsumed": "static",
         "rules/ApplyMaterials": "static",
         "rules/BuffConsumed": "static",
@@ -6891,6 +7025,19 @@
         "rules/client.PlayerUi": "static"
       },
       "constants": {
+        "rules/altar.bounds": "static",
+        "rules/altar.bounds_end": "static",
+        "rules/altar.helper_frame": "static",
+        "rules/altar.outer_locals": "static",
+        "rules/altar.query_item": "static",
+        "rules/altar.removal_handle": "static",
+        "rules/altar.removal_item": "static",
+        "rules/altar.removal_kind": "static",
+        "rules/altar.removal_point": "static",
+        "rules/altar.removal_registry": "static",
+        "rules/altar.removal_result": "static",
+        "rules/altar.removal_zones": "static",
+        "rules/altar.zones": "static",
         "rules/client.cam.distance": "static",
         "rules/client.cam.obj": "static",
         "rules/client.cam.offset": "static",
@@ -6954,6 +7101,8 @@
         "rules/xform.rotation": "static"
       },
       "features": {
+        "rules.active_altar_placement": "static",
+        "rules.active_altar_removal": "static",
         "rules.camera_check": "static",
         "rules.consume": "static",
         "rules.consume_buff": "static",
@@ -6982,9 +7131,6 @@
         "rules.shroud": "static",
         "rules.storage": "static",
         "rules.zone": "static"
-      },
-      "unresolved": {
-        "@rules/Input.stick": "no match"
       }
     },
     "saves": {
@@ -7151,6 +7297,67 @@
         "skills.shadow": "static",
         "skills.shadow_ui": "static",
         "skills.tree_load": "static"
+      }
+    },
+    "skills-canvas": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@skills/TreePage.states": "static",
+        "skills/TreePage": "static",
+        "skills/UiLayerBegin": "static",
+        "skills/UiLayerEnd": "static",
+        "skills/UiScopeClose": "static",
+        "ui/UiFrameState": "static",
+        "ui/UiStateIsNew": "static"
+      },
+      "constants": {
+        "skills/canvas.app_time": "static",
+        "skills/canvas.centre": "static",
+        "skills/canvas.entry_hash": "static",
+        "skills/canvas.entry_next": "static",
+        "skills/canvas.entry_record": "static",
+        "skills/canvas.from": "static",
+        "skills/canvas.glide_start": "static",
+        "skills/canvas.hash_hi": "static",
+        "skills/canvas.hash_lo": "static",
+        "skills/canvas.middle": "static",
+        "skills/canvas.node_system": "static",
+        "skills/canvas.pivot": "static",
+        "skills/canvas.probe_order": "static",
+        "skills/canvas.record_data": "static",
+        "skills/canvas.record_hash": "static",
+        "skills/canvas.record_size": "static",
+        "skills/canvas.scaled": "static",
+        "skills/canvas.state_size": "static",
+        "skills/canvas.store_buckets": "static",
+        "skills/canvas.store_mask": "static",
+        "skills/canvas.target": "static",
+        "skills/canvas.time_now": "static",
+        "skills/canvas.view_size": "static",
+        "skills/canvas.widget": "static",
+        "skills/canvas.zoom": "static",
+        "skills/node.id": "static",
+        "skills/node.position": "static",
+        "skills/node.type": "static",
+        "skills/probe.layer_flags": "static",
+        "skills/probe.layer_full": "static",
+        "skills/probe.layer_index": "static",
+        "skills/probe.text_hash": "static",
+        "skills/probe.text_len": "static",
+        "skills/probe.text_size": "static",
+        "skills/tree.canvas": "static",
+        "skills/tree.count": "static",
+        "skills/tree.entries": "static",
+        "skills/tree.entry_node": "static",
+        "skills/tree.entry_size": "static",
+        "skills/tree.hash_hi": "static",
+        "skills/tree.hash_lo": "static",
+        "skills/tree.state_size": "static"
+      },
+      "features": {
+        "skills.canvas": "static"
       }
     },
     "skills-client-view": {
@@ -7382,21 +7589,20 @@
       "symbols": {
         "@stations/client.UiActionStatus.fill": "static",
         "stations/client.AvailableListRet": "static",
-        "stations/client.AvailableOptionRet": "unresolved",
+        "stations/client.AvailableOptionRet": "static",
         "stations/client.AvailableRowRet1": "static",
         "stations/client.AvailableRowRet2": "static",
         "stations/client.UiActionStatus": "static",
         "stations/client.UiAvailableCount": "static",
         "stations/client.UiFixedSlotsCount": "static"
       },
-      "constants": {},
+      "constants": {
+        "stations/client.menu.stock_flag": "static",
+        "stations/client.option.menu_slot": "static"
+      },
       "features": {
         "stations.fill_ui": "static",
-        "stations.stock_ui": "unresolved"
-      },
-      "unresolved": {
-        "stations.stock_ui": "needs stations/client.AvailableOptionRet",
-        "stations/client.AvailableOptionRet": "stations/client.AvailableOptionRet.find[0]: 0 matches"
+        "stations.stock_ui": "static"
       }
     },
     "steamguard": {
@@ -7701,10 +7907,8 @@
         "ui/SystemMenuColumnOpened": "static",
         "ui/SystemMenuEntry": "static",
         "ui/SystemMenuSettings": "static",
-        "ui/UiFrameState": "static",
         "ui/UiNodeAlign": "static",
         "ui/UiPlaySound": "static",
-        "ui/UiStateIsNew": "static",
         "ui/UiStateNop": "static",
         "ui/UiVStack": "static"
       },
@@ -8276,6 +8480,51 @@
         "world.read_other": "static",
         "world.teleport": "static",
         "world.write": "static"
+      }
+    },
+    "world-area": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@world/DespawnGather.entry": "static",
+        "@world/DespawnGather.list": "static",
+        "@world/ObserverList.hot": "static",
+        "@world/ObserverList.send": "static",
+        "@world/SceneCellColumns": "static",
+        "@world/SceneCellUnload.cell": "static",
+        "world/DespawnCheck": "static",
+        "world/DespawnGather": "static",
+        "world/DespawnGatherReturn": "static",
+        "world/ObserverList": "static",
+        "world/SceneCellUnload": "static"
+      },
+      "constants": {
+        "world/cell.index": "static",
+        "world/cell_grid.columns": "static",
+        "world/gather_entry.id_from_end": "static",
+        "world/gather_entry.stride": "static",
+        "world/gather_entry.transform_from_end": "static",
+        "world/gather_list.capacity": "static",
+        "world/gather_list.count": "static",
+        "world/hot.count": "static",
+        "world/hot.stride": "static",
+        "world/scene_cell.size": "static",
+        "world/send_state.factor": "static",
+        "world/send_state.player": "static",
+        "world/send_state.stride": "static",
+        "world/send_states.count": "static",
+        "world/send_states.data": "static",
+        "world/storage.cell_grid": "static",
+        "world/storage.hot_set": "static",
+        "world/storage.hot_x": "static",
+        "world/storage.hot_z": "static",
+        "world/storage.send_states": "static"
+      },
+      "features": {
+        "world.keep_area.cells": "static",
+        "world.keep_area.creatures": "static",
+        "world.keep_area.relevance": "static"
       }
     }
   }

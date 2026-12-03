@@ -8,6 +8,7 @@ kiln_service(assets
     scan.cpp
     hooks.cpp
     store.cpp
+    carry.cpp
     image.cpp
     loaded.cpp
     loaded_prod.cpp

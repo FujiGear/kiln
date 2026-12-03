@@ -92,6 +92,21 @@ pub async fn server_stop(app: AppHandle, server_id: String) -> Result<TaskId, Er
     Ok(run_task(&app, "server_stop", "Stopping", server_id, crate::supervise::stop))
 }
 
+/// (0.2.0-dev.32.14) Keep running, on the notice of a server process this launcher cannot call its own run
+/// (`ServerStatus.stillRunning`): the process `pid` is this server's run from now on, without supervision, and the
+/// notice goes. Refused when `pid` is not what runs from the folder now (the page looks again).
+#[tauri::command]
+pub async fn server_keep_running(app: AppHandle, server_id: String, pid: u32) -> Result<ServerStatus, Error> {
+    blocking(move || {
+        let inst = instance::get(&server_id)?;
+        kiln_manage::server::adopt::keep(&inst, pid)?;
+        let s = kiln_manage::server::run::status(&inst)?;
+        emit_status(&app, &s);
+        Ok(s)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn server_restart(app: AppHandle, server_id: String) -> Result<TaskId, Error> {
     Ok(run_task(&app, "server_restart", "Restarting", server_id, crate::supervise::restart))

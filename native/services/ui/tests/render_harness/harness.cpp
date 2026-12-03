@@ -30,6 +30,7 @@
 #include "placeholders.h"
 #include "png.h"
 #include "raster.h"
+#include "render_texture.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_chrome.h"
 #include "services/kiln_ui_theme.h"
@@ -94,6 +95,19 @@ KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); 
 // kiln.preview's draw lookup is the game's renderer glue (character_preview.cpp): no character preview is published here,
 // so a preview image draws as its empty place (style.cpp's drawable)
 bool preview_texture(KilnHandle, uint64_t*) { return false; }
+// kiln.render's render textures are the overlay's Vulkan glue (render_texture.cpp): none exist here, so a texture's image
+// draws as its empty place and the table's members are stand-ins
+namespace rtex {
+bool texture_sample(KilnHandle, uint64_t*) { return false; }
+KilnResult KILN_CALL create(KilnOwner, uint32_t, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL capture(KilnHandle, const KilnRenderCapture*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL info(KilnHandle, KilnRenderTextureInfo*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL image(KilnHandle, KilnHandle*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL read(KilnHandle, uint8_t*, size_t, size_t*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderTextureStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace rtex
 // kiln.ui.widgets' input facts are input.cpp's in the game; here a scene chooses them (keyboard by default)
 KilnUiWidgetsInput g_harness_input = wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
 KilnResult input_widgets_input(KilnUiWidgetsInput* out) {

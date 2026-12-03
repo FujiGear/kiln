@@ -66,6 +66,15 @@ bool preview_texture(KilnHandle, uint64_t* tex_id) {
     *tex_id = g_preview_tex;
     return true;
 }
+// kiln.render's render textures' draw lookup (render_texture.cpp): what the fake captured (0: nothing yet)
+static uint64_t g_capture_tex = 0;
+namespace rtex {
+bool texture_sample(KilnHandle, uint64_t* tex_id) {
+    if (!g_capture_tex) return false;
+    *tex_id = g_capture_tex;
+    return true;
+}
+}  // namespace rtex
 }  // namespace kui
 
 namespace look = kui::look;
@@ -368,6 +377,22 @@ static void images() {
     const auto pending = kui::g_img_dead.size();
     kui::image_free(preview);
     CHECK(kui::g_img_dead.size() == pending && !kui::g_images.count(preview));
+    // kiln.render's render texture (0.2.0-dev.32.14): a record without pixels that draws its capture (render_texture.cpp)
+    const KilnHandle captured = kui::image_create_texture(7, 320, 180);
+    uint32_t cx = 1, cy = 1, cw = 0, ch = 0;
+    CHECK(captured && kui::image_opaque_rect(captured, &cx, &cy, &cw, &ch) && cx == 0 && cy == 0 && cw == 320 && ch == 180);
+    frame([&] {
+        ImGui::Begin("capture");
+        ImTextureRef texture;
+        CHECK(!kui::image_texture(captured, &texture));  // nothing captured yet: nothing drawn
+        kui::g_capture_tex = 0xCA7;
+        CHECK(kui::image_texture(captured, &texture) && texture.GetTexID() == 0xCA7);
+        kui::g_capture_tex = 0;
+        ImGui::End();
+    });
+    CHECK(kui::g_images.at(captured)->tex == nullptr);  // never uploaded
+    kui::image_free(captured);
+    CHECK(kui::g_img_dead.size() == pending && !kui::g_images.count(captured));
     // a 64 x 64 icon whose art is 32 x 48 at (16, 8); one with no art at all; a PNG-less 37 x 23 opaque one
     const auto art = icon_px(64, 64, 16, 8, 48, 56);
     const KilnHandle icon = kui::image_load_rgba(3, art.data(), 64, 64);

@@ -1078,7 +1078,25 @@ const KilnAssetsApi kTable = {
 // kiln.internal.assets v1 (kiln_assets_internal.h, review of G12): kiln.content rewrites registry.json's assets member when the
 // registry's generation moved since its last write
 uint64_t KILN_CALL t_registry_generation() { return store_registry_generation(); }
-const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation};
+uint32_t KILN_CALL t_carry_now(const void* data, size_t offset, size_t length) {
+    try {
+        return carry_now(data, offset, length);
+    } catch (...) {  // never throws across the table: a range that could not be carried now is carried by the next pass
+        return 0;
+    }
+}
+uint32_t KILN_CALL t_carry_scalars(const void* data, size_t offset, size_t length, size_t stride, size_t count) {
+    try {
+        return carry_scalars(data, offset, length, stride, count);
+    } catch (...) {  // never throws across the table
+        return 0;
+    }
+}
+const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
+                                              &t_carry_now, &t_carry_scalars};
+
+// The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
+void KILN_CALL on_unload(void*) { carry_unload(); }
 
 const KilnAssetsVfxApi kVfxTable = {
     {sizeof(KilnAssetsVfxApi), KILN_ASSETS_VFX_VERSION}, &op_vfx_budget, &op_vfx_set_capacity, &op_vfx_resource_put,
@@ -1178,6 +1196,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = KilnStr{KILN_ASSETS_SERVICE, sizeof(KILN_ASSETS_SERVICE) - 1};
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
+    info->on_unload = &on_unload;
+    // a stopping world parks the served copies' carrying (carry.cpp) before the game takes its resources down
+    carry_lifecycle(api, owner);
 
     KilnBuildInfo bi{sizeof bi};
     api->build_info(&bi);

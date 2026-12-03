@@ -1240,6 +1240,10 @@
         {
           "name": "queries.voxel_ray",
           "members": 1
+        },
+        {
+          "name": "queries.water",
+          "members": 3
         }
       ],
       "samples": [
@@ -1580,7 +1584,7 @@
         },
         {
           "name": "identity.entities",
-          "members": 5
+          "members": 8
         },
         {
           "name": "kiln.skills",
@@ -1887,6 +1891,10 @@
         {
           "name": "identity.entities",
           "members": 8
+        },
+        {
+          "name": "world.keep_area",
+          "members": 1
         },
         {
           "name": "world.tracked_writes",

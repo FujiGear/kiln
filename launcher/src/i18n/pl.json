@@ -2279,6 +2279,8 @@
       "stopToRestoreModsOff": "Zatrzymaj serwer, aby przywrócić tę kopię",
       "modsOff": "przed startem bez modów",
       "modsOffHint": "Zrobiona przed startem, który wczytał świat bez modów Kiln: zapis i dane świata Kiln sprzed tego startu.",
+      "newBuild": "przed nową wersją gry",
+      "newBuildHint": "Zrobiona przez Kiln przy pierwszym starcie wersji gry, której jeszcze nie sprawdził, zanim zadziałał jakikolwiek mod: zapis i dane świata Kiln sprzed tego startu.",
       "restore": "Przywróć",
       "title": "Kopie zapasowe",
       "subRunning": "Kopia zrobiona teraz powstaje zaraz po świeżym zapisie.",
@@ -2818,6 +2820,17 @@
         "none": "Jeszcze żadnych: każda zmiana zachowuje jedną.",
         "putBack": "Przywróć"
       }
+    },
+    "still": {
+      "title": "Z tego folderu wciąż działa serwer",
+      "noRecord": "Ten launcher go nie uruchomił: uruchomiono go ze Steam, ręcznie lub starszym launcherem. Zatrzymaj go albo zostaw go działającego jako ten serwer.",
+      "otherProcess": "Serwer uruchomiony przez ten launcher zakończył działanie, a z tego folderu działa teraz inny proces serwera. Zatrzymaj go albo zostaw go działającego jako ten serwer.",
+      "rights": "Działa z uprawnieniami, których ten launcher nie ma (uruchomiono go, gdy launcher działał jako administrator), więc Windows nie pozwala launcherowi go zamknąć. Zatrzymaj prosi Kiln na serwerze o zapis i zatrzymanie.",
+      "hidden": "Działa z uprawnieniami, których ten launcher nie ma, więc Windows nie pozwala launcherowi do niego zajrzeć. Zatrzymaj go albo zostaw go działającego jako ten serwer.",
+      "process": "Proces {pid}.",
+      "processStarted": "Proces {pid}, uruchomiony {time}.",
+      "keep": "Zostaw działający",
+      "keepFailed": "Nie udało się zostawić go działającego"
     }
   },
   "play": {
@@ -3881,7 +3894,8 @@
       "manual": "ręcznie",
       "restore": "przed przywróceniem",
       "withoutMods": "przed uruchomieniem bez modów",
-      "unverified": "przed niezweryfikowanym uruchomieniem"
+      "unverified": "przed niezweryfikowanym uruchomieniem",
+      "newBuild": "przed nową wersją gry"
     },
     "title": "Kopie zapasowe",
     "when": "Kiedy",

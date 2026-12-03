@@ -348,6 +348,39 @@ void publish_locked(const ResSnap* base, const ResSnap* delta) {
     delete old;  // the merged key lists it handed out stay: the game holds them
 }
 
+// KILN_ASSET_PUT_GAME_LAYOUT (carry.cpp): after a publication, tell carry.cpp what is served now for `k`. Carried: an override
+// of a game resource (the game's handle) whose bound items all carry the flag; a live item without it ends carrying for the key.
+void carry_sync_key_locked(const Key& k) {
+    const ResView* v = g_res.load(std::memory_order_acquire);
+    const Served* sv = v ? v->key(k) : nullptr;
+    const auto at = g_item_at.find(k);
+    if (!sv || sv->is_new || !sv->handle || at == g_item_at.end()) return carry_forget_locked(k);
+    bool flagged = false;
+    std::string off;
+    for (size_t i : at->second) {
+        const ResItem& it = g_items[i];
+        if (!it.bound || it.skipped) continue;
+        if (it.flags & KILN_ASSET_PUT_GAME_LAYOUT) flagged = true;
+        else if (off.empty())
+            off = "owner " + std::to_string(static_cast<unsigned long long>(it.owner)) + (it.mod.empty() ? "" : " (" + it.mod + ")") +
+                  " put it without KILN_ASSET_PUT_GAME_LAYOUT";
+    }
+    if (!flagged && !carry_tracked(k)) return;  // never carried: nothing to say
+    carry_served_locked(k, sv->handle, sv->data, sv->size, sv->registration, off.empty() ? nullptr : off.c_str());
+}
+
+// Every key that is carried, or has an item put with the flag (after a rebuild of the whole index).
+void carry_sync_all_locked() {
+    for (const Key& k : carry_keys())
+        if (!g_item_at.count(k)) carry_forget_locked(k);
+    for (const auto& [k, at] : g_item_at) {
+        bool any = carry_tracked(k);
+        for (size_t i : at)
+            if (g_items[i].flags & KILN_ASSET_PUT_GAME_LAYOUT) any = true;
+        if (any) carry_sync_key_locked(k);
+    }
+}
+
 // Everything again: a new base from every bound item, an empty delta.
 void rebuild_resources_locked() {
     auto* b = new ResSnap();
@@ -360,6 +393,7 @@ void rebuild_resources_locked() {
     for (const auto& it : g_items)
         if (it.bound) add_served(b, it, nullptr);
     publish_locked(b, new ResSnap());
+    carry_sync_all_locked();
 }
 
 // A bound item with a key no other item has, at the end of g_items: into a copy of the small delta; the base is built again when the
@@ -371,6 +405,7 @@ void add_resource_locked(const ResItem& it) {
     auto* d = new ResSnap(*cur->delta);
     add_served(d, it, cur->base);
     publish_locked(cur->base, d);
+    carry_sync_key_locked(it.key);
 }
 
 void rebuild_icons_locked() {
@@ -773,6 +808,23 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
             return KILN_ERR_UNAVAILABLE;
         }
     }
+    // KILN_ASSET_PUT_GAME_LAYOUT: the put is compared with this thread's read of the key (carry.cpp); a read lost to the caps
+    // refuses it before anything is added, so a composition is never compared with a copy it was not made from
+    struct PutEnd {
+        bool on = false;
+        ~PutEnd() {
+            if (on) carry_put_end();
+        }
+    } put_end;
+    if ((flags & KILN_ASSET_PUT_GAME_LAYOUT) && (flags & KILN_ASSET_PUT_OVERRIDE)) {
+        put_end.on = true;
+        if (!carry_put_begin(k)) {
+            LOGW("assets: owner %llu resource %s refused: its layer was composed over a read of the served copy that kiln.assets "
+                 "no longer keeps (too many reads open); read the resource again and put it again",
+                 static_cast<unsigned long long>(owner), key_str(k).c_str());
+            return KILN_ERR_UNAVAILABLE;
+        }
+    }
     KilnResult r = put_resource_locked(owner, k, data, len, flags, gen, mod);
     if (r != KILN_OK) return r;
     if (flags & KILN_ASSET_PUT_PIN) g_pinned.emplace(k, owner);
@@ -842,7 +894,8 @@ KilnResult op_resource_read(const KilnAssetKey* key, void* buffer, size_t cap, s
             if (const Served* sv = v->key(k)) {
                 if (out_len) *out_len = sv->size;
                 if (cap < sv->size) return KILN_ERR_BUFFER_TOO_SMALL;
-                std::memcpy(buffer, sv->data, sv->size);
+                // a copy kept in step: this thread's next put of the key is compared with this read (copied with its baseline)
+                if (!carry_note_read(sv->data, buffer, sv->size)) std::memcpy(buffer, sv->data, sv->size);
                 return KILN_OK;
             }
     }
@@ -870,6 +923,7 @@ KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* l
         ReadGuard g;
         if (const ResView* v = g_res.load(std::memory_order_acquire))
             if (const Served* sv = v->key(k)) {
+                carry_note_read(sv->data);  // a copy kept in step: this thread's next put of the key is compared with this read
                 *ptr = sv->data;  // the bytes are never freed
                 *len = sv->size;
                 return KILN_OK;
@@ -1414,7 +1468,7 @@ std::string store_status_json() {
     char b[384];
     std::snprintf(b, sizeof b, "\"resources\":%zu,\"resourcesNew\":%zu,\"resourcesOverride\":%zu,\"blobs\":%zu,\"icons\":%zu",
                   g_items.size(), new_res, over_res, g_blobs.size(), g_iconv.size());
-    return std::string(b) + "," + catalog_status_json();
+    return std::string(b) + "," + catalog_status_json() + "," + carry_status_json();
 }
 
 }  // namespace ka

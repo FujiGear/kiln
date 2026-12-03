@@ -2197,6 +2197,8 @@
       "stopToRestoreModsOff": "Pare o servidor para restaurar este backup",
       "modsOff": "antes de iniciar sem mods",
       "modsOffHint": "Feito antes de um início que carregou o mundo sem os mods do Kiln: o save e os registros do mundo do Kiln de antes desse início.",
+      "newBuild": "antes de uma nova versão do jogo",
+      "newBuildHint": "Feito pelo Kiln no primeiro início de uma versão do jogo que ele ainda não tinha verificado, antes de qualquer mod rodar: o save e os registros do mundo do Kiln de antes desse início.",
       "restore": "Restaurar",
       "title": "Backups",
       "subRunning": "Um backup agora é feito logo após um save novo.",
@@ -2728,6 +2730,17 @@
         "none": "Nenhum ainda: cada mudança guarda um.",
         "putBack": "Devolver"
       }
+    },
+    "still": {
+      "title": "Ainda há um servidor rodando a partir desta pasta",
+      "noRecord": "Este launcher não o iniciou: ele foi iniciado pela Steam, à mão ou por um launcher mais antigo. Pare-o ou deixe-o rodando como este servidor.",
+      "otherProcess": "O servidor que este launcher iniciou terminou, e agora outro processo de servidor roda a partir desta pasta. Pare-o ou deixe-o rodando como este servidor.",
+      "rights": "Ele roda com permissões que este launcher não tem (foi iniciado quando o launcher rodava como administrador), então o Windows não deixa o launcher encerrá-lo. Parar pede ao Kiln no servidor que salve e o pare.",
+      "hidden": "Ele roda com permissões que este launcher não tem, então o Windows não deixa o launcher examiná-lo. Pare-o ou deixe-o rodando como este servidor.",
+      "process": "Processo {pid}.",
+      "processStarted": "Processo {pid}, iniciado {time}.",
+      "keep": "Deixar rodando",
+      "keepFailed": "Não foi possível deixá-lo rodando"
     }
   },
   "play": {
@@ -3741,7 +3754,8 @@
       "manual": "manual",
       "restore": "antes de restaurar",
       "withoutMods": "antes de iniciar sem mods",
-      "unverified": "antes de um início não verificado"
+      "unverified": "antes de um início não verificado",
+      "newBuild": "antes de uma nova versão do jogo"
     },
     "title": "Backups",
     "when": "Quando",

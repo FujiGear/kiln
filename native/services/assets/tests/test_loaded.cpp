@@ -901,6 +901,62 @@ void test_write_refusals() {
     g_served[id_bytes(g_entries[2].key)] = {{1, 2, 3, 4}, false};
     CHECK(write_u32(s, 2, before, 4, 1u, r) == KILN_ECS_ERR_NOT_WRITABLE && r.why_code == KILN_ECS_WRITE_WHY_NOT_PLAIN);
     g_served.clear();
+    // served-knowledge-writes (0.2.0-dev.32.14): a served key kiln.assets keeps in step with the game's copy
+    // (KILN_ASSET_PUT_GAME_LAYOUT) takes the write in the served copy, never through the gate; its answers as kiln.assets gives them
+    {
+        static int answer = ka::loaded::kNotCarried, asked = 0;
+        static std::size_t seen_offset = 0;
+        static std::uint64_t seen_expected = 0, seen_desired = 0, seen_session = 0;
+        auto c = s;
+        c.served_exchange = +[](void*, const KilnAssetKey&, const void*, std::size_t, std::size_t offset, std::uint32_t, std::uint64_t expected,
+                                std::uint64_t desired, std::uint64_t* observed, std::uint64_t expected_session) -> int {
+            ++asked, seen_offset = offset, seen_expected = expected, seen_desired = desired, seen_session = expected_session;
+            *observed = expected;
+            return answer;
+        };
+        std::uint32_t old_bits = 0;
+        std::memcpy(&old_bits, before.data() + 4, 4);
+        g_served[id_bytes(g_entries[2].key)] = {{1, 2, 3, 4}, false};
+        const int commits = g_commits.load();
+        answer = ka::loaded::kWritten;
+        r = reply();
+        CHECK(write_u32(c, 2, before, 4, 0x01020304u, r) == KILN_OK && r.status == KILN_ECS_OK &&
+              r.flags == (KILN_MUTATION_WRITTEN | KILN_MUTATION_CONFIRMED) && r.session == 77 && r.step == 5);
+        CHECK(asked == 1 && seen_offset == 4 && seen_expected == old_bits && seen_desired == 0x01020304u && seen_session == 77);
+        CHECK(g_commits == commits + 1 && g_last_commit.offset == 4 && g_last_commit.before == old_bits && g_last_commit.after == 0x01020304u);
+        CHECK(g_acquires == acquires && current(2) == before);  // no gate, the game's copy untouched
+        answer = ka::loaded::kConflict;
+        r = reply();
+        CHECK(write_u32(c, 2, before, 4, 1u, r) == KILN_ECS_ERR_CONFLICT && r.why_code == KILN_ECS_WRITE_WHY_COMPARE && g_commits == commits + 1);
+        answer = ka::loaded::kStale;  // the session ended while the write waited for kiln.assets' lock: nothing written
+        r = reply();
+        CHECK(write_u32(c, 2, before, 4, 1u, r) == KILN_ECS_ERR_STALE && r.why_code == KILN_ECS_WRITE_WHY_REF && g_commits == commits + 1);
+        answer = ka::loaded::kRefused;  // a word a Kiln layer set, or no carried numeric scalar
+        r = reply();
+        CHECK(write_u32(c, 2, before, 4, 1u, r) == KILN_ECS_ERR_NOT_WRITABLE && r.why_code == KILN_ECS_WRITE_WHY_NOT_PLAIN);
+        answer = ka::loaded::kNotCarried;  // an override kiln.assets does not keep in step (a mod's own bytes)
+        r = reply();
+        CHECK(write_u32(c, 2, before, 4, 1u, r) == KILN_ECS_ERR_NOT_WRITABLE && r.why_code == KILN_ECS_WRITE_WHY_NOT_PLAIN);
+        answer = ka::loaded::kWritten;  // a mod's new resource: never asked
+        g_served[id_bytes(g_entries[2].key)] = {{1, 2, 3, 4}, true};
+        const int asks = asked;
+        r = reply();
+        CHECK(write_u32(c, 2, before, 4, 1u, r) == KILN_ECS_ERR_NOT_WRITABLE && asked == asks && g_commits == commits + 1);
+        CHECK(g_acquires == acquires);
+        // A world transition while the served copy is sampled must not write into the next session.
+        answer = ka::loaded::kWritten;
+        g_served[id_bytes(g_entries[2].key)] = {before, false};
+        c.served = +[](void* user, const KilnAssetKey& key, std::vector<std::uint8_t>* out, bool* is_new) {
+            const bool found = served(user, key, out, is_new);
+            ++g_server_session;
+            return found;
+        };
+        const int asks_before_session_change = asked;
+        r = reply();
+        CHECK(write_u32(c, 2, before, 4, 1u, r) == KILN_ECS_ERR_STALE && asked == asks_before_session_change);
+        g_server_session = 77;
+        g_served.clear();
+    }
     // another session, none
     g_server_session = 78;
     r = reply();

@@ -567,6 +567,8 @@ pub fn remove(id: &str, delete_files: bool) -> Result<()> {
             std::fs::remove_file(&f).map_err(crate::util::io_at(&f, "deleting"))?;
         }
     }
+    // the run record of its last run (adopt.rs): a later server with this id starts with none
+    super::adopt::forget(&s);
     Ok(())
 }
 

@@ -79,6 +79,7 @@ internal static unsafe class UiEngine
     private static UiScreen[] _screens = [];
     private static readonly List<UiImage> Images = new();
     private static readonly List<UiCharacterPreview> Previews = new();
+    private static readonly List<RenderTexture> Textures = new();
     internal static long ScreenOrder;
     private static HudLine[] _hud = [];
     private static (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] _configPages = [];
@@ -223,6 +224,25 @@ internal static unsafe class UiEngine
         catch
         {
             preview.Dispose(); // allocation raced owner retirement: never orphan the native handle
+            throw;
+        }
+    }
+
+    internal static void TrackTexture(RenderTexture texture)
+    {
+        try
+        {
+            UiModCalls.Watch(texture.Owner);
+            lock (Textures)
+            {
+                UiModCalls.RequireAlive(texture.Owner);
+                Textures.RemoveAll(t => t.Disposed);
+                Textures.Add(texture);
+            }
+        }
+        catch
+        {
+            texture.Dispose(); // allocation raced the owner's unload: never orphan the native texture
             throw;
         }
     }
@@ -400,6 +420,13 @@ internal static unsafe class UiEngine
             Previews.RemoveAll(p => ReferenceEquals(p.Owner, mod));
         }
         foreach (var p in previews) p.Dispose();
+        RenderTexture[] textures;
+        lock (Textures)
+        {
+            textures = Textures.Where(t => ReferenceEquals(t.Owner, mod)).ToArray();
+            Textures.RemoveAll(t => ReferenceEquals(t.Owner, mod));
+        }
+        foreach (var t in textures) t.Dispose();
         UiWheel.RemoveOwnedBy(mod);
         UiThemes.RemoveOwnedBy(mod);
         Ui.Menus.RemoveOwnedBy(mod);

@@ -632,6 +632,34 @@ public sealed unsafe class RenderDraw
         var h = height > 0 ? height : image.Height;
         Image(image, x - w / 2, y - h / 2, x + w / 2, y + h / 2, tint);
     }
+
+    /// <summary>An image over any four-cornered area (since 0.2.0-dev.32.14): its top left, top right, bottom right and
+    /// bottom left corners at <paramref name="a"/>, <paramref name="b"/>, <paramref name="c"/> and <paramref name="d"/>
+    /// (pixels). The picture is spread over the quad's two triangles without perspective: split a large slanted area into
+    /// cells (as <see cref="WorldDraw.Image"/> does). Draws nothing without kiln.render v6 (<see cref="Render.WorldImageCapability"/>).</summary>
+    public void ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color? tint = null) =>
+        ImageQuad(image, a, b, c, d, new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1), tint);
+
+    /// <summary><see cref="ImageQuad(UiImage, Vector2, Vector2, Vector2, Vector2, Color?)"/> with each corner's texture
+    /// coordinates (0..1 across the image): part of an image on the quad. Since 0.2.0-dev.32.14.</summary>
+    public void ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD,
+        Color? tint = null)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        if (T == null) return;
+        var px = MathF.Max(Vector2.Distance(a, c), Vector2.Distance(b, d));
+        var handle = image.Item is { } item ? ItemIcons.Handle(item, px, out _, out _) : image.Handle;
+        if (handle != 0) Quad(handle, a, b, c, d, uvA, uvB, uvC, uvD, (tint ?? Color.White).Rgba);
+    }
+
+    internal void Quad(ulong handle, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD, uint rgba)
+    {
+        var t6 = T != null ? RenderNative.T6 : null;
+        if (t6 == null || t6->ImageQuad == null) return;
+        float* xy = stackalloc float[8] { a.X, a.Y, b.X, b.Y, c.X, c.Y, d.X, d.Y };
+        float* uv = stackalloc float[8] { uvA.X, uvA.Y, uvB.X, uvB.Y, uvC.X, uvC.Y, uvD.X, uvD.Y };
+        t6->ImageQuad(handle, xy, uv, rgba);
+    }
 }
 
 /// <summary>Drawing at world positions (metres) with the frame's camera. Nothing is drawn while the camera is not valid,
@@ -780,6 +808,67 @@ public sealed class WorldDraw
         return true;
     }
 
+    /// <summary>An image on a flat rectangle in the world (since 0.2.0-dev.32.14): centred on <paramref name="center"/>,
+    /// <paramref name="width"/> metres along <paramref name="right"/> and <paramref name="height"/> metres along
+    /// <paramref name="up"/> (directions, normalised here; the image's top edge is on the <paramref name="up"/> side, its
+    /// left on the other side of <paramref name="right"/>). A <see cref="RenderTexture"/>'s image shows a captured picture
+    /// there: a window to where it was taken. It is drawn in Kiln's overlay over the game's 3D view, so nothing in the
+    /// world hides it, and split into cells (up to 16 x 16) so its perspective holds; cells reaching behind the camera
+    /// are left out. Returns true when any of it was drawn or would have been (a game menu hides <see cref="RenderFrameEvent.World"/>);
+    /// false without a camera, kiln.render v6 (<see cref="Render.WorldImageCapability"/>), a usable plane or anything in
+    /// front of the camera.</summary>
+    public bool Image(UiImage image, WorldPosition center, Vector3 right, Vector3 up, float width, float height, Color? tint = null)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        if (!Ready || !RenderNative.HasImageQuad || !(width > 0) || !(height > 0) || !float.IsFinite(width) || !float.IsFinite(height)) return false;
+        if (!(right.LengthSquared() > 1e-12f) || !(up.LengthSquared() > 1e-12f) || !float.IsFinite(right.LengthSquared()) ||
+            !float.IsFinite(up.LengthSquared())) return false;
+        var r = Vector3.Normalize(right) * width;
+        var u = Vector3.Normalize(up) * height;
+        var origin = new WorldPosition(center.X - r.X / 2 + u.X / 2, center.Y - r.Y / 2 + u.Y / 2, center.Z - r.Z / 2 + u.Z / 2);
+        var cam = Cam;
+        // the plane's corners on screen choose the cells: about one per 96 pixels of its longest side, 1..16
+        Span<Vector2> corner = stackalloc Vector2[4];
+        var front = 0;
+        for (var i = 0; i < 4; i++)
+        {
+            float cu = i is 1 or 2 ? 1 : 0, cv = i >= 2 ? 1 : 0;
+            if (Point(cam, origin, r, u, cu, cv, out corner[i])) front++;
+        }
+        if (front == 0) return false;
+        var span = MathF.Max(MathF.Max(Vector2.Distance(corner[0], corner[2]), Vector2.Distance(corner[1], corner[3])), 1);
+        var n = front < 4 ? 16 : Math.Clamp((int)MathF.Ceiling(span / 96), 1, 16);
+        var handle = image.Item is { } item ? ItemIcons.Handle(item, span, out _, out _) : image.Handle;
+        if (handle == 0) return false;
+        Span<Vector2> grid = stackalloc Vector2[(n + 1) * (n + 1)];
+        Span<bool> ok = stackalloc bool[(n + 1) * (n + 1)];
+        for (var y = 0; y <= n; y++)
+            for (var x = 0; x <= n; x++)
+                ok[y * (n + 1) + x] = Point(cam, origin, r, u, (float)x / n, (float)y / n, out grid[y * (n + 1) + x]);
+        var rgba = (tint ?? Color.White).Rgba;
+        var drawn = false;
+        for (var y = 0; y < n; y++)
+            for (var x = 0; x < n; x++)
+            {
+                int i00 = y * (n + 1) + x, i10 = i00 + 1, i01 = i00 + n + 1, i11 = i01 + 1;
+                if (!ok[i00] || !ok[i10] || !ok[i11] || !ok[i01]) continue;
+                drawn = true;
+                if (!Submits) continue;
+                float u0 = (float)x / n, u1 = (float)(x + 1) / n, v0 = (float)y / n, v1 = (float)(y + 1) / n;
+                D.Quad(handle, grid[i00], grid[i10], grid[i11], grid[i01], new Vector2(u0, v0), new Vector2(u1, v0), new Vector2(u1, v1),
+                    new Vector2(u0, v1), rgba);
+            }
+        return drawn;
+    }
+
+    // a point of the plane (s along right, t along down from the top left) on screen; false behind the camera
+    private bool Point(in RenderCamera cam, WorldPosition origin, Vector3 right, Vector3 up, float s, float t, out Vector2 screen)
+    {
+        var p = new WorldPosition(origin.X + right.X * s - up.X * t, origin.Y + right.Y * s - up.Y * t, origin.Z + right.Z * s - up.Z * t);
+        var (x, y, z) = cam.ToCameraSpace(p);
+        return RenderMath.ProjectCamera(cam, x, y, z, _frame.Width, _frame.Height, out screen, out _);
+    }
+
     /// <summary>A line between two world points, cut where it passes behind the camera.</summary>
     public void Line(WorldPosition a, WorldPosition b, Color color, float thickness = 2)
     {
@@ -830,7 +919,7 @@ public sealed class WorldDraw
 
 /// <summary>Render events, the game's camera and frame diagnostics (client).</summary>
 [ClientOnly]
-public static class Render
+public static partial class Render
 {
     /// <summary>Render events and drawing work in this process (a game client with Kiln's overlay).</summary>
     public static bool Available => RenderNative.Available && UiNative.Available;

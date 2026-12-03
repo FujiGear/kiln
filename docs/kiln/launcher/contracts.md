@@ -47,6 +47,7 @@ Machine-readable copies:
 | `kiln-modpack.json` (modpack root) | modpack build (format 1), pack build (format 2, a Crucible `.kilnpack`: [crucible.md](crucible.md)) | launcher | `kiln-modpack.schema.json`, `examples/kiln-modpack.json`, `examples/kiln-pack.json` |
 | `profiles/<pid>/pack/instance.json` (+ `base/`, `undo/`) | launcher (Crucible pack install/update) | launcher | `kiln-pack-instance.schema.json`, `examples/kiln-pack-instance.json` |
 | `<game>/kiln/state/boot.json` | kiln-core | launcher | `state-boot.schema.json`, `examples/state-boot.json` |
+| `<game>/kiln/backups/new-build/<stamp>-<sha12>/` (+ `backup.json`), `builds/<exe sha256>.json` | kiln-core (0.2.0-dev.32.14, `native/core/src/save_backup.h`): at the first start of a game build with no verified record, before any hook, client and server, any start; the newest 3 kept (kiln.json `new_build_backup`) | launcher (Saves Backups, a server's Backups page), restore | the save backup format below (`backup.json` format 1, reason `launch`, `newBuild` = the exe's SHA-256, `gameId` `client` or `server`); `schema/fixtures/save-backup/` |
 | `<game>/kiln/state/progress.json` | kiln-core (dev.27; services, plugins and Kiln.Host report through kiln.progress v2) | launcher, server operators | `state-progress.schema.json`, `examples/state-progress.json`; section "Start progress" below |
 | `<game>/kiln/state/mods.json` | Kiln.Host | launcher | `state-mods.schema.json`, `examples/state-mods.json` |
 | `<game>/kiln/state/roster-refused.json` (`.last.json` after the next start) | kiln.knowledge (0.2.0-dev.29), when the mods' NPC roster stops the start | launcher, server operators | `state-roster-refused.schema.json`, `examples/state-roster-refused.json`; section 5.9 |
@@ -1329,7 +1330,11 @@ cooks nothing); `vanilla` and `no-mods`, nothing. Neither step refuses the start
    Backup, pruning, deletion and restore share an exclusive lock. KEEP is still 10 automatic backups, including the
    protected pre-restore backup and the oldest backup marked `withoutMods`. That oldest recovery copy stays until the
    player explicitly deletes it: later starts without mods may only back up the already-damaged world, not replace its
-   one pre-damage recovery copy. Manual backups remain outside KEEP.
+   one pre-damage recovery copy. Manual backups remain outside KEEP. (0.2.0-dev.32.14) The list and restore also take
+   the core's backups in the game folder (`<game>/kiln/backups/new-build/`, made at the first start of a build with no
+   verified record, from Steam's Play button too): `SaveBackup.newBuild` is that exe's SHA-256, any `gameId` there counts
+   as this game's, a restore's pre-restore backup goes to the launcher's own set, and the launcher never prunes that
+   folder (the core keeps its newest 3); Delete removes one.
 4. Through Steam (the default for Steam's own copy): open `steam://rungameid/1203620` (xdg-open / ShellExecute). Never
    write Steam's config. Directly (dev.29.17; the default for a folder no Steam library knows, `GameInstall.source`
    `manual` and `library` null, else the player's `start` in the install record): the launcher starts the folder's
@@ -1503,7 +1508,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | logs | `report_note` | note: "opened" \| "dialogCancelled" \| "dialogChosen" \| "dialogFailed" \| "saveToDownloads" \| "failed", detail?: string | null (records the window's report actions and dialog errors in launcher.log) |
 | logs | `report_summary` | target: LogTarget \| null | string (the short summary for a post, redacted like the zip) |
 | saves | `saves_list` | gameId | `SaveSlot[]` |
-| saves | `saves_backups` | gameId | `SaveBackup[]` |
+| saves | `saves_backups` | gameId | `SaveBackup[]` (0.2.0-dev.32.14: with the core's backups before a new game version's first start, `newBuild` set) |
 | saves | `saves_backup` | gameId, note: string \| null | `SaveBackup` |
 | saves | `saves_restore` | gameId, backupId: string | null (game_running while it runs) |
 | saves | `saves_delete` | gameId, backupId: string | null |
@@ -1525,9 +1530,10 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | server | `server_create` | spec: ServerSpec | `TaskId` -> `ServerInstance` |
 | server | `server_import` | dir: string, name: string | `ServerInstance` |
 | server | `server_remove` | serverId, deleteFiles: boolean | null |
-| server | `server_status` | serverId | `ServerStatus` (+ `installed`: the Kiln runtime in the server folder from its receipt, else a hand-placed Kiln proxy's version or `"unknown"`; null without Kiln and for remote servers) |
+| server | `server_status` | serverId | `ServerStatus` (+ `installed`: the Kiln runtime in the server folder from its receipt, else a hand-placed Kiln proxy's version or `"unknown"`; null without Kiln and for remote servers; + `stillRunning` (0.2.0-dev.32.14): `{pid, started, why}` when a server process runs from the folder that the launcher cannot plainly call its own run, `why` one of `noRecord`, `otherProcess`, `rights`, `hidden`; absent otherwise) |
 | server | `server_start` | serverId | `TaskId` -> `ServerStatus` |
 | server | `server_stop` | serverId | `TaskId` -> `ServerStatus` |
+| server | `server_keep_running` | serverId, pid: number | `ServerStatus`; (0.2.0-dev.32.14) Keep running on the still-running notice: the process `pid` (`ServerStatus.stillRunning.pid`) is the server's run from now on, without supervision, and the notice goes. `conflict` when another process runs from the folder now, `not_found` when none does |
 | server | `server_restart` | serverId | `TaskId` -> `ServerStatus` |
 | server | `server_update` | serverId | `TaskId` -> string \| null (new build id) |
 | server | `server_deploy` | serverId, version: string | `TaskId` -> `InstallReceipt` + `changedBackedUp`, `backup` (as `runtime_install`) |
@@ -1551,7 +1557,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | server | `rented_apply` | serverId, planId | `TaskId` -> {plan, backup?, status: RentedStatus} (Kiln: RentedStatus); `conflict` when the plan is no longer waiting or the host changed since |
 | server | `rented_discard` | serverId | null |
 | server | `rented_backups` | serverId | {name, created, title, units: {path, present}[]}[] |
-| server | `server_backups` | serverId | `ServerBackup[]` (`source`: `kilnctl` tarball, `kiln` Kiln.Saves, since 0.2.0-dev.32.9 `mods-off`: `<backups>/<id>-before-mods-off/<stamp>/`, made by a start whose world loads without Kiln's mods, named `before-mods-off-<stamp>` (`before-restore-<stamp>`: what a restore of one replaced), restored only with the server stopped, file by file after a backup of what it replaces) |
+| server | `server_backups` | serverId | `ServerBackup[]` (`source`: `kilnctl` tarball, `kiln` Kiln.Saves, since 0.2.0-dev.32.9 `mods-off`: `<backups>/<id>-before-mods-off/<stamp>/`, made by a start whose world loads without Kiln's mods, named `before-mods-off-<stamp>` (`before-restore-<stamp>`: what a restore of one replaced), restored only with the server stopped, file by file after a backup of what it replaces; since 0.2.0-dev.32.14 `new-build`: `<server>/kiln/backups/new-build/<stamp>-<sha12>/`, made by kiln-core at the first start of a server build with no verified record, named `new-build-<id>` (`new-build-before-restore-<stamp>`: what a restore of one replaced, in the same folder), restored the same way) |
 | server | `server_backup_create` | serverId | `TaskId` -> `ServerBackup` |
 | server | `server_backup_restore` | serverId, name: string | `TaskId` -> null |
 | server | `server_query` | serverId | `ServerQuery` |

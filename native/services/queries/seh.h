@@ -9,6 +9,8 @@ namespace kq {
 // Structured-exception guards around every read of game memory and the one call into the game. False: it faulted.
 bool seh_copy(uintptr_t address, void* out, size_t n);
 bool seh_ray(uintptr_t fn, void* hit, uintptr_t grid, const float* from, const float* to, const uint8_t* options, unsigned long* code);
+// queries/WaterInside(resource, const i64 position[3]): *inside is its answer (since 0.2.0-dev.32.14)
+bool seh_water(uintptr_t fn, void* resource, const int64_t* position, uint8_t* inside, unsigned long* code);
 }  // namespace kq
 #endif
 

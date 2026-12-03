@@ -132,6 +132,7 @@ bool boot_append(Root, const TType*, const std::string& path, const std::vector<
 namespace {
 using namespace kc;
 int checks = 0, put_count = 0;
+uint32_t put_flags = 0;  // the last put's flags
 bool put_fail = false;
 struct Res { uint32_t value, marks; } vanilla{10, 0}, patched{};
 size_t patched_len = 0;
@@ -709,8 +710,9 @@ int main() {
         asset.header.size = sizeof(asset);
         asset.when_resources_ready = [](void(KILN_CALL*)(void*), void*) -> KilnResult { return KILN_OK; };
         asset.resource_data = [](const KilnAssetKey*, const void** data, size_t* len) -> KilnResult { *data = &vanilla; *len = sizeof vanilla; return KILN_OK; };
-        asset.resource_put = [](KilnOwner, const KilnAssetKey*, const void* data, size_t len, uint32_t) -> KilnResult {
+        asset.resource_put = [](KilnOwner, const KilnAssetKey*, const void* data, size_t len, uint32_t flags) -> KilnResult {
             if (put_fail) return KILN_ERR_UNAVAILABLE;
+            put_flags = flags;
             if (len >= sizeof patched) std::memcpy(&patched, data, sizeof patched);
             patched_len = len;
             ++put_count; return KILN_OK;
@@ -723,6 +725,8 @@ int main() {
         check(plan.ok, "normal prepare succeeds"); active = plan.plan;
         apply(nullptr);
         check(put_count == 1 && patched.value == 42 && vanilla.value == 10, "published readiness writes the override, preserves vanilla");
+        check(put_flags == (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT),
+              "the patched copy keeps the game's layout: kiln.assets keeps it in step with the game's copy (served-knowledge-writes)");
         plan.destroy(plan.plan); active = nullptr;
         // The structural edits' shapes (their bytes: bootstruct_test.cpp).
         auto one = [&](nlohmann::json doc) { return accepted(docs_of({{"a", "k", doc}})); };

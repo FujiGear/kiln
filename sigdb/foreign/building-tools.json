@@ -144,7 +144,8 @@
       "source": "src/main.cpp SIG_UI_END_BOX",
       "feature": "its menu (required)",
       "kiln": {
-        "ui/UiFrameEnd": "not hooked: kiln-ui calls it"
+        "ui/UiFrameEnd": "not hooked: kiln-ui calls it",
+        "skills/UiScopeClose": "not hooked: kiln-skills calls it (skills.canvas closes the widget scope it opens on the skill-tree page; the same function as ui/UiFrameEnd)"
       }
     },
     {

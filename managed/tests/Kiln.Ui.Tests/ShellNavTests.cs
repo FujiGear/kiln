@@ -174,7 +174,7 @@ public sealed class RouteAndFocusTests
         Assert.Equal(ShellEntry.Pushed, n.TakeEntry());
         Assert.True(n.TakeDefaultFocus());  // a form never seen: its first field
         n.Focused("field:radius");
-        Assert.Equal(ShellBackStep.Popped, n.Back(false, false, navVisible: true));
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false));
         Assert.Equal("", n.Route);
         Assert.Equal(ShellEntry.Returned, n.TakeEntry());
         Assert.True(n.TakeFocus("owner:flame-altars"));
@@ -233,70 +233,45 @@ public sealed class BackTests
     }
 
     [Fact]
-    public void TheOrderIsModalPageRouteRailClose()
+    public void TheOrderIsModalPageRouteClose()
     {
         var n = Opened(ShellSection.Settings);
         n.Push("owner/kiln");
         n.Focused("field:look");
-        Assert.Equal(ShellBackStep.Modal, n.Back(modalTookIt: true, pageTookIt: true, navVisible: true));
-        Assert.Equal(ShellBackStep.Page, n.Back(false, pageTookIt: true, navVisible: true));
+        Assert.Equal(ShellBackStep.Modal, n.Back(modalTookIt: true, pageTookIt: true));
+        Assert.Equal(ShellBackStep.Page, n.Back(false, pageTookIt: true));
         Assert.Equal(1, n.Depth);
-        Assert.Equal(ShellBackStep.Popped, n.Back(false, false, true));
-        Assert.Equal(ShellBackStep.ToRail, n.Back(false, false, true));
-        Assert.Equal(ShellZone.Rail, n.Zone);
-        Assert.True(n.TakeRailFocus());
-        Assert.False(n.TakeRailFocus());
-        Assert.Equal(ShellBackStep.Close, n.Back(false, false, true));
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false));
+        Assert.Equal(ShellBackStep.Close, n.Back(false, false));
         Assert.True(n.IsOpen);  // the caller closes (motion, sound)
     }
 
+    /// <summary>GitHub kiln#182: after the controller moved through the menu, Esc / B did not close it. Back moved the focus to
+    /// the rail first; and Dear ImGui's own navigation clears the focus on that same Esc / B at the frame's start, so the rail
+    /// had lost it before the shell looked, and every later press "moved to the rail" again (until a mouse move). Back never
+    /// just moves the focus: with nothing open the first press closes, wherever the focus is.</summary>
     [Fact]
-    public void AMousePlayersEscClosesFromThePagesRoot()
+    public void ControllerBackClosesOnTheFirstPressWhereverTheFocusIs()
     {
-        var n = Opened(ShellSection.Keys);
-        n.Focused("bind:0:keys");
-        Assert.Equal(ShellBackStep.Close, n.Back(false, false, navVisible: false));
+        var n = Opened(ShellSection.Mods);
+        n.Focused("mod:flame-altars");  // the controller's focus on a row of the page
+        Assert.Equal(ShellBackStep.Close, n.Back(false, false));
+        Assert.False(ShellNav.Unwound(ShellBackStep.Close));
     }
 
     [Fact]
-    public void FocusOnTheRailClosesOnTheNextBack()
+    public void ANestedLevelClosesFirstAndTheMenuOnTheNextPress()
     {
-        var n = Opened(ShellSection.Tools);
-        n.RailFocused(ShellSection.Tools);
-        Assert.Equal(ShellBackStep.Close, n.Back(false, false, navVisible: true));
+        var n = Opened(ShellSection.Settings);
+        n.Push("owner/kiln");
+        n.Focused("field:look");
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false));
+        Assert.True(ShellNav.Unwound(ShellBackStep.Popped));
+        Assert.Equal(ShellBackStep.Close, n.Back(false, false));
     }
 
     [Fact]
-    public void FocusThatLeftTheRailForAPageThatDoesNotReportItStepsToTheRailAgain()
-    {
-        // today's pages never report their focus: after Back moved it to the rail and the player went back into the page,
-        // the shell saw the rail lose it (KilnShell.Rail) and the next Back goes to the rail again instead of closing
-        var n = Opened(ShellSection.Keys);
-        Assert.Equal(ShellBackStep.ToRail, n.Back(false, false, true));
-        n.LeftRail();  // the rail had not taken the asked focus yet: still on its way there
-        Assert.Equal(ShellZone.Rail, n.Zone);
-        Assert.True(n.TakeRailFocus());
-        n.RailFocused(ShellSection.Keys);
-        n.LeftRail();
-        Assert.Equal(ShellZone.Content, n.Zone);
-        Assert.Equal(ShellBackStep.ToRail, n.Back(false, false, true));
-    }
-
-    [Fact]
-    public void BackDoesNothingWhileClosed() => Assert.Equal(ShellBackStep.None, new ShellNav().Back(true, true, true));
-
-    [Fact]
-    public void ASwitchBringsTheFocusBackIntoThePage()
-    {
-        var n = Opened();
-        n.Focused("mod:a");
-        Assert.Equal(ShellBackStep.ToRail, n.Back(false, false, true));
-        n.TakeRailFocus();
-        Assert.True(n.Step(1));
-        Assert.Equal(ShellZone.Rail, n.Zone);  // the rail keeps it until the page takes the asked focus
-        Assert.True(n.TakeDefaultFocus());
-        Assert.Equal(ShellZone.Content, n.Zone);
-    }
+    public void BackDoesNothingWhileClosed() => Assert.Equal(ShellBackStep.None, new ShellNav().Back(true, true));
 }
 
 public sealed class MotionTests

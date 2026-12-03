@@ -430,6 +430,57 @@ void store_owner_retired(KilnOwner owner);
 void store_drain_retired();  // runs that revert now if one is due (may wait: not from a reader or the observer)
 bool store_cleanup_idle();   // no revert due and no cleanup thread running (the host test)
 
+// ---- an override that keeps the game's layout follows the game's copy (carry.cpp; KILN_ASSET_PUT_GAME_LAYOUT, 0.2.0-dev.32.14) ----
+// store.cpp, under g_mu, after a publication: `key` is served now as `served` (size bytes, the put `registration`) for the
+// game's `handle`; off_why: a live item of the key was put without the flag (who and why, for kiln.log), else nullptr. A key
+// carried before keeps its claims; a newer put (on the putting thread) claims the words its layer changed from the read it
+// composed over (carry_note_read), an older item served again is brought in step with the game's copy outside the claims. A
+// key never carried starts from the game's copy now: the words the served copy changed from it are Kiln's.
+void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served, size_t size, uint64_t registration, const char* off_why);
+// store.cpp, under g_mu: `key` is not served as an override of a game resource any more (removed, or a new resource).
+void carry_forget_locked(const Key& key);
+// store.cpp's resource_data / resource_read, before the caller sees the bytes: the calling thread reads `copy` (a no-op unless
+// it is a carried served copy): its read of the key with a baseline. With `out` (resource_read), the first n bytes are copied
+// there under the same lock, exactly as the baseline has them; true when they were (else the caller copies).
+bool carry_note_read(const uint8_t* copy, void* out = nullptr, size_t n = 0);
+// store.cpp's resource_put of a KILN_ASSET_PUT_GAME_LAYOUT override, under g_mu before anything is added: takes this thread's
+// read of `key` for the put (carry_served_locked compares with it). False: this thread's read of the key was lost to the caps
+// and it has not read the key again: the put is refused (nothing published; the caller reads the key again and puts again).
+// carry_put_end after the put, on every way out: a read the put did not use stands again.
+bool carry_put_begin(const Key& key);
+void carry_put_end();
+// Whether `key` is carried now, and every key carried now (store.cpp syncs them after every rebuild).
+bool carry_tracked(const Key& key);
+std::vector<Key> carry_keys();
+// One pass now: at most 1 MiB of the game's copies, round robin over the carried keys (the 250 ms thread's body; host tests
+// call it themselves). Returns the words carried.
+size_t carry_poll();
+// kiln.internal.assets carry_now / carry_scalars (kiln_assets_internal.h): 1 when `data` starts a carried served copy.
+uint32_t carry_now(const void* data, size_t offset, size_t length);
+uint32_t carry_scalars(const void* data, size_t offset, size_t length, size_t stride, size_t count);
+// Lifetime: assets.cpp subscribes to the worlds' starts and stops (a stopping server or client world parks carrying until a
+// world starts) and parks it for good at exit. carry_park waits (at most 250 ms) for the game reads in flight.
+void carry_lifecycle(const KilnApi* api, KilnOwner owner);
+void carry_park(const char* why);
+void carry_resume();
+void carry_unload();
+// A scalar write into the served copy of a carried key (loaded_scalar_compare_exchange of such a key, loaded_prod.cpp).
+enum class CarryWrite {
+    not_carried,  // kiln.assets carries no served copy of the key (the caller answers NOT_WRITABLE as before)
+    written,      // *observed == expected: desired is in the served copy
+    conflict,     // the served copy is not expected_full (*observed: the scalar now when it is not the expected one)
+    kiln_word,    // the scalar lies in a word a Kiln layer changed: Kiln's value stays
+    outside,      // the scalar is not a numeric scalar carried in both copies (a blob header, padding, past the game copy's size)
+    stale,        // carrying is paused, or session_now(user) is not expected_session any more (checked under the lock)
+};
+CarryWrite carry_exchange(const Key& key, const void* expected_full, size_t size, size_t offset, uint32_t width,
+                          uint64_t expected, uint64_t desired, uint64_t* observed, uint64_t (*session_now)(void*), void* user,
+                          uint64_t expected_session);
+std::string carry_status_json();
+#ifdef KILN_ASSETS_CATALOG_TEST
+void carry_test_caps(size_t reads, size_t baseline_bytes);  // host tests: lower caps of the open reads (0: the default)
+#endif  // "carried":[...],"carriedOff":[...],"carryState":{...} for status
+
 // Called before installing the resource hooks; path is the original KFC metadata (a .bak when present).
 void vfx_preflight_start(const std::wstring& path, uint32_t capacity);
 KilnResult KILN_CALL op_vfx_budget(KilnAssetsVfxBudget* out);

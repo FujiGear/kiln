@@ -204,6 +204,229 @@ fn trying_a_create_again_finishes_only_the_half_made_server_in_the_same_folder()
     std::fs::remove_dir_all(root).unwrap();
 }
 
+// ---------------------------------------------------------------- after a launcher restart (0.2.0-dev.32.14, adopt.rs)
+
+/// A fake Wine-shaped server: a native sleep helper with the server's argv[0] and working folder. Only the native
+/// helper is executed, never a game/.exe; its initial environment carries the same run provenance as a real start.
+#[cfg(target_os = "linux")]
+struct FakeServer { child: std::process::Child }
+
+#[cfg(target_os = "linux")]
+impl FakeServer {
+    fn start(dir: &std::path::Path) -> FakeServer {
+        Self::with_run(dir, super::supervise::current_run(dir))
+    }
+    fn with_run(dir: &std::path::Path, run: Option<(String, String)>) -> FakeServer {
+        use std::os::unix::process::CommandExt;
+        let mut cmd = std::process::Command::new("/bin/sleep");
+        cmd.arg0("enshrouded_server.exe").arg("300").current_dir(dir);
+        cmd.env_remove("KILN_RUN_ID").env_remove("KILN_RESTART");
+        if let Some((id, via)) = run { cmd.env("KILN_RUN_ID", id).env("KILN_RESTART", via); }
+        FakeServer { child: cmd.spawn().unwrap() }
+    }
+    fn pid(&self) -> u32 { self.child.id() }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for FakeServer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A fake instance with an id of its own: its run record lives in the state folder beside the capture file
+/// (`<state>/<id>.run.proc.json`), removed by [`Cleanup`].
+#[cfg(target_os = "linux")]
+fn adopt_instance(root: &std::path::Path, runner: ServerRunner) -> ServerInstance {
+    let id = format!("adopt-{}", &crate::util::uuid_v4().unwrap()[..8]);
+    // a query port nothing answers on (the stop asks it for players online; never a real server's 15637)
+    let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    ServerInstance { id, port: free, query_port: free, ..fake_instance(root, runner) }
+}
+
+#[cfg(target_os = "linux")]
+struct Cleanup(ServerInstance, PathBuf);
+
+#[cfg(target_os = "linux")]
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let state = crate::util::state_dir();
+        for ext in ["run.proc.json", "run.log", "run.start.json"] {
+            let _ = std::fs::remove_file(state.join(format!("{}.{ext}", self.0.id)));
+        }
+        let _ = std::fs::remove_dir_all(&self.1);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn record_file(instance: &ServerInstance) -> PathBuf {
+    crate::util::state_dir().join(format!("{}.run.proc.json", instance.id))
+}
+
+/// The launcher starts a server (a supervised start: its run registered first), the launcher is gone (its memory with
+/// it), a new launcher looks: the server is its own run again, supervised with the same run id, its status and stop work.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_server_the_launcher_started_is_its_own_again_after_a_restart() {
+    use super::supervise::Supervised;
+    let root = scratch("adopt-restart");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let dir = instance.dir.clone().unwrap();
+    let mut first = Supervised::new(instance.clone(), "launcher");
+    let run_id = first.begin_run().unwrap();
+    let mut server = None;
+    let mut stages = Stages::default();
+    let started = run::start_via(None, &instance, &mut stages, &mut |instance, logs, _, progress| {
+        // the runner: the server's process comes up, its world runs
+        server = Some(FakeServer::start(&dir));
+        std::fs::write(dir.join("logs").join(super::game::LOG), format!("{}\n", super::game::READY)).unwrap();
+        run::await_start(instance, logs, &root.join("cap.log"), Instant::now(), "started the fake server", progress, &mut || None)
+    });
+    let server = server.expect("the runner ran");
+    let st = started.expect("the start");
+    assert_eq!(st.pid, Some(server.pid()));
+    assert!(record_file(&instance).is_file(), "the start recorded its run");
+    // the launcher restarts: nothing of it in memory any more (its supervisor, the runs it registered)
+    drop(first);
+    super::supervise::end_runs(&dir);
+    let mut again = Supervised::new(instance.clone(), "launcher");
+    assert!(again.adopt(crate::util::now_unix()), "the new launcher takes its run back");
+    assert_eq!(again.run_id.as_deref(), Some(run_id.as_str()), "with the run id the server has (Kiln.Admin's restart marker names it)");
+    assert_eq!(again.watch.pid, Some(server.pid()));
+    let st = run::status(&instance).unwrap();
+    assert_eq!(st.pid, Some(server.pid()));
+    assert!(serde_json::to_value(&st).unwrap().get("stillRunning").is_none(), "its own run: no notice");
+    // a second start is refused, not tried
+    let e = run::start_via(None, &instance, &mut Stages::default(), &mut |_, _, _, _| panic!("no second server")).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    // the stop reaches it (SIGINT for a Steam install on Linux) and the record goes with the run
+    let st = run::stop(&instance, &mut Stages::default()).expect("stop");
+    assert_eq!(st.pid, None);
+    assert!(!record_file(&instance).exists(), "the ended run's record is gone");
+}
+
+/// A server process runs from the folder that this launcher did not start: the status says so plainly, a start is
+/// refused with the same words instead of putting a second server into the folder, and the stop still reaches it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_server_running_from_the_folder_without_a_record_is_said_plainly() {
+    let root = scratch("adopt-norecord");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let server = FakeServer::start(instance.dir.as_deref().unwrap());
+    let st = run::status(&instance).unwrap();
+    assert_eq!(st.pid, Some(server.pid()));
+    let v = serde_json::to_value(&st).unwrap();
+    assert_eq!(v["stillRunning"]["pid"], server.pid(), "{v}");
+    assert_eq!(v["stillRunning"]["why"], "noRecord");
+    assert!(v["stillRunning"]["started"].is_string(), "when it started");
+    let e = run::start_via(None, &instance, &mut Stages::default(), &mut |_, _, _, _| panic!("no second server")).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert!(e.message.starts_with("A server is still running from this folder"), "{}", e.message);
+    // the supervisor does not take a run it did not start
+    assert!(!super::supervise::Supervised::new(instance.clone(), "launcher").adopt(crate::util::now_unix()));
+    let st = run::stop(&instance, &mut Stages::default()).expect("Stop: the normal stop");
+    assert_eq!(st.pid, None);
+    assert!(serde_json::to_value(&st).unwrap().get("stillRunning").is_none());
+}
+
+/// The supervisor-state.json of an earlier launcher (no run record before 0.2.0-dev.32.14) names the pid: the run is
+/// taken back only when that process started before the heartbeat; a process that started after it has the pid again.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_earlier_launchers_run_is_taken_back_only_when_it_started_before_the_heartbeat() {
+    use super::supervise::{write_state, Supervised, Watch};
+    let root = scratch("adopt-legacy");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let dir = instance.dir.clone().unwrap();
+    let server = FakeServer::with_run(&dir, Some(("run-32-13".into(), "launcher".into())));
+    let now = crate::util::now_unix();
+    let beat = |at: i64| {
+        let mut st = Watch::new().state(at, "launcher", Some("run-32-13"), &Default::default(), None, "steamcmd");
+        st.pid = Some(server.pid());
+        st.phase = "running".into();
+        write_state(&dir, &st).unwrap();
+    };
+    // an hour-old heartbeat named this pid: the process with it now started after that, so it is not that run
+    beat(now - 3600);
+    assert!(!Supervised::new(instance.clone(), "launcher").adopt(now), "a reused pid is never taken");
+    assert_eq!(serde_json::to_value(run::status(&instance).unwrap()).unwrap()["stillRunning"]["why"], "noRecord");
+    // The same heartbeat with positive process run provenance can adopt the legacy run.
+    beat(now + 1);
+    let mut s = Supervised::new(instance.clone(), "launcher");
+    assert!(s.adopt(now + 1), "legacy run id and via in its actual initial environment");
+    assert!(record_file(&instance).is_file());
+    // A corrupt record must also leave the notice visible, not silently adopt via the state file.
+    std::fs::create_dir_all(record_file(&instance).parent().unwrap()).unwrap();
+    std::fs::write(record_file(&instance), b"{broken").unwrap();
+    assert!(!s.adopt(now + 1));
+    assert_eq!(serde_json::to_value(run::status(&instance).unwrap()).unwrap()["stillRunning"]["why"], "noRecord");
+}
+
+/// The run Kiln started ended and another server process runs from the folder (Steam's Play, a start by hand): not the
+/// launcher's run, said as such; Keep running makes it this server's run without supervision.
+#[cfg(target_os = "linux")]
+#[test]
+fn another_process_in_the_recorded_runs_place_and_keep_running() {
+    let root = scratch("adopt-other");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let dir = instance.dir.clone().unwrap();
+    let first = FakeServer::start(&dir);
+    super::adopt::record_start(&instance, first.pid()).unwrap();
+    assert!(matches!(super::adopt::identify(&instance), super::adopt::Found::Ours { .. }));
+    drop(first);
+    let second = FakeServer::start(&dir);
+    let v = serde_json::to_value(run::status(&instance).unwrap()).unwrap();
+    assert_eq!(v["stillRunning"]["why"], "otherProcess", "{v}");
+    assert_eq!(v["stillRunning"]["pid"], second.pid());
+    // Keep running for a pid that is not the one running: look again
+    assert_eq!(super::adopt::keep(&instance, second.pid() + 100_000).unwrap_err().code, ErrorCode::Conflict);
+    super::adopt::keep(&instance, second.pid()).unwrap();
+    let st = run::status(&instance).unwrap();
+    assert_eq!(st.pid, Some(second.pid()));
+    assert!(serde_json::to_value(&st).unwrap().get("stillRunning").is_none(), "kept: no notice");
+    assert!(!super::supervise::Supervised::new(instance.clone(), "launcher").adopt(crate::util::now_unix()), "kept, not supervised");
+}
+
+/// A launcher about to go (its self-update, a quit) makes sure the next one can take its running server back, also
+/// when the start could not record the process: only a process that started after its run began counts as that run.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_launcher_leaving_records_the_run_it_started_for_the_next_one() {
+    use super::supervise::Supervised;
+    let root = scratch("adopt-leaving");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let dir = instance.dir.clone().unwrap();
+    // a server process from before the run began (started by hand): never this supervisor's run
+    let before = FakeServer::start(&dir);
+    std::thread::sleep(Duration::from_millis(1100));
+    let mut s = Supervised::new(instance.clone(), "launcher");
+    let run_id = s.begin_run().unwrap();
+    assert_eq!(s.leaving().unwrap(), None);
+    assert!(!record_file(&instance).exists());
+    drop(before);
+    // A manual start after begin_run is still not this supervisor's process.
+    let manual = FakeServer::with_run(&dir, None);
+    assert_eq!(s.leaving().unwrap(), None);
+    assert!(!record_file(&instance).exists());
+    drop(manual);
+    // the run's own process, with no record yet, carries the run's initial environment
+    let server = FakeServer::start(&dir);
+    assert_eq!(s.leaving().unwrap(), Some(server.pid()));
+    assert!(record_file(&instance).is_file());
+    assert_eq!(s.leaving().unwrap(), Some(server.pid()), "again: nothing more to do");
+    drop(s);
+    super::supervise::end_runs(&dir);
+    let mut next = Supervised::new(instance.clone(), "launcher");
+    assert!(next.adopt(crate::util::now_unix()));
+    assert_eq!(next.run_id.as_deref(), Some(run_id.as_str()));
+}
+
 #[cfg(feature = "server")]
 fn print_progress(f: Option<f32>, m: &str) {
     println!("[{}] {m}", f.map(|f| format!("{:3.0}%", f * 100.0)).unwrap_or_else(|| "  ? ".into()));
@@ -420,6 +643,60 @@ fn a_start_without_kilns_mods_backs_up_the_world_first_and_says_where() {
     assert_eq!(std::fs::read_dir(&set).unwrap().count(), before + 1, "starts.json only");
     assert!(set.join("starts.json").is_file());
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// (0.2.0-dev.32.14) The backup Kiln's core made in the server folder before a new game version's first start is on the
+/// Backups list ("new-build"), refused while the server runs, and restored when it is stopped; what the restore replaced
+/// is listed beside it.
+#[test]
+fn the_cores_new_build_backup_is_on_the_backups_list_and_restores() {
+    let root = scratch("server-new-build-backup");
+    let instance = fake_instance(&root, ServerRunner::Windows);
+    let dir = instance.dir.clone().unwrap();
+    fake_world(&dir, b"world with mod blocks");
+    let saves = crate::saves::server_backup_dirs(&dir, &dir.join("savegame"));
+    // the core's backup, as save_backup.cpp writes it (the format's own test: saves.rs and the core's host test)
+    let id = "20261204T120000Z-27094742abcd";
+    let set = crate::saves::new_build_dir(&dir);
+    let mut entries = Vec::new();
+    for d in &saves {
+        for e in walkdir(&d.path) {
+            let rel = e.strip_prefix(&d.path).unwrap().to_string_lossy().replace('\\', "/");
+            let bytes = std::fs::read(&e).unwrap();
+            std::fs::create_dir_all(set.join(id).join(&d.label).join(&rel).parent().unwrap()).unwrap();
+            std::fs::write(set.join(id).join(&d.label).join(&rel), &bytes).unwrap();
+            entries.push(serde_json::json!({"dir": d.label, "rel": rel, "source": e.display().to_string(), "size": bytes.len(),
+                "sha256": crate::hash::sha256_hex(&bytes)}));
+        }
+    }
+    let m = serde_json::json!({"format": 1, "gameId": "server", "id": id, "created": "2026-12-04T12:00:00Z", "reason": "launch",
+        "profileId": null, "fingerprint": null, "note": null, "files": entries.len(), "bytes": 1, "newBuild": "ab".repeat(32),
+        "entries": entries});
+    std::fs::write(set.join(id).join("backup.json"), m.to_string()).unwrap();
+    let listed: Vec<_> = super::backup::list(&instance).unwrap().into_iter().filter(|b| b.source == "new-build").collect();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].name, format!("new-build-{id}"));
+    // not a Kiln.Saves backup, though it is under kiln/backups
+    assert!(!super::backup::list(&instance).unwrap().iter().any(|b| b.source == "kiln"));
+    std::fs::write(dir.join("savegame/3ad85aea"), b"world without mod blocks").unwrap();
+    std::fs::remove_dir_all(dir.join("kiln/data/worlds")).unwrap();
+    let mut lines = Lines::default();
+    super::backup::restore(&instance, &listed[0].name, &mut lines).unwrap();
+    assert_eq!(std::fs::read(dir.join("savegame/3ad85aea")).unwrap(), b"world with mod blocks");
+    assert!(dir.join("kiln/data/worlds/3ad85aea/7/world.json").is_file());
+    assert!(lines.0.last().unwrap().contains("what it replaced is backed up in"), "{:?}", lines.0.last());
+    let names: Vec<_> = super::backup::list(&instance).unwrap().into_iter().filter(|b| b.source == "new-build").map(|b| b.name).collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.iter().any(|n| n.starts_with("new-build-before-restore-")) && names.contains(&listed[0].name), "{names:?}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn walkdir(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_type().unwrap().is_dir() { out.extend(walkdir(&e.path())); } else { out.push(e.path()); }
+    }
+    out
 }
 
 /// A backup that fails before a start without Kiln's mods refuses the start: the world never loads without a copy.

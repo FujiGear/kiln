@@ -24,7 +24,8 @@ struct Input {
 // The CursorFlag bits each waiver clears (0: this build has none of its names).
 struct Cursor {
     uint32_t outside_zone = 0, in_fog = 0, too_far = 0, lenient = 0, strict = 0, occupied = 0, enemies = 0,
-             surface_normal = 0, voxel_material = 0, missing_materials = 0, no_permission = 0, in_water = 0;
+             surface_normal = 0, voxel_material = 0, missing_materials = 0, no_permission = 0, in_water = 0,
+             invalid = 0, disabled = 0, max_water_sources = 0, max_tame_animals = 0;
 };
 
 inline Input g_input;
@@ -61,6 +62,10 @@ inline void resolve(const KilnTypesApi* t, std::string* missing) {
     c.voxel_material = flag("InvalidCursorVoxelMaterial");
     c.missing_materials = flag("MissingMaterials");
     c.in_water = flag("CursorInsideWater");
+    c.invalid = flag("InvalidCursorTransform");
+    c.disabled = flag("DisableCursor");
+    c.max_water_sources = flag("MaxWaterSourceCountReached");
+    c.max_tame_animals = flag("MaxTameAnimalCountReached");
     // "no permission": one flag up to 26430253 / 26430625, an item and a material one since 27054986; the waiver clears
     // whichever this build has
     c.no_permission = flag("NoPermission", false) | flag("NoPermissionItem", false) | flag("NoPermissionMaterial", false);

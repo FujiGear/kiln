@@ -115,6 +115,8 @@ public static unsafe class Rules
             CharacterFlight = (s.Hooks & RulesNative.HookFlight) != 0,
             GlideSteer = (s.Hooks & RulesNative.HookGlideSteer) != 0, GlideSteered = s.GlideSteered,
             NoClip = (s.Hooks & RulesNative.HookNoClip) != 0,
+            ActiveAltarPlacement = (s.Hooks & RulesNative.HookActiveAltarPlacement) != 0,
+            ActiveAltarRemoval = (s.Hooks & RulesNative.HookActiveAltarRemoval) != 0,
             NoGlider = (s.Hooks & RulesNative.HookNoGlider) != 0, FallSpeed = (s.Hooks & RulesNative.HookFallSpeed) != 0,
             MapReveal = (s.Hooks & RulesNative.HookMap) != 0,
             CraftButtons = (s.Hooks & RulesNative.HookCraftUi) != 0,
@@ -282,6 +284,12 @@ public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool M
     /// 0.2.0-dev.32.12.</summary>
     public bool FallSpeed { get; init; }
 
+    /// <summary>The native bounds check for <see cref="PlayerRules.ActiveAltarPlacement"/> is installed.</summary>
+    public bool ActiveAltarPlacement { get; init; }
+
+    /// <summary>The native check for <see cref="PlayerRules.IgnoreActiveAltarRemovalInhibitors"/> is installed.</summary>
+    public bool ActiveAltarRemoval { get; init; }
+
     /// <summary>Game client: the fog of war's discover call (the creative menu's map reveal).</summary>
     public bool MapReveal { get; init; }
 
@@ -365,6 +373,14 @@ public sealed class RulesPolicy
     /// <summary>Players may build in water (<see cref="PlayerRules.BuildInWater"/>). Default true. Since 0.2.0-dev.32.2.</summary>
     [Comment("Players may build in water (BuildInWater).")]
     public bool AllowBuildInWater { get; set; } = true;
+
+    /// <summary>Whether rule sets can use <see cref="PlayerRules.ActiveAltarPlacement"/>. Default true.</summary>
+    [Comment("Allow rules for placement within an active Flame Altar's bounds (ActiveAltarPlacement).")]
+    public bool AllowActiveAltarPlacement { get; set; } = true;
+
+    /// <summary>Whether rule sets can use <see cref="PlayerRules.IgnoreActiveAltarRemovalInhibitors"/>. Default true.</summary>
+    [Comment("Allow rules to waive the removal inhibitor check inside an active Flame Altar's bounds.")]
+    public bool AllowIgnoreActiveAltarRemovalInhibitors { get; set; } = true;
 
     /// <summary>Players may be made invulnerable (<see cref="PlayerRules.Invulnerable"/>). Default true.</summary>
     [Comment("Players may be made invulnerable (Invulnerable).")]
@@ -452,5 +468,5 @@ public sealed class RulesPolicy
         MaxManaFloor, AllowWater, AllowFreezeShroudTimer, MaxShroudFloor, AllowUnlimitedGliding, AllowGlideBoost, MaxGlideSpeed,
         AllowNoFallDamage, AllowFreeCrafting, AllowKeepConsumables, AllowCharacterFlight, AllowGlideSteer, MaxGlideSteerAngle,
         AllowNoClip, MinSkillCost, AllowIgnoreTooFarAway, AllowIgnoreAreaOccupied, AllowIgnoreSurfaceAngle, AllowIgnoreTerrainMaterial,
-        AllowBuildInWater);
+        AllowBuildInWater, AllowActiveAltarPlacement, AllowIgnoreActiveAltarRemovalInhibitors);
 }

@@ -9,8 +9,10 @@ import { rich, t, useT } from "../i18n";
 import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, Menu, Modal, Table, TextInput, fmtAgo, fmtBytes, fmtTime, errorText, toast, type Column } from "../ui";
 
 /** Why a backup was made, in words: (0.2.0-dev.32.8) one before a start without Kiln's mods says so, and so does one
- *  before an unverified start whose question may start it without them. */
-export function backupReasonText(b: Pick<SaveBackup, "reason" | "withoutMods">): string {
+ *  before an unverified start whose question may start it without them; (0.2.0-dev.32.14) one Kiln made itself at a new
+ *  game version's first start (in the game folder, whoever started the game) says that. */
+export function backupReasonText(b: Pick<SaveBackup, "reason" | "withoutMods" | "newBuild">): string {
+  if (b.reason === "launch" && b.newBuild) return t("saveBackups.reason.newBuild");
   if (b.reason === "launch" && b.withoutMods) return t(b.withoutMods === "ask" ? "saveBackups.reason.unverified" : "saveBackups.reason.withoutMods");
   switch (b.reason) {
     case "launch": return t("saveBackups.reason.launch");
@@ -35,7 +37,7 @@ export function SaveBackups({ gameId, profileId, title }: { gameId: string; prof
 
   const cols: Column<SaveBackup>[] = [
     { key: "created", header: t("saveBackups.when"), width: "minmax(0, 1.2fr)", sort: (a, b) => a.created.localeCompare(b.created), render: (b) => <span title={fmtTime(b.created)}>{fmtAgo(b.created)}</span> },
-    { key: "reason", header: t("saveBackups.why"), width: "minmax(0, 1fr)", render: (b) => <span className="k-row" style={{ gap: 6 }}><Badge tone={b.reason === "manual" ? "ember" : b.withoutMods ? "warn" : "idle"}>{backupReasonText(b)}</Badge>{b.note && <span className="k-muted k-ellipsis">{b.note}</span>}</span> },
+    { key: "reason", header: t("saveBackups.why"), width: "minmax(0, 1fr)", render: (b) => <span className="k-row" style={{ gap: 6 }}><Badge tone={b.reason === "manual" ? "ember" : b.withoutMods || b.newBuild ? "warn" : "idle"}>{backupReasonText(b)}</Badge>{b.note && <span className="k-muted k-ellipsis">{b.note}</span>}</span> },
     ...(profileId ? [] : [{ key: "profile", header: t("saveBackups.profile"), width: "minmax(0, 1fr)", render: (b: SaveBackup) => <span className="k-mono k-muted">{b.profileId ?? "-"}</span> }]),
     { key: "size", header: t("saveBackups.size"), width: "90px", align: "right", render: (b) => <span className="k-num">{fmtBytes(b.bytes)}</span> },
     { key: "act", header: "", width: "120px", align: "right", render: (b) => (

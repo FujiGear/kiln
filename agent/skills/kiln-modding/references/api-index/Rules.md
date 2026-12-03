@@ -1,5 +1,8 @@
 # Rules (Kiln.Rules)
 
+## ActiveAltarPlacementRules `upcoming` — Optional checks on ordinary object and hammer placements within an active Flame Altar's full bounds.
+enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemiesNearby, IgnoreTooFarAway, IgnoreAreaOccupied, IgnoreSurfaceAngle, IgnoreTerrainMaterial, BuildInWater, IgnoreWaterSourceLimit, IgnoreTameAnimalLimit
+
 ## CharacterFlightMode — How `PlayerRules.CharacterFlight` lets the character fly.
 enum: Off, Unlimited, BuildingArea
 
@@ -45,6 +48,7 @@ enum: Off, Unlimited, BuildingArea
 - `static SetTime(double hours, string who) -> CreativeResult` — Jumps the world's clock forward to `hours`, with no check of who asks: for the console, commands that check their...
 
 ## EffectiveRules — A player's rules after every rule set that applies was combined, and the server's limits held.
+- `ActiveAltarPlacement { get; init; } -> ActiveAltarPlacementRules` `upcoming` — The combined flags requested through `PlayerRules.ActiveAltarPlacement`.
 - `BuildCost { get; init; } -> double` — The multiplier on what placing takes from the inventory (`PlayerRules.BuildCost`).
 - `BuildInShroud { get; init; } -> bool` — The player may build inside the Shroud (`PlayerRules.BuildInShroud`).
 - `BuildInWater { get; init; } -> bool` `0.2.35` — The player may build in water (`PlayerRules.BuildInWater`).
@@ -62,6 +66,7 @@ enum: Off, Unlimited, BuildingArea
 - `GlideBoost { get; init; } -> GlideBoostRule?` — The glider boost in force (`PlayerRules.GlideBoost`); null when no rule set asks for one.
 - `GlideSink { get; init; } -> double` — The multiplier on how fast the glider sinks (`PlayerRules.GlideSink`).
 - `GlideSteer { get; init; } -> GlideSteerRule?` — The glider steering in force (`PlayerRules.GlideSteer`); null when no rule set asks for it.
+- `IgnoreActiveAltarRemovalInhibitors { get; init; } -> bool` `upcoming` — The scoped removal waiver requested through `PlayerRules.IgnoreActiveAltarRemovalInhibitors`.
 - `IgnoreAreaOccupied { get; init; } -> bool` `0.2.35` — The player may place where something already is (`PlayerRules.IgnoreAreaOccupied`).
 - `IgnoreBasePermissions { get; init; } -> bool` — The player may build in other players' bases without their permission (`PlayerRules.IgnoreBasePermissions`).
 - `IgnoreEnemiesNearby { get; init; } -> bool` — The player may build with enemies nearby (`PlayerRules.IgnoreEnemiesNearby`).
@@ -137,6 +142,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `RestoredTo { get; } -> WorldPosition?` — Where Kiln put the character before collision returned, when it was inside something; else null.
 
 ## PlayerRules — What a rule set asks of the game for the players it applies to.
+- `ActiveAltarPlacement { get; init; } -> ActiveAltarPlacementRules?` `upcoming` — Rules for ordinary object and hammer placements whose entire bounds fit in one active Flame Altar's area.
 - `BuildCost { get; init; } -> double?` — x what placing blocks, terrain and props takes from the inventory (0 = free; free also lifts the cursor's "missing...
 - `BuildInShroud { get; init; } -> bool?` — Build inside the Shroud.
 - `BuildInWater { get; init; } -> bool?` `0.2.35` — Build in water (the cursor's "cannot be placed in water").
@@ -156,6 +162,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `GlideBoost { get; init; } -> GlideBoostRule?` — The glider flies like a plane: it climbs and dives where the player looks (climbing costs speed, diving gives it)...
 - `GlideSink { get; init; } -> double?` — x how fast the glider sinks (1 = the game's; 0 = holds its altitude).
 - `GlideSteer { get; init; } -> GlideSteerRule?` — The glider's own nose follows the movement keys: holding S raises it (up to `GlideSteerRule.MaxClimbAngle` above...
+- `IgnoreActiveAltarRemovalInhibitors { get; init; } -> bool?` `upcoming` — Permit the game's pickup or dismantle check to ignore a build inhibitor for an ordinary target inside an active...
 - `IgnoreAreaOccupied { get; init; } -> bool?` `0.2.35` — Place where something already is: blocks and props go into terrain, other blocks and props (the cursor's "not enough...
 - `IgnoreBasePermissions { get; init; } -> bool?` — Build in other players' bases without their permission.
 - `IgnoreEnemiesNearby { get; init; } -> bool?` — Build with enemies nearby.
@@ -231,6 +238,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `Update(PlayerRules rules) -> void` — Changes the rules (same scope, owner and end).
 
 ## RulesPolicy — The server's limits on everyone's rules: `<configDir>/rules.json`.
+- `AllowActiveAltarPlacement { get; set; } -> bool` `upcoming` — Whether rule sets can use `PlayerRules.ActiveAltarPlacement`.
 - `AllowBuildInShroud { get; set; } -> bool` — Players may build inside the Shroud (`PlayerRules.BuildInShroud`).
 - `AllowBuildInWater { get; set; } -> bool` `0.2.35` — Players may build in water (`PlayerRules.BuildInWater`).
 - `AllowBuildOutsideBases { get; set; } -> bool` — Players may build outside bases (`PlayerRules.BuildOutsideBases`).
@@ -240,6 +248,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `AllowFreezeShroudTimer { get; set; } -> bool` — The Shroud timer may be frozen for a player (`PlayerRules.FreezeShroudTimer`).
 - `AllowGlideBoost { get; set; } -> bool` — Holding sprint may push a glider along the view (`PlayerRules.GlideBoost`).
 - `AllowGlideSteer { get; set; } -> bool` — The glider's own nose may be steered for a player (`PlayerRules.GlideSteer`).
+- `AllowIgnoreActiveAltarRemovalInhibitors { get; set; } -> bool` `upcoming` — Whether rule sets can use `PlayerRules.IgnoreActiveAltarRemovalInhibitors`.
 - `AllowIgnoreAreaOccupied { get; set; } -> bool` `0.2.35` — Players may place where something already is (`PlayerRules.IgnoreAreaOccupied`).
 - `AllowIgnoreBasePermissions { get; set; } -> bool` — Players may build in other players' bases without their permission (`PlayerRules.IgnoreBasePermissions`).
 - `AllowIgnoreEnemiesNearby { get; set; } -> bool` — Players may build with enemies nearby (`PlayerRules.IgnoreEnemiesNearby`).
@@ -265,6 +274,8 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 
 ## RulesStatus — The state of kiln.rules' hooks and counters (diagnostics).
 - `RulesStatus(bool Flight, bool Placement, bool Costs, bool Mining, int Players, ulong FlyAllowed, ulong CursorCleared, ulong CostsScaled, ulong RefundsScaled, ulong DigsScaled, ulong Faults, string Detail)`
+- `ActiveAltarPlacement { get; init; } -> bool` `upcoming` — The native bounds check for `PlayerRules.ActiveAltarPlacement` is installed.
+- `ActiveAltarRemoval { get; init; } -> bool` `upcoming` — The native check for `PlayerRules.IgnoreActiveAltarRemovalInhibitors` is installed.
 - `BuildingZone { get; init; } -> bool` — The server cursor's building-zone hook (BuildOutsideBases: the hammer's "Needs a Flame Altar nearby").
 - `CharacterFlight { get; init; } -> bool` — Character flight's hooks (CharacterFlight): the locomotion state, gravity and the flying mover.
 - `ConsumablesKept { get; init; } -> ulong` — Consume removals skipped so far.

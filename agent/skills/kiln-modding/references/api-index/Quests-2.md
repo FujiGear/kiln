@@ -67,12 +67,13 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `Has(string name) -> bool` — True when the name holds, as `KnowledgeScope.Has`; a query is evaluated (tick thread).
 - `Has(uint id) -> bool` — True when the id is set; for a name with a requirement (an NPC's unlock, a quest step, a named query) the...
 - `IsWorld { get; } -> bool` — True for the world's knowledge.
-- `List() -> IReadOnlyList<KnowledgeState>` — Every set id of this target (tick thread).
+- `List() -> IReadOnlyList<KnowledgeState>` — Every set id of this target, each with its object's type (`KnowledgeState.Type`; Unknown with...
 - `Revoke(string name, int flag = -1) -> Task<KnowledgeResult>` — Revokes a name, as `KnowledgeScope.Revoke` (tick thread).
 - `Revoke(uint id, int flag = -1) -> Task<KnowledgeResult>` — Clears the id (Flags: one flag, or all with -1).
 - `Set(string name, uint value) -> Task<KnowledgeResult>` — Writes an exact value for a name, as `KnowledgeScope.Set` (tick thread).
 - `Set(uint id, uint value) -> Task<KnowledgeResult>` — Writes an exact value (a direct write: no XP, no query-trigger event).
 - `Target { get; } -> EntityId` — 0 = the world.
+- `TryWithholdExperience(IReadOnlyCollection<uint> ids) -> KnowledgeGuardResult` `upcoming` — `KnowledgeScope.WithholdExperience` with its refusals as a result instead of exceptions: the ids are held for the...
 - `WithholdExperience(IReadOnlyCollection<uint> ids) -> void` `0.2.41` — The XP of these ids is withheld for this player during play: when one of them is set for the player (by their own...
 
 ## KnowledgeSecurity — The opt-in checks (`Security`).
@@ -99,6 +100,7 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `ExperienceWithheld { get; init; } -> ulong` — XP entries the experience guard took out since the start.
 - `GrantWithoutExperience { get; init; } -> bool` — Grants without their XP work (`KnowledgeGrantOptions.SuppressExperience`).
 - `GuardedIds { get; init; } -> int` — The ids the experience guard holds, all players and mods together.
+- `GuardReady { get; init; } -> bool` `upcoming` — The experience guard takes ids now: it works (`KnowledgeShareStatus.ExperienceGuard`), and quest rewards are covered...
 - `Objects { get; init; } -> bool` — The object lists work on this build (`Knowledge.Objects`; they fill once a world loads).
 - `PlayerObjects { get; init; } -> int` — The player objects of the loaded world.
 - `QuestExperienceWithheld { get; init; } -> ulong` — The XP the experience guard kept from quest rewards since the start (the amounts the game would have paid).
@@ -118,7 +120,8 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `Present { get; init; } -> bool` — The map has an entry (it can hold 0 after a revoke).
 - `Step { get; init; } -> ulong` — The server-world step of the read.
 - `Target { get; init; } -> EntityId` — 0 = the world map, else the player.
-- `Type { get; init; } -> KnowledgeType` — The object's type in this target.
+- `Type { get; init; } -> KnowledgeType` — The object's type in this target (Bool, Counter or Flags, from the game build's objects as `Knowledge.Info` and...
+- `TypeReason { get; init; } -> string` `upcoming` — Why `KnowledgeState.Type` is `KnowledgeType.Unknown` (this game build has no object of this target with the id, its...
 - `Value { get; init; } -> uint` — Bool 0/1, Counter n, Flags mask; 0 = not set.
 
 ## KnowledgeStatus — What kiln.knowledge can do on this build, and its counters.
@@ -153,7 +156,7 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `WorldObjects { get; init; } -> int` — The number of static world objects.
 
 ## KnowledgeType — The game's knowledge types.
-enum: Bool, Counter, Flags, None
+enum: Bool, Counter, Flags, Unknown `upcoming`, None
 
 ## KnowledgeValue `0.2.41` — One id and the least value a catch-up raises it to (`Knowledge.CatchUp`): Bool 1, a Counter's count, a Flags mask.
 - `KnowledgeValue()`

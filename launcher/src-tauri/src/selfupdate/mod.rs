@@ -953,6 +953,9 @@ pub fn restart(app: &AppHandle) -> Result<(), Error> {
         save_store(|s| s.updated = Some(Updated { from: feed::this_build(&current), to: ready.version.clone(), at: kiln_manage::util::now_rfc3339(), source: ready.source.clone(), notes }));
     }
     let freeze = before_switch_restart(&ready)?;
+    // the servers this launcher started keep running: the next launcher takes them back by their run records
+    // (0.2.0-dev.32.14; the Windows installer ends this process without an exit event)
+    crate::supervise::leaving();
     if ready.installed {
         log(&format!("restarting into {}", ready.version));
         // from here on this process writes nothing more into a game folder: the new launcher takes over

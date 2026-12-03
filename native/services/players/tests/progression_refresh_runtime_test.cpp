@@ -286,6 +286,47 @@ void wide_sum_reads_effective_resource() {
     bytes[16 + 4] = 5;  // a replacement/effective table value is read afresh, not g_know's setup cache
     hk_knowledge_points(&out, sys, &entity);
     CHECK(out.error == 0 && out.value == 265);
+    // served-knowledge-writes (KILN_ASSET_PUT_GAME_LAYOUT): the sum first asks kiln.assets to carry the reward table's range of
+    // the served copy in step with the game's copy, so an amount another mod wrote to the game's copy just before counts now
+    static const void* carry_data = nullptr;
+    static size_t carry_offset = 0, carry_length = 0;
+    static int carry_calls = 0;
+    static uint8_t* carry_amount = nullptr;
+    carry_amount = bytes.data() + 16 + 4;  // entry 0's amount (5 above): the carried value (another mod's 30)
+    static KilnAssetsInternalApi carry{};
+    carry.header = {sizeof carry, KILN_ASSETS_INTERNAL_VERSION};
+    carry.carry_now = +[](const void* d, size_t offset, size_t length) -> uint32_t {
+        carry_data = d, carry_offset = offset, carry_length = length, ++carry_calls;
+        *carry_amount = 30;
+        return 1;
+    };
+    // and declares the amounts numeric scalars, once per copy (what kiln.assets carries where kiln.types has no map)
+    static size_t declared_offset = 0, declared_length = 0, declared_stride = 0, declared_count = 0;
+    static int declared_calls = 0;
+    static bool declared_published_early = false;
+    carry.carry_scalars = +[](const void* d, size_t offset, size_t length, size_t stride, size_t count) -> uint32_t {
+        if (d == carry_data || !carry_data) declared_offset = offset, declared_length = length, declared_stride = stride, declared_count = count;
+        declared_published_early |= g_rewards_declared.load(std::memory_order_acquire) == d;
+        ++declared_calls;
+        return 1;
+    };
+    g_rewards_declared.store(nullptr);
+    g_assets_internal.store(&carry);
+    hk_knowledge_points(&out, sys, &entity);
+    CHECK(carry_calls == 1 && carry_data == bytes.data() && carry_offset == 16 && carry_length == 78 * sizeof(Reward));
+    CHECK(out.error == 0 && out.value == 290);  // 265 - 5 + 30: the carried amount, in the same call
+    CHECK(declared_calls == 1 && declared_offset == 16 + 4 && declared_length == 1 && declared_stride == sizeof(Reward) && declared_count == 78);
+    hk_knowledge_points(&out, sys, &entity);
+    CHECK(carry_calls == 2 && declared_calls == 1);  // declared once for the copy
+    CHECK(!declared_published_early);  // another reader must not skip declaration before this callback finishes
+    static int declaration_attempts = 0;
+    carry.carry_scalars = +[](const void*, size_t, size_t, size_t, size_t) -> uint32_t { return ++declaration_attempts > 1; };
+    g_rewards_declared.store(nullptr);
+    hk_knowledge_points(&out, sys, &entity);
+    CHECK(g_rewards_declared.load() != bytes.data());  // a refused declaration is not cached as ready
+    hk_knowledge_points(&out, sys, &entity);
+    CHECK(declaration_attempts == 2 && g_rewards_declared.load() == bytes.data());
+    g_assets_internal.store(nullptr);
     block[0] = 0; hk_knowledge_points(&out, sys, &entity);
     CHECK(out.error == 1 && out.value == 0 && out.reserved == 0);
 }

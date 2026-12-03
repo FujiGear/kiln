@@ -38,6 +38,7 @@
 #include "services/kiln_profile.h"
 #include "services/kiln_world.h"
 #include "shadow.h"
+#include "canvas.h"
 #include "client_view.h"
 #include "game_request.h"
 #include "login_diagnostic.h"
@@ -526,7 +527,7 @@ void rebuild_locked(const char* why) {
         g_served = false;
         g_built.clear();
     } else {
-        const KilnResult r = A ? A->resource_put(g_owner, &key, b.bytes.data(), b.bytes.size(), KILN_ASSET_PUT_OVERRIDE)
+        const KilnResult r = A ? A->resource_put(g_owner, &key, b.bytes.data(), b.bytes.size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT)
                                : KILN_ERR_UNAVAILABLE;
         if (r != KILN_OK) {
             SW("kiln.assets refused the expanded skill tree (%d): the game's tree stays as it is", r);
@@ -1573,6 +1574,7 @@ void KILN_CALL on_ready(void*) {
     }
     shadow::ready();
     client_view::ready();
+    canvas::ready();
     if (g_api->side() == KILN_SIDE_CLIENT && shadow::level()) {
         KilnHandle h = 0;
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
@@ -1654,6 +1656,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     shadow::init(api, owner);
     shadow::set_native_cost(&native_cost);
     client_view::init(api, owner);  // kiln.skills.client (0.2.0-dev.31.13): the local player's tree as the client holds it
+    canvas::init(api, owner);  // kiln.skills.canvas (0.2.0-dev.32.14): the game's skill-tree page and its view's glide
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     api->subscribe_world(owner, &on_world, nullptr, &h);

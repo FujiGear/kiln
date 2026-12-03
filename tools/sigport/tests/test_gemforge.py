@@ -17,7 +17,19 @@ from peimg import Image
 EXE = os.environ.get('KILN_GEMFORGE_EXE')
 ROOT = Path(__file__).resolve().parents[3]
 # The measured clients: where ui.gemforge.inspect's sites are and the layout values sigdb measures there (client
-# 27054636 since 0.2.0-dev.32.7: the play data's local entity moved from +0x18 to +0x20, the rest is unchanged).
+# 27054636 since 0.2.0-dev.32.7: the play data's local entity moved from +0x18 to +0x20, the rest is unchanged), and
+# ui.gemforge.sources' sites (0.2.0-dev.32.14, lane gcx-gemforge): the selected view's frame slot (raw disp8) and the
+# two price tests, which since client 27054636 sit right after a call of stations/client.UiAvailableCount ('avail').
+SOURCES = {
+    '5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77': {  # client 26430625: inline sum, esi
+        'view': 0xe0, 'slot': 0xd243dc, 'upgrade': 0xd246cc, 'avail': None},
+    '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c': {  # client 27054636
+        'view': 0xf0, 'slot': 0xd3c5f9, 'upgrade': 0xd3c919, 'avail': 0xd51cc0},
+    '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': {  # client 27063612
+        'view': 0xf0, 'slot': 0xd3c4a9, 'upgrade': 0xd3c7c9, 'avail': 0xd51b70},
+    '12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33': {  # client 27093864
+        'view': 0xf0, 'slot': 0xd3caf9, 'upgrade': 0xd3ce19, 'avail': 0xd52200},
+}
 BUILDS = {
     '5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77': {  # client 26430625
         'rvas': {'GemForgeMenu': 0xcacb20, 'GemForgeLists': 0xcafac0, 'GemForgeCandidates': 0xd27cb0,
@@ -31,9 +43,21 @@ BUILDS = {
                  'GemForgeScreenCall': 0xc714a6, 'GemForgeListsCall': 0xcc64ca, 'GemForgeGemsCall': 0xcc8247,
                  'GemForgeWeaponsCall': 0xcc8283, 'GemForgeEnd': 0xcc7195},
         'local': 0x20},
+    '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': {  # client 27063612
+        'rvas': {'GemForgeMenu': 0xcc4b90, 'GemForgeLists': 0xcc7c00, 'GemForgeCandidates': 0xd3fea0,
+                 'GemForgeGrid': 0xcc7100, 'GemForgeSourceRet': 0xcc7cec, 'GemForgeSlotRet': 0xcc76da,
+                 'GemForgeScreenCall': 0xc71336, 'GemForgeListsCall': 0xcc635a, 'GemForgeGemsCall': 0xcc80d7,
+                 'GemForgeWeaponsCall': 0xcc8113, 'GemForgeEnd': 0xcc7025},
+        'local': 0x20},
+    '12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33': {  # client 27093864
+        'rvas': {'GemForgeMenu': 0xcc51d0, 'GemForgeLists': 0xcc8240, 'GemForgeCandidates': 0xd404f0,
+                 'GemForgeGrid': 0xcc7740, 'GemForgeSourceRet': 0xcc832c, 'GemForgeSlotRet': 0xcc7d1a,
+                 'GemForgeScreenCall': 0xc71936, 'GemForgeListsCall': 0xcc699a, 'GemForgeGemsCall': 0xcc8717,
+                 'GemForgeWeaponsCall': 0xcc8753, 'GemForgeEnd': 0xcc7665},
+        'local': 0x20},
 }
 
-@unittest.skipUnless(EXE, 'set KILN_GEMFORGE_EXE to a measured client file (26430625 or 27054636)')
+@unittest.skipUnless(EXE, 'set KILN_GEMFORGE_EXE to a measured client file (26430625, 27054636, 27063612 or 27093864)')
 class GemForgeSignatures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -56,7 +80,7 @@ class GemForgeSignatures(unittest.TestCase):
         needed = set(definitions['features']['ui.gemforge.inspect']['symbols'])
         for name, definition in definitions['symbols'].items():
             if name not in needed:
-                continue  # ui.gemforge.sources' sites: their own feature (off on 27054636)
+                continue  # ui.gemforge.sources' sites: their own feature (test_sources_sites_view_slot_and_count_calls)
             for strategy in definition['find']:
                 lo, hi = resolver.text_lo, resolver.text_hi
                 if 'scope' in strategy:
@@ -103,6 +127,54 @@ class GemForgeSignatures(unittest.TestCase):
         self.assertEqual('rax', fp['ret'])
         self.assertEqual(300, fp['insns'])
         self.assertTrue(fp['truncated'])
+
+    def test_sources_sites_view_slot_and_count_calls(self):
+        """ui.gemforge.sources: each strategy unique in its scope where it matches; the price tests where measured; on
+        the call shape the five bytes before each are a call of UiAvailableCount (what the hook proves at install);
+        the resolve copy's last movsd stores at the captured slot + 0x40 (the hook's check of its view slot)."""
+        symbols, constants, features = self.resolved
+        want = SOURCES[self.sha]
+        self.assertTrue(features.get('ui.gemforge.sources'))
+        resolver = Resolver(self.image, self.doc)
+        definitions = json.loads((ROOT / 'sigdb/symbols/client.d/gemforge.json').read_text())
+        for name in ('ui/GemForgeAffordSlot', 'ui/GemForgeAffordUpgrade', 'ui/GemForgeSelectResolve', '@ui/GemForgeActions.call'):
+            matched = 0
+            for strategy in definitions['symbols'][name]['find']:
+                lo = symbols[strategy['scope']['symbol']]['rva']
+                hits = resolver.scan(parse(strategy['pattern'])[0], lo, lo + strategy['scope']['size'])
+                self.assertLessEqual(len(hits), 1, name)
+                matched += len(hits)
+            self.assertEqual(1, matched, f'{name}: exactly one strategy matches once')
+        self.assertEqual(want['slot'], symbols['ui/GemForgeAffordSlot']['rva'])
+        self.assertEqual(want['upgrade'], symbols['ui/GemForgeAffordUpgrade']['rva'])
+        self.assertEqual(want['view'], constants['ui/gemforge.selectedView']['value'])
+        self.assertIn('captures', constants['ui/gemforge.selectedView']['source'])
+        for site in ('slot', 'upgrade'):
+            call = want[site] - 5
+            if want['avail'] is None:
+                self.assertNotEqual(0xe8, self.image.img[call], site)  # client 26430625: no call before the test
+                continue
+            self.assertEqual(want['avail'], symbols['stations/client.UiAvailableCount']['rva'])
+            self.assertEqual(0xe8, self.image.img[call], site)
+            self.assertEqual(want['avail'], call + 5 + struct.unpack_from('<i', self.image.img, call + 1)[0], site)
+        resolve = symbols['ui/GemForgeSelectResolve']['rva']
+        view = struct.unpack('<b', bytes([want['view']]))[0]
+        self.assertEqual(bytes.fromhex('f20f104240f20f1145') + bytes([(view + 0x40) & 0xff]), self.image.img[resolve - 10:resolve])
+
+    def test_count_call_elsewhere_disables_sources(self):
+        """A price test whose call is not the named function's: the hole's capture disagrees with that symbol, which fails
+        (with every feature that needs it), so ui.gemforge.sources is off. The core proves the call target again from the
+        exe file before hooking (ui_values_sources.cpp src_calls_avail)."""
+        if SOURCES[self.sha]['avail'] is None:
+            self.skipTest('client 26430625 has no count call')
+        doc = copy.deepcopy(self.doc)
+        for name in ('ui/GemForgeAffordSlot', 'ui/GemForgeAffordUpgrade'):
+            for strategy in doc['symbols'][name]['find']:
+                strategy['pattern'] = strategy['pattern'].replace('stations/client.UiAvailableCount:rel32', 'ui/GemForgeGrid:rel32')
+        symbols, _, features = self.resolve(doc)
+        self.assertFalse(features.get('ui.gemforge.sources'))
+        self.assertFalse(symbols['ui/GemForgeGrid']['ok'])
+        self.assertRegex(symbols['ui/GemForgeGrid']['error'], 'captures disagree|vs captured')
 
     def test_conflicting_call_edge_disables_feature(self):
         doc = copy.deepcopy(self.doc)

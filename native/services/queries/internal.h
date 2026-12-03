@@ -43,6 +43,15 @@ struct Clock {
 Clock now();
 bool world_ready(const Clock& c);  // tick thread
 
+// queries.cpp: the asking mod's frame-read budget (kiln.internal.gate); false: over its strict budget
+bool frame_charge(KilnOwner owner, uint32_t reads);
+
+// water.cpp (since 0.2.0-dev.32.14)
+void water_resolve();       // kiln_plugin_main: sigdb
+void water_ready();         // on_ready: the server update's hook
+void water_world_closed();  // any thread: the server world stops
+KilnResult KILN_CALL t_water(KilnOwner owner, const KilnQueryWaterRequest* request, KilnQueryWaterResult* out);
+
 // path.cpp
 void path_resolve();                       // kiln_plugin_main: sigdb
 void path_ready();                         // on_ready: the world program

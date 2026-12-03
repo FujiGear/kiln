@@ -65,9 +65,9 @@
 #include "glide_steer_math.h"
 #include "material_scaling.h"
 
-static_assert(sizeof(KilnRulesPlayer) == 72 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
+static_assert(sizeof(KilnRulesPlayer) == 76 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
               offsetof(KilnRulesPlayer, player_nameplate_distance) == 60 && offsetof(KilnRulesPlayer, player_near_distance) == 64 &&
-              offsetof(KilnRulesPlayer, fall_speed) == 68);
+              offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72);
 static_assert(sizeof(KilnRulesStatus) == 256 && offsetof(KilnRulesStatus, detail) == 64 &&
               offsetof(KilnRulesStatus, zone_forced) == 224);
 
@@ -92,7 +92,7 @@ void logf(int level, const char* fmt, ...) {
 // ============================================================================================= rules ===========
 
 constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                   0.0f, 0.0f, 0.0f, 1.0f};
+                                   0.0f, 0.0f, 0.0f, 1.0f, 0};
 
 // Copy a whole rule set under the lock, then release it before touching game memory. A tick-thread update must not
 // publish a new boost flag alongside the previous speed/sink values to a prediction or program thread.
@@ -115,6 +115,7 @@ std::atomic<uint32_t> g_flight_slots{0};
 std::atomic<uint32_t> g_noclip_slots{0};  // NoClip's exact live count, as character flight's
 std::atomic<uint32_t> g_noglider_slots{0};  // NO_GLIDER's and a fall_speed other than 1: exact live counts (falls.cpp)
 std::atomic<uint32_t> g_fall_slots{0};
+std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
 
 constexpr float kMaxGlideSink = 10.0f;
 constexpr float kMaxGlideAccel = 100.0f;
@@ -125,7 +126,8 @@ bool is_default(const KilnRulesPlayer& r) {
     return r.flags == 0 && r.build_cost == 1.0f && r.build_refund == 1.0f && r.dig_damage == 1.0f && r.shroud_floor == 0.0f &&
            r.glide_sink == 1.0f && (r.player_compass_distance == 0.0f || r.player_compass_distance == 200.0f) &&
            (r.player_nameplate_distance == 0.0f || r.player_nameplate_distance == 70.0f) &&
-           (r.player_near_distance == 0.0f || r.player_near_distance == 50.0f) && r.fall_speed == 1.0f;
+           (r.player_near_distance == 0.0f || r.player_near_distance == 50.0f) && r.fall_speed == 1.0f &&
+           r.active_altar_placement == 0;
 }
 
 // A caller's struct, any accepted size, as the current one (the fields an older caller does not know keep defaults).
@@ -139,6 +141,9 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (r->size < offsetof(KilnRulesPlayer, player_nameplate_distance) + sizeof(float)) out->player_nameplate_distance = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, player_near_distance) + sizeof(float)) out->player_near_distance = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, fall_speed) + sizeof(float)) out->fall_speed = 1.0f;
+    if (r->size < offsetof(KilnRulesPlayer, active_altar_placement) + sizeof(uint32_t)) out->active_altar_placement = 0;
+    // Normalize before set_rules decides whether a non-player entity needs one of its limited extra slots.
+    out->active_altar_placement &= KILN_RULES_ALTAR_PLACEMENT_MASK;
     out->size = sizeof *out;
     return true;
 }
@@ -163,6 +168,7 @@ void store(Slot& s, const KilnRulesPlayer* r) {
     d.player_nameplate_distance = clean(d.player_nameplate_distance, 0.0f);
     d.player_near_distance = clean(d.player_near_distance, 0.0f);
     d.fall_speed = kiln_fall::clean(d.fall_speed);
+    d.active_altar_placement &= KILN_RULES_ALTAR_PLACEMENT_MASK;
     g_flags_seen.fetch_or(d.flags, std::memory_order_relaxed);
     std::lock_guard lock(s.mu);
     const bool was_flight = (s.value.flags & KILN_RULES_CHARACTER_FLIGHT) != 0;
@@ -171,12 +177,18 @@ void store(Slot& s, const KilnRulesPlayer* r) {
     const bool now_noclip = (d.flags & KILN_RULES_NOCLIP) != 0;
     const bool was_noglider = (s.value.flags & KILN_RULES_NO_GLIDER) != 0;
     const bool now_noglider = (d.flags & KILN_RULES_NO_GLIDER) != 0;
+    const auto scoped = [](const KilnRulesPlayer& p) {
+        return p.active_altar_placement || (p.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL);
+    };
+    const bool was_altar = scoped(s.value), now_altar = scoped(d);
     const bool was_fall = s.value.fall_speed != 1.0f, now_fall = d.fall_speed != 1.0f;
     if (now_flight && !was_flight) g_flight_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_noclip && !was_noclip) g_noclip_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_noglider && !was_noglider) g_noglider_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_fall && !was_fall) g_fall_slots.fetch_add(1, std::memory_order_relaxed);
+    if (now_altar && !was_altar) g_altar_slots.fetch_add(1, std::memory_order_relaxed);
     s.value = d;
+    if (was_altar && !now_altar) g_altar_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_flight && !now_flight) g_flight_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_noclip && !now_noclip) g_noclip_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_noglider && !now_noglider) g_noglider_slots.fetch_sub(1, std::memory_order_relaxed);
@@ -1672,6 +1684,12 @@ void KILN_CALL on_ready(void*) {
     std::string missing;
     const KilnTypesApi* types = kiln::game_enum::types(g_api);
     kiln_rules_bits::resolve(types, &missing);
+    const uint32_t hooks = g_hooks.load(std::memory_order_relaxed);
+    const bool common = fn.current_entity && fn.job_storage && L.storage_kind >= 0;
+    if (common) g_hooks |= kiln_rules_cursor::install_altar(g_api, g_owner, types,
+        (hooks & KILN_RULES_HOOK_CURSOR) != 0, (hooks & KILN_RULES_HOOK_CURSOR_REPORTED) != 0);
+    LOGI("active altar placement %s, removal %s", g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT ? "on" : "OFF",
+         g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL ? "on" : "OFF");
     const auto& i = kiln_rules_bits::g_input;
     if (!types)
         LOGW("kiln.types is not loaded: no glider boost or flight input bits and no build-cursor waivers (the game's own "
@@ -1723,6 +1741,7 @@ int extra_slot(uint32_t entity) {
 bool any_no_glider() { return g_noglider_slots.load(std::memory_order_relaxed) != 0; }
 bool any_fall_speed() { return g_fall_slots.load(std::memory_order_relaxed) != 0; }
 #ifndef KILN_RULES_HOST_TEST
+bool any_altar_rules() { return g_altar_slots.load(std::memory_order_relaxed) != 0; }
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out) { return cursor_rules_of(cursor_ctx, out); }
 bool program_rules(void* program_ctx, KilnRulesPlayer* out) { return glide_rules(program_ctx, out); }
 bool actor_gliding(void* actor) { return fn.actor_state && fn.actor_state(actor, kHangGliding); }

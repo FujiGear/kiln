@@ -195,7 +195,7 @@ enum: Void, S8, U8, S16, U16, S32, U32, S64, U64, F32, F64, Bool, Ptr, ByVal, St
 - `static Hole(string pattern, nuint match, string hole) -> long` — Value of a named hole in `pattern` matched at `match` (a rel32 hole gives the absolute target).
 - `static ImageBase { get; } -> nuint` — The image base of the running executable.
 - `static ImageSize { get; } -> nuint` — The image size in bytes.
-- `static LoadShipped() -> SigSummary` — Loads the calling mod's shipped symbol fragment (`<modDir>/sigdb/server.json`) against the running exe, so its...
+- `static LoadShipped() -> SigSummary` — Loads the calling mod's shipped symbol fragment (`<modDir>/sigdb/<side>.json`) against the running exe.
 - `static TryGet(string name, out nuint address) -> bool` — Looks up the sigdb symbol `name` like `Symbols.Get` but returns false instead of throwing when it is unresolved on...
 
 ## TypedHooks `0.2.4` — What the generated classes call: install a typed hook, call a described function.

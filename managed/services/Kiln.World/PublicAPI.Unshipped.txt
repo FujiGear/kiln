@@ -1,1 +1,82 @@
 #nullable enable
+const Kiln.World.KeepAreaCapability = "world.keep_area" -> string!
+const Kiln.World.KeepAreaMaxLeases = 32 -> int
+const Kiln.World.KeepAreaMaxPerMod = 8 -> int
+const Kiln.World.KeepAreaMaxRadius = 256 -> double
+const Kiln.World.KeepAreaMinRadius = 1 -> double
+Kiln.AreaLease
+Kiln.AreaLease.Center.get -> Kiln.WorldPosition
+Kiln.AreaLease.DisplayName.get -> string!
+Kiln.AreaLease.Dispose() -> void
+Kiln.AreaLease.End.get -> Kiln.AreaLeaseEnd
+Kiln.AreaLease.Id.get -> ulong
+Kiln.AreaLease.IsActive.get -> bool
+Kiln.AreaLease.Parts.get -> Kiln.KeepAreaParts
+Kiln.AreaLease.PlayerSlot.get -> int?
+Kiln.AreaLease.Radius.get -> double
+Kiln.AreaLease.Remaining.get -> System.TimeSpan
+Kiln.AreaLease.Renew(System.TimeSpan? duration = null) -> bool
+Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.Expired = 2 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.Forgotten = 6 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.Live = 0 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.OwnerRetired = 3 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.PlayerLeft = 5 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.Released = 1 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.WorldStopped = 4 -> Kiln.AreaLeaseEnd
+Kiln.KeepAreaParts
+Kiln.KeepAreaParts.Cells = 1 -> Kiln.KeepAreaParts
+Kiln.KeepAreaParts.Creatures = 2 -> Kiln.KeepAreaParts
+Kiln.KeepAreaParts.None = 0 -> Kiln.KeepAreaParts
+Kiln.KeepAreaParts.Relevance = 4 -> Kiln.KeepAreaParts
+Kiln.KeepAreaResult
+Kiln.KeepAreaResult.<Clone>$() -> Kiln.KeepAreaResult!
+Kiln.KeepAreaResult.Deconstruct(out bool Ok, out string? Reason, out Kiln.AreaLease? Lease) -> void
+Kiln.KeepAreaResult.Equals(Kiln.KeepAreaResult? other) -> bool
+Kiln.KeepAreaResult.KeepAreaResult(bool Ok, string? Reason, Kiln.AreaLease? Lease) -> void
+Kiln.KeepAreaResult.Lease.get -> Kiln.AreaLease?
+Kiln.KeepAreaResult.Lease.init -> void
+Kiln.KeepAreaResult.Ok.get -> bool
+Kiln.KeepAreaResult.Ok.init -> void
+Kiln.KeepAreaResult.Reason.get -> string?
+Kiln.KeepAreaResult.Reason.init -> void
+Kiln.KeepAreaStatus
+Kiln.KeepAreaStatus.CellsKept.get -> ulong
+Kiln.KeepAreaStatus.CellsKept.init -> void
+Kiln.KeepAreaStatus.CreaturePoints.get -> ulong
+Kiln.KeepAreaStatus.CreaturePoints.init -> void
+Kiln.KeepAreaStatus.CreatureSkipped.get -> ulong
+Kiln.KeepAreaStatus.CreatureSkipped.init -> void
+Kiln.KeepAreaStatus.Deconstruct(out Kiln.KeepAreaParts Parts, out Kiln.KeepAreaParts Hooked, out int Leases, out ulong HotPoints, out ulong HotSkipped, out ulong CreaturePoints, out ulong CreatureSkipped, out ulong CellsKept, out ulong Faults) -> void
+Kiln.KeepAreaStatus.Equals(Kiln.KeepAreaStatus other) -> bool
+Kiln.KeepAreaStatus.Faults.get -> ulong
+Kiln.KeepAreaStatus.Faults.init -> void
+Kiln.KeepAreaStatus.Hooked.get -> Kiln.KeepAreaParts
+Kiln.KeepAreaStatus.Hooked.init -> void
+Kiln.KeepAreaStatus.HotPoints.get -> ulong
+Kiln.KeepAreaStatus.HotPoints.init -> void
+Kiln.KeepAreaStatus.HotSkipped.get -> ulong
+Kiln.KeepAreaStatus.HotSkipped.init -> void
+Kiln.KeepAreaStatus.KeepAreaStatus() -> void
+Kiln.KeepAreaStatus.KeepAreaStatus(Kiln.KeepAreaParts Parts, Kiln.KeepAreaParts Hooked, int Leases, ulong HotPoints, ulong HotSkipped, ulong CreaturePoints, ulong CreatureSkipped, ulong CellsKept, ulong Faults) -> void
+Kiln.KeepAreaStatus.Leases.get -> int
+Kiln.KeepAreaStatus.Leases.init -> void
+Kiln.KeepAreaStatus.Parts.get -> Kiln.KeepAreaParts
+Kiln.KeepAreaStatus.Parts.init -> void
+override Kiln.AreaLease.ToString() -> string!
+override Kiln.KeepAreaResult.Equals(object? obj) -> bool
+override Kiln.KeepAreaResult.GetHashCode() -> int
+override Kiln.KeepAreaResult.ToString() -> string!
+override Kiln.KeepAreaStatus.GetHashCode() -> int
+static Kiln.KeepAreaResult.operator !=(Kiln.KeepAreaResult? left, Kiln.KeepAreaResult? right) -> bool
+static Kiln.KeepAreaResult.operator ==(Kiln.KeepAreaResult? left, Kiln.KeepAreaResult? right) -> bool
+static Kiln.KeepAreaStatus.operator !=(Kiln.KeepAreaStatus left, Kiln.KeepAreaStatus right) -> bool
+static Kiln.KeepAreaStatus.operator ==(Kiln.KeepAreaStatus left, Kiln.KeepAreaStatus right) -> bool
+static Kiln.World.KeepAreaAvailable.get -> bool
+static Kiln.World.KeepAreaLoaded(Kiln.WorldPosition center, double radius, int? playerSlot = null, System.TimeSpan? duration = null) -> Kiln.KeepAreaResult!
+static Kiln.World.KeepAreaParts.get -> Kiln.KeepAreaParts
+static Kiln.World.KeepAreaStatus.get -> Kiln.KeepAreaStatus
+static readonly Kiln.World.KeepAreaDefaultDuration -> System.TimeSpan
+static readonly Kiln.World.KeepAreaMaxDuration -> System.TimeSpan
+~override Kiln.KeepAreaStatus.Equals(object obj) -> bool
+~override Kiln.KeepAreaStatus.ToString() -> string

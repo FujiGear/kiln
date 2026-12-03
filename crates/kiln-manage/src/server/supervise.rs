@@ -253,10 +253,16 @@ pub fn end_runs(dir: &Path) {
 
 /// The variables for a start of `dir` (none when no supervisor registered it).
 pub fn launch_env(dir: &Path) -> Vec<(String, String)> {
-    match RUNS.lock().unwrap_or_else(|e| e.into_inner()).get(&key(dir)) {
-        Some((id, via)) => vec![("KILN_RUN_ID".into(), id.clone()), ("KILN_RESTART".into(), via.clone())],
+    match current_run(dir) {
+        Some((id, via)) => vec![("KILN_RUN_ID".into(), id), ("KILN_RESTART".into(), via)],
         None => Vec::new(),
     }
+}
+
+/// (0.2.0-dev.32.14) The run a supervisor of this process registered for `dir`: (run id, via). What a start's run record
+/// names (adopt.rs).
+pub fn current_run(dir: &Path) -> Option<(String, String)> {
+    RUNS.lock().unwrap_or_else(|e| e.into_inner()).get(&key(dir)).cloned()
 }
 
 // ---------------------------------------------------------------- the decisions (pure)
@@ -674,23 +680,45 @@ impl Supervised {
         Some(id)
     }
 
-    /// Takes over a server that runs with this supervisor's state file (a launcher started again while its servers
-    /// kept running): its run id and pid from the file. False when the file is another supervisor's or another run's.
+    /// Takes over a run this supervisor started that still runs (a launcher started again, after a self-update, a crash
+    /// or a quit, while its servers kept running): the run its record names (adopt.rs: pid, program and process start
+    /// all still the same, so a pid the system reused is never taken), or one an earlier launcher's state file names.
+    /// False when what runs is not this supervisor's run (another supervisor's, a start from elsewhere, nothing).
     pub fn adopt(&mut self, now: i64) -> bool {
-        let (Some(dir), Some(pid)) = (self.dir().map(Path::to_path_buf), super::run::pid(&self.instance)) else { return false };
-        let Some(st) = read_state(&dir) else { return false };
-        if st.via != self.via || st.pid != Some(pid) || st.run_id.is_none() {
+        let Some(dir) = self.dir().map(Path::to_path_buf) else { return false };
+        let super::adopt::Found::Ours { pid, record, .. } = super::adopt::identify(&self.instance) else { return false };
+        if record.via.as_deref() != Some(self.via.as_str()) || record.run_id.is_none() {
             return false;
         }
-        self.run_id = st.run_id;
+        self.run_id = record.run_id.clone();
         self.run_started = crate::proc::start_time(pid);
         self.watch.running(now, pid, super::run::world_up(&self.instance));
-        self.watch.last_exit = st.last_exit;
-        self.watch.last_restart = st.last_restart;
-        self.watch.last_update = st.last_update;
-        self.watch.log = st.log;
+        // what the state file kept of this run (its last exit, restart, update and log lines)
+        if let Some(st) = read_state(&dir).filter(|s| s.via == self.via && s.run_id == record.run_id) {
+            self.watch.last_exit = st.last_exit;
+            self.watch.last_restart = st.last_restart;
+            self.watch.last_update = st.last_update;
+            self.watch.log = st.log;
+        }
         self.watch.note(now, format!("{} watches it again (pid {pid})", self.via));
         true
+    }
+
+    /// (0.2.0-dev.32.14) Before this supervisor goes (the launcher's self-update or quit): the run record names the
+    /// server process of this supervisor's run, so the next one takes it back ([`Supervised::adopt`]). The start wrote
+    /// it once the process was there; this writes it when that could not happen then (the process came up after the
+    /// start's wait, or the state folder refused the write). A process that started before this run began is never
+    /// taken for it. Some(pid) when a run of this supervisor runs.
+    pub fn leaving(&self) -> Result<Option<u32>> {
+        let (Some(run_id), Some(began)) = (self.run_id.clone(), self.run_started) else { return Ok(None) };
+        let pid = match super::adopt::identify(&self.instance) {
+            super::adopt::Found::Ours { pid, record, .. } if record.run_id.as_deref() == Some(run_id.as_str()) => return Ok(Some(pid)),
+            super::adopt::Found::Other { pid, .. } if crate::proc::start_time(pid).is_some_and(|t| t >= began)
+                && super::adopt::Facts::run_matches(&super::adopt::System, pid, &run_id, &self.via) => pid,
+            _ => return Ok(None),
+        };
+        super::adopt::ensure_record(&self.instance, pid, Some((run_id, self.via.clone())), "leaving")?;
+        Ok(Some(pid))
     }
 
     /// What there is to see once the process is gone.

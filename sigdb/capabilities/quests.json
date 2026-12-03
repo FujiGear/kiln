@@ -178,11 +178,11 @@
             "keen::KnowledgeQueryDataType.SimpleCount",
             "keen::CompareOperator.Equals"
           ],
-          "at": "native/services/quests/native_pack.cpp:936"
+          "at": "native/services/quests/native_pack.cpp:941"
         }
       ],
       "evidence": [
-        "native/services/quests/native_pack.cpp:936"
+        "native/services/quests/native_pack.cpp:941"
       ],
       "confidence": "guess",
       "note": "quest and NPC data packs applied at boot into the game's data"
@@ -380,12 +380,12 @@
       "writes": [
         {
           "what": "NPC body templates",
-          "at": "native/services/quests/native_pack.cpp:1038"
+          "at": "native/services/quests/native_pack.cpp:1043"
         }
       ],
       "evidence": [
-        "native/services/quests/native_pack.cpp:943",
-        "native/services/quests/native_pack.cpp:1038"
+        "native/services/quests/native_pack.cpp:948",
+        "native/services/quests/native_pack.cpp:1043"
       ],
       "confidence": "guess",
       "note": "NPC bodies of packs (templates registered at boot)"

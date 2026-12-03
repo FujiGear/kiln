@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: MIT
+// SkillTreeCanvas (Kiln.Skills, since 0.2.0-dev.32.14) without a game: the binding is kiln_skills_canvas.h's sizes; the
+// page's numbers to client pixels and back (the native host test's page: a node at uiPosition (200, -100) shows at UI
+// units (1056, 482)); the refusals (server, off, closed, unknown id or name, empty name); the glide's point and owner;
+// highlights end with their mod and with the client world; what a frame draws (inside the view, the fade). The page's
+// numbers come from SkillTreeCanvas.SourceOverride; the native producer is host-tested (native/services/skills/tests).
+using System.Numerics;
+using Xunit;
+
+namespace Kiln.PlayerTests;
+
+[Collection("skill-tree-canvas")]
+public sealed class SkillTreeCanvasTests : IDisposable
+{
+    private readonly IKilnBackend _previousBackend = Backend.Current;
+    private readonly ModContext? _previousMod = ModContext.CurrentMod;
+    private readonly ModContext _mod;
+    private bool _on = true, _open = true, _client = true;
+    private uint _session = 7;
+    private readonly List<(ulong Owner, float X, float Y)> _glides = [];
+    private int _glideRc;
+
+    private sealed class FakeBackend : IKilnBackend
+    {
+        public string Version => "0.2.0-dev.32.13";
+        public bool IsTickThread => false;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => 0;
+    }
+
+    // the native host test's page (test_canvas.cpp): zoom 0.5, the view at (160, 90) UI units, 1600 x 900
+    private static SkillTreeCanvasNative.State Page() => new()
+    {
+        Zoom = 0.5f, CentreX = 10, CentreY = 20, ScaledX = 5, ScaledY = 10, PivotX = 1, PivotY = 2, MiddleX = 800, MiddleY = 450,
+        ViewX = 160, ViewY = 90, ViewW = 1600, ViewH = 900, Nodes = 3, AgeMs = 12,
+    };
+
+    private static readonly SkillTreeCanvasNative.Node[] PageNodes =
+    [
+        new() { Id = 0xa000, Type = 1, X = 0, Y = 0 },
+        new() { Id = 0xa002, Type = 2, X = 200, Y = -100 },
+        new() { Id = 0xa003, Type = 3, X = 5000, Y = 0 },  // far right: outside the view
+    ];
+
+    public SkillTreeCanvasTests()
+    {
+        Backend.Current = new FakeBackend();
+        Capabilities.Reset();
+        SkillTreeCanvas.ResetForTests();
+        SkillTreeCanvas.ClientOverride = () => _client;
+        SkillTreeCanvas.SessionOverride = () => _session;
+        SkillTreeCanvas.SourceOverride = () => new SkillTreeCanvas.Snapshot(_on, _open, _on && _open, Page(), _on && _open ? PageNodes : [],
+            _on ? "" : "skills.canvas is not qualified for this game build");
+        // the game's UI on a 1920 x 1080 viewport at 1 pixel per unit, the client twice that size
+        SkillTreeCanvas.ScaleOverride = () => (new SkillTreeCanvasMath.Scale(0, 0, 1920, 1080, 1), new Vector2(3840, 2160));
+        SkillTreeCanvas.GlideOverride = (owner, x, y) =>
+        {
+            _glides.Add((owner, x, y));
+            return _glideRc;
+        };
+        _mod = HostAccess.CreateContext(new ModInfo("finder", "Finder", "1", Path.GetTempPath()), 4343, Path.GetTempPath());
+        ModContext.CurrentMod = _mod;
+    }
+
+    public void Dispose()
+    {
+        _mod.Retire();
+        SkillTreeCanvas.ResetForTests();
+        ModContext.CurrentMod = _previousMod;
+        Backend.Current = _previousBackend;
+        Capabilities.Reset();
+    }
+
+    [Fact]
+    public void TheBindingHasTheHeadersSizes() => Assert.True(SkillTreeCanvasNative.LayoutOk);
+
+    [Fact]
+    public void ANodeShowsWhereThePageDrawsIt()
+    {
+        var view = SkillTreeCanvas.View!;
+        Assert.Equal(0.5f, view.Zoom);
+        Assert.Equal(new Vector2(10, 20), view.Center);
+        Assert.Equal(new UiRect(320, 180, 3200, 1800), view.Visible);  // the view's UI units, twice for the client
+        Assert.Equal(1f, view.PixelsPerCanvasUnit);
+        // 160 + 800 + 1 - 5 + 200 * 0.5 = 1056 and 90 + 450 + 2 - 10 - 100 * 0.5 = 482 UI units, then 2 pixels a unit
+        Assert.Equal(new Vector2(2112, 964), view.CanvasToScreen(new Vector2(200, -100)));
+        Assert.Equal(new Vector2(200, -100), view.ScreenToCanvas(new Vector2(2112, 964)));
+        var nodes = SkillTreeCanvas.Nodes;
+        Assert.Equal(new uint[] { 0xa000, 0xa002, 0xa003 }, nodes.Select(n => n.Id));
+        Assert.Equal(SkillNodeType.ActiveSkill, nodes[1].Type);
+        Assert.Equal(new Vector2(2112, 964), nodes[1].Screen);
+        Assert.True(nodes[0].Visible && nodes[1].Visible && !nodes[2].Visible);
+        Assert.All(nodes, n => Assert.False(string.IsNullOrEmpty(n.DisplayName)));
+        // a viewport with side bars: the game's picture keeps its place inside the client
+        SkillTreeCanvas.ScaleOverride = () => (new SkillTreeCanvasMath.Scale(100, 0, 1720, 1080, 1), new Vector2(1920, 1080));
+        Assert.Equal(new Vector2(1156, 482), SkillTreeCanvas.View!.CanvasToScreen(new Vector2(200, -100)));
+        // the game's UI scale not known yet: no pixels
+        SkillTreeCanvas.ScaleOverride = () => (default, new Vector2(1920, 1080));
+        Assert.True(float.IsNaN(SkillTreeCanvas.Nodes[0].Screen.X));
+    }
+
+    [Fact]
+    public void EveryRefusalSaysWhy()
+    {
+        Assert.Equal(SkillTreeCanvasRefusal.UnknownNode, SkillTreeCanvas.Highlight(0xbeefu).Refusal);
+        Assert.Equal(SkillTreeCanvasRefusal.UnknownNode, SkillTreeCanvas.Highlight("No Such Node Here").Refusal);
+        Assert.Equal(SkillTreeCanvasRefusal.InvalidArgument, SkillTreeCanvas.Highlight("  ").Refusal);
+        Assert.Equal(SkillTreeCanvasRefusal.InvalidArgument, SkillTreeCanvas.Highlight(Array.Empty<uint>()).Refusal);
+        Assert.Equal(SkillTreeCanvasRefusal.InvalidArgument, SkillTreeCanvas.CenterOn(new Vector2(float.NaN, 0)).Refusal);
+        _open = false;
+        var closed = SkillTreeCanvas.Highlight(0xa000u);
+        Assert.Equal(SkillTreeCanvasRefusal.NotOpen, closed.Refusal);
+        Assert.Contains("not open", closed.Reason);
+        Assert.Null(SkillTreeCanvas.View);
+        Assert.Empty(SkillTreeCanvas.Nodes);
+        Assert.True(SkillTreeCanvas.Available && !SkillTreeCanvas.IsOpen);
+        _on = false;
+        var off = SkillTreeCanvas.CenterOn(0xa000u);
+        Assert.Equal(SkillTreeCanvasRefusal.Unavailable, off.Refusal);
+        Assert.Contains("not qualified", off.Reason);
+        Assert.False(SkillTreeCanvas.Available);
+        var e = Assert.Throws<KilnUnavailableException>(() => SkillTreeCanvas.Nodes);
+        Assert.Equal(SkillTreeCanvas.Capability, e.Capability);
+        _client = false;
+        Assert.Equal(SkillTreeCanvasRefusal.NotOnClient, SkillTreeCanvas.Highlight(0xa000u).Refusal);
+        Assert.False(SkillTreeCanvas.IsOpen);
+        Assert.Empty(_glides);
+    }
+
+    [Fact]
+    public void TheViewGlidesToANodeForTheCallingMod()
+    {
+        Assert.True(SkillTreeCanvas.CenterOn(0xa002u).Ok);
+        Assert.Equal((4343ul, 200f, -100f), _glides[^1]);
+        var name = SkillTreeCanvas.Nodes[0].DisplayName;
+        Assert.True(SkillTreeCanvas.CenterOn(name.ToUpperInvariant()).Ok);  // by name, case ignored
+        Assert.Equal((4343ul, 0f, 0f), _glides[^1]);
+        // 100 pixels right at 1 pixel per canvas unit: 100 canvas units right of the centre
+        Assert.True(SkillTreeCanvas.PanBy(new Vector2(100, -40)).Ok);
+        Assert.Equal((4343ul, 110f, -20f), _glides[^1]);
+        _glideRc = SkillTreeCanvasNative.NotFound;  // the page closed between the read and the glide
+        Assert.Equal(SkillTreeCanvasRefusal.NotOpen, SkillTreeCanvas.CenterOn(0xa002u).Refusal);
+    }
+
+    [Fact]
+    public void HighlightsEndWithTheirModAndTheirWorld()
+    {
+        var a = SkillTreeCanvas.Highlight([0xa000u, 0xa002u, 0xa000u]);
+        Assert.True(a.Ok);
+        Assert.Equal(new uint[] { 0xa000, 0xa002 }, a.Highlight!.Nodes);
+        Assert.True(a.Highlight.IsActive);
+        Assert.Single(SkillTreeCanvas.Highlights);
+        // another mod's highlight is not this mod's
+        var other = HostAccess.CreateContext(new ModInfo("guide", "Guide", "1", Path.GetTempPath()), 4444, Path.GetTempPath());
+        ModContext.CurrentMod = other;
+        var b = SkillTreeCanvas.Highlight(0xa002u).Highlight!;
+        Assert.Single(SkillTreeCanvas.Highlights);
+        Assert.Equal(1, SkillTreeCanvas.ClearHighlights());  // its own one
+        Assert.False(b.IsActive);
+        var c = SkillTreeCanvas.Highlight(0xa002u).Highlight!;
+        ModContext.CurrentMod = _mod;
+        // the other mod unloads: its highlight ends, this mod's stays
+        other.Retire();
+        Assert.False(c.IsActive);
+        Assert.True(a.Highlight.IsActive);
+        Assert.Single(SkillTreeCanvas.Current(Environment.TickCount64));
+        // Remove is idempotent
+        SkillTreeCanvas.Unhighlight(a.Highlight);
+        a.Highlight.Dispose();
+        Assert.False(a.Highlight.IsActive);
+        // the world is left: every highlight of it ends
+        var d = SkillTreeCanvas.Highlight(0xa000u).Highlight!;
+        _session = 0;
+        Assert.False(d.IsActive);
+        Assert.Empty(SkillTreeCanvas.Current(Environment.TickCount64));
+        _session = 7;
+        Assert.Empty(SkillTreeCanvas.Highlights);
+        // this mod unloads
+        var e = SkillTreeCanvas.Highlight(0xa000u).Highlight!;
+        _mod.Retire();
+        Assert.False(e.IsActive);
+    }
+
+    [Fact]
+    public void AFrameDrawsTheNodesInsideTheViewAndFades()
+    {
+        var frame = new SkillTreeCanvasMath.Frame(0.5f, new Vector2(10, 20), new Vector2(5, 10), new Vector2(1, 2), new Vector2(800, 450),
+            new Vector2(160, 90), new Vector2(1600, 900), new SkillTreeCanvasMath.Scale(0, 0, 1920, 1080, 1), new Vector2(1920, 1080));
+        var style = new SkillTreeHighlightStyle(new Color(10, 20, 30, 200), SkillTreeHighlightShape.Disc, Pulse: false,
+            Duration: TimeSpan.FromSeconds(1));
+        var h = new SkillTreeHighlight([0xa000u, 0xa003u, 0x1234u], style, null, 7, 0);
+        var marks = SkillTreeCanvasMath.Marks(frame, PageNodes, [h], 100).ToList();
+        var m = Assert.Single(marks);  // 0xa003 is outside the view, 0x1234 is not on the page
+        Assert.Equal(SkillTreeHighlightShape.Disc, m.Kind);
+        Assert.Equal(new Vector2(956, 532), m.Center);
+        Assert.Equal(200, m.Color.A);
+        Assert.Equal(SkillTreeCanvasMath.NodeUnits * 0.5f * 0.5f * 1.2f, m.Radius, 3);
+        Assert.Equal(100, Assert.Single(SkillTreeCanvasMath.Marks(frame, PageNodes, [h], 700)).Color.A);  // half faded
+        Assert.Empty(SkillTreeCanvasMath.Marks(frame, PageNodes, [h], 1000));  // ended
+        Assert.Empty(SkillTreeCanvasMath.Marks(frame with { Scale = default }, PageNodes, [h], 100));  // no scale, no pixels
+    }
+}

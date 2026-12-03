@@ -32,6 +32,7 @@
 #include "kiln_api.h"
 #include "kiln_progression.h"
 #include "../skills/kiln_skills.h"
+#include "../assets/kiln_assets_internal.h"  // carry_now (KILN_ASSET_PUT_GAME_LAYOUT, 0.2.0-dev.32.14)
 #include "progression.h"
 #include "progression_caches.h"
 #include "progression_plan.h"
@@ -372,9 +373,25 @@ const uint8_t* know_block(void* knowledge, KilnEntity entity) {
 
 // Same ABI and inputs as players/KnowledgePoints, but the accumulator is 32 bits. No cache or allocation: every
 // call reads the table the world's knowledge system captured (including Kiln's served resource copy).
+// When Kiln serves that copy (a knowledge layer, an edit of the registry's knowledge.skillPoints), kiln.assets keeps it in
+// step with the game's own copy, where another mod's writes land (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT): the sum asks
+// kiln.assets for the reward table first (kiln.internal.assets carry_now), so an amount another mod wrote just before
+// (UTL's skill points per root and well, set by its DLL right before the game's join check) counts at once, not at the
+// next 250 ms pass. It also declares the amounts numeric scalars (kiln.internal.assets carry_scalars, once per copy): where
+// kiln.types has no map of the resource's type, kiln.assets carries only declared ranges. A copy kiln.assets does not carry:
+// nothing happens.
 struct KnowledgePointsResult { uint8_t error, padding[3]; uint32_t reserved, value; };
 RawHook g_knowledge_hook;
 int64_t g_reward_amount = -1, g_reward_stride = -1;
+std::atomic<const KilnAssetsInternalApi*> g_assets_internal{nullptr};
+std::atomic<const uint8_t*> g_rewards_declared{nullptr};  // the copy whose reward amounts were declared scalars last
+void find_assets_internal() {  // from setup_world: every service DLL is loaded by then
+    if (g_assets_internal.load(std::memory_order_acquire) || !g_api || !g_api->service) return;
+    const auto* x = static_cast<const KilnAssetsInternalApi*>(g_api->service(kstr(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
+    if (x && x->header.version == KILN_ASSETS_INTERNAL_VERSION &&
+        x->header.size >= offsetof(KilnAssetsInternalApi, carry_now) + sizeof(void*) && x->carry_now)
+        g_assets_internal.store(x, std::memory_order_release);
+}
 void* hk_knowledge_points(KnowledgePointsResult* out, const uint8_t* sys, const uint32_t* entity) {
     if (!out) return nullptr;
     __try {
@@ -398,6 +415,15 @@ void* hk_knowledge_points(KnowledgePointsResult* out, const uint8_t* sys, const 
             const uint32_t count = *reinterpret_cast<const uint32_t*>(header + sizeof(int32_t));
             if (count && !rel) return out;
             const auto* rewards = header + rel;
+            if (count && rewards >= res)
+                if (const KilnAssetsInternalApi* carry = g_assets_internal.load(std::memory_order_acquire)) {
+                    if (carry->header.size >= offsetof(KilnAssetsInternalApi, carry_scalars) + sizeof(void*) && carry->carry_scalars &&
+                        g_rewards_declared.load(std::memory_order_acquire) != res &&
+                        carry->carry_scalars(res, static_cast<size_t>(rewards - res) + static_cast<size_t>(g_reward_amount), 1,
+                                             static_cast<size_t>(g_reward_stride), count))
+                        g_rewards_declared.store(res, std::memory_order_release);  // ready only after a successful declaration
+                    carry->carry_now(res, static_cast<size_t>(rewards - res), size_t{count} * static_cast<size_t>(g_reward_stride));
+                }
             const uint64_t cap = *reinterpret_cast<const uint64_t*>(block + L.know_cap);
             const auto* values = *reinterpret_cast<const uint64_t* const*>(block + L.know_values);
             if (count && cap && !values) return out;
@@ -421,6 +447,7 @@ void* hk_knowledge_points(KnowledgePointsResult* out, const uint8_t* sys, const 
 void setup_world() {
     const uintptr_t world = g_api->server_world();
     if (!world) return;
+    find_assets_internal();
     if (g_w.looked && g_w.world == world) return;
     g_w = World{};
     g_w.world = world;

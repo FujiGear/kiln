@@ -65,6 +65,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -I"$vk
 "$out/vk_external_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread -I"$vkh" "$here/vk_external_test.cpp" -o "$out/vk_external_tsan_test"
 "$out/vk_external_tsan_test"
+# kiln.render v6's render textures (render_texture_core.h): limits, refusals, the capture budget, the ends, read-back
+bash "$here/render_texture_test.sh"
 # Game text styles: pure byte-fixture decode, UTF-8 casing, tracking, scaling and ordered draw passes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/text_style_test.cpp" -o "$out/text_style_test"

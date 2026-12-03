@@ -52,6 +52,14 @@ The `knowledge` view lists this build's reward flags and their effective `skillP
 Install the same data pack on the server and clients, then restart the game. The join check and every award use the
 world's captured resource, including when a recorded recipe makes Kiln serve a knowledge override.
 
+Another mod may write the same amounts at run time, such as a ShroudForge Lua mod like Unified Tweaks Live or a native
+DLL. Such a mod writes the game's own copy of the table. Since 0.2.0-dev.32.14 Kiln keeps the copy the game reads in step
+with it (kiln.assets, `KILN_ASSET_PUT_GAME_LAYOUT`, [assets.md](../../services/assets.md)):
+- An amount your pack sets (`knowledge.skillPoints` or a family control) keeps your pack's value. kiln.log says "keeps
+  Kiln's value" once per amount.
+- An amount your pack leaves alone follows the other mod.
+- An edit to the game's own value sets nothing, so that amount also follows the other mod.
+
 ## Known limits
 
 Each reward is a byte (0–255); Kiln widens their total to 32 bits. Point grants can only unlock whole unowned reward flags;

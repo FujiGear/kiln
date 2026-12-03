@@ -164,7 +164,8 @@ int main() {
     symbols = {{"respec/Payer", payer}, {"respec/RespecPaid", paid}, {"rules/InventoryPay", pay_fn},
                {"respec/client.NodeCountRet", node}, {"respec/client.AltarCountRet", altar},
                {"respec/client.HeaderCountRet", header}, {"stations/client.UiAvailableCount", avail}};
-    constants = {{"respec/item", RUNE}, {"respec/client.ui.item", 0x44b238}, {"respec/client.ui.cost", 0x44b23c}};
+    constants = {{"respec/item", RUNE}, {"respec/client.ui.item", 0x44b238}, {"respec/client.ui.cost", 0x44b23c},
+                 {"respec/client.header.modrm", 0x8b}};
     respec_resolve();
     CHECK(g_respec_feat && g_respec.item == RUNE && g_respec.paid == paid && !g_respec.node_ret && lowered.empty());  // a server
     respec_feature=false;g_respec_feat=false;respec_resolve();CHECK(!g_respec_feat && lowered.empty());  // feature off: nothing
@@ -181,6 +182,23 @@ int main() {
     CHECK(!g_respec_feat && lowered["crafting.respec_sources"]==KILN_CAP_REASON_SYMBOL_MISSING);  // a check's call did not check out
     symbols["respec/client.AltarCountRet"]=altar;lowered.clear();respec_resolve();
     CHECK(g_respec_feat && g_respec_row_feat && g_respec.ui_item==0x44b238 && g_respec.ui_cost==0x44b23c);
+    CHECK(g_respec.header_reg==3);  // client 26430625: mov ecx,[rbx+ui.item]
+    // the row's base register is the ModRM's r/m (respec/client.header.modrm, per build): rdi since client 27054636
+    constants["respec/client.header.modrm"]=0x8f;respec_resolve();CHECK(g_respec_feat && g_respec_row_feat && g_respec.header_reg==7);
+    constants["respec/client.header.modrm"]=0x8e;respec_resolve();CHECK(g_respec_row_feat && g_respec.header_reg==6);
+    // not mov ecx,[base+disp32] with a register the call keeps: the row stays off with its reason, the feature stays
+    for (int64_t bad : {int64_t{0x8c} /* rm 4: a SIB byte */, int64_t{0x8d} /* rm 5: rbp */, int64_t{0x8a} /* rm 2: rdx */,
+                        int64_t{0x83} /* reg eax */, int64_t{0x4b} /* disp8 */, int64_t{0x0b}, int64_t{0x18b}, int64_t{-1}}) {
+        constants["respec/client.header.modrm"]=bad;logs.clear();respec_resolve();
+        CHECK(g_respec_feat && !g_respec_row_feat && g_respec.header_reg==0 && lowered.empty() &&
+              logged("the respec tree's item row keeps the game's count") && logged("respec/client.header.modrm"));
+    }
+    constants.erase("respec/client.header.modrm");logs.clear();respec_resolve();
+    CHECK(g_respec_feat && !g_respec_row_feat && lowered.empty() && logged("the respec tree's item row keeps the game's count"));
+    constants["respec/client.header.modrm"]=0x8b;
+    symbols["respec/client.HeaderCountRet"]=header+1;respec_resolve();  // the row's return must follow its UiAvailableCount call
+    CHECK(g_respec_feat && !g_respec_row_feat && lowered.empty());
+    symbols["respec/client.HeaderCountRet"]=header;respec_resolve();CHECK(g_respec_row_feat && g_respec.header_reg==3);
     side_now=KILN_SIDE_SERVER;
 
     // ---- registration and source_stock's respec row ----
@@ -304,6 +322,17 @@ int main() {
     wr(ui,0x44b238,uint32_t{0x99});CHECK(altar_check(3,12)==3 && logged("no snapshot row for the item"));wr(ui,0x44b238,RUNE);
     // the item row (display only)
     {KilnRegisters r{};r.rax=4;r.rbx=reinterpret_cast<uintptr_t>(ui);hk_respec_row(r);CHECK(r.rax==24);}
+    // since client 27054636 G38UiPlayData is in rdi (rbx holds the stock map): the row reads the register the ModRM names
+    {
+        static uint8_t other[0x44b240]={};wr(other,0x44b238,uint32_t{0x99});  // what rbx would give: another item, no row
+        constants["respec/client.header.modrm"]=0x8f;respec_resolve();CHECK(g_respec_row_feat && g_respec.header_reg==7);
+        KilnRegisters r{};r.rax=4;r.rbx=reinterpret_cast<uintptr_t>(other);r.rdi=reinterpret_cast<uintptr_t>(ui);hk_respec_row(r);
+        CHECK(r.rax==24 && r.rbx==reinterpret_cast<uintptr_t>(other) && r.rdi==reinterpret_cast<uintptr_t>(ui));
+        constants["respec/client.header.modrm"]=0x8e;respec_resolve();
+        r={};r.rax=4;r.rsi=reinterpret_cast<uintptr_t>(ui);r.rdi=reinterpret_cast<uintptr_t>(other);hk_respec_row(r);CHECK(r.rax==24);
+        constants["respec/client.header.modrm"]=0x8b;respec_resolve();CHECK(g_respec.header_reg==3);
+        r={};r.rax=4;r.rbx=reinterpret_cast<uintptr_t>(other);r.rdi=reinterpret_cast<uintptr_t>(ui);hk_respec_row(r);CHECK(r.rax==4);
+    }
 #ifdef _WIN32
     // Windows SEH only: the Linux fixture does not model faults from invalid addresses.
     // the row faults: only the row keeps the game's count; the checks go on

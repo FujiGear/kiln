@@ -105,6 +105,7 @@ internal static unsafe class UiCaps
         ReportThroughWalls();
         ReportMeshSilhouettes();
         ReportCharacterPreview();
+        ReportRenderTextures();
     }
 
     /// <summary>ui.world_outline.through_walls (0.2.0-dev.30.5): Kiln.Ui's own row for OutlineOptions.ThroughWalls. Kiln.Ui draws
@@ -169,6 +170,27 @@ internal static unsafe class UiCaps
         else
             Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
                 string.IsNullOrEmpty(detail) ? PreviewNative.NoBackend : detail);
+    }
+
+    // ui.render_texture and ui.world_image (0.2.0-dev.32.14): kiln.render v6's tail with Kiln's overlay. kiln-ui reports
+    // ui.render_texture natively too (pending until its overlay draws with Vulkan on the game's device, unavailable with the
+    // reason otherwise: a server, the overlay off, a swapchain that cannot be copied); the worst report is shown.
+    internal static (bool Ok, CapabilityReason Reason, string Why) RenderTexturesState()
+    {
+        if (UiNative.T == null) return (false, CapabilityReason.ServiceMissing, "kiln.ui (Kiln's overlay) is not here");
+        if (!RenderNative.Available) return (false, CapabilityReason.ServiceMissing, "kiln.render is not here");
+        if (!RenderNative.HasImageQuad)
+            return (false, CapabilityReason.ServiceOlder, "kiln.render has no image_quad and render textures (older than 0.2.0-dev.32.14)");
+        return (true, CapabilityReason.None, "");
+    }
+
+    private static void ReportRenderTextures()
+    {
+        var (ok, reason, why) = RenderTexturesState();
+        Capabilities.Report(Kiln.Render.TextureCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
+        if (ok && UiNative.T->Status != null && UiNative.DrawingOffReason is { } drawingOff)
+            (ok, reason, why) = (false, CapabilityReason.Faulted, drawingOff);
+        Capabilities.Report(Kiln.Render.WorldImageCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
     }
 
     // kiln.ui's screen answers "unavailable" exactly when the game-UI integration is off (feature or frame hook)

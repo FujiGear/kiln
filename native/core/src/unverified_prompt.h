@@ -3,10 +3,12 @@
 // The text of Kiln's question on a game build it has not verified (boot.cpp ask_unverified_build, a Yes/No MessageBoxW
 // before any mod loads): the owner's question as written (0.2.0-dev.32.6), then what No does to a modded world
 // (0.2.0-dev.32.8, idle-dataloss). With mods off the game has no template for the blocks and items mods added to a world,
-// drops them as it loads and makes that final when it saves. No backup can be made here: the question comes at the
-// game's start, from Steam's Play button too, so the text says that only a launcher start backs the saves up first
-// (kiln_manage::launch::without_mods; the launcher's Continue answers this question for its own start). Pure, no
-// Windows: native/core/tests/test-unverified-prompt.sh checks it on the host.
+// drops them as it loads and makes that final when it saves. The question comes at the game's start, from Steam's Play
+// button too, so the text says that only a launcher start backs the saves up first (kiln_manage::launch::without_mods;
+// the launcher's Continue answers this question for its own start); (0.2.0-dev.32.14) except at the first start of the
+// build, when the core's own backup (save_backup.h) was made just before the question: then the text names it
+// (`backup`: its folder under the game folder). Pure, no Windows: native/core/tests/test-unverified-prompt.sh checks it
+// on the host.
 #include <string>
 #include <string_view>
 
@@ -16,12 +18,18 @@ namespace kiln {
 // (owner 2026-12-01, 0.2.0-dev.32.9; No was the default from 0.2.0-dev.32.6). boot.cpp maps it to MB_DEFBUTTON1.
 inline constexpr bool kUnverifiedPromptDefaultYes = true;
 
-inline std::string unverified_prompt_text(std::string_view sha256) {
+inline std::string unverified_prompt_text(std::string_view sha256, std::string_view backup = {}) {
     std::string text = "This game version is not verified by Kiln yet (build ";
     text.append(sha256.substr(0, 8));
     text += "). Saves may not be safe and things may not work right. Continue with mods anyway?\n\n"
-            "Starting without mods: blocks and items that mods added to a modded world are deleted when the game saves. "
-            "Only a start from Kiln's launcher backs up your saves first.";
+            "Starting without mods: blocks and items that mods added to a modded world are deleted when the game saves. ";
+    if (backup.empty()) {
+        text += "Only a start from Kiln's launcher backs up your saves first.";
+    } else {
+        text += "Kiln backed up your saves before this question, in the game folder: ";
+        text.append(backup);
+        text += ".";
+    }
     return text;
 }
 

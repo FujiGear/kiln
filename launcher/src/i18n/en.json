@@ -2818,6 +2818,8 @@
       "stopToRestoreModsOff": "Stop the server to restore this backup",
       "modsOff": "before mods off",
       "modsOffHint": "Made before a start that loaded the world without Kiln's mods: the save and Kiln's world records from before that start.",
+      "newBuild": "before a new game version",
+      "newBuildHint": "Made by Kiln at the first start of a game version it had not verified yet, before any mod ran: the save and Kiln's world records from before that start.",
       "restore": "Restore",
       "title": "Backups",
       "subRunning": "A backup now is made right after a fresh save.",
@@ -3374,6 +3376,17 @@
       "switchItem": "{name}, {state}",
       "unknown": "State unknown",
       "updating": "Updating"
+    },
+    "still": {
+      "title": "A server is still running from this folder",
+      "noRecord": "This launcher did not start it: it was started from Steam, by hand or by an older launcher. Stop it, or keep it running as this server.",
+      "otherProcess": "The server this launcher started has ended, and another server process now runs from this folder. Stop it, or keep it running as this server.",
+      "rights": "It runs with rights this launcher does not have (it was started while the launcher ran as administrator), so Windows does not let the launcher end it. Stop asks Kiln on the server to save and stop it.",
+      "hidden": "It runs with rights this launcher does not have, so Windows does not let the launcher look into it. Stop it, or keep it running as this server.",
+      "process": "Process {pid}.",
+      "processStarted": "Process {pid}, started {time}.",
+      "keep": "Keep running",
+      "keepFailed": "Could not keep it running"
     },
     "recent": {
       "title": "Recent",
@@ -4922,7 +4935,8 @@
       "manual": "manual",
       "restore": "before restore",
       "withoutMods": "before a start without mods",
-      "unverified": "before an unverified start"
+      "unverified": "before an unverified start",
+      "newBuild": "before a new game version"
     },
     "title": "Backups",
     "when": "When",

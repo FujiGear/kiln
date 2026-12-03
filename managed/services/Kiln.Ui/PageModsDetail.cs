@@ -300,7 +300,7 @@ internal sealed partial class PageMods
         using (ui.PushColor(UiColorSlot.HeaderActive, _t[UiToken.Selected]))
             if (ui.Selectable("##kiln.mods.details", false, width, h)) ToggleRaw(row);
         var it = ui.LastItem;
-        if (it.Focused) Reported(ctx, FocusPrimary, true);
+        if (it.Focused) ctx.Focused(FocusPrimary);
         Text(ui, it.MaxX - tw - U(4), it.MinY + (h - th) / 2, words, GameTextStyle.UiSecondary, 17, it.Hovered || it.Focused ? UiToken.Ink : UiToken.Muted);
     }
 
@@ -340,7 +340,7 @@ internal sealed partial class PageMods
         if (ui.ActionButton(KilnText.T("modspage.safety.hide") + "##kiln.mods.sfi.hide", UiButtonKind.Secondary,
                 new UiWidgetOptions { Compact = true }))
             SfiSafetyNotice.Model.Dismiss();
-        if (ui.LastWidget.Focused) Reported(ctx, FocusPrimary, true);
+        if (ui.LastWidget.Focused) ctx.Focused(FocusPrimary);
         Place(ui, c.ScreenX, c.ScreenY);  // after the box, where Box left the cursor
     }
 
@@ -446,7 +446,7 @@ internal sealed partial class PageMods
         ui.PlaceNextWidget(c.ScreenX, y, c.ScreenX + bw, y + bh);
         if (ui.ActionButton(open + "##kiln.mods.entry." + e.Handle, UiButtonKind.Secondary, new UiWidgetOptions { Compact = true }))
             Activate(ctx, e);
-        if (ui.LastWidget.Focused) Reported(ctx, FocusPrimary, true);
+        if (ui.LastWidget.Focused) ctx.Focused(FocusPrimary);
         var tx = c.ScreenX + bw + U(16);
         var tw = width - bw - U(16);
         var th = LineHeight(ui, GameTextStyle.UiControl, 0);
@@ -485,7 +485,7 @@ internal sealed partial class PageMods
         // never ImGui's id syntax (the id is the page's own)
         var room = r.Width - U(2 * ActionsX) - (d.Settings ? U(sw + ActionGap) : 0) - U(2 * _t.Metric(UiMetric.ButtonEdge) + 16);
         if (ui.ActionButton(PrimaryText(ui, d.PrimaryLabel, room) + "##kiln.mods.primary", UiButtonKind.Primary)) Primary(ctx, row, d);
-        if (ui.LastWidget.Focused) Reported(ctx, FocusPrimary, true);
+        if (ui.LastWidget.Focused) ctx.Focused(FocusPrimary);
         if (d.Settings)
         {
             ui.SameLine(0, U(ActionGap));
@@ -496,7 +496,7 @@ internal sealed partial class PageMods
             }
             if (ui.ActionButton(settings + "##kiln.mods.settings", UiButtonKind.Secondary, new UiWidgetOptions { Width = sw }))
                 OpenSettings(ctx, row.Mod.Id);
-            if (ui.LastWidget.Focused) Reported(ctx, FocusSettings, true);  // back from Settings: focus here again
+            if (ui.LastWidget.Focused) ctx.Focused(FocusSettings);  // back from Settings: focus here again
         }
         else _focusSettings = false;
     }

@@ -2197,6 +2197,8 @@
       "stopToRestoreModsOff": "Detén el servidor para restaurar esta copia",
       "modsOff": "antes de iniciar sin mods",
       "modsOffHint": "Hecha antes de un inicio que cargó el mundo sin los mods de Kiln: la partida y los datos del mundo de Kiln de antes de ese inicio.",
+      "newBuild": "antes de una nueva versión del juego",
+      "newBuildHint": "Hecha por Kiln en el primer inicio de una versión del juego que aún no había verificado, antes de que se ejecutara ningún mod: la partida y los datos del mundo de Kiln de antes de ese inicio.",
       "restore": "Restaurar",
       "title": "Copias de seguridad",
       "subRunning": "Una copia ahora se hace justo después de un guardado nuevo.",
@@ -2728,6 +2730,17 @@
         "none": "Ninguna aún: cada cambio guarda una.",
         "putBack": "Restaurar"
       }
+    },
+    "still": {
+      "title": "Todavía hay un servidor en marcha desde esta carpeta",
+      "noRecord": "Este launcher no lo inició: se inició desde Steam, a mano o con un launcher anterior. Detenlo o déjalo en marcha como este servidor.",
+      "otherProcess": "El servidor que inició este launcher ha terminado, y ahora otro proceso de servidor se ejecuta desde esta carpeta. Detenlo o déjalo en marcha como este servidor.",
+      "rights": "Se ejecuta con permisos que este launcher no tiene (se inició cuando el launcher se ejecutaba como administrador), así que Windows no deja que el launcher lo cierre. Detener pide a Kiln en el servidor que guarde y lo detenga.",
+      "hidden": "Se ejecuta con permisos que este launcher no tiene, así que Windows no deja que el launcher lo examine. Detenlo o déjalo en marcha como este servidor.",
+      "process": "Proceso {pid}.",
+      "processStarted": "Proceso {pid}, iniciado {time}.",
+      "keep": "Dejar en marcha",
+      "keepFailed": "No se pudo dejar en marcha"
     }
   },
   "play": {
@@ -3741,7 +3754,8 @@
       "manual": "manual",
       "restore": "antes de restaurar",
       "withoutMods": "antes de iniciar sin mods",
-      "unverified": "antes de un inicio no verificado"
+      "unverified": "antes de un inicio no verificado",
+      "newBuild": "antes de una nueva versión del juego"
     },
     "title": "Copias de seguridad",
     "when": "Cuándo",

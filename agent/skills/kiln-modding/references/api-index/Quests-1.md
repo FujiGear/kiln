@@ -276,7 +276,7 @@ enum: Start, Stop
 - `static Has(EntityId target, string name) -> bool` — True when the name's requirement holds for the target (see `KnowledgeScope.Has`).
 - `static Has(Player player, string name) -> bool` — True when the name holds for the player (tick thread), as `Knowledge.Has`.
 - `static Info(uint id) -> KnowledgeInfo?` — What GameKnowledgeResource says about an id; null when the game does not know it.
-- `static List(EntityId target) -> IReadOnlyList<KnowledgeState>` — Every set id of a target (tick thread).
+- `static List(EntityId target) -> IReadOnlyList<KnowledgeState>` — Every set id of a target (tick thread), each with its object's type (Bool, Counter or Flags, from the same per-build...
 - `static NameOf(uint id, bool query = false) -> string?` — The catalog name of a knowledge id ("npc:....unlock", "quest:0x...") or of a query id ("query:..."); null when it...
 - `static Npcs { get; } -> IReadOnlyList<KnowledgeNpc>` — The game's NPC roster with the registry's unlock state (tick thread; empty before the catalog exists).
 - `static Objects(KnowledgeObjectKind kind) -> IReadOnlyList<KnowledgeObjectInfo>` `0.2.41` — Every static knowledge object of one list, in the game's order, with its type, a display name and what it is for...
@@ -292,6 +292,7 @@ enum: Start, Stop
 - `static TryQuery(EntityId target, KnowledgeQuery query, KnowledgeMode mode = KnowledgeMode.Player) -> bool?` — Evaluates a requirement; null when it cannot be (no player for a player query, unknown query, part off).
 - `static TryResolve(string name, out KnowledgeName result) -> bool` — Resolves a name like `Knowledge.Resolve`, without throwing: false for an unknown name or when the catalog is not...
 - `static WhenCategorized(TimeSpan? timeout = null) -> Task<KnowledgeCategoryReport>` `0.2.41` — Completes when the categories are read (`KnowledgeCategoryState.Ready` or `KnowledgeCategoryState.Partial`) or...
+- `static WhenGuardReady(TimeSpan? timeout = null) -> Task<KnowledgeShareStatus?>` `upcoming` — Completes when the experience guard takes ids (`KnowledgeShareStatus.GuardReady`), when it cannot...
 - `static World { get; } -> KnowledgeScope` — The world's (shared) knowledge.
 
 ## Knowledge.Security — The opt-in server checks (kiln/config/knowledge.json; both off by default).
@@ -376,6 +377,16 @@ enum: GreaterThan, LessThan, Equals
 
 ## KnowledgeGrantOptions `0.2.41` — How `KnowledgeScope.GrantWith` grants.
 - `SuppressExperience { get; init; } -> bool` — The game's own apply runs as for any grant (its triggers, the world twin, replication), and the XP it queued for...
+
+## KnowledgeGuardOutcome `upcoming` — What `KnowledgeScope.TryWithholdExperience` did.
+enum: Held, NotReady, PlayerNotInGame, Unavailable, QuestRewardsUnavailable
+
+## KnowledgeGuardResult `upcoming` — What `KnowledgeScope.TryWithholdExperience` did: the ids are held (`KnowledgeGuardResult.Ok`), or which refusal it was and why.
+- `KnowledgeGuardResult(EntityId Player, KnowledgeGuardOutcome Outcome, string Reason)`
+- `Ok { get; } -> bool` — True when the ids are held (`KnowledgeGuardOutcome.Held`).
+- `Outcome { get; init; } -> KnowledgeGuardOutcome` — Held, or which refusal.
+- `Player { get; init; } -> EntityId` — The player.
+- `Reason { get; init; } -> string` — Why it was refused, in words; empty when held.
 
 ## KnowledgeInfo — What GameKnowledgeResource says about one id (`Knowledge.Info`).
 - `KnowledgeInfo()`

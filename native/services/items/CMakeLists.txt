@@ -103,7 +103,7 @@ add_executable(items-item-fill-test tests/item_fill_test.cpp tests/basestock_stu
 target_include_directories(items-item-fill-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-item-fill-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
-add_executable(items-stock-ui-test tests/stock_ui_native_test.cpp tests/basestock_stub.cpp)
+add_executable(items-stock-ui-test tests/stock_ui_native_test.cpp tests/basestock_stub.cpp received.cpp)
 target_include_directories(items-stock-ui-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-stock-ui-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
@@ -119,8 +119,9 @@ target_include_directories(items-craft-preview-test PRIVATE "${CMAKE_SOURCE_DIR}
 set_target_properties(items-craft-preview-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
 # These station fixtures do not link the received-event producer. Its attribution scope is tested by items-move-test.
+# items-stock-ui-test links received.cpp (the real ReceivedTag, stations.stock_ui), so it takes no stub.
 foreach(test items-craft-payment-test items-lock-sources-test items-build-sources-test items-item-fill-test
-             items-stock-ui-test items-craft-preview-test)
+             items-craft-preview-test)
     target_sources(${test} PRIVATE tests/received_tag_stub.cpp)
 endforeach()
 

@@ -216,6 +216,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     ecs_check_pre(tick);
     ecs_write_check_pre(tick);
     ecs_writes_drain();  // committed-write events of the steps since the last Pre, after their gates were released
+    area_pre();          // kiln.world.area: leases past their time end; the hooks see the live ones
 }
 
 // ---- the table ----
@@ -424,6 +425,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
 void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     game_programs_world_event(event);
     programs_world_event(event);
+    area_world_event(event);  // a stopping server world ends every kept area
     // What is left of the stopping server world's committed-write events is delivered now, on the stopping thread.
     if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) ecs_writes_drain();
 }
@@ -445,10 +447,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             boot_programs_init();
             in_program_resolve(program_types());
             gate_frame_init();  // the Gate's frame kind (lane G10)
+            area_ready();       // kiln.world.area: kiln.types' WorldTransform, the world.keep_area row
         };
     info->id = KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1};
     info->version = KilnStr{"4", 1};
     resolve();
+    area_resolve();
     ecs_prod_init();
     named_services_init();
     game_programs_resolve();
@@ -491,6 +495,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (!F.entities && !F.programs) return KILN_ERR_UNAVAILABLE;  // nothing works on this build
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, &kTable);
     if (rc == KILN_OK) program_budget_register();  // kiln.world.budget: a table of its own (since 0.2.0-dev.29)
+    // kiln.world.area: a far area kept loaded (since 0.2.0-dev.32.14)
+    if (rc == KILN_OK && area_register(api, owner) != KILN_OK) KW_W("kiln.world.area was not published: World.KeepAreaLoaded is off");
     // kiln.internal.world.aitarget: Kiln's own writers of a creature's target go through the frame ai.target binder
     if (rc == KILN_OK && gate_frame_register_ai_target(api, owner) != KILN_OK)
         KW_W("kiln.internal.world.aitarget was not published: the shelter's aggro clears are off");

@@ -25,7 +25,10 @@ internal static class RulesCrafting
         var noClip = rules.NoClip && (hooks & RulesNative.HookNoClip) == 0;
         var noGlider = rules.NoGlider && (hooks & RulesNative.HookNoGlider) == 0;
         var noFall = rules.FallSpeed != 1 && (hooks & RulesNative.HookFallSpeed) == 0;
-        if (!noCraft && !noKeep && !noFly && !noSteer && !noClip && !noGlider && !noFall) return rules;
+        var noAltarPlacement = rules.ActiveAltarPlacement != ActiveAltarPlacementRules.None &&
+            (hooks & RulesNative.HookActiveAltarPlacement) == 0;
+        var noAltarRemoval = rules.IgnoreActiveAltarRemovalInhibitors && (hooks & RulesNative.HookActiveAltarRemoval) == 0;
+        if (!noCraft && !noKeep && !noFly && !noSteer && !noClip && !noGlider && !noFall && !noAltarPlacement && !noAltarRemoval) return rules;
         var denied = rules.Denied.ToList();
         if (noCraft) denied.Add("freeCraftingUnavailable");
         if (noKeep) denied.Add("keepConsumablesUnavailable");
@@ -34,10 +37,14 @@ internal static class RulesCrafting
         if (noClip) denied.Add("noClipUnavailable");
         if (noGlider) denied.Add("noGliderUnavailable");
         if (noFall) denied.Add("fallSpeedUnavailable");
+        if (noAltarPlacement) denied.Add("activeAltarPlacementUnavailable");
+        if (noAltarRemoval) denied.Add("activeAltarRemovalUnavailable");
         return rules with
         {
             NoGlider = rules.NoGlider && !noGlider, FallSpeed = noFall ? 1 : rules.FallSpeed,
             NoClip = rules.NoClip && !noClip,
+            ActiveAltarPlacement = noAltarPlacement ? ActiveAltarPlacementRules.None : rules.ActiveAltarPlacement,
+            IgnoreActiveAltarRemovalInhibitors = rules.IgnoreActiveAltarRemovalInhibitors && !noAltarRemoval,
             FreeCrafting = rules.FreeCrafting && !noCraft, KeepConsumables = rules.KeepConsumables && !noKeep,
             CharacterFlight = noFly ? CharacterFlightMode.Off : rules.CharacterFlight, GlideSteer = noSteer ? null : rules.GlideSteer,
             Denied = denied,

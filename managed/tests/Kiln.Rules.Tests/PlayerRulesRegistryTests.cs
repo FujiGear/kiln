@@ -99,6 +99,32 @@ public sealed class PlayerRulesRegistryTests : IDisposable
     }
 
     [Fact]
+    public void ActiveAltarRulesRoundTripThroughThePresetRegistry()
+    {
+        File.WriteAllText(Path.Combine(_dir, "altar.json"),
+            """{"activeAltarPlacement":"BuildInWater","ignoreActiveAltarRemovalInhibitors":false}""");
+        var initial = RulesApi.Preset("altar")!;
+        var entry = JsonNode.Parse(_fake.Given)!["server:altar"]!;
+        Assert.Equal("buildInWater", Assert.Single(entry["activeAltarPlacement"]!.AsArray())!.GetValue<string>());
+        Assert.False(entry["ignoreActiveAltarRemovalInhibitors"]!.GetValue<bool>());
+        _fake.Entries = new JsonObject
+        {
+            ["server:altar"] = new JsonObject
+            {
+                ["activeAltarPlacement"] = new JsonArray("requireFullCoverage", "buildInWater"),
+                ["ignoreActiveAltarRemovalInhibitors"] = true,
+            },
+        };
+        DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);
+        var resolved = RulesApi.Preset("altar")!;
+        Assert.Equal(initial.ActiveAltarPlacement | ActiveAltarPlacementRules.RequireFullCoverage, resolved.ActiveAltarPlacement);
+        Assert.True(resolved.IgnoreActiveAltarRemovalInhibitors);
+        _fake.Entries["server:altar"]!["activeAltarPlacement"] = new JsonArray();
+        DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);
+        Assert.Equal(ActiveAltarPlacementRules.None, RulesApi.Preset("altar")!.ActiveAltarPlacement);
+    }
+
+    [Fact]
     public void APresetReadsTheFreshFileAndRetriesARefusedPublication()
     {
         const string name = "builders-reload";

@@ -22,6 +22,9 @@ internal static unsafe class QueriesCaps
     public const string Path = "queries.path";
     /// <summary><see cref="Queries.CanReach"/>: the same path search, asked only whether it arrives.</summary>
     public const string Reachability = "queries.reachability";
+    /// <summary>sigdb: the game's in-water test on the server (<see cref="Queries.WaterAt"/>, <see cref="Queries.WaterDepth"/>,
+    /// <see cref="Queries.WaterArea"/>; since 0.2.0-dev.32.14). kiln.queries turns it off for the process when the test faults.</summary>
+    public const string Water = "queries.water";
     /// <summary><see cref="Kiln.Doors"/> and <see cref="VoxelSightOptions.SeeDoors"/>: the game's doors through kiln.world,
     /// their state found by name in kiln.types. Needs no kiln.queries table.</summary>
     public const string Doors = "queries.doors";
@@ -35,7 +38,7 @@ internal static unsafe class QueriesCaps
     private static void Report()
     {
         var here = QueriesNative.T != null && Capabilities.Is(Service);
-        if (!here) ServiceCaps.LowerFeatures(Service, [VoxelRay, Path]);
+        if (!here) ServiceCaps.LowerFeatures(Service, [VoxelRay, Path, Water]);
         const string missing = "a required query dependency is unavailable";
         // Static's `needs` only explain an off row: whether each need is on is asked here
         ServiceCaps.Static(Ground, here && Capabilities.Is(VoxelRay), CapabilityReason.ServiceMissing, missing, Service, VoxelRay);
@@ -55,7 +58,8 @@ internal static unsafe class QueriesCaps
         (capability is not (Ground or LineOfSight) || Capabilities.Is(VoxelRay)) &&
         (capability is not (LineOfSight or OverlapOrigins) || (Capabilities.Is(World) && Capabilities.Is(WorldEntities))) &&
         (capability != OverlapOrigins || Capabilities.Is(WorldFind)) &&
-        (capability != Reachability || Capabilities.Is(Path));
+        (capability != Reachability || Capabilities.Is(Path)) &&
+        (capability != Water || QueriesNative.Watered != null);
 
     /// <summary>Throws <see cref="KilnUnavailableException"/> naming <paramref name="capability"/> unless it is available
     /// now. The composed rows are decided when they are reported, from the table and dependencies as they were then; a

@@ -29,6 +29,7 @@
 #undef NDEBUG
 namespace kui {
 bool preview_texture(KilnHandle, uint64_t*) { return false; }  // kiln.preview: nothing published
+namespace rtex { bool texture_sample(KilnHandle, uint64_t*) { return false; } }  // kiln.render's textures: nothing captured
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 static thread_local bool t_frame = false;

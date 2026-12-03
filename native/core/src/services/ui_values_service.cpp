@@ -702,6 +702,7 @@ void wire() {
     e.call_lines = &call_lines;
     e.call_gemforge = &call_gemforge;
     e.gemforge_abi = &gemforge_contract;
+    e.file_bytes = [](uintptr_t at, uint8_t* out, size_t n) { return sigdb::file_bytes(at, out, n); };
     e.item_category = [](uint32_t id, uint8_t* category) {
         // kiln.items is published by kiln-items.dll, not an in-core service: svc::find never sees it (the real client
         // refused every Gem Forge frame that needed the catalog until this asked the published list).

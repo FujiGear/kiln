@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.queries water (Queries.WaterAt / WaterDepth, since 0.2.0-dev.32.14): read-only questions to the server's water simulation. The functions, their patterns and the server's pointer to the simulation are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT; src/portal_water.cpp Init): WaterServerUpdate(server, arg) is the GameServer's update that reads the WaterSimulationServer resource first (mov rcx,[rcx + water.server_sim]); WaterInside(resource, const i64 position[3]) answers whether a point (metres as 32.32 fixed point) is under the water's surface. kiln.queries hooks the update only to learn the GameServer and its thread, and asks WaterInside on that thread between updates. The dispenser register/toggle functions Town Portals also uses are not declared: Kiln does not write water (docs/kiln/services/queries.md 'Water'). Every pattern matches the dedicated server and the game client once (server 26430253 and 27054986, client 26430625, 27054636 and 27063612), so the client uses this file unchanged.",
+  "symbols": {
+    "queries/WaterServerUpdate": {
+      "comment": "Town Portals 2.0.4's pattern (portal_water.cpp Init: 'the server's update reads the simulation first'): void (server, arg); the capture is the server's offset of the WaterSimulationServer resource",
+      "find": [
+        { "pattern": "48 89 5C 24 10 48 89 74 24 18 55 57 41 54 41 56 41 57 48 8B EC 48 83 EC 70 4C 8B F9 48 8B FA 48 8B 89 {queries/water.server_sim:d32} E8" }
+      ]
+    },
+    "queries/WaterInside": {
+      "comment": "Town Portals 2.0.4's pattern (is_in_water): u8 (resource, const i64 fixed[3]); true under the surface",
+      "find": [
+        { "pattern": "48 8B C4 57 48 81 EC 90 00 00 00 48 8B 39 0F 57 DB F3 0F 10 25 ?? ?? ?? ?? 0F 29 70 E8 0F 57 F6 0F 29 78 D8 0F 57 FF F2 0F 10 87 84 00 00 00" }
+      ]
+    }
+  },
+  "constants": {
+    "queries/water.server_sim": { "min_votes": 1 }
+  },
+  "features": {
+    "queries.water": {
+      "symbols": [
+        "queries/WaterServerUpdate",
+        "queries/WaterInside"
+      ],
+      "constants": [
+        "queries/water.server_sim"
+      ]
+    }
+  }
+}

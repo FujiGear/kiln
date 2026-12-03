@@ -157,7 +157,7 @@ look a type up here before you guess its entry.
 | `Saves` | `Saves`, `WorldData`, `PlayerData`, `EntityData`, `InstanceData`, `CharacterData` |
 | `Settings` | `Settings` |
 | `Sigs` | the generated typed-hook classes (needs `Hooks`) |
-| `Skills` | `Skills`, `GameTree`, `TalentHolder`, `TalentAttributes`, `ClientSkills`, `ClientSkillRequest`, `ClientSkillRequestResult` |
+| `Skills` | `Skills`, `GameTree`, `TalentHolder`, `TalentAttributes`, `ClientSkills`, `ClientSkillRequest`, `ClientSkillRequestResult`, `SkillTreeCanvas` (dev.32.14) |
 | `Spawn` | `Spawn` |
 | `Systems` | `Systems` |
 | `Taming` | dev.32: `Taming`, `NativeTaming`, `TamingDefinition`, the steps (`FeedStep`, `WeakenStep`, `UseToolStep`, `NativeStep`), `TamingProgress`, `TamingToken`, `TamedEvent` |

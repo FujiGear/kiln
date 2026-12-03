@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "Read-only GEMS snapshot. Measured client 26430625 SHA-256 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 only. All patterns unique; scoped call edges, screen 45 switch and Win64 ABI are checked. No chest extension. ui.gemforge.sources (0.2.0-dev.29.15): the selected-row resolve, the action panel and its two price tests, where Kiln's hooks list a server's offered chest gems in the GEMS grid.",
+  "comment": "Read-only GEMS snapshot. Measured client 26430625 SHA-256 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 only. All patterns unique; scoped call edges, screen 45 switch and Win64 ABI are checked. No chest extension. ui.gemforge.sources (0.2.0-dev.29.15): the selected-row resolve, the action panel and its two price tests, where Kiln's hooks list a server's offered chest gems in the GEMS grid; since 0.2.0-dev.32.14 also on clients 27054636, 27063612 and 27093864, whose price tests count with stations/client.UiAvailableCount (one strategy per shape) and whose selected view sits at rbp-0x10 (captured).",
   "symbols": {
     "ui/GemForgeMenu": {
       "find": [
@@ -184,32 +184,32 @@
       ]
     },
     "ui/GemForgeSelectResolve": {
-      "comment": "ui.gemforge.sources (0.2.0-dev.29.15, GitHub issue 61): in ui/GemForgeMenu, the end of the loop that resolves the selected row's InventorySlotId (state+0x10) in the local model's main views (+0x2d8/+0x2e0) into the frame's selected view at rbp-0x20 (item at rbp-0x18); found or not, both paths meet at this mov rax,[UiApp]. Client 26430625 0xcacfa4. Kiln's mid hook fills the selected view for a chest gem the server offered (a key the model does not hold) and sets rcx to its item, as the found path does",
+      "comment": "ui.gemforge.sources (0.2.0-dev.29.15, GitHub issue 61): in ui/GemForgeMenu, the end of the loop that resolves the selected row's InventorySlotId (state+0x10) in the local model's main views (+0x2d8/+0x2e0) into the frame's selected view at rbp+ui/gemforge.selectedView (its item at +ui/view.item); found or not, both paths meet at this mov rax,[UiApp]. The slot is captured here (movaps [rbp+slot], the view's first 16 bytes) and at @ui/GemForgeActions.call (lea r9, [rbp+slot]); a raw disp8, sign-extended by the hook: rbp-0x20 on client 26430625 (0xcacfa4), rbp-0x10 since client 27054636 (27093864 0xcc5654). Kiln's mid hook fills the selected view for a chest gem the server offered (a key the model does not hold) and sets rcx to its item, as the found path does",
       "find": [
         {
           "scope": {
             "symbol": "ui/GemForgeMenu",
             "size": 8192
           },
-          "pattern": "4C 8B 8B E0 02 00 00 4C 8B C6 48 8B 47 10 48 89 85 ?? ?? ?? ?? 4D 85 C9 74 ?? 48 8B 93 D8 02 00 00 44 0F B6 95 ?? ?? ?? ?? 90 39 02 75 ?? 44 38 52 04 74 ?? 49 FF C0 48 83 C2 48 4D 3B C1 72 ?? EB ?? 0F 10 02 0F 29 45 ?? 0F 10 4A 10 8B 4D ?? 0F 29 4D ?? 0F 10 42 20 0F 29 45 ?? 0F 10 4A 30 0F 29 4D ?? F2 0F 10 42 40 F2 0F 11 45 ?? 48 8B 05 {ui/UiApp:rel32}",
+          "pattern": "4C 8B 8B E0 02 00 00 4C 8B C6 48 8B 47 10 48 89 85 ?? ?? ?? ?? 4D 85 C9 74 ?? 48 8B 93 D8 02 00 00 44 0F B6 95 ?? ?? ?? ?? 90 39 02 75 ?? 44 38 52 04 74 ?? 49 FF C0 48 83 C2 48 4D 3B C1 72 ?? EB ?? 0F 10 02 0F 29 45 {ui/gemforge.selectedView:d8} 0F 10 4A 10 8B 4D ?? 0F 29 4D ?? 0F 10 42 20 0F 29 45 ?? 0F 10 4A 30 0F 29 4D ?? F2 0F 10 42 40 F2 0F 11 45 ?? 48 8B 05 {ui/UiApp:rel32}",
           "offset": 110
         }
       ]
     },
     "@ui/GemForgeActions.call": {
-      "comment": "ui.gemforge.sources: the call of the forge's action panel ui/GemForgeActions void(state = rcx, entries = rdx, ... , selectedView = r9 = rbp-0x20, ...), called by ui/GemForgeMenu right after the selected-view resolve. Client 0xd23f90. It prices the selected action and tests whether the player's own pages hold the material (the button's enabled state)",
+      "comment": "ui.gemforge.sources: the call of the forge's action panel ui/GemForgeActions void(state = rcx, entries = rdx, ... , selectedView = r9 = rbp+ui/gemforge.selectedView, ...), called by ui/GemForgeMenu right after the selected-view resolve. Client 0xd23f90. It prices the selected action and tests whether the player holds the material (the button's enabled state): client 26430625 counts the player's own pages inline; since client 27054636 it asks stations/client.UiAvailableCount (the bag plus, while the player stands in a base, the base's Magic-chest stock)",
       "find": [
         {
           "scope": {
             "symbol": "ui/GemForgeMenu",
             "size": 8192
           },
-          "pattern": "88 54 24 20 4C 8D 4D ?? 48 8D 95 ?? ?? ?? ?? 40 88 B5 ?? ?? ?? ?? 4C 8D 85 ?? ?? ?? ?? 48 8B CF E8 {ui/GemForgeActions:rel32}"
+          "pattern": "88 54 24 20 4C 8D 4D {ui/gemforge.selectedView:d8} 48 8D 95 ?? ?? ?? ?? 40 88 B5 ?? ?? ?? ?? 4C 8D 85 ?? ?? ?? ?? 48 8B CF E8 {ui/GemForgeActions:rel32}"
         }
       ]
     },
     "ui/GemForgeAffordSlot": {
-      "comment": "ui.gemforge.sources: in ui/GemForgeActions, the Insert price test `cmp esi, r15d; setae [rsp+0x51]` after the loop that sums the material (r10d) over the player's Generic views (esi = have, r15d = cost, r13 = state). Client 0xd243dc. Kiln's mid hook adds what the offer's payers hold for a chest gem the server offered with another payer: picture only, the server pays from them or refuses",
+      "comment": "ui.gemforge.sources: in ui/GemForgeActions, the Insert price test. Client 26430625 (find[0], 0xd243dc): `cmp esi, r15d; setae [rsp+0x51]` after the loop that sums the material (r10d) over the player's Generic views (esi = have, r15d = cost, r13 = state). Since client 27054636 (find[1]): the return of the stations/client.UiAvailableCount call that counts the material (eax = have). Kiln's mid hook (and on the call shape a second one on the call itself, for its material argument) answers what the offer's payers hold for a chest gem the server offered with another payer: picture only, the server pays from them or refuses",
       "find": [
         {
           "scope": {
@@ -218,11 +218,20 @@
           },
           "pattern": "45 39 54 D1 08 75 05 41 03 74 D1 10 48 83 C1 04 49 83 E8 01 75 E4 41 3B F7 0F 93 44 24 51",
           "offset": 22
+        },
+        {
+          "comment": "since client 27054636 (27054636 0xd3c5f9, 27063612 0xd3c4a9, 27093864 0xd3caf9): the material is resolved as before (lea rcx, [r13+..]; call: the forge's material selection, r13 = state), then counted by a call of stations/client.UiAvailableCount(ecx = material, rdx = the local model, r8 = G38UiPlayData's stock map) and tested at its return: cmp eax, r15d; setae [rbp+..] (eax = have, r15d = cost)",
+          "scope": {
+            "symbol": "ui/GemForgeActions",
+            "size": 2400
+          },
+          "pattern": "49 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 4C 8B C6 48 8B D3 8B C8 E8 {stations/client.UiAvailableCount:rel32} 41 3B C7 0F 93 45 ??",
+          "offset": 25
         }
       ]
     },
     "ui/GemForgeAffordUpgrade": {
-      "comment": "ui.gemforge.sources: in ui/GemForgeActions, the Upgrade test `cmp r12d, [r14+8]; jae; cmp esi, r15d; jb` (level below the forge's maximum, have >= cost) after the same material sum. Client 0xd246cc. Same mid hook as ui/GemForgeAffordSlot",
+      "comment": "ui.gemforge.sources: in ui/GemForgeActions, the Upgrade test `cmp r12d, [r14+8]; jae; cmp esi, r15d; jb` (level below the forge's maximum, have >= cost) after the same material sum (client 26430625 0xd246cc, find[0]); since client 27054636 the same test on eax at the return of the UiAvailableCount call (find[1]). Same mid hooks as ui/GemForgeAffordSlot",
       "find": [
         {
           "scope": {
@@ -231,6 +240,15 @@
           },
           "pattern": "45 39 54 D1 08 75 05 41 03 74 D1 10 48 83 C1 04 49 83 E8 01 75 E4 45 3B 66 08 73 09 41 3B F7 72 04",
           "offset": 22
+        },
+        {
+          "comment": "since client 27054636 (27054636 0xd3c919, 27063612 0xd3c7c9, 27093864 0xd3ce19): the same UiAvailableCount call, then cmp r12d, [r14+8]; jae; cmp eax, r15d; jb at its return (eax = have, r15d = cost, r13 = state)",
+          "scope": {
+            "symbol": "ui/GemForgeActions",
+            "size": 2400
+          },
+          "pattern": "49 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 4C 8B C6 48 8B D3 8B C8 E8 {stations/client.UiAvailableCount:rel32} 45 3B 66 08 73 09 41 3B C7 72 04",
+          "offset": 25
         }
       ]
     }
@@ -265,6 +283,10 @@
     },
     "ui/gemforge.arrayCapacity": {
       "value": 16
+    },
+    "ui/gemforge.selectedView": {
+      "comment": "the selected view's frame slot in ui/GemForgeMenu, rbp-relative: the raw disp8 of movaps [rbp+slot] (ui/GemForgeSelectResolve) and lea r9, [rbp+slot] (@ui/GemForgeActions.call); both must agree. 0xe0 (rbp-0x20) on client 26430625, 0xf0 (rbp-0x10) since client 27054636",
+      "min_votes": 2
     }
   },
   "features": {
@@ -341,6 +363,7 @@
         "ui/GemForgeActions",
         "ui/GemForgeAffordSlot",
         "ui/GemForgeAffordUpgrade",
+        "stations/client.UiAvailableCount",
         "@ui/GemForgeActions.call",
         "@ui/GemForgeGrid.state",
         "ui/GemForgeSourceRet",
@@ -349,6 +372,7 @@
       ],
       "constants": [
         "ui/gemforge.selected",
+        "ui/gemforge.selectedView",
         "ui/gemforge.arrayData",
         "ui/gemforge.arrayCount",
         "ui/view.stride",

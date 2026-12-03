@@ -23,6 +23,7 @@ Two things to know before anything else:
 | `Doors.State(door)` | `queries.doors` | whether a door is open, closed or unknown, with the door's `DisplayName` ([Doors](#doors)) |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
+| `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3214)) |
 
 All are `[ServerOnly]`, `[TickThreadOnly]`. They change nothing in the world, so there is no change event.
 
@@ -226,6 +227,61 @@ In unit tests: `kiln.Queries.Paths = request => FakePathAnswer.NoPath;` (or `Rou
 `PathRequests`, `WithoutSpawnTime(entity)`. An anchor made with `kiln.Entities.Create` needs an 8-byte `SpawnTime`
 component (`kiln.Entities.SetBytes(anchor, "SpawnTime", BitConverter.GetBytes(1ul))`), just as the native service requires.
 
+## Water (since 0.2.0-dev.32.14)
+
+The server's water simulation, read only: is this point under water, and how deep is it there?
+
+| Member | Answers |
+|---|---|
+| `Queries.WaterAt(at)` | whether `at` is under the water's surface (one in-water test) |
+| `Queries.WaterDepth(at, maxRise = 4)` | whether `at` is under water and how far the water reaches above it, looked up to `maxRise` metres (0 to `Queries.MaxWaterRise`, 16) |
+| `Queries.WaterArea(center, halfExtent, spacing, maxRise = 0)` | the same over a square grid round `center` at the centre's height, row by row along X then Z, at most `Queries.MaxWaterPoints` (1024) points; it stops at the first refusal and keeps the points read before it |
+
+The answer is a `WaterReading`: `Wet`, `SurfaceFound` and `Depth` (metres from the point up to the surface, about 2 cm
+steps: 0.25 m steps, the last one halved four times). `SurfaceFound` false with `Wet` and a rise means the water goes
+on above the rise (`Depth` is the rise). `Depth` is 0 when dry or with no rise. There is **no flow**: nothing in the code
+Kiln follows reads the water's direction or speed, so Kiln reports none.
+
+`Ok = false` says why nothing is known, and nothing was asked of the game:
+
+| Reason | Meaning |
+|---|---|
+| `WorldNotReady` | no server world, or the game has not updated its water yet in this world |
+| `OtherThread` | the game updates its water on another thread than the tick thread, so a read could race it (kiln.log says so once). The water is read only on the thread the game updates it on, between two updates |
+| `BudgetExceeded` | the step's in-water tests are used up: every mod shares 4,096 a server step (a `WaterDepth` with a 4 m rise is at most 21, with 16 m at most 69); ask next step |
+| `FrameBudget` | the mod's strict frame-read budget (the Gate, [gate.md](gate.md)) is spent |
+
+Bad numbers (not finite, past 2^31 m, a rise out of range, a spacing of 0 or a grid over 1024 points) throw
+`ArgumentException`; off the tick thread, or inside a world program, a wrap stage or a game system hook (as for the
+rays), `InvalidOperationException`; with `queries.water` off, `KilnUnavailableException("queries.water")`. Guard with
+`Queries.WaterAvailable`. Server only, as the rest of kiln.queries.
+
+**How.** kiln.queries hooks the GameServer's update as an observer (arguments, result and flow are the game's) to learn
+the server and the thread its water updates on, and calls the game's own in-water test on the server's water resource
+between updates. A fault in a read turns `queries.water` off for the process. The sites are Town Portals 2.0.4's
+(GreeneyeDS / Greeneye0, MIT; its `portal_water.cpp`), found again for Kiln's sigdb
+(`sigdb/symbols/server.d/queries-water.json`: `queries/WaterServerUpdate`, `queries/WaterInside`,
+`queries/water.server_sim`); the depth search follows its `LevelAt`.
+
+**No water writes.** Town Portals also pours water: it registers a water dispenser in the simulation and switches it
+on and off. Kiln does not offer that, because what its code shows does not make it safe as a general mechanism:
+
+- nothing removes a dispenser: the simulation keeps a registered one (switched off) until the world unloads, so a
+  mod's water could not be released on unload, and the simulation's fixed table of dispensers could fill up;
+- a dispenser is keyed by an entity id, and an id that is registered already is left as it is: a mod's id could take
+  over the switch of the game's own dispenser;
+- the only kind and strength known are one placed Metal Water Dispenser I's (kind 1, 1024); what other values do is
+  not shown;
+- switching on fails without a reason given ("outside the simulated area, or it was busy"), and whether poured water is
+  saved is not shown.
+
+Kiln does no reverse engineering of its own for this; a write API waits for those answers.
+
+**Checked** on a lab server (0.2.0-dev.32.14): the reads ran on the tick thread there (no `OtherThread`), dry points
+answered dry, and one step answered 4,096 in-water tests (about 0.2 µs each) and refused the rest with
+`BudgetExceeded`. **Not checked:** a wet answer, the depth and the surface (the lab world had no water near its spawn),
+and a hosted game, where the game's update may run on another thread ([evidence](../../re/world.md#water-kilnqueries-since-020-dev3214)).
+
 ## What the hit does not say
 
 No surface normal, no cell coordinate, no entity. The position lies a hair before the voxel's face
@@ -240,6 +296,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `queries.ground`, `queries.line_of_sight` | built on the ray; off with it |
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
 | `queries.doors` | `Doors.State` and `SeeDoors` (since 0.2.0-dev.32.12): needs `kiln.world`, `world.entities`, `world.find`, and `ServerToggleState.state` in `kiln.types`; not the ray |
+| `queries.water` | the water questions (since 0.2.0-dev.32.14): the game's in-water test and the server's update resolved on this build (a sigdb feature); off for the process if a read faults |
 
 All four rows above are on for servers and worlds you host since 0.2.0-dev.29.
 Guided check `01-queries.voxel-ray-hosted` has not confirmed them in a real game; no preview setting is needed
@@ -257,3 +314,6 @@ ray capability is unavailable; use `ray => FakeVoxelAnswer.Clear` when a test ne
 
 `native/core/abi/services/kiln_queries.h`: `ray_voxels`, `entities`, and the path queue (`path_submit`, `path_cancel`,
 `path_poll`, `path_retire`): owner-scoped, pulled by the caller, with no callback into caller code.
+Since 0.2.0-dev.32.14 also `water(owner, &req, &result)` (`KilnQueryWaterRequest`, `KilnQueryWaterResult`), appended
+after `entities_by`: use it only when `header.size` covers it. `KILN_ERR_WRONG_THREAD` with the reason `InsideProgram`
+inside a program; refusals are `KILN_OK` with `ok = 0` and the reasons above.

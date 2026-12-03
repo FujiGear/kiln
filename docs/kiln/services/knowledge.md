@@ -250,6 +250,24 @@ layer is a warning. The objects have no names (`Knowledge.Resolve` does not list
 `KnowledgeChangedEvent`s / `KnowledgeRequestEvent`s for the recipe's id when a player hovers or crafts it.
 [content.md](content.md) "New marks", Q§2.7.
 
+**Other mods' writes to the table (since 0.2.0-dev.32.14).** Once Kiln serves its own `GameKnowledgeResource`, the game
+reads Kiln's copy. That happens with any mod knowledge, any recorded recipe, or a data pack's `knowledge.skillPoints` or
+skill-point family edit. Another mod that writes the game's copy through the resource service's own index still writes
+the old copy. Examples are a ShroudForge Lua mod under hosted ShroudForge (UTL's skill points per root and well) and a
+native DLL. From 32.4 to 32.13, such a write reached nothing whenever any Kiln mod had a recipe record (the player report
+of 32.11). The game counted 1 and 3 points while UTL said 10.
+
+Since 0.2.0-dev.32.14 Kiln's layers put the table with `KILN_ASSET_PUT_GAME_LAYOUT`. kiln.assets then carries the other
+mod's later writes into the served copy, every 250 ms. kiln.players' 32-bit KnowledgePoints sum also asks for the reward
+table first, so the game's join check sees a value written just before it ([assets.md](assets.md), "Overrides that keep
+the game's layout"). The precedence:
+- an amount a Kiln layer set (a data pack's `knowledge.skillPoints` or family edit, at the registry stage) keeps Kiln's
+  value; kiln.log says so once per amount ("keeps Kiln's value");
+- every other amount follows the game's copy: the archive's value, then any later write of another mod;
+- the layers' appended data (the rebuilt knowledge maps, with mod objects and `unlockedSkillPoints`) is Kiln's: a write
+  to the old maps in the game's copy reaches nothing, as before. The game's skill-point total reads the reward table
+  (`skillPoints`), not the maps.
+
 ## Kiln.Admin
 | Op | Args | Answer |
 |---|---|---|

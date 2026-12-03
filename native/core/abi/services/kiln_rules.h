@@ -105,10 +105,27 @@ enum {
                                                      answer is "no"; the game itself clears PlayerState's CanTriggerGlider,
                                                      marked written, so it replicates). An open glider stays open until it
                                                      ends as in the game. Server world and the client's prediction world */
+    KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL = 0x200000u, /* removal inhibitors waived for eligible targets in active altar areas */
+};
+
+/* KilnRulesPlayer.active_altar_placement: ordinary object and hammer placement within a single active altar. */
+enum {
+    KILN_RULES_ALTAR_REQUIRE_FULL_COVERAGE = 1u << 0,
+    KILN_RULES_ALTAR_IGNORE_NO_BUILD_ZONES = 1u << 1,
+    KILN_RULES_ALTAR_BUILD_IN_SHROUD = 1u << 2,
+    KILN_RULES_ALTAR_IGNORE_ENEMIES = 1u << 3,
+    KILN_RULES_ALTAR_IGNORE_TOO_FAR = 1u << 4,
+    KILN_RULES_ALTAR_IGNORE_OCCUPIED = 1u << 5,
+    KILN_RULES_ALTAR_IGNORE_SURFACE_ANGLE = 1u << 6,
+    KILN_RULES_ALTAR_IGNORE_TERRAIN_MATERIAL = 1u << 7,
+    KILN_RULES_ALTAR_BUILD_IN_WATER = 1u << 8,
+    KILN_RULES_ALTAR_IGNORE_WATER_SOURCE_LIMIT = 1u << 9,
+    KILN_RULES_ALTAR_IGNORE_TAME_ANIMAL_LIMIT = 1u << 10,
+    KILN_RULES_ALTAR_PLACEMENT_MASK = (1u << 11) - 1,
 };
 
 typedef struct KilnRulesPlayer {
-    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56- and 68-byte layouts are still accepted */
+    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56-, 68- and 72-byte layouts are still accepted */
     uint32_t flags;       /* KILN_RULES_* */
     float build_cost;     /* x what placing takes (1 = the game's; 0 = free: also clears "missing materials") */
     float build_refund;   /* x what dismantling and undo give back (1 = the game's) */
@@ -136,6 +153,7 @@ typedef struct KilnRulesPlayer {
      * game's; 0 = no falling; held to 0..10 natively. An older struct without the field keeps 1. Server world and the
      * client's prediction world (the same value on both, or the client is corrected every step) */
     float fall_speed;
+    uint32_t active_altar_placement; /* KILN_RULES_ALTAR_* (size 76, defaults to 0 for older callers) */
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
 
@@ -173,6 +191,8 @@ enum {
     KILN_RULES_HOOK_PLAYER_NEAR_EXTRA = 0x200000u, /* client: near flag, additional player-row path; independent hook */
     /* since 0.2.0-dev.32.12: available on this build and side; the hook itself goes in on the tick after the first
      * world on which a rule set carries the rule (until then the game's code is untouched) */
+    KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT = 0x1000000u, /* bounds capture and final cursor verdict */
+    KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL = 0x2000000u, /* local removal inhibitor check */
     KILN_RULES_HOOK_NO_GLIDER = 0x400000u,       /* player_can_trigger_glider's answer (NO_GLIDER) */
     KILN_RULES_HOOK_FALL_SPEED = 0x800000u,      /* gravity_apply_velocity_actor's top falling speed, with the glider's gravity
                                                     hook (HOOK_GLIDE) for the falling gravity (fall_speed) */
