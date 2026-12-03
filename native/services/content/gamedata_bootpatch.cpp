@@ -87,6 +87,10 @@ constexpr char kKind[] = "resourcePatches";
 constexpr char kGearRules[] = "gearRules";  // a data pack's boot values for gear (gear.h): resource patches of the BalancingTable
 constexpr size_t kMaxSets = 4096;        // changes of one generation: field writes, list appends, components added or removed
 constexpr size_t kMaxResource = 64u << 20;  // bytes of one patched resource
+// A patched copy is the bytes beneath with values set in place and what grows appended past them (the copy only grows): it
+// keeps the game's layout, so kiln.assets keeps every word no layer set in step with the game's copy, where another mod's
+// writes land (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT, 0.2.0-dev.32.14). A word this copy set keeps Kiln's value.
+constexpr uint32_t kLayoutOverride = KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT;
 
 struct Set {
     std::string path;
@@ -1996,7 +2000,7 @@ void KILN_CALL apply(void*) {
         }
         std::string why = reward_refusal(rp.type, data, len, copy);
         if (why.empty()) {
-            const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), KILN_ASSET_PUT_OVERRIDE);
+            const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), kLayoutOverride);
             if (rc != KILN_OK) why = "kiln.assets refused the patched " + what + " (" + std::to_string(rc) + ")";
         }
         if (!why.empty()) {
@@ -2066,7 +2070,7 @@ void KILN_CALL apply(void*) {
         if (here) {
             std::string why = reward_refusal(rp.type, data, len, copy);
             if (why.empty()) {
-                const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), KILN_ASSET_PUT_OVERRIDE);
+                const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), kLayoutOverride);
                 if (rc != KILN_OK) why = "kiln.assets refused the patched " + what + " (" + std::to_string(rc) + ")";
             }
             if (!why.empty()) {

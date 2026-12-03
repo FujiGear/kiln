@@ -501,11 +501,43 @@ KilnResult compare_exchange_named(const Source& s, KilnOwner owner, const KilnAs
     const std::uint64_t session = s.server_session(s.user);
     if (!session) return finish(KILN_ECS_UNAVAILABLE, KILN_ECS_WRITE_WHY_NO_WORLD);
     if (session != expected_session) return finish(KILN_ECS_STALE, KILN_ECS_WRITE_WHY_REF);
-    // A key kiln.assets serves: the game reads the served copy, so the resident bytes are not what it uses.
+    const auto commit = [&](std::uint64_t before_bits, std::uint64_t after_bits) {
+        if (!s.committed) return;
+        Commit c;
+        c.owner = owner;
+        c.key = *key;
+        c.offset = offset;
+        c.width = width;
+        c.session = expected_session;
+        c.before = before_bits;
+        c.after = after_bits;
+        if (writer.len) c.writer = std::string_view(writer.ptr, writer.len);
+        if (field.len) c.field = std::string_view(field.ptr, field.len);
+        s.committed(s.user, c);
+    };
+    // A key kiln.assets serves: the game reads the served copy, so the resident bytes are not what it uses. Since
+    // 0.2.0-dev.32.14 an override that keeps the game's layout (KILN_ASSET_PUT_GAME_LAYOUT) takes the write in that copy
+    // (kiln.assets compares the whole served copy and the scalar under its own lock: no engine gate, Kiln's own memory); a
+    // scalar in a word a Kiln layer set, or past the game copy's size, stays NOT_WRITABLE, as every other served key.
     {
         std::vector<std::uint8_t> served;
         bool is_new = false;
-        if (s.served && s.served(s.user, *key, &served, &is_new)) return finish(KILN_ECS_NOT_WRITABLE, KILN_ECS_WRITE_WHY_NOT_PLAIN);
+        if (s.served && s.served(s.user, *key, &served, &is_new)) {
+            // Taking the served snapshot can allocate/copy a large resource and span a world transition.
+            if (s.server_session(s.user) != expected_session) return finish(KILN_ECS_STALE, KILN_ECS_WRITE_WHY_REF);
+            std::uint64_t expected_bits = 0, desired_bits = 0, observed = 0;
+            std::memcpy(&expected_bits, static_cast<const std::uint8_t*>(expected_full) + offset, width);
+            std::memcpy(&desired_bits, desired, width);
+            const int answer = !is_new && s.served_exchange ? s.served_exchange(s.user, *key, expected_full, resource_size, offset, width,
+                                                                                expected_bits, desired_bits, &observed, expected_session)
+                                                            : kNotCarried;
+            if (answer == kStale) return finish(KILN_ECS_STALE, KILN_ECS_WRITE_WHY_REF);
+            if (answer == kConflict) return finish(KILN_ECS_CONFLICT, KILN_ECS_WRITE_WHY_COMPARE);
+            if (answer != kWritten) return finish(KILN_ECS_NOT_WRITABLE, KILN_ECS_WRITE_WHY_NOT_PLAIN);
+            reply->step = s.server_step ? s.server_step(s.user) : 0;
+            commit(expected_bits, desired_bits);
+            return finish(KILN_ECS_OK, KILN_ECS_WRITE_WHY_NONE, KILN_MUTATION_WRITTEN | KILN_MUTATION_CONFIRMED);
+        }
     }
     reply->step = s.server_step ? s.server_step(s.user) : 0;
     // Staging, before any gate: the caller's buffers are copied once and never read inside the hold.
@@ -653,19 +685,7 @@ KilnResult compare_exchange_named(const Source& s, KilnOwner owner, const KilnAs
                                                                                                        : KILN_ECS_WRITE_WHY_READBACK,
                       KILN_MUTATION_TARGET_LATCHED);
     }
-    if (status == KILN_ECS_OK && s.committed) {
-        Commit c;
-        c.owner = owner;
-        c.key = *key;
-        c.offset = offset;
-        c.width = width;
-        c.session = expected_session;
-        c.before = expected_bits;
-        c.after = desired_bits;
-        if (writer.len) c.writer = std::string_view(writer.ptr, writer.len);
-        if (field.len) c.field = std::string_view(field.ptr, field.len);
-        s.committed(s.user, c);
-    }
+    if (status == KILN_ECS_OK) commit(expected_bits, desired_bits);
     return finish(status, why, flags);
 }
 
