@@ -26286,9 +26286,41 @@ managed	Kiln.Queries	Kiln.VoxelSightResult.Reason.init -> void	0.2.0-dev.28	0.2.
 managed	Kiln.Queries	Kiln.VoxelSightResult.Visible.get -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	Kiln.VoxelSightResult.Visible.init -> void	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	Kiln.VoxelSightResult.VoxelSightResult(bool Ok, string? Reason, bool Visible, Kiln.VoxelRayHit? Obstruction) -> void	0.2.0-dev.28	0.2.3
+managed	Kiln.Queries	Kiln.WaterAreaReading	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.<Clone>$() -> Kiln.WaterAreaReading!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.Deconstruct(out bool Ok, out string? Reason, out System.Collections.Generic.IReadOnlyList<Kiln.WaterReading!>! Samples, out int Points) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.Equals(Kiln.WaterAreaReading? other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.Ok.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.Ok.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.Points.get -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.Points.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.Reason.get -> string?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.Reason.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.Samples.get -> System.Collections.Generic.IReadOnlyList<Kiln.WaterReading!>!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.Samples.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterAreaReading.WaterAreaReading(bool Ok, string? Reason, System.Collections.Generic.IReadOnlyList<Kiln.WaterReading!>! Samples, int Points) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.<Clone>$() -> Kiln.WaterReading!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.At.get -> Kiln.WorldPosition	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.At.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.Deconstruct(out bool Ok, out string? Reason, out Kiln.WorldPosition At, out bool Wet, out bool SurfaceFound, out double Depth) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.Depth.get -> double	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.Depth.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.Equals(Kiln.WaterReading? other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.Ok.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.Ok.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.Reason.get -> string?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.Reason.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.SurfaceFound.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.SurfaceFound.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.WaterReading(bool Ok, string? Reason, Kiln.WorldPosition At, bool Wet, bool SurfaceFound, double Depth) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.Wet.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	Kiln.WaterReading.Wet.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Queries	const Kiln.Queries.MaxEntities = 4096 -> int	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	const Kiln.Queries.MaxPathDistance = 200 -> double	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	const Kiln.Queries.MaxRayLength = 256 -> double	0.2.0-dev.28	0.2.3
+managed	Kiln.Queries	const Kiln.Queries.MaxWaterPoints = 1024 -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	const Kiln.Queries.MaxWaterRise = 16 -> double	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Queries	override Kiln.DoorStateResult.Equals(object? obj) -> bool	0.2.0-dev.32.12	0.2.40
 managed	Kiln.Queries	override Kiln.DoorStateResult.GetHashCode() -> int	0.2.0-dev.32.12	0.2.40
 managed	Kiln.Queries	override Kiln.DoorStateResult.ToString() -> string!	0.2.0-dev.32.12	0.2.40
@@ -26325,6 +26357,12 @@ managed	Kiln.Queries	override Kiln.VoxelSightOptions.ToString() -> string!	0.2.0
 managed	Kiln.Queries	override Kiln.VoxelSightResult.Equals(object? obj) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	override Kiln.VoxelSightResult.GetHashCode() -> int	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	override Kiln.VoxelSightResult.ToString() -> string!	0.2.0-dev.28	0.2.3
+managed	Kiln.Queries	override Kiln.WaterAreaReading.Equals(object? obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	override Kiln.WaterAreaReading.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	override Kiln.WaterAreaReading.ToString() -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	override Kiln.WaterReading.Equals(object? obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	override Kiln.WaterReading.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	override Kiln.WaterReading.ToString() -> string!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Queries	static Kiln.DoorStateResult.operator !=(Kiln.DoorStateResult? left, Kiln.DoorStateResult? right) -> bool	0.2.0-dev.32.12	0.2.40
 managed	Kiln.Queries	static Kiln.DoorStateResult.operator ==(Kiln.DoorStateResult? left, Kiln.DoorStateResult? right) -> bool	0.2.0-dev.32.12	0.2.40
 managed	Kiln.Queries	static Kiln.Doors.State(Kiln.EntityId door) -> Kiln.DoorStateResult!	0.2.0-dev.32.12	0.2.40
@@ -26339,6 +26377,10 @@ managed	Kiln.Queries	static Kiln.Queries.GroundBelow(Kiln.WorldPosition from, do
 managed	Kiln.Queries	static Kiln.Queries.RaycastVoxels(Kiln.WorldPosition from, Kiln.WorldPosition to, byte realm = 0) -> Kiln.VoxelRayResult!	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.Queries.RequestPath(Kiln.QueryPathRequest! request) -> Kiln.QueryPathTicket!	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.Queries.VoxelLineOfSight(Kiln.EntityId from, Kiln.EntityId to, Kiln.VoxelSightOptions? options = null) -> Kiln.VoxelSightResult!	0.2.0-dev.28	0.2.3
+managed	Kiln.Queries	static Kiln.Queries.WaterArea(Kiln.WorldPosition center, double halfExtent, double spacing, double maxRise = 0) -> Kiln.WaterAreaReading!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	static Kiln.Queries.WaterAt(Kiln.WorldPosition at) -> Kiln.WaterReading!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	static Kiln.Queries.WaterAvailable.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	static Kiln.Queries.WaterDepth(Kiln.WorldPosition at, double maxRise = 4) -> Kiln.WaterReading!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Queries	static Kiln.QueryCancelResult.operator !=(Kiln.QueryCancelResult? left, Kiln.QueryCancelResult? right) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.QueryCancelResult.operator ==(Kiln.QueryCancelResult? left, Kiln.QueryCancelResult? right) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.QueryPathPoint.operator !=(Kiln.QueryPathPoint? left, Kiln.QueryPathPoint? right) -> bool	0.2.0-dev.28	0.2.3
@@ -26359,6 +26401,10 @@ managed	Kiln.Queries	static Kiln.VoxelSightOptions.operator !=(Kiln.VoxelSightOp
 managed	Kiln.Queries	static Kiln.VoxelSightOptions.operator ==(Kiln.VoxelSightOptions? left, Kiln.VoxelSightOptions? right) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.VoxelSightResult.operator !=(Kiln.VoxelSightResult? left, Kiln.VoxelSightResult? right) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.VoxelSightResult.operator ==(Kiln.VoxelSightResult? left, Kiln.VoxelSightResult? right) -> bool	0.2.0-dev.28	0.2.3
+managed	Kiln.Queries	static Kiln.WaterAreaReading.operator !=(Kiln.WaterAreaReading? left, Kiln.WaterAreaReading? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	static Kiln.WaterAreaReading.operator ==(Kiln.WaterAreaReading? left, Kiln.WaterAreaReading? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	static Kiln.WaterReading.operator !=(Kiln.WaterReading? left, Kiln.WaterReading? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Queries	static Kiln.WaterReading.operator ==(Kiln.WaterReading? left, Kiln.WaterReading? right) -> bool	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Quests	Kiln.Boss	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.Boss.<Clone>$() -> Kiln.Boss!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.Boss.Boss(string! Id, string! Template, string? Spawner, uint NameTag, Kiln.WorldPosition Position, Kiln.ProgressFact? Kill) -> void	<=0.2.0-dev.26	<=0.2.1
@@ -26869,6 +26915,24 @@ managed	Kiln.Quests	Kiln.KnowledgeGrantOptions.Equals(Kiln.KnowledgeGrantOptions
 managed	Kiln.Quests	Kiln.KnowledgeGrantOptions.KnowledgeGrantOptions() -> void	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	Kiln.KnowledgeGrantOptions.SuppressExperience.get -> bool	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	Kiln.KnowledgeGrantOptions.SuppressExperience.init -> void	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Quests	Kiln.KnowledgeGuardOutcome	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardOutcome.Held = 0 -> Kiln.KnowledgeGuardOutcome	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardOutcome.NotReady = 1 -> Kiln.KnowledgeGuardOutcome	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardOutcome.PlayerNotInGame = 2 -> Kiln.KnowledgeGuardOutcome	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardOutcome.QuestRewardsUnavailable = 4 -> Kiln.KnowledgeGuardOutcome	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardOutcome.Unavailable = 3 -> Kiln.KnowledgeGuardOutcome	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.<Clone>$() -> Kiln.KnowledgeGuardResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.Deconstruct(out Kiln.EntityId Player, out Kiln.KnowledgeGuardOutcome Outcome, out string! Reason) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.Equals(Kiln.KnowledgeGuardResult? other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.KnowledgeGuardResult(Kiln.EntityId Player, Kiln.KnowledgeGuardOutcome Outcome, string! Reason) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.Ok.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.Outcome.get -> Kiln.KnowledgeGuardOutcome	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.Outcome.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.Player.get -> Kiln.EntityId	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.Player.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.Reason.get -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeGuardResult.Reason.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Quests	Kiln.KnowledgeInfo	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeInfo.Deconstruct(out uint Id, out Kiln.KnowledgeObjectFlags Flags, out Kiln.KnowledgeType WorldType, out Kiln.KnowledgeType PlayerType, out uint WorldFlags, out uint PlayerFlags, out uint ExperienceId, out int SkillPoints) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeInfo.Equals(Kiln.KnowledgeInfo other) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -27072,6 +27136,7 @@ managed	Kiln.Quests	Kiln.KnowledgeScope.Revoke(uint id, int flag = -1) -> System
 managed	Kiln.Quests	Kiln.KnowledgeScope.Set(string! name, uint value) -> System.Threading.Tasks.Task<Kiln.KnowledgeResult!>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeScope.Set(uint id, uint value) -> System.Threading.Tasks.Task<Kiln.KnowledgeResult!>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeScope.Target.get -> Kiln.EntityId	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Quests	Kiln.KnowledgeScope.TryWithholdExperience(System.Collections.Generic.IReadOnlyCollection<uint>! ids) -> Kiln.KnowledgeGuardResult!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Quests	Kiln.KnowledgeScope.WithholdExperience(System.Collections.Generic.IReadOnlyCollection<uint>! ids) -> void	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	Kiln.KnowledgeSecurity	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeSecurity.<Clone>$() -> Kiln.KnowledgeSecurity!	<=0.2.0-dev.26	<=0.2.1
@@ -27116,6 +27181,8 @@ managed	Kiln.Quests	Kiln.KnowledgeShareStatus.ExperienceWithheld.get -> ulong	0.
 managed	Kiln.Quests	Kiln.KnowledgeShareStatus.ExperienceWithheld.init -> void	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	Kiln.KnowledgeShareStatus.GrantWithoutExperience.get -> bool	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	Kiln.KnowledgeShareStatus.GrantWithoutExperience.init -> void	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Quests	Kiln.KnowledgeShareStatus.GuardReady.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeShareStatus.GuardReady.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Quests	Kiln.KnowledgeShareStatus.GuardedIds.get -> int	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	Kiln.KnowledgeShareStatus.GuardedIds.init -> void	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	Kiln.KnowledgeShareStatus.KnowledgeShareStatus(bool GrantWithoutExperience, bool Objects, bool CatchUps, bool ExperienceGuard, int WorldObjects, int PlayerObjects, int RunningCatchUps, int QueueLimit, int GuardedIds, ulong ExperienceDropped, ulong ExperienceWithheld, ulong CatchUpGrants, string! Reason) -> void	0.2.0-dev.32.13	0.2.41
@@ -27154,6 +27221,8 @@ managed	Kiln.Quests	Kiln.KnowledgeState.Target.get -> Kiln.EntityId	<=0.2.0-dev.
 managed	Kiln.Quests	Kiln.KnowledgeState.Target.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeState.Type.get -> Kiln.KnowledgeType	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeState.Type.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Quests	Kiln.KnowledgeState.TypeReason.get -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	Kiln.KnowledgeState.TypeReason.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Quests	Kiln.KnowledgeState.Value.get -> uint	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeState.Value.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeStatus	<=0.2.0-dev.26	<=0.2.1
@@ -27222,6 +27291,7 @@ managed	Kiln.Quests	Kiln.KnowledgeType.Bool = 0 -> Kiln.KnowledgeType	<=0.2.0-de
 managed	Kiln.Quests	Kiln.KnowledgeType.Counter = 1 -> Kiln.KnowledgeType	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeType.Flags = 2 -> Kiln.KnowledgeType	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	Kiln.KnowledgeType.None = 255 -> Kiln.KnowledgeType	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Quests	Kiln.KnowledgeType.Unknown = 254 -> Kiln.KnowledgeType	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Quests	Kiln.KnowledgeValue	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	Kiln.KnowledgeValue.Deconstruct(out uint Id, out uint Value) -> void	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	Kiln.KnowledgeValue.Equals(Kiln.KnowledgeValue other) -> bool	0.2.0-dev.32.13	0.2.41
@@ -28323,6 +28393,9 @@ managed	Kiln.Quests	override Kiln.KnowledgeChangedEvent.ToString() -> string!	<=
 managed	Kiln.Quests	override Kiln.KnowledgeGrantOptions.Equals(object? obj) -> bool	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	override Kiln.KnowledgeGrantOptions.GetHashCode() -> int	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	override Kiln.KnowledgeGrantOptions.ToString() -> string!	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Quests	override Kiln.KnowledgeGuardResult.Equals(object? obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	override Kiln.KnowledgeGuardResult.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	override Kiln.KnowledgeGuardResult.ToString() -> string!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Quests	override Kiln.KnowledgeInfo.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	override Kiln.KnowledgeInfo.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	override Kiln.KnowledgeName.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -28533,6 +28606,7 @@ managed	Kiln.Quests	static Kiln.Knowledge.TryParseId(string! s, out uint id) -> 
 managed	Kiln.Quests	static Kiln.Knowledge.TryQuery(Kiln.EntityId target, Kiln.KnowledgeQuery query, Kiln.KnowledgeMode mode = Kiln.KnowledgeMode.Player) -> bool?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	static Kiln.Knowledge.TryResolve(string! name, out Kiln.KnowledgeName! result) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	static Kiln.Knowledge.WhenCategorized(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.KnowledgeCategoryReport!>!	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Quests	static Kiln.Knowledge.WhenGuardReady(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.KnowledgeShareStatus?>!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Quests	static Kiln.Knowledge.World.get -> Kiln.KnowledgeScope!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	static Kiln.KnowledgeCatchUpOptions.operator !=(Kiln.KnowledgeCatchUpOptions? left, Kiln.KnowledgeCatchUpOptions? right) -> bool	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	static Kiln.KnowledgeCatchUpOptions.operator ==(Kiln.KnowledgeCatchUpOptions? left, Kiln.KnowledgeCatchUpOptions? right) -> bool	0.2.0-dev.32.13	0.2.41
@@ -28544,6 +28618,8 @@ managed	Kiln.Quests	static Kiln.KnowledgeCategorySource.operator !=(Kiln.Knowled
 managed	Kiln.Quests	static Kiln.KnowledgeCategorySource.operator ==(Kiln.KnowledgeCategorySource? left, Kiln.KnowledgeCategorySource? right) -> bool	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	static Kiln.KnowledgeGrantOptions.operator !=(Kiln.KnowledgeGrantOptions? left, Kiln.KnowledgeGrantOptions? right) -> bool	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Quests	static Kiln.KnowledgeGrantOptions.operator ==(Kiln.KnowledgeGrantOptions? left, Kiln.KnowledgeGrantOptions? right) -> bool	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Quests	static Kiln.KnowledgeGuardResult.operator !=(Kiln.KnowledgeGuardResult? left, Kiln.KnowledgeGuardResult? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Quests	static Kiln.KnowledgeGuardResult.operator ==(Kiln.KnowledgeGuardResult? left, Kiln.KnowledgeGuardResult? right) -> bool	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Quests	static Kiln.KnowledgeInfo.operator !=(Kiln.KnowledgeInfo left, Kiln.KnowledgeInfo right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	static Kiln.KnowledgeInfo.operator ==(Kiln.KnowledgeInfo left, Kiln.KnowledgeInfo right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	static Kiln.KnowledgeName.operator !=(Kiln.KnowledgeName? left, Kiln.KnowledgeName? right) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -31272,6 +31348,19 @@ managed	Kiln.Replication	virtual Kiln.ComponentFilter<T>.Invoke(ref T value, in 
 managed	Kiln.Replication	virtual Kiln.ExtensionProvider<T>.Invoke(Kiln.EntityId entity, ref T value) -> bool	0.2.0-dev.31	0.2.17
 managed	Kiln.Replication	virtual Kiln.MessageHandler.Invoke(Kiln.NetPeer? peer, System.ReadOnlySpan<byte> data, ref Kiln.MessageRewrite rewrite) -> Kiln.MessageAction	0.2.0-dev.31	0.2.17
 managed	Kiln.Replication	virtual Kiln.ReceiveFilter<T>.Invoke(ref T value, Kiln.EntityId entity) -> void	0.2.0-dev.31	0.2.17
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.BuildInShroud = 4 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.BuildInWater = 256 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.IgnoreAreaOccupied = 32 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.IgnoreEnemiesNearby = 8 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.IgnoreNoBuildZones = 2 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.IgnoreSurfaceAngle = 64 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.IgnoreTameAnimalLimit = 1024 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.IgnoreTerrainMaterial = 128 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.IgnoreTooFarAway = 16 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.IgnoreWaterSourceLimit = 512 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.None = 0 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.ActiveAltarPlacementRules.RequireFullCoverage = 1 -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Rules	Kiln.CharacterFlightMode	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.CharacterFlightMode.BuildingArea = 2 -> Kiln.CharacterFlightMode	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.CharacterFlightMode.Off = 0 -> Kiln.CharacterFlightMode	<=0.2.0-dev.26	<=0.2.1
@@ -31310,6 +31399,8 @@ managed	Kiln.Rules	Kiln.CreativeResult.On.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.CreativeTools	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.EffectiveRules	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.EffectiveRules.<Clone>$() -> Kiln.EffectiveRules!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Rules	Kiln.EffectiveRules.ActiveAltarPlacement.get -> Kiln.ActiveAltarPlacementRules	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.EffectiveRules.ActiveAltarPlacement.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Rules	Kiln.EffectiveRules.BuildCost.get -> double	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.EffectiveRules.BuildCost.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.EffectiveRules.BuildInShroud.get -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -31346,6 +31437,8 @@ managed	Kiln.Rules	Kiln.EffectiveRules.GlideSink.get -> double	<=0.2.0-dev.26	<=
 managed	Kiln.Rules	Kiln.EffectiveRules.GlideSink.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.EffectiveRules.GlideSteer.get -> Kiln.GlideSteerRule?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.EffectiveRules.GlideSteer.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Rules	Kiln.EffectiveRules.IgnoreActiveAltarRemovalInhibitors.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.EffectiveRules.IgnoreActiveAltarRemovalInhibitors.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Rules	Kiln.EffectiveRules.IgnoreAreaOccupied.get -> bool	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Rules	Kiln.EffectiveRules.IgnoreAreaOccupied.init -> void	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Rules	Kiln.EffectiveRules.IgnoreBasePermissions.get -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -31458,6 +31551,8 @@ managed	Kiln.Rules	Kiln.PlayerNoClipEndedEvent.Reason.get -> Kiln.NoClipEnd	0.2.
 managed	Kiln.Rules	Kiln.PlayerNoClipEndedEvent.RestoredTo.get -> Kiln.WorldPosition?	0.2.0-dev.27	0.2.2
 managed	Kiln.Rules	Kiln.PlayerRules	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.PlayerRules.<Clone>$() -> Kiln.PlayerRules!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Rules	Kiln.PlayerRules.ActiveAltarPlacement.get -> Kiln.ActiveAltarPlacementRules?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.PlayerRules.ActiveAltarPlacement.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Rules	Kiln.PlayerRules.BuildCost.get -> double?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.PlayerRules.BuildCost.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.PlayerRules.BuildInShroud.get -> bool?	<=0.2.0-dev.26	<=0.2.1
@@ -31489,6 +31584,8 @@ managed	Kiln.Rules	Kiln.PlayerRules.GlideSink.get -> double?	<=0.2.0-dev.26	<=0.
 managed	Kiln.Rules	Kiln.PlayerRules.GlideSink.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.PlayerRules.GlideSteer.get -> Kiln.GlideSteerRule?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.PlayerRules.GlideSteer.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Rules	Kiln.PlayerRules.IgnoreActiveAltarRemovalInhibitors.get -> bool?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.PlayerRules.IgnoreActiveAltarRemovalInhibitors.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Rules	Kiln.PlayerRules.IgnoreAreaOccupied.get -> bool?	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Rules	Kiln.PlayerRules.IgnoreAreaOccupied.init -> void	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Rules	Kiln.PlayerRules.IgnoreBasePermissions.get -> bool?	<=0.2.0-dev.26	<=0.2.1
@@ -31573,6 +31670,8 @@ managed	Kiln.Rules	Kiln.RulesClient.Simulated = 6 -> Kiln.RulesClient	<=0.2.0-de
 managed	Kiln.Rules	Kiln.RulesClient.Unknown = 0 -> Kiln.RulesClient	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.RulesClient.Vanilla = 4 -> Kiln.RulesClient	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.RulesPolicy	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Rules	Kiln.RulesPolicy.AllowActiveAltarPlacement.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.RulesPolicy.AllowActiveAltarPlacement.set -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Rules	Kiln.RulesPolicy.AllowBuildInShroud.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.RulesPolicy.AllowBuildInShroud.set -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.RulesPolicy.AllowBuildInWater.get -> bool	0.2.0-dev.32.2	0.2.35
@@ -31591,6 +31690,8 @@ managed	Kiln.Rules	Kiln.RulesPolicy.AllowGlideBoost.get -> bool	<=0.2.0-dev.26	<
 managed	Kiln.Rules	Kiln.RulesPolicy.AllowGlideBoost.set -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.RulesPolicy.AllowGlideSteer.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.RulesPolicy.AllowGlideSteer.set -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Rules	Kiln.RulesPolicy.AllowIgnoreActiveAltarRemovalInhibitors.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.RulesPolicy.AllowIgnoreActiveAltarRemovalInhibitors.set -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Rules	Kiln.RulesPolicy.AllowIgnoreAreaOccupied.get -> bool	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Rules	Kiln.RulesPolicy.AllowIgnoreAreaOccupied.set -> void	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Rules	Kiln.RulesPolicy.AllowIgnoreBasePermissions.get -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -31638,6 +31739,10 @@ managed	Kiln.Rules	Kiln.RulesPolicy.MinSkillCost.set -> void	0.2.0-dev.31.33	0.2
 managed	Kiln.Rules	Kiln.RulesPolicy.RulesPolicy() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.RulesStatus	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.RulesStatus.<Clone>$() -> Kiln.RulesStatus!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Rules	Kiln.RulesStatus.ActiveAltarPlacement.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.RulesStatus.ActiveAltarPlacement.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.RulesStatus.ActiveAltarRemoval.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Rules	Kiln.RulesStatus.ActiveAltarRemoval.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Rules	Kiln.RulesStatus.BuildingZone.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.RulesStatus.BuildingZone.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Rules	Kiln.RulesStatus.CharacterFlight.get -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -33104,6 +33209,88 @@ managed	Kiln.Skills	Kiln.GameTreeStatus.TreeExpansion.get -> bool	<=0.2.0-dev.26
 managed	Kiln.Skills	Kiln.GameTreeStatus.TreeExpansion.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	Kiln.GameTreeStatus.WorldsServed.get -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	Kiln.GameTreeStatus.WorldsServed.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Skills	Kiln.SkillTreeCanvas	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Deconstruct(out uint Id, out Kiln.SkillNodeType Type, out System.Numerics.Vector2 Position, out System.Numerics.Vector2 Screen, out bool Visible) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.DisplayName.get -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.DisplayNameSource.get -> Kiln.DisplayNameSource	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Equals(Kiln.SkillTreeCanvasNode other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Id.get -> uint	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Id.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Position.get -> System.Numerics.Vector2	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Position.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Screen.get -> System.Numerics.Vector2	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Screen.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.SkillTreeCanvasNode() -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.SkillTreeCanvasNode(uint Id, Kiln.SkillNodeType Type, System.Numerics.Vector2 Position, System.Numerics.Vector2 Screen, bool Visible) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Type.get -> Kiln.SkillNodeType	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Type.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Visible.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasNode.Visible.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasRefusal	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasRefusal.InvalidArgument = 5 -> Kiln.SkillTreeCanvasRefusal	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasRefusal.None = 0 -> Kiln.SkillTreeCanvasRefusal	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasRefusal.NotOnClient = 4 -> Kiln.SkillTreeCanvasRefusal	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasRefusal.NotOpen = 2 -> Kiln.SkillTreeCanvasRefusal	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasRefusal.Unavailable = 1 -> Kiln.SkillTreeCanvasRefusal	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasRefusal.UnknownNode = 3 -> Kiln.SkillTreeCanvasRefusal	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.<Clone>$() -> Kiln.SkillTreeCanvasResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.Deconstruct(out Kiln.SkillTreeCanvasRefusal Refusal, out string? Reason, out Kiln.SkillTreeHighlight? Highlight) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.Equals(Kiln.SkillTreeCanvasResult? other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.Highlight.get -> Kiln.SkillTreeHighlight?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.Highlight.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.Ok.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.Reason.get -> string?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.Reason.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.Refusal.get -> Kiln.SkillTreeCanvasRefusal	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.Refusal.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeCanvasResult.SkillTreeCanvasResult(Kiln.SkillTreeCanvasRefusal Refusal, string? Reason, Kiln.SkillTreeHighlight? Highlight = null) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlight	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlight.Dispose() -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlight.IsActive.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlight.Nodes.get -> System.Collections.Generic.IReadOnlyList<uint>!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlight.Remove() -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlight.Style.get -> Kiln.SkillTreeHighlightStyle!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlight.Style.set -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightShape	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightShape.Disc = 1 -> Kiln.SkillTreeHighlightShape	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightShape.Ring = 0 -> Kiln.SkillTreeHighlightShape	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightShape.Square = 2 -> Kiln.SkillTreeHighlightShape	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.<Clone>$() -> Kiln.SkillTreeHighlightStyle!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Color.get -> Kiln.Color	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Color.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Deconstruct(out Kiln.Color Color, out Kiln.SkillTreeHighlightShape Shape, out float Size, out bool Pulse, out float Thickness, out System.TimeSpan? Duration) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Duration.get -> System.TimeSpan?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Duration.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Equals(Kiln.SkillTreeHighlightStyle? other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Pulse.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Pulse.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Shape.get -> Kiln.SkillTreeHighlightShape	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Shape.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Size.get -> float	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Size.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.SkillTreeHighlightStyle(Kiln.Color Color, Kiln.SkillTreeHighlightShape Shape = Kiln.SkillTreeHighlightShape.Ring, float Size = 1, bool Pulse = true, float Thickness = 3, System.TimeSpan? Duration = null) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Thickness.get -> float	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeHighlightStyle.Thickness.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.<Clone>$() -> Kiln.SkillTreeView!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.AgeMilliseconds.get -> long	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.AgeMilliseconds.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.CanvasToScreen(System.Numerics.Vector2 canvas) -> System.Numerics.Vector2	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.Center.get -> System.Numerics.Vector2	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.Center.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.Deconstruct(out float Zoom, out System.Numerics.Vector2 Center, out Kiln.UiRect Visible, out float PixelsPerCanvasUnit, out long AgeMilliseconds) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.Equals(Kiln.SkillTreeView? other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.PixelsPerCanvasUnit.get -> float	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.PixelsPerCanvasUnit.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.ScreenToCanvas(System.Numerics.Vector2 pixel) -> System.Numerics.Vector2	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.SkillTreeView(float Zoom, System.Numerics.Vector2 Center, Kiln.UiRect Visible, float PixelsPerCanvasUnit, long AgeMilliseconds) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.Visible.get -> Kiln.UiRect	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.Visible.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.Zoom.get -> float	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	Kiln.SkillTreeView.Zoom.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Skills	Kiln.Skills	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	Kiln.TalentAttributes	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	Kiln.TalentChange	<=0.2.0-dev.26	<=0.2.1
@@ -33343,6 +33530,7 @@ managed	Kiln.Skills	const Kiln.ClientSkills.Capability = "skills.client_view" ->
 managed	Kiln.Skills	const Kiln.ClientSkills.RequestCapability = "client.skill_input" -> string!	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Skills	const Kiln.ClientSkills.RequestHoldMessages = 60 -> int	0.2.0-dev.32.9	0.2.37
 managed	Kiln.Skills	const Kiln.ClientSkills.RequestQueueMilliseconds = 10000 -> int	0.2.0-dev.32.9	0.2.37
+managed	Kiln.Skills	const Kiln.SkillTreeCanvas.Capability = "skills.canvas" -> string!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Skills	override Kiln.ClientSkillLink.GetHashCode() -> int	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	override Kiln.ClientSkillNode.GetHashCode() -> int	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	override Kiln.ClientSkillNode.ToString() -> string!	0.2.0-dev.31.13	0.2.22
@@ -33362,6 +33550,16 @@ managed	Kiln.Skills	override Kiln.GameShadowMessage.ToString() -> string!	<=0.2.
 managed	Kiln.Skills	override Kiln.GameTreeStatus.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	override Kiln.GameTreeStatus.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	override Kiln.GameTreeStatus.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Skills	override Kiln.SkillTreeCanvasNode.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	override Kiln.SkillTreeCanvasResult.Equals(object? obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	override Kiln.SkillTreeCanvasResult.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	override Kiln.SkillTreeCanvasResult.ToString() -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	override Kiln.SkillTreeHighlightStyle.Equals(object? obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	override Kiln.SkillTreeHighlightStyle.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	override Kiln.SkillTreeHighlightStyle.ToString() -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	override Kiln.SkillTreeView.Equals(object? obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	override Kiln.SkillTreeView.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	override Kiln.SkillTreeView.ToString() -> string!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Skills	override Kiln.TalentChange.Equals(object? obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	override Kiln.TalentChange.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	override Kiln.TalentChange.ToString() -> string!	<=0.2.0-dev.26	<=0.2.1
@@ -33419,6 +33617,30 @@ managed	Kiln.Skills	static Kiln.GameTree.ShadowNodes.get -> System.Collections.G
 managed	Kiln.Skills	static Kiln.GameTree.Status.get -> Kiln.GameTreeStatus?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	static Kiln.GameTreeStatus.operator !=(Kiln.GameTreeStatus? left, Kiln.GameTreeStatus? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	static Kiln.GameTreeStatus.operator ==(Kiln.GameTreeStatus? left, Kiln.GameTreeStatus? right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.Available.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.CenterOn(System.Numerics.Vector2 canvasPoint) -> Kiln.SkillTreeCanvasResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.CenterOn(string! displayName) -> Kiln.SkillTreeCanvasResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.CenterOn(uint nodeId) -> Kiln.SkillTreeCanvasResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.ClearHighlights() -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.FindNodes(string! text) -> System.Collections.Generic.IReadOnlyList<Kiln.SkillTreeCanvasNode>!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.Highlight(System.Collections.Generic.IEnumerable<uint>! nodeIds, Kiln.SkillTreeHighlightStyle? style = null) -> Kiln.SkillTreeCanvasResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.Highlight(string! displayName, Kiln.SkillTreeHighlightStyle? style = null) -> Kiln.SkillTreeCanvasResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.Highlight(uint nodeId, Kiln.SkillTreeHighlightStyle? style = null) -> Kiln.SkillTreeCanvasResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.Highlights.get -> System.Collections.Generic.IReadOnlyList<Kiln.SkillTreeHighlight!>!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.IsOpen.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.Nodes.get -> System.Collections.Generic.IReadOnlyList<Kiln.SkillTreeCanvasNode>!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.PanBy(System.Numerics.Vector2 pixels) -> Kiln.SkillTreeCanvasResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.Unhighlight(Kiln.SkillTreeHighlight! highlight) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvas.View.get -> Kiln.SkillTreeView?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvasNode.operator !=(Kiln.SkillTreeCanvasNode left, Kiln.SkillTreeCanvasNode right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvasNode.operator ==(Kiln.SkillTreeCanvasNode left, Kiln.SkillTreeCanvasNode right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvasResult.operator !=(Kiln.SkillTreeCanvasResult? left, Kiln.SkillTreeCanvasResult? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeCanvasResult.operator ==(Kiln.SkillTreeCanvasResult? left, Kiln.SkillTreeCanvasResult? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeHighlightStyle.Default.get -> Kiln.SkillTreeHighlightStyle!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeHighlightStyle.operator !=(Kiln.SkillTreeHighlightStyle? left, Kiln.SkillTreeHighlightStyle? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeHighlightStyle.operator ==(Kiln.SkillTreeHighlightStyle? left, Kiln.SkillTreeHighlightStyle? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeView.operator !=(Kiln.SkillTreeView? left, Kiln.SkillTreeView? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	static Kiln.SkillTreeView.operator ==(Kiln.SkillTreeView? left, Kiln.SkillTreeView? right) -> bool	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Skills	static Kiln.Skills.ActiveEffects(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<(string! Tree, string! Node, int Level, System.Collections.Generic.IReadOnlyList<Kiln.EntityId>! Entities)>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	static Kiln.Skills.Available.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	static Kiln.Skills.EnsureStarted() -> void	<=0.2.0-dev.26	<=0.2.1
@@ -33475,6 +33697,8 @@ managed	Kiln.Skills	~override Kiln.ClientSkillLink.Equals(object obj) -> bool	0.
 managed	Kiln.Skills	~override Kiln.ClientSkillLink.ToString() -> string	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	~override Kiln.ClientSkillNode.Equals(object obj) -> bool	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Skills	~override Kiln.ClientSkillPoints.Equals(object obj) -> bool	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Skills	~override Kiln.SkillTreeCanvasNode.Equals(object obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Skills	~override Kiln.SkillTreeCanvasNode.ToString() -> string	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Skills	~override Kiln.TalentHolder.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Skills	~override Kiln.TalentPointsInfo.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Spawn	Kiln.CleanupResult	<=0.2.0-dev.26	<=0.2.1
@@ -37707,6 +37931,19 @@ managed	Kiln.Ui	Kiln.RenderCamera.Rotation.get -> System.Numerics.Quaternion	<=0
 managed	Kiln.Ui	Kiln.RenderCamera.ToCameraSpace(Kiln.WorldPosition p) -> (double X, double Y, double Z)	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderCamera.Up.get -> System.Numerics.Vector3	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderCamera.Valid.get -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.RenderCaptureArea	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.Deconstruct(out float X0, out float Y0, out float X1, out float Y1) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.Equals(Kiln.RenderCaptureArea other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.RenderCaptureArea() -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.RenderCaptureArea(float X0, float Y0, float X1, float Y1) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.X0.get -> float	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.X0.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.X1.get -> float	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.X1.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.Y0.get -> float	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.Y0.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.Y1.get -> float	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderCaptureArea.Y1.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	Kiln.RenderDraw	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderDraw.Arrow(System.Numerics.Vector2 tip, float angle, float size, Kiln.Color color) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderDraw.CharacterPreview(Kiln.UiCharacterPreview! preview, float x0, float y0, float x1, float y1, Kiln.Color? tint = null) -> void	0.2.0-dev.32.2	0.2.35
@@ -37719,6 +37956,8 @@ managed	Kiln.Ui	Kiln.RenderDraw.GameText(float x, float y, string! text, Kiln.Ga
 managed	Kiln.Ui	Kiln.RenderDraw.Image(Kiln.UiImage! image, float x0, float y0, float x1, float y1, Kiln.Color? tint = null) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderDraw.ImageCentered(Kiln.UiImage! image, float x, float y, float width = 0, float height = 0, Kiln.Color? tint = null) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderDraw.ImagePart(Kiln.UiImage! image, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, Kiln.Color? tint = null) -> void	0.2.0-dev.29.16	0.2.8
+managed	Kiln.Ui	Kiln.RenderDraw.ImageQuad(Kiln.UiImage! image, System.Numerics.Vector2 a, System.Numerics.Vector2 b, System.Numerics.Vector2 c, System.Numerics.Vector2 d, Kiln.Color? tint = null) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderDraw.ImageQuad(Kiln.UiImage! image, System.Numerics.Vector2 a, System.Numerics.Vector2 b, System.Numerics.Vector2 c, System.Numerics.Vector2 d, System.Numerics.Vector2 uvA, System.Numerics.Vector2 uvB, System.Numerics.Vector2 uvC, System.Numerics.Vector2 uvD, Kiln.Color? tint = null) -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	Kiln.RenderDraw.ImageTrimmed(Kiln.UiImage! image, float x0, float y0, float x1, float y1, Kiln.Color? tint = null) -> void	0.2.0-dev.29.16	0.2.8
 managed	Kiln.Ui	Kiln.RenderDraw.Line(System.Numerics.Vector2 a, System.Numerics.Vector2 b, Kiln.Color color, float thickness = 1) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderDraw.Line(float x0, float y0, float x1, float y1, Kiln.Color color, float thickness = 1) -> void	<=0.2.0-dev.26	<=0.2.1
@@ -37764,6 +38003,68 @@ managed	Kiln.Ui	Kiln.RenderStats.MaxFrameMs.get -> double	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderStats.MaxFrameMs.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderStats.RenderStats() -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.RenderStats.RenderStats(int Handlers, long Frames, double LastFrameMs, double MaxFrameMs, int Disabled, bool Camera, bool CameraValid, long CameraFrames) -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.RenderTexture	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Capture(Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.CaptureEvery(System.TimeSpan interval, Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Captures.get -> long	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Covered.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Detail.get -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.DisplayName.get -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Dispose() -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Frame.get -> ulong	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Height.get -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Image.get -> Kiln.UiImage!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.LastRefusal.get -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Pending.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.PixelsReady.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.ReadPixels() -> byte[]?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Reason.get -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Repeating.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.State.get -> Kiln.RenderTextureState	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.StopCapturing() -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.TryReadPixels(System.Span<byte> rgba) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTexture.Width.get -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.DeviceChanged = 8 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.Format = 4 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.GpuMemory = 9 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.ImageLimit = 14 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.MemoryLimit = 12 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.NoBackend = 1 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.None = 0 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.OverlayOff = 2 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.OwnerLimit = 10 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.OwnerUnloaded = 6 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.PictureChanged = 13 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.Released = 5 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.TotalLimit = 11 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.Unreadable = 3 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureReason.WorldChanged = 7 -> Kiln.RenderTextureReason	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureState	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureState.Ended = 2 -> Kiln.RenderTextureState	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureState.Failed = 3 -> Kiln.RenderTextureState	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureState.Ready = 1 -> Kiln.RenderTextureState	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureState.Unavailable = 4 -> Kiln.RenderTextureState	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureState.Waiting = 0 -> Kiln.RenderTextureState	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Available.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Available.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Bytes.get -> long	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Bytes.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Captures.get -> long	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Captures.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Deconstruct(out bool Available, out int Live, out int Pending, out long Bytes, out long Captures, out long Deferred, out string! Detail) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Deferred.get -> long	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Deferred.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Detail.get -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Detail.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Equals(Kiln.RenderTextureStats other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Live.get -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Live.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Pending.get -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.Pending.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.RenderTextureStats() -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	Kiln.RenderTextureStats.RenderTextureStats(bool Available, int Live, int Pending, long Bytes, long Captures, long Deferred, string! Detail) -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	Kiln.ScreenChangedEvent	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.ScreenChangedEvent.Current.get -> Kiln.GameScreen	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.ScreenChangedEvent.KindChanged.get -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -38877,6 +39178,7 @@ managed	Kiln.Ui	Kiln.WorldDraw.Box(Kiln.WorldPosition min, Kiln.WorldPosition ma
 managed	Kiln.Ui	Kiln.WorldDraw.Circle(Kiln.WorldPosition center, double radius, Kiln.Color color, float thickness = 2, int segments = 48) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.WorldDraw.DistanceTo(Kiln.WorldPosition p) -> double	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.WorldDraw.Icon(Kiln.WorldPosition p, Kiln.UiImage! image, float size = 32, Kiln.Color? tint = null) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.WorldDraw.Image(Kiln.UiImage! image, Kiln.WorldPosition center, System.Numerics.Vector3 right, System.Numerics.Vector3 up, float width, float height, Kiln.Color? tint = null) -> bool	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	Kiln.WorldDraw.Label(Kiln.WorldPosition p, string! text, Kiln.Color? color = null, float size = 0, float offsetY = 14, Kiln.TextStyle style = Kiln.TextStyle.Outline) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.WorldDraw.Line(Kiln.WorldPosition a, Kiln.WorldPosition b, Kiln.Color color, float thickness = 2) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.WorldDraw.Marker(Kiln.WorldPosition p, Kiln.Color color, float size = 10, Kiln.MarkerShape shape = Kiln.MarkerShape.Diamond, bool outline = true) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -39628,6 +39930,8 @@ managed	Kiln.Ui	[KILNX033]static Kiln.UiWidgetState.operator ==(Kiln.UiWidgetSta
 managed	Kiln.Ui	[KILNX033]static Kiln.UiWidgets.Available.get -> bool	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]static Kiln.UiWidgets.Input.get -> Kiln.UiWidgetInput	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	const Kiln.PadInput.Controllers = 4 -> int	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Ui	const Kiln.Render.TextureCapability = "ui.render_texture" -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	const Kiln.Render.WorldImageCapability = "ui.world_image" -> string!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	const Kiln.Ui.AmmoList.ListCapability = "ui.ammo.list" -> string!	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Ui	const Kiln.Ui.AmmoList.PickCapability = "ui.ammo.pick" -> string!	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Ui	const Kiln.Ui.CharacterPreviewCapability = "ui.character_preview" -> string!	0.2.0-dev.32.2	0.2.35
@@ -39702,7 +40006,9 @@ managed	Kiln.Ui	override Kiln.OutlineOptions.Equals(object? obj) -> bool	0.2.0-d
 managed	Kiln.Ui	override Kiln.OutlineOptions.GetHashCode() -> int	0.2.0-dev.30.3	0.2.13
 managed	Kiln.Ui	override Kiln.OutlineOptions.ToString() -> string!	0.2.0-dev.30.3	0.2.13
 managed	Kiln.Ui	override Kiln.PadState.GetHashCode() -> int	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Ui	override Kiln.RenderCaptureArea.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	override Kiln.RenderStats.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	override Kiln.RenderTextureStats.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	override Kiln.SlotClick.Equals(object? obj) -> bool	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	override Kiln.SlotClick.GetHashCode() -> int	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	override Kiln.SlotClick.ToString() -> string!	0.2.0-dev.30	0.2.12
@@ -39845,13 +40151,23 @@ managed	Kiln.Ui	static Kiln.PadState.operator ==(Kiln.PadState left, Kiln.PadSta
 managed	Kiln.Ui	static Kiln.Render.Available.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.Camera.get -> Kiln.RenderCamera	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.CameraAvailable.get -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static Kiln.Render.CreateTexture(int width, int height, string? displayName = null) -> Kiln.RenderTexture!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	static Kiln.Render.FieldOfViewIsHorizontal.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.FieldOfViewIsHorizontal.set -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.HandlerBudgetMs.get -> double	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.HandlerBudgetMs.set -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.Stats.get -> Kiln.RenderStats	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static Kiln.Render.TextureStats.get -> Kiln.RenderTextureStats?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	static Kiln.Render.TexturesAvailable.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	static Kiln.Render.WorldImagesAvailable.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	static Kiln.RenderCaptureArea.Centered(float pictureWidth, float pictureHeight, int textureWidth, int textureHeight) -> Kiln.RenderCaptureArea	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	static Kiln.RenderCaptureArea.Whole.get -> Kiln.RenderCaptureArea	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	static Kiln.RenderCaptureArea.operator !=(Kiln.RenderCaptureArea left, Kiln.RenderCaptureArea right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	static Kiln.RenderCaptureArea.operator ==(Kiln.RenderCaptureArea left, Kiln.RenderCaptureArea right) -> bool	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	static Kiln.RenderStats.operator !=(Kiln.RenderStats left, Kiln.RenderStats right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.RenderStats.operator ==(Kiln.RenderStats left, Kiln.RenderStats right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	static Kiln.RenderTextureStats.operator !=(Kiln.RenderTextureStats left, Kiln.RenderTextureStats right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	static Kiln.RenderTextureStats.operator ==(Kiln.RenderTextureStats left, Kiln.RenderTextureStats right) -> bool	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	static Kiln.SlotClick.operator !=(Kiln.SlotClick? left, Kiln.SlotClick? right) -> bool	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	static Kiln.SlotClick.operator ==(Kiln.SlotClick? left, Kiln.SlotClick? right) -> bool	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	static Kiln.SlotClickOptions.operator !=(Kiln.SlotClickOptions? left, Kiln.SlotClickOptions? right) -> bool	0.2.0-dev.30	0.2.12
@@ -40082,8 +40398,12 @@ managed	Kiln.Ui	~override Kiln.KeyPress.Equals(object obj) -> bool	0.2.0-dev.29.
 managed	Kiln.Ui	~override Kiln.KeyPress.ToString() -> string	0.2.0-dev.29.19	0.2.11
 managed	Kiln.Ui	~override Kiln.PadState.Equals(object obj) -> bool	0.2.0-dev.31.13	0.2.22
 managed	Kiln.Ui	~override Kiln.PadState.ToString() -> string	0.2.0-dev.31.13	0.2.22
+managed	Kiln.Ui	~override Kiln.RenderCaptureArea.Equals(object obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	~override Kiln.RenderCaptureArea.ToString() -> string	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	~override Kiln.RenderStats.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	~override Kiln.RenderStats.ToString() -> string	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	~override Kiln.RenderTextureStats.Equals(object obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.Ui	~override Kiln.RenderTextureStats.ToString() -> string	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	~override Kiln.SlotMark.Equals(object obj) -> bool	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	~override Kiln.SlotMark.ToString() -> string	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	~override Kiln.TooltipLine.Equals(object obj) -> bool	0.2.0-dev.30	0.2.12
@@ -40480,6 +40800,26 @@ managed	Kiln.Vfx	~override Kiln.Offset.ToString() -> string	<=0.2.0-dev.26	<=0.2
 managed	Kiln.Vfx	~override Kiln.ScreenHandle.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	~override Kiln.VfxHandle.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Vfx	~override Kiln.VfxId.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.World	Kiln.AreaLease	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.Center.get -> Kiln.WorldPosition	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.DisplayName.get -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.Dispose() -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.End.get -> Kiln.AreaLeaseEnd	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.Id.get -> ulong	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.IsActive.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.Parts.get -> Kiln.KeepAreaParts	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.PlayerSlot.get -> int?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.Radius.get -> double	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.Remaining.get -> System.TimeSpan	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLease.Renew(System.TimeSpan? duration = null) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLeaseEnd	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLeaseEnd.Expired = 2 -> Kiln.AreaLeaseEnd	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLeaseEnd.Forgotten = 6 -> Kiln.AreaLeaseEnd	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLeaseEnd.Live = 0 -> Kiln.AreaLeaseEnd	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLeaseEnd.OwnerRetired = 3 -> Kiln.AreaLeaseEnd	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLeaseEnd.PlayerLeft = 5 -> Kiln.AreaLeaseEnd	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLeaseEnd.Released = 1 -> Kiln.AreaLeaseEnd	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.AreaLeaseEnd.WorldStopped = 4 -> Kiln.AreaLeaseEnd	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	Kiln.AttributeValueChangedEvent	0.2.0-dev.29	0.2.4
 managed	Kiln.World	Kiln.AttributeValueChangedEvent.After.get -> int	0.2.0-dev.29	0.2.4
 managed	Kiln.World	Kiln.AttributeValueChangedEvent.Attribute.get -> Kiln.ObservedAttribute	0.2.0-dev.29	0.2.4
@@ -40736,6 +41076,45 @@ managed	Kiln.World	Kiln.ExchangeStatus.Stale = 2 -> Kiln.ExchangeStatus	0.2.0-de
 managed	Kiln.World	Kiln.ExchangeStatus.Unavailable = 4 -> Kiln.ExchangeStatus	0.2.0-dev.30.7	0.2.16
 managed	Kiln.World	Kiln.ExchangeStatus.Uncertain = 9 -> Kiln.ExchangeStatus	0.2.0-dev.30.7	0.2.16
 managed	Kiln.World	Kiln.ExchangeStatus.Unreadable = 3 -> Kiln.ExchangeStatus	0.2.0-dev.30.7	0.2.16
+managed	Kiln.World	Kiln.KeepAreaParts	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaParts.Cells = 1 -> Kiln.KeepAreaParts	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaParts.Creatures = 2 -> Kiln.KeepAreaParts	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaParts.None = 0 -> Kiln.KeepAreaParts	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaParts.Relevance = 4 -> Kiln.KeepAreaParts	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult.<Clone>$() -> Kiln.KeepAreaResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult.Deconstruct(out bool Ok, out string? Reason, out Kiln.AreaLease? Lease) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult.Equals(Kiln.KeepAreaResult? other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult.KeepAreaResult(bool Ok, string? Reason, Kiln.AreaLease? Lease) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult.Lease.get -> Kiln.AreaLease?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult.Lease.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult.Ok.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult.Ok.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult.Reason.get -> string?	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaResult.Reason.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.CellsKept.get -> ulong	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.CellsKept.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.CreaturePoints.get -> ulong	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.CreaturePoints.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.CreatureSkipped.get -> ulong	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.CreatureSkipped.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.Deconstruct(out Kiln.KeepAreaParts Parts, out Kiln.KeepAreaParts Hooked, out int Leases, out ulong HotPoints, out ulong HotSkipped, out ulong CreaturePoints, out ulong CreatureSkipped, out ulong CellsKept, out ulong Faults) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.Equals(Kiln.KeepAreaStatus other) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.Faults.get -> ulong	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.Faults.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.Hooked.get -> Kiln.KeepAreaParts	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.Hooked.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.HotPoints.get -> ulong	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.HotPoints.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.HotSkipped.get -> ulong	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.HotSkipped.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.KeepAreaStatus() -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.KeepAreaStatus(Kiln.KeepAreaParts Parts, Kiln.KeepAreaParts Hooked, int Leases, ulong HotPoints, ulong HotSkipped, ulong CreaturePoints, ulong CreatureSkipped, ulong CellsKept, ulong Faults) -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.Leases.get -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.Leases.init -> void	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.Parts.get -> Kiln.KeepAreaParts	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	Kiln.KeepAreaStatus.Parts.init -> void	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	Kiln.Nearby	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.World	Kiln.ObservedAttribute	0.2.0-dev.29	0.2.4
 managed	Kiln.World	Kiln.ObservedAttribute.Fuel = 4 -> Kiln.ObservedAttribute	0.2.0-dev.29	0.2.4
@@ -41158,10 +41537,16 @@ managed	Kiln.World	[KILNX003]static Kiln.WorldConcurrent.Validate(Kiln.Concurren
 managed	Kiln.World	[KILNX003]static Kiln.WorldConcurrent.WritePolicy(string! component, Kiln.WorldKind world = Kiln.WorldKind.Server) -> Kiln.ComponentWritePolicy	0.2.0-dev.29.18	0.2.10
 managed	Kiln.World	const Kiln.ComponentChanges.Capability = "events.component_net" -> string!	0.2.0-dev.29	0.2.4
 managed	Kiln.World	const Kiln.EntitySet.Capability = "world.find" -> string!	0.2.0-dev.27	0.2.2
+managed	Kiln.World	const Kiln.World.KeepAreaCapability = "world.keep_area" -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	const Kiln.World.KeepAreaMaxLeases = 32 -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	const Kiln.World.KeepAreaMaxPerMod = 8 -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	const Kiln.World.KeepAreaMaxRadius = 256 -> double	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	const Kiln.World.KeepAreaMinRadius = 1 -> double	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	const Kiln.World.TrackedWritesCapability = "world.tracked_writes" -> string!	0.2.0-dev.27	0.2.2
 managed	Kiln.World	const Kiln.World.TransformScaleCapability = "world.transform_scale" -> string!	0.2.0-dev.28	0.2.3
 managed	Kiln.World	const Kiln.WorldConcurrent.Capability = "world.ecs_read" -> string!	0.2.0-dev.30.7	0.2.16
 managed	Kiln.World	const Kiln.WorldConcurrent.WriteCapability = "world.ecs_write" -> string!	0.2.0-dev.30.7	0.2.16
+managed	Kiln.World	override Kiln.AreaLease.ToString() -> string!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	override Kiln.ComponentWatchRequest.Equals(object? obj) -> bool	0.2.0-dev.29	0.2.4
 managed	Kiln.World	override Kiln.ComponentWatchRequest.GetHashCode() -> int	0.2.0-dev.29	0.2.4
 managed	Kiln.World	override Kiln.ComponentWatchRequest.ToString() -> string!	0.2.0-dev.29	0.2.4
@@ -41180,6 +41565,10 @@ managed	Kiln.World	override Kiln.EntityScaleResult.ToString() -> string!	0.2.0-d
 managed	Kiln.World	override Kiln.EntityTransform.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.World	override Kiln.ExchangeBytesResult.ToString() -> string!	0.2.0-dev.30.7	0.2.16
 managed	Kiln.World	override Kiln.ExchangeResult<T>.ToString() -> string!	0.2.0-dev.30.7	0.2.16
+managed	Kiln.World	override Kiln.KeepAreaResult.Equals(object? obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	override Kiln.KeepAreaResult.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	override Kiln.KeepAreaResult.ToString() -> string!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	override Kiln.KeepAreaStatus.GetHashCode() -> int	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	override Kiln.ProgramAccessLimits.Equals(object? obj) -> bool	0.2.0-dev.29	0.2.4
 managed	Kiln.World	override Kiln.ProgramAccessLimits.GetHashCode() -> int	0.2.0-dev.29	0.2.4
 managed	Kiln.World	override Kiln.ProgramAccessLimits.ToString() -> string!	0.2.0-dev.29	0.2.4
@@ -41216,6 +41605,10 @@ managed	Kiln.World	static Kiln.EntityScaleResult.operator !=(Kiln.EntityScaleRes
 managed	Kiln.World	static Kiln.EntityScaleResult.operator ==(Kiln.EntityScaleResult? left, Kiln.EntityScaleResult? right) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.World	static Kiln.EntityTransform.operator !=(Kiln.EntityTransform left, Kiln.EntityTransform right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.World	static Kiln.EntityTransform.operator ==(Kiln.EntityTransform left, Kiln.EntityTransform right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.World	static Kiln.KeepAreaResult.operator !=(Kiln.KeepAreaResult? left, Kiln.KeepAreaResult? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	static Kiln.KeepAreaResult.operator ==(Kiln.KeepAreaResult? left, Kiln.KeepAreaResult? right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	static Kiln.KeepAreaStatus.operator !=(Kiln.KeepAreaStatus left, Kiln.KeepAreaStatus right) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	static Kiln.KeepAreaStatus.operator ==(Kiln.KeepAreaStatus left, Kiln.KeepAreaStatus right) -> bool	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	static Kiln.Nearby.Entities(Kiln.EntityId center, double radius, string! component) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.World	static Kiln.Nearby.Entities(Kiln.WorldPosition at, double radius, string! component) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.World	static Kiln.Nearby.Within(System.Collections.Generic.IEnumerable<Kiln.EntityId>! candidates, Kiln.EntityId center, double radius) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!	<=0.2.0-dev.26	<=0.2.1
@@ -41247,6 +41640,10 @@ managed	Kiln.World	static Kiln.World.Find(string! component) -> System.Collectio
 managed	Kiln.World	static Kiln.World.GetProgramBudget(Kiln.CapacityWorldKind kind = Kiln.CapacityWorldKind.Server) -> Kiln.ProgramBudgetResult!	0.2.0-dev.29	0.2.4
 managed	Kiln.World	static Kiln.World.GetWaitingTransformScales() -> System.Collections.Generic.IReadOnlyList<Kiln.WaitingTransformScale!>!	0.2.0-dev.29	0.2.4
 managed	Kiln.World	static Kiln.World.Has(Kiln.EntityId entity, string! component) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.World	static Kiln.World.KeepAreaAvailable.get -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	static Kiln.World.KeepAreaLoaded(Kiln.WorldPosition center, double radius, int? playerSlot = null, System.TimeSpan? duration = null) -> Kiln.KeepAreaResult!	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	static Kiln.World.KeepAreaParts.get -> Kiln.KeepAreaParts	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	static Kiln.World.KeepAreaStatus.get -> Kiln.KeepAreaStatus	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	static Kiln.World.Position(Kiln.EntityId entity) -> Kiln.WorldPosition?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.World	static Kiln.World.Query(System.Collections.Generic.IEnumerable<string!>! with, System.Collections.Generic.IEnumerable<string!>? without) -> Kiln.EntitySet!	0.2.0-dev.27	0.2.2
 managed	Kiln.World	static Kiln.World.Query(params string![]! with) -> Kiln.EntitySet!	0.2.0-dev.27	0.2.2
@@ -41288,9 +41685,13 @@ managed	Kiln.World	static Kiln.WorldWriteInfo.operator ==(Kiln.WorldWriteInfo? l
 managed	Kiln.World	static Kiln.WorldWriteResult.operator !=(Kiln.WorldWriteResult? left, Kiln.WorldWriteResult? right) -> bool	0.2.0-dev.27	0.2.2
 managed	Kiln.World	static Kiln.WorldWriteResult.operator ==(Kiln.WorldWriteResult? left, Kiln.WorldWriteResult? right) -> bool	0.2.0-dev.27	0.2.2
 managed	Kiln.World	static readonly Kiln.TeleportOptions.Default -> Kiln.TeleportOptions!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.World	static readonly Kiln.World.KeepAreaDefaultDuration -> System.TimeSpan	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	static readonly Kiln.World.KeepAreaMaxDuration -> System.TimeSpan	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	virtual Kiln.WorldChange<T>.Invoke(ref T value) -> void	0.2.0-dev.27	0.2.2
 managed	Kiln.World	~override Kiln.EntityTransform.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.World	~override Kiln.EntityTransform.ToString() -> string	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.World	~override Kiln.KeepAreaStatus.Equals(object obj) -> bool	0.2.0-dev.32.14	0.2.42
+managed	Kiln.World	~override Kiln.KeepAreaStatus.ToString() -> string	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	~override Kiln.Scale3.Equals(object obj) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.World	~override Kiln.WorldStatus.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.World	~override Kiln.WorldStatus.ToString() -> string	<=0.2.0-dev.26	<=0.2.1
@@ -42144,6 +42545,7 @@ native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesApi:path_retir
 native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesApi:path_submit	0.2.0-dev.28	0.2.3
 native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesApi:ray_voxels	0.2.0-dev.28	0.2.3
 native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesApi:ray_voxels_by	0.2.0-dev.32	0.2.33
+native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesApi:water	0.2.0-dev.32.14	0.2.42
 native	services/kiln_registry.h	services/kiln_registry.h:KilnRegistryApi:field_info	0.2.0-dev.31	0.2.17
 native	services/kiln_registry.h	services/kiln_registry.h:KilnRegistryApi:read	0.2.0-dev.31	0.2.17
 native	services/kiln_registry.h	services/kiln_registry.h:KilnRegistryApi:report_json	0.2.0-dev.31	0.2.17
@@ -42181,6 +42583,7 @@ native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:acquire_frame
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:camera	0.2.0-dev.16	0.2.0
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:circle	0.2.0-dev.16	0.2.0
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:image	0.2.0-dev.16	0.2.0
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:image_quad	0.2.0-dev.32.14	0.2.42
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:line	0.2.0-dev.16	0.2.0
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:outline	0.2.0-dev.30.3	0.2.13
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:outline_clear	0.2.0-dev.30.3	0.2.13
@@ -42196,6 +42599,14 @@ native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:status	0.2.0-
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:text	0.2.0-dev.16	0.2.0
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:text_size	0.2.0-dev.16	0.2.0
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:text_styled	0.2.0-dev.32.2	0.2.35
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:texture_capture	0.2.0-dev.32.14	0.2.42
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:texture_clear	0.2.0-dev.32.14	0.2.42
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:texture_create	0.2.0-dev.32.14	0.2.42
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:texture_image	0.2.0-dev.32.14	0.2.42
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:texture_info	0.2.0-dev.32.14	0.2.42
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:texture_read	0.2.0-dev.32.14	0.2.42
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:texture_release	0.2.0-dev.32.14	0.2.42
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:texture_status	0.2.0-dev.32.14	0.2.42
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:triangle	0.2.0-dev.16	0.2.0
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:world_to_screen	0.2.0-dev.16	0.2.0
 native	services/kiln_repl.h	services/kiln_repl.h:KilnReplApi:capabilities	0.2.0-dev.28	0.2.3
@@ -42279,6 +42690,10 @@ native	services/kiln_settings.h	services/kiln_settings.h:KilnSettingsApi:reset	<
 native	services/kiln_settings.h	services/kiln_settings.h:KilnSettingsApi:save	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_settings.h	services/kiln_settings.h:KilnSettingsApi:set	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_settings.h	services/kiln_settings.h:KilnSettingsApi:status	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_skills_canvas.h	services/kiln_skills_canvas.h:KilnSkillsCanvasApi:cancel	0.2.0-dev.32.14	0.2.42
+native	services/kiln_skills_canvas.h	services/kiln_skills_canvas.h:KilnSkillsCanvasApi:glide	0.2.0-dev.32.14	0.2.42
+native	services/kiln_skills_canvas.h	services/kiln_skills_canvas.h:KilnSkillsCanvasApi:nodes	0.2.0-dev.32.14	0.2.42
+native	services/kiln_skills_canvas.h	services/kiln_skills_canvas.h:KilnSkillsCanvasApi:state	0.2.0-dev.32.14	0.2.42
 native	services/kiln_skills_client.h	services/kiln_skills_client.h:KilnSkillsClientApi:links	0.2.0-dev.31.13	0.2.22
 native	services/kiln_skills_client.h	services/kiln_skills_client.h:KilnSkillsClientApi:nodes	0.2.0-dev.31.13	0.2.22
 native	services/kiln_skills_client.h	services/kiln_skills_client.h:KilnSkillsClientApi:state	0.2.0-dev.31.13	0.2.22
@@ -42795,6 +43210,12 @@ native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:write_info	0.2.0
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:write_other	0.2.0-dev.20	0.2.0
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:write_status	0.2.0-dev.27	0.2.2
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:write_submit	0.2.0-dev.27	0.2.2
+native	services/kiln_world_area.h	services/kiln_world_area.h:KilnWorldAreaApi:info	0.2.0-dev.32.14	0.2.42
+native	services/kiln_world_area.h	services/kiln_world_area.h:KilnWorldAreaApi:keep	0.2.0-dev.32.14	0.2.42
+native	services/kiln_world_area.h	services/kiln_world_area.h:KilnWorldAreaApi:parts	0.2.0-dev.32.14	0.2.42
+native	services/kiln_world_area.h	services/kiln_world_area.h:KilnWorldAreaApi:release	0.2.0-dev.32.14	0.2.42
+native	services/kiln_world_area.h	services/kiln_world_area.h:KilnWorldAreaApi:renew	0.2.0-dev.32.14	0.2.42
+native	services/kiln_world_area.h	services/kiln_world_area.h:KilnWorldAreaApi:status	0.2.0-dev.32.14	0.2.42
 native	services/kiln_world_budget.h	services/kiln_world_budget.h:KilnWorldBudgetApi:program_budget	0.2.0-dev.29	0.2.4
 native	services/kiln_world_budget.h	services/kiln_world_budget.h:KilnWorldBudgetApi:program_reservation	0.2.0-dev.29	0.2.4
 native	services/kiln_worldtables.h	services/kiln_worldtables.h:KilnWorldTablesApi:add_writer	<=0.2.0-dev.10	<=0.2.0

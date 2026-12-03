@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The real compiler and publisher, with synthetic resources only: no growing history of knowledge maps.
+#include "quest_layout_fixture.h"
 #include "../bootpack.h"
 
 #include <algorithm>
@@ -173,6 +174,7 @@ void fingerprint_checks_bytes_not_only_size() {
 }
 }
 int main() {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them
     compact_layers();
     foreign_appended_data_starts_a_new_prefix();
     bad_compaction_input_changes_nothing();

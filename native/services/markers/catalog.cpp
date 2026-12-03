@@ -217,53 +217,15 @@ void fill_icon(const IconRow& row, KilnMarkerIcon* out) {
     std::snprintf(out->texture_name, sizeof out->texture_name, "%s", row.name.c_str());
 }
 
-// ---- verified build pairs (G4 of the dev.28 plan: one compiled-in table until a record and a tool exist) ---------------
+// ---- verified build pairs: build record data (catalog.h) ------------------------------------------------------------------
 
-namespace {
-constexpr BuildPair kPairs[] = {
-    // server Steam 26430253, client Steam 26430625 (dossier header); 43 catalog rows, 37 with the map surface
-    {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
-     "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
-    // server Steam 27054986, client Steam 27054636 (game update 2026-12-01): the client's catalog read from a copy of its
-    // archive (tests/catalog_offline.cpp), 43 rows, 37 with the map surface, the same digest as the pair above
-    // kiln-game-value: kept: this table is the build pair's only home until the dev.28 plan's G4 record and tool exist (gc-engine, 12-01; the owner's call to keep or drop)
-    {"d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
-     "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
-    // server Steam 27054986, client hotfix Steam 27063612 (the same game build, 2026-12-01): its catalog read the same way,
-    // 43 rows, 37 with the map surface, the same digest; the server takes the row of each link's client (pair_of_server)
-    // kiln-game-value: kept: as the row above, the build pair's only home until the G4 record and tool exist (gc-27063612, 12-01; the owner's call)
-    {"d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
-     "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
-    // server hotfix Steam 27094742 (2026-12-03) with that game build's two clients: its game data is byte-identical to
-    // 27054986's (every .dat and kfc_resources), so the same 43 rows, 37 with the map surface, and the same digest
-    // kiln-game-value: kept: as the rows above, the build pair's only home until the G4 record and tool exist (gu-27094742, 12-03; the owner's call)
-    {"3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
-     "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
-    // kiln-game-value: kept: as the row above (gu-27094742, 12-03; the owner's call)
-    {"3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
-     "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
-    // client hotfix Steam 27093864 (2026-12-03) with both servers of that game build: its icon registry and the 43 icon
-    // textures read from a copy of its archive are byte-identical to 27063612's, so the same 43 rows, 37 with the map
-    // surface, and the same digest
-    // kiln-game-value: kept: as the rows above, the build pair's only home until the G4 record and tool exist (gc-27093864, 12-03; the owner's call)
-    {"d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
-     "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
-    // kiln-game-value: kept: as the row above (gc-27093864, 12-03; the owner's call)
-    {"3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
-     "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
-};
-}  // namespace
-
-const BuildPair* pair_of_client(std::string_view exe) {
-    for (const BuildPair& p : kPairs)
-        if (exe == p.client_exe) return &p;
-    return nullptr;
-}
-
-const BuildPair* pair_of_server(std::string_view exe, std::string_view client_exe) {
-    for (const BuildPair& p : kPairs)
-        if (exe == p.server_exe && (client_exe.empty() || client_exe == p.client_exe)) return &p;
-    return nullptr;
+std::string map_pair_query(std::string_view client_exe, std::string_view catalog) {
+    std::string q = kMapPairQualified;
+    q += '/';
+    q += client_exe;
+    q += '/';
+    q += catalog;
+    return q;
 }
 
 // ---- the holder ---------------------------------------------------------------------------------------------------------

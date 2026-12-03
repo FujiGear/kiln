@@ -2,11 +2,29 @@
 # Builds a complete Kiln release folder from a clean export of one commit, checks it, and stops: publishing is a
 # separate, manual step (tools/release/github-draft.sh, tools/release/publish.sh; docs/kiln/launcher/releasing.md).
 #   tools/release/release.sh VERSION [--beta N] [--commit REV] [--out DIR] [--work DIR] [--notes FILE] [--worktree]
-#                            [--launcher-only]
+#                            [--launcher-only] [--resume] [--preflight-only]
 # --launcher-only: a quick fix that ships only the launchers, the runtime, kilnctl and the server pack: no SDK
 #   packages, kiln CLI, VS Code extension, sample mods, modding site or NuGet feed (mod authors keep the previous
 #   release's SDK). The release checks need the SDK, so it implies --no-checks; the API record is not promoted.
 #                                    [--skip-windows] [--no-checks] [--force] [--host-build] [--no-nexus]
+# --preflight-only: run the preflight and stop; nothing is built, --out is not touched, a build in --work stays
+#   resumable. The preflight is what can stop a release late, done first (every run does it, before compiling anything):
+#   the roadmap entry, the release notes (--notes FILE exists and is not empty), VERSION, KILN_API_BASELINE, the API
+#   gate, the agent API index, and the doc gate: the managed projects with a PublicAPI record built for their XML docs
+#   (as pack.sh builds the SDK's assemblies) in <work>/preflight from an export of their own, then
+#   tools/docs-site/build.sh --gate-only with KILN_DOCS_STRICT=1, the names the assemble step's docs build stops on.
+# --resume: go on with a run that stopped (a failure, Ctrl-C, a crash) in the same --work, with the same command. Every
+#   stage that finished is stamped (<work>/stamps/STAGE.json: the commit, the run's options and environment, a digest of
+#   each output; tools/release/lib/resume.py). The stages up to the first one whose stamp no longer holds are reused and
+#   every stage from that one on is built again: no stamp (it never finished), other options, an output missing or
+#   changed. With a new --commit (a fix committed after the failure) the export is brought to it file by file, and a
+#   stamped stage is also built again when a path that changed between the two commits is an input of it or of a stage
+#   before it (resume.py's list; a path the list does not know rebuilds everything); the folder and its checks always
+#   are. The plan (reused, built again, why) is printed before the build. A reused stage's files keep the commit they
+#   were built from (their build stamp); README.txt names both commits. kiln-win1 jobs (KILN_BUILD_REMOTE) that
+#   finished for this very commit are reused, others start again. A stage that was cut off (not a clean failure) has
+#   its intermediate build folders removed first. Not with --worktree. Without --resume a run starts from nothing.
+#   (docs/kiln/launcher/releasing.md, "The preflight, and resuming a build")
 # VERSION: X.Y.Z (stable) or X.Y.Z-dev.N (dev) for this tree's VERSION (tools/release/version.sh prints one). A release
 #   needs its entry in the roadmap source (tools/release/roadmap/roadmap.json, checked with roadmap.py check before the
 #   build; publish.sh ships it to frostdev.io/kiln/roadmap): a missing one stops here, a test build only warns.
@@ -79,7 +97,8 @@
 #   and every component's manifest entry judged by this run's real `kilnctl bundle create` before the long stage
 #   (tools/check.sh runs the same gate, with the real kilnctl only when one is built); a skipped kilnctl case fails it.
 # The doc gate: the API reference build (tools/docs-site/build.sh, in the assemble step) runs with KILN_DOCS_STRICT=1: a public name with no XML
-#   summary fails the release (undocumented-baseline.txt names none). tools/check.sh holds it current in every commit (stage `docs`).
+#   summary fails the release (undocumented-baseline.txt names none). tools/check.sh holds it current in every commit (stage `docs`),
+#   and the preflight runs the same gate before anything is compiled (--preflight-only above).
 # KILN_API_BASELINE: the last release's Kiln.Api .nupkg (or it unzipped) for pack.sh's API compat gate; unset: a loud
 #   warning, at the start and in the closing text, and the release goes on.
 # Builds run one at a time (they share Cargo's build directory); KILN_RELEASE_NICE=1 runs them at the lowest priority.
@@ -107,9 +126,13 @@ repo=$(cd "$here/../.." && pwd)
 lib=$here/lib
 source "$here/linux-build/paths.sh"
 
+cmdline="$*"
 version="" commit=HEAD out="" work="" notes="" worktree=0 skip_windows=0 checks=1 force=0 host_build=0 nexus=1 beta="" want_channel="" launcher_only=0
+resume=0 preflight_only=0
 while (($#)); do
   case $1 in
+    --resume) resume=1; shift ;;
+    --preflight-only) preflight_only=1; shift ;;
     --commit) commit=$2; shift 2 ;;
     --out) out=$2; shift 2 ;;
     --work) work=$2; shift 2 ;;
@@ -129,6 +152,11 @@ while (($#)); do
   esac
 done
 [[ -n $version ]] || { echo "usage: $0 VERSION [options] (tools/release/version.sh dev|stable prints one)" >&2; exit 2; }
+# a stamp names the commit a stage was built from; a working tree has none to compare with
+if ((resume && worktree)); then
+  echo "release: --resume needs a commit: a --worktree test build is not resumable (run it again without --resume)" >&2
+  exit 2
+fi
 # --worktree only in a run that is plainly a test: an explicit --out that is not a release folder (~/Kiln-release/kiln-*,
 # the default --out, or ~/Kiln-release itself), checked before anything else is done. A real run passed it once
 # (0.2.0-dev.28) and its README.txt said "a test build".
@@ -182,7 +210,9 @@ if ((!host_build)); then
   disjoint_dirs "$glibc" "$out"
 fi
 key=$HOME/.config/kiln-release/updater.key
-[[ -f $key && -f $key.password ]] || { echo "no updater key at $key (+ .password): see releasing.md" >&2; exit 1; }
+# (the preflight alone signs nothing)
+((preflight_only)) || [[ -f $key && -f $key.password ]] || { echo "no updater key at $key (+ .password): see releasing.md" >&2; exit 1; }
+# ---------------------------------------------------------------- preflight, part 1 (nothing written yet)
 # The roadmap (tools/release/roadmap.py, releasing.md "The roadmap"): a release needs its entry on frostdev.io/kiln/roadmap
 # (the first upcoming one in tools/release/roadmap/roadmap.json), which publish.sh moves to the released ones. Checked
 # before anything is built; a test build (--beta, --worktree) only warns.
@@ -193,21 +223,45 @@ else
   python3 -I "$here/roadmap.py" check "$version" ||
     { echo "release: $version cannot ship without its roadmap entry (above): add it to tools/release/roadmap/roadmap.json (tools/release/roadmap/README.md), commit, and build again" >&2; exit 1; }
 fi
+# The release notes (--notes FILE): copied into the folder at the assemble step, near the end; a missing or empty file
+# stops the run here. Without --notes the folder gets the commit subjects since the previous release.
+if [[ -n $notes ]]; then
+  [[ -f $notes && -r $notes && -s $notes ]] ||
+    { echo "release: the release notes --notes $notes are missing or empty: write them (docs/kiln/release-notes/$version.md) before the build" >&2; exit 1; }
+  [[ $(head -1 "$notes") == "# Kiln $name" ]] ||
+    echo "WARNING: $notes does not start with '# Kiln $name' (RELEASE-NOTES.md and the manifests' notes take it as it is)" >&2
+elif [[ $channel != beta ]] && ((!worktree)) && [[ -f $repo/docs/kiln/release-notes/$version.md ]]; then
+  echo "WARNING: no --notes: the release notes will be the commit subjects since the last release, though docs/kiln/release-notes/$version.md exists (--notes $repo/docs/kiln/release-notes/$version.md)" >&2
+fi
 # One release at a time per work folder and per Linux build folder (KILN_GLIBC_DIR), taken before anything is removed
 # or written (the --force removal of $out below included): two runs sharing one swap each other's files (the
 # 0.2.0-dev.30 T1b trial shipped the kilnctl another run built minutes later in the same KILN_GLIBC_DIR/cargo). Held
-# until this run ends (lib/run-locks.sh).
+# until this run ends (lib/run-locks.sh). The preflight alone builds nothing in KILN_GLIBC_DIR.
 source "$lib/run-locks.sh"
 lock_info="release $name, out $out, since $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+((preflight_only)) && lock_info="release $name, preflight only, since $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 release_lock "$work" "another release runs in the work folder $work: wait for it, or give this one its own --work" "$lock_info" || exit 1
-if ((!host_build)); then
+if ((!host_build)) && ((!preflight_only)); then
   release_lock "$glibc" "another release builds in KILN_GLIBC_DIR=$glibc: wait for it, or give this one its own KILN_GLIBC_DIR" "$lock_info" || exit 1
 fi
-if [[ -e $out && -n $(ls -A "$out" 2>/dev/null) ]]; then
-  ((force)) || { echo "$out is not empty (use --force to replace it)" >&2; exit 1; }
-  rm -rf "$out"
+# The stamps of the stages (lib/resume.py): a run without --resume starts from nothing; <work>/stamps/out names the
+# folder this work folder builds, which --resume may find half made (the folder stage empties it when it runs again).
+stamps=$work/stamps
+if ((!preflight_only)) && [[ -e $out && -n $(ls -A "$out" 2>/dev/null) ]]; then
+  if ((resume)) && [[ $(cat "$stamps/out" 2>/dev/null) == "$out" ]]; then
+    : # this work folder's own (half made) release folder
+  else
+    ((force)) || { echo "$out is not empty (use --force to replace it)" >&2; exit 1; }
+    rm -rf "$out"
+  fi
 fi
-mkdir -p "$out" "$work"
+if ((preflight_only)); then mkdir -p "$work"; else mkdir -p "$out" "$work"; fi
+if ((!preflight_only)); then
+  ((resume)) || rm -rf -- "$stamps"
+  mkdir -p "$stamps"
+  printf '%s\n' "$out" >"$stamps/out"
+fi
+mkdir -p "$stamps"
 remote_pid=""
 cleanup_release() {
   rm -rf -- "$work/appimage-root"
@@ -222,83 +276,72 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 log=$work/release.log
-: >"$log"
+# a resumed run adds to the log of the run it goes on with; the preflight alone keeps its own
+if ((preflight_only)); then log=$work/preflight.log; : >"$log"
+elif ((resume)); then printf '\n######## resumed %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$cmdline" >>"$log"
+else : >"$log"; fi
 # KILN_RELEASE_NICE=1: build at the lowest CPU and IO priority (on a machine someone is using)
 if [[ ${KILN_RELEASE_NICE:-} == 1 ]]; then low() { nice -n 19 ionice -c 3 "$@"; }; else low() { "$@"; }; fi
 t0=$(date +%s)
 step() { printf '\n== %s (%ss)\n' "$*" $(($(date +%s) - t0)) | tee -a "$log"; }
 note() { echo "$*" | tee -a "$log"; }
-die() { echo "release: $*" | tee -a "$log" >&2; exit 1; }
+# cur_stage: the stage this shell builds (stage_run). A failure through die marks it failed (<stage>.failed: its build
+# folders are consistent); one that cuts the run off (a signal, a crash) leaves <stage>.started, and --resume then
+# removes the stage's intermediate build folders before it builds it again.
+cur_stage=""
+resume_py() { python3 -I "$lib/resume.py" "$@"; }
+die() {
+  echo "release: $*" | tee -a "$log" >&2
+  if [[ -n $cur_stage ]]; then resume_py fail --work "$work" --stage "$cur_stage" || true; fi
+  exit 1
+}
 quiet() { "$@" >>"$log" 2>&1 || { tail -40 "$log" >&2; die "failed: $*"; }; }
 
-# ---------------------------------------------------------------- 0. the agent API index
-# Generated before the export so the export carries it. A release exports a commit: the index has to be committed, so a release
-# whose index changed stops here (the files are regenerated in the working tree: commit them, then run again). Only for a
-# release of the checked-out commit with committed inputs; a test build, a launcher-only build and --commit of another revision
-# export the committed index as it is (tools/check.sh's `index` stage holds it current in every commit).
-api_index=$repo/agent/skills/kiln-modding/references/api-index api_index_xml=""
-if ((!launcher_only)) && ((!worktree)) && [[ $channel != beta ]] && [[ -f $repo/tools/docs-site/api_index.py ]]; then
-  step "agent API index"
-  if [[ $(git -C "$repo" rev-parse HEAD) != "$(git -C "$repo" rev-parse --verify "$commit^{commit}" 2>/dev/null)" ]]; then
-    note "API index: $commit is not the checked-out commit: not regenerated, the committed index is exported"
-  elif ! git -C "$repo" diff --quiet HEAD -- managed native/core/abi crates/sfi/kiln-abi agent/skills/kiln-modding tools/docs-site/api_index.py; then
-    die "the working tree has uncommitted changes in the API inputs or the agent API index (git status): a release builds a commit, commit them first"
-  else
-    api_index_xml=${KILN_API_XML:-$work/api-index/artifacts/bin}
-    # the release form: the mod API this release ships (its unshipped lines carry it; Codex R4-09)
-    api_release=$("$here/api-gate.sh" api-version "$commit") || die "no mod API in $commit's managed/Kiln.Api/Mods.cs"
-    if [[ -n ${KILN_API_XML:-} ]]; then
-      quiet low python3 -I "$repo/tools/docs-site/api_index.py" --xml "$KILN_API_XML" --release-api "$api_release"
-    else
-      quiet low python3 -I "$repo/tools/docs-site/api_index.py" --build-dir "$work/api-index" --release-api "$api_release"
-    fi
-    if [[ -n $(git -C "$repo" status --porcelain -- "$api_index") ]]; then
-      git -C "$repo" status --short -- "$api_index" | head -20 | tee -a "$log"
-      die "the agent API index was out of date and is regenerated in $repo (above): commit it, new and removed parts included (git -C $repo add -A -- agent/skills/kiln-modding/references/api-index && git -C $repo commit -m 'skill: regenerate the API index' -- agent/skills/kiln-modding/references/api-index) and run the release again"
-    fi
-    note "API index: current"
-  fi
-fi
-
-# ---------------------------------------------------------------- 1. export
-src=$work/src
-step "export $( ((worktree)) && echo "working tree" || echo "$commit") to $src"
-rm -rf "$src" && mkdir -p "$src"
+# ---------------------------------------------------------------- the commit
 if ((worktree)); then
   sha=$(git -C "$repo" rev-parse --short=7 HEAD)
+  full=""
   export KILN_GIT=$sha
   export SOURCE_DATE_EPOCH=$(date +%s)
   built_from="the working tree at $sha (a test build, not a release)"
-  (cd "$repo" && git ls-files -z -co --exclude-standard | python3 -c '
-import os, sys
-for p in sys.stdin.buffer.read().split(b"\0"):
-    if p and os.path.isfile(p) and not os.path.islink(p): sys.stdout.buffer.write(p + b"\0")' | tar --null -T - -cf -) | tar -xf - -C "$src"
-  note "working tree of $sha (with uncommitted and untracked files): a test build, never a release"
 else
-  full=$(git -C "$repo" rev-parse --verify "$commit^{commit}")
+  full=$(git -C "$repo" rev-parse --verify "$commit^{commit}") || die "no commit $commit in $repo"
   export KILN_GIT=${full:0:7}
   export SOURCE_DATE_EPOCH=$(git -C "$repo" log -1 --format=%ct "$full")
-  git -C "$repo" archive --format=tar "$full" | tar -xf - -C "$src"
   built_from="commit $KILN_GIT"
 fi
-# the source as exported, before any build writes into it
-mkdir -p "$work/source"
-rm -f "$work"/source/*.tar.gz
-tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' --mtime="@$SOURCE_DATE_EPOCH" -C "$work" \
-  --transform "s|^src|kiln-$version|" -czf "$work/source/kiln-$version-src.tar.gz" src
-# the exported files (NUL-separated): the modding site's guide stages these pages and checks its links against them,
-# since the export has no .git (tools/docs-site/stage-guide.py, KILN_DOCS_TRACKED)
-(cd "$src" && find . -type f -printf '%P\0') > "$work/src-files"
-# KILN_RELEASE_OVERLAY=DIR (trial builds of build-script changes only): DIR's files are copied over the export after
-# the source tarball, so a trial builds one commit's sources (and stamps) with newer tools/package or tools/launcher
-# scripts, for a byte-by-byte comparison with a build of that commit. The folder says so; never publish it.
-if [[ -n ${KILN_RELEASE_OVERLAY:-} ]]; then
-  [[ -d $KILN_RELEASE_OVERLAY ]] || die "KILN_RELEASE_OVERLAY=$KILN_RELEASE_OVERLAY is no folder"
-  cp -a "$KILN_RELEASE_OVERLAY"/. "$src"/
-  built_from="$built_from with build scripts from $KILN_RELEASE_OVERLAY (a test build, not a release)"
-  note "WARNING: KILN_RELEASE_OVERLAY: $(cd "$KILN_RELEASE_OVERLAY" && find . -type f | sed 's,^\./,,' | tr '\n' ' ')copied over the export: a test build, never publish it"
-fi
-[[ $(sed 's/[-+].*//' "$src/VERSION") == "${version%%-*}" ]] || die "VERSION in the export is $(cat "$src/VERSION"), not for $version"
+# A private NuGet package cache for every build of the release: pack.sh's Kiln.TestKit restores this version's Kiln.Api
+# from its local feed, and NuGet keeps a package by id and version for good, so in ~/.nuget/packages a trial run would
+# shadow the published packages of the same version in every later local build. Third-party packages stay for the next
+# run; this version's kiln.* packages in it go first (a trial's packages of the same version are not this build's; a
+# resumed run's SDK packages are restored again from the feed it made). KILN_RELEASE_NUGET_PACKAGES: another folder.
+export NUGET_PACKAGES=${KILN_RELEASE_NUGET_PACKAGES:-$work/nuget-packages}
+mkdir -p "$NUGET_PACKAGES" && rm -rf -- "$NUGET_PACKAGES"/kiln.*/"${version,,}"
+note "NuGet package cache: $NUGET_PACKAGES (private: ~/.nuget/packages gets none of this release's kiln.* $version packages)"
+# export_tree DIR: DIR (emptied) gets the files of the commit (git archive), or of the working tree with --worktree
+# (tracked and untracked, not ignored; regular files only)
+export_tree() {
+  rm -rf -- "$1" && mkdir -p "$1"
+  if ((worktree)); then
+    (cd "$repo" && git ls-files -z -co --exclude-standard | python3 -c '
+import os, sys
+for p in sys.stdin.buffer.read().split(b"\0"):
+    if p and os.path.isfile(p) and not os.path.islink(p): sys.stdout.buffer.write(p + b"\0")' | tar --null -T - -cf -) | tar -xf - -C "$1"
+  else
+    git -C "$repo" archive --format=tar "$full" | tar -xf - -C "$1"
+  fi
+}
+# a stamp's key (lib/resume.py): what a stage's files depend on besides its inputs
+preflight_key=$stamps/preflight.key
+printf 'version=%s\nlauncher_only=%s\n' "$version" "$launcher_only" >"$preflight_key"
+
+# ---------------------------------------------------------------- 0. preflight, part 2
+# What could stop the release late, before anything is compiled: VERSION, the API gate, KILN_API_BASELINE, the agent
+# API index, the doc gate (the roadmap and the notes are checked above). --preflight-only stops after it.
+step "preflight"
+# VERSION in the commit must be this release's (the export's VERSION is the full release version from here on)
+if ((worktree)); then committed_version=$(cat "$repo/VERSION"); else committed_version=$(git -C "$repo" show "$full:VERSION"); fi
+[[ $(sed 's/[-+].*//' <<<"$committed_version") == "${version%%-*}" ]] || die "VERSION in the export is $committed_version, not for $version"
 # The API gate (tools/release/api-gate.sh), before any build: no line of a PublicAPI.Shipped.txt removed since the
 # previous v* release, and new API only with a raised API version (Kiln.Mods.ApiVersion), so a mod can ask for it.
 previous_release() {
@@ -352,43 +395,209 @@ else
   note "WARNING: still ran). Set KILN_API_BASELINE to the last release's Kiln.Api.<ver>.nupkg, or to it unzipped."
   note "WARNING: ****************************************************************************************"
 fi
+
+# ---------------------------------------------------------------- the agent API index
+# Generated before the export so the export carries it. A release exports a commit: the index has to be committed, so a release
+# whose index changed stops here (the files are regenerated in the working tree: commit them, then run again). Only for a
+# release of the checked-out commit with committed inputs; a test build, a launcher-only build and --commit of another revision
+# export the committed index as it is (tools/check.sh's `index` stage holds it current in every commit). --resume of the same
+# commit takes the earlier run's word for it (stamp api-index); its XML build stays in $work/api-index for the second run below.
+api_index=$repo/agent/skills/kiln-modding/references/api-index api_index_xml=""
+if ((!launcher_only)) && ((!worktree)) && [[ $channel != beta ]] && [[ -f $repo/tools/docs-site/api_index.py ]]; then
+  step "agent API index"
+  if [[ $(git -C "$repo" rev-parse HEAD) != "$(git -C "$repo" rev-parse --verify "$commit^{commit}" 2>/dev/null)" ]]; then
+    note "API index: $commit is not the checked-out commit: not regenerated, the committed index is exported"
+  elif ! git -C "$repo" diff --quiet HEAD -- managed native/core/abi crates/sfi/kiln-abi agent/skills/kiln-modding tools/docs-site/api_index.py; then
+    die "the working tree has uncommitted changes in the API inputs or the agent API index (git status): a release builds a commit, commit them first"
+  elif ((resume)) && resume_py check --work "$work" --stage api-index --commit "$full" --key "$preflight_key"; then
+    api_index_xml=${KILN_API_XML:-$work/api-index/artifacts/bin}
+    note "API index: current (checked for $KILN_GIT by the run before: reused)"
+  else
+    api_index_xml=${KILN_API_XML:-$work/api-index/artifacts/bin}
+    # the release form: the mod API this release ships (its unshipped lines carry it; Codex R4-09)
+    api_release=$("$here/api-gate.sh" api-version "$commit") || die "no mod API in $commit's managed/Kiln.Api/Mods.cs"
+    if [[ -n ${KILN_API_XML:-} ]]; then
+      quiet low python3 -I "$repo/tools/docs-site/api_index.py" --xml "$KILN_API_XML" --release-api "$api_release"
+    else
+      quiet low python3 -I "$repo/tools/docs-site/api_index.py" --build-dir "$work/api-index" --release-api "$api_release"
+    fi
+    if [[ -n $(git -C "$repo" status --porcelain -- "$api_index") ]]; then
+      git -C "$repo" status --short -- "$api_index" | head -20 | tee -a "$log"
+      die "the agent API index was out of date and is regenerated in $repo (above): commit it, new and removed parts included (git -C $repo add -A -- agent/skills/kiln-modding/references/api-index && git -C $repo commit -m 'skill: regenerate the API index' -- agent/skills/kiln-modding/references/api-index) and run the release again"
+    fi
+    resume_py done --work "$work" --stage api-index --commit "$full" --key "$preflight_key" || die "cannot stamp the API index check"
+    note "API index: current"
+  fi
+fi
+
+# ---------------------------------------------------------------- the doc gate, early
+# The assemble step builds the modding site with KILN_DOCS_STRICT=1, after every compile: a public type or member with no
+# XML summary stops the release there. The same gate here, before any of it: the managed projects with a PublicAPI record
+# (the SDK's assemblies: Kiln.Api, Kiln.Testing, Kiln.Game, Kiln.TestKit, the services) built for their XML docs as
+# pack.sh builds them (GenerateDocumentationFile), then tools/docs-site/build.sh --gate-only (docfx metadata, then
+# undocumented.py strict, the same messages) over their DLLs and XML docs, as tools/check.sh's stage `docs` does. In
+# <work>/preflight, from an export of its own: a --preflight-only run never touches a build that --resume could go on
+# with. About two minutes; --resume of the same commit reuses a gate that passed (stamp preflight-docs).
+if ((!launcher_only)) && { ((worktree)) && [[ -f $repo/tools/docs-site/build.sh ]] || { ((!worktree)) && git -C "$repo" cat-file -e "$full:tools/docs-site/build.sh" 2>/dev/null; }; }; then
+  if ((resume)) && resume_py check --work "$work" --stage preflight-docs --commit "$full" --key "$preflight_key"; then
+    note "doc gate: passed for $KILN_GIT in the run before (reused)"
+  else
+    step "doc gate: the SDK assemblies' XML docs (tools/docs-site/build.sh --gate-only, KILN_DOCS_STRICT=1)"
+    pf=$work/preflight
+    resume_py begin --work "$work" --stage preflight-docs
+    cur_stage=preflight-docs
+    export_tree "$pf/src"
+    # newer than any earlier build in $pf/dotnet (the export has the commit's times; lib/run-locks.sh)
+    fresh_mtimes "$pf/src" "$(date +%s)" || die "cannot set the preflight export's file times ($pf/src)"
+    mapfile -t pf_gated < <(find "$pf/src/managed" -name PublicAPI.Shipped.txt -not -path '*/bin/*' -not -path '*/obj/*' | LC_ALL=C sort)
+    ((${#pf_gated[@]})) || die "doc gate: no managed project in $commit has a PublicAPI.Shipped.txt"
+    pf_projects=()
+    for f in "${pf_gated[@]}"; do
+      p=("${f%/*}"/*.csproj)
+      [[ ${#p[@]} == 1 && -f ${p[0]} ]] || die "doc gate: ${f%/*} has a PublicAPI.Shipped.txt but not exactly one .csproj"
+      pf_projects+=("${p[0]}")
+    done
+    { echo '<Solution>'
+      for p in "${pf_projects[@]}"; do echo "  <Project Path=\"$(realpath --relative-to="$pf" "$p")\" />"; done
+      echo '</Solution>'; } >"$pf/gated.slnx"
+    quiet low dotnet build "$pf/gated.slnx" -c Release --artifacts-path "$pf/dotnet" -v q -nologo \
+      -p:ShouldUnsetParentConfigurationAndPlatform=false -p:GenerateDocumentationFile=true -p:KilnPackNoWarn='CS1591%3BCS1573'
+    ds=$pf/docstage noxml=()
+    rm -rf "$ds" && mkdir -p "$ds"
+    for p in "${pf_projects[@]}"; do
+      n=$(basename "$p" .csproj) d=$pf/dotnet/bin/$(basename "$p" .csproj)/release
+      if [[ -f $d/$n.dll && -f $d/$n.xml ]]; then cp "$d/$n.dll" "$d/$n.xml" "$ds/"; else noxml+=("$n"); fi
+    done
+    # Kiln.Host only lets docfx resolve Kiln.TestKit's references (docfx.json leaves it out of the reference)
+    [[ -f $pf/dotnet/bin/Kiln.Host/release/Kiln.Host.dll ]] && cp "$pf/dotnet/bin/Kiln.Host/release/Kiln.Host.dll" "$ds/"
+    ((${#noxml[@]})) && note "WARNING: doc gate: no XML docs for ${noxml[*]} (not judged here)"
+    if ! KILN_OUT="$pf/out" KILN_DOCS_STAGE="$ds" KILN_DOCS_STRICT=1 "$pf/src/tools/docs-site/build.sh" --gate-only >"$pf/docs-gate.log" 2>&1; then
+      cat "$pf/docs-gate.log" >>"$log"
+      if grep -q '^undocumented: ' "$pf/docs-gate.log"; then
+        sed -n '/^undocumented: /,/^KILN_DOCS_STRICT/p' "$pf/docs-gate.log" >&2
+        die "the doc gate failed (above): the assemble step's docs build would stop on these names after every compile; write their doc comments, commit, and run again"
+      fi
+      tail -15 "$pf/docs-gate.log" >&2
+      die "the doc gate could not run (above; log $pf/docs-gate.log)"
+    fi
+    grep '^undocumented: ' "$pf/docs-gate.log" | tee -a "$log"
+    resume_py done --work "$work" --stage preflight-docs --commit "$full" --key "$preflight_key" || die "cannot stamp the doc gate"
+    cur_stage=""
+  fi
+else
+  note "doc gate: no modding site in this build (--launcher-only, or no tools/docs-site/build.sh): nothing to check"
+fi
+note "preflight: passed ($(($(date +%s) - t0))s)"
+if ((preflight_only)); then
+  note "--preflight-only: nothing built (log: $log)"
+  exit 0
+fi
+
+# ---------------------------------------------------------------- 1. export
+# The export of the commit in $work/src. A run builds it anew (export_mode full); --resume keeps the one its stamp names
+# (reuse), or brings it from that commit to this one file by file (sync: the files that changed are copied from a new
+# export and get the time of now, the rest keep theirs, so incremental builds see exactly the change; lib/resume.py).
+src=$work/src
+overlay_sum=""
+if [[ -n ${KILN_RELEASE_OVERLAY:-} ]]; then
+  [[ -d $KILN_RELEASE_OVERLAY ]] || die "KILN_RELEASE_OVERLAY=$KILN_RELEASE_OVERLAY is no folder"
+  overlay_sum=$(resume_py digest "$(realpath -e -- "$KILN_RELEASE_OVERLAY")") || die "cannot read KILN_RELEASE_OVERLAY=$KILN_RELEASE_OVERLAY"
+fi
+export_key=$stamps/export.key
+printf 'version=%s\nsrc=%s\noverlay=%s\n' "$version" "$src" "$overlay_sum" >"$export_key"
+export_mode=full export_from=""
+if ((resume)); then
+  export_from=$(resume_py export-base --work "$work" --key "$export_key") || die "cannot read the export's stamp"
+  if [[ $export_from == "$full" ]]; then export_mode=reuse; elif [[ -n $export_from ]]; then export_mode=sync; fi
+fi
+# source_tarball PARENT: the source as exported (PARENT/src), before any build writes into it
+source_tarball() {
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' --mtime="@$SOURCE_DATE_EPOCH" -C "$1" \
+    --transform "s|^src|kiln-$version|" -czf "$work/source/kiln-$version-src.tar.gz" src
+}
+case $export_mode in
+  reuse) step "export: $src holds $KILN_GIT already (stamped by the run before: reused)" ;;
+  sync)
+    step "export: $src from ${export_from:0:7} to $KILN_GIT (only the changed files)"
+    export_tree "$work/src-next/src"
+    resume_py sync --work "$work" --repo "$repo" --src "$src" --pristine "$work/src-next/src" --base "$export_from" \
+      --commit "$full" --key "$export_key" >"$work/src-sync.txt" || die "cannot bring $src to $KILN_GIT"
+    note "export: $(grep -c . "$work/src-sync.txt" || true) paths changed since ${export_from:0:7} ($work/src-sync.txt)"
+    rm -f "$work"/source/kiln-*-src.tar.gz
+    source_tarball "$work/src-next"
+    (cd "$work/src-next/src" && find . -type f -printf '%P\0') > "$work/src-files"
+    rm -rf "$work/src-next"
+    ;;
+  full)
+    step "export $( ((worktree)) && echo "working tree" || echo "$commit") to $src"
+    export_tree "$src"
+    ((worktree)) && note "working tree of $sha (with uncommitted and untracked files): a test build, never a release"
+    # the source as exported, before any build writes into it
+    mkdir -p "$work/source"
+    rm -f "$work"/source/*.tar.gz
+    source_tarball "$work"
+    # the exported files (NUL-separated): the modding site's guide stages these pages and checks its links against them,
+    # since the export has no .git (tools/docs-site/stage-guide.py, KILN_DOCS_TRACKED)
+    (cd "$src" && find . -type f -printf '%P\0') > "$work/src-files"
+    ;;
+esac
+# KILN_RELEASE_OVERLAY=DIR (trial builds of build-script changes only): DIR's files are copied over the export after
+# the source tarball, so a trial builds one commit's sources (and stamps) with newer tools/package or tools/launcher
+# scripts, for a byte-by-byte comparison with a build of that commit. The folder says so; never publish it.
+if [[ -n ${KILN_RELEASE_OVERLAY:-} ]]; then
+  [[ $export_mode == reuse ]] || cp -a "$KILN_RELEASE_OVERLAY"/. "$src"/
+  built_from="$built_from with build scripts from $KILN_RELEASE_OVERLAY (a test build, not a release)"
+  note "WARNING: KILN_RELEASE_OVERLAY: $(cd "$KILN_RELEASE_OVERLAY" && find . -type f | sed 's,^\./,,' | tr '\n' ' ')copied over the export: a test build, never publish it"
+fi
 # The full release version in the builds: native/CMakeLists.txt (kiln_version.h: the core's and the proxy's version),
 # managed/KilnVersion.props (the assemblies' informational version and Kiln.Api's Kiln.Build stamp) and
 # tools/package/stage.sh (kiln-runtime.json, so the runtime zip's name) read the export's VERSION. Written after the
-# source tarball and the check above: the tarball keeps VERSION as committed.
-printf '%s\n' "$version" >"$src/VERSION"
+# source tarball and the check above: the tarball keeps VERSION as committed. (Only when it differs: a resumed export
+# keeps the file and its time, so the builds that read it are not redone for nothing.)
+[[ $(cat "$src/VERSION" 2>/dev/null) == "$version" ]] || printf '%s\n' "$version" >"$src/VERSION"
 export KilnVersion=$version
 # ShroudForge's runtime (submodule third_party/shroudforge, a GPL-3 component): git archive leaves submodules out, so
-# export the fork at the pinned commit with its own submodules, ship that as its corresponding source, and build from it
+# export the fork at the pinned commit with its own submodules, ship that as its corresponding source, and build from it.
+# A resumed export keeps the one it has when it is of this pin (KILN-SOURCE-COMMIT) and its tarball is there.
 sfpin=$(git -C "$repo" ls-tree "${full:-HEAD}" third_party/shroudforge | awk '$2 == "commit" {print $3}')
 if [[ -d $src/gpl/kiln-eml && -z $sfpin ]]; then die "release has no pinned ShroudForge submodule"; fi
 # A release always builds the exported pin, regardless of a developer override.
 unset KILN_SHROUDFORGE_SRC
 if [[ -n $sfpin ]]; then
-  "$lib/sf-source.sh" "$repo/third_party/shroudforge" "$sfpin" "$work/source/shroudforge-kiln-${sfpin:0:12}-src.tar.gz" \
-    "$src/third_party/shroudforge" >>"$log" 2>&1 || die "cannot export ShroudForge's source at $sfpin (git submodule update --init --recursive third_party/shroudforge)"
+  sf_tar=$work/source/shroudforge-kiln-${sfpin:0:12}-src.tar.gz
+  if [[ $export_mode == full || ! -s $sf_tar || $(cat "$src/third_party/shroudforge/KILN-SOURCE-COMMIT" 2>/dev/null) != "frostdev-ops/shroudforge $sfpin" ]]; then
+    if [[ $export_mode != full ]]; then
+      rm -rf -- "$src/third_party/shroudforge" "$work"/source/shroudforge-kiln-*-src.tar.gz && mkdir -p "$src/third_party/shroudforge"
+    fi
+    "$lib/sf-source.sh" "$repo/third_party/shroudforge" "$sfpin" "$sf_tar" \
+      "$src/third_party/shroudforge" >>"$log" 2>&1 || die "cannot export ShroudForge's source at $sfpin (git submodule update --init --recursive third_party/shroudforge)"
+    # (a full export gets the time of now below, all of it)
+    if [[ $export_mode != full ]]; then fresh_mtimes "$src/third_party/shroudforge" "$(date +%s)" || die "cannot set ShroudForge's file times"; fi
+  fi
   note "ShroudForge runtime source: source/shroudforge-kiln-${sfpin:0:12}-src.tar.gz"
 fi
 date_iso=$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%d)
 # git archive gives every exported file the commit's time, and Cargo counts a crate as built when no input is newer than
 # its last build: a reused target folder ($work/cargo, KILN_GLIBC_DIR/cargo) that last built a later commit would keep
 # that commit's code. The whole export (ShroudForge's and an overlay's files too) gets the time of now instead, newer
-# than any earlier build; the source tarballs above keep the commit's (lib/run-locks.sh, fresh_mtimes).
-fresh_mtimes "$src" "$(date +%s)" || die "cannot set the export's file times ($src)"
+# than any earlier build; the source tarballs above keep the commit's (lib/run-locks.sh, fresh_mtimes). A synced export
+# gave the time of now to the files it changed.
+if [[ $export_mode == full ]]; then
+  fresh_mtimes "$src" "$(date +%s)" || die "cannot set the export's file times ($src)"
+fi
+if [[ $export_mode != reuse ]] && ((!worktree)); then
+  resume_py done --work "$work" --stage export --commit "$full" --key "$export_key" -- "$work/source" "$work/src-files" \
+    || die "cannot stamp the export"
+fi
 
 # ---------------------------------------------------------------- 2. environment
 export KILN_OUT=$work/out CARGO_TARGET_DIR=$work/cargo
 # the SDK packages carry the release's version (managed/Kiln.Sdk/pack.sh), and kiln (the CLI) is built knowing it
 export KILN_SDK_VERSION=$version
-rm -rf "$KILN_OUT" && mkdir -p "$KILN_OUT"
-# A private NuGet package cache for every build of the release: pack.sh's Kiln.TestKit restores this version's Kiln.Api
-# from its local feed, and NuGet keeps a package by id and version for good, so in ~/.nuget/packages a trial run would
-# shadow the published packages of the same version in every later local build. Third-party packages stay for the next
-# run; this version's kiln.* packages in it go first (a trial's packages of the same version are not this build's).
-# KILN_RELEASE_NUGET_PACKAGES: another folder.
-export NUGET_PACKAGES=${KILN_RELEASE_NUGET_PACKAGES:-$work/nuget-packages}
-mkdir -p "$NUGET_PACKAGES" && rm -rf -- "$NUGET_PACKAGES"/kiln.*/"${version,,}"
-note "NuGet package cache: $NUGET_PACKAGES (private: ~/.nuget/packages gets none of this release's kiln.* $version packages)"
+# the build folder of the run (its intermediate files): new for a run, kept by --resume (the stages it reuses made their
+# files there; a stage that was cut off has its own removed below, once the plan names it)
+((resume)) || rm -rf "$KILN_OUT"
+mkdir -p "$KILN_OUT"
 # no build paths in the binaries: the home folder and the export become neutral prefixes; KILN_RELEASE_BUILD drops
 # the "tree this was built from" defaults of kilnctl and kiln
 unset RUSTFLAGS
@@ -491,14 +700,134 @@ else
   note "Linux files: built in $image ($KILN_LINUX_IMAGE); cargo target $lin_target"
 fi
 
+# ---------------------------------------------------------------- the stages: stamps and the resume plan
+# Each stage below runs inside `if stage_run NAME; then ... stage_done NAME OUTPUT...; fi` (lib/resume.py; releasing.md,
+# "The preflight, and resuming a build"). The plan says which run: all of them without --resume; with it, those from
+# the first stage whose stamp does not hold. The key: what changes a stage's files besides its input paths. tooling:
+# the release scripts run from this checkout, not the export: "commit" when tools/release is the commit's, else a
+# digest of the difference.
+tooling=commit
+if ((!worktree)) && { ! git -C "$repo" diff --quiet "$full" -- tools/release || [[ -n $(git -C "$repo" ls-files -o --exclude-standard -- tools/release) ]]; }; then
+  tooling=$({ git -C "$repo" diff "$full" -- tools/release; (cd "$repo" && git ls-files -o --exclude-standard -z -- tools/release | xargs -0 -r sha256sum); } | sha256sum | cut -c1-16)
+fi
+{
+  printf 'version=%s\nname=%s\nbuild_id=%s\nchannel=%s\n' "$version" "$name" "$build_id" "$channel"
+  printf 'launcher_only=%s\nskip_windows=%s\nhost_build=%s\nnexus_build=%s\nsigning=%s\n' "$launcher_only" "$skip_windows" "$host_build" "$nexus_build" "$signing"
+  if ((signing)); then
+    signing_sum=$(resume_py digest "$(realpath -e -- "${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}")") \
+      || die "cannot fingerprint the Authenticode settings"
+    printf 'signing_identity=%s\n' "$signing_sum"
+  fi
+  printf 'image=%s\nglibc=%s\nrust=%s\ndotnet=%s\ntooling=%s\noverlay=%s\n' "${KILN_LINUX_IMAGE:-}" "${glibc:-}" \
+    "$(rustc --version 2>/dev/null)" "$(cd "$src" && dotnet --version 2>/dev/null)" "$tooling" "$overlay_sum"
+  for v in KILN_LAUNCHER_CHANNEL KILN_LAUNCHER_BETA KILN_LAUNCHER_BASE_RELEASE KILN_NEXUS_ENABLED KILN_NEXUS_OAUTH_CLIENT_ID \
+      KILN_NEXUS_OAUTH_REDIRECT_URI KILN_API_BASELINE KILN_SF_CACHE NO_STRIP NSIS_PATH CC CXX XWIN_ROOT XWIN_CACHE_DIR; do
+    # Unset and empty differ for compiled capabilities (notably KILN_NEXUS_ENABLED).
+    if [[ -v $v ]]; then printf '%s=%s\n' "$v" "${!v}"; else printf '%s_unset=1\n' "$v"; fi
+  done
+} >"$stamps/key"
+# External inputs are content-addressed too: replacing a baseline or updating the site's wiki at the same path must
+# not reuse an earlier API gate or MCP bundle. The folder's output path is part of its identity, not just its contents.
+notes_sum="" baseline_sum="" site_sum=""
+[[ -n $notes ]] && notes_sum=$(resume_py digest "$notes")
+if [[ -n ${KILN_API_BASELINE:-} ]]; then
+  baseline_sum=$(resume_py digest "$KILN_API_BASELINE") || die "cannot fingerprint KILN_API_BASELINE"
+fi
+mcp_site=${KILN_SITE_DIR:-$HOME/Work/frostdev.io}
+if ((!launcher_only)) && [[ -d $mcp_site/src/content/kiln-wiki ]]; then
+  site_sum=$(resume_py digest "$(realpath -e -- "$mcp_site/src/content/kiln-wiki")") || die "cannot fingerprint the MCP wiki pages"
+  if [[ -f $mcp_site/public/kiln/known-issues.json ]]; then
+    site_sum+=";$(resume_py digest "$(realpath -e -- "$mcp_site/public/kiln/known-issues.json")")" || die "cannot fingerprint the MCP known problems"
+  fi
+fi
+feed_url=${KILN_FEED_URL:-https://frostdev.io/kiln/downloads/$name/sdk/feed/}
+stage_keys=(--stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$notes_sum"
+            --stage-key "folder:feed=$feed_url" --stage-key "folder:out=$out" --stage-key "folder:site=$site_sum")
+order=(cook-tools cli)
+[[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
+order+=(runtime launcher-linux)
+((skip_windows)) || order+=(launcher-windows)
+order+=(launcher-linux-final)
+((launcher_only)) || order+=(sdk samples)
+order+=(folder)
+((checks)) && order+=(checks)
+plan_args=()
+((resume)) && plan_args+=(--resume)
+[[ $export_mode == full ]] && ((resume)) && plan_args+=(--all "the export was made anew")
+resume_py plan --work "$work" --repo "$repo" --commit "$full" --key "$stamps/key" "${stage_keys[@]}" \
+  --order "$(IFS=,; echo "${order[*]}")" "${plan_args[@]}" >"$stamps/plan.tsv" || die "cannot plan the stages (lib/resume.py)"
+declare -A plan=() plan_from=()
+reused=() rebuilt=()
+((resume)) && step "resume plan for $KILN_GIT (reuse: stamped and unchanged; run: built again, and why)"
+while IFS=$'\t' read -r action st from why; do
+  plan[$st]=$action plan_from[$st]=$from
+  if [[ $action == reuse ]]; then reused+=("$st"); why="built from ${from:0:7}"; else rebuilt+=("$st"); fi
+  if ((resume)); then printf '  %-6s %-21s %s\n' "$action" "$st" "$why" | tee -a "$log"; fi
+done <"$stamps/plan.tsv"
+((resume)) || note "stages: ${order[*]} (each is stamped when it finishes: --resume goes on from them)"
+# A stage cut off in the run before (<stage>.started: a signal, a crash) may have left a half-written file in its build
+# folders that an incremental build would take as done: those folders go, as in a new run. (A clean failure, through
+# die, leaves <stage>.failed and its build folders are consistent.) The runtime's are most of $KILN_OUT: every later stage
+# is built again too, and the stages before it keep their files outside $KILN_OUT.
+# Nothing to reuse (another version, toolchain or option; an export made anew): the build folder goes, as in a run
+# without --resume, so no file of another build is taken.
+if ((resume)) && ((${#reused[@]} == 0)); then
+  rm -rf -- "$KILN_OUT" && mkdir -p "$KILN_OUT"
+  seed "netcoredbg-$nc-win64.zip" "$KILN_OUT/vscode/netcoredbg/$nc/netcoredbg-win64.zip"
+  note "resume: no stage to reuse: the build folder $KILN_OUT starts empty, as in a new run"
+elif ((resume)); then
+  while read -r st; do
+    case $st in
+      cook-tools) rm -rf -- "$KILN_OUT/soundcook" ;;
+      runtime) rm -rf -- "$KILN_OUT" && mkdir -p "$KILN_OUT"
+               seed "netcoredbg-$nc-win64.zip" "$KILN_OUT/vscode/netcoredbg/$nc/netcoredbg-win64.zip" ;;
+      sdk|samples) rm -rf -- "$KILN_OUT/dotnet" ;;
+      *) continue ;;
+    esac
+    note "resume: $st was cut off in the run before: its intermediate build files are removed"
+  done < <(resume_py interrupted --work "$work")
+fi
+# stage_run NAME: 0 when the plan builds the stage (marked started; die marks it failed), else says it is reused
+stage_run() {
+  if [[ ${plan[$1]:-run} == run ]]; then
+    resume_py begin --work "$work" --stage "$1" || die "cannot mark $1 started"
+    cur_stage=$1
+    return 0
+  fi
+  printf '\n== %s: reused, built from %s (%ss)\n' "$1" "${plan_from[$1]:0:7}" $(($(date +%s) - t0)) | tee -a "$log"
+  return 1
+}
+# stage_done NAME [--data K=V]... [--] OUTPUT...: the stage finished; its outputs (files, folders) are what it made
+stage_done() {
+  local st=$1; shift
+  resume_py done --work "$work" --stage "$st" --commit "$full" --key "$stamps/key" "${stage_keys[@]}" "$@" \
+    || die "cannot stamp $st (lib/resume.py)"
+  [[ $cur_stage != "$st" ]] || cur_stage=""
+}
+
 # ---------------------------------------------------------------- sample mods: projects, output folders, kiln-win1
 # The sample projects zipped from their output folders (a sample on Kiln.Sdk packs itself, below) and each one's
 # OutDir, in one MSBuild run (lib/sample-outdirs.proj). With KILN_BUILD_REMOTE=win1 they build there from now on.
 remote=${KILN_BUILD_REMOTE:-}
 [[ -z $remote || $remote == win1 ]] || die "KILN_BUILD_REMOTE=$remote: the only remote builder is win1"
+# kiln-win1's jobs are stamped too (win1-samples, win1-native): when one starts, with the commit and key it builds and
+# no files (its folder emptied first), and when it is collected, with its folder. Its script writes RWORK/ok last, so a
+# resumed run at the same commit and key takes a job that finished (collected or not) instead of starting it again; a
+# job that did not finish, or of another commit, starts anew. Only for a stage the plan builds.
+remote_reuse() { # JOB RWORK: 0 when RWORK holds a finished job of this commit and key
+  [[ -f $2/ok ]] && resume_py check --work "$work" --stage "$1" --commit "$full" --key "$stamps/key"
+}
+remote_begin() { # JOB RWORK
+  { resume_py begin --work "$work" --stage "$1" && rm -rf -- "$2" && mkdir -p "$2" \
+    && resume_py done --work "$work" --stage "$1" --commit "$full" --key "$stamps/key"; } || die "cannot stamp the kiln-win1 job $1"
+}
+remote_done() { # JOB RWORK: collected
+  resume_py done --work "$work" --stage "$1" --commit "$full" --key "$stamps/key" -- "$2" || die "cannot stamp the kiln-win1 job $1"
+}
 samples_tsv=$work/samples-outdirs.tsv
 : >"$samples_tsv"
-if ((!launcher_only)); then
+remote_samples=""
+if ((!launcher_only)) && [[ ${plan[samples]:-} == run ]]; then
   : >"$work/samples-projects.txt"
   for proj in "$src"/mods/samples/*/*.csproj; do grep -q 'Sdk="Kiln.Sdk' "$proj" || printf '%s\n' "$proj" >>"$work/samples-projects.txt"; done
   if [[ -s $work/samples-projects.txt ]]; then
@@ -512,19 +841,31 @@ if ((!launcher_only)); then
     done <"$samples_tsv"
   fi
   if [[ $remote == win1 && -s $samples_tsv ]]; then
-    step "sample mods: building on kiln-win1 meanwhile (lib/remote-win1.sh; log $work/remote-win1.log)"
-    "$lib/remote-win1.sh" samples "$src" "$work/remote-win1" "$samples_tsv" >"$work/remote-win1.log" 2>&1 &
-    remote_pid=$!
+    if remote_reuse win1-samples "$work/remote-win1"; then
+      remote_samples=reused
+      note "sample mods: kiln-win1's build of this commit, from the run before, is taken ($work/remote-win1)"
+    else
+      step "sample mods: building on kiln-win1 meanwhile (lib/remote-win1.sh; log $work/remote-win1.log)"
+      remote_begin win1-samples "$work/remote-win1"
+      "$lib/remote-win1.sh" samples "$src" "$work/remote-win1" "$samples_tsv" >"$work/remote-win1.log" 2>&1 &
+      remote_pid=$!
+    fi
   fi
 fi
 # KILN_BUILD_REMOTE_NATIVE=1 (with KILN_BUILD_REMOTE=win1): the native Windows DLLs (CMake targets) on kiln-win1 too, with the same clang-cl, lld-link and xwin CRT/SDK as here
 # (lib/remote-win1-native.sh): collected before the runtime stage, which then builds only what they leave out.
 unset KILN_NATIVE_PREBUILT
-native_pid=""
-if [[ $remote == win1 && ${KILN_BUILD_REMOTE_NATIVE:-} == 1 ]]; then
-  step "native DLLs: building on kiln-win1 meanwhile (lib/remote-win1-native.sh; log $work/remote-win1-native.log)"
-  RELEASE_WORK=$work "$lib/remote-win1-native.sh" "$src" "$work/remote-win1-native" >"$work/remote-win1-native.log" 2>&1 &
-  native_pid=$!
+native_pid="" remote_native=""
+if [[ $remote == win1 && ${KILN_BUILD_REMOTE_NATIVE:-} == 1 && ${plan[runtime]:-} == run ]]; then
+  if remote_reuse win1-native "$work/remote-win1-native"; then
+    remote_native=reused
+    note "native DLLs: kiln-win1's build of this commit, from the run before, is taken ($work/remote-win1-native)"
+  else
+    step "native DLLs: building on kiln-win1 meanwhile (lib/remote-win1-native.sh; log $work/remote-win1-native.log)"
+    remote_begin win1-native "$work/remote-win1-native"
+    RELEASE_WORK=$work "$lib/remote-win1-native.sh" "$src" "$work/remote-win1-native" >"$work/remote-win1-native.log" 2>&1 &
+    native_pid=$!
+  fi
 fi
 
 # ---------------------------------------------------------------- 3. dependencies, command-line tools
@@ -534,31 +875,43 @@ step "dependencies (bun, npm)"
 # The cook tools ship inside kiln and the launcher (kiln_manage::cooktools: crates/kiln-manage/build.rs embeds them,
 # and soundcook's native helper for the target, from KILN_COOK_HELPERS; a release build stops without it). The Linux
 # helper is built where the other Linux files are (their glibc), the Windows one with clang-cl and xwin like the
-# native services. The Python the Windows launcher brings is fetched and verified here, before anything is built on it.
-step "the cook tools' helper (Linux, Windows) and the pinned Python"
+# native services. The Python the Windows launcher brings is fetched and verified here, before anything is built on it
+# (every run: it checks what is there).
 export KILN_COOK_HELPERS=$work/cook-helpers
-rm -rf "$KILN_COOK_HELPERS" && mkdir -p "$KILN_COOK_HELPERS"
-(cd "$src" && quiet linux bash tools/soundcook/native/build.sh)
-cp "$KILN_OUT/soundcook/bin/kiln-soundcook" "$KILN_COOK_HELPERS/kiln-soundcook"
-(cd "$src" && quiet low bash tools/soundcook/native/build.sh --windows)
-cp "$KILN_OUT/soundcook/win/bin/kiln-soundcook.exe" "$KILN_COOK_HELPERS/kiln-soundcook.exe"
-sign_pe "$KILN_COOK_HELPERS/kiln-soundcook.exe"
-if ((!skip_windows)); then quiet "$src/tools/package/fetch-python.sh"; fi
-step "kilnctl and kiln (Linux, Windows)"
-(cd "$src" && quiet linux cargo build --release --locked -p kilnctl -p kiln-cli)
+if stage_run cook-tools; then
+  step "the cook tools' helper (Linux, Windows)"
+  rm -rf "$KILN_COOK_HELPERS" && mkdir -p "$KILN_COOK_HELPERS"
+  (cd "$src" && quiet linux bash tools/soundcook/native/build.sh)
+  cp "$KILN_OUT/soundcook/bin/kiln-soundcook" "$KILN_COOK_HELPERS/kiln-soundcook"
+  (cd "$src" && quiet low bash tools/soundcook/native/build.sh --windows)
+  cp "$KILN_OUT/soundcook/win/bin/kiln-soundcook.exe" "$KILN_COOK_HELPERS/kiln-soundcook.exe"
+  sign_pe "$KILN_COOK_HELPERS/kiln-soundcook.exe"
+  stage_done cook-tools -- "$KILN_COOK_HELPERS"
+fi
+if ((!skip_windows)); then step "the pinned Python (Windows launcher)"; quiet "$src/tools/package/fetch-python.sh"; fi
+# this run's own copies of the CLIs, taken right after their build: the runtime bundle, the folder and the checks use
+# these, never the cargo target folder (KILN_GLIBC_DIR/cargo can be shared with other builds). The Windows ones are
+# signed here, in their copies (the cargo target keeps cargo's files).
+linux_bin=$work/linux-bin win_bin=$work/win-bin
 win=x86_64-pc-windows-msvc
-(cd "$src" && quiet low cargo xwin build --release --locked -p kilnctl -p kiln-cli --target $win)
-# this run's own copies of the Linux CLIs, taken right after their build: the runtime bundle, the folder and the checks
-# use these, never the cargo target folder (KILN_GLIBC_DIR/cargo can be shared with other builds)
-linux_bin=$work/linux-bin
-rm -rf "$linux_bin" && mkdir -p "$linux_bin"
-for f in kilnctl kiln; do
-  [[ -s $lin_target/release/$f ]] || die "no $f in $lin_target/release after the build"
-  install -m 755 "$lin_target/release/$f" "$linux_bin/$f"
-done
+if stage_run cli; then
+  step "kilnctl and kiln (Linux, Windows)"
+  (cd "$src" && quiet linux cargo build --release --locked -p kilnctl -p kiln-cli)
+  (cd "$src" && quiet low cargo xwin build --release --locked -p kilnctl -p kiln-cli --target $win)
+  rm -rf "$linux_bin" "$win_bin" && mkdir -p "$linux_bin" "$win_bin"
+  for f in kilnctl kiln; do
+    [[ -s $lin_target/release/$f ]] || die "no $f in $lin_target/release after the build"
+    install -m 755 "$lin_target/release/$f" "$linux_bin/$f"
+    [[ -s $CARGO_TARGET_DIR/$win/release/$f.exe ]] || die "no $f.exe in $CARGO_TARGET_DIR/$win/release after the build"
+    install -m 644 "$CARGO_TARGET_DIR/$win/release/$f.exe" "$win_bin/$f.exe"
+  done
+  ((skip_windows)) || sign_pe "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"
+  stage_done cli -- "$linux_bin/kilnctl" "$linux_bin/kiln" "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"
+fi
 kilnctl=$linux_bin/kilnctl
 # the stage/bundle gate with this run's kilnctl (tools/check.sh runs it without one unless a kilnctl is built): stage.sh's
 # sigdb/regmap step and every component's manifest entry, judged by the real kilnctl bundle create before the long stage
+# (every run: a second)
 step "stage/bundle gate (kilnctl bundle create)"
 gate_log=$work/stage-bundle-gate.log
 gate_rc=0
@@ -570,33 +923,45 @@ cat "$gate_log" >>"$log"
 # kiln-eml's archive inspector for Linux (component eml, kiln/tools/eml-inspect/linux-x86_64/) is built where the other
 # Linux files are, for their glibc; the stage takes it from KILN_EML_INSPECT_LINUX (its Windows .exe builds in the stage)
 if [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]]; then
-  step "kiln-eml's archive inspector (Linux)"
-  (cd "$src/gpl/kiln-eml" && quiet linux cargo build --release --locked -p kiln-eml --bin kiln-eml-inspect)
-  [[ -s $lin_target/release/kiln-eml-inspect ]] || die "no kiln-eml-inspect in $lin_target/release"
-  install -m 755 "$lin_target/release/kiln-eml-inspect" "$linux_bin/kiln-eml-inspect"
+  if stage_run eml-inspect; then
+    step "kiln-eml's archive inspector (Linux)"
+    (cd "$src/gpl/kiln-eml" && quiet linux cargo build --release --locked -p kiln-eml --bin kiln-eml-inspect)
+    [[ -s $lin_target/release/kiln-eml-inspect ]] || die "no kiln-eml-inspect in $lin_target/release"
+    install -m 755 "$lin_target/release/kiln-eml-inspect" "$linux_bin/kiln-eml-inspect"
+    stage_done eml-inspect -- "$linux_bin/kiln-eml-inspect"
+  fi
   export KILN_EML_INSPECT_LINUX=$linux_bin/kiln-eml-inspect
 fi
 
 # ---------------------------------------------------------------- 4. runtime
+stage=$work/stage
+notices=$work/notices/THIRD-PARTY-NOTICES.txt
+# the notices as the runtime stage writes them: the Linux launcher's stage appends the AppImage's libraries to $notices,
+# starting from this copy each time it runs
+runtime_notices=$work/notices/THIRD-PARTY-NOTICES.runtime.txt
+if stage_run runtime; then
 step "runtime: native + managed build, stage"
 if [[ -n $native_pid ]]; then
   nrc=0; wait "$native_pid" || nrc=$?
   native_pid=""
   cat "$work/remote-win1-native.log" >>"$log"
   if ((nrc == 0)) && [[ -f $work/remote-win1-native/ok ]]; then
+    remote_done win1-native "$work/remote-win1-native"
     export KILN_NATIVE_PREBUILT=$work/remote-win1-native/bin
     note "native DLLs: built on kiln-win1 ($(grep -o 'build rc=0, [0-9]* s' "$work/remote-win1-native.log" || true)); the stage builds what they leave out"
   else
     note "native DLLs: the kiln-win1 build failed (exit $nrc, $work/remote-win1-native.log): building them here"
   fi
+elif [[ $remote_native == reused ]]; then
+  remote_done win1-native "$work/remote-win1-native"
+  export KILN_NATIVE_PREBUILT=$work/remote-win1-native/bin
 fi
-stage=$work/stage
 # the native DLLs name their PDB without a path (/pdbaltpath); the PDBs themselves hold the build machine's paths, so
 # they stay out of the release and go to $work/symbols (keep them for crash reports of this build)
 CFLAGS="/clang:-ffile-prefix-map=\"$work=/build/work\" /clang:-ffile-prefix-map=\"$HOME=/build\" /clang:-ffile-prefix-map=\"$src=/kiln\"" \
   CXXFLAGS="/clang:-ffile-prefix-map=\"$work=/build/work\" /clang:-ffile-prefix-map=\"$HOME=/build\" /clang:-ffile-prefix-map=\"$src=/kiln\"" LDFLAGS="/pdbaltpath:%_PDB%" \
   quiet low "$src/tools/package/stage.sh" "$stage"
-rm -rf "$work/symbols"
+rm -rf "$work/symbols" && mkdir -p "$work/symbols"
 while IFS= read -r -d '' pdb; do
   dll=${pdb%.pdb}.dll
   [[ -f $dll ]] && python3 -c 'import sys; d=open(sys.argv[1],"rb").read(); sys.exit(0 if b"RSDS" in d and b"LLD" in d else 1)' "$dll" || continue
@@ -604,9 +969,8 @@ while IFS= read -r -d '' pdb; do
   mkdir -p "$work/symbols/$(dirname "$rel")"
   mv "$pdb" "$work/symbols/$rel"
 done < <(find "$stage" -name '*.pdb' -print0)
-note "native symbols (PDBs) kept out of the release: $(find "$work/symbols" -name '*.pdb' 2>/dev/null | wc -l) in $work/symbols"
+note "native symbols (PDBs) kept out of the release: $(find "$work/symbols" -name '*.pdb' | wc -l) in $work/symbols"
 step "third-party notices"
-notices=$work/notices/THIRD-PARTY-NOTICES.txt
 mapfile -t assets < <(find "$KILN_OUT/dotnet/obj" -name project.assets.json -not -path '*Tests*' 2>/dev/null | sort)
 nuget_args=()
 for a in "${assets[@]}"; do nuget_args+=(--nuget-assets "$a"); done
@@ -676,16 +1040,24 @@ runtime_zip=$(ls "$work"/dist/kiln-runtime-*.zip)
 if ! python3 -I "$lib/plugins.py" check --src "$src" "$runtime_zip" 2>&1 | tee -a "$log"; then
   die "the runtime misses plugins (see above)"
 fi
+install -m 644 "$notices" "$runtime_notices"
+stage_done runtime -- "$work/dist" "$stage" "$work/symbols" "$runtime_notices"
+fi
+runtime_zip=$(ls "$work"/dist/kiln-runtime-*.zip)
 runtime_version=$(basename "$runtime_zip" .zip); runtime_version=${runtime_version#kiln-runtime-}
 note "runtime $runtime_version"
 
 # ---------------------------------------------------------------- 5. launcher
 resources() { python3 -c 'import json,sys; print(json.dumps({"bundle":{"resources":{sys.argv[1]:"THIRD-PARTY-NOTICES.txt",sys.argv[2]:"LICENSE.txt"}}}))' "$1" "$src/LICENSE"; }
+lin=$KILN_OUT/bundles/linux
+if stage_run launcher-linux; then
 step "launcher: Linux"
+# the notices as the runtime stage wrote them: the AppImage's libraries are added to them below
+install -m 644 "$runtime_notices" "$notices"
 # rpm versions can't hold "-": a dev build (X.Y.Z-dev.N) has no rpm
 bundles=appimage,deb
 [[ $channel == stable ]] && bundles+=,rpm
-rm -rf "$lin_target/release/bundle"
+rm -rf "$lin_target/release/bundle" "$lin"
 if ! (cd "$src" && linux tools/launcher/build-linux.sh --bundles $bundles --runtime "$runtime_zip" --version "$version" \
     --config "$(resources "$notices")" >>"$log" 2>&1); then
   [[ $bundles == *,rpm ]] || die "the Linux launcher build failed (see $log)"
@@ -693,7 +1065,6 @@ if ! (cd "$src" && linux tools/launcher/build-linux.sh --bundles $bundles --runt
   bundles=appimage,deb
   (cd "$src" && quiet linux tools/launcher/build-linux.sh --bundles $bundles --runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")")
 fi
-lin=$KILN_OUT/bundles/linux
 appimage=$(ls -t "$lin"/*.AppImage | head -1)
 # the AppImage carries system libraries (GTK, WebKitGTK, ...): add them to the notices, then rebundle the AppImage.
 # notices.py runs where the AppImage was built: the owners and licences come from that system's package database.
@@ -703,9 +1074,14 @@ unsquashfs -q -n -o "$(python3 "$lib/release.py" offset "$appimage")" -d "$work/
 (cd "$src" && linux python3 "$lib/notices.py" --src "$src" --out "$notices" \
   --append-appimage --appimage-root "$work/appimage-root/r") | tee -a "$log"
 rm -rf "$work/appimage-root"
+# its files: the notices, the deb and the rpm (the AppImage is made again with the notices, in launcher-linux-final)
+mapfile -t made < <(ls "$lin"/*.deb "$lin"/*.rpm 2>/dev/null)
+stage_done launcher-linux -- "$notices" "${made[@]}"
+fi
 # The SDK packages and the VS Code extension (dotnet, node; nothing the launchers build or read) are made beside the
 # launcher builds, into their own log, and collected before the sample mods (which share the dotnet artifacts folder).
-# KILN_RELEASE_SERIAL_LAUNCHERS=1: in their place below, as before.
+# KILN_RELEASE_SERIAL_LAUNCHERS=1: in their place below, as before. (A stage in the background is marked started here:
+# when the run stops before it is done, it is killed and --resume builds it again.)
 sdk_pid=""
 sdk_and_vsix() {
   local log=$work/sdk.log
@@ -713,60 +1089,75 @@ sdk_and_vsix() {
   step "SDK packages"
   quiet low "$src/managed/Kiln.Sdk/pack.sh"
   step "VS Code extension"
+  rm -f "$KILN_OUT"/vscode/kiln-vscode-*.vsix
   (cd "$src/tools/vscode" && KILN_OUT="$KILN_OUT/vscode" quiet low node scripts/package.mjs)
+  stage_done sdk -- "$KILN_OUT/nuget" "$KILN_OUT/mdk-stage" "$KILN_OUT"/vscode/kiln-vscode-*.vsix
 }
-if ((!launcher_only)) && [[ ${KILN_RELEASE_SERIAL_LAUNCHERS:-} != 1 ]]; then
+if ((!launcher_only)) && [[ ${KILN_RELEASE_SERIAL_LAUNCHERS:-} != 1 ]] && stage_run sdk; then
   sdk_and_vsix bg & sdk_pid=$!
+  cur_stage=""
   note "SDK packages and the VS Code extension: made beside the launcher builds (log: $work/sdk.log)"
 fi
 # The Windows launcher builds (direct, then Nexus) run beside the Linux ones from here on: their Cargo target and bundle
 # folders are their own (the Linux files build in the container, in $lin_target), and their frontend goes to its own
 # folder, launcher/dist-windows, so the two Vite runs never write the same files. They have the notices complete.
 # KILN_RELEASE_SERIAL_LAUNCHERS=1: one after the other, as before. Their log: $work/launcher-windows.log, then $log.
+# (kilnctl.exe and kiln.exe are signed with the command-line tools, in their copies in $work/win-bin.)
 setup="" nexus_setup="" win_pid=""
 win_dist='{"build":{"beforeBuildCommand":"bun run build:web --outDir dist-windows","frontendDist":"../dist-windows"}}'
 windows_launchers() {
-  local log=$work/launcher-windows.log
+  local log=$work/launcher-windows.log made
   : >"$log"
   step "launcher: Windows (NSIS)"
   wargs=(--runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")" --config "$win_dist")
   ((signing)) && wargs+=(--config "{\"bundle\":{\"windows\":{\"signCommand\":{\"cmd\":\"$here/authenticode.sh\",\"args\":[\"sign\",\"%1\"]}}}}")
-  rm -rf "$CARGO_TARGET_DIR/$win/release/bundle"
+  rm -rf "$CARGO_TARGET_DIR/$win/release/bundle" "$KILN_OUT/bundles/windows" "$KILN_OUT/bundles/windows-nexus"
   (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh "${wargs[@]}")
-  sign_pe "$CARGO_TARGET_DIR/$win/release/kilnctl.exe" "$CARGO_TARGET_DIR/$win/release/kiln.exe"
+  made=("$KILN_OUT/bundles/windows/kiln-launcher-setup.exe")
   if ((nexus_build)); then
     step "launcher: Nexus Mods build, Windows (no self-update)"
     rm -rf "$CARGO_TARGET_DIR/$win/release/bundle"
     (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh --nexus "${wargs[@]}")
+    made+=("$KILN_OUT/bundles/windows-nexus/kiln-launcher-setup.exe")
   fi
+  stage_done launcher-windows -- "${made[@]}"
 }
-if ((!skip_windows)); then
+if ((!skip_windows)) && stage_run launcher-windows; then
   if [[ ${KILN_RELEASE_SERIAL_LAUNCHERS:-} == 1 ]]; then
     windows_launchers
     cat "$work/launcher-windows.log" >>"$log"
   else
     windows_launchers & win_pid=$!
+    cur_stage=""
     note "launcher: the Windows builds run beside the Linux ones (log: $work/launcher-windows.log)"
   fi
 fi
+# the AppImage again, with the complete notices; and the Nexus Mods build: the same launcher, runtime and notices
+# without the self-update. Nexus Mods does not allow programs that update themselves, so it has no self-update feature
+# (cargo --no-default-features: no updater plugin, no update feeds) and no updater key in its config
+# (launcher/src-tauri/tauri.nexus.conf.json); it is never signed for the updater and has no manifest. The bundle
+# folders are emptied first: the direct build's files must not be taken.
+if stage_run launcher-linux-final; then
+step "launcher: Linux, the AppImage with the complete notices"
 (cd "$src" && quiet linux tools/launcher/build-linux.sh --bundles appimage --runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")")
-appimage=$(ls -t "$lin"/*.AppImage | head -1)
-deb=$(ls -t "$lin"/*.deb | head -1)
-rpm=$(ls -t "$lin"/*.rpm 2>/dev/null | head -1 || true)
-
-# the Nexus Mods build: the same launcher, runtime and notices without the self-update. Nexus Mods does not allow
-# programs that update themselves, so it has no self-update feature (cargo --no-default-features: no updater plugin, no
-# update feeds) and no updater key in its config (launcher/src-tauri/tauri.nexus.conf.json); it is never signed for
-# the updater and has no manifest. The bundle folders are emptied first: the direct build's files must not be taken.
-nexus_appimage="" nexus_deb=""
+made=("$(ls -t "$lin"/*.AppImage | head -1)")
 if ((nexus_build)); then
 step "launcher: Nexus Mods build, Linux (no self-update)"
-rm -rf "$lin_target/release/bundle"
+rm -rf "$lin_target/release/bundle" "$KILN_OUT/bundles/linux-nexus"
 # no test build in the Nexus build (KILN_LAUNCHER_CHANNEL is empty here: test builds have no Nexus build)
 (cd "$src" && quiet linux tools/launcher/build-linux.sh --nexus --bundles appimage,deb --runtime "$runtime_zip" --version "$version" \
   --config "$(resources "$notices")")
-nexus_appimage=$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.AppImage | head -1)
-nexus_deb=$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.deb | head -1)
+made+=("$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.AppImage | head -1)" "$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.deb | head -1)")
+fi
+stage_done launcher-linux-final -- "${made[@]}"
+fi
+appimage=$(ls -t "$lin"/*.AppImage | head -1)
+deb=$(ls -t "$lin"/*.deb | head -1)
+rpm=$(ls -t "$lin"/*.rpm 2>/dev/null | head -1 || true)
+nexus_appimage="" nexus_deb=""
+if ((nexus_build)); then
+  nexus_appimage=$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.AppImage | head -1)
+  nexus_deb=$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.deb | head -1)
 fi
 if [[ -n $win_pid ]]; then
   wrc=0; wait "$win_pid" || wrc=$?
@@ -792,11 +1183,12 @@ if [[ -n $sdk_pid ]]; then
   sdk_pid=""
   cat "$work/sdk.log" >>"$log"
   ((sdk_rc == 0)) || { tail -40 "$work/sdk.log" >&2; die "the SDK packages or the VS Code extension failed (log: $work/sdk.log)"; }
-else
+elif [[ ${KILN_RELEASE_SERIAL_LAUNCHERS:-} == 1 ]] && stage_run sdk; then
   sdk_and_vsix
 fi
 sdk_version=$KILN_SDK_VERSION
 vsix=$(ls -t "$KILN_OUT"/vscode/kiln-vscode-*.vsix | head -1)
+if stage_run samples; then
 step "sample mods"
 rm -rf "$work/samples" && mkdir -p "$work/samples"
 skipped_samples=() not_mods=()
@@ -846,11 +1238,15 @@ if [[ -n $remote_pid ]]; then
   remote_pid=""
   cat "$work/remote-win1.log" >>"$log"
   if ((rrc == 0)) && [[ -f $work/remote-win1/ok ]]; then
+    remote_done win1-samples "$work/remote-win1"
     for proj in "${!sample_out[@]}"; do sample_built[$proj]=$work/remote-win1/out/${sample_out[$proj]#"$KILN_OUT/dotnet/"}; done
     note "sample mods: built on kiln-win1 ($(grep -o 'dotnet build rc=0 in [0-9]* s' "$work/remote-win1.log" || true))"
   else
     note "sample mods: the kiln-win1 build failed (exit $rrc, $work/remote-win1.log): building them here"
   fi
+elif [[ $remote_samples == reused ]]; then
+  remote_done win1-samples "$work/remote-win1"
+  for proj in "${!sample_out[@]}"; do sample_built[$proj]=$work/remote-win1/out/${sample_out[$proj]#"$KILN_OUT/dotnet/"}; done
 fi
 if ((!${#sample_built[@]})) && [[ -s $samples_tsv ]]; then
   for proj in "${!sample_out[@]}"; do rm -rf "${sample_out[$proj]}"; done
@@ -881,16 +1277,38 @@ done
 note "sample mods: $(ls "$work"/samples/*.zip 2>/dev/null | wc -l) zips"
 ((${#not_mods[@]})) && note "sample projects that are no mod (no kiln.mod.json, not zipped): ${not_mods[*]}"
 ((${#skipped_samples[@]})) && note "samples that did not build (left out): ${skipped_samples[*]}"
+stage_done samples --data "skipped=${skipped_samples[*]}" --data "not_mods=${not_mods[*]}" -- "$work/samples"
+else
+  skipped=$(resume_py get --work "$work" --stage samples skipped 2>/dev/null || true)
+  [[ -n $skipped ]] && note "samples that did not build (left out, in the run that built them): $skipped"
+fi
 :
 fi
 [[ $name == "$version" || $name == "$version-beta.$beta" ]] || die "the release's name changed to '$name' during the build (a step overwrote it)"
 
 # ---------------------------------------------------------------- 7. the folder
-step "assemble $out"
-mkdir -p "$out"/{linux,windows,runtime,updates,source}
-((launcher_only)) || mkdir -p "$out"/{sdk,samples}
 # a test build's launcher files carry its name (kiln-launcher_0.2.0-dev.29-beta.3_amd64.AppImage): a tester sees which
 A=kiln-launcher_${name}_amd64.AppImage D=kiln-launcher_${name}_amd64.deb R=kiln-launcher-${name}.x86_64.rpm S=kiln-launcher_${name}_x64-setup.exe
+# the files the updater signs (8. below; the checks verify them)
+updater_files=("$out/linux/$A")
+[[ -n $setup ]] && updater_files+=("$out/windows/$S")
+# The folder names this commit (README.txt, the notes, the source tarball, the MCP bundle, the manifests): it is made
+# again for any other commit, so the updater signatures are too. A stage reused from the build of an older commit keeps
+# that commit's build stamp in its files: README.txt says which (lib/resume.py; never "from commit" for the older one,
+# which github-draft.sh, publish.sh and nexus.py read as the release's commit).
+declare -A older=()
+for st in "${reused[@]}"; do
+  [[ ${plan_from[$st]} == "$full" ]] || older[${plan_from[$st]:0:7}]+="${older[${plan_from[$st]:0:7}]:+, }$st"
+done
+for c in "${!older[@]}"; do
+  built_from="$built_from; its stages ${older[$c]} as built at $c, since none of their inputs changed"
+done
+if stage_run folder; then
+step "assemble $out"
+# the folder is made whole: whatever a run before left in it goes
+find "$out" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+mkdir -p "$out"/{linux,windows,runtime,updates,source}
+((launcher_only)) || mkdir -p "$out"/{sdk,samples}
 cp "$appimage" "$out/linux/$A" && chmod 755 "$out/linux/$A"
 cp "$deb" "$out/linux/$D"
 [[ -n $rpm ]] && cp "$rpm" "$out/linux/$R"
@@ -905,11 +1323,11 @@ python3 "$lib/serverpack.py" build "$out/runtime/kiln-runtime-$version.zip" --ou
 install -m 644 "$src"/runner/systemd/*.service "$src"/runner/systemd/*.timer "$out/runtime/"
 install -m 755 "$linux_bin/kilnctl" "$out/runtime/kilnctl"
 if ((!skip_windows)); then
-  install -m 644 "$CARGO_TARGET_DIR/$win/release/kilnctl.exe" "$out/runtime/kilnctl.exe"
+  install -m 644 "$win_bin/kilnctl.exe" "$out/runtime/kilnctl.exe"
 fi
 if ((!launcher_only)); then
 install -m 755 "$linux_bin/kiln" "$out/sdk/kiln"
-((skip_windows)) || install -m 644 "$CARGO_TARGET_DIR/$win/release/kiln.exe" "$out/sdk/kiln.exe"
+((skip_windows)) || install -m 644 "$win_bin/kiln.exe" "$out/sdk/kiln.exe"
 # the Kiln MCP server's data bundle (docs/kiln/modding/mcp.md): the API index and history, the skill, the docs and release
 # notes, the schemas, the roadmap, and from the frostdev.io checkout ($KILN_SITE_DIR, default ~/Work/frostdev.io, when it is
 # there) the wiki pages and the known problems. `kiln mcp` finds it next to kiln; publish.sh hands it to the hosted server.
@@ -920,7 +1338,7 @@ quiet env -u KILN_REPO KILN_GIT="${full:-$KILN_GIT}" "$linux_bin/kiln" "${mcp_ar
 note "MCP data bundle: sdk/kiln-mcp-data-$name.zip"
 # kiln debug's Windows side (the signed kiln.exe as tools/debug-inspect/win-x64/kiln.exe with its manifest, next to
 # sdk/kiln; and the same as kiln-debug-inspect-VERSION.zip for a kiln downloaded on its own): lib/debug-inspect.sh
-((skip_windows)) || quiet "$lib/debug-inspect.sh" "$CARGO_TARGET_DIR/$win/release/kiln.exe" "$out/sdk" "$version"
+((skip_windows)) || quiet "$lib/debug-inspect.sh" "$win_bin/kiln.exe" "$out/sdk" "$version"
 for f in "$KILN_OUT"/nuget/*."$sdk_version".nupkg; do cp "$f" "$out/sdk/"; done
 cp "$vsix" "$out/sdk/"
 # the modding site (guide + API reference, DocFX) in sdk/api/, when the export has its build script
@@ -935,8 +1353,7 @@ else
 fi
 # the SDK's nupkgs as a static NuGet v3 feed in sdk/feed/ (lib/feed.py), for dotnet new install and a mod's
 # nuget.config once the folder is served: its index names absolute URLs, by default where publish.sh would put it
-# (downloads/<version>/sdk/feed/); publish.sh uploads sdk/feed/ (and sdk/api/) only with --sdk-site
-feed_url=${KILN_FEED_URL:-https://frostdev.io/kiln/downloads/$name/sdk/feed/}
+# (downloads/<version>/sdk/feed/, $feed_url above); publish.sh uploads sdk/feed/ (and sdk/api/) only with --sdk-site
 python3 -I "$lib/feed.py" build --out "$out/sdk/feed" --base-url "$feed_url" "$out/sdk" | tee -a "$log"
 cp "$work"/samples/*.zip "$out/samples/" 2>/dev/null || true
 fi
@@ -973,8 +1390,6 @@ sed '1{/^# /d}' "$out/RELEASE-NOTES.md" | sed '/./,$!d' | awk 'NR <= 12' >"$shor
 # ---------------------------------------------------------------- 8. updater signatures, manifests
 step "updater signatures"
 pass_file=$key.password
-updater_files=("$out/linux/$A")
-[[ -n $setup ]] && updater_files+=("$out/windows/$S")
 for f in "${updater_files[@]}"; do
   (set +x; cd "$src/launcher" && TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat "$pass_file")" \
     bun x tauri signer sign -f "$key" --app-version "$build_id" "$f" >/dev/null 2>&1) || die "signing $f failed"
@@ -1077,6 +1492,8 @@ open(os.path.join(root, "README.txt"), "w", encoding="utf-8").write(t)
 os.remove(os.path.join(root, "README.txt.tmp"))
 PY
 python3 "$lib/release.py" sums "$out"
+stage_done folder -- "$out"
+fi
 
 # ---------------------------------------------------------------- 10. checks
 results=()
@@ -1087,11 +1504,19 @@ check() { # title command...
   if "$@" >>"$log" 2>&1; then results+=("PASS  $check_title"); else results+=("FAIL  $check_title (see $log)"); fi
 }
 if ((checks)); then
-  step "checks"
-  # shellcheck source=checks.sh
-  source "$here/checks.sh"
-  run_checks
-  printf '%s\n' "${results[@]}" | tee -a "$log"
+  if stage_run checks; then
+    step "checks"
+    # shellcheck source=checks.sh
+    source "$here/checks.sh"
+    run_checks
+    printf '%s\n' "${results[@]}" | tee -a "$log"
+    # stamped when every check passed (with the results, for a resumed run to show); a failed one runs again
+    if printf '%s\n' "${results[@]}" | grep -q '^FAIL'; then resume_py fail --work "$work" --stage checks || true; cur_stage=""
+    else stage_done checks --data "results=$(printf '%s\n' "${results[@]}")"; fi
+  else
+    mapfile -t results < <(resume_py get --work "$work" --stage checks results)
+    printf '%s\n' "${results[@]}" | tee -a "$log"
+  fi
 fi
 
 # The API record: what this release added is shipped now, so its Unshipped.txt lines move into Shipped.txt in the
@@ -1104,9 +1529,14 @@ elif [[ $channel == beta ]]; then
   note "API record: a test build ($name) ships no API; the Unshipped.txt lines stay for the release"
 elif ((!checks)) || printf '%s\n' "${results[@]}" | grep -q '^FAIL'; then
   note "API record: not promoted (the checks failed or did not run); after a good release run tools/release/api-gate.sh promote --release $version"
+elif resume_py check --work "$work" --stage api-record --commit "$full" --key "$stamps/key"; then
+  # promoted by the run this one resumes: the working tree's API files are no longer the commit's, as they should be
+  note "API record: promoted by the run before (the Unshipped.txt lines are in Shipped.txt already)"
+  api_moved=$(git -C "$repo" status --porcelain -- ':(glob)managed/**/PublicAPI.*.txt' managed/api-history.tsv "$api_index" | wc -l)
 else
   step "API record: Unshipped.txt lines into Shipped.txt"
   if "$here/api-gate.sh" promote --if-same-as "$full" --release "$version" 2>&1 | tee -a "$log"; then
+    resume_py done --work "$work" --stage api-record --commit "$full" --key "$stamps/key" || true
     # the index again, with the ledger's new rows, in the plain form: the same lines and marks as the release form, without its
     # INDEX.md line (the closing commit holds the plain form again)
     if [[ -n $api_index_xml ]]; then
@@ -1147,6 +1577,9 @@ Next (by hand, see docs/kiln/launcher/releasing.md):
       -o docs/kiln/status.generated.md      the status page, from the state files of this release's lab run (a build boots no game)"
 fi
 step "done"
+if ((resume)); then
+  note "resumed: ${#reused[@]} stage(s) reused (${reused[*]:-none}), ${#rebuilt[@]} built (${rebuilt[*]:-none})"
+fi
 du -sh "$out" | tee -a "$log"
 # sdk/api/ and sdk/feed/ (many files each) as one row each in this local build listing only
 (cd "$out" && find . -type f -not -path './sdk/api/*' -not -path './sdk/feed/*' | sort | while read -r f; do printf '%10s  %s\n' "$(du -h "$f" | cut -f1)" "${f#./}"; done

@@ -1043,6 +1043,16 @@ running, as above.
 
 ### 5.9 A game build ShroudForge has no profile for (0.2.0-dev.32.8, sf-guard)
 
+**Runtime profile data, since 0.2.0-dev.32.15.** Kiln's engine now reads the canonical
+`sigdb/engine/<side>/<build>.json` files from the runtime package, rather than compiling their layouts into the DLL.
+Packaging also overlays those same files into the bundled SF runtime's `profiles/enshrouded/<side>/` catalog. The
+fork already discovers installed JSON profiles and needs no change for a new canonical profile. Engine selection still
+requires exactly one SHA-256 + PE timestamp + image-size + target + KFC4 match, with schema/layout and cheap static
+PE witnesses checked at startup; invalid, missing or ambiguous data leaves engine-dependent features off with a
+readable reason. The generated header remains a host-test oracle only, never a shipped fallback. All seven existing
+builds retain their profile and layout. This does not enable unknown builds or change sf-guard's discovery policy.
+See [services/engine.md](services/engine.md#profiles).
+
 **What went wrong.** 0.2.0-dev.32.6 shipped without a ShroudForge profile for client build 27063612, and every client
 of that build hung at start (the game drew 3 frames in 20 s and never left `InitializeApplication_Step2`; its log had
 ShroudForge's profile discovery every 2 s). The native runtime's `KfcRuntimeTick` ran `ResourceRuntime::Initialize`

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The actual RecipePaid adapter on fake server transactions. No game, no live world.
 #include "../stations.cpp"
+#include "station_layout_fixture.h"
 #include <cstdarg>
 #include <map>
 #include <string>
@@ -100,6 +101,7 @@ KilnResult KILN_CALL session(KilnSessionInfo* info) {info->state=KILN_SESSION_DE
 const void* KILN_CALL service(KilnStr,uint32_t) {return nullptr;}
 }
 int main() {
+    seed_station_layout(kitems::G);
     using namespace kitems;
     int checks=0,failed=0;
 #define CHECK(x) do {++checks;if(!(x)){++failed;std::printf("FAIL %d %s\n",__LINE__,#x);}}while(0)

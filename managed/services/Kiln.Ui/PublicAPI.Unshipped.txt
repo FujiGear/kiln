@@ -1,97 +1,53 @@
 #nullable enable
-Kiln.RenderCaptureArea
-Kiln.RenderCaptureArea.Deconstruct(out float X0, out float Y0, out float X1, out float Y1) -> void
-Kiln.RenderCaptureArea.Equals(Kiln.RenderCaptureArea other) -> bool
-Kiln.RenderCaptureArea.RenderCaptureArea() -> void
-Kiln.RenderCaptureArea.RenderCaptureArea(float X0, float Y0, float X1, float Y1) -> void
-Kiln.RenderCaptureArea.X0.get -> float
-Kiln.RenderCaptureArea.X0.init -> void
-Kiln.RenderCaptureArea.X1.get -> float
-Kiln.RenderCaptureArea.X1.init -> void
-Kiln.RenderCaptureArea.Y0.get -> float
-Kiln.RenderCaptureArea.Y0.init -> void
-Kiln.RenderCaptureArea.Y1.get -> float
-Kiln.RenderCaptureArea.Y1.init -> void
-Kiln.RenderDraw.ImageQuad(Kiln.UiImage! image, System.Numerics.Vector2 a, System.Numerics.Vector2 b, System.Numerics.Vector2 c, System.Numerics.Vector2 d, Kiln.Color? tint = null) -> void
-Kiln.RenderDraw.ImageQuad(Kiln.UiImage! image, System.Numerics.Vector2 a, System.Numerics.Vector2 b, System.Numerics.Vector2 c, System.Numerics.Vector2 d, System.Numerics.Vector2 uvA, System.Numerics.Vector2 uvB, System.Numerics.Vector2 uvC, System.Numerics.Vector2 uvD, Kiln.Color? tint = null) -> void
-Kiln.RenderTexture
-Kiln.RenderTexture.Capture(Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.RenderTextureReason
-Kiln.RenderTexture.CaptureEvery(System.TimeSpan interval, Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.RenderTextureReason
-Kiln.RenderTexture.Captures.get -> long
-Kiln.RenderTexture.Covered.get -> bool
-Kiln.RenderTexture.Detail.get -> string!
-Kiln.RenderTexture.DisplayName.get -> string!
-Kiln.RenderTexture.Dispose() -> void
-Kiln.RenderTexture.Frame.get -> ulong
-Kiln.RenderTexture.Height.get -> int
-Kiln.RenderTexture.Image.get -> Kiln.UiImage!
-Kiln.RenderTexture.LastRefusal.get -> Kiln.RenderTextureReason
-Kiln.RenderTexture.Pending.get -> bool
-Kiln.RenderTexture.PixelsReady.get -> bool
-Kiln.RenderTexture.ReadPixels() -> byte[]?
-Kiln.RenderTexture.Reason.get -> Kiln.RenderTextureReason
-Kiln.RenderTexture.Repeating.get -> bool
-Kiln.RenderTexture.State.get -> Kiln.RenderTextureState
-Kiln.RenderTexture.StopCapturing() -> void
-Kiln.RenderTexture.TryReadPixels(System.Span<byte> rgba) -> bool
-Kiln.RenderTexture.Width.get -> int
-Kiln.RenderTextureReason
-Kiln.RenderTextureReason.DeviceChanged = 8 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.Format = 4 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.GpuMemory = 9 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.ImageLimit = 14 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.MemoryLimit = 12 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.NoBackend = 1 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.None = 0 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.OverlayOff = 2 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.OwnerLimit = 10 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.OwnerUnloaded = 6 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.PictureChanged = 13 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.Released = 5 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.TotalLimit = 11 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.Unreadable = 3 -> Kiln.RenderTextureReason
-Kiln.RenderTextureReason.WorldChanged = 7 -> Kiln.RenderTextureReason
-Kiln.RenderTextureState
-Kiln.RenderTextureState.Ended = 2 -> Kiln.RenderTextureState
-Kiln.RenderTextureState.Failed = 3 -> Kiln.RenderTextureState
-Kiln.RenderTextureState.Ready = 1 -> Kiln.RenderTextureState
-Kiln.RenderTextureState.Unavailable = 4 -> Kiln.RenderTextureState
-Kiln.RenderTextureState.Waiting = 0 -> Kiln.RenderTextureState
-Kiln.RenderTextureStats
-Kiln.RenderTextureStats.Available.get -> bool
-Kiln.RenderTextureStats.Available.init -> void
-Kiln.RenderTextureStats.Bytes.get -> long
-Kiln.RenderTextureStats.Bytes.init -> void
-Kiln.RenderTextureStats.Captures.get -> long
-Kiln.RenderTextureStats.Captures.init -> void
-Kiln.RenderTextureStats.Deconstruct(out bool Available, out int Live, out int Pending, out long Bytes, out long Captures, out long Deferred, out string! Detail) -> void
-Kiln.RenderTextureStats.Deferred.get -> long
-Kiln.RenderTextureStats.Deferred.init -> void
-Kiln.RenderTextureStats.Detail.get -> string!
-Kiln.RenderTextureStats.Detail.init -> void
-Kiln.RenderTextureStats.Equals(Kiln.RenderTextureStats other) -> bool
-Kiln.RenderTextureStats.Live.get -> int
-Kiln.RenderTextureStats.Live.init -> void
-Kiln.RenderTextureStats.Pending.get -> int
-Kiln.RenderTextureStats.Pending.init -> void
-Kiln.RenderTextureStats.RenderTextureStats() -> void
-Kiln.RenderTextureStats.RenderTextureStats(bool Available, int Live, int Pending, long Bytes, long Captures, long Deferred, string! Detail) -> void
-Kiln.WorldDraw.Image(Kiln.UiImage! image, Kiln.WorldPosition center, System.Numerics.Vector3 right, System.Numerics.Vector3 up, float width, float height, Kiln.Color? tint = null) -> bool
-const Kiln.Render.TextureCapability = "ui.render_texture" -> string!
-const Kiln.Render.WorldImageCapability = "ui.world_image" -> string!
-override Kiln.RenderCaptureArea.GetHashCode() -> int
-override Kiln.RenderTextureStats.GetHashCode() -> int
-static Kiln.Render.CreateTexture(int width, int height, string? displayName = null) -> Kiln.RenderTexture!
-static Kiln.Render.TextureStats.get -> Kiln.RenderTextureStats?
-static Kiln.Render.TexturesAvailable.get -> bool
-static Kiln.Render.WorldImagesAvailable.get -> bool
-static Kiln.RenderCaptureArea.Centered(float pictureWidth, float pictureHeight, int textureWidth, int textureHeight) -> Kiln.RenderCaptureArea
-static Kiln.RenderCaptureArea.Whole.get -> Kiln.RenderCaptureArea
-static Kiln.RenderCaptureArea.operator !=(Kiln.RenderCaptureArea left, Kiln.RenderCaptureArea right) -> bool
-static Kiln.RenderCaptureArea.operator ==(Kiln.RenderCaptureArea left, Kiln.RenderCaptureArea right) -> bool
-static Kiln.RenderTextureStats.operator !=(Kiln.RenderTextureStats left, Kiln.RenderTextureStats right) -> bool
-static Kiln.RenderTextureStats.operator ==(Kiln.RenderTextureStats left, Kiln.RenderTextureStats right) -> bool
-~override Kiln.RenderCaptureArea.Equals(object obj) -> bool
-~override Kiln.RenderCaptureArea.ToString() -> string
-~override Kiln.RenderTextureStats.Equals(object obj) -> bool
-~override Kiln.RenderTextureStats.ToString() -> string
+Kiln.GameScreenRow
+Kiln.GameScreenRow.DisplayName.get -> string!
+Kiln.GameScreenRow.GameScreenRow(Kiln.HudScreen screen, Kiln.UiText! label) -> void
+Kiln.GameScreenRow.Kind.get -> Kiln.GameScreenRowKind
+Kiln.GameScreenRow.Label.get -> Kiln.UiText!
+Kiln.GameScreenRow.Next.get -> System.Func<Kiln.GameScreen, string?>?
+Kiln.GameScreenRow.Next.init -> void
+Kiln.GameScreenRow.OnPress.get -> System.Action<Kiln.GameScreen>?
+Kiln.GameScreenRow.OnPress.init -> void
+Kiln.GameScreenRow.Order.get -> int
+Kiln.GameScreenRow.Order.init -> void
+Kiln.GameScreenRow.Place.get -> Kiln.GameScreenRowPlace
+Kiln.GameScreenRow.Place.init -> void
+Kiln.GameScreenRow.Screen.get -> Kiln.HudScreen
+Kiln.GameScreenRow.Tooltip.get -> Kiln.UiText?
+Kiln.GameScreenRow.Tooltip.init -> void
+Kiln.GameScreenRow.Value.get -> System.Func<Kiln.GameScreen, string?>?
+Kiln.GameScreenRow.Value.init -> void
+Kiln.GameScreenRow.When.get -> System.Func<Kiln.GameScreen, bool>?
+Kiln.GameScreenRow.When.init -> void
+Kiln.GameScreenRowKind
+Kiln.GameScreenRowKind.Action = 1 -> Kiln.GameScreenRowKind
+Kiln.GameScreenRowKind.Value = 0 -> Kiln.GameScreenRowKind
+Kiln.GameScreenRowPlace
+Kiln.GameScreenRowPlace.After = 0 -> Kiln.GameScreenRowPlace
+Kiln.GameScreenRowPlace.Before = 1 -> Kiln.GameScreenRowPlace
+Kiln.GameScreenRowSupport
+Kiln.GameScreenRowSupport.ActionPlaces.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameScreenRowPlace>!
+Kiln.GameScreenRowSupport.ActionRows.get -> bool
+Kiln.GameScreenRowSupport.Available.get -> bool
+Kiln.GameScreenRowSupport.Capability.get -> string!
+Kiln.GameScreenRowSupport.DisplayName.get -> string!
+Kiln.GameScreenRowSupport.MaxRows.get -> int
+Kiln.GameScreenRowSupport.NextValues.get -> bool
+Kiln.GameScreenRowSupport.Screen.get -> Kiln.HudScreen
+Kiln.GameScreenRowSupport.Tooltips.get -> bool
+Kiln.GameScreenRowSupport.UnavailableReason.get -> string!
+Kiln.GameScreenRowSupport.ValuePlaces.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameScreenRowPlace>!
+Kiln.GameScreenRowSupport.ValueRows.get -> bool
+Kiln.Ui.GameScreenRows
+const Kiln.Ui.GameScreenRows.CapabilityPrefix = "ui.screen_rows." -> string!
+const Kiln.Ui.GameScreenRows.MaxRows = 8 -> int
+const Kiln.Ui.GameScreenRows.MaxTextBytes = 128 -> int
+static Kiln.Ui.GameScreenRows.Available.get -> bool
+static Kiln.Ui.GameScreenRows.CapabilityOf(Kiln.HudScreen screen) -> string!
+static Kiln.Ui.GameScreenRows.Clear() -> void
+static Kiln.Ui.GameScreenRows.IsAvailable(Kiln.HudScreen screen) -> bool
+static Kiln.Ui.GameScreenRows.Remove(string! id) -> bool
+static Kiln.Ui.GameScreenRows.Screens.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameScreenRowSupport!>!
+static Kiln.Ui.GameScreenRows.Set(string! id, Kiln.GameScreenRow! row) -> Kiln.GameHudResult
+static Kiln.Ui.GameScreenRows.Support(Kiln.HudScreen screen) -> Kiln.GameScreenRowSupport!
+static Kiln.Ui.GameScreenRows.UnavailableReason.get -> string!

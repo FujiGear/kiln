@@ -220,14 +220,15 @@ void KILN_CALL on_resources_ready(void*) {
         post_catalog(0, 0, 0, why);
         return;
     }
-    const kmk::BuildPair* pair = kmk::pair_of_client(g.exe);
-    const bool verified = pair && c->digest_hex() == pair->catalog_sha256;
+    // this client's build record pairs it with its verified catalog (kMapPairQualified, catalog.h)
+    const std::string digest = c->digest_hex();
+    const bool paired = g.api->feature && g.api->feature(KM_STR(kmk::kMapPairQualified));
+    const bool verified = paired && kmk::map_pair_qualified(g.exe, digest);
     std::string reason;
     if (!verified)
-        reason = pair ? "native map icons stay off: the game's marker types differ from the verified catalog of this build"
-                      : "native map icons stay off: no verified catalog for this game build (a game update needs a new build pair)";
+        reason = paired ? "native map icons stay off: the game's marker types differ from the verified catalog of this build"
+                        : "native map icons stay off: no verified catalog for this game build (its build record pairs none: a game update needs a markers.map_pair record entry)";
     const uint32_t count = static_cast<uint32_t>(c->rows.size()), map = c->map_rows();
-    const std::string digest = c->digest_hex();
     g_catalog.publish(std::move(c), verified, reason);
     logf(KILN_LOG_INFO, "markers: icon catalog: %u marker types with an icon, %u for the map, sha256 %s (%s)", count, map, digest.c_str(),
          verified ? "the verified pair of this build" : reason.c_str());

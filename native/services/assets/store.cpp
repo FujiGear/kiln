@@ -17,6 +17,7 @@
 
 #include "assets.h"
 #include "registry.h"
+#include "texture_layout.h"
 #include "vfx_preflight.h"
 
 namespace ka {
@@ -1118,15 +1119,31 @@ KilnResult op_icon_register(KilnOwner owner, const uint8_t guid[16], const Rgba&
     if (img.w != side || img.h != side) sq = resize(img, side, side);
     // pixel blob (RGBA8)
     const HashK blob = content_hash_of(sq.px.data(), sq.px.size());
-    // UiTextureResource: 56 bytes (docs/re/resources.md)
-    uint8_t res[56] = {};
-    std::memcpy(res, &blob, 16);           // ResourceContentReference.hash
-    const uint32_t wh[2] = {sq.w, sq.h};
-    std::memcpy(res + 0x28, wh, 8);        // size uint2
-    res[0x30] = 1;                         // TextureType Texture2D
-    res[0x31] = 37;                        // PixelFormat R8G8B8A8_unorm
-    res[0x32] = 1;                         // levelCount
-    res[0x33] = 0;                         // isTiled
+    const auto* types = texture_layout::type_api(g_api);
+    texture_layout::Layout layout;
+    std::string why;
+    size_t texture_type = 0, tiled = 0;
+    uint8_t texture_2d = 0, rgba8 = 0;
+    if (!texture_layout::load_layout(types, texture_layout::kUiTexture, &layout, &why)) {
+        LOGW("assets: icon unavailable: %s", why.c_str());
+        return KILN_ERR_UNAVAILABLE;
+    }
+    const auto* resource = types->type_by_name(texture_layout::name_of("keen::UiTextureResource"));
+    if (!texture_layout::field(types, resource, "type", "keen::TextureType", sizeof(uint8_t), &texture_type, &why) ||
+        !texture_layout::field(types, resource, "isTiled", "keen::bool", sizeof(uint8_t), &tiled, &why) ||
+        !texture_layout::enum_byte(types, "keen::TextureType", "Texture2D", &texture_2d, &why) ||
+        !texture_layout::enum_byte(types, "keen::PixelFormat", "R8G8B8A8_unorm", &rgba8, &why)) {
+        LOGW("assets: icon unavailable: %s", why.c_str());
+        return KILN_ERR_UNAVAILABLE;
+    }
+    std::vector<uint8_t> res(layout.size, 0);
+    std::memcpy(res.data() + layout.hash, &blob, sizeof blob);
+    std::memcpy(res.data() + layout.width, &sq.w, sizeof sq.w);
+    std::memcpy(res.data() + layout.height, &sq.h, sizeof sq.h);
+    res[texture_type] = texture_2d;
+    res[layout.format] = rgba8;
+    res[layout.levels] = 1;
+    res[tiled] = 0;
     Key k;
     std::memcpy(k.g, guid, 16);
     k.type = KILN_ASSET_TYPE_UI_TEXTURE;
@@ -1147,7 +1164,7 @@ KilnResult op_icon_register(KilnOwner owner, const uint8_t guid[16], const Rgba&
         ctx.via = "icon";
         if (ctx.source == "code") ctx.source = "kiln";  // Kiln made the UI texture from the picture
         RegScope icon_scope(ctx);
-        put_resource_locked(owner, k, res, sizeof res, KILN_ASSET_PUT_NEW, gen);
+        put_resource_locked(owner, k, res.data(), res.size(), KILN_ASSET_PUT_NEW, gen);
         ctx.for_asset = reg::resource_id("game", k.type, k.g, 0, true);
         RegScope pixels(ctx);
         add_blob_locked(owner, sq.px.data(), sq.px.size(), nullptr, false, nullptr, gen);

@@ -37,6 +37,13 @@ std::string kiln_dir() {
     if (!g_api || g_api->path(KILN_PATH_KILN, b, sizeof b, &n) != KILN_OK) return {};
     return std::string(b, n);
 }
+// the active build pack's regmap folder (KILN_PATH_PACK, since 0.2.0-dev.32.15), empty without one (or an older core)
+std::string pack_regmap_dir() {
+    char b[1024];
+    size_t n = 0;
+    if (!g_api || g_api->path(KILN_PATH_PACK, b, sizeof b, &n) != KILN_OK || !n) return {};
+    return std::string(b, n) + "\\regmap";
+}
 std::string text(KilnStr s) { return s.ptr ? std::string(s.ptr, s.len) : std::string(); }
 
 bool list_keys(uint32_t type, std::vector<KilnAssetKey>* out) {
@@ -181,7 +188,7 @@ ServiceEnv make_env() {
         std::string side = "server", exe;
         if (g_api && g_api->build_info && g_api->build_info(&bi) == KILN_OK) side = bi.side == KILN_SIDE_CLIENT ? "client" : "server", exe = bi.exe_sha256;
         std::vector<std::string> errs;
-        return map::load_dir(kiln_dir() + "\\regmap", side, exe, out, &errs);
+        return map::load_dir(kiln_dir() + "\\regmap", side, exe, pack_regmap_dir(), out, &errs);
     };
     e.aliases = [](Aliases* out, std::vector<std::string>* errs) {
         const std::string path = kiln_dir() + "\\regmap\\views.json";

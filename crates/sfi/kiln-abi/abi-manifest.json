@@ -168,7 +168,7 @@
           "size": 24
         }
       },
-      "sha256": "452ecbe607beeb443f9eb6ba065bcd1d23f182b82b8c548ff2e4619c7f312f39"
+      "sha256": "f38e356463fe7893972926dd55cf5f11327c0c6b30a6ece2ad317d93a46066c3"
     },
     "native/core/abi/services/kiln_abilities.h": {
       "function_macros": [],
@@ -11264,6 +11264,65 @@
       },
       "sha256": "b1b97b14a2266733bddeb6bd2ff80db5fd00336c7e3ae582c089d8b22cd0a090"
     },
+    "native/core/abi/services/kiln_ui_screenrows.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnUiScreenRow": {
+          "align": 8,
+          "fields": {
+            "key": 0,
+            "kind": 8,
+            "label": 32,
+            "label_len": 16,
+            "next": 288,
+            "next_len": 24,
+            "place": 12,
+            "tooltip": 416,
+            "tooltip_len": 28,
+            "value": 160,
+            "value_len": 20
+          },
+          "size": 544
+        },
+        "KilnUiScreenRowPress": {
+          "align": 8,
+          "fields": {
+            "frame": 16,
+            "hud": 8,
+            "key": 0,
+            "reserved": 12
+          },
+          "size": 24
+        },
+        "KilnUiScreenRowsApi": {
+          "align": 8,
+          "fields": {
+            "header": 0,
+            "prepare": 8,
+            "set_rows": 16,
+            "take_presses": 24
+          },
+          "size": 32
+        },
+        "KilnUiScreenRowsScreen": {
+          "align": 8,
+          "fields": {
+            "action_places": 64,
+            "drawn": 72,
+            "hud": 48,
+            "kinds": 56,
+            "max_rows": 68,
+            "name": 0,
+            "ready": 52,
+            "reason": 80,
+            "value_places": 60
+          },
+          "size": 240
+        }
+      },
+      "sha256": "05496d2f061cf4ea1541f89b3d3df97f8af1623660bc494890218de3297b0ba2"
+    },
     "native/core/abi/services/kiln_ui_slots.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -13215,8 +13274,8 @@
     ]
   },
   "outputs": {
-    "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "21273c4ae0107b2dd31174d366cf3579f5e7aa84d9d6a206ee463d77205b6250",
+    "src/bindings.rs": "3fe0fba7a8a906f56219d758365fff33d232e60dfd6a0b3e516fcad68feaaa59",
+    "src/layout.rs": "e052b9a2bd4803285fbec412602e090ba60e3bdd50ad4ac785d187924e6b9a4a",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -13325,6 +13384,7 @@
     "src/services/kiln_ui_input.rs": "ca41ea703688fae4155a7c8e051b5eaf3ba1ea69954f6c2dd4415025497529bf",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
+    "src/services/kiln_ui_screenrows.rs": "5f70b7c061715d5a7e2c0e3272e88eaee4011a2885363144baa11bd5d514e233",
     "src/services/kiln_ui_slots.rs": "eadd1321046b93dc37ec1bcfbba00f94020ace6083d1f0ec3b0620bda021997b",
     "src/services/kiln_ui_snapshot.rs": "789a0d13f6a7a770b42537e758f3e4f10dd6e05480c445848930fb54bfd6de4e",
     "src/services/kiln_ui_theme.rs": "aab2957dfe988f0bbae384cebcafac3712db9b853be563c53dfd3f4cd5ac9b4d",
@@ -13338,7 +13398,7 @@
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "64d3b7ab8ad5f4c83f679a2e14e1c1fdc75f323e0d2156a45f60eb168c5f5a34"
+    "src/services/mod.rs": "f6610e7f3d10aa9b16b897b5ca5f1b8504366669f37a92e8be1917fc1af7bdef"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

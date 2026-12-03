@@ -5,9 +5,15 @@ it, and how far each name in the symbol database (`sigdb/symbols/`) has been pro
 (`enshrouded_server.exe`) or `client` (`enshrouded.exe`); the file name is the exe's sha256.
 
 Under the policy `verified-only` the core installs hooks only when the record of the running exe says
-`"verified": true` (`native/core/src/config.cpp`). The core reads `verified` and `note` and nothing else; the other
-fields are for people and tools. A record is written and kept up to date by `tools/sigport/build_record.py`; nobody
-edits levels by hand.
+`"verified": true` (`native/core/src/config.cpp`). The core reads `verified`, `note`, `holds` (since 0.2.0-dev.32.6)
+and `qualified` (since 0.2.0-dev.32.15; `docs/kiln/sigport.md` "Holds" and "Qualified on this build"); the other fields
+are for people and tools. A record is written and kept up to date by `tools/sigport/build_record.py`; nobody edits
+levels, holds or qualifications by hand.
+
+Since 0.2.0-dev.32.15, a data-only build pack may deliver the record of an exe that the installed Kiln has no verified
+record of. The pack's copy (`kiln/packs/<id>/sigdb/builds/...`) is read in place of the release's, under the rules in
+[docs/kiln/build-packs.md](../../docs/kiln/build-packs.md). A pack's record follows the same rules as one here:
+`build_record.py check`, no key given twice, and no override of a definition's measured values.
 
 ## Record format 2
 
@@ -22,6 +28,8 @@ edits levels by hand.
 | `svn` | int | The game's own build number (`svn` in its log). |
 | `verified` | bool | `true` lets `verified-only` install hooks on this exe. Set only after the runtime checks named in `note` passed. |
 | `note` | string | What was run on this exe and what it showed, in plain words, with the test counts. |
+| `holds` | array | Optional: what Kiln keeps off on this exe although its names resolve (`build_record.py --hold`). |
+| `qualified` | object | Optional: `name: {level, date, evidence, with?}`, what Kiln qualified on this exe beyond its names resolving, by the name a service asks for (`KilnApi.feature("qualified/<name>[/<value>]")`; `build_record.py qualify`). |
 | `declared` | object | `{"symbols": n, "constants": n, "features": n}`: how many names sigdb declared for this side when the record was last written. |
 | `features` | object | `name: bool`, every feature of the offline resolve, on or off. |
 | `symbols` | object | `name: "0x<rva>"`, every resolved named symbol (no `@` probes) of the offline resolve. |

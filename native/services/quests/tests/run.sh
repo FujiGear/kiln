@@ -15,6 +15,10 @@ ASAN_OPTIONS=detect_leaks=0 "$out/roster_test"
 ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=thread \
   -I"$here/.." -I"$here/../../../core/abi" "$here/roster_test.cpp" "$here/../questbuild.cpp" -o "$out/roster_test_tsan"
 "$out/roster_test_tsan"
+# the game's quest layouts by name (0.2.0-dev.32.15): a part that does not read is off with its reason; numbers by name
+${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
+  -I"$here/.." "$here/quest_layout_test.cpp" "$here/../questbuild.cpp" -o "$out/quest_layout_test"
+ASAN_OPTIONS=detect_leaks=0 "$out/quest_layout_test"
 # the boot build's stops (0.2.0-dev.29, contentstop): native_pack.cpp with fake Kiln services and a fake build; the texts
 ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-missing-field-initializers -fsanitize=address,undefined \
   -I"$here/host" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \

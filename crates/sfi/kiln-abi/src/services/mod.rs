@@ -108,6 +108,7 @@ pub mod kiln_ui_hudline;
 pub mod kiln_ui_input;
 pub mod kiln_ui_inventory;
 pub mod kiln_ui_item_detail;
+pub mod kiln_ui_screenrows;
 pub mod kiln_ui_slots;
 pub mod kiln_ui_snapshot;
 pub mod kiln_ui_theme;

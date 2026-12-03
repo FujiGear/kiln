@@ -186,8 +186,15 @@ internal static unsafe class UiValueEvents
                 : null;
         if (c->ChangeKind > UiValuesNative.ChangeEvicted || !Events.HasSubscribers<UiValueChangedEvent>()) return null;
         var id = c->Identity;
+        var state = (GameUiState)id.UiState;
+        var hud = HudScreen.Invalid;
+        if (state == GameUiState.Play && !HudScreenNames.TryFrom(id.HudScreen, out hud, out var why))
+        {
+            HudScreenNames.Warn(why);
+            return null;
+        }
         var identity = new UiValueIdentity((UiValueKind)id.Kind, id.Session, new EntityId(id.LocalPlayer),
-            new UiScreenKey((GameUiState)id.UiState, (HudScreen)id.HudScreen, (byte)id.Crafting, id.Station),
+            new UiScreenKey(state, hud, (byte)id.Crafting, id.Station),
             new EntityId(id.InventoryPage), (byte)id.SlotIndex, new EntityId(id.ClientEntity), new ItemId(id.Item),
             id.SyntheticGroup != 0);
         UiBarValue? Bar(UiValuesNative.BarValue v, NativeStr label) =>

@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.41): part 4 of 4
+# Native ABI rows (mod API 0.2.42): part 4 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -232,6 +232,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnUiItemDetailApi — 16 bytes
 - kiln_ui_item_detail.h `KilnUiItemDetailApi.copy` @8 `0.2.14` — Any thread.
 
+## services/kiln_ui_screenrows.h — service `kiln.ui.screenrows`
+### KilnUiScreenRowsApi — 32 bytes
+- kiln_ui_screenrows.h `KilnUiScreenRowsApi.prepare` @8 `upcoming` — Resolves every screen not looked at yet (any thread: sigdb and kiln.types only) and, with...
+- kiln_ui_screenrows.h `KilnUiScreenRowsApi.set_rows` @16 `upcoming` — The owner's rows on the screen whose keen::HudScreenType value is 'hud', from the next frame on, in order...
+- kiln_ui_screenrows.h `KilnUiScreenRowsApi.take_presses` @24 `upcoming` — The owner's action rows pressed since its last call, oldest first: up to 'capacity' into out[], *count how...
+
 ## services/kiln_ui_slots.h — service `kiln.ui.slots`
 ### KilnUiSlotsApi — 16 bytes
 - kiln_ui_slots.h `KilnUiSlotsApi.subscribe` @8 `0.2.14` — record_size must be sizeof(KilnUiVisibleSlotV2) = 120.
@@ -439,12 +445,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_world_area.h — service `kiln.world.area`
 ### KilnWorldAreaApi — 56 bytes
-- kiln_world_area.h `KilnWorldAreaApi.parts` @8 `upcoming` — KILN_WORLD_AREA_* that work on this build and have not faulted.
-- kiln_world_area.h `KilnWorldAreaApi.keep` @16 `upcoming` — Takes a lease.
-- kiln_world_area.h `KilnWorldAreaApi.renew` @24 `upcoming` — A new end, 'seconds' from now (0: the default).
-- kiln_world_area.h `KilnWorldAreaApi.release` @32 `upcoming` — Ends it (END_RELEASED).
-- kiln_world_area.h `KilnWorldAreaApi.info` @40 `upcoming` — A lease, live or among the last 64 ended.
-- kiln_world_area.h `KilnWorldAreaApi.status` @48 `upcoming`
+- kiln_world_area.h `KilnWorldAreaApi.parts` @8 `0.2.42` — KILN_WORLD_AREA_* that work on this build and have not faulted.
+- kiln_world_area.h `KilnWorldAreaApi.keep` @16 `0.2.42` — Takes a lease.
+- kiln_world_area.h `KilnWorldAreaApi.renew` @24 `0.2.42` — A new end, 'seconds' from now (0: the default).
+- kiln_world_area.h `KilnWorldAreaApi.release` @32 `0.2.42` — Ends it (END_RELEASED).
+- kiln_world_area.h `KilnWorldAreaApi.info` @40 `0.2.42` — A lease, live or among the last 64 ended.
+- kiln_world_area.h `KilnWorldAreaApi.status` @48 `0.2.42`
 
 ## services/kiln_world_budget.h — service `kiln.world.budget`
 ### KilnWorldBudgetApi — 24 bytes

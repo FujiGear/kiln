@@ -16,7 +16,7 @@ void afterTick(uintptr_t) {} void worldLeft() {} void frame() { ++frames; }
 int overlayOpen = -1; void setOverlayOpen(bool open) { overlayOpen = open; } bool hasDraw() { return false; }
 bool tryLockDraw() { return false; } void drawLocked() {}
 void setSystemsAvailable(bool) {} void bindKiln(const KilnApi*, KilnOwner) {}
-void configure(const std::string&, Sink) {} void setGameBuild(uint32_t) {}
+void configure(const std::string&, Sink) {} int tested_builds = 0; void setGameBuild(uint32_t, bool tested) { tested_builds += tested; }
 std::vector<ModReport> reports; void (*reported)() = nullptr;
 std::vector<ModReport> modReports() { return reports; } void onModsReported(void (*fn)()) { reported = fn; }
 void queue(std::string) { if (throw_queue) throw std::runtime_error("queue failed"); ++queued; }
@@ -35,7 +35,12 @@ namespace hk { void setLog(Log) {} }
 namespace contracts {
 int checks = 0;
 const std::vector<Entry>& catalog() { static const std::vector<Entry> none; return none; }
-std::vector<Status> check(uintptr_t, uint32_t, const std::vector<Entry>&, bool) { ++checks; return {}; }
+int qualified = 0;  // entries the fake core's records qualify (its KilnApi has no feature: none)
+std::vector<Status> check(uintptr_t, const Qualified& q, const std::vector<Entry>&, bool) {
+    ++checks;
+    qualified += q && q("qualified/set.combat_xp");
+    return {};
+}
 void setChecked(std::vector<Status>) {}
 }
 namespace kset {
@@ -452,7 +457,7 @@ int main(int argc, char** argv) {
     on_ready(nullptr);
     loader_test::on_walk = {};
     check(g_running && g_modules.due(), "on_ready preserves a load during its startup scan");
-    check(contracts::checks > 0 && overlay_reason == "Dedicated server: No overlay", "on_ready checks the rule catalog and reports the overlay feature");
+    check(contracts::checks > 0 && contracts::qualified == 0 && rt::tested_builds == 0 && overlay_reason == "Dedicated server: No overlay", "on_ready checks the rule catalog and reports the overlay feature");
     {
         const int alive = alive_shutdowns;
         on_unload(nullptr);

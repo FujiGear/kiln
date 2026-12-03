@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "layout_fixture.h"
 // kiln.repl's watch and stats bookkeeping (no game; built with the service's own sources, run under plain Wine by
 // tests/run.sh) against a stand-in KilnApi whose kiln.hooks installs links (they are never called: there is no game):
 //   - a send hook kiln.hooks refuses makes stats_enable and watch answer KILN_ERR_UNAVAILABLE (kiln_repl.h), never OK
@@ -60,6 +61,7 @@ KilnResult KILN_CALL api_symbol(KilnStr, uintptr_t* out) {
     return KILN_OK;
 }
 KilnResult KILN_CALL api_constant(KilnStr name, int64_t* out) {
+    if (repl_layout_constant(std::string_view(name.ptr, name.len), out)) return KILN_OK;
     static const std::map<std::string, int64_t> values = {
         {"world.storage", 0xe179c0}, {"repl/world.objects", 0x15fd2a8}, {"repl/obj.stride", 0x125850}, {"repl/obj.client_ctx", 0x8},
         {"repl/obj.pred_ctx", 0x92c18}, {"repl/world.tick", 0xe17e9c}, {"repl/obj.count", 17}, {"net/gs.machines", 0x16a0}};

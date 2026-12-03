@@ -12,9 +12,9 @@ engine="$here/../../engine"
 for kind in asan tsan; do
   if [[ $kind == asan ]]; then san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined); else san=(-fsanitize=thread); fi
   "$cxx" -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -Wno-mismatched-new-delete "${san[@]}" -DKILN_ENGINE_GATE_TEST_POINTS \
-      -DKILN_BUILD_HOLD_TEST_POINTS -I"$engine" -I"$engine/include" -I"$engine/tests" -I"$here/../../../core/abi" \
+      -DKILN_BUILD_HOLD_TEST_POINTS -I"$engine" -I"$engine/../../third_party" -I"$engine/include" -I"$engine/tests" -I"$here/../../../core/abi" \
       "$here/voxel_tasks_test.cpp" "$here/../voxel_tasks.cpp" "$here/../voxel_tasks_hold.cpp" \
-      "$engine/engine.cpp" "$engine/identity.cpp" "$engine/resolve.cpp" "$engine/gate.cpp" "$engine/resource_guard.cpp" \
+      "$engine/engine.cpp" "$engine/profiles.cpp" "$engine/profile_image.cpp" "$engine/identity.cpp" "$engine/resolve.cpp" "$engine/gate.cpp" "$engine/resource_guard.cpp" \
       "$engine/invoke.cpp" "$engine/tests/host/memory_host.cpp" "$engine/tests/host/invoke_host.cpp" \
       -o "$out/voxel_tasks_test_$kind"
   TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/voxel_tasks_test_$kind"

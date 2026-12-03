@@ -1,6 +1,18 @@
 # Ui (Kiln.Ui): part 2 of 3
 
-## RenderTexture `upcoming` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
+## RenderStats — `Render.Stats`: handlers, frames posted, the time all handlers took (last frame and the slowest), handlers turned off, and the camera's state.
+- `RenderStats()`
+- `RenderStats(int Handlers, long Frames, double LastFrameMs, double MaxFrameMs, int Disabled, bool Camera, bool CameraValid, long CameraFrames)`
+- `Camera { get; init; } -> bool` — The game's camera is found on this build (`Render.CameraAvailable`).
+- `CameraFrames { get; init; } -> long` — Camera writes seen since the game started.
+- `CameraValid { get; init; } -> bool` — A camera was written lately (`RenderCamera.Valid`).
+- `Disabled { get; init; } -> int` — How many handlers were turned off (over budget, stalls or exceptions).
+- `Frames { get; init; } -> long` — Frames posted to them.
+- `Handlers { get; init; } -> int` — How many `RenderFrameEvent` handlers are subscribed.
+- `LastFrameMs { get; init; } -> double` — The time all handlers took in the last frame, in milliseconds.
+- `MaxFrameMs { get; init; } -> double` — The longest time all handlers took in one frame, in milliseconds.
+
+## RenderTexture `0.2.42` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
 - `Capture(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Asks for one capture of `area` (default: the whole picture) at Kiln's next overlay frame (a frame the budget has...
 - `CaptureEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Like `RenderTexture.Capture`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
 - `Captures { get; } -> long` — Captures completed into it.
@@ -22,13 +34,13 @@
 - `TryReadPixels(Span<byte> rgba) -> bool` — `RenderTexture.ReadPixels` into `rgba` (at least `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes); false...
 - `Width { get; } -> int` — Width in pixels (1..4096), fixed at creation.
 
-## RenderTextureReason `upcoming` — Why a `RenderTexture` is in its state, or why a capture was refused (`RenderTexture.Capture`).
+## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture was refused (`RenderTexture.Capture`).
 enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit
 
-## RenderTextureState `upcoming` — A `RenderTexture`'s state.
+## RenderTextureState `0.2.42` — A `RenderTexture`'s state.
 enum: Waiting, Ready, Ended, Failed, Unavailable
 
-## RenderTextureStats `upcoming` — `Render.TextureStats`: the render textures of every mod.
+## RenderTextureStats `0.2.42` — `Render.TextureStats`: the render textures of every mod.
 - `RenderTextureStats()`
 - `RenderTextureStats(bool Available, int Live, int Pending, long Bytes, long Captures, long Deferred, string Detail)`
 - `Available { get; init; } -> bool` — Textures and captures work now (`Render.TextureCapability`'s native side).
@@ -198,6 +210,20 @@ enum: End, AfterStats
 - `static Remove(string id) -> bool` — Takes your mod's entry `id` away; false when there was none.
 - `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
 - `static UnavailableReason { get; } -> string` — Why `GameHints.Available` is false, in plain words; empty when it is true.
+
+## Ui.GameScreenRows `upcoming` — A mod's rows on the game's own screens, drawn with the game's own widgets: value rows (a label and a value, with an optional next value) in a screen's stat list...
+- `static Available { get; } -> bool` — Rows can show on at least one screen (`GameScreenRows.Screens`).
+- `static CapabilityOf(HudScreen screen) -> string` — The capability row of `screen`: `ui.screen_rows.FlameAltar` for `HudScreen.FlameAltar`.
+- `const CapabilityPrefix = "ui.screen_rows." -> string` — The start of every screen's capability row: `ui.screen_rows.`, then the screen's name.
+- `static Clear() -> void` — Takes all of your mod's rows away (unloading the mod does too).
+- `static IsAvailable(HudScreen screen) -> bool` — Rows can show on `screen` (`GameScreenRows.Support`).
+- `const MaxRows = 8 -> int` — Rows of one kind on one screen at most, for your mod (a screen shows this many of a kind, every mod together).
+- `const MaxTextBytes = 128 -> int` — UTF-8 bytes of a label, value, next value or tooltip at most.
+- `static Remove(string id) -> bool` — Takes your mod's row `id` away (from the next UI frame on); false when there was none.
+- `static Screens { get; } -> IReadOnlyList<GameScreenRowSupport>` — The game's screens Kiln knows rows for on this game build, and what each takes now.
+- `static Set(string id, GameScreenRow row) -> GameHudResult` — Adds or replaces your mod's row `id`.
+- `static Support(HudScreen screen) -> GameScreenRowSupport` — What `screen` takes now; never null (a screen Kiln knows no rows for is not `GameScreenRowSupport.Available`, with...
+- `static UnavailableReason { get; } -> string` — Why `GameScreenRows.Available` is false, in plain words; empty when it is true.
 
 ## Ui.Inventory `0.2.12` — The game's own inventory slots (backpack, chests, stations): marks and clicks; panels beside the backpack and chest screens, and which of them is open with the...
 - `static AddChestButton(string caption, Action<InventoryScreen> handler) -> IDisposable` `0.2.17` — Adds a native game entry to the storage chest's action row, not a Kiln overlay panel.

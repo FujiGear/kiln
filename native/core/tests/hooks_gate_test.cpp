@@ -208,7 +208,7 @@ bool any_constant(std::string_view name, int64_t* out) { return constant(name, o
 std::vector<uintptr_t> scan_code(const Pattern&, size_t) { return {}; }
 bool hole_value_at(const Pattern&, uintptr_t, std::string_view, int64_t*) { return false; }
 bool load_fragment(std::string_view, const std::filesystem::path&, const std::filesystem::path&, FragmentSummary*,
-                   std::string*) {
+                   std::string*, KilnOwner) {
     return false;
 }
 bool unload_fragment(std::string_view) { return false; }

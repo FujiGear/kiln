@@ -44,6 +44,18 @@ Vfx.Preload(Boom);                                                              
 - **Entity ids.** On a joined client, ids aren't proven to match the server's. `PlayOn` sends id and position, and the client attaches only if its entity of that id
   stands within 10 m of the position, otherwise plays at the position.
 
+## Attachment slot mapping (since 0.2.0-dev.32.15)
+
+`Slot` values and the relay's slot byte are stable Kiln identifiers. Before client playback, all 36 slots
+(`Root` through `Generic19`) are looked up by name in the running game's `keen::AttachmentSlot` through `kiln.types`.
+A missing, ambiguous, unreadable or out-of-range name refuses that attachment, returns `VfxHandle.None` locally and
+logs the missing name; Kiln does not guess a joint from an old number. Position-only effects do not need this lookup.
+The relay keeps Kiln's identifiers, so the receiving client uses its own game's numbers, not the server's.
+Generated block programs that ask for a chest or VFX attachment transform also resolve the slot at content readiness.
+An unresolved slot leaves that program unregistered and reports the block and missing attachment name.
+These are request-local checks, not extra prerequisites of the broad `vfx.play` or `blocks.apply` features: a missing
+slot does not disable position-only playback, other resolved slots or unrelated block programs.
+
 ## Parameters
 Parameters given to a play go into the block the VFX starts with, over its defaults, as the game's own templates and sequences pass them, so a burst
 that spawns at once has them. The play line then ends in `N parameter(s) in its start block`. A name or type the VFX doesn't describe goes to the

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.markers' icon catalog on synthetic resources (no game bytes): chapter 04 §6 M13, the client half (the registry
 // and texture readers with their bounds checks, keys, aliases, the digest, resolve, warm-up, the fast-travel refusal and
-// the build-pair table), and SHA-256 against the FIPS 180-4 examples.
+// the build pair's question to the core), and SHA-256 against the FIPS 180-4 examples.
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -300,64 +300,10 @@ void holder_and_store() {
     CHECK_EQ(store.set_local(1, &s, &r), KILN_ERR_INVALID_ARGUMENT);
     holder.latch_changed("the registry changed");
     CHECK(!holder.map_verified() && holder.changed() && holder.map_reason() == "the registry changed");
-    // the verified pair of the dossier's builds
-    const BuildPair* p = pair_of_client("5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77");
-    CHECK(p && std::strcmp(p->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0);
-    CHECK(pair_of_server("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2") == p);
-    CHECK(pair_of_client("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2") == nullptr);
-    CHECK(pair_of_client("") == nullptr);
-    // game update 2026-12-01: server 27054986 and client 27054636 (the client's catalog read from a copy of its archive by
-    // tests/catalog_offline.cpp: 43 rows, 37 for the map, the same digest as the pair before)
-    const BuildPair* q = pair_of_client("9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c");
-    CHECK(q && q != p && std::strcmp(q->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0);
-    CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605") == q);
-    CHECK(pair_of_client("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605") == nullptr);
-    CHECK(pair_of_server("9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c") == nullptr);
-    // client hotfix 27063612 (20f1d447, the same game build; its catalog read the same way: 43 rows, 37 for the map, the same
-    // digest): a 27054986 server pairs with each of its two clients by the client's exe, not only with the first row
-    const BuildPair* h = pair_of_client("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d");
-    CHECK(h && h != q && h != p && std::strcmp(h->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0 &&
-          std::strcmp(h->server_exe, "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605") == 0);
-    CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
-                         "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == h);
-    CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
-                         "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c") == q);
-    CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
-                         "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77") == nullptr);
-    CHECK(pair_of_server("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
-                         "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == nullptr);
-    CHECK(pair_of_server("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == nullptr);
-    // server hotfix 27094742 (3eda8e4e, 2026-12-03; its game data byte-identical to 27054986's): it pairs with both
-    // clients of that game build by the link's client, with the same digest; each client still finds its first row
-    const BuildPair* s1 = pair_of_server("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
-                                         "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c");
-    const BuildPair* s2 = pair_of_server("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
-                                         "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d");
-    CHECK(s1 && s2 && s1 != s2 && s1 != q && s2 != h);
-    CHECK(s1 && std::strcmp(s1->client_exe, "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c") == 0 &&
-          std::strcmp(s1->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0);
-    CHECK(s2 && std::strcmp(s2->client_exe, "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == 0 &&
-          std::strcmp(s2->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0);
-    CHECK(pair_of_server("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
-                         "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77") == nullptr);
-    CHECK(pair_of_client("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956") == nullptr);
-    CHECK(pair_of_client("9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c") == q &&
-          pair_of_client("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == h);
-    // client hotfix 27093864 (12360f80, 2026-12-03; its icon registry and the 43 textures byte-identical to 27063612's, read
-    // the same way: 43 rows, 37 for the map, the same digest): it pairs with both servers of that game build
-    const BuildPair* n1 = pair_of_client("12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33");
-    CHECK(n1 && n1 != h && n1 != q && std::strcmp(n1->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0 &&
-          std::strcmp(n1->server_exe, "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605") == 0);
-    CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
-                         "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33") == n1);
-    const BuildPair* n2 = pair_of_server("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
-                                         "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33");
-    CHECK(n2 && n2 != n1 && n2 != s1 && n2 != s2 && std::strcmp(n2->client_exe, "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33") == 0 &&
-          std::strcmp(n2->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0);
-    CHECK(pair_of_server("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
-                         "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33") == nullptr);
-    CHECK(pair_of_server("12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33") == nullptr);
-    CHECK(pair_of_client("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == h);
+    // the verified pairs are build record data (since 0.2.0-dev.32.15: map_pair_test.py checks the records); the glue asks
+    // the core this question
+    CHECK(map_pair_query(std::string(64, '2'), std::string(64, 'c')) ==
+          "qualified/markers.map_pair/" + std::string(64, '2') + "/" + std::string(64, 'c'));
     kmk_test::end("M13: warm-up refusal, world-only without a catalog, fast travel refused, the build pair");
 }
 

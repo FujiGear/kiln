@@ -168,6 +168,40 @@ enum: Star, Diamond, Dot
 - `StationWorkshop { get; init; } -> uint` — The game's `keen::WorkshopId` of the crafting station the player uses; 0 when none.
 - `Target { get; init; } -> EntityId` `0.2.12` — The entity the open screen is about, on the screens the game draws as a chest-style transfer screen: a storage...
 
+## GameScreenRow `upcoming` — A mod's row on one of the game's own screens (`GameScreenRows`).
+- `GameScreenRow(HudScreen screen, UiText label)` — A row on `screen` with this label.
+- `DisplayName { get; } -> string` — The label in the game's language now; never null.
+- `Kind { get; } -> GameScreenRowKind` — `GameScreenRowKind.Action` with `GameScreenRow.OnPress`, else `GameScreenRowKind.Value`.
+- `Label { get; } -> UiText` — The label: literal (not a localization key), one per game language if you like (`UiText.Of`).
+- `Next { get; init; } -> Func<GameScreen, string?>?` — A value row's next value (what the value becomes, as the game shows on its upgrade page), drawn with the game's...
+- `OnPress { get; init; } -> Action<GameScreen>?` — Makes the row an action row: called (on the game's UI thread, as your mod) after the UI frame in which the player...
+- `Order { get; init; } -> int` — Your mod's rows on a screen are ordered by this (lower first, then in the order they were set).
+- `Place { get; init; } -> GameScreenRowPlace` — Before or after the game's own rows of its kind.
+- `Screen { get; } -> HudScreen` — The game's screen the row is on.
+- `Tooltip { get; init; } -> UiText?` — A tooltip for the row: only on a screen whose own rows have one (`GameScreenRowSupport.Tooltips`; no screen's do...
+- `Value { get; init; } -> Func<GameScreen, string?>?` — A value row's value, asked once a UI frame while the screen shows (on the game's UI thread, as your mod; keep it short).
+- `When { get; init; } -> Func<GameScreen, bool>?` — Shows the row only while this answers true (asked once a UI frame while the screen shows, as your mod).
+
+## GameScreenRowKind `upcoming` — What a row on a game screen is (`GameScreenRow.Kind`).
+enum: Value, Action
+
+## GameScreenRowPlace `upcoming` — Where a row goes on its screen, beside the game's own rows of its kind.
+enum: After, Before
+
+## GameScreenRowSupport `upcoming` — What one of the game's screens takes on this game build (`GameScreenRows.Screens`).
+- `ActionPlaces { get; } -> IReadOnlyList<GameScreenRowPlace>` — Where an action row may go.
+- `ActionRows { get; } -> bool` — It takes action rows (`GameScreenRowKind.Action`).
+- `Available { get; } -> bool` — Rows can show on it now (its capability row `GameScreenRowSupport.Capability` is on and kiln-core found its sites on...
+- `Capability { get; } -> string` — The screen's capability row: `ui.screen_rows.` and the screen's name.
+- `DisplayName { get; } -> string` — The screen's name; never null.
+- `MaxRows { get; } -> int` — Rows of one kind the screen shows at most, every mod together (the first set first).
+- `NextValues { get; } -> bool` — Its value rows can show a next value (`GameScreenRow.Next`).
+- `Screen { get; } -> HudScreen` — The screen.
+- `Tooltips { get; } -> bool` — Its rows carry a tooltip (`GameScreenRow.Tooltip`).
+- `UnavailableReason { get; } -> string` — Why `GameScreenRowSupport.Available` is false, in plain words; empty when it is true.
+- `ValuePlaces { get; } -> IReadOnlyList<GameScreenRowPlace>` — Where a value row may go.
+- `ValueRows { get; } -> bool` — It takes value rows (`GameScreenRowKind.Value`).
+
 ## GameTextStyle `0.2.35` — Named game text appearances for `RenderDraw.GameText`.
 enum: None, PlayerName, MapPlayerName, MapLabel, PlaceName, BossName, Title, Notice, Hint
 
@@ -404,15 +438,15 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `static Available { get; } -> bool` — Render events and drawing work in this process (a game client with Kiln's overlay).
 - `static Camera { get; } -> RenderCamera` — The latest camera.
 - `static CameraAvailable { get; } -> bool` — The game's camera is found on this build (world drawing works).
-- `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `upcoming` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
+- `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
 - `static FieldOfViewIsHorizontal { get; set; } -> bool` — Calibration: read the camera's field of view as horizontal instead of vertical.
 - `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.
-- `const TextureCapability = "ui.render_texture" -> string` `upcoming` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
-- `static TexturesAvailable { get; } -> bool` `upcoming` — `Render.TextureCapability` is available now.
-- `static TextureStats { get; } -> RenderTextureStats?` `upcoming` — Every mod's render textures together, and why they are off; null without kiln.render v6.
-- `const WorldImageCapability = "ui.world_image" -> string` `upcoming` — Images on planes in the world (`WorldDraw.Image`) and four-cornered image draws (`RenderDraw.ImageQuad`)...
-- `static WorldImagesAvailable { get; } -> bool` `upcoming` — `Render.WorldImageCapability` is available now.
+- `const TextureCapability = "ui.render_texture" -> string` `0.2.42` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
+- `static TexturesAvailable { get; } -> bool` `0.2.42` — `Render.TextureCapability` is available now.
+- `static TextureStats { get; } -> RenderTextureStats?` `0.2.42` — Every mod's render textures together, and why they are off; null without kiln.render v6.
+- `const WorldImageCapability = "ui.world_image" -> string` `0.2.42` — Images on planes in the world (`WorldDraw.Image`) and four-cornered image draws (`RenderDraw.ImageQuad`)...
+- `static WorldImagesAvailable { get; } -> bool` `0.2.42` — `Render.WorldImageCapability` is available now.
 
 ## RenderCamera — The game's camera: where it is, where it looks, its lens.
 - `RenderCamera()` — A camera for tests and tools.
@@ -436,7 +470,7 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Up { get; } -> Vector3` — The camera's up direction (unit vector, world space).
 - `Valid { get; } -> bool` — A camera was written in the last half second (in game).
 
-## RenderCaptureArea `upcoming` — The part of the game's presented picture a capture copies, in 0..1 of its width and height (top left is 0, 0), stretched over the whole texture.
+## RenderCaptureArea `0.2.42` — The part of the game's presented picture a capture copies, in 0..1 of its width and height (top left is 0, 0), stretched over the whole texture.
 - `RenderCaptureArea()`
 - `RenderCaptureArea(float X0, float Y0, float X1, float Y1)`
 - `static Centered(float pictureWidth, float pictureHeight, int textureWidth, int textureHeight) -> RenderCaptureArea` — The largest part of a `pictureWidth` x `pictureHeight` picture with the texture's aspect ratio (`textureWidth` x...
@@ -458,8 +492,8 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Image(UiImage image, float x0, float y0, float x1, float y1, Color? tint = null) -> void` — An image (`Ui.LoadImage`, a PNG in your mod, or an item's icon from `Ui.ItemImage`) stretched over the rectangle.
 - `ImageCentered(UiImage image, float x, float y, float width = 0, float height = 0, Color? tint = null) -> void` — An image centred on (x, y), `width` x `height` pixels (0 = its own size).
 - `ImagePart(UiImage image, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, Color? tint = null) -> void` `0.2.8` — Part of an image over the rectangle (since 0.2.0-dev.29.16): (`u0`, `v0`) to (`u1`, `v1`) in texture coordinates...
-- `ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color? tint = null) -> void` `upcoming` — An image over any four-cornered area (since 0.2.0-dev.32.14): its top left, top right, bottom right and bottom left...
-- `ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD, Color? tint = null) -> void` `upcoming` — `RenderDraw.ImageQuad` with each corner's texture coordinates (0..1 across the image): part of an image on the quad.
+- `ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color? tint = null) -> void` `0.2.42` — An image over any four-cornered area (since 0.2.0-dev.32.14): its top left, top right, bottom right and bottom left...
+- `ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD, Color? tint = null) -> void` `0.2.42` — `RenderDraw.ImageQuad` with each corner's texture coordinates (0..1 across the image): part of an image on the quad.
 - `ImageTrimmed(UiImage image, float x0, float y0, float x1, float y1, Color? tint = null) -> void` `0.2.8` — An image over the rectangle like `RenderDraw.Image`, but only its art (since 0.2.0-dev.29.16): the transparent...
 - `Line(Vector2 a, Vector2 b, Color color, float thickness = 1) -> void` — A line from `a` to `b` in pixels.
 - `Line(float x0, float y0, float x1, float y1, Color color, float thickness = 1) -> void` — A line from (x0, y0) to (x1, y1) in pixels.
@@ -485,15 +519,3 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Width { get; } -> float` — Screen size in pixels.
 - `World { get; } -> WorldDraw` — Drawing at world positions with `RenderFrameEvent.Camera`.
 - `WorldOverMenus { get; } -> WorldDraw` `0.2.17` — Drawing at world positions like `RenderFrameEvent.World`, but also while a game menu (map, inventory, crafting, ...)...
-
-## RenderStats — `Render.Stats`: handlers, frames posted, the time all handlers took (last frame and the slowest), handlers turned off, and the camera's state.
-- `RenderStats()`
-- `RenderStats(int Handlers, long Frames, double LastFrameMs, double MaxFrameMs, int Disabled, bool Camera, bool CameraValid, long CameraFrames)`
-- `Camera { get; init; } -> bool` — The game's camera is found on this build (`Render.CameraAvailable`).
-- `CameraFrames { get; init; } -> long` — Camera writes seen since the game started.
-- `CameraValid { get; init; } -> bool` — A camera was written lately (`RenderCamera.Valid`).
-- `Disabled { get; init; } -> int` — How many handlers were turned off (over budget, stalls or exceptions).
-- `Frames { get; init; } -> long` — Frames posted to them.
-- `Handlers { get; init; } -> int` — How many `RenderFrameEvent` handlers are subscribed.
-- `LastFrameMs { get; init; } -> double` — The time all handlers took in the last frame, in milliseconds.
-- `MaxFrameMs { get; init; } -> double` — The longest time all handlers took in one frame, in milliseconds.

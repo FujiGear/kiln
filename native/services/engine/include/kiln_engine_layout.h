@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.engine's validated per-build layout (internal; filled only by the generated profiles.g.h).
+// kiln.engine's validated per-build layout (internal; filled by the runtime JSON loader since 0.2.0-dev.32.15).
+// profiles.g.h supplies the legacy layout oracle only to host tests; production does not include it.
 // Adapted from ShroudForge (MIT, Copyright (c) 2026 bonsaibauer),
 // modules/game-runtime/native/engine-context/engine_context_state.h:21-63 (WriteLayout, ResourceWriteLayout, Layout),
 // engine_owners.h:26-48 (EcsLayout, EntityCommandQueueLayout, BuildingPropSpawnLayout) and
