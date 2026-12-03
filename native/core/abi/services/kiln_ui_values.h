@@ -361,7 +361,8 @@ typedef struct KilnUiGemForgeSource {
 typedef struct KilnUiGemForgePayer {
     uint32_t size;          /* sizeof(KilnUiGemForgePayer) */
     uint8_t group;          /* 1.. */
-    uint8_t player_first;   /* the player's own count is added (the player pays first, then the group) */
+    uint8_t player_first;   /* the player pays first, then the group: on client 26430625 the player's own count is
+                               added; since client 27054636 the larger of the game's count and the group's is shown */
     uint8_t reserved[2];    /* 0 */
     uint32_t item;          /* the material */
     uint32_t count;         /* how many the group's containers hold */
