@@ -418,9 +418,10 @@ void* hk_knowledge_points(KnowledgePointsResult* out, const uint8_t* sys, const 
             if (count && rewards >= res)
                 if (const KilnAssetsInternalApi* carry = g_assets_internal.load(std::memory_order_acquire)) {
                     if (carry->header.size >= offsetof(KilnAssetsInternalApi, carry_scalars) + sizeof(void*) && carry->carry_scalars &&
-                        g_rewards_declared.exchange(res, std::memory_order_acq_rel) != res)
+                        g_rewards_declared.load(std::memory_order_acquire) != res &&
                         carry->carry_scalars(res, static_cast<size_t>(rewards - res) + static_cast<size_t>(g_reward_amount), 1,
-                                             static_cast<size_t>(g_reward_stride), count);
+                                             static_cast<size_t>(g_reward_stride), count))
+                        g_rewards_declared.store(res, std::memory_order_release);  // ready only after a successful declaration
                     carry->carry_now(res, static_cast<size_t>(rewards - res), size_t{count} * static_cast<size_t>(g_reward_stride));
                 }
             const uint64_t cap = *reinterpret_cast<const uint64_t*>(block + L.know_cap);

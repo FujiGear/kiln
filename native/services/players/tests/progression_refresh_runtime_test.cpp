@@ -303,11 +303,14 @@ void wide_sum_reads_effective_resource() {
     // and declares the amounts numeric scalars, once per copy (what kiln.assets carries where kiln.types has no map)
     static size_t declared_offset = 0, declared_length = 0, declared_stride = 0, declared_count = 0;
     static int declared_calls = 0;
+    static bool declared_published_early = false;
     carry.carry_scalars = +[](const void* d, size_t offset, size_t length, size_t stride, size_t count) -> uint32_t {
         if (d == carry_data || !carry_data) declared_offset = offset, declared_length = length, declared_stride = stride, declared_count = count;
+        declared_published_early |= g_rewards_declared.load(std::memory_order_acquire) == d;
         ++declared_calls;
         return 1;
     };
+    g_rewards_declared.store(nullptr);
     g_assets_internal.store(&carry);
     hk_knowledge_points(&out, sys, &entity);
     CHECK(carry_calls == 1 && carry_data == bytes.data() && carry_offset == 16 && carry_length == 78 * sizeof(Reward));
@@ -315,6 +318,14 @@ void wide_sum_reads_effective_resource() {
     CHECK(declared_calls == 1 && declared_offset == 16 + 4 && declared_length == 1 && declared_stride == sizeof(Reward) && declared_count == 78);
     hk_knowledge_points(&out, sys, &entity);
     CHECK(carry_calls == 2 && declared_calls == 1);  // declared once for the copy
+    CHECK(!declared_published_early);  // another reader must not skip declaration before this callback finishes
+    static int declaration_attempts = 0;
+    carry.carry_scalars = +[](const void*, size_t, size_t, size_t, size_t) -> uint32_t { return ++declaration_attempts > 1; };
+    g_rewards_declared.store(nullptr);
+    hk_knowledge_points(&out, sys, &entity);
+    CHECK(g_rewards_declared.load() != bytes.data());  // a refused declaration is not cached as ready
+    hk_knowledge_points(&out, sys, &entity);
+    CHECK(declaration_attempts == 2 && g_rewards_declared.load() == bytes.data());
     g_assets_internal.store(nullptr);
     block[0] = 0; hk_knowledge_points(&out, sys, &entity);
     CHECK(out.error == 1 && out.value == 0 && out.reserved == 0);
