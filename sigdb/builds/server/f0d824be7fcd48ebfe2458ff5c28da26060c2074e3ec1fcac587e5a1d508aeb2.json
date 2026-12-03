@@ -44,8 +44,8 @@
     }
   },
   "declared": {
-    "symbols": 1039,
-    "constants": 1096,
+    "symbols": 1075,
+    "constants": 1119,
     "features": 261
   },
   "features": {
@@ -948,6 +948,7 @@
     "ui/EntityCheckDaytimeLockCall": "0xa3d40",
     "ui/EntityCheckDaytimeNight": "0x94bee0",
     "ui/EntityCheckDaytimeRange": "0x949eb0",
+    "ui/EntityCheckEventWalk": "0x34620",
     "ui/EntityCheckGeometry": "0xa323c",
     "ui/EntityCheckGeometryExit": "0xa36da",
     "ui/EntityCheckGuidToSeq": "0x40720",
@@ -964,6 +965,7 @@
     "ui/EntityCheckQueryHook": "0xa7a32",
     "ui/EntityCheckRefusal": "0xa36da",
     "ui/EntityCheckSequence": "0x9327c0",
+    "ui/EntityCheckSpark": "0xa2e42",
     "ui/EntityCheckToggleLock": "0xa3d10",
     "ui/EntityCheckToggleLockCall": "0xa3d10",
     "ui/EntityCheckTracks": "0xa3083",
@@ -1988,7 +1990,11 @@
     "types/events.map": "0xe16db8",
     "types/events.streams": "0x7b9e58",
     "ui/entity_check.block": "0xa0",
+    "ui/entity_check.buff_enable": "0x64",
+    "ui/entity_check.daytime_enable": "0xa0",
     "ui/entity_check.dyn_used": "0x1",
+    "ui/entity_check.event_payload": "0x4",
+    "ui/entity_check.event_stride": "0xc",
     "ui/entity_check.lock_item": "0x10",
     "ui/entity_check.lock_permission": "0x14",
     "ui/entity_check.lock_success": "0xe0",
@@ -2000,7 +2006,10 @@
     "ui/entity_check.player": "0xf90",
     "ui/entity_check.seq_count": "0x14",
     "ui/entity_check.seq_tracks": "0x10",
+    "ui/entity_check.spark_out": "0x1e",
     "ui/entity_check.toggle_extinguished": "0x10",
+    "ui/entity_check.track_event_count": "0x4",
+    "ui/entity_check.track_stride": "0x48",
     "world.jobs": "0xe17960",
     "world.singleton_map": "0x7462f8",
     "world.singleton_map.bits": "0x746300",
@@ -5233,6 +5242,7 @@
         "ui/EntityCheckDaytimeLockCall": "static",
         "ui/EntityCheckDaytimeNight": "static",
         "ui/EntityCheckDaytimeRange": "static",
+        "ui/EntityCheckEventWalk": "static",
         "ui/EntityCheckGeometry": "static",
         "ui/EntityCheckGeometryExit": "static",
         "ui/EntityCheckGuidToSeq": "static",
@@ -5249,13 +5259,18 @@
         "ui/EntityCheckQueryHook": "static",
         "ui/EntityCheckRefusal": "static",
         "ui/EntityCheckSequence": "static",
+        "ui/EntityCheckSpark": "static",
         "ui/EntityCheckToggleLock": "static",
         "ui/EntityCheckToggleLockCall": "static",
         "ui/EntityCheckTracks": "static"
       },
       "constants": {
         "ui/entity_check.block": "static",
+        "ui/entity_check.buff_enable": "static",
+        "ui/entity_check.daytime_enable": "static",
         "ui/entity_check.dyn_used": "static",
+        "ui/entity_check.event_payload": "static",
+        "ui/entity_check.event_stride": "static",
         "ui/entity_check.lock_item": "static",
         "ui/entity_check.lock_permission": "static",
         "ui/entity_check.lock_success": "static",
@@ -5267,7 +5282,10 @@
         "ui/entity_check.player": "static",
         "ui/entity_check.seq_count": "static",
         "ui/entity_check.seq_tracks": "static",
-        "ui/entity_check.toggle_extinguished": "static"
+        "ui/entity_check.spark_out": "static",
+        "ui/entity_check.toggle_extinguished": "static",
+        "ui/entity_check.track_event_count": "static",
+        "ui/entity_check.track_stride": "static"
       },
       "features": {
         "ui.entity_check": "static"
