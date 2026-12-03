@@ -39,8 +39,8 @@ internal static unsafe class KnowledgeNative
         public uint Target, Id;
         public int Status;
         public uint Steps, Before, After;
-        public byte Changed;
-        public fixed byte Reserved[7];
+        public byte Changed, Experience, ExperienceDropped;  // the two since 0.2.0-dev.32.13
+        public fixed byte Reserved[5];
         public ulong Step;
         public fixed byte Reason[128];
     }
@@ -216,6 +216,55 @@ internal static unsafe class KnowledgeNative
     /// says how many members it has).</summary>
     internal static RosterTable* Roster(Table* t) =>
         t != null && sizeof(NpcUnlockReply) == 40 && t->Header.Size >= (uint)sizeof(RosterTable) ? (RosterTable*)t : null;
+
+    // Shared progression (appended in 0.2.0-dev.32.13; kiln_knowledge.h "shared progression").
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct CatchUpRequest
+    {
+        public uint Size, Target;
+        public Entry* Entries;
+        public uint Count, Flags, PerStep, QueueBelow;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct CatchUpStatus
+    {
+        public uint Size, State;
+        public ulong Id;
+        public uint Target, Entries, Reached, Raised, Skipped, Applied, Failed, ExperienceDropped, Steps, Reserved;
+        public ulong SubmittedStep, FinishedStep;
+        public fixed byte Reason[128];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ShareStatus
+    {
+        public uint Size;
+        public byte NoExperience, Objects, CatchUp, Guard;
+        public uint WorldObjects, PlayerObjects, CatchUps, QueueLimit, GuardedIds, Reserved;
+        public ulong ExperienceDropped, ExperienceWithheld, CatchUpGrants;
+        public fixed byte Reason[160];
+    }
+
+    /// <summary>The table with the shared-progression members appended in 0.2.0-dev.32.13 (share_status ..
+    /// experience_guard at 264 .. 312). Null from <see cref="Share"/> on an older kiln.knowledge.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ShareTable
+    {
+        public RosterTable V29;
+        public delegate* unmanaged[Cdecl]<ShareStatus*, int> ShareStatusFn;
+        public delegate* unmanaged[Cdecl]<uint, uint> ObjectCount;
+        public delegate* unmanaged[Cdecl]<uint, uint, Info*, int> ObjectAt;
+        public delegate* unmanaged[Cdecl]<ulong, CatchUpRequest*, ulong*, int> CatchUpStart;
+        public delegate* unmanaged[Cdecl]<ulong, CatchUpStatus*, int> CatchUpStatusFn;
+        public delegate* unmanaged[Cdecl]<ulong, int> CatchUpCancel;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint*, uint, int> ExperienceGuard;
+    }
+
+    /// <summary>The shared-progression members, or null when kiln.knowledge is missing or older than 0.2.0-dev.32.13.</summary>
+    internal static ShareTable* Share(Table* t) =>
+        t != null && sizeof(CatchUpRequest) == 32 && sizeof(CatchUpStatus) == 200 && sizeof(ShareStatus) == 216 &&
+        t->Header.Size >= (uint)sizeof(ShareTable) ? (ShareTable*)t : null;
 
     internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5,
         Internal = 7;

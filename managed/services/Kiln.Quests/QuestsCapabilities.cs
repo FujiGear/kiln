@@ -14,7 +14,11 @@ internal static unsafe class QuestsCaps
     /// <summary>The sigdb features kiln.knowledge serves.</summary>
     public static readonly string[] Features =
         ["quests.knowledge", "quests.journal", "quests.dialogue", "quests.npc", "quests.changes", "quests.client_input",
-         "quests.npc_pages"];
+         "quests.npc_pages", "quests.grant_no_xp", "quests.objects"];
+
+    /// <summary>Shared progression's native rows (0.2.0-dev.32.13, reported by kiln-quests.dll with its table):
+    /// <see cref="Knowledge.CatchUp"/> and <see cref="KnowledgeScope.WithholdExperience"/>.</summary>
+    private static readonly string[] ShareRows = ["quests.catch_up", "quests.experience_guard"];
 
     /// <summary>The server world's roster snapshots (<see cref="NativeQuests.GetServerRosterWorld"/>,
     /// <see cref="NativeQuests.GetUnlock"/>; native row, since 0.2.0-dev.29).</summary>
@@ -57,6 +61,14 @@ internal static unsafe class QuestsCaps
                 : (CapabilityReason.ServiceOlder, "this kiln.knowledge has no roster reads (update Kiln)");
             foreach (var row in RosterRows) ServiceCaps.Static(row, false, rosterReason, rosterText, Service);
         }
+        // shared progression's rows: an older kiln.knowledge has none, so nobody would report them
+        if (KnowledgeNative.Share(t) == null)
+        {
+            var (shareReason, shareText) = t == null
+                ? (CapabilityReason.ServiceMissing, "kiln.knowledge is not loaded")
+                : (CapabilityReason.ServiceOlder, "this kiln.knowledge has no shared progression (update Kiln)");
+            foreach (var row in ShareRows) ServiceCaps.Static(row, false, shareReason, shareText, Service);
+        }
         if (t == null)
         {
             ServiceCaps.LowerFeatures(Service, Features);
@@ -74,6 +86,17 @@ internal static unsafe class QuestsCaps
         if (s.Npc == 0) ServiceCaps.LowerOff("quests.npc", CapabilityReason.Faulted, text);
         if (s.Dialogue == 0) ServiceCaps.LowerOff("quests.dialogue", CapabilityReason.Faulted, text);
         if (s.ClientInput == 0) ServiceCaps.LowerOff("quests.client_input", CapabilityReason.Faulted, text);
+        if (Knowledge.ShareStatus is { } share)
+        {
+            var shareText = "kiln.knowledge: " + (share.Reason.Length > 0 ? share.Reason : "this part is off on this build (see kiln.log)");
+            if (!share.GrantWithoutExperience) ServiceCaps.LowerOff("quests.grant_no_xp", CapabilityReason.Faulted, shareText);
+            if (!share.Objects) ServiceCaps.LowerOff("quests.objects", CapabilityReason.Faulted, shareText);
+        }
+        else
+        {
+            ServiceCaps.LowerOff("quests.grant_no_xp", CapabilityReason.ServiceOlder, "this kiln.knowledge has no shared progression (update Kiln)");
+            ServiceCaps.LowerOff("quests.objects", CapabilityReason.ServiceOlder, "this kiln.knowledge has no shared progression (update Kiln)");
+        }
     }
 
     /// <summary>The exception a roster read throws when its row is off.</summary>

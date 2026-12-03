@@ -231,6 +231,13 @@ enum: VanityHead, VanityUpperBody, VanityArms, VanityLowerBody, VanityFeet, Armo
 - `Sequence { get; init; } -> ulong` — kiln.players' running event number.
 - `Step { get; init; } -> ulong` — The server-world step the event was seen in.
 
+## PlayerExperienceGainedEvent `upcoming` — The game announced XP for a player: its own XP-gained event, which every source sends (knowledge such as lore and exploration, quests, combat, mining, item sets, and...
+- `Amount { get; } -> uint` — The XP the game announced.
+- `Entity { get; } -> EntityId` — The player's entity.
+- `Player { get; } -> Player?` — The player (null if they left in the meantime).
+- `Source { get; } -> ExperienceSource` — What it was for, as the game says (the label the HUD shows).
+- `Step { get; } -> ulong` — The server-world step it was seen in.
+
 ## PlayerGlideEvent — A player started or stopped gliding.
 - `Duration { get; } -> TimeSpan` — How long the glide lasted (wall time); zero at the start.
 - `Ended { get; } -> bool` — The glide ended (`PlayerGlideEvent.Started` is false).
@@ -586,6 +593,7 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 - `ProgressionStatus(bool Levels, bool Skills, bool SkillKnowledge, bool ExperienceEvents, bool Program, bool World, int TreeNodes, int KnowledgeEntries, int KnowledgePlusOne, int LevelCap, int SkillPointsPerLevel, int Pending, ulong Submitted, ulong Applied, ulong Failed, ulong ProgramUpdates, string Reason)`
 - `Applied { get; init; } -> ulong` — Requests applied so far.
 - `ExperienceEvents { get; init; } -> bool` — The game's experience-gained event is sent for `Progression.AddExperience`.
+- `ExperienceGains { get; init; } -> bool` `upcoming` — The game's XP gains are seen: `PlayerExperienceGainedEvent` is posted (capability `players.xp_gained`).
 - `Failed { get; init; } -> ulong` — Requests that failed so far.
 - `KnowledgeEntries { get; init; } -> int` — How many skill-point knowledge reward entries the game has.
 - `KnowledgePlusOne { get; init; } -> int` — Of those, how many give +1 (a diagnostic count; `Progression.GiveSkillPoints` also uses larger rewards).

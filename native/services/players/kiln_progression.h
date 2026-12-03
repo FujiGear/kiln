@@ -146,6 +146,12 @@ typedef struct KilnProgressionRequest {
 enum {
     KILN_PROG_EVENT_LEVEL = 1,  /* level changed: old_value -> new_value */
     KILN_PROG_EVENT_SKILLS = 2, /* the unlocked nodes changed: old/new = points spent */
+    /* Since 0.2.0-dev.32.13 (status xp_gained): the game announced XP for a player (its XPGainedEvent, which every XP
+     * source sends: knowledge, quests, combat, mining, item sets, and Kiln's add_experience): old_value = the amount,
+     * new_value = the source (ExperienceSourceType: 0 None, 1 Exploration, 2 Lore, 3 Quest, 4 Combat, 5 Mining,
+     * 6 ItemSetCompleted), request 0. After the fact (seen in the step it was sent, or the next): it cannot be refused
+     * here; kiln.knowledge's experience_guard withholds knowledge XP before it is paid. */
+    KILN_PROG_EVENT_EXPERIENCE = 3, /* kiln-game-value: not a game value: Kiln's own event kind */
 };
 
 typedef struct KilnProgressionEvent {
@@ -165,7 +171,9 @@ typedef struct KilnProgressionStatus {
     uint8_t events;          /* 1: XPGainedEvent is sent (players.progression_events) */
     uint8_t program;         /* 1: kiln_players_progression runs */
     uint8_t world;           /* 1: the server world's singletons were found */
-    uint8_t reserved8[2];
+    uint8_t xp_gained;       /* since 0.2.0-dev.32.13: 1 = KILN_PROG_EVENT_EXPERIENCE events come (players.xp_gained and
+                                the reader program kiln_players_xp_gained is accepted) */
+    uint8_t reserved8;
     uint32_t tree_nodes;     /* nodes of the skill tree */
     uint32_t knowledge_entries; /* skill-point knowledge reward entries */
     uint32_t knowledge_plus1;   /* of them +1 (diagnostic count) */
@@ -256,8 +264,8 @@ typedef struct KilnProgressionApi {
     /* The result of a request: KILN_OK and *out, KILN_ERR_NOT_FOUND while it is pending (or long gone: the last 64
      * results are kept). */
     KilnResult(KILN_CALL* result)(uint64_t request, KilnProgressionResult* out);
-    /* Events with seq > after_seq from a ring of the last 64 (level and skill changes of players in game, seen in the
-     * snapshots every 8 steps and after Kiln's own changes). */
+    /* Events with seq > after_seq from a ring of the last 1024 (64 before 0.2.0-dev.32.13): level and skill changes of
+     * players in game, seen in the snapshots every 8 steps and after Kiln's own changes, and the game's XP gains. */
     KilnResult(KILN_CALL* events)(uint64_t after_seq, KilnProgressionEvent* out, uint32_t capacity, uint32_t* out_count);
     uint64_t(KILN_CALL* last_seq)(void);
     /* Diagnostics, tick thread: the game's experience a level needs, and its level cap. */

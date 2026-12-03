@@ -182,6 +182,15 @@ public sealed record KnowledgeResult(ulong Request, KnowledgeOp Op, EntityId Tar
     // IKilnResult's reason is null when the change was applied; this record's own Reason may still carry a note then.
     string? IKilnResult.Reason => Ok ? null : Reason;
 
+    /// <summary>For a grant: the XP entries the game queued for it (one per player whose player object with an
+    /// experience value changed: 0 or 1 for a player grant). 0 when the build does not say
+    /// (<see cref="KnowledgeShareStatus.GrantWithoutExperience"/>). Since 0.2.0-dev.32.13.</summary>
+    public int ExperienceQueued { get; init; }
+
+    /// <summary>For a grant made with <see cref="KnowledgeGrantOptions.SuppressExperience"/>: true when its XP entries
+    /// were taken out again before the game paid them. Since 0.2.0-dev.32.13.</summary>
+    public bool ExperienceDropped { get; init; }
+
     /// <summary>The change and the values around it, or the failure and its reason.</summary>
     public override string ToString() => Ok
         ? $"{Op} 0x{Id:x8}: {Before} -> {After}{(Reason.Length > 0 ? $" ({Reason})" : "")}"
@@ -265,7 +274,7 @@ public sealed record KnowledgeNpc(int Index, string DebugName, uint NpcId, uint 
 /// <summary>The knowledge of one target: the world (<see cref="Knowledge.World"/>) or one player
 /// (<see cref="Knowledge.For(EntityId)"/>). Ids are given as numbers or names ("npc:NPC_Workshop_Bard01.unlock",
 /// "quest:0x8755c335", "0x88b160c1"; see <see cref="Knowledge.Resolve"/>).</summary>
-public sealed class KnowledgeScope
+public sealed partial class KnowledgeScope
 {
     internal KnowledgeScope(EntityId target) => Target = target;
 
@@ -337,7 +346,7 @@ public sealed class KnowledgeScope
 /// knowledge update; the task completes on the tick thread right after that step. Game reasons (player left, already
 /// set) come back as <see cref="KnowledgeResult.Ok"/> = false / <see cref="KnowledgeResult.Changed"/> = false, never as
 /// an exception; unknown ids and bad arguments throw.</remarks>
-public static unsafe class Knowledge
+public static unsafe partial class Knowledge
 {
     /// <summary>True when kiln.knowledge is loaded (see <see cref="Status"/> for its parts).</summary>
     public static bool Available => KnowledgeNative.T != null;
@@ -664,7 +673,7 @@ public static unsafe class Knowledge
     [RequiresCapability("kiln.knowledge")]
     public static Task<KnowledgeResult> Submit(KnowledgeOp op, EntityId target, uint id, uint value) => Submit(op, target, id, value, 0);
 
-    private static Task<KnowledgeResult> Submit(KnowledgeOp op, EntityId target, uint id, uint value, uint flags)
+    internal static Task<KnowledgeResult> Submit(KnowledgeOp op, EntityId target, uint id, uint value, uint flags)
     {
         var t = KnowledgeNative.Require(op.ToString());
         var req = new KnowledgeNative.Request
@@ -723,7 +732,10 @@ public static unsafe class Knowledge
             }
             lock (Lock) Waiting.Remove(id);
             tcs.TrySetResult(new KnowledgeResult(id, op, new EntityId(r.Target), r.Id, r.Status == KnowledgeNative.Ok,
-                KnowledgeNative.Code(r.Status), r.Before, r.After, r.Changed != 0, (int)r.Steps, KnowledgeNative.Text(r.Reason, 128)));
+                KnowledgeNative.Code(r.Status), r.Before, r.After, r.Changed != 0, (int)r.Steps, KnowledgeNative.Text(r.Reason, 128))
+            {
+                ExperienceQueued = r.Experience, ExperienceDropped = r.ExperienceDropped != 0,
+            });
         }
     }
 

@@ -1,4 +1,251 @@
-# Quests (Kiln.Quests): part 2 of 2
+# Quests (Kiln.Quests): part 2 of 3
+
+## KnowledgeRequestEvent — A client asked the server for knowledge itself (the player input TriggerKnowledgeAction; the vanilla client does this for some tutorial and UI knowledge).
+- `Held { get; } -> bool` — The veto holds it: the decision of the handlers counts.
+- `Id { get; } -> uint` — The knowledge id the client asked for.
+- `Name { get; } -> string?` — The catalog name of the id (`npc:...`, `quest:0x...`), or null.
+- `Player { get; } -> Player?` — The player; null when they left in the meantime.
+- `PlayerEntity { get; } -> EntityId` — The entity of the player whose client sent the request.
+- `Step { get; } -> ulong` — The server-world step of the request.
+- `Type { get; } -> KnowledgeType` — The type of the object the client asked for.
+- `Value { get; } -> uint` — The value the client sent.
+
+## KnowledgeResult — What a change did.
+- `KnowledgeResult(ulong Request, KnowledgeOp Op, EntityId Target, uint Id, bool Ok, string Status, uint Before, uint After, bool Changed, int Steps, string Reason)`
+- `After { get; init; } -> uint` — The target's value after the apply.
+- `Before { get; init; } -> uint` — The target's value before the apply.
+- `Changed { get; init; } -> bool` — True when the value changed.
+- `ExperienceDropped { get; init; } -> bool` `upcoming` — For a grant made with `KnowledgeGrantOptions.SuppressExperience`: true when its XP entries were taken out again...
+- `ExperienceQueued { get; init; } -> int` `upcoming` — For a grant: the XP entries the game queued for it (one per player whose player object with an experience value...
+- `Id { get; init; } -> uint` — The knowledge id.
+- `Ok { get; init; } -> bool` — True when the game applied the request.
+- `Op { get; init; } -> KnowledgeOp` — The change that was asked for.
+- `Reason { get; init; } -> string` — Why a change was refused or did nothing, in words; empty on a plain success.
+- `Request { get; init; } -> ulong` — The id of the request this answers; 0 when it was refused at once.
+- `Status { get; init; } -> string` — The result code as text.
+- `Steps { get; init; } -> int` — The number of server steps from the request to the apply.
+- `Target { get; init; } -> EntityId` — The target's entity; `EntityId.None` for the world.
+
+## KnowledgeScope — The knowledge of one target: the world (`Knowledge.World`) or one player (`Knowledge.For`).
+- `Get(string name) -> KnowledgeState?` — The name's state, as `KnowledgeScope.Get` (tick thread).
+- `Get(uint id) -> KnowledgeState?` — The id's state (tick thread); null when the id is not an object of this kind of target.
+- `Grant(string name, uint value = 1) -> Task<KnowledgeResult>` — Grants a name, as `KnowledgeScope.Grant`.
+- `Grant(uint id, uint value = 1) -> Task<KnowledgeResult>` — Grants through the game's own knowledge apply (XP, triggers, replication: the game's).
+- `GrantWith(uint id, uint value, KnowledgeGrantOptions options) -> Task<KnowledgeResult>` `upcoming` — A grant through the game's own apply, with options (`KnowledgeScope.Grant` is the same without them): with...
+- `Has(string name) -> bool` — True when the name holds, as `KnowledgeScope.Has`; a query is evaluated (tick thread).
+- `Has(uint id) -> bool` — True when the id is set; for a name with a requirement (an NPC's unlock, a quest step, a named query) the...
+- `IsWorld { get; } -> bool` — True for the world's knowledge.
+- `List() -> IReadOnlyList<KnowledgeState>` — Every set id of this target (tick thread).
+- `Revoke(string name, int flag = -1) -> Task<KnowledgeResult>` — Revokes a name, as `KnowledgeScope.Revoke` (tick thread).
+- `Revoke(uint id, int flag = -1) -> Task<KnowledgeResult>` — Clears the id (Flags: one flag, or all with -1).
+- `Set(string name, uint value) -> Task<KnowledgeResult>` — Writes an exact value for a name, as `KnowledgeScope.Set` (tick thread).
+- `Set(uint id, uint value) -> Task<KnowledgeResult>` — Writes an exact value (a direct write: no XP, no query-trigger event).
+- `Target { get; } -> EntityId` — 0 = the world.
+- `WithholdExperience(IReadOnlyCollection<uint> ids) -> void` `upcoming` — The XP of these ids is withheld for this player during play: when one of them is set for the player (by their own...
+
+## KnowledgeSecurity — The opt-in checks (`Security`).
+- `KnowledgeSecurity(bool VetoClientKnowledge = false, bool CheckDialogue = false, double DialogueRange = 12, bool LogClientKnowledge = true, int AllowedIds = 0)`
+- `AllowedIds { get; init; } -> int` — The number of ids in the client veto's allow list (read-only information: `Security.Apply` ignores it; use...
+- `CheckDialogue { get; init; } -> bool` — Hold a dialogue line's knowledge and run it only if the line's requirement holds for the player and the player is...
+- `DialogueRange { get; init; } -> double` — The most metres between player and NPC for `CheckDialogue` (default 12; 0 means no distance check).
+- `LogClientKnowledge { get; init; } -> bool` — Log each distinct knowledge id a client sends, once per player and session (default true).
+- `VetoClientKnowledge { get; init; } -> bool` — Hold every knowledge operation a client sends (TriggerKnowledgeAction) and drop it unless its id is allowed or a...
+
+## KnowledgeSettings — The file's schema (Kiln's config "knowledge").
+- `AllowClientKnowledge { get; set; } -> List<string>` — Knowledge ids or names that pass the client veto, such as `0x1234abcd`, `npc:NPC_Workshop_Bard01.unlock` or...
+- `CheckDialogue { get; set; } -> bool` — Hold the knowledge of a dialogue line a client picked and run it only if the line's requirement holds for that...
+- `DialogueRange { get; set; } -> double` — Metres between player and NPC for `KnowledgeSettings.CheckDialogue` (0: no distance check; default 12).
+- `LogClientKnowledge { get; set; } -> bool` — Log each distinct knowledge id a client sends, once per player and session (default on).
+- `VetoClientKnowledge { get; set; } -> bool` — Hold every knowledge operation a client sends (`TriggerKnowledgeAction`) and drop it unless its id is in...
+
+## KnowledgeShareStatus `upcoming` — What shared progression can do on this build (`Knowledge.ShareStatus`).
+- `KnowledgeShareStatus(bool GrantWithoutExperience, bool Objects, bool CatchUps, bool ExperienceGuard, int WorldObjects, int PlayerObjects, int RunningCatchUps, int QueueLimit, int GuardedIds, ulong ExperienceDropped, ulong ExperienceWithheld, ulong CatchUpGrants, string Reason)`
+- `CatchUpGrants { get; init; } -> ulong` — Grants catch-ups applied since the start.
+- `CatchUps { get; init; } -> bool` — Catch-ups work (`Knowledge.CatchUp`).
+- `ExperienceDropped { get; init; } -> ulong` — XP entries taken out by grants and catch-ups without XP since the start.
+- `ExperienceGuard { get; init; } -> bool` — The experience guard works (`KnowledgeScope.WithholdExperience`).
+- `ExperienceWithheld { get; init; } -> ulong` — XP entries the experience guard took out since the start.
+- `GrantWithoutExperience { get; init; } -> bool` — Grants without their XP work (`KnowledgeGrantOptions.SuppressExperience`).
+- `GuardedIds { get; init; } -> int` — The ids the experience guard holds, all players and mods together.
+- `Objects { get; init; } -> bool` — The object lists work on this build (`Knowledge.Objects`; they fill once a world loads).
+- `PlayerObjects { get; init; } -> int` — The player objects of the loaded world.
+- `QueueLimit { get; init; } -> int` — The knowledge operations a step may hold in all (the game's queue less a margin: 2016 of 2048).
+- `Reason { get; init; } -> string` — Why a part is off; empty when all is on.
+- `RunningCatchUps { get; init; } -> int` — Catch-ups that are not final.
+- `WorldObjects { get; init; } -> int` — The world objects of the loaded world.
+
+## KnowledgeState — One id in one map, read at `KnowledgeState.Step`.
+- `KnowledgeState()`
+- `KnowledgeState(EntityId Target, uint Id, uint Value, KnowledgeType Type, bool Present, byte NewMask, ulong Step)`
+- `HasFlag(int flag) -> bool` — For a Flags object: true when flag number `flag` (0 to 31) is set.
+- `Id { get; init; } -> uint` — The knowledge id.
+- `IsSet { get; } -> bool` — True when the value is not 0.
+- `NewMask { get; init; } -> byte` — The game's "new" markers (bits 32 to 39 of the state); 0xff for an id without an entry.
+- `Present { get; init; } -> bool` — The map has an entry (it can hold 0 after a revoke).
+- `Step { get; init; } -> ulong` — The server-world step of the read.
+- `Target { get; init; } -> EntityId` — 0 = the world map, else the player.
+- `Type { get; init; } -> KnowledgeType` — The object's type in this target.
+- `Value { get; init; } -> uint` — Bool 0/1, Counter n, Flags mask; 0 = not set.
+
+## KnowledgeStatus — What kiln.knowledge can do on this build, and its counters.
+- `KnowledgeStatus(bool Knowledge, bool Changes, bool Journal, bool Npc, bool Dialogue, bool ClientInput, bool Program, bool World, int WorldObjects, int PlayerObjects, int WorldEntries, int Players, int Npcs, int Quests, int Queries, int Pending, ulong Submitted, ulong Applied, ulong Failed, ulong ChangesSeen, ulong ClientOps, ulong ClientVetoed, ulong DialogueEvents, ulong DialogueHeld, ulong DialogueDropped, int QueueMax, string Reason, bool Applying = false)`
+- `Applied { get; init; } -> ulong` — The number of requests the game applied.
+- `Applying { get; init; } -> bool` — The game's knowledge update has run in this world (the world runs and the save's knowledge is in the maps).
+- `Changes { get; init; } -> bool` — The in-step apply works: revoke, set, ordered grants and change events (feature `quests.changes`).
+- `ChangesSeen { get; init; } -> ulong` — The number of change events produced.
+- `ClientInput { get; init; } -> bool` — The hold on knowledge that clients send works (feature `quests.client_input`).
+- `ClientOps { get; init; } -> ulong` — The number of knowledge operations clients sent.
+- `ClientVetoed { get; init; } -> ulong` — The number of those operations that were dropped by the client veto.
+- `Dialogue { get; init; } -> bool` — Dialogue events and holds work (feature `quests.dialogue`).
+- `DialogueDropped { get; init; } -> ulong` — The number of held dialogue knowledge operations that were dropped.
+- `DialogueEvents { get; init; } -> ulong` — The number of dialogue events seen.
+- `DialogueHeld { get; init; } -> ulong` — The number of dialogue lines whose knowledge was held for a check.
+- `Failed { get; init; } -> ulong` — The number of requests that failed.
+- `Journal { get; init; } -> bool` — The journal and the query evaluator work (feature `quests.journal`).
+- `Knowledge { get; init; } -> bool` — Reads and grants work (feature `quests.knowledge`).
+- `Npc { get; init; } -> bool` — The NPC registry's unlock states can be read (feature `quests.npc`).
+- `Npcs { get; init; } -> int` — The number of NPCs in the catalog.
+- `Pending { get; init; } -> int` — The number of requests waiting for the next apply.
+- `PlayerObjects { get; init; } -> int` — The number of static player objects.
+- `Players { get; init; } -> int` — The number of player maps loaded now.
+- `Program { get; init; } -> bool` — Kiln's knowledge program runs.
+- `Queries { get; init; } -> int` — The number of named queries in the catalog.
+- `Quests { get; init; } -> int` — The number of quests in the catalog.
+- `QueueMax { get; init; } -> int` — The most entries seen in the game's knowledge trigger queue at an apply.
+- `Reason { get; init; } -> string` — Why a part is off; empty when all is on.
+- `Submitted { get; init; } -> ulong` — The number of requests submitted.
+- `World { get; init; } -> bool` — A server world with a knowledge registry exists.
+- `WorldEntries { get; init; } -> int` — The number of entries in the world map now.
+- `WorldObjects { get; init; } -> int` — The number of static world objects.
+
+## KnowledgeType — The game's knowledge types.
+enum: Bool, Counter, Flags, None
+
+## KnowledgeValue `upcoming` — One id and the least value a catch-up raises it to (`Knowledge.CatchUp`): Bool 1, a Counter's count, a Flags mask.
+- `KnowledgeValue()`
+- `KnowledgeValue(uint Id, uint Value)`
+- `Id { get; init; } -> uint` — The knowledge id (a player object).
+- `Value { get; init; } -> uint` — The least value.
+
+## NativeComputed — A knowledge object the engine keeps for what a line's one knowledge check cannot say.
+- `NativeComputed(string Mod, uint Id, string Kind, string Target, string Node, int Index, uint Gate, uint Heard)`
+- `Gate { get; init; } -> uint` — The knowledge id of the node's gate: the condition is false until it is set.
+- `Heard { get; init; } -> uint` — The knowledge id of the line's "heard" object: the condition is false once it is set (a `once` topic).
+- `Id { get; init; } -> uint` — The knowledge id of the object.
+- `Index { get; init; } -> int` — The option's or greeting's index; -1 when it has none.
+- `Kind { get; init; } -> string` — What it stands for: "if" (an option), "greeting", "available" (a quest with requirements) or "ready" (a hand-in).
+- `Mod { get; init; } -> string` — The id of the mod that defined it.
+- `Node { get; init; } -> string` — The node id, for an option; empty otherwise.
+- `Npc { get; init; } -> string` `0.2.30` — The NPC (the mod's npcs key) whose line it is: the condition is asked about him (`QuestContext.NpcTemplate`); empty...
+- `Target { get; init; } -> string` — What it belongs to: the dialogue id ("if", "greeting"), the quest id ("available") or `quest.step` ("ready").
+
+## NativeIds — Ids of a mod's native quests, dialogue lines and knowledge objects: FNV-1a-32 of a UUIDv5 of `<mod>:<kind>:<name>`.
+- `static Derive(string mod, string kind, string name) -> Guid` — The derived GUID (game byte order = `Guid.ToByteArray`).
+- `static Fnv(Guid g) -> uint` — FNV-1a-32 over a GUID's bytes: the game's id of an item, recipe, NPC or loca tag with that GUID.
+- `static Knowledge(string mod, string name) -> uint` — A knowledge object the mod declared in `knowledge` (or the generated ones: `q.<quest>.active`, ...).
+- `static Line(string mod, string dialogue, string node, int option) -> uint` — A native dialogue line: `<dialogue>.<node>.<option>` (its id is its "heard" knowledge).
+
+## NativeLineInfo — A line in the game's menu.
+- `NativeLineInfo(string Mod, string Dialogue, string Npc, string Node, int Option, uint Line, string Auto = "")`
+- `Auto { get; init; } -> string` — A topic Kiln made for a giver without a dialogue ("start:quest", "advance:quest.step"); empty for a line from a...
+- `Dialogue { get; init; } -> string` — The dialogue's id.
+- `Line { get; init; } -> uint` — The game's dialogue line id (also its "heard" knowledge id).
+- `Mod { get; init; } -> string` — The id of the mod that defined it.
+- `Node { get; init; } -> string` — The id of the node the option is in.
+- `Npc { get; init; } -> string` — The NPC the line is for.
+- `Option { get; init; } -> int` — The option's index in the node.
+
+## NativeMarkerInfo — A map marker the boot build made for a step.
+- `NativeMarkerInfo(string Mod, string Quest, string Step, string Template, Guid Guid, WorldPosition? At)`
+- `At { get; init; } -> WorldPosition?` — The marker's fixed position; null when it is moved to the step's place at run time.
+- `Guid { get; init; } -> Guid` — The marker's GUID.
+- `Mod { get; init; } -> string` — The id of the mod that defined it.
+- `Quest { get; init; } -> string` — The quest's id.
+- `Step { get; init; } -> string` — The step's id.
+- `Template { get; init; } -> string` — The marker's template name.
+
+## NativeModInfo — What the boot build made for one mod.
+- `NativeModInfo(string Id, bool Ok, IReadOnlyDictionary<string, uint> Knowledge, IReadOnlyList<NativeQuestInfo> Quests, IReadOnlyList<NativeLineInfo> Lines, IReadOnlyList<NativeNpcInfo> Npcs, IReadOnlyList<NativeMarkerInfo> Markers, IReadOnlyList<string> Errors, IReadOnlyList<NativeComputed> Computed)`
+- `Computed { get; init; } -> IReadOnlyList<NativeComputed>` — The knowledge objects the engine keeps for conditions one knowledge check cannot say.
+- `Errors { get; init; } -> IReadOnlyList<string>` — Why the mod's data was not built, as text lines.
+- `Id { get; init; } -> string` — The mod's id.
+- `Knowledge { get; init; } -> IReadOnlyDictionary<string, uint>` — The mod's own knowledge objects: name to knowledge id.
+- `Lines { get; init; } -> IReadOnlyList<NativeLineInfo>` — The lines built for the game's menu.
+- `Markers { get; init; } -> IReadOnlyList<NativeMarkerInfo>` — The map markers built.
+- `Npcs { get; init; } -> IReadOnlyList<NativeNpcInfo>` — The NPCs built or changed.
+- `Ok { get; init; } -> bool` — The mod's native data was built.
+- `Quests { get; init; } -> IReadOnlyList<NativeQuestInfo>` — The quests built for the game's journal.
+
+## NativeNpcInfo — An NPC the boot build made or changed.
+- `NativeNpcInfo(string Mod, string Id, string FullId, string Template, Guid Guid, bool IsClone, uint NpcId, bool Roster, uint Unlock, NativePlacement? Place, string Dialogue, string SummonItem)`
+- `Dialogue { get; init; } -> string` — The id of the dialogue it opens; empty when none.
+- `FullId { get; init; } -> string` — The NPC's full id, `<mod>:<id>`.
+- `Guid { get; init; } -> Guid` — The NPC's GUID (a clone's own).
+- `Id { get; init; } -> string` — The NPC's id within its mod.
+- `IsClone { get; init; } -> bool` — The NPC is a new one: a copy of its template under its own GUID.
+- `Mod { get; init; } -> string` — The id of the mod that defined it.
+- `NpcId { get; init; } -> uint` — The game's NPC id; 0 when the NPC has none.
+- `Place { get; init; } -> NativePlacement?` — Where the NPC is put in the world; null when the mod does not place it.
+- `Roster { get; init; } -> bool` — The NPC is an entry of the game's NPC roster.
+- `SummonItem { get; init; } -> string` — The NPC's summon item (a GUID or an item name); empty when none.
+- `Template { get; init; } -> string` — The template name of the entity (of a clone: the base).
+- `Unlock { get; init; } -> uint` — The knowledge id of the NPC's unlock; 0 when none.
+
+## NativePlacement — Where an NPC is put in the world.
+- `NativePlacement(QuestPlace Spec, float Yaw, bool Once, bool? Unlock)`
+- `Once { get; init; } -> bool` — Place the NPC only once (JSON `once`).
+- `Spec { get; init; } -> QuestPlace` — Where to look for the spot (the same keys as a step's site).
+- `Unlock { get; init; } -> bool?` — True: grant the game NPC's unlock first.
+- `Yaw { get; init; } -> float` — The facing to place the NPC with.
+
+## NativeQuestInfo — A quest the boot build made for the game's journal.
+- `NativeQuestInfo(string Mod, string Id, string FullId, string Scope, uint EntryId, uint Started, uint Active, uint Done, IReadOnlyList<NativeStepInfo> Steps)`
+- `Active { get; init; } -> uint` — The knowledge id of the quest's "active" object.
+- `Done { get; init; } -> uint` — The knowledge id of the quest's "done" object.
+- `EntryId { get; init; } -> uint` — The quest's journal entry id (also its "rewarded" knowledge).
+- `FullId { get; init; } -> string` — The quest's full id, `<mod>:<id>`.
+- `Id { get; init; } -> string` — The quest's id within its mod.
+- `Mod { get; init; } -> string` — The id of the mod that defined it.
+- `Scope { get; init; } -> string` — The quest's scope as text: player, party or world.
+- `Started { get; init; } -> uint` — The knowledge id of the quest's "started" object.
+- `Steps { get; init; } -> IReadOnlyList<NativeStepInfo>` — The quest's steps, in order.
+
+## NativeQuests — What was built at boot from the mods' quests/*.json, and the run-time glue.
+- `static Counters { get; } -> (ulong Mirrored, ulong Lines, ulong Placed)` — Mirrored knowledge changes, dialogue options run, NPCs and markers placed.
+- `static GetClientRosterWorld() -> RosterWorldResult` `0.2.4` — This process's client world as a token for `NativeQuests.GetClientUnlock` and `NativeQuests.GetRosterBudget`; as...
+- `static GetClientUnlock(uint npcId, CapacityWorldToken clientWorld) -> NpcUnlockResult` `0.2.4` — The unlock state of `npcId` in the client world `clientWorld` names; as `NativeQuests.GetUnlock`.
+- `static GetRosterBudget(CapacityWorldToken world) -> CapacityQueryResult` `0.2.4` — The roster entries of the world `world` names: `CapacityInfo.Capacity` 64, or 128 where Kiln's second page is...
+- `static GetServerRosterWorld() -> RosterWorldResult` `0.2.4` — This process's server world (a dedicated server's, or a hosting client's) as a token for `NativeQuests.GetUnlock`...
+- `static GetUnlock(uint npcId, CapacityWorldToken serverWorld) -> NpcUnlockResult` `0.2.4` — The unlock state of the roster entry `npcId` in the server world `serverWorld` names, from the snapshot of that...
+- `static Holds(NativeComputed c, QuestHolder holder) -> bool` — What the engine says now of a line's computed knowledge, for a holder (`NativeModInfo.Computed`).
+- `static KnowledgeId(string mod, string name) -> uint?` — A mod's native object by name ("met_ilse", "q.lost_letter.active"); null when the build does not have it.
+- `static ManifestJson { get; } -> string` — The manifest as the service wrote it (JSON).
+- `static Mod(string id) -> NativeModInfo?` — A mod's native data by mod id; null when the mod has none.
+- `static Mods { get; } -> IReadOnlyList<NativeModInfo>` — Every mod with native data (a mod with errors is listed with Ok = false and built nothing).
+- `static Npc(string fullId) -> NativeNpcInfo?` — An NPC the boot build made or changed, by full id; null when there is none.
+- `static Quest(string fullId) -> NativeQuestInfo?` — A quest the boot build made, by full id (`<mod>:<id>`); null when there is none.
+- `static Resync(QuestHolder holder, bool quiet = false) -> void` — Writes a holder's knowledge again from the engine's records: every quest, what differs.
+- `const RosterPage = 64 -> int` `0.2.4` — The roster's maximum the game's own value allows: 64 entries, the game's included.
+- `static ShownByGame(QuestDefinition q) -> bool` — The game's journal shows this quest: it says native and the boot build made it.
+- `static Start() -> void` — Starts the mirror, the dialogue options and the placement (the engine calls this; idempotent).
+- `static Wanted(string fullQuestId, QuestHolder holder) -> IReadOnlyList<NativeWanted>` — What the game's knowledge should hold for a holder in a quest, as the engine sees it now.
+
+## NativeStepInfo — A step's knowledge objects (the engine mirrors the step's state into them).
+- `NativeStepInfo(string Id, uint Visible, uint Active, uint Done, uint Count = 0, int Total = 0, uint Ready = 0)`
+- `Active { get; init; } -> uint` — The knowledge id of the step's "active" object: the step is the current one.
+- `Count { get; init; } -> uint` — The knowledge id of the counter its journal line shows; 0 when the step has no counter.
+- `Done { get; init; } -> uint` — The knowledge id of the step's "done" object.
+- `Id { get; init; } -> string` — The step's id.
+- `Ready { get; init; } -> uint` — The knowledge id of a hand-in step's "ready" object (the player holds the items); 0 when the step is not a hand-in.
+- `Total { get; init; } -> int` — What the counter counts up to (0: none).
+- `Visible { get; init; } -> uint` — The knowledge id of the step's "visible" object: the journal shows the step.
+
+## NativeWanted — A knowledge value the engine's state asks for.
+- `NativeWanted()`
+- `NativeWanted(string Name, uint Id, uint Value)`
+- `Id { get; init; } -> uint` — The knowledge id.
+- `Name { get; init; } -> string` — The knowledge object's name.
+- `Value { get; init; } -> uint` — The value wanted.
 
 ## NpcUnlockResult `0.2.4` — One roster entry's unlock state in one world's snapshot.
 - `NpcUnlockResult(bool Ok, string? Reason, uint NpcId, bool? Unlocked, ushort? KnowledgeVersion, CapacityWorldToken World, ulong SnapshotRevision)`
@@ -184,437 +431,3 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 - `static Parse(string who) -> QuestHolder` — "world", "synthetic:\<name>", or the name or entity number of a player in game.
 - `static Synthetic(string name) -> QuestHolder` — A holder without an entity for tests and tools: its state is saved like a player's, it has no position or inventory...
 - `static World { get; } -> QuestHolder` — The holder of the world's own state: what world-scope quests use.
-
-## QuestJournalMode — Where a quest is shown (JSON `journal`).
-enum: Chat, Native
-
-## QuestKind — Whose engine a quest belongs to.
-enum: Vanilla, Kiln
-
-## QuestLog — A character's quests (`Quests.Of`), read when it is made.
-- `Active { get; } -> IEnumerable<QuestEntry>` — The quests that are active.
-- `All { get; } -> IReadOnlyList<QuestEntry>` — Every quest: the game's journal quests, then Kiln quests.
-- `Completed { get; } -> IEnumerable<QuestEntry>` — The quests that are done.
-- `Find(string idOrName) -> QuestEntry?` — By id (`quest:0x8755c335`, `0x8755c335`, `mymod:tobin`, or a Kiln quest's id within its mod) or name...
-- `Kiln { get; } -> IEnumerable<QuestEntry>` — The quests mods defined.
-- `Player { get; } -> EntityId` — The player entity this list was made for.
-- `StatusOf(string idOrName) -> QuestStatus` — The status of the quest `idOrName` (as for `QuestLog.Find`); `QuestStatus.Locked` when there is no such quest.
-- `Vanilla { get; } -> IEnumerable<QuestEntry>` — The game's own journal quests.
-
-## QuestMarker — A step's map marker.
-- `QuestMarker(WorldPosition? At = null, double Radius = 0, bool Waypoint = true, UiText? Name = null, string? Base = null)`
-- `At { get; init; } -> WorldPosition?` — A fixed place (null: the step's other place decides).
-- `Base { get; init; } -> string?` — The marker template to copy.
-- `Name { get; init; } -> UiText?` — The marker's name on the map (default the step's text).
-- `Radius { get; init; } -> double` — The marker's radius in metres; 0 when none is given.
-- `Waypoint { get; init; } -> bool` — Also write the player's waypoint, the game's own map and compass pin (default true).
-
-## QuestNpcDefinition — An NPC a quest or conversation refers to: a game NPC, or a new one (`QuestNpcDefinition.Clone`), found by its template or placed in the world...
-- `At { get; set; } -> WorldPosition?` — Where it stands (the JSON's `place.at`): with no entity found, this spot still counts as the NPC.
-- `Clone { get; set; } -> bool` — A new NPC: a copy of `QuestNpcDefinition.Template` under its own GUID, one per world.
-- `CloneGuid { get; set; } -> Guid?` — The clone's GUID.
-- `CloneName { get; set; } -> string?` — The clone's template name; null derives it.
-- `Dialogue { get; set; } -> string?` — The conversation it opens.
-- `FullId { get; } -> string` — `<modId>:<id>`, or just the id outside a mod.
-- `Id { get; init; } -> string` — The NPC's id.
-- `ModId { get; } -> string` — The mod that defined it ("" for code outside a mod).
-- `Name { get; set; } -> UiText?` — The NPC's display name.
-- `Place { get; set; } -> QuestPlace?` — Where Kiln puts it in the world, once it can: on real ground, outside every base unless `QuestPlace.InBase`.
-- `TalkRange { get; set; } -> double` — How close a player must be to talk (metres).
-- `Template { get; set; } -> string?` — Template name of the entity (of a clone: the base).
-
-## QuestObjective — One thing to do in a step.
-- `At { get; set; } -> WorldPosition?` — Reach: the place.
-- `static Collect(string item, int count = 1) -> QuestObjective` — A collect objective: hold `count` of `item` (name or id).
-- `Count { get; set; } -> int` — How many (kills, items, crafts, signals).
-- `CountDestroyed { get; set; } -> bool` — Kill: Kiln.Spawn destroying a matching entity counts too (off: only deaths count).
-- `static Custom(string signal, int count = 1) -> QuestObjective` — A custom objective: a counter that `Quests.Signal` calls with `signal` raise to `count`.
-- `static Deliver(string item, int count, string to) -> QuestObjective` — A deliver objective: hand `count` of `item` to the NPC `to`.
-- `Family { get; set; } -> string?` — Kill: part of the template name ("Scavenger", "Vukah").
-- `static HasKnowledge(string name) -> QuestObjective` — A knowledge objective: done while the game's knowledge `name` holds.
-- `Item { get; set; } -> string?` — Collect, deliver, craft, build: item name or id.
-- `static Kill(string? template = null, string? family = null, string? tag = null, int count = 1) -> QuestObjective` — A kill objective: `count` kills, matched by exact `template`, part of the template name (`family`) or a...
-- `Kind { get; init; } -> QuestObjectiveKind` — What this objective asks for.
-- `Knowledge { get; set; } -> string?` — Knowledge: the name that must hold ("npc:...", "quest:...", "query:...", "0x...").
-- `Line { get; set; } -> string?` — Talk: a game dialogue line ("line:...", "0x..."), or a line of Kiln.Quests/Native.
-- `Marker { get; set; } -> string?` — Reach: a template name; the nearest entity of that template is the place.
-- `Near { get; set; } -> WorldPosition?` — Kill: only near this place (with `QuestObjective.Radius`).
-- `Node { get; set; } -> string?` — Talk: a node of a Kiln conversation that must be reached.
-- `Npc { get; set; } -> string?` — Talk: the NPC (an id of `npcs`, a template name, or "npc:\<debugName>").
-- `Offset { get; set; } -> WorldPosition?` — Reach: an offset in metres from where the player stood when the step started, instead of `QuestObjective.At`.
-- `Progress { get; set; } -> Func<QuestContext, int>?` — Custom, C#: polled about once a second, returns the current count.
-- `Radius { get; set; } -> double` — Reach, kill: metres.
-- `static Reach(WorldPosition at, double radius = 10) -> QuestObjective` — A reach objective: come within `radius` metres of `at`.
-- `Recipe { get; set; } -> string?` — Craft: recipe id ("0x...").
-- `Signal { get; set; } -> string?` — Custom: `Quests.Signal` with this name adds to the counter.
-- `Site { get; set; } -> bool` — Reach: the step's `QuestStep.Site` is the place.
-- `Tag { get; set; } -> string?` — Kill: the Kiln.Spawn tag of the victim.
-- `static Talk(string npc, string? node = null, string? line = null) -> QuestObjective` — A talk objective: talk to `npc`, optionally reaching a conversation `node` or saying a dialogue `line`.
-- `Template { get; set; } -> string?` — Kill: exact template name.
-- `Text { get; set; } -> UiText?` — Shown instead of the step's text when a step has several objectives.
-- `To { get; set; } -> string?` — Deliver: the NPC who receives the items.
-
-## QuestObjectiveKind — What an objective asks for.
-enum: Kill, Collect, Deliver, Reach, Talk, Craft, Build, Knowledge, Custom
-
-## QuestObjectiveProgressEvent — An objective's counter changed.
-- `Holder { get; } -> QuestHolder` — Whose counter changed.
-- `Index { get; } -> int` — The objective's place in the step.
-- `Objective { get; } -> QuestObjective` — The objective whose counter changed.
-- `OldValue { get; } -> int` — The counter before the change.
-- `Quest { get; } -> QuestDefinition` — The quest the objective belongs to.
-- `Step { get; } -> QuestStep` — The step the objective belongs to.
-- `Target { get; } -> int` — The count the objective needs (`QuestObjective.Count`).
-- `Value { get; } -> int` — The counter after the change.
-
-## QuestPlace — A place found at run time: on real ground (the voxel surface), outside every player base, not too steep.
-- `At { get; set; } -> WorldPosition?` — Search around this place.
-- `BaseMargin { get; set; } -> double` — Metres to keep from a base's build zone (default 20).
-- `Exact { get; set; } -> bool` — Exactly `QuestPlace.At`: no ground, no base check.
-- `InBase { get; set; } -> bool` — A base is fine (a friendly NPC that belongs in one).
-- `MaxDistance { get; set; } -> double` — Metres from the centre of the search, at most.
-- `MinDistance { get; set; } -> double` — Metres from the centre of the search.
-- `NearNpc { get; set; } -> string?` — Search around this NPC of the mod's `npcs`.
-- `NearPlayer { get; set; } -> bool` — Search around the player who gets there first (the default when nothing else is given).
-
-## QuestProgress — One holder's standing in one quest.
-- `QuestProgress(QuestDefinition Quest, QuestHolder Holder, QuestStatus Status, string? StepId, int StepIndex, IReadOnlyDictionary<string, int> Counters, int Completions)`
-- `Completions { get; init; } -> int` — How many times the holder has completed the quest.
-- `Counter(int objective = 0) -> int` — The counter of an objective of the current step.
-- `Counters { get; init; } -> IReadOnlyDictionary<string, int>` — A copy of the objective counters, keyed `<step>#<objective>` (see `QuestRecord.CounterKey`).
-- `Holder { get; init; } -> QuestHolder` — Whose standing this is.
-- `Quest { get; init; } -> QuestDefinition` — The quest's definition.
-- `Status { get; init; } -> QuestStatus` — Where the quest stands for the holder.
-- `StepId { get; init; } -> string?` — The id of the current step; null when the quest is not active.
-- `StepIndex { get; init; } -> int` — The current step's 0-based index in `QuestDefinition.Steps`; meaningful while the quest is active.
-
-## QuestRecord — A holder's state in one quest, as stored.
-- `Completions { get; set; } -> int` — How many times it has been completed.
-- `static CounterKey(string step, int objective) -> string` — The key of an objective's counter in `QuestRecord.Counters`: `<step>#<objective>` (the objective's index in the step).
-- `Counters { get; set; } -> Dictionary<string, int>` — "\<step>#\<objective>" -> count.
-- `EnteredAt { get; set; } -> long` — When the step started (not saved): a step the player already fulfils stays on screen a moment before it passes.
-- `FinishedAt { get; set; } -> long` — When it was completed or failed, in Unix seconds (UTC); 0 while it runs.
-- `RewardsPending { get; set; } -> bool` — Rewards still to pay (the player was offline when an admin completed it).
-- `StartedAt { get; set; } -> long` — When it started, in Unix seconds (UTC).
-- `Status { get; set; } -> QuestStatus` — Where the quest stands for this holder (it starts as `QuestStatus.Active`).
-- `StepId { get; set; } -> string?` — The current step (an id, so a changed definition keeps its place); null when not active.
-- `StepIndex { get; set; } -> int` — The 0-based index of the current step in the quest's steps.
-- `StepOrigin { get; set; } -> double[]?` — Where the player stood when the step started (for reach offsets).
-
-## QuestResult — The answer to a quest change.
-- `QuestResult(bool Ok, string Reason, QuestStatus Status)`
-- `Ok { get; init; } -> bool` — True when the change happened; false when it was refused.
-- `Reason { get; init; } -> string` — Why it was refused; empty when `Ok`.
-- `Status { get; init; } -> QuestStatus` — The quest's status after the call (when it was refused: the status it kept).
-
-## Quests — Kiln quests: chains defined by mods (quests/*.json or `Quests.Define`), run by the server for players, parties and the world.
-- `static Abandon(string quest, QuestHolder holder) -> QuestResult` — A player gives up a quest: back to available (when it may be retried), else failed.
-- `static Advance(string quest, QuestHolder holder, string? step = null, bool force = false) -> Task<QuestResult>` — Finishes a holder's current step: objectives that are still open are refused unless they are talk or custom (a...
-- `static Available { get; } -> bool` — Always true: the quest engine is part of Kiln.Quests (see `Quests.Status` for what it holds).
-- `static BindNpc(string fullNpcId, EntityId entity) -> void` — Says that this entity is that NPC (it wins over the search by template).
-- `static CanStart(string quest, QuestHolder holder) -> bool` — A quest can be started now: never started, or done and repeatable, or failed and retryable, and its requirements hold.
-- `static ChatLanguage { get; set; } -> string` — Text language of chat lines (vanilla clients do not tell the server theirs).
-- `static Complete(string quest, QuestHolder holder) -> QuestResult` — Completes a quest for a holder now (rewards paid; past the remaining steps).
-- `static Define(QuestDefinition quest) -> QuestDefinition` — Registers a quest as the calling mod's (it goes away when the mod unloads; states stay).
-- `static DefineNpc(QuestNpcDefinition npc) -> QuestNpcDefinition` — Registers an NPC a quest or conversation can refer to, as the calling mod's.
-- `static Definitions { get; } -> IReadOnlyList<QuestDefinition>` — Every quest defined now.
-- `static EnsureStarted() -> void` — Starts the engine (Kiln does this at its first service tick; a mod may call it earlier).
-- `static Evaluate(QuestCondition condition, QuestContext context) -> bool` — Evaluates a condition the way the engine does.
-- `static Fail(string quest, QuestHolder holder, string reason = "") -> QuestResult` — Fails an active quest for a holder.
-- `static Find(string id, string? modId = null) -> QuestDefinition?` — A quest by full id, or by its own id when only one mod has it.
-- `static LineResolver { get; set; } -> Func<string, string, uint?>?` — Maps a talk objective's `line` to a line id when the knowledge names do not know it (modId, text)...
-- `static NpcDefinitions { get; } -> IReadOnlyList<QuestNpcDefinition>` — Every NPC defined now.
-- `static Of(EntityId player) -> QuestLog` — A player's quests, vanilla and Kiln (tick thread).
-- `static Of(Player player) -> QuestLog` — A player's quests, vanilla and Kiln, as `Quests.Of` (tick thread).
-- `static PlaceOf(string quest, string step) -> WorldPosition?` — The place a step found: on the ground, outside every base.
-- `static Progress(string quest, QuestHolder holder) -> QuestProgress?` — A holder's standing in a quest (null when never started).
-- `static ProgressOf(EntityId player) -> IReadOnlyList<QuestProgress>` — Every quest a player in game has a record of (`Quests.ProgressOf`).
-- `static ProgressOf(QuestHolder holder) -> IReadOnlyList<QuestProgress>` — Every quest a holder has a record of, world quests included.
-- `static RecentActions { get; } -> IReadOnlyList<string>` — The last action outcomes: rewards paid, items taken, what failed and why (newest last).
-- `static RegisterAction(string name, Func<QuestActionContext, Task> action) -> void` — A code action for JSON's `{"call": "name"}`.
-- `static RegisterPredicate(string name, Func<QuestContext, bool> predicate) -> void` — A code condition for JSON's `{"predicate": "name"}`.
-- `static Reload() -> int` — Reads quests/*.json of every loaded mod again and keeps what code defined.
-- `static Reset(string quest, QuestHolder holder) -> QuestResult` — Forgets a holder's record of a quest (as if never started).
-- `static SetStep(string quest, QuestHolder holder, string step) -> QuestResult` — Puts a holder at a step: active there with the step's counters at 0 (an admin's tool: no rewards, no hooks of...
-- `static Signal(string name, QuestHolder? holder = null, int amount = 1) -> void` — Adds to every open custom objective with this signal: the holder's quests (and party's, and world quests); with no...
-- `static SpawnedBy(string quest, string step, QuestHolder holder) -> IReadOnlyList<EntityId>` — The creatures a step's `spawn` holds in the world for a holder now.
-- `static SpawnGaveUp(string quest, string step, QuestHolder holder) -> bool` — A step's `spawn` used up its retries: the game kept removing them (kiln.log has the error).
-- `static Start(string quest, QuestHolder holder, bool force = false) -> QuestResult` — Starts a quest for a holder (a party quest also for players near them who can start it).
-- `static Status { get; } -> QuestEngineStatus` — What the engine holds and has done.
-- `static StatusOf(string quest, QuestHolder holder) -> QuestStatus` — A holder's status in a quest.
-- `static TrackedBy(QuestHolder holder) -> string?` — The tracked quest an old save holds.
-- `static WaypointCounters { get; } -> (ulong Requests, ulong Written)` — Waypoint requests and writes of kiln.questmark so far.
-
-## QuestScope — Who owns a quest's progress.
-enum: Player, Party, World
-
-## QuestSource — Who gives a quest (the game's QuestSourceType: an NPC portrait or a biome).
-enum: None, Flame, Blacksmith, Alchemist, Huntress, Farmer, Carpenter, CryptKeeper, Bard, ChineseNewYearTrader, Barber, Fisher, AncientResearcher, Grassland, Deepforest, Steppes, Desert, ColdHeights, Wetlands, AncientLands
-
-## QuestSpawn — Creatures a step brings into the world.
-- `Count { get; set; } -> int` — How many to spawn (default 1).
-- `Level { get; set; } -> int` — The game's level to spawn at (0: the template's).
-- `Place { get; set; } -> QuestPlace?` — Default the step's `QuestStep.Site`; without one, near the player at 30..60 m.
-- `Retries { get; set; } -> int` — How many times Kiln spawns them again when the game removes them before they die (default 5).
-- `Spread { get; set; } -> double` — Metres between them.
-- `Tag { get; set; } -> string?` — The Kiln.Spawn tag: a kill objective can name it.
-- `Template { get; init; } -> string` — The template name of the creature to spawn.
-
-## QuestStartedEvent — A quest is about to start for a holder.
-
-## QuestStateChangedEvent — A holder's standing in a quest changed: status or step.
-- `Holder { get; } -> QuestHolder` — Whose standing changed.
-- `OldStatus { get; } -> QuestStatus` — The status before the change.
-- `Quest { get; } -> QuestDefinition` — The quest that changed.
-- `Status { get; } -> QuestStatus` — The status after the change.
-- `StepId { get; } -> string?` — The current step; null when not at a step (done, failed, reset).
-- `StepIndex { get; } -> int` — The 0-based index of the current step in `QuestDefinition.Steps`.
-
-## QuestStatus — Where a quest stands for one holder.
-enum: Locked, Available, Active, Done, Failed
-
-## QuestStatusChangedEvent — A player's standing in a quest changed: its status or its current step.
-- `NewStatus { get; } -> QuestStatus` — The status after the change.
-- `NewStep { get; } -> int` — The 0-based step after the change; -1 when the quest has not started.
-- `OldStatus { get; } -> QuestStatus` — The status before the change.
-- `OldStep { get; } -> int` — The 0-based step before the change; -1 when the quest had not started.
-- `Player { get; } -> Player?` — The player; null for a world quest, or when they left.
-- `PlayerEntity { get; } -> EntityId` — The player (None for a Kiln world quest).
-- `Quest { get; } -> QuestEntry` — The quest as it stands after the change.
-
-## QuestStep — One step of a quest.
-- `Id { get; init; } -> string` — The step's id.
-- `Marker { get; set; } -> QuestMarker?` — The map marker and waypoint of the step.
-- `NoMarker { get; set; } -> bool` — This step shows no marker, even though it has a place (JSON `"marker": false`).
-- `Objectives { get; set; } -> List<QuestObjective>` — What to do in this step.
-- `OnDone { get; set; } -> List<QuestAction>` — Actions that run when the step is done.
-- `OnEnter { get; set; } -> List<QuestAction>` — Actions that run when the step becomes the current one.
-- `RecommendedLevel { get; set; } -> int` — The game's journal: the recommended level shown with the step.
-- `Site { get; set; } -> QuestPlace?` — Where the step happens, found at run time on real ground outside every base, once per world.
-- `Spawns { get; set; } -> List<QuestSpawn>` — Creatures the step brings into the world.
-- `Text { get; set; } -> UiText` — The step's text: the paragraph in the journal.
-- `Title { get; set; } -> UiText?` — The game's journal: the step's short name (default its text).
-- `Voice { get; set; } -> string?` — The game's journal: the step's voice-over line (a name in the mod's cooked audio, or a GUID).
-
-## QuestStepEvent — A step is about to finish.
-- `Next { get; } -> QuestStep?` — The step that follows; null when this is the last.
-- `Step { get; } -> QuestStep` — The step that is about to finish.
-- `StepId { get; } -> string` — The finishing step's id.
-
-## QuestType — The game's QuestType.
-enum: Auto, WorldQuest, PlayerQuest
-
-## RosterUnlockChangedEvent `0.2.4` — A roster entry's unlock state changed between two snapshots of one world (a knowledge version change alone, and a world's first snapshot, are not one).
-- `After { get; } -> bool` — Unlocked now.
-- `Before { get; } -> bool` — Unlocked in the previous snapshot.
-- `KnowledgeVersion { get; } -> ushort` — The engine's knowledge version of the new snapshot.
-- `NpcId { get; } -> uint` — The entry's NpcId.
-- `SnapshotRevision { get; } -> ulong` — The new snapshot's revision.
-- `World { get; } -> CapacityWorldToken` — The world whose roster changed.
-
-## RosterWorldResult `0.2.4` — Which world's roster a later read names: the answer of `NativeQuests.GetServerRosterWorld` and `NativeQuests.GetClientRosterWorld`.
-- `RosterWorldResult(bool Ok, string? Reason, CapacityWorldToken? World)`
-- `Ok { get; init; } -> bool` — True when the world has a complete snapshot: `World` names it.
-- `Reason { get; init; } -> string?` — Null when `Ok`; `NoWorld` (no such world in this process now) or `NotReady` (the world has no complete snapshot yet...
-- `World { get; init; } -> CapacityWorldToken?` — The world's token while it lives; null when not `Ok`.
-
-## ShrineFoundEvent — A character found a Flame Shrine or Flame Sanctum (the game's record of it; exploration XP is paid with it).
-- `Shrine { get; } -> FlameShrine` — The shrine or sanctum that was found.
-
-## ShrineKind — What kind of flame structure a `FlameShrine` is.
-enum: Shrine, Sanctum
-
-## ShroudRoot — A Shroud Root.
-- `ShroudRoot(string Id, string Region, bool ElixirWell, int SkillPoints, WorldPosition? Position, ProgressFact Destruction)`
-- `DestroyedBy(Player player) -> bool?` — Whether this character destroyed it (tick thread; null when it cannot be read).
-- `Destruction { get; init; } -> ProgressFact` — The fact that a character destroyed it.
-- `ElixirWell { get; init; } -> bool` — This root is the one at an Elixir Well (the well counts as cleared when it is destroyed).
-- `Id { get; init; } -> string` — Lower-case, from the game's achievement name (`desert_well_09`).
-- `Position { get; init; } -> WorldPosition?` — Where it is; null until the bosses and roots are read (see `WorldProgress.BossesReady`).
-- `Region { get; init; } -> string` — The region, from the game's achievement name.
-- `SkillPoints { get; init; } -> int` — The skill points destroying it gives.
-
-## ShroudRootDestroyedEvent — A character destroyed a Shroud Root (an Elixir Well's when `ShroudRoot.ElixirWell`).
-- `Root { get; } -> ShroudRoot` — The root that was destroyed.
-
-## Spire — An Ancient Spire: its fast-travel point, the knowledge the game sets when it is unlocked, the per-character "top reached" knowledge and the beacon on top.
-- `Spire(string Id, string Template, uint NameTag, WorldPosition Position, ProgressFact Unlock, ProgressFact? TopReached, ProgressFact? Beacon)`
-- `Beacon { get; init; } -> ProgressFact?` — The fact that the beacon on top is lit; null when the game keeps none for this spire.
-- `BeaconLit { get; } -> bool?` — The beacon on top is lit in this world.
-- `DisplayName { get; } -> string` `0.2.32` — The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of `Spire.NameTag` (in the game's...
-- `DisplayNameIn(string? language) -> string` `0.2.32` — The name in `language` ("de-de"; null or "" for the game's text language), as `Spire.DisplayName`.
-- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `Spire.DisplayName` comes from.
-- `Id { get; init; } -> string` — Lower-case, from the fast-travel marker's template name (`grassland`, `capital`, ...).
-- `NameTag { get; init; } -> uint` — Loca tag of the map marker's name (the catalog's displayName).
-- `Position { get; init; } -> WorldPosition` — Where the spire's fast-travel point is.
-- `Template { get; init; } -> string` — The fast-travel marker's template name.
-- `TopReached { get; init; } -> ProgressFact?` — The fact that a character reached the top; null when the game keeps none for this spire.
-- `TopReachedBy(Player player) -> bool?` — The character reached the top (its own knowledge; the game's spire achievement reads it).
-- `Unlock { get; init; } -> ProgressFact` — The fact that the spire's fast travel is unlocked.
-- `Unlocked { get; } -> bool?` — The spire's fast travel is unlocked in this world (tick thread; null when unreadable).
-- `UnlockedFor(Player player) -> bool?` — Unlocked as this character sees it (the world's value, or its own twin in personal progression).
-
-## SpireUnlockedEvent — An Ancient Spire's knowledge was set: the world's unlock (`WorldProgressEvent.IsWorld`), a character's twin of it (personal progression), or a character's "top...
-- `Spire { get; } -> Spire` — The spire.
-- `TopReached { get; } -> bool` — The character's own "top reached" knowledge, not the unlock.
-
-## Survivor — A survivor (an NPC of the game's roster with a rescue requirement).
-- `Survivor(string Id, uint NameTag, ProgressFact Rescue)`
-- `DisplayName { get; } -> string` `0.2.32` — The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of `Survivor.NameTag` (in the...
-- `DisplayNameIn(string? language) -> string` `0.2.32` — The name in `language` ("de-de"; null or "" for the game's text language), as `Survivor.DisplayName`.
-- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `Survivor.DisplayName` comes from.
-- `Id { get; init; } -> string` — The NPC's debug name.
-- `NameTag { get; init; } -> uint` — Loca tag of the NPC's name.
-- `Rescue { get; init; } -> ProgressFact` — The fact that the survivor is rescued.
-- `Rescued { get; } -> bool?` — Whether the survivor is rescued in this world (tick thread; null when it cannot be read).
-- `RescuedFor(Player player) -> bool?` — Whether the survivor is rescued as this character sees it (the world's value, or its own twin in personal...
-
-## SurvivorAssignmentChangedEvent `0.2.17` — A survivor's bed changed: by `Survivors.AssignBed`/`Survivors.UnassignBed` (`SurvivorEvent.ByKiln`), or by the game (a player's summon tool, a destroyed bed, the...
-- `NewBed { get; } -> EntityId` — The bed after; None when it has none now.
-- `OldBed { get; } -> EntityId` — The bed before; None when it had none.
-
-## SurvivorAssignmentOptions `0.2.17` — How a bed assignment is authorized.
-- `SurvivorAssignmentOptions(EntityId Actor, SurvivorAuthorization Authorization = SurvivorAuthorization.PlayerPermissions)`
-- `Actor { get; init; } -> EntityId` — The player acting (PlayerPermissions); `EntityId.None` with TrustedServer.
-- `Authorization { get; init; } -> SurvivorAuthorization` — PlayerPermissions (the default) or TrustedServer.
-- `static Trusted { get; } -> SurvivorAssignmentOptions` — TrustedServer with no actor: for server code that is its own authority.
-
-## SurvivorAuthorization `0.2.17` — Who answers for a bed assignment (`SurvivorAssignmentOptions`).
-enum: PlayerPermissions, TrustedServer
-
-## SurvivorCompletion `0.2.17` — How a survivor request ended.
-enum: Done, NoChange, Refused, TimedOut, Partial, WorldEnded, Indeterminate
-
-## SurvivorEffects `0.2.17` — What a survivor request really wrote (`SurvivorResult.Effects`).
-enum: None, KnowledgeWritten, RegistryConfirmed, ToolGiven, EntityCreated, HomeMoved, BedChanged
-
-## SurvivorEvent `0.2.17` — The base of the survivor events: the survivor, its state before and after, the request (0: the game).
-- `After { get; } -> SurvivorInfo` — Its state after the change.
-- `Before { get; } -> SurvivorInfo` — Its state before the change.
-- `ByKiln { get; } -> bool` — True when a Kiln request made the change.
-- `Request { get; } -> ulong` — The kiln.survivors request that made it; 0 when the game made it (a player, the game's upkeep).
-- `Step { get; } -> ulong` — The server-world step.
-- `Survivor { get; } -> SurvivorId` — The survivor.
-
-## SurvivorId `0.2.17` — A survivor: the game's roster id of an NPC (its NpcId, FNV-1a-32 of the NPC template's GUID; the same value as `Villager.NpcId`).
-- `SurvivorId()`
-- `SurvivorId(uint Value)`
-- `Value { get; init; } -> uint` — The NpcId.
-
-## SurvivorInfo `0.2.17` — A roster survivor as the world has it now.
-- `SurvivorInfo(SurvivorId Id, string DebugName, bool Unlocked, ItemId SummonTool, EntityId Entity, EntityId Bed, Guid? BaseId, WorldPosition? Home)`
-- `BaseId { get; init; } -> Guid?` — The base whose build zone holds its home; null when none.
-- `Bed { get; init; } -> EntityId` — Its bed (the NPC's side of the relation); None when it has none or is not in the world.
-- `DebugName { get; init; } -> string` — The roster's debug name (the NPC template's name), e.g. "NPC_Workshop_Blacksmith_Assistant_01".
-- `DisplayName { get; } -> string` `0.2.32` — A name for players, never null or empty (since 0.2.0-dev.31.35): made from `SurvivorInfo.DebugName`...
-- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `SurvivorInfo.DisplayName` comes from: always `DisplayNameSource.Derived` (the roster read behind this type...
-- `Entity { get; init; } -> EntityId` — The live NPC; `EntityId.None` when it is not in the world.
-- `Home { get; init; } -> WorldPosition?` — The point it lives around (set by Summon and by the game's summon tool); null when not in the world.
-- `Id { get; init; } -> SurvivorId` — Its NpcId.
-- `SummonTool { get; init; } -> ItemId` — The item that summons it; `ItemId` 0 when it has none.
-- `Unlocked { get; init; } -> bool` — Recruited for the world (the game's NPC registry).
-
-## SurvivorRecruitedEvent `0.2.17` — A survivor was recruited for the world by `Survivors.RecruitWorld` or `Survivors.Summon` (the NPC registry confirmed the unlock).
-
-## SurvivorRecruitOptions `0.2.17` — Options of `Survivors.RecruitWorld`.
-- `SurvivorRecruitOptions(Player? GiveToolTo = null)`
-- `GiveToolTo { get; init; } -> Player?` — A player in game who gets one summon tool after the unlock; null for none.
-
-## SurvivorResult `0.2.17` — The end of a survivor request.
-- `SurvivorResult(bool Ok, string? Reason, SurvivorInfo Before, SurvivorInfo After, bool AfterKnown, SurvivorEffects Effects, SurvivorCompletion Completion, EntityId DisplacedNpc, int Steps)`
-- `After { get; init; } -> SurvivorInfo` — A readback at the end (`AfterKnown`), else the last confirmed state.
-- `AfterKnown { get; init; } -> bool` — After is a readback.
-- `Before { get; init; } -> SurvivorInfo` — The survivor when the request was taken.
-- `Completion { get; init; } -> SurvivorCompletion` — How it ended.
-- `DisplacedNpc { get; init; } -> EntityId` — AssignBed: the NPC that lost the bed; None when none.
-- `Effects { get; init; } -> SurvivorEffects` — What was really written.
-- `Ok { get; init; } -> bool` — Done or NoChange.
-- `Reason { get; init; } -> string?` — "Code: words" when not Ok (codes in docs/kiln/services/survivors.md).
-- `Steps { get; init; } -> int` — World updates from acceptance to the end.
-
-## Survivors `0.2.17` — The game's roster survivors: read, recruit, summon, beds.
-- `static AssignBed(SurvivorId id, EntityId bed, SurvivorAssignmentOptions options) -> Task<SurvivorResult>` — Assigns a bed to a survivor: both ends of the game's relation are written in one step (saved and sent to players...
-- `static AssignBedIfFree(SurvivorId id, EntityId bed, SurvivorAssignmentOptions options) -> Task<SurvivorResult>` `0.2.32` — As `Survivors.AssignBed`, but it never displaces: a bed another survivor holds (on either end of the relation) is...
-- `const AssignCapability = "survivors.assign" -> string` — The capability of `Survivors.AssignBed` and `Survivors.UnassignBed`.
-- `static BaseAt(WorldPosition position) -> Guid?` — The base whose build zone holds `position` (the id `Survivors.Summon` takes); null when no loaded base zone holds it.
-- `static BedOccupant(EntityId bed) -> SurvivorId?` — The survivor a bed is assigned to (the bed's side of the relation); null when it is free.
-- `static Find(SurvivorId id) -> SurvivorInfo?` — The survivor with this id, live; null when no roster entry has it.
-- `static FindBedAt(WorldPosition position, double radius = 0.5) -> EntityId?` `0.2.30` — The bed standing at `position`: of the entities whose origin is at most `radius` metres from it, nearest first, the...
-- `static List() -> IReadOnlyList<SurvivorInfo>` — Every roster entry with its live state, in roster order.
-- `const MaxBedSearch = 16 -> double` `0.2.30` — How far `Survivors.FindBedAt` looks at most, in metres.
-- `static Of(EntityId npc) -> SurvivorInfo?` — The survivor a live NPC entity is; null when it is none (not a roster NPC, or no such entity).
-- `const ReadCapability = "survivors.read" -> string` — The capability of the reads.
-- `const RecruitCapability = "survivors.recruit" -> string` — The capability of `Survivors.RecruitWorld`.
-- `static RecruitWorld(SurvivorId id, SurvivorRecruitOptions? options = null) -> Task<SurvivorResult>` — Recruits a survivor for the world, as its rescue does: its unlock is written, the game's NPC registry must confirm...
-- `static Summon(SurvivorId id, Guid baseId, WorldPosition position, float yawDegrees = 0) -> Task<SurvivorResult>` — Brings a survivor to a point in a base: a survivor already in the world is moved there and that becomes its home...
-- `const SummonCapability = "survivors.summon" -> string` — The capability of `Survivors.Summon`.
-- `static UnassignBed(SurvivorId id, SurvivorAssignmentOptions options) -> Task<SurvivorResult>` — Takes a survivor's bed away: both ends are cleared (and any stale bed that still names it).
-
-## SurvivorSummonedEvent `0.2.17` — A survivor was brought into a base (`Survivors.Summon`).
-
-## SurvivorToolGivenEvent `0.2.17` — A survivor's summon tool went into a player's inventory (`Survivors.RecruitWorld`).
-
-## WorldDifficulty — The world's difficulty: the server's preset and the game settings in effect (kiln.settings).
-- `WorldDifficulty(string? Preset, IReadOnlyDictionary<string, object> Settings)`
-- `IsCustom { get; } -> bool` — True when `WorldDifficulty.Preset` is Custom: the settings were changed by hand.
-- `Number(string name) -> double?` — A setting as a number (factors, durations in ns, option values); null when absent or not numeric.
-- `Preset { get; init; } -> string?` — Default, Relaxed, Hard, Survival or Custom (the game's GameSettingsPreset); null when unknown.
-- `Settings { get; init; } -> IReadOnlyDictionary<string, object>` — Every game setting's current value by name, as `enshrouded_server.json` spells it.
-
-## WorldIndexState — How far the index of the game's data is.
-enum: NotStarted, Building, Ready, Failed
-
-## WorldProgress — What the game stores about this world's progress.
-- `static Available { get; } -> bool` — The knowledge service is loaded (most facts are knowledge).
-- `static Boss(string id) -> Boss?` — A boss by id (`enemy_boss_fog_dragon`), or the first of a template's placements by template name.
-- `static Bosses { get; } -> IReadOnlyList<Boss>` — Every boss placed in the world (empty until `WorldProgress.BossesReady`).
-- `static BossesNear(WorldPosition at, double radius) -> IReadOnlyList<Boss>` — The bosses within `radius` metres of a point, nearest first.
-- `static BossesReady { get; } -> bool` — True once the bosses are listed (every chunk of the world read, a few seconds after the first call).
-- `static Chest(WorldPosition at, double radius = 3) -> ChestStatus?` — The loot chest placed nearest to `at` within `radius` metres (horizontally), with its state when its entity is loaded.
-- `static Chest(uint lootId, WorldPosition near) -> ChestStatus?` — A chest by its loot container id, searched around `near` (its chunk and the ones next to it).
-- `static ChestOf(EntityId entity) -> ChestStatus?` — The chest state of a loaded entity (a chest's live entity, e.g. from `World.Find`); null when it is not a chest.
-- `static Chests(WorldPosition at, double radius) -> IReadOnlyList<ChestStatus>` — Every loot chest placed within `radius` metres of a point, nearest first.
-- `static Difficulty { get; } -> WorldDifficulty?` — The server's preset and the game settings in effect (tick thread).
-- `static ElixirWells { get; } -> IReadOnlyList<ShroudRoot>` — The roots at Elixir Wells.
-- `static Flame { get; } -> FlameStatus?` — The world's flame (tick thread).
-- `static FlameLevel { get; } -> int?` — The Mother Flame's level (tick thread); null when unknown.
-- `static For(EntityId player) -> CharacterProgress` — One character's progress, as `WorldProgress.For`.
-- `static For(Player player) -> CharacterProgress` — One character's progress (a player in game).
-- `static LimitsAt(int level) -> FlameLimits?` — What the game derives from a flame level: how many Flame Altars and water sources the world may have, the Shroud...
-- `static Obelisk(string id) -> Obelisk?` — An Ancient Obelisk by id; null when there is none.
-- `static Obelisks { get; } -> IReadOnlyList<Obelisk>` — Every Ancient Obelisk (empty until `WorldProgress.PlacesReady`).
-- `static PlacesReady { get; } -> bool` — True once the spires, shrines, roots and obelisks are listed.
-- `static SetFlameLevel(int level) -> Task<FlameChange>` — Sets the Mother Flame's level, as the game's own admin command does (the `Level` attribute of the world's progress...
-- `static Shrine(string id) -> FlameShrine?` — A Flame Shrine or Sanctum by id (`grassland_flameshrine_01`) or by its marker template name; null when there is none.
-- `static Shrines { get; } -> IReadOnlyList<FlameShrine>` — Every Flame Shrine and Flame Sanctum the game's achievements count, by region.
-- `static ShroudRoot(string id) -> ShroudRoot?` — A Shroud Root by id; null when there is none.
-- `static ShroudRoots { get; } -> IReadOnlyList<ShroudRoot>` — Every Shroud Root the game's achievements count (with positions once `WorldProgress.BossesReady`).
-- `static Spire(string id) -> Spire?` — A spire by id (`grassland`) or by its marker template name; null when there is none.
-- `static Spires { get; } -> IReadOnlyList<Spire>` — Every Ancient Spire (empty until `WorldProgress.PlacesReady`).
-- `static Status { get; } -> WorldProgressStatus` — What world progress can read on this server and how far its index of the game's data is.
-- `static Survivors { get; } -> IReadOnlyList<Survivor>` — The survivors (NPCs of the game's roster with a rescue requirement) and whether they are rescued (tick thread).
-- `static WhenReady(bool bosses = false, TimeSpan? timeout = null) -> Task<bool>` — Waits off the tick thread until the lists are ready (or failed).
-
-## WorldProgressEvent — Base of the progress events whose fact is knowledge: the world's or one character's.
-- `IsWorld { get; } -> bool` — True when the world's knowledge changed (`WorldProgressEvent.Target` is None).
-- `Player { get; } -> Player?` — The player whose knowledge changed; null for the world, or when they left in the meantime.
-- `Step { get; } -> ulong` — The server-world step of the change.
-- `Target { get; } -> EntityId` — None: the world's knowledge changed; else the player whose knowledge changed.
-
-## WorldProgressStatus — What world progress can read on this server, and how far its index of the game's data is.
-- `WorldProgressStatus(bool Knowledge, bool World, bool Settings, bool Assets, WorldIndexState Places, WorldIndexState Bosses, int Spires, int Shrines, int Roots, int Obelisks, int BossCount, int TrackedBosses, double PlacesSeconds, double BossesSeconds, IReadOnlyList<string> Problems)`
-- `Assets { get; init; } -> bool` — kiln.assets is loaded.
-- `BossCount { get; init; } -> int` — The number of bosses found.
-- `Bosses { get; init; } -> WorldIndexState` — Bosses and root positions (every chunk of the scene and every template).
-- `BossesSeconds { get; init; } -> double` — How long reading the bosses took, in seconds.
-- `Knowledge { get; init; } -> bool` — kiln.knowledge is loaded.
-- `Obelisks { get; init; } -> int` — The number of obelisks found.
-- `Places { get; init; } -> WorldIndexState` — Spires, shrines, roots, obelisks (the query db and the scene's global chunk).
-- `PlacesSeconds { get; init; } -> double` — How long reading the places took, in seconds.
-- `Problems { get; init; } -> IReadOnlyList<string>` — Problems found while reading the game's data, as text lines.
-- `Roots { get; init; } -> int` — The number of Shroud Roots found.
-- `Settings { get; init; } -> bool` — kiln.settings is loaded.
-- `Shrines { get; init; } -> int` — The number of Flame Shrines and Sanctums found.
-- `Spires { get; init; } -> int` — The number of spires found.
-- `TrackedBosses { get; init; } -> int` — The number of bosses whose kill the game records.
-- `World { get; init; } -> bool` — kiln.world is loaded.

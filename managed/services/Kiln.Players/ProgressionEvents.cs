@@ -70,6 +70,40 @@ public sealed class PlayerSkillsChangedEvent : KilnEvent
     public override string ToString() => $"skill points spent {OldPointsSpent} -> {NewPointsSpent} (entity {Entity})";
 }
 
+/// <summary>The game announced XP for a player: its own XP-gained event, which every source sends (knowledge such as
+/// lore and exploration, quests, combat, mining, item sets, and <see cref="Progression.AddExperience"/>). Posted on the
+/// tick thread a step or two after the game paid it; several in one step arrive one by one. Observe only: it cannot be
+/// refused (to keep a knowledge object's XP from being paid, see <c>KnowledgeScope.WithholdExperience</c>). Needs
+/// <see cref="ProgressionStatus.ExperienceGains"/> (capability <c>players.xp_gained</c>). Server only. Since
+/// 0.2.0-dev.32.13.</summary>
+[ServerOnly]
+public sealed class PlayerExperienceGainedEvent : KilnEvent
+{
+    static PlayerExperienceGainedEvent() => ProgressionEventPump.Start();
+
+    internal PlayerExperienceGainedEvent(EntityId entity, uint amount, ExperienceSource source, ulong step)
+    {
+        Entity = entity;
+        Amount = amount;
+        Source = source;
+        Step = step;
+    }
+
+    /// <summary>The player's entity.</summary>
+    public EntityId Entity { get; }
+    /// <summary>The player (null if they left in the meantime).</summary>
+    public Player? Player => Players.Available ? Players.Find(Entity) : null;
+    /// <summary>The XP the game announced.</summary>
+    public uint Amount { get; }
+    /// <summary>What it was for, as the game says (the label the HUD shows).</summary>
+    public ExperienceSource Source { get; }
+    /// <summary>The server-world step it was seen in.</summary>
+    public ulong Step { get; }
+
+    /// <summary>The amount, the source and the player's entity, for a log line.</summary>
+    public override string ToString() => $"XP +{Amount} ({Source}) for entity {Entity}";
+}
+
 /// <summary>
 /// A Kiln progression request (<see cref="Progression.AddExperience"/>, <see cref="Progression.SetExperience"/>,
 /// <see cref="Progression.GiveSkillPoints"/>) changed a player's experience or skill points. Posted on the tick thread
@@ -196,18 +230,22 @@ internal static class ProgressionEventPump
         if (last <= _cursor) return;
         var level = Events.HasSubscribers<PlayerLevelChangedEvent>();
         var skills = Events.HasSubscribers<PlayerSkillsChangedEvent>();
-        if (!level && !skills)
+        var xp = Events.HasSubscribers<PlayerExperienceGainedEvent>();
+        if (!level && !skills && !xp)
         {
             _cursor = last;
             return;
         }
-        foreach (var e in Progression.EventsAfter(_cursor, 64))
+        // the native ring holds 1024 (XP gains come in bursts): read what is there, up to that
+        foreach (var e in Progression.EventsAfter(_cursor, 1024))
         {
             _cursor = Math.Max(_cursor, e.Seq);
             if (e.Kind == 1 && level)
                 Events.Post(new PlayerLevelChangedEvent(new EntityId(e.Entity), (int)e.OldValue, (int)e.NewValue, e.Request, e.Step));
             else if (e.Kind == 2 && skills)
                 Events.Post(new PlayerSkillsChangedEvent(new EntityId(e.Entity), (int)e.OldValue, (int)e.NewValue, e.Request, e.Step));
+            else if (e.Kind == 3 && xp)
+                Events.Post(new PlayerExperienceGainedEvent(new EntityId(e.Entity), e.OldValue, (ExperienceSource)e.NewValue, e.Step));
         }
     }
 }

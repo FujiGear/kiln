@@ -22,12 +22,12 @@
             "players/KnowledgeQueuePush",
             "players/KnowledgeIndex"
           ],
-          "at": "native/services/quests/knowledge.cpp:1815-1840"
+          "at": "native/services/quests/knowledge.cpp:2272-2297"
         }
       ],
       "evidence": [
         "native/services/quests/kiln_knowledge.h:48",
-        "native/services/quests/knowledge.cpp:1810-1880"
+        "native/services/quests/knowledge.cpp:2267-2343"
       ],
       "confidence": "guess",
       "note": "knowledge reads, grants, revokes and holds (see the quests.* rows)"
@@ -186,7 +186,7 @@
         {
           "symbol": "quests/KnowledgeApplyQueue",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:1868"
+          "at": "native/services/quests/knowledge.cpp:2331"
         }
       ],
       "writes": [
@@ -195,12 +195,12 @@
           "via": [
             "quests/KnowledgeApplyQueue"
           ],
-          "at": "native/services/quests/knowledge.cpp:1868"
+          "at": "native/services/quests/knowledge.cpp:2331"
         }
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:1843-1850",
-        "native/services/quests/knowledge.cpp:1866-1872"
+        "native/services/quests/knowledge.cpp:2300-2313",
+        "native/services/quests/knowledge.cpp:2329-2335"
       ],
       "confidence": "guess",
       "note": "revoke/set of knowledge and change events: the apply queue is hooked"
@@ -222,7 +222,7 @@
         {
           "symbol": "quests/KnowledgeInputPush",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:1875"
+          "at": "native/services/quests/knowledge.cpp:2338"
         }
       ],
       "writes": [
@@ -231,12 +231,12 @@
           "via": [
             "quests/KnowledgeInputPush"
           ],
-          "at": "native/services/quests/knowledge.cpp:1875"
+          "at": "native/services/quests/knowledge.cpp:2338"
         }
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:1854",
-        "native/services/quests/knowledge.cpp:1875"
+        "native/services/quests/knowledge.cpp:2317",
+        "native/services/quests/knowledge.cpp:2338"
       ],
       "confidence": "checked",
       "note": "client knowledge input vetoed (a mid hook at KnowledgeInputPush)"
@@ -258,7 +258,7 @@
         {
           "symbol": "quests/DialogLineFound",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:1881"
+          "at": "native/services/quests/knowledge.cpp:2344"
         }
       ],
       "writes": [
@@ -267,12 +267,12 @@
           "via": [
             "quests/DialogLineFound"
           ],
-          "at": "native/services/quests/knowledge.cpp:1881"
+          "at": "native/services/quests/knowledge.cpp:2344"
         }
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:1852",
-        "native/services/quests/knowledge.cpp:1881"
+        "native/services/quests/knowledge.cpp:2315",
+        "native/services/quests/knowledge.cpp:2344"
       ],
       "confidence": "checked",
       "note": "dialogue-line knowledge held (a mid hook at DialogLineFound)"
@@ -291,7 +291,7 @@
         ]
       },
       "evidence": [
-        "native/services/quests/knowledge.cpp:1850"
+        "native/services/quests/knowledge.cpp:2313"
       ],
       "confidence": "checked",
       "note": "journal queries evaluated with the game's QueryEval (a read)"
@@ -316,11 +316,11 @@
             "players/KnowledgeQueuePush",
             "players/KnowledgeIndex"
           ],
-          "at": "native/services/quests/knowledge.cpp:1815-1840"
+          "at": "native/services/quests/knowledge.cpp:2272-2297"
         }
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:1815-1840"
+        "native/services/quests/knowledge.cpp:2272-2297"
       ],
       "confidence": "guess",
       "note": "the world's knowledge read and granted through the game's knowledge queue"
@@ -537,6 +537,158 @@
         "native/services/quests/survivors.cpp:342-343"
       ],
       "confidence": "checked"
+    },
+    "quests.grant_no_xp": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "quests.changes"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the step's pending XP list cut back to its count before one Kiln grant (that grant's XP entries taken out before the game pays them)",
+          "via": [
+            "quests/KnowledgeApplyQueue",
+            "quests/KnowledgeApplyOp",
+            "quests/KnowledgeApplyPlayer"
+          ],
+          "constants": [
+            "quests/xp.list",
+            "quests/xplist.count",
+            "quests/xplist.capacity"
+          ],
+          "at": "native/services/quests/knowledge.cpp:546"
+        }
+      ],
+      "api": [
+        "KnowledgeScope.GrantWith",
+        "Knowledge.CatchUp",
+        "Knowledge.ShareStatus"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/dev32-knowledge-share.json:17-27",
+        "sigdb/symbols/server.d/dev32-knowledge-share.json:89-100",
+        "native/services/quests/knowledge.cpp:508-565",
+        "native/services/quests/knowledge.cpp:592-603"
+      ],
+      "confidence": "checked",
+      "note": "KnowledgeGrantOptions.SuppressExperience and KnowledgeCatchUpOptions.SuppressExperience; kiln.knowledge refuses them while the feature is off (t_submit, t_catchup_start)"
+    },
+    "quests.objects": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "quests.knowledge"
+        ]
+      },
+      "api": [
+        "Knowledge.Objects"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/dev32-knowledge-share.json:28-49",
+        "sigdb/symbols/server.d/dev32-knowledge-share.json:101-110",
+        "native/services/quests/knowledge.cpp:2097-2123"
+      ],
+      "confidence": "checked",
+      "note": "the static world and player knowledge maps' id lists (GameKnowledgeResource), read"
+    },
+    "quests.catch_up": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "quests.changes",
+          "quests.knowledge",
+          "hooks.owner_cleanup"
+        ]
+      },
+      "writes": [
+        {
+          "what": "catch-up grants applied inside the game's knowledge update through its per-operation apply, a bounded number a step within the queue limit",
+          "via": [
+            "quests/KnowledgeApplyQueue",
+            "quests/KnowledgeApplyOp"
+          ],
+          "at": "native/services/quests/knowledge.cpp:748"
+        }
+      ],
+      "api": [
+        "Knowledge.CatchUp",
+        "KnowledgeCatchUp"
+      ],
+      "evidence": [
+        "native/services/quests/knowledge.cpp:656-745",
+        "native/services/quests/knowledge.cpp:2162-2181",
+        "native/services/quests/knowledge.cpp:2225-2238",
+        "native/services/quests/share_core.h:1"
+      ],
+      "confidence": "checked",
+      "note": "without XP only with quests.grant_no_xp (checked in t_catchup_start); off with quests.changes (a fault of the in-step apply ends every catch-up)"
+    },
+    "quests.experience_guard": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "quests.changes",
+          "quests.grant_no_xp",
+          "hooks.owner_cleanup"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "quests/KnowledgeApplyPlayer",
+          "mode": "steer",
+          "at": "native/services/quests/knowledge.cpp:2299"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the pending XP list cut back after the per-player apply of a guarded id (its knowledge XP withheld)",
+          "via": [
+            "quests/KnowledgeApplyPlayer"
+          ],
+          "constants": [
+            "quests/xp.list",
+            "quests/xplist.count",
+            "quests/xplist.capacity"
+          ],
+          "at": "native/services/quests/knowledge.cpp:834"
+        }
+      ],
+      "api": [
+        "KnowledgeScope.WithholdExperience"
+      ],
+      "evidence": [
+        "native/services/quests/knowledge.cpp:774-805",
+        "native/services/quests/knowledge.cpp:2194-2222",
+        "native/services/quests/knowledge.cpp:2225-2238"
+      ],
+      "confidence": "checked",
+      "note": "the detour is installed at the first non-empty WithholdExperience, not at load; a failed install turns the row off (faulted)"
     }
   }
 }
