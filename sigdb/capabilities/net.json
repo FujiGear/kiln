@@ -50,64 +50,64 @@
           "kiln.internal.tickstats"
         ],
         "literals": [
-          "native/services/net/net.cpp:2382 the game channel must be mode 3 ('reliable + large')"
+          "native/services/net/net.cpp:2489 the game channel must be mode 3 ('reliable + large')"
         ]
       },
       "hooks": [
         {
           "symbol": "net/ClientReceive",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2235"
+          "at": "native/services/net/net.cpp:2342"
         },
         {
           "symbol": "net/ClientGameplayReady",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2242"
+          "at": "native/services/net/net.cpp:2349"
         },
         {
           "symbol": "net/ClientMachineRead",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2249"
+          "at": "native/services/net/net.cpp:2356"
         },
         {
           "symbol": "net/CreateTemplateCall",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2140"
+          "at": "native/services/net/net.cpp:2247"
         },
         {
           "symbol": "net/CreateTemplateMiss",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2139"
+          "at": "native/services/net/net.cpp:2246"
         },
         {
           "symbol": "net/MachineLogin",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2166"
+          "at": "native/services/net/net.cpp:2273"
         },
         {
           "symbol": "net/ReplicationEnqueue",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2175"
+          "at": "native/services/net/net.cpp:2282"
         },
         {
           "symbol": "net/SyncReturn",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2203"
+          "at": "native/services/net/net.cpp:2310"
         },
         {
           "symbol": "net/ServerMachineRead",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2218"
+          "at": "native/services/net/net.cpp:2325"
         },
         {
           "symbol": "net/SessionReceiveEntry",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2096"
+          "at": "native/services/net/net.cpp:2203"
         },
         {
           "symbol": "net/SessionReceiveNext",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2097"
+          "at": "native/services/net/net.cpp:2204"
         }
       ],
       "writes": [
@@ -160,9 +160,9 @@
             "@net.create_fields"
           ],
           "literals": [
-            "native/services/net/net.cpp:2138 resume offset 0x11 after CreateTemplateCall"
+            "native/services/net/net.cpp:2245 resume offset 0x11 after CreateTemplateCall"
           ],
-          "at": "native/services/net/net.cpp:1390-1402"
+          "at": "native/services/net/net.cpp:1446-1458"
         },
         {
           "what": "withholding and held Gameplay Ready (net.withhold, net.gate)",
@@ -171,10 +171,10 @@
             "net/MachineLogin"
           ],
           "literals": [
-            "native/services/net/net.cpp:593 options block size 0x20",
-            "native/services/net/net.cpp:110 kLoginGameplayReady = 2"
+            "native/services/net/net.cpp:627 options block size 0x20",
+            "native/services/net/net.cpp:115 kLoginGameplayReady = 2"
           ],
-          "at": "native/services/net/net.cpp:561-683"
+          "at": "native/services/net/net.cpp:592-739"
         }
       ],
       "api": [
@@ -183,12 +183,39 @@
         "Kiln.Network"
       ],
       "evidence": [
-        "native/services/net/net.cpp:1990-1996",
-        "native/services/net/net.cpp:2123-2260",
-        "native/services/net/net.cpp:2362-2421"
+        "native/services/net/net.cpp:2097-2103",
+        "native/services/net/net.cpp:2230-2367",
+        "native/services/net/net.cpp:2469-2530"
       ],
       "confidence": "checked",
       "note": "also hosts Steam peer-to-peer messages (net.steam_messages, steam_api64 exports only, no game memory) and a lab transport (127.0.0.1, labPort); net/SessionFree and net/SessionAbort are captures, named here by the symbols that capture them (@net.free_call / @net.client_read, @net.abort_call)"
+    },
+    "kiln.net.holds": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.net",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "net.withhold"
+        ]
+      },
+      "api": [
+        "KilnNetHoldsApi.status",
+        "KilnNetHoldsApi.hold",
+        "KilnNetHoldsApi.release",
+        "NetEntityHolds"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_net_holds.h:48-56",
+        "native/services/net/net.cpp:1901-1942",
+        "native/services/net/net.cpp:2529"
+      ],
+      "confidence": "checked",
+      "note": "Published only where kiln.net serves a world (net.transport, or net.host on a client). hold() and release() refuse (KILN_ERR_UNAVAILABLE) while the queue hook is not in (net.withhold), which carries the write (net.entity_hold, class 4); status() reads Kiln's own state."
     },
     "net.admission": {
       "kind": "managed-row",
@@ -241,7 +268,7 @@
         {
           "symbol": "net/ClientReceive",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2235"
+          "at": "native/services/net/net.cpp:2342"
         }
       ],
       "writes": [
@@ -257,7 +284,7 @@
           "literals": [
             "native/services/net/session_io.h:30 ReadRes sizeof 0x28 (SessionRead's result: status, handle, data, size)"
           ],
-          "at": "native/services/net/net.cpp:1443"
+          "at": "native/services/net/net.cpp:1499"
         },
         {
           "what": "a Kiln frame copied into a buffer the game's SessionAlloc hands out on Kiln's channel, sized and committed (SessionCommit) or aborted",
@@ -273,7 +300,7 @@
             "native/services/net/session_io.h:40 AllocRes.size at +0x20 (the game's SessionAlloc result, sizeof 0x38), written before SessionCommit",
             "native/services/net/session_io.h:55 AllocSpec sizeof 0x18 (SessionAlloc's request)"
           ],
-          "at": "native/services/net/net.cpp:1274"
+          "at": "native/services/net/net.cpp:1330"
         },
         {
           "what": "the client's server socket located through the game client's socket set",
@@ -294,8 +321,8 @@
         "Network.Send"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2228-2236",
-        "native/services/net/net.cpp:1434-1462",
+        "native/services/net/net.cpp:2335-2343",
+        "native/services/net/net.cpp:1490-1518",
         "native/services/net/game.cpp:129-141",
         "native/services/net/session_io.cpp:41-57"
       ],
@@ -318,7 +345,7 @@
         {
           "symbol": "net/ClientGameplayReady",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2242"
+          "at": "native/services/net/net.cpp:2349"
         }
       ],
       "writes": [
@@ -336,12 +363,12 @@
             "native/services/net/session_io.h:40 AllocRes.size at +0x20 (the game's SessionAlloc result, sizeof 0x38), written before SessionCommit",
             "native/services/net/session_io.h:55 AllocSpec sizeof 0x18 (SessionAlloc's request)"
           ],
-          "at": "native/services/net/net.cpp:1327"
+          "at": "native/services/net/net.cpp:1383"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2240-2243",
-        "native/services/net/net.cpp:1313-1332"
+        "native/services/net/net.cpp:2347-2350",
+        "native/services/net/net.cpp:1369-1388"
       ],
       "confidence": "checked",
       "note": "mid hook leaves registers and flow alone; it queues and flushes Kiln's knock frame into the game's session (send path)"
@@ -362,7 +389,7 @@
         {
           "symbol": "net/ClientMachineRead",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2249"
+          "at": "native/services/net/net.cpp:2356"
         }
       ],
       "writes": [
@@ -378,14 +405,14 @@
           ],
           "literals": [
             "native/services/net/session_io.h:30 ReadRes sizeof 0x28 (SessionRead's result: status, handle, data, size)",
-            "native/services/net/net.cpp:1424 register contract of the hook site: rsi channel, rdx session, r8 socket"
+            "native/services/net/net.cpp:1480 register contract of the hook site: rsi channel, rdx session, r8 socket"
           ],
-          "at": "native/services/net/net.cpp:1423-1432"
+          "at": "native/services/net/net.cpp:1479-1488"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2246-2251",
-        "native/services/net/net.cpp:1419-1432"
+        "native/services/net/net.cpp:2353-2358",
+        "native/services/net/net.cpp:1475-1488"
       ],
       "confidence": "checked"
     },
@@ -417,12 +444,66 @@
         "KilnNetGateInfo.caps (KILN_NET_GATE_CAN_DISCONNECT)"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2199-2202",
-        "native/services/net/net.cpp:470-504",
+        "native/services/net/net.cpp:2306-2309",
+        "native/services/net/net.cpp:501-535",
         "native/services/net/game.cpp:247-258"
       ],
       "confidence": "checked",
       "note": "gs.session is read to find the session argument, not written through. The dedicated server's only (kiln.net: g_side == 0): a hosted world keeps a refused peer blocked, and the client declares none of the feature's names (sigdb/symbols/client.d/dev28-15a-net-admission.json, since 0.2.0-dev.32.14)"
+    },
+    "net.entity_hold": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Network",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.net",
+          "net.withhold"
+        ]
+      },
+      "writes": [
+        {
+          "what": "an entity a hold keeps from a player's slot (it, or a parent up to 8 levels up) is dropped from that player's replication queue and remembered; re-queued from the player's own job once nothing holds it from that slot",
+          "via": [
+            "net/ReplicationEnqueue"
+          ],
+          "constants": [
+            "spawn/storage.entity_map",
+            "spawn/storage.entity_map_cap",
+            "spawn/storage.entity_records",
+            "spawn/record.parent",
+            "spawn/record.template",
+            "spawn/record.id"
+          ],
+          "literals": [
+            "native/services/net/net.cpp:730 the player replication object's first byte is its slot",
+            "native/services/net/game.cpp:273 engine hash map layout +0x08 bits, +0x10 capacity, +0x28 keys, +0x40 values and its hash 0x45d9f3b",
+            "native/services/net/game.cpp:295 entity_map_cap/entity_records checked as entity_map +0x10/+0x40"
+          ],
+          "at": "native/services/net/net.cpp:691-717"
+        }
+      ],
+      "api": [
+        "NetEntityHolds.Available",
+        "NetEntityHolds.Hold",
+        "NetEntityHolds.Release",
+        "NetEntityHolds.IsHeld",
+        "KilnNetHoldsApi.status",
+        "KilnNetHoldsApi.hold",
+        "KilnNetHoldsApi.release"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Network/EntityHolds.cs:234-257",
+        "native/services/net/net.cpp:1901-1942",
+        "native/services/net/net.cpp:337-366",
+        "native/services/net/holds.h:69-112"
+      ],
+      "note": "Reported by Kiln.Network from kiln.net.holds' status (the queue hook is in: net.withhold). Not run in a game or a lab yet: what a joined game shows of an entity it had before the hold, and the cost of the parent walk on a busy server."
     },
     "net.gate": {
       "kind": "sigdb-feature",
@@ -436,7 +517,7 @@
         {
           "symbol": "net/MachineLogin",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2166"
+          "at": "native/services/net/net.cpp:2273"
         }
       ],
       "writes": [
@@ -446,10 +527,10 @@
             "net/MachineLogin"
           ],
           "literals": [
-            "native/services/net/net.cpp:110 kLoginGameplayReady = 2 (keen::GameMessageLoginType::GameplayReady)",
+            "native/services/net/net.cpp:115 kLoginGameplayReady = 2 (keen::GameMessageLoginType::GameplayReady)",
             "native/services/net/game.cpp:262 a 16-byte login message whose first byte is the type"
           ],
-          "at": "native/services/net/net.cpp:561-567"
+          "at": "native/services/net/net.cpp:592-598"
         }
       ],
       "api": [
@@ -457,8 +538,8 @@
         "KilnNetApi.gate_release"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2163-2168",
-        "native/services/net/net.cpp:507-567",
+        "native/services/net/net.cpp:2270-2275",
+        "native/services/net/net.cpp:538-598",
         "native/services/net/game.cpp:260-271"
       ],
       "confidence": "checked"
@@ -494,7 +575,7 @@
       "evidence": [
         "managed/services/Kiln.Network/Admission.cs:96-126",
         "managed/services/Kiln.Network/Admission.cs:649-657",
-        "native/services/net/net.cpp:1746-1753"
+        "native/services/net/net.cpp:1809-1816"
       ],
       "confidence": "checked"
     },
@@ -507,14 +588,14 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/services/net/net.cpp:2187 net/after_sync.gs_register accepted only as 13 or 15 (r13/r15 hold the GameServer)"
+          "native/services/net/net.cpp:2294 net/after_sync.gs_register accepted only as 13 or 15 (r13/r15 hold the GameServer)"
         ]
       },
       "hooks": [
         {
           "symbol": "net/SyncReturn",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2203"
+          "at": "native/services/net/net.cpp:2310"
         }
       ],
       "writes": [
@@ -530,7 +611,7 @@
           "literals": [
             "native/services/net/session_io.h:30 ReadRes sizeof 0x28 (SessionRead's result: status, handle, data, size)"
           ],
-          "at": "native/services/net/net.cpp:725-757"
+          "at": "native/services/net/net.cpp:781-813"
         },
         {
           "what": "a Kiln frame copied into a buffer the game's SessionAlloc hands out on Kiln's channel, sized and committed (SessionCommit) or aborted",
@@ -546,7 +627,7 @@
             "native/services/net/session_io.h:40 AllocRes.size at +0x20 (the game's SessionAlloc result, sizeof 0x38), written before SessionCommit",
             "native/services/net/session_io.h:55 AllocSpec sizeof 0x18 (SessionAlloc's request)"
           ],
-          "at": "native/services/net/net.cpp:859-890"
+          "at": "native/services/net/net.cpp:915-946"
         },
         {
           "what": "the server socket of a machine located for the send/drain",
@@ -570,8 +651,8 @@
         "Network.Send"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2182-2226",
-        "native/services/net/net.cpp:725-763",
+        "native/services/net/net.cpp:2289-2333",
+        "native/services/net/net.cpp:781-819",
         "native/services/net/game.cpp:61-125"
       ],
       "confidence": "checked",
@@ -593,7 +674,7 @@
         {
           "symbol": "net/ServerMachineRead",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2218"
+          "at": "native/services/net/net.cpp:2325"
         }
       ],
       "writes": [
@@ -609,14 +690,14 @@
           ],
           "literals": [
             "native/services/net/session_io.h:30 ReadRes sizeof 0x28 (SessionRead's result: status, handle, data, size)",
-            "native/services/net/net.cpp:778 register contract of the hook site: r14 = channel * 8, rdx session, r8 socket, r9d machine"
+            "native/services/net/net.cpp:834 register contract of the hook site: r14 = channel * 8, rdx session, r8 socket, r9d machine"
           ],
-          "at": "native/services/net/net.cpp:777-810"
+          "at": "native/services/net/net.cpp:833-866"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2215-2222",
-        "native/services/net/net.cpp:773-810"
+        "native/services/net/net.cpp:2322-2329",
+        "native/services/net/net.cpp:829-866"
       ],
       "confidence": "checked"
     },
@@ -635,7 +716,7 @@
             "net/SendLoginResult"
           ],
           "literals": [
-            "native/services/net/net.cpp:1721 login failure reason clamped to 5"
+            "native/services/net/net.cpp:1784 login failure reason clamped to 5"
           ],
           "at": "native/services/net/game.cpp:235-245"
         }
@@ -646,8 +727,8 @@
         "Players.Kick"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2199",
-        "native/services/net/net.cpp:1699-1733",
+        "native/services/net/net.cpp:2306",
+        "native/services/net/net.cpp:1762-1796",
         "native/services/net/game.cpp:235-245"
       ],
       "confidence": "checked"
@@ -666,8 +747,8 @@
       },
       "evidence": [
         "native/services/net/game.cpp:41-60",
-        "native/services/net/net.cpp:710-723",
-        "native/services/net/net.cpp:2075-2080",
+        "native/services/net/net.cpp:766-779",
+        "native/services/net/net.cpp:2182-2187",
         "docs/re/network.md:121-171"
       ],
       "confidence": "checked",
@@ -687,7 +768,7 @@
         "KilnNetApi.peer_of_entity"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2193-2198",
+        "native/services/net/net.cpp:2300-2305",
         "native/services/net/game.cpp:76-101"
       ],
       "confidence": "checked",
@@ -709,12 +790,12 @@
         {
           "symbol": "net/SessionReceiveEntry",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2096"
+          "at": "native/services/net/net.cpp:2203"
         },
         {
           "symbol": "net/SessionReceiveNext",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2097"
+          "at": "native/services/net/net.cpp:2204"
         }
       ],
       "writes": [
@@ -728,12 +809,12 @@
           "literals": [
             "native/services/net/health.h:55-57 the bounds: 512 packets, 64 at least, 25 ms"
           ],
-          "at": "native/services/net/net.cpp:805-808"
+          "at": "native/services/net/net.cpp:861-864"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:789-808",
-        "native/services/net/net.cpp:2081-2110",
+        "native/services/net/net.cpp:845-864",
+        "native/services/net/net.cpp:2188-2217",
         "native/services/net/health.cpp:31-79",
         "docs/re/network.md:121-171"
       ],
@@ -749,14 +830,14 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/services/net/net.cpp:2187 net/after_sync.gs_register accepted only as 13 or 15 (r13/r15 hold the GameServer)"
+          "native/services/net/net.cpp:2294 net/after_sync.gs_register accepted only as 13 or 15 (r13/r15 hold the GameServer)"
         ]
       },
       "hooks": [
         {
           "symbol": "net/SyncReturn",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2203"
+          "at": "native/services/net/net.cpp:2310"
         }
       ],
       "writes": [
@@ -772,7 +853,7 @@
           "literals": [
             "native/services/net/session_io.h:30 ReadRes sizeof 0x28 (SessionRead's result: status, handle, data, size)"
           ],
-          "at": "native/services/net/net.cpp:725-757"
+          "at": "native/services/net/net.cpp:781-813"
         },
         {
           "what": "a Kiln frame copied into a buffer the game's SessionAlloc hands out on Kiln's channel, sized and committed (SessionCommit) or aborted",
@@ -788,7 +869,7 @@
             "native/services/net/session_io.h:40 AllocRes.size at +0x20 (the game's SessionAlloc result, sizeof 0x38), written before SessionCommit",
             "native/services/net/session_io.h:55 AllocSpec sizeof 0x18 (SessionAlloc's request)"
           ],
-          "at": "native/services/net/net.cpp:859-890"
+          "at": "native/services/net/net.cpp:915-946"
         },
         {
           "what": "the server socket of a machine located for the send/drain",
@@ -812,8 +893,8 @@
         "Network.Send"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2182-2226",
-        "native/services/net/net.cpp:725-763",
+        "native/services/net/net.cpp:2289-2333",
+        "native/services/net/net.cpp:781-819",
         "native/services/net/game.cpp:61-125"
       ],
       "confidence": "checked",
@@ -835,7 +916,7 @@
         {
           "symbol": "net/ServerMachineRead",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2218"
+          "at": "native/services/net/net.cpp:2325"
         }
       ],
       "writes": [
@@ -851,14 +932,14 @@
           ],
           "literals": [
             "native/services/net/session_io.h:30 ReadRes sizeof 0x28 (SessionRead's result: status, handle, data, size)",
-            "native/services/net/net.cpp:778 register contract of the hook site: r14 = channel * 8, rdx session, r8 socket, r9d machine"
+            "native/services/net/net.cpp:834 register contract of the hook site: r14 = channel * 8, rdx session, r8 socket, r9d machine"
           ],
-          "at": "native/services/net/net.cpp:777-810"
+          "at": "native/services/net/net.cpp:833-866"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2215-2222",
-        "native/services/net/net.cpp:773-810"
+        "native/services/net/net.cpp:2322-2329",
+        "native/services/net/net.cpp:829-866"
       ],
       "confidence": "checked"
     },
@@ -883,7 +964,7 @@
         {
           "symbol": "net/ReplicationEnqueue",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2175"
+          "at": "native/services/net/net.cpp:2282"
         }
       ],
       "writes": [
@@ -901,11 +982,11 @@
             "spawn/record.id"
           ],
           "literals": [
-            "native/services/net/net.cpp:662 the player replication object's first byte is its slot",
+            "native/services/net/net.cpp:730 the player replication object's first byte is its slot",
             "native/services/net/game.cpp:273 engine hash map layout +0x08 bits, +0x10 capacity, +0x28 keys, +0x40 values and its hash 0x45d9f3b",
             "native/services/net/game.cpp:295 entity_map_cap/entity_records checked as entity_map +0x10/+0x40"
           ],
-          "at": "native/services/net/net.cpp:656-683"
+          "at": "native/services/net/net.cpp:724-739"
         },
         {
           "what": "kept-back entities re-queued later through the original with a Kiln-built zeroed options block",
@@ -914,11 +995,11 @@
             "@net.player_state_map"
           ],
           "literals": [
-            "native/services/net/net.cpp:593 options block size 0x20 (as the game's own re-queue at 0x66914a)",
-            "native/services/net/net.cpp:248 kStateInHeap = 8 (entity state flag byte)",
+            "native/services/net/net.cpp:627 options block size 0x20 (as the game's own re-queue at 0x66914a)",
+            "native/services/net/net.cpp:259 kStateInHeap = 8 (entity state flag byte)",
             "native/services/net/game.cpp:273 engine hash map layout"
           ],
-          "at": "native/services/net/net.cpp:586-600"
+          "at": "native/services/net/net.cpp:620-636"
         }
       ],
       "api": [
@@ -926,9 +1007,9 @@
         "KilnNetApi.entity_withheld"
       ],
       "evidence": [
-        "native/services/net/net.cpp:2169-2177",
-        "native/services/net/net.cpp:570-683",
-        "native/services/net/net.cpp:325-355",
+        "native/services/net/net.cpp:2276-2284",
+        "native/services/net/net.cpp:601-739",
+        "native/services/net/net.cpp:355-386",
         "native/services/net/game.cpp:273-322"
       ],
       "confidence": "checked"

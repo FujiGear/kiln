@@ -754,7 +754,7 @@ session change in the check):
   Restart the game before writing again".
 
 **Kiln on the same path.** kiln-rules wraps the glide step and its gravity and stamina sites. Unless a Kiln gliding
-rule applies to that player it returns the game's result unchanged (`native/services/rules/rules.cpp:407-413`), and
+rule applies to that player it returns the game's result unchanged (`native/services/rules/rules.cpp:408-414`), and
 it only ever changes velocity, never the rotation or the pitch rate (`rules.cpp:439-502`). kiln.ui keeps W/S from
 the game only while Kiln captures input (logged as `ui: input capture on`) or a Kiln binding consumes the key. That
 would stop walking too. A stall of SF's loop on Kiln's worker leaves the last rate in place until the next update;
