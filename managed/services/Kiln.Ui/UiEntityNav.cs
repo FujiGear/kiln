@@ -41,7 +41,7 @@ public enum EntityScreenNavEnd
     /// screen request.</summary>
     Closed = 1,
 
-    /// <summary>The screen did not show within 120 UI frames of the session (or of a switch).</summary>
+    /// <summary>The screen did not show within 120 UI frames of the session (a switch does not restart the wait).</summary>
     NotShown = 2,
 
     /// <summary>The game's world ended, or another began.</summary>
