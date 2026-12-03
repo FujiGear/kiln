@@ -75,7 +75,7 @@ int main() {
     fake_hooks.raw_detour=&ammo_raw;
     KilnClientApi client_table{};client_table.state=&ammo_state;client_table.on_client_thread=&ammo_thread;
     KilnApi fake{};fake.size=sizeof fake;fake.abi_version=KILN_ABI_VERSION;fake.subscribe_tick=&tick;fake.unsubscribe=&unsubscribe;fake.service=&service;fake.log=&capture_log;
-    api=&fake;hooks=&fake_hooks;child=88;retiring=99;
+    fake.constant=&catalog_fixture_constant;fake.feature=&catalog_fixture_feature;api=&fake;hooks=&fake_hooks;child=88;retiring=99;ammo::load_readers();
     ammo::client=&client_table;ammo::ready.store(true);ammo::backpack_probe=&backpack_fixture;
     ammo_client_state.size=sizeof ammo_client_state;ammo_client_state.side=KILN_SIDE_CLIENT;ammo_client_state.session=KILN_SESSION_HOST;
     ammo_client_state.generation=7;ammo_client_state.client_session=9;ammo_client_state.local_player=123;ammo_client_state.client_steps=10;

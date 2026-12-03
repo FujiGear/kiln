@@ -18,13 +18,15 @@ struct Source final:HeldComponents {
     void stack(unsigned slot,uint32_t item,uint32_t count){std::memcpy(inventory.data()+12*slot,&item,4);std::memcpy(inventory.data()+12*slot+4,&count,4);}
 };
 int main(){
-    Source s;s.put(s.selection,0xa0,42);s.stack(0,100,3);CHECK(read_held_item(s,1)==100);
-    s.stack(0,100,0);CHECK(read_held_item(s,1)==0); // A stale id in an empty inventory slot is not held.
-    s.put(s.selection,0xb0,200);CHECK(read_held_item(s,1)==200); // Running action's cached item wins, even without slot bytes.
-    s.put(s.selection,0xb0,0);s.selection[0xc0]=8;s.put(s.selection,0xa4,42);s.stack(0,300,1);CHECK(read_held_item(s,1)==300);
-    s.selection[0xc0]=15;s.stack(7,400,2);CHECK(read_held_item(s,1)==400);
-    s.selection[0xc0]=16;CHECK(read_held_item(s,1)==0);
-    s.selection[0xc0]=0;s.change=true;s.selections=0;CHECK(read_held_item(s,1)==0); // Selection changes between component reads.
-    s.change=false;s.missing=true;CHECK(read_held_item(s,1)==0);CHECK(read_held_item(s,0)==0);
+    Source s;s.put(s.selection,0xa0,42);s.stack(0,100,3);CHECK(read_held_item(s,1,0xc0)==100);
+    s.stack(0,100,0);CHECK(read_held_item(s,1,0xc0)==0); // A stale id in an empty inventory slot is not held.
+    s.put(s.selection,0xb0,200);CHECK(read_held_item(s,1,0xc0)==200); // Running action's cached item wins, even without slot bytes.
+    s.put(s.selection,0xb0,0);s.selection[0xc0]=8;s.put(s.selection,0xa4,42);s.stack(0,300,1);CHECK(read_held_item(s,1,0xc0)==300);
+    s.selection[0xc0]=15;s.stack(7,400,2);CHECK(read_held_item(s,1,0xc0)==400);
+    s.selection[0xc0]=16;CHECK(read_held_item(s,1,0xc0)==0);
+    s.selection[0xc1]=0;s.selection[0xc0]=16;CHECK(read_held_item(s,1,0xc1)==300); // Named offset, not a legacy fallback.
+    CHECK(read_held_item(s,1,216)==0);CHECK(read_held_item(s,1,SIZE_MAX)==0);
+    s.selection[0xc0]=0;s.change=true;s.selections=0;CHECK(read_held_item(s,1,0xc0)==0); // Selection changes between component reads.
+    s.change=false;s.missing=true;CHECK(read_held_item(s,1,0xc0)==0);CHECK(read_held_item(s,0,0xc0)==0);
     std::cout<<"held state: "<<checks<<" checks passed\n";
 }

@@ -7,12 +7,12 @@
 static bool qualified=true;
 static std::map<std::string,int64_t> measured;
 static bool KILN_CALL measured_feature(KilnStr name) {
-    return qualified&&(std::string(name.ptr,name.len)=="qualified/ui.ammo.list"||
-                       std::string(name.ptr,name.len)=="qualified/ui.ammo.pick");
+    return catalog_fixture_feature(name)||(qualified&&(std::string(name.ptr,name.len)=="qualified/ui.ammo.list"||
+                       std::string(name.ptr,name.len)=="qualified/ui.ammo.pick"));
 }
 static KilnResult KILN_CALL measured_constant(KilnStr name,int64_t* out) {
     const auto i=measured.find(std::string(name.ptr,name.len));
-    if(i==measured.end())return KILN_ERR_NOT_FOUND;*out=i->second;return KILN_OK;
+    if(i==measured.end())return catalog_fixture_constant(name,out);*out=i->second;return KILN_OK;
 }
 static uint32_t layout_generation=7,layout_player=123;
 static KilnResult KILN_CALL layout_state(KilnClientState* out) {
@@ -53,7 +53,7 @@ int main() {
 
     // Replace -> native group -> synthetic pick -> public queue, then a cast's updated publication.
     KilnClientApi client_api{};client_api.state=&layout_state;client_api.on_client_thread=&layout_thread;
-    ammo::client=&client_api;ammo::ready.store(true);ammo::backpack_probe=&absent;
+    ammo::client=&client_api;ammo::load_readers();ammo::ready.store(true);ammo::backpack_probe=&absent;
     ammo::catalog_session=9;ammo::catalog[1]={555,556};
     const uint32_t held=42;const uint32_t* access[16]{};access[15]=&held;
     auto* access_ptr=const_cast<void*>(static_cast<const void*>(access));

@@ -2,9 +2,24 @@
 #define main source_boundary_fixture
 #include "presentation_api.cpp"
 #undef main
+#include "component_types_fixture.h"
 struct SourceSetup {uint32_t ids[16]{};uint8_t cats[16]{},flags{},total{},available{},initialized{1};};
 static std::map<std::pair<uint32_t,uint32_t>,std::vector<uint8_t>> components;
 static bool fail_read,change_setup;
+static std::map<std::string,int64_t> reader_values{
+    {"ui/ammo.catalog_registry",0x50},{"ui/ammo.catalog_map",0x38},
+    {"ui/ammo.catalog_capacity",0x10},{"ui/ammo.catalog_count",0x54},
+    {"ui/ammo.catalog_bits",8},{"ui/ammo.catalog_keys",0x28},{"ui/ammo.catalog_values",0x40},
+    {"ui/ammo.catalog_category_base",6},{"ui/ammo.catalog_category_delta",2},
+        {"ui/ammo.catalog_subtype_first",1},{"ui/ammo.catalog_subtype_delta",1},
+        {"ui/ammo.catalog_category",0xcc},{"ui/ammo.catalog_subtype",0xcd},
+};
+static const void* KILN_CALL reader_service(KilnStr name,uint32_t) {return component_fixture::service(name);}
+static bool KILN_CALL reader_feature(KilnStr name) {return std::string(name.ptr,name.len)=="ui.ammo.catalog";}
+static KilnResult KILN_CALL reader_constant(KilnStr name,int64_t* out) {
+    const auto i=reader_values.find(std::string(name.ptr,name.len));
+    if(i==reader_values.end())return KILN_ERR_NOT_FOUND;*out=i->second;return KILN_OK;
+}
 template<class T> static void set_component(uint32_t entity,uint32_t hash,const T& value) {
     const auto* p=reinterpret_cast<const uint8_t*>(&value);components[{entity,hash}]={p,p+sizeof value};
 }
@@ -19,12 +34,22 @@ static KilnResult KILN_CALL source_snapshot(KilnOwner,const KilnObjectRef* ref,u
 }
 int main() {
     KilnWorldApi world{};world.game_world_session=&source_session;world.entity_open=&source_open;world.ecs_snapshot=&source_snapshot;
+    KilnApi host{};host.service=&reader_service;host.constant=&reader_constant;host.feature=&reader_feature;api=&host;
     ammo::world_api=&world;child=88;ammo::backpack_probe=nullptr;
     SourceSetup parent;parent.ids[0]=2;parent.cats[0]=5;
     SourceSetup nested;nested.ids[0]=3;nested.cats[0]=4;nested.ids[1]=4;nested.cats[1]=2;
     uint32_t stacks[24]{};stacks[0]=555;stacks[1]=8;
     set_component(1,0xc24df82au,parent);set_component(2,0xc24df82au,nested);set_component(3,0xb19528a9u,stacks);
+    // The component bytes alone do not qualify an unreflected local mirror.
+    component_fixture::available=false;ammo::load_readers();
+    CHECK(ammo::backpack(1,555)==-1); // missing kiln.types: unreadable, never permission to pick
+    CHECK(ammo::backpack(1,999)==-1);
+    component_fixture::available=true;ammo::load_readers();
     CHECK(ammo::backpack(1,555)==1);CHECK(ammo::backpack(1,999)==0);
+    component_fixture::setup_size=83;ammo::load_readers();CHECK(ammo::backpack(1,555)==-1);component_fixture::setup_size=84;
+    component_fixture::initialized_offset=82;ammo::load_readers();CHECK(ammo::backpack(1,555)==-1);component_fixture::initialized_offset=83;
+    component_fixture::missing_field="linksEntities";ammo::load_readers();CHECK(ammo::backpack(1,555)==-1);component_fixture::missing_field.clear();
+    ammo::load_readers();CHECK(ammo::backpack(1,555)==1);
     stacks[1]=0;set_component(3,0xb19528a9u,stacks);CHECK(ammo::backpack(1,555)==0); // Empty stack is not equip permission.
     stacks[1]=8;set_component(4,0xb19528a9u,stacks);CHECK(ammo::backpack(1,555)==0); // Equipment inventory is not backpack.
     fail_read=true;CHECK(ammo::backpack(1,555)==-1);fail_read=false;
@@ -39,6 +64,17 @@ int main() {
     CHECK(ammo::copy_catalog(const_cast<void*>(static_cast<const void*>(access)),9));
     CHECK(ammo::catalog[0].contains(10)&&ammo::catalog[0].size()==1);CHECK(ammo::catalog[1].contains(20)&&ammo::catalog[1].size()==1);
     CHECK(!ammo::catalog[0].contains(30)&&!ammo::catalog[1].contains(40));
+    // No historical-layout fallback, even if this session's catalog was already copied.
+    for(const auto& [name,value]:std::map(reader_values)) {
+        reader_values.erase(name);ammo::load_readers();CHECK(!ammo::copy_catalog(const_cast<void*>(static_cast<const void*>(access)),9));
+        reader_values[name]=-1;ammo::load_readers();CHECK(!ammo::copy_catalog(const_cast<void*>(static_cast<const void*>(access)),9));
+        reader_values[name]=INT64_MAX;ammo::load_readers();CHECK(!ammo::copy_catalog(const_cast<void*>(static_cast<const void*>(access)),9));
+        reader_values[name]=value;
+    }
+    ammo::load_readers();CHECK(ammo::copy_catalog(const_cast<void*>(static_cast<const void*>(access)),9));
+    // The selector path reads the copies load_readers() took: a capture going away later is not looked up per call.
+    reader_values.erase("ui/ammo.catalog_map");ammo::catalog_session=0;CHECK(ammo::copy_catalog(const_cast<void*>(static_cast<const void*>(access)),9));
+    reader_values["ui/ammo.catalog_map"]=0x38;
     capacity=3;put(0x10,capacity);ammo::catalog_session=0;CHECK(!ammo::copy_catalog(const_cast<void*>(static_cast<const void*>(access)),10));
     capacity=4;put(0x10,capacity);keys[0]=99;CHECK(!ammo::copy_catalog(const_cast<void*>(static_cast<const void*>(access)),10));
 #ifdef _WIN32

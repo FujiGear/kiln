@@ -2,6 +2,7 @@
 #include "../held_observer.h"
 #include <cstdlib>
 #include <iostream>
+#include "component_types_fixture.h"
 using namespace kiln::tools;
 static unsigned checks;
 #define CHECK(x) do{++checks;if(!(x)){std::cerr<<__LINE__<<": " #x "\n";std::exit(1);}}while(false)
@@ -28,14 +29,19 @@ static KilnResult KILN_CALL subscribe_tick(KilnOwner,int32_t phase,KilnTickFn fn
 static KilnResult KILN_CALL subscribe_world(KilnOwner,KilnWorldEventFn fn,void* user,KilnHandle* out) {world_callback=fn;world_user=user;*out=12;return KILN_OK;}
 static KilnResult KILN_CALL unsubscribe_client(KilnHandle handle) {CHECK(handle==11);++client_unsubscribed;return KILN_OK;}
 static KilnResult KILN_CALL unsubscribe_world(KilnHandle handle) {CHECK(handle==12);++world_unsubscribed;return KILN_OK;}
-static const void* KILN_CALL service(KilnStr name,uint32_t) {return std::string(name.ptr,name.len)==KILN_CLIENT_SERVICE?&client:nullptr;}
+static const void* KILN_CALL service(KilnStr name,uint32_t) {return std::string(name.ptr,name.len)==KILN_CLIENT_SERVICE?static_cast<const void*>(&client):component_fixture::service(name);}
 static KilnResult KILN_CALL symbol(KilnStr name,uintptr_t* out) {if(std::string(name.ptr,name.len)!="GetComponent")return KILN_ERR_NOT_FOUND;*out=reinterpret_cast<uintptr_t>(&get_component);return KILN_OK;}
 int main() {
     KilnApi api{};api.size=sizeof api;api.service=&service;api.symbol=&symbol;api.subscribe_world=&subscribe_world;api.unsubscribe=&unsubscribe_world;
     client.header={sizeof client,KILN_CLIENT_VERSION};client.state=&read_state;client.subscribe_tick=&subscribe_tick;client.unsubscribe=&unsubscribe_client;client.on_client_thread=&client_thread;client.client_world=&world;
     state.size=sizeof state;state.side=KILN_SIDE_CLIENT;state.session=KILN_SESSION_HOST;state.generation=2;state.client_session=1;state.local_player=1;state.flags=KILN_CLIENT_LOCAL_PLAYER|KILN_CLIENT_LIFECYCLE;state.client_steps=10;
     uint32_t item=3205570361u;std::memcpy(selection.data()+0xb0,&item,4);
-    HeldObserver observer;CHECK(!observer.current());CHECK(observer.start(&api,7));CHECK(!observer.current());
+    component_fixture::available=false;
+    HeldObserver observer;CHECK(!observer.current());CHECK(!observer.start(&api,7)); // missing named SlotSelection field
+    component_fixture::available=true;
+    component_fixture::missing_field="actionbarSlotSelection";CHECK(!observer.start(&api,7));component_fixture::missing_field.clear();
+    component_fixture::selection_offset=216;CHECK(!observer.start(&api,7));component_fixture::selection_offset=192;
+    CHECK(observer.start(&api,7));CHECK(!observer.current());
     post_callback(nullptr,post_user);CHECK(observer.current()==item&&reads==1);
     selection.fill(0);CHECK(observer.current()==item); // Owned scalar survives mutation of source bytes.
     ++state.client_steps;CHECK(observer.current()==item);++state.client_steps;CHECK(!observer.current());

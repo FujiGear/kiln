@@ -2,6 +2,7 @@
 // Exercise the real service entry/ready/shutdown and presentation installer together. The other native
 // packages and host are recording fakes: no game is launched and no executable memory is patched.
 #include "../tools.cpp"
+#include "component_types_fixture.h"
 #include "services/kiln_client.h"
 #include "services/kiln_world.h"
 #include <algorithm>
@@ -42,7 +43,7 @@ KilnResult KILN_CALL build(KilnBuildInfo* out) {
     std::strcpy(out->exe_sha256,reported_sha);return KILN_OK;
 }
 const void* KILN_CALL service(KilnStr name,uint32_t) {
-    const auto s=text(name);if(s==KILN_HOOKS_SERVICE)return &hooks;if(s==KILN_CLIENT_SERVICE)return &client;if(s==KILN_WORLD_SERVICE)return &world_service;return nullptr;
+    const auto s=text(name);if(s==KILN_HOOKS_SERVICE)return &hooks;if(s==KILN_CLIENT_SERVICE)return &client;if(s==KILN_WORLD_SERVICE)return &world_service;return component_fixture::service(name);
 }
 KilnResult KILN_CALL symbol(KilnStr name,uintptr_t* out) {
     const auto i=addresses.find(text(name));if(i==addresses.end())return KILN_ERR_NOT_FOUND;*out=i->second;return KILN_OK;

@@ -745,6 +745,17 @@ strategies, the gate booted the candidate definitions (197/197 symbols, 319/319 
 for a human (NEXT.txt + symbols.patch).
 
 ## Game values come from the build
+
+The tools readers migrated in 0.2.0-dev.32.14 keep separate scoped probes for the ammo catalog's access,
+hash map and held-item pointer (`@ui/AmmoCatalogAccess`, `@ui/AmmoCatalogMap`, `@ui/AmmoHeldInfo`). Each is an
+input only of its own reader: `ui.ammo.catalog` (access/map) or `ui.ammo.context` (held pointer). A lost probe
+holds exactly that reader feature, never the shared list/pick qualification or terrain picker. ItemInfo and
+ItemCategory are absent from these builds' reflection exports, so the selector's own category/subtype
+subtractions supply their routing values too. `catalog_sigdb_test.py` proves the old values and unchanged
+feature states on all seven supported images, and removes each probe in turn to check refusal scope.
+InventorySetup size/field checks and the held observer's named actionbar index use `kiln.types` instead.
+None of this changes hook installation, original-byte qualification or mid-link site contracts.
+
 A port only carries what sigdb and kiln.types know. A number written into Kiln's code does not move with the game: after
 the 12-01 update, `kDynamicAggroSize = 0xb20` (the game's DynamicAggro became 0xaf0 bytes), the exact-SHA build lists of
 the entity check and the terrain hooks, SET's tested link stamps, ItemInfo offsets and PlayerInputType/CursorFlag
