@@ -1,4 +1,22 @@
 {
+  "buildFeatures": {
+    "title": "Build & features",
+    "verified": "Verified",
+    "unverified": "Unverified",
+    "holds": "Verified with holds",
+    "unknown": "Build status unknown",
+    "pending": "{count} waiting for the session",
+    "missing": "Feature status is not available. Start with Kiln to see this run’s features.",
+    "missingRun": "Feature status is not available. Kiln has not reported this run’s features.",
+    "safeIdle": "Hooks are off: {reason}",
+    "details": "Features & reasons",
+    "scope": "These are runtime capabilities, including side and session requirements, not just build compatibility. Reasons are shown as Kiln reports them.",
+    "noReason": "Kiln gave no explanation (reason: {reason}).",
+    "off": {
+      "one": "{count} feature off",
+      "other": "{count} features off"
+    }
+  },
   "language": {
     "name": "English"
   },

@@ -1,3 +1,5 @@
+import { BuildFeatures } from "../components/BuildFeatures";
+import { partialMode } from "../shell/partialMode";
 import { StoppedStartNotice } from "../shell/StoppedStartNotice";
 import { ModStartNotice } from "../shell/ModStartNotice";
 import { noticeFailures, startKey, useDismissedStart } from "../shell/startFailures";
@@ -276,6 +278,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
             )}
           </div>
         )}
+        {rt?.installed && <BuildFeatures key={game.id} view={partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build)} />}
         {showList && !ctl.timeline && <MainList game={game} mods={mods} running={ctl.running} />}
         <dl className="k-hero-facts">
           <div>

@@ -64,6 +64,12 @@ pub struct ServerStatus {
     #[serde(default)]
     pub installed: Option<String>,
     pub boot: Option<BootJson>,
+    /// Current local run's capability snapshot; unknown for remote/rented servers (since 0.2.0-dev.32.14).
+    #[serde(default)]
+    pub capabilities: Option<crate::state::CapabilitiesJson>,
+    /// Current local executable's record check, including while stopped (since 0.2.0-dev.32.14).
+    #[serde(default)]
+    pub build: Option<crate::direct::BuildCheck>,
     pub endpoint: Option<crate::admin::protocol::Endpoint>,
     /// (0.2.0-dev.32.14) A server process runs from this folder that this launcher cannot plainly call its own run (no
     /// record names it, the recorded run ended and another runs, or this user may not end or look into it): what the
