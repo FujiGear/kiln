@@ -74,8 +74,10 @@ public static unsafe partial class Queries
         Services.RequireTickThread(api);
         if (!double.IsFinite(halfExtent) || halfExtent < 0) throw new ArgumentException($"{api}: half extent {halfExtent} is not a finite number of 0 or more", nameof(halfExtent));
         if (!double.IsFinite(spacing) || !(spacing > 0)) throw new ArgumentException($"{api}: spacing {spacing} is not above 0", nameof(spacing));
-        var side = (long)Math.Floor(2 * halfExtent / spacing) + 1;
-        if (side * side > MaxWaterPoints) throw new ArgumentException($"{api}: {side} x {side} points are more than {MaxWaterPoints}", nameof(spacing));
+        // counted in doubles first: a long side of 2^32 squares to 0, and a side past a long's range does not convert
+        var sides = Math.Floor(2 * halfExtent / spacing) + 1;
+        if (!(sides * sides <= MaxWaterPoints)) throw new ArgumentException($"{api}: {sides} x {sides} points are more than {MaxWaterPoints}", nameof(spacing));
+        var side = (long)sides;
         var samples = new List<WaterReading>((int)(side * side));
         for (var j = 0; j < side; j++)
             for (var i = 0; i < side; i++)

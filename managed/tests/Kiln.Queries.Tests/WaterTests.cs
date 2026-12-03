@@ -31,6 +31,9 @@ public sealed unsafe class WaterTests
         Assert.Throws<ArgumentException>(() => kiln.Run(() => Queries.WaterDepth(A, Queries.MaxWaterRise + 0.5)));
         Assert.Throws<ArgumentException>(() => kiln.Run(() => Queries.WaterArea(A, 100, 1)));  // 201 x 201 points
         Assert.Throws<ArgumentException>(() => kiln.Run(() => Queries.WaterArea(A, 10, 0)));
+        // grids whose point count overflows a long: 2^32 a side (its square wraps to 0), and more than a long holds
+        Assert.Throws<ArgumentException>(() => kiln.Run(() => Queries.WaterArea(A, 1 - Math.Pow(2, -32), Math.Pow(2, -31))));
+        Assert.Throws<ArgumentException>(() => kiln.Run(() => Queries.WaterArea(A, 1, 1e-19)));
         Assert.Equal("queries.water", Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => Queries.WaterAt(A))).Capability);
         Assert.Equal("queries.water", Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => Queries.WaterArea(A, 4, 2))).Capability);
     }
