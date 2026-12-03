@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
     "symbols": 1691,
-    "constants": 1682,
+    "constants": 1683,
     "features": 396
   },
   "features": {
@@ -1041,6 +1041,7 @@
     "respec/Payer": "0x2d0aa0",
     "respec/RespecPaid": "0x2d0c2e",
     "respec/client.AltarCountRet": "0xc90c04",
+    "respec/client.HeaderCountRet": "0xcd262c",
     "respec/client.NodeCountRet": "0xcd096b",
     "routines/BaseAdoption": "0x45e9b0",
     "routines/DecideTask": "0x468cc0",
@@ -2505,6 +2506,7 @@
     "repl/obj.stride": "0x125850",
     "repl/world.objects": "0x15feea8",
     "repl/world.tick": "0xe19a9c",
+    "respec/client.header.modrm": "0x8f",
     "respec/client.ui.cost": "0x44e80c",
     "respec/client.ui.item": "0x44e808",
     "respec/item": "0x41a792dc",
@@ -6781,19 +6783,17 @@
         "respec/Payer": "static",
         "respec/RespecPaid": "static",
         "respec/client.AltarCountRet": "static",
-        "respec/client.HeaderCountRet": "unresolved",
+        "respec/client.HeaderCountRet": "static",
         "respec/client.NodeCountRet": "static"
       },
       "constants": {
+        "respec/client.header.modrm": "static",
         "respec/client.ui.cost": "static",
         "respec/client.ui.item": "static",
         "respec/item": "static"
       },
       "features": {
         "crafting.respec_sources": "static"
-      },
-      "unresolved": {
-        "respec/client.HeaderCountRet": "respec/client.HeaderCountRet.find[0]: 0 matches"
       }
     },
     "rules": {

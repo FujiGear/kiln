@@ -2,7 +2,7 @@
   "format": 1,
   "side": "client",
   "extends": "server.d/respec-sources.json",
-  "comment": "GitHub #150, Kiln clients: the two screens that decide whether a respec is sent count the respec item with the game's UI count stations/client.UiAvailableCount(item, the local player's UI inventory mirror, the published Magic-chest map), the item from G38UiPlayData +0x44b238 (respec/client.ui.item, written by player_ui from its config), and send nothing when it is short. (1) The skill node details on the respec skill tree (HudScreen.SkillTreeRespec, C 0xcb7890): count >= the node's cost (its record +0x1c, r14d) offers the unlearn action (C 0xd91830 with action 2), which the tree's action handler (C 0xd4fc80) turns into UI command 0x4f (UnlearnSkillEvent); respec/client.NodeCountRet is that count's return. (2) The Flame Altar's reskill dialog (HudScreen.AltarReskill, C 0xc7ece0): met = count >= G38UiPlayData +0x44b23c (respec/client.ui.cost, the points spent) enables its button, whose confirmation sends UI command 0x4e with skill 0 (resetAllSkills); respec/client.AltarCountRet is that count's return. (3) The respec skill tree's own Rune row (C 0xcb9730) shows the count only: respec/client.HeaderCountRet, display only, not one of crafting.respec_sources' symbols. Client 26430625 (5d9ef2f1) only. docs/re/respec.md.",
+  "comment": "GitHub #150, Kiln clients: the two screens that decide whether a respec is sent count the respec item with the game's UI count stations/client.UiAvailableCount(item, the local player's UI inventory mirror, the published Magic-chest map), the item from G38UiPlayData +0x44b238 (respec/client.ui.item, written by player_ui from its config), and send nothing when it is short. (1) The skill node details on the respec skill tree (HudScreen.SkillTreeRespec, C 0xcb7890): count >= the node's cost (its record +0x1c, r14d) offers the unlearn action (C 0xd91830 with action 2), which the tree's action handler (C 0xd4fc80) turns into UI command 0x4f (UnlearnSkillEvent); respec/client.NodeCountRet is that count's return. (2) The Flame Altar's reskill dialog (HudScreen.AltarReskill, C 0xc7ece0): met = count >= G38UiPlayData +0x44b23c (respec/client.ui.cost, the points spent) enables its button, whose confirmation sends UI command 0x4e with skill 0 (resetAllSkills); respec/client.AltarCountRet is that count's return. (3) The respec skill tree's own Rune row (C 0xcb9730) shows the count only: respec/client.HeaderCountRet, display only, not one of crafting.respec_sources' symbols. Client 26430625 (5d9ef2f1) first; the two checks re-cut for client 27054636 (0.2.0-dev.32.5, 26430625's strategies added back beside them in 0.2.0-dev.32.14), the Rune row for 27054636, 27063612 and 27093864 in 0.2.0-dev.32.14 (lane gcx-stations: G38UiPlayData moved from rbx to rdi there, so the row's base register is captured per build, respec/client.header.modrm). docs/re/respec.md.",
   "symbols": {
     "respec/client.NodeCountRet": {
       "comment": "The skill node details: movzx r14d,word [rax+0x1c] (the node's cost); call the local player's UI inventory mirror; mov r12,[rsp+0x50] (G38UiPlayData); lea r8,[rbx+0x2000] (the published stock map); mov ecx,[r12+respec/client.ui.item]; call stations/client.UiAvailableCount; mov esi,eax (the count); ... cmp esi,r14d; jae (the unlearn is offered). The return address; kiln-items' mid hook there reads eax, r14d and r12, which the literal bytes pin. Client 26430625 0xcb7e98",
@@ -10,6 +10,11 @@
         {
           "pattern": "44 0F B7 70 1C 48 8B 87 D0 00 00 00 48 8B 18 48 85 DB 74 ?? 48 8B 5B 38 E8 ?? ?? ?? ?? 4C 8B 65 90 4C 8D 83 00 20 00 00 48 8B D0 41 8B 8C 24 {respec/client.ui.item:d32} E8 ?? ?? ?? ?? 8B",
           "offset": 56
+        },
+        {
+          "comment": "client 26430625 (G38UiPlayData from [rsp+0x50]); kept beside the 27054636 strategy since 0.2.0-dev.32.14 so the old client keeps the feature (native/services/items/tests/respec_sources_sigdb_test.py qualifies it)",
+          "pattern": "44 0F B7 70 1C 48 8B 87 D0 00 00 00 48 8B 18 48 85 DB 74 04 48 8B 5B 38 E8 ?? ?? ?? ?? 4C 8B 64 24 50 4C 8D 83 00 20 00 00 48 8B D0 41 8B 8C 24 {respec/client.ui.item:d32} E8 ?? ?? ?? ?? 8B F0 45 84 FF 74 ?? E8 ?? ?? ?? ?? 84 C0 75 ?? 41 3B F6 73",
+          "offset": 57
         }
       ]
     },
@@ -19,21 +24,31 @@
         {
           "pattern": "4C 8B 82 68 30 00 00 49 8B CC 4D 85 C0 74 ?? 48 8B 92 60 30 00 00 39 02 74 ?? 48 FF C1 48 81 C2 70 8F 00 00 49 3B C8 72 ?? 49 8B D4 8B 8F {respec/client.ui.item:d32} 4D 8B C1 E8 ?? ?? ?? ?? 8B 8F {respec/client.ui.cost:d32}",
           "offset": 58
+        },
+        {
+          "comment": "client 26430625 (a 2-byte nop before the loop's compare); kept beside the 27054636 strategy since 0.2.0-dev.32.14 so the old client keeps the feature",
+          "pattern": "4C 8B 82 68 30 00 00 49 8B CC 4D 85 C0 74 1C 48 8B 92 60 30 00 00 66 90 39 02 74 12 48 FF C1 48 81 C2 70 8F 00 00 49 3B C8 72 ED 49 8B D4 8B 8F {respec/client.ui.item:d32} 4D 8B C1 E8 ?? ?? ?? ?? 8B 8F {respec/client.ui.cost:d32} 3B C1 89 4D 58 0F 93 45 60",
+          "offset": 60
         }
       ]
     },
     "respec/client.HeaderCountRet": {
-      "comment": "The respec skill tree's Rune row (C 0xcb9730, its respec mode): the same loop to the player's mirror; mov ecx,[rbx+respec/client.ui.item]; call stations/client.UiAvailableCount; lea rcx,[rbp-0x70]; mov [rbp-0x48],eax (the count the row shows). Display only. The return address; kiln-items' mid hook there reads eax and rbx. Client 26430625 0xcb9cb4",
+      "comment": "The respec skill tree's Rune row (its respec mode): mov ecx,[base+respec/client.ui.item] (base = G38UiPlayData, a register the call keeps: its ModRM is respec/client.header.modrm); call stations/client.UiAvailableCount with the local player's UI inventory mirror and the published stock map; lea rcx,[rbp+..]; mov [rbp+..],eax (the count the row shows). Display only. The return address; kiln-items' mid hook there reads eax and the base register the ModRM names. Client 26430625 0xcb9cb4 (C 0xcb9730: the mirror's loop inline, base rbx); clients 27054636 0xcd279c, 27063612 0xcd262c, 27093864 0xcd2c6c (the stock map and the mirror from two calls, base rdi)",
       "find": [
         {
-          "pattern": "4C 8B 82 68 30 00 00 49 8B CF 4D 85 C0 74 1D 48 8B 92 60 30 00 00 0F 1F 00 39 02 74 12 48 FF C1 48 81 C2 70 8F 00 00 49 3B C8 72 ED 49 8B D7 8B 8B {respec/client.ui.item:d32} 4D 8B C1 E8 ?? ?? ?? ?? 48 8D 4D 90 89 45 B8",
+          "pattern": "4C 8B 82 68 30 00 00 49 8B CF 4D 85 C0 74 1D 48 8B 92 60 30 00 00 0F 1F 00 39 02 74 12 48 FF C1 48 81 C2 70 8F 00 00 49 3B C8 72 ED 49 8B D7 8B {respec/client.header.modrm:d8} {respec/client.ui.item:d32} 4D 8B C1 E8 ?? ?? ?? ?? 48 8D 4D 90 89 45 B8",
           "offset": 61
+        },
+        {
+          "comment": "clients 27054636, 27063612 and 27093864: call G38UiPlayData+0x2000 (the stock map: mov rbx,rax); call the local player's UI inventory mirror; mov ecx,[rdi+ui.item]; mov rdx,rax; mov r8,rbx; call UiAvailableCount; lea rcx,[rbp-0x10]; mov [rbp+0x18],eax; mov [rbp-4],r15d; call",
+          "pattern": "E8 ?? ?? ?? ?? 48 8B D8 E8 ?? ?? ?? ?? 8B {respec/client.header.modrm:d8} {respec/client.ui.item:d32} 48 8B D0 4C 8B C3 E8 ?? ?? ?? ?? 48 8D 4D ?? 89 45 ?? 44 89 7D ?? E8",
+          "offset": 30
         }
       ]
     },
     "respec/Payer": {
       "find": [
-        {"pattern": "48 89 5C 24 18 48 89 7C 24 20 55 48 8D AC 24 00"},
+        {"comment": "client 26430625 (as server 26430253): the cost test pinned (movzx ebx,dx; test bx,bx; jne; mov al,1) and stock mode 2 at +0x60; since 0.2.0-dev.32.14 in place of the 16-byte prologue a3a314dd ported, which pinned neither (native/services/items/tests/respec_sources_sigdb_test.py)", "pattern": "48 89 5C 24 18 48 89 7C 24 20 55 48 8D AC 24 00 8E FF FF B8 00 73 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F B7 DA 48 8B F9 66 85 DB 75 07 B0 01 E9 ?? ?? ?? ?? 33 C0 66 C7 44 24 60 00 02"},
         {"comment": "server 27054986: ebx and edi swapped (movzx edi,dx; test di,di), the setup copies the iterator's fields first, stock mode 2 at +0xdc", "pattern": "48 89 5C 24 18 48 89 7C 24 20 55 48 8D AC 24 00 8E FF FF B8 00 73 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F B7 FA 48 8B D9 66 85 FF 75 07 B0 01 E9 ?? ?? ?? ?? 48 8B 01 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? 66 C7 44 24 60 00 02"}
       ]
     }
@@ -45,6 +60,10 @@
     },
     "respec/client.ui.cost": {
       "comment": "G38UiPlayData's respec cost, the points spent (player_ui writes it: C 0x2b98df): 0x44b23c",
+      "min_votes": 1
+    },
+    "respec/client.header.modrm": {
+      "comment": "the ModRM byte of the Rune row's mov ecx,[base+respec/client.ui.item] (no REX: each strategy pins the byte before the 8B as the end of another instruction), mod 10, reg ecx: its r/m is the register that holds G38UiPlayData at respec/client.HeaderCountRet, which kiln-items' row hook reads (it accepts rbx, rsi or rdi, registers the call keeps). 0x8b (rbx) on client 26430625, 0x8f (rdi) on 27054636, 27063612 and 27093864. Not one of crafting.respec_sources' constants: the row is display only",
       "min_votes": 1
     }
   },

@@ -123,8 +123,10 @@ else
   echo "SKIP gem handler signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
 fi
 echo "== respec_sources_sigdb_test.py"
+# KILN_CLIENT_NEW_EXE adds a newer client's Rune row (27054636, 27063612 or 27093864; 0.2.0-dev.32.14)
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
-  python3 -I "$here/respec_sources_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
+  python3 -I "$here/respec_sources_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" \
+    ${KILN_CLIENT_NEW_EXE:+--client-new "$KILN_CLIENT_NEW_EXE"} || fail=1
 else
   echo "SKIP respec sources signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
 fi

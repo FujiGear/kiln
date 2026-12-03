@@ -1061,6 +1061,7 @@ struct RespecSites {
     uintptr_t node_ret = 0, altar_ret = 0, header_ret = 0, avail_fn = 0;  // a client's screens
     uint32_t item = 0;                                               // respec/item, the payer's own constant (Runes)
     int64_t ui_item = 0, ui_cost = 0;                                // G38UiPlayData's respec item and cost (a client)
+    uint8_t header_reg = 0;  // the item row's G38UiPlayData register at header_ret (x86 number: 3 rbx, 6 rsi, 7 rdi; 0 none)
 };
 RespecSites g_respec;
 // respec-apis (0.2.0-dev.32.11): what respec_sources reads: the item (respec/item, also without the links feature) and the
@@ -4923,12 +4924,23 @@ void hk_respec_altar(KilnRegisters& r) {
         respec_fault("the Flame Altar's reskill check hook", GetExceptionCode());
     }
 }
-// respec/client.HeaderCountRet: eax the count the respec tree's item row shows, rbx G38UiPlayData. Display only: a fault
-// leaves only the row to the game.
+// respec/client.HeaderCountRet: eax the count the respec tree's item row shows; G38UiPlayData in the register the row's
+// mov ecx,[base+ui.item] names (g_respec.header_reg from respec/client.header.modrm: rbx on client 26430625, rdi since
+// 27054636), one the call keeps. Display only: a fault leaves only the row to the game.
+uint64_t respec_row_base(const KilnRegisters& r) {
+    switch (g_respec.header_reg) {
+    case 3: return r.rbx;
+    case 6: return r.rsi;
+    case 7: return r.rdi;
+    default: return 0;
+    }
+}
 void hk_respec_row(KilnRegisters& r) {
     if (g_respec_row_off.load(std::memory_order_relaxed) || g_respec_off.load(std::memory_order_relaxed)) return;
     __try {
-        const uint32_t item = rd<uint32_t>(reinterpret_cast<const void*>(r.rbx), static_cast<size_t>(g_respec.ui_item));
+        const uint64_t base = respec_row_base(r);
+        if (!base) return;
+        const uint32_t item = rd<uint32_t>(reinterpret_cast<const void*>(base), static_cast<size_t>(g_respec.ui_item));
         const uint32_t game = static_cast<uint32_t>(r.rax), counted = respec_check(kRespecRow, item, game, 0);
         if (counted != game) r.rax = counted, gate_answered(kEvRespec);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -5995,10 +6007,23 @@ void respec_resolve() {
              sym("stations/client.UiAvailableCount", &s.avail_fn) && cst("respec/client.ui.item", &s.ui_item) &&
              cst("respec/client.ui.cost", &s.ui_cost) && s.ui_item > 0 && s.ui_cost == s.ui_item + 4 &&
              call_matches(s.node_ret, s.avail_fn) && call_matches(s.altar_ret, s.avail_fn);
-        g_respec_row_feat = ok && sym("respec/client.HeaderCountRet", &s.header_ret) && call_matches(s.header_ret, s.avail_fn);
-        if (ok && !g_respec_row_feat)
-            LOGW("respec: the respec tree's item row keeps the game's count: respec/client.HeaderCountRet did not resolve on this build "
-                 "(the unlearn and reskill checks and the payment still count linked sources)");
+        // the row (display only): its return must follow a call to UiAvailableCount, and its base register comes from the
+        // ModRM of its mov ecx,[base+disp32] (mod 10, reg ecx), a register the call keeps (rbx, rsi or rdi)
+        int64_t modrm = -1;
+        const bool row_site = ok && sym("respec/client.HeaderCountRet", &s.header_ret) && call_matches(s.header_ret, s.avail_fn);
+        const bool row_reg = row_site && cst("respec/client.header.modrm", &modrm) && modrm >= 0 && modrm <= 0xff &&
+                             (modrm >> 6) == 2 && ((modrm >> 3) & 7) == 1 &&
+                             ((modrm & 7) == 3 || (modrm & 7) == 6 || (modrm & 7) == 7);
+        if (row_reg) s.header_reg = static_cast<uint8_t>(modrm & 7);
+        else s.header_ret = 0;
+        g_respec_row_feat = row_reg;
+        if (ok && !row_site)
+            LOGW("respec: the respec tree's item row keeps the game's count: respec/client.HeaderCountRet did not resolve or check out "
+                 "on this build (the unlearn and reskill checks and the payment still count linked sources)");
+        else if (ok && !row_reg)
+            LOGW("respec: the respec tree's item row keeps the game's count: respec/client.header.modrm did not resolve or does not "
+                 "name a register the row's count call keeps (0x%llx) (the unlearn and reskill checks and the payment still count "
+                 "linked sources)", static_cast<unsigned long long>(modrm));
     }
     s.item = static_cast<uint32_t>(item);
     g_respec_feat = ok;
@@ -6085,6 +6110,8 @@ void respec_client_pre() {
     }
     bool row = false;
     if (g_respec_row_feat && !g_respec_row_off.load()) {
+        // the window covers both shapes' patterns up to the count's store (26430625's from ret-0x3d, the newer clients' from
+        // ret-0x1e, in the same function)
         if (!lock_dep_ok(g_respec.header_ret - 0x3d, 0x3d + 7, "the respec tree's item row count", &why) ||
             !h_respec_row.install(g_api, g_owner, g_respec.header_ret, &hk_respec_row, "respec/client.HeaderCountRet")) {
             g_respec_row_off.store(true);
