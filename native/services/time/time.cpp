@@ -14,6 +14,9 @@
 //    Kiln captures it from WeatherSystem_update, which the GameServer frame calls after the sim step.
 // Everything that writes runs on the tick thread (Pre or Post): the Daytime readers and the weather update run in
 // the same thread's frame, before (programs inside the step) or after (weather) Kiln's handlers, never concurrently.
+// v4 (since 0.2.0-dev.32.12): on a game client, the client world's own Daytime (client_update_daytime advances it every
+// client step from the server's sync; the HUD reads it) is copied, read-only, at the end of each client-world step on the
+// main thread, for client_get: a joined client's time of day, a vanilla server's too.
 #ifndef KILN_TIME_HOST_TEST
 #include <windows.h>
 #include <intrin.h>
@@ -416,6 +419,96 @@ private:
     std::vector<Op> ops_;
 };
 
+// ---- the game client's own clock (v4, since 0.2.0-dev.32.12; docs/re/time.md "The client's clock"): what needs no game
+// memory. The client world's g38_daytime::Daytime is copied as bytes at the end of each client step; these turn the copy
+// into a clock (offsets: sigdb's time/daytime.*, the server's names, which every client build resolves too).
+struct ClientClockFields {
+    int64_t tod = -1, day_start = -1, night_start = -1, day_length = -1, night_length = -1, scale = -1, is_day = -1,
+            counter = -1;
+};
+constexpr int64_t kClientDayNs = 86'400'000'000'000;
+
+// The clock in `bytes` (n of them, the Daytime from its start), read at the end of client step `step`. nullptr: *out holds
+// it; else why it is no clock, and *out is untouched. A client world before its first step, or before the server's daytime
+// sync reached it, holds no day phase: refused, never guessed.
+const char* client_clock_of(const uint8_t* bytes, size_t n, const ClientClockFields& f, uint64_t step,
+                            KilnTimeClientState* out) {
+    const auto inside = [n](int64_t off, size_t w) { return off >= 0 && static_cast<uint64_t>(off) + w <= n; };
+    if (!bytes || !inside(f.tod, 8) || !inside(f.day_start, 8) || !inside(f.night_start, 8) || !inside(f.day_length, 8) ||
+        !inside(f.night_length, 8) || !inside(f.scale, 4) || !inside(f.is_day, 1) || !inside(f.counter, 4))
+        return "the Daytime layout reaches past the copied object";
+    const auto i64 = [bytes](int64_t off) { int64_t v; std::memcpy(&v, bytes + off, 8); return v; };
+    const int64_t tod = i64(f.tod), day = i64(f.day_start), night = i64(f.night_start), dl = i64(f.day_length),
+                  nl = i64(f.night_length);
+    float scale;
+    uint32_t counter;
+    std::memcpy(&scale, bytes + f.scale, 4);
+    std::memcpy(&counter, bytes + f.counter, 4);
+    if (day < 0 || night > kClientDayNs || day >= night) return "the client world's clock has no day phase yet";
+    if (tod < 0 || tod >= kClientDayNs) return "the client world's time of day is outside 0..24 h";
+    if (dl < 0 || nl < 0 || dl + nl <= 0) return "the client world's clock has no day and night lengths yet";
+    if (!std::isfinite(scale) || scale < 0.0f) return "the client world's clock speed is not a speed";
+    KilnTimeClientState s{};
+    s.size = sizeof s;
+    s.is_day = bytes[f.is_day] ? 1 : 0;
+    s.hours = static_cast<double>(tod) / 3.6e12;
+    s.day_start_hours = static_cast<double>(day) / 3.6e12;
+    s.night_start_hours = static_cast<double>(night) / 3.6e12;
+    s.day_length_s = static_cast<double>(dl) / 1e9;
+    s.night_length_s = static_cast<double>(nl) / 1e9;
+    s.time_scale = scale;
+    s.change_counter = counter;
+    s.step = step;
+    *out = s;
+    return nullptr;
+}
+
+// The copy client_get answers from (any thread): the last good read of the running client world, or why there is none.
+// The client world's thread publishes or skips at the end of each step; its STARTED and STOPPING clear it.
+class ClientClock {
+public:
+    // set once at the start (kiln_plugin_main): whether this process is a game client
+    void set_game_client(bool on) { game_client_.store(on ? 1 : 0); }
+    void publish(const KilnTimeClientState& s) {
+        std::lock_guard lock(mu_);
+        last_ = s;
+        last_.detail[0] = 0;
+        have_ = true;
+    }
+    // no good read at this step: a clock of this world stays; without one the reason is the detail
+    void skip(const char* why) {
+        std::lock_guard lock(mu_);
+        std::snprintf(why_, sizeof why_, "%s", why);
+    }
+    void clear(const char* why) {
+        std::lock_guard lock(mu_);
+        have_ = false;
+        last_ = KilnTimeClientState{};
+        std::snprintf(why_, sizeof why_, "%s", why);
+    }
+    KilnResult get(KilnTimeClientState* out) {
+        if (!out || out->size < sizeof(KilnTimeClientState)) return KILN_ERR_INVALID_ARGUMENT;
+        std::lock_guard lock(mu_);
+        if (have_) {
+            *out = last_;
+            out->game_client = game_client_.load();
+            return KILN_OK;
+        }
+        *out = KilnTimeClientState{};
+        out->size = sizeof *out;
+        out->game_client = game_client_.load();
+        std::snprintf(out->detail, sizeof out->detail, "%s", why_);
+        return KILN_ERR_UNAVAILABLE;
+    }
+
+private:
+    std::atomic<uint8_t> game_client_{1};
+    std::mutex mu_;
+    KilnTimeClientState last_{};
+    bool have_ = false;
+    char why_[96] = "no client world has run yet (the main menu, or loading)";
+};
+
 #ifndef KILN_TIME_HOST_TEST
 
 const KilnApi* g_api = nullptr;
@@ -460,6 +553,10 @@ bool g_logged_state = false, g_logged_owner = false;
 std::atomic<uint8_t*> g_server_daytime{nullptr}, g_server_ws{nullptr};
 std::atomic<bool> g_need_bind{true};
 bool g_ignored_logged = false;
+// v4: the game client's own clock (the client world's Daytime), copied at the end of each client step on the main thread.
+ClientClockFields g_client_fields;
+ClientClock g_client_clock;
+std::atomic<bool> g_client_logged{false};  // the first clock of each client world is logged once
 
 void logf(int32_t level, const char* fmt, ...) {
     char buf[768];
@@ -521,6 +618,14 @@ bool g_call_set_scale(uint8_t* d, float scale, int64_t now) {
 bool g_read_u64(const void* p, uint64_t* out) {
     __try {
         *out = *static_cast<const volatile uint64_t*>(p);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool g_copy_bytes(void* out, const void* p, size_t n) {
+    __try {
+        std::memcpy(out, p, n);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -1569,6 +1674,13 @@ void bind_server_world() {
 bool g_closed = false;  // tick thread: the last server world was closed with a STOPPING
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
+    if (ev->kind == KILN_WORLD_CLIENT && (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING)) {
+        // another client world's clock must not show (STOPPING needs world.lifecycle; a new STARTED clears it too)
+        g_client_clock.clear(ev->event == KILN_WORLD_STARTED ? "the client world has not finished a step yet"
+                                                             : "the client world stopped (the main menu, or loading)");
+        g_client_logged.store(false);
+        return;
+    }
     if (ev->kind != KILN_WORLD_SERVER) return;
     scale_world_event(ev->event, ev->session, g_closed);
     if (ev->event == KILN_WORLD_STARTED) {
@@ -1630,9 +1742,40 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     }
 }
 
+// v4: the end of each client-world step (the game's main thread): copy the client world's Daytime. Reads only, under SEH;
+// the game's own client_update_daytime wrote it inside the step.
+void KILN_CALL on_client_post(const KilnTickInfo* tick, void*) {
+    const uintptr_t world = g_api->world(KILN_WORLD_CLIENT);
+    if (!world) return g_client_clock.skip("no client world (the main menu, or loading)");
+    const uintptr_t d = g_api->singleton(world, KilnStr{"g38_daytime::Daytime", 20});
+    if (!d) return g_client_clock.skip("the client world has no g38_daytime::Daytime (yet)");
+    uint8_t bytes[256];
+    const int64_t ends[] = {g_client_fields.tod + 8, g_client_fields.day_start + 8, g_client_fields.night_start + 8,
+                            g_client_fields.day_length + 8, g_client_fields.night_length + 8, g_client_fields.scale + 4,
+                            g_client_fields.is_day + 1, g_client_fields.counter + 4};
+    int64_t n = 0;
+    for (const int64_t e : ends) n = e > n ? e : n;
+    if (n <= 0 || n > static_cast<int64_t>(sizeof bytes)) return g_client_clock.skip("the Daytime layout is not one kiln.time reads");
+    if (!g_copy_bytes(bytes, reinterpret_cast<const void*>(d), static_cast<size_t>(n)))
+        return g_client_clock.skip("the client world's Daytime could not be read");
+    KilnTimeClientState s{};
+    if (const char* why = client_clock_of(bytes, static_cast<size_t>(n), g_client_fields, tick ? tick->step : 0, &s))
+        return g_client_clock.skip(why);
+    g_client_clock.publish(s);
+    if (!g_client_logged.exchange(true)) {
+        logf(KILN_LOG_INFO, "time: client world %p: Daytime %p: %.4f h, %s, day %.2f-%.2f h, day %.0f s, night %.0f s, "
+             "scale %.2f, counter %u (the game client's own clock, client_get)", reinterpret_cast<void*>(world),
+             reinterpret_cast<void*>(d), s.hours, s.is_day ? "day" : "night", s.day_start_hours, s.night_start_hours,
+             s.day_length_s, s.night_length_s, s.time_scale, s.change_counter);
+    }
+}
+
+KilnResult KILN_CALL client_get(KilnTimeClientState* out) { return g_client_clock.get(out); }
+
 const KilnTimeApi kTable = {{sizeof(KilnTimeApi), KILN_TIME_VERSION}, &get, &set_time_of_day, &reset_weather,
                             &set_time_scale, &time_scale_hold, &weather_table, &weather_layers, &weather_set,
-                            &weather_room, &weather_change_seq, &weather_changes, &set_time_of_day_by, &set_time_scale_by};
+                            &weather_room, &weather_change_seq, &weather_changes, &set_time_of_day_by, &set_time_scale_by,
+                            &client_get};
 
 bool sym(const char* name, uintptr_t* out) {
     return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK;
@@ -1663,7 +1806,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_owner = owner;
     g_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     info->id = KilnStr{KILN_TIME_SERVICE, sizeof(KILN_TIME_SERVICE) - 1};
-    info->version = KilnStr{"3", 1};
+    info->version = KilnStr{"4", 1};
     clear_holds();
     start_world_state(api, owner);
 
@@ -1723,6 +1866,16 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
+    // v4: the game client's own clock (the same time/daytime.* offsets time.read resolved above)
+    g_client_fields = ClientClockFields{D.tod, D.day_start, D.night_start, D.day_length, D.night_length, D.scale, D.is_day,
+                                       D.counter};
+    g_client_clock.set_game_client(api->side() == KILN_SIDE_CLIENT);
+    if (api->side() != KILN_SIDE_CLIENT) {
+        g_client_clock.clear("not a game client: a dedicated server has no client world (read Time.State there)");
+    } else if (api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &on_client_post, nullptr, &h) != KILN_OK) {
+        g_client_clock.clear("kiln.time could not follow the client world's steps");
+        logf(KILN_LOG_WARN, "time: could not subscribe to client-world steps: the client's clock (client_get) is unavailable");
+    }
     logf(KILN_LOG_INFO, "time: hooks on setTimeOfDay rva 0x%llx; set %s, weather %s, weather choice %s, sync probe %s, speed %s",
          static_cast<unsigned long long>(set_fn - g_base), g_can_set ? "on" : "off", g_can_weather ? "on" : "off",
          g_can_choose ? "on" : "off", g_can_probe ? "on" : "off", g_can_scale ? "on" : "off");

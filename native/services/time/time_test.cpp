@@ -220,6 +220,105 @@ void gate_scale_journal_tests() {
     check(!scale_game_change(1.0f, 5.0f, 5.0f, &game), "a request the hold turned into Kiln's speed is no game change");
     check(!scale_game_change(1.7f, 1.7f, -1.0f, &game), "a request for the speed it already runs: none");
 }
+
+// v4 (0.2.0-dev.32.12): the game client's own clock, the client world's g38_daytime::Daytime (the object the HUD's
+// player_daytime_ui reads and client_update_daytime writes every client step). The bytes as the game lays them out on
+// every client build in sigdb (time/daytime.*: scale +0x20, counter +0x24, day start +0x28, night start +0x30, day
+// length +0x38, night length +0x40, tod +0x48, is_day +0x58); the test takes them as data, as kiln.time takes sigdb's.
+struct FakeDaytime {
+    uint8_t b[0x70] = {};
+    ClientClockFields f{};
+    FakeDaytime() {
+        f.scale = 0x20; f.counter = 0x24; f.day_start = 0x28; f.night_start = 0x30; f.day_length = 0x38;
+        f.night_length = 0x40; f.tod = 0x48; f.is_day = 0x58;
+    }
+    void put64(int64_t at, int64_t v) { std::memcpy(&b[at], &v, 8); }
+    void set(double hours, double day_start, double night_start, double day_s, double night_s, float scale, uint8_t day,
+             uint32_t counter) {
+        put64(f.tod, static_cast<int64_t>(hours * 3.6e12));
+        put64(f.day_start, static_cast<int64_t>(day_start * 3.6e12));
+        put64(f.night_start, static_cast<int64_t>(night_start * 3.6e12));
+        put64(f.day_length, static_cast<int64_t>(day_s * 1e9));
+        put64(f.night_length, static_cast<int64_t>(night_s * 1e9));
+        std::memcpy(&b[f.scale], &scale, 4);
+        std::memcpy(&b[f.counter], &counter, 4);
+        b[f.is_day] = day;
+    }
+};
+
+void client_clock_tests() {
+    static_assert(offsetof(KilnTimeApi, client_get) == offsetof(KilnTimeApi, set_time_scale_by) + sizeof(void*) &&
+                  sizeof(KilnTimeApi) == offsetof(KilnTimeApi, client_get) + sizeof(void*),
+                  "v4 appends client_get after set_time_scale_by");
+    static_assert(sizeof(KilnTimeClientState) == 160 && offsetof(KilnTimeClientState, is_day) == 4 &&
+                  offsetof(KilnTimeClientState, game_client) == 5 &&
+                  offsetof(KilnTimeClientState, hours) == 8 && offsetof(KilnTimeClientState, time_scale) == 48 &&
+                  offsetof(KilnTimeClientState, change_counter) == 52 && offsetof(KilnTimeClientState, step) == 56 &&
+                  offsetof(KilnTimeClientState, detail) == 64,
+                  "the client record Kiln.Time mirrors");
+    static_assert(KILN_TIME_VERSION == 4u, "v4 is the client clock");
+
+    FakeDaytime d;
+    d.set(19.5, 6.0, 18.0, 1800, 720, 1.0f, 0, 7);
+    KilnTimeClientState s{};
+    const char* why = client_clock_of(d.b, sizeof d.b, d.f, 42, &s);
+    check(!why && s.hours == 19.5 && !s.is_day && s.day_start_hours == 6.0 && s.night_start_hours == 18.0 &&
+              s.day_length_s == 1800 && s.night_length_s == 720 && s.time_scale == 1.0f && s.change_counter == 7 &&
+              s.step == 42 && s.size == sizeof s && s.detail[0] == 0,
+          "a joined client's clock at 19:30 (night, day 06:00-18:00, 30/12 min, scale 1, counter 7) reads as the HUD has it");
+    d.set(9.25, 6.0, 22.0, 3600, 600, 20.0f, 1, 3);
+    check(!client_clock_of(d.b, sizeof d.b, d.f, 43, &s) && s.hours == 9.25 && s.is_day == 1 && s.night_start_hours == 22.0 &&
+              s.time_scale == 20.0f,
+          "another server's settings (day 06:00-22:00, sleeping at 20x) come through as they are");
+
+    // what is no clock yet: a client world before its first step or the server's first sync holds zeros
+    FakeDaytime zero;
+    KilnTimeClientState keep{};
+    keep.hours = 5.0;
+    why = client_clock_of(zero.b, sizeof zero.b, zero.f, 1, &keep);
+    check(why && std::strstr(why, "no day phase") && keep.hours == 5.0, "an all-zero Daytime is no clock (no day phase yet); nothing written");
+    d.set(24.0, 6.0, 18.0, 1800, 720, 1.0f, 0, 1);
+    check(client_clock_of(d.b, sizeof d.b, d.f, 1, &keep) != nullptr, "a time of day of 24 h or more is refused");
+    d.set(12.0, 6.0, 18.0, 0, 0, 1.0f, 1, 1);
+    check(client_clock_of(d.b, sizeof d.b, d.f, 1, &keep) != nullptr, "no day and night lengths: refused");
+    d.set(12.0, 6.0, 18.0, 1800, 720, NAN, 1, 1);
+    check(client_clock_of(d.b, sizeof d.b, d.f, 1, &keep) != nullptr, "a speed that is not a number: refused");
+    d.set(12.0, 6.0, 18.0, 1800, 720, 1.0f, 1, 1);
+    FakeDaytime far;
+    far.f.is_day = 0x70;  // a layout that reaches past the copied object
+    check(client_clock_of(d.b, sizeof d.b, far.f, 1, &keep) != nullptr && keep.hours == 5.0,
+          "an offset past the copied bytes is refused, never read");
+
+    // the copy readers get on any thread: the last good read of this client world, gone with the world
+    ClientClock c;
+    KilnTimeClientState out{};
+    out.size = sizeof out;
+    check(c.get(&out) == KILN_ERR_UNAVAILABLE && std::strstr(out.detail, "no client world") && out.game_client == 1,
+          "before a client world ran: unavailable, and the detail says why (a game client: one can come)");
+    d.set(19.5, 6.0, 18.0, 1800, 720, 1.0f, 0, 7);
+    KilnTimeClientState fresh{};
+    client_clock_of(d.b, sizeof d.b, d.f, 42, &fresh);
+    c.publish(fresh);
+    out = KilnTimeClientState{};
+    out.size = sizeof out;
+    check(c.get(&out) == KILN_OK && out.hours == 19.5 && out.step == 42 && out.detail[0] == 0, "a published read is what get returns");
+    c.skip("the client world's clock has no day phase yet");
+    check(c.get(&out) == KILN_OK && out.hours == 19.5 && out.step == 42,
+          "a step without a good read keeps the last good one of the same world");
+    c.clear("the client world stopped");
+    check(c.get(&out) == KILN_ERR_UNAVAILABLE && std::strstr(out.detail, "stopped"), "a stopped client world takes its clock along");
+    c.skip("no g38_daytime::Daytime in the client world");
+    check(c.get(&out) == KILN_ERR_UNAVAILABLE && std::strstr(out.detail, "Daytime"), "with no read yet the last skip is the detail");
+    check(c.get(nullptr) == KILN_ERR_INVALID_ARGUMENT, "no record: invalid argument");
+    ClientClock server;
+    server.set_game_client(false);
+    server.clear("not a game client: a dedicated server has no client world");
+    check(server.get(&out) == KILN_ERR_UNAVAILABLE && out.game_client == 0 && std::strstr(out.detail, "dedicated server"),
+          "a dedicated server says it never has one (game_client 0), so Kiln.Time can name the wrong side");
+    KilnTimeClientState small{};
+    small.size = 8;
+    check(c.get(&small) == KILN_ERR_INVALID_ARGUMENT, "a record smaller than v4's: invalid argument");
+}
 }
 int main() {
     // An old caller's prefix has exactly the old layout; the added pointers never change get/set/weather offsets.
@@ -229,9 +328,8 @@ int main() {
     static_assert(offsetof(OldApi, weather) == offsetof(KilnTimeApi, reset_weather));
     // v3 (the Gate, lane G9): the owner setters at the tail, after v2's last member
     static_assert(offsetof(KilnTimeApi, set_time_of_day_by) == offsetof(KilnTimeApi, weather_changes) + sizeof(void*) &&
-                  offsetof(KilnTimeApi, set_time_scale_by) == offsetof(KilnTimeApi, set_time_of_day_by) + sizeof(void*) &&
-                  sizeof(KilnTimeApi) == offsetof(KilnTimeApi, set_time_scale_by) + sizeof(void*),
-                  "v3 appends set_time_of_day_by and set_time_scale_by after weather_changes");
+                  offsetof(KilnTimeApi, set_time_scale_by) == offsetof(KilnTimeApi, set_time_of_day_by) + sizeof(void*),
+                  "v3 appends set_time_of_day_by and set_time_scale_by after weather_changes (v4 after them)");
     check(!valid_scale(NAN) && !valid_scale(INFINITY) && !valid_scale(-INFINITY) && !valid_scale(1001), "scale rejects all non-finite and oversized values");
     check(valid_scale(-1) && valid_scale(0) && valid_scale(1000), "release, stopped and maximum scales accepted");
     reset_scale_state();
@@ -269,5 +367,6 @@ int main() {
     weather_tests();
     gate_stack_tests();
     gate_scale_journal_tests();
+    client_clock_tests();
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -20,6 +20,12 @@ public sealed class TimeContractTests : ContractTest
         AssertOffOffline("time.speed", "needs kiln.time");
         foreach (var name in (string[])["time.read", "time.set", "time.scale", "time.weather"])
             AssertOffOffline(name, "needs kiln.time");
+        // the game client's own clock (since 0.2.0-dev.32.12)
+        AssertOffOffline("time.client", "needs kiln.time");
+        Assert.False(ClientTime.Available);
+        Assert.False(ClientTime.TryGetState(out _));
+        Assert.Equal("kiln.time is not loaded", ClientTime.WhyNot());
+        AssertUnavailable("time.client", () => _ = ClientTime.State);
     }
 
     [Fact]
@@ -42,6 +48,10 @@ public sealed class TimeContractTests : ContractTest
         AssertHas<TickThreadOnlyAttribute>(set);
         AssertRequires(set, "kiln.time");
         AssertRequires(Method(typeof(Time), "SetSpeed", typeof(double?)), "time.speed");
+        AssertHas<ClientOnlyAttribute>(typeof(ClientTime));
+        AssertHas<AnyThreadAttribute>(Property(typeof(ClientTime), "State"));
+        AssertRequires(Property(typeof(ClientTime), "State"), "time.client");
+        AssertHas<AnyThreadAttribute>(Method(typeof(ClientTime), "TryGetState", typeof(ClientDayTime).MakeByRefType()));
     }
 }
 
@@ -112,5 +122,113 @@ public sealed unsafe class TimeSpeedChangeTests : FakeTableTest
         _world = 0x1000;  // a server world runs and kiln.time bound its clock
         TimeCaps.Rows.Refresh();
         Assert.True(Capabilities.Is("time.speed"), Capabilities.Why("time.speed"));
+    }
+}
+
+/// <summary>ClientTime (since 0.2.0-dev.32.12) on a fake kiln.time table laid out by hand: the header, the thirteen v1-v3
+/// members (only get is filled: "no server clock") and v4's client_get, which writes KilnTimeClientState by its offsets
+/// (size +0, is_day +4, game_client +5, hours +8, day start +16, night start +24, day length +32, night length +40, scale
+/// +48, counter +52, step +56, detail +64; 160 bytes, as native/services/time/time_test.cpp pins them).</summary>
+public sealed unsafe class ClientTimeTests : FakeTableTest
+{
+    private static int _rc;
+    private static byte _gameClient;
+    private static string _detail = "";
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeGet(void* state) => 3;  // no server world: a joined client
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeClientGet(byte* s)
+    {
+        if (s == null || *(uint*)s < 160) return 1;
+        new Span<byte>(s, 160).Clear();
+        *(uint*)s = 160;
+        s[5] = _gameClient;
+        if (_rc == 0)
+        {
+            s[4] = 0;  // night
+            *(double*)(s + 8) = 19.5;
+            *(double*)(s + 16) = 6;
+            *(double*)(s + 24) = 18;
+            *(double*)(s + 32) = 1800;
+            *(double*)(s + 40) = 720;
+            *(float*)(s + 48) = 1;
+            *(uint*)(s + 52) = 7;
+            *(ulong*)(s + 56) = 42;
+        }
+        else System.Text.Encoding.UTF8.GetBytes(_detail, new Span<byte>(s + 64, 95));
+        return _rc;
+    }
+
+    private void Serve(int version)
+    {
+        var size = sizeof(ServiceHeader) + (version >= 4 ? 14 : 13) * sizeof(nint);
+        var t = (byte*)NativeMemory.AllocZeroed((nuint)size);  // left allocated, as Alloc's blocks
+        *(ServiceHeader*)t = new ServiceHeader { Size = (uint)size, Version = (uint)version };
+        *(delegate* unmanaged[Cdecl]<void*, int>*)(t + sizeof(ServiceHeader)) = &FakeGet;
+        if (version >= 4) *(delegate* unmanaged[Cdecl]<byte*, int>*)(t + sizeof(ServiceHeader) + 13 * sizeof(nint)) = &FakeClientGet;
+        foreach (var owner in (Type[])[typeof(Time), typeof(ClientTime)])
+            Swap(owner, "_table", Pointer.Box(null, owner.GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!.FieldType));
+        Backend.Tables["kiln.time"] = (nint)t;
+    }
+
+    [Fact]
+    public void A_joined_client_reads_the_clock_its_hud_shows()
+    {
+        Serve(4);
+        (_rc, _gameClient) = (0, 1);
+        Assert.True(ClientTime.Available);
+        Assert.True(ClientTime.TryGetState(out var c));
+        Assert.Equal(new ClientDayTime(19.5, false, 6, 18, TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(12), 1, 7, 42), c);
+        Assert.Equal("19:30", c.Clock);
+        Assert.Equal(c, ClientTime.State);
+        Assert.Null(ClientTime.WhyNot());
+        StartRows(typeof(Time).Assembly);
+        Assert.True(Capabilities.Is("time.client"), Capabilities.Why("time.client"));
+        Assert.False(Time.TryGetState(out _));  // the server's clock is not this one: no server world here
+    }
+
+    [Fact]
+    public void A_client_in_its_menu_waits_with_the_reason()
+    {
+        Serve(4);
+        (_rc, _gameClient, _detail) = (3, 1, "no client world (the main menu, or loading)");
+        Assert.True(ClientTime.Available);
+        Assert.False(ClientTime.TryGetState(out _));
+        Assert.Equal(_detail, ClientTime.WhyNot());
+        StartRows(typeof(Time).Assembly);
+        Assert.Equal(CapabilityState.Pending, Capabilities.Get("time.client").State);
+        Assert.Equal(_detail, Capabilities.Get("time.client").ReasonText);
+        var e = Assert.Throws<KilnUnavailableException>(() => _ = ClientTime.State);
+        Assert.Equal("time.client", e.Capability);
+        Assert.Contains("main menu", e.Message);
+        _rc = 0;  // a client world's clock has a day phase now
+        TimeCaps.Rows.Refresh();
+        Assert.True(Capabilities.Is("time.client"), Capabilities.Why("time.client"));
+    }
+
+    [Fact]
+    public void A_dedicated_server_has_none_for_good()
+    {
+        Serve(4);
+        (_rc, _gameClient, _detail) = (3, 0, "not a game client: a dedicated server has no client world (read Time.State there)");
+        Assert.False(ClientTime.Available);
+        Assert.Equal(_detail, ClientTime.WhyNot());
+        StartRows(typeof(Time).Assembly);
+        var row = Capabilities.Get("time.client");
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.WrongSide), (row.State, row.Reason));
+    }
+
+    [Fact]
+    public void An_older_kiln_time_says_so()
+    {
+        Serve(3);
+        Assert.False(ClientTime.Available);
+        Assert.False(ClientTime.TryGetState(out _));
+        Assert.Equal("kiln.time has no client clock (an older Kiln)", ClientTime.WhyNot());
+        StartRows(typeof(Time).Assembly);
+        var row = Capabilities.Get("time.client");
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.ServiceOlder), (row.State, row.Reason));
     }
 }
