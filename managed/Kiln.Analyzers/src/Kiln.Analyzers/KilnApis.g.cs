@@ -1091,6 +1091,7 @@ internal static partial class KilnApis
         "P:Kiln.Saves.Available=kiln.saves", // SavesNative.T != null: Services.Get("kiln.saves")
         "P:Kiln.Settings.Available=kiln.settings", // T != null: Services.Get("kiln.settings")
         "P:Kiln.Settings.Ready=kiln.settings", // T != null: Services.Get("kiln.settings")
+        "P:Kiln.SkillTreeCanvas.Available=skills.canvas", // [CapabilityGuard("skills.canvas")]
         "P:Kiln.Spawn.Available=kiln.spawn", // T != null: Services.Get("kiln.spawn")
         "P:Kiln.Spawn.WorldRunning=kiln.spawn", // T != null: Services.Get("kiln.spawn")
         "P:Kiln.Taming.Available=taming.steps", // StepsOn(): Is("taming.steps")
