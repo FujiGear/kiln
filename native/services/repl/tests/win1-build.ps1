@@ -23,10 +23,10 @@ try {
     $ErrorActionPreference = 'Continue'
     cmake -S "$Source\native" -B "$Output\cmake" -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$Source\native\cmake\clang-cl-xwin.cmake" -DCMAKE_BUILD_TYPE=Release -Wno-author -Wno-deprecated *> "$Output\configure.log"
     if ($LASTEXITCODE -ne 0) { Get-Content "$Output\configure.log" | ForEach-Object { "error configure: $_" }; exit 1 }
-    cmake --build "$Output\cmake" --target kiln-repl repl-host-test repl-gate-test repl-watch-test repl-client-test repl-rxtrack-test -j 16 *> "$Output\build.log"
+    cmake --build "$Output\cmake" --target kiln-repl repl-host-test repl-gate-test repl-watch-test repl-client-test repl-rxtrack-test repl-track-test -j 16 *> "$Output\build.log"
     if ($LASTEXITCODE -ne 0) { Get-Content "$Output\build.log" | ForEach-Object { "error build: $_" }; exit 1 }
     $Hash = (Get-FileHash "$Output\cmake\bin\services\kiln-repl.dll" -Algorithm SHA256).Hash.ToLowerInvariant()
-    Write-Output "Passed! kiln-repl DLL and five affected Windows test targets compiled; DLL sha256=$Hash; no executable or DLL run"
+    Write-Output "Passed! kiln-repl DLL and six affected Windows test targets compiled; DLL sha256=$Hash; no executable or DLL run"
 } catch {
     Write-Output "error win1 REPL compile: $_"
     exit 1
