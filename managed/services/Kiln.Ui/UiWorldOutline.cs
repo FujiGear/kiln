@@ -495,6 +495,7 @@ internal static unsafe class WorldOutlines
 
     internal static void Forget(WorldOutline outline, OutlineReason reason)
     {
+        if (reason == OutlineReason.WorldEnded) MeshShapes.Clear();
         outline.End(reason);
         Live.TryRemove(outline, out _);
         ThroughWalls.StopIfIdle();

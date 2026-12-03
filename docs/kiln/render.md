@@ -338,21 +338,22 @@ var found = Ui.World.Outline(chest, new OutlineOptions
   layout by name). Kiln.Ui decodes the model's positions once per model from its render data (the first LOD, 21-bit
   quantized positions; read from the game's content files on a worker, never on a frame), keeps its support points in 98
   directions, and every frame places them with the pose and draws their hull: the outline of the model's convex shape,
-  turned and scaled as the game draws it. A model is read again only when the instance's model changes. Concave parts
-  (the space under an arch, between a table's legs) are filled. Models with half-float positions (about 0.6 % of the
-  game's meshes) and render data that is not resident have no mesh shape (`NoMeshShape`). The approach follows
+  turned and scaled as the game draws it. The managed cache retains at most 256 models, evicting completed,
+  least-recently used entries; one worker handles at most eight queued/active decodes, with a resident blob of at most
+  64 MiB. No file read, decode or worker join runs on a game/render thread. Failed reads can retry after five seconds.
+  Leaving a world or unloading the last through-walls user retires queued work without waiting; work already reading
+  cannot repopulate the retired cache. Native heads are also bounded to 256 targets; additional targets keep the box
+  in `Auto`. Concave parts (the space under an arch, between a table's legs) are filled. An unsupported position format
+  in any first-LOD mesh, an invalid/truncated vertex group or a mesh that cannot form a visible hull makes `Auto` keep
+  the old box, never a partial silhouette. Render data that is not resident has no mesh shape (`NoMeshShape`). A guarded
+  game-memory read fault switches only mesh silhouettes off (`ui.world_outline.mesh`, reason `faulted`); regular
+  outlines and their boxes keep working. The approach follows
   GreeneyeDS' Quick Deposit and Find (MIT), whose "smooth silhouettes" draw the same hull ([CREDITS.md](../../CREDITS.md)).
   Not yet seen in a running game client. The silhouette follows the native outline's suppression and winner: only
   `Shown` draws, never `Waiting` or `GameHighlight`. Turning outlines off hides it too. New requests are refused with
   the `ui.world_outline.through_walls` capability's reason when that row is unavailable; existing requests draw no
   silhouette until it returns. Expiry, despawn, leaving the world and mod unload retire the silhouette automatically,
   without the mod reading `State` or disposing an ended handle.
-- **Client check:** outline an entity behind a wall with `ThroughWalls = true`: its silhouette should show (in the
-  chest's shape, or the box with `Silhouette = Box`). Turn
-  outlines off: it should disappear. With two requests on that entity, only the highest-priority/newest winner should
-  draw; remove the winner and the waiting request should take over. Let a short duration expire, despawn the entity,
-  or unload the mod: the silhouette should disappear without a state read. A missing through-walls capability should
-  refuse the request with its reason, while a normal outline can still be requested if its own capability is available.
 - **Many at once.** Kiln reads up to 64 entities' models per client step, so a batch of hundreds lights up over a few
   steps. A model that is remade (or hidden) is noticed at the next step; one that appears later (streamed in, shown
   again) is found within 16 steps.

@@ -107,6 +107,18 @@ public sealed class MeshSilhouetteTests
     }
 
     [Fact]
+    public void A_partial_or_invalid_model_is_not_a_mesh_shape()
+    {
+        var (head, blob) = Model();
+        head[352 + 56 + 55] = 0;  // one supported mesh must not hide the unsupported mesh beside it
+        Assert.Null(MeshShapes.Decode(head, L, _ => blob, out _));
+        head[352 + 56 + 55] = 1;
+        BinaryPrimitives.WriteUInt32LittleEndian(head.AsSpan(352 + 56 + 40), (uint)blob.Length);
+        Assert.Null(MeshShapes.Decode(head, L, _ => blob, out _));
+        Assert.Null(MeshShapes.Decode(head, L with { ScaleX = int.MaxValue }, _ => blob, out _));
+    }
+
+    [Fact]
     public void The_pose_places_turns_and_scales_the_shape_and_its_hull_surrounds_the_model()
     {
         var (head, blob) = Model();

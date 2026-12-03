@@ -85,7 +85,7 @@ internal static unsafe class MeshShapes
 {
     /// <summary>Vertices read per model at most (all vertex groups of its first LOD together).</summary>
     internal const int MaxVertices = 200_000;
-    /// <summary>Models whose shapes are kept (the cache is emptied when it is full).</summary>
+    /// <summary>Models whose shapes are kept (completed, least-recently used entries are evicted).</summary>
     internal const int MaxModels = 256;
 
     // 21-bit unorm x, y, z in two 32-bit words (docs/re/models.md "Vertex streams"): x = lo >> 11,
@@ -109,6 +109,16 @@ internal static unsafe class MeshShapes
         return [.. d];
     }
 
+    private static bool Fits(int at, int bytes, int length) => at >= 0 && bytes > 0 && at <= length - bytes;
+    private static bool Valid(MeshLayout l) => l.ModelSize is > 0 and <= 64 * 1024 &&
+        l.MeshSize is > 0 and <= 64 * 1024 && l.LodSize is > 0 and <= 64 * 1024 && l.HashSize == 16 &&
+        l.QuantizedX21 is >= 0 and <= byte.MaxValue &&
+        new[] { l.ScaleX, l.ScaleY, l.ScaleZ, l.OffsetX, l.OffsetY, l.OffsetZ, l.VertexDataStart }
+            .All(at => Fits(at, sizeof(float), l.ModelSize)) &&
+        Fits(l.RenderDataHash, l.HashSize, l.ModelSize) && Fits(l.Meshes, 8, l.ModelSize) && Fits(l.Lods, 8, l.ModelSize) &&
+        Fits(l.MeshVertexCount, 4, l.MeshSize) && Fits(l.MeshVertexOffset, 4, l.MeshSize) &&
+        Fits(l.MeshQuantization, 1, l.MeshSize) && Fits(l.LodMeshOffset, 4, l.LodSize) && Fits(l.LodMeshCount, 4, l.LodSize);
+
     private static float F32(ReadOnlySpan<byte> d, int at) => BinaryPrimitives.ReadSingleLittleEndian(d[at..]);
     private static uint U32(ReadOnlySpan<byte> d, int at) => BinaryPrimitives.ReadUInt32LittleEndian(d[at..]);
     private static int I32(ReadOnlySpan<byte> d, int at) => BinaryPrimitives.ReadInt32LittleEndian(d[at..]);
@@ -118,7 +128,7 @@ internal static unsafe class MeshShapes
     private static bool Array(ReadOnlySpan<byte> head, int field, int elem, out int start, out int count)
     {
         start = count = 0;
-        if (field < 0 || field + sizeof(int) + sizeof(uint) > head.Length) return false;
+        if (!Fits(field, sizeof(int) + sizeof(uint), head.Length) || elem <= 0) return false;
         var rel = I32(head, field);
         var n = U32(head, field + sizeof(int));
         if (n == 0) return true;
@@ -134,9 +144,15 @@ internal static unsafe class MeshShapes
     /// <param name="l">The layout.</param>
     /// <param name="readBlob">Reads a content blob by its 16-byte ContentHash (null: not readable).</param>
     /// <param name="why">Why there is no shape, in words.</param>
-    internal static Vector3[]? Decode(ReadOnlySpan<byte> head, MeshLayout l, Func<byte[], byte[]?> readBlob, out string why)
+    /// <param name="cancelled">The requesting cache was retired: stop decoding without publishing points.</param>
+    internal static Vector3[]? Decode(ReadOnlySpan<byte> head, MeshLayout l, Func<byte[], byte[]?> readBlob, out string why, Func<bool>? cancelled = null)
     {
         why = "";
+        if (!Valid(l))
+        {
+            why = "kiln.types has an invalid model layout";
+            return null;
+        }
         if (head.Length < l.ModelSize)
         {
             why = "the model head is shorter than keen::RenderModel";
@@ -162,7 +178,7 @@ internal static unsafe class MeshShapes
         {
             first = (int)U32(head, lods + l.LodMeshOffset);
             take = (int)U32(head, lods + l.LodMeshCount);
-            if (first < 0 || take <= 0 || first + take > meshCount)
+            if (first < 0 || take <= 0 || take > meshCount - first)
             {
                 why = "the model's first LOD names meshes it does not have";
                 return null;
@@ -183,15 +199,28 @@ internal static unsafe class MeshShapes
         for (var m = first; m < first + take; m++)
         {
             var rec = meshes + m * l.MeshSize;
-            if (head[rec + l.MeshQuantization] != l.QuantizedX21) continue;  // only 21-bit quantized positions are read
+            if (head[rec + l.MeshQuantization] != l.QuantizedX21)
+            {
+                why = "the model has positions that are not 21-bit quantized";
+                return null;  // never draw a partial model
+            }
             var count = U32(head, rec + l.MeshVertexCount);
             var group = vertexData + U32(head, rec + l.MeshVertexOffset);
             if (count == 0 || !seen.Add(group)) continue;  // meshes of one LOD usually share their vertex group
-            if (total + count > MaxVertices || group + count * (long)QuantizedPositionBytes > blob.Length) continue;
+            if (total + count > MaxVertices || group + count * (long)QuantizedPositionBytes > blob.Length)
+            {
+                why = "the model's vertex group exceeds the decode or blob bounds";
+                return null;
+            }
             total += (int)count;
             var span = blob.AsSpan((int)group, (int)count * QuantizedPositionBytes);
             for (var i = 0; i < count; i++)
             {
+                if ((i & 1023) == 0 && cancelled?.Invoke() == true)
+                {
+                    why = "the outline cache was retired";
+                    return null;
+                }
                 var lo = U32(span, i * QuantizedPositionBytes);
                 var hi = U32(span, i * QuantizedPositionBytes + sizeof(uint));
                 var q = new Vector3(lo >> 11, ((lo << 10) & Bits21) | ((hi >> 21) & 0x3FF), hi & Bits21);
@@ -236,10 +265,21 @@ internal static unsafe class MeshShapes
     private sealed class Entry
     {
         public volatile Vector3[]? Points;
-        public volatile string? Failed;  // why the model has no shape (set once decoding ended without one)
+        public volatile string? Failed;
+        public long FailedAt, Used;
+        public ulong Key, Handle;
+        public uint HeadBytes;
+        public Func<byte[], byte[]?> Reader = null!;
     }
 
     private static readonly ConcurrentDictionary<ulong, Entry> Models = new();
+    // One worker and at most eight queued/active decodes. Heads and the <=64 MiB resident blob are read only there;
+    // eviction/reset cannot leave an unbounded backlog of detached ThreadPool jobs or hold a mod alive.
+    private const int MaxPending = 8;
+    private static readonly object CacheGate = new();
+    private static readonly Queue<Entry> Pending = new();
+    private static bool _working;
+    private static int _active;
     private static readonly object LayoutGate = new();
     private static MeshLayout? _layout;
     private static string _layoutWhy = "";
@@ -248,17 +288,21 @@ internal static unsafe class MeshShapes
     /// <summary>The layout of this build (resolved again at most every 5 s while kiln.types does not have it).</summary>
     internal static MeshLayout? Layout(out string why)
     {
-        lock (LayoutGate)
+        if (!Monitor.TryEnter(LayoutGate)) { why = "model layout resolution is pending"; return null; }
+        try
         {
             var now = Environment.TickCount64;
             if (_layout == null && (_layoutTried == 0 || now - _layoutTried > 5000))
             {
                 _layoutTried = now;
-                _layout = MeshLayout.Resolve(out _layoutWhy);
+                var resolved = MeshLayout.Resolve(out _layoutWhy);
+                if (resolved != null && !Valid(resolved)) _layoutWhy = "kiln.types has an invalid model layout";
+                else _layout = resolved;
             }
             why = _layoutWhy;
             return _layout;
         }
+        finally { Monitor.Exit(LayoutGate); }
     }
 
     /// <summary>Reads a content blob that is resident (kiln.assets' blob_read_resident: any thread, never asks the game).</summary>
@@ -271,7 +315,7 @@ internal static unsafe class MeshShapes
         pose = default;
         support = [];
         var t = RenderNative.T5;
-        if (t == null || Layout(out _) is not { } layout)
+        if (t == null)
         {
             why = SilhouetteReason.MeshUnavailable;
             return false;
@@ -296,49 +340,42 @@ internal static unsafe class MeshShapes
                 why = SilhouetteReason.ShapePending;  // not read yet (the next client step reads it)
                 return false;
         }
-        if (!Models.TryGetValue(s.ModelKey, out var entry))
+        var now = Environment.TickCount64;
+        if (!Models.TryGetValue(s.ModelKey, out var entry) ||
+            (entry.Failed != null && now - entry.FailedAt >= 5000))
         {
             if (s.HeadBytes == 0 || s.HeadBytes > 64 * 1024)
             {
                 why = SilhouetteReason.NoMeshShape;
                 return false;
             }
-            var head = new byte[s.HeadBytes];
-            RenderNative.OutlineShape again = default;
-            again.Size = (uint)sizeof(RenderNative.OutlineShape);
-            int rc;
-            fixed (byte* p = head) rc = t->GetOutlineShape(handle, &again, p, (uint)head.Length);
-            if (rc != 0 || again.State != RenderNative.ShapeOk || again.ModelKey != s.ModelKey)
+            if (!Monitor.TryEnter(CacheGate)) { why = SilhouetteReason.ShapePending; return false; }
+            try
             {
-                why = SilhouetteReason.ShapePending;  // it changed between the two reads: the next frame
-                return false;
-            }
-            if (Models.Count >= MaxModels) Models.Clear();
-            entry = new Entry();
-            var key = s.ModelKey;
-            if (Models.TryAdd(key, entry))
-            {
-                var e = entry;
-                ThreadPool.UnsafeQueueUserWorkItem(_ =>
+                if (!Models.TryGetValue(s.ModelKey, out entry) ||
+                    (entry.Failed != null && now - entry.FailedAt >= 5000))
                 {
-                    try
+                    if (Pending.Count + _active >= MaxPending) { why = SilhouetteReason.ShapePending; return false; }
+                    if (Models.Count >= MaxModels)
                     {
-                        var pts = Decode(head, layout, ReadBlob, out var no);
-                        if (pts != null) e.Points = pts;
-                        else
-                        {
-                            e.Failed = no;
-                            UiEngine.Log(LogLevel.Debug, $"ui.world: mesh silhouette: {no} (model {key:x16}): Auto draws the box");
-                        }
+                        var victim = Models.Where(kv => kv.Value.Points != null || kv.Value.Failed != null)
+                            .MinBy(kv => Volatile.Read(ref kv.Value.Used));
+                        if (victim.Value == null) { why = SilhouetteReason.ShapePending; return false; }
+                        Models.TryRemove(victim.Key, out _);
                     }
-                    catch (Exception ex)
+                    entry = new Entry { Key = s.ModelKey, Handle = handle, HeadBytes = s.HeadBytes, Reader = ReadBlob, Used = now };
+                    Models[s.ModelKey] = entry;
+                    Pending.Enqueue(entry);
+                    if (!_working)
                     {
-                        e.Failed = ex.Message;
+                        _working = true;
+                        ThreadPool.UnsafeQueueUserWorkItem(_ => Work(), null);
                     }
-                }, null);
+                }
             }
-            else entry = Models.TryGetValue(key, out var other) ? other : entry;
+            finally { Monitor.Exit(CacheGate); }
         }
+        Volatile.Write(ref entry.Used, now);
         if (entry.Points is { } pts)
         {
             pose = new MeshPose(new WorldPosition(s.X, s.Y, s.Z), new Quaternion(s.Qx, s.Qy, s.Qz, s.Qw), new Vector3(s.Sx, s.Sy, s.Sz));
@@ -350,9 +387,62 @@ internal static unsafe class MeshShapes
         return false;
     }
 
+    private static bool Current(Entry e) => Models.TryGetValue(e.Key, out var current) && ReferenceEquals(e, current);
+
+    private static void Work()
+    {
+        while (true)
+        {
+            Entry e;
+            lock (CacheGate)
+            {
+                if (!Pending.TryDequeue(out e!)) { _working = false; return; }
+                _active = 1;
+            }
+            try
+            {
+                if (!Current(e)) continue;
+                Vector3[]? points = null;
+                var no = "the model changed before its head could be copied";
+                var t = RenderNative.T5;
+                if (t != null && Layout(out no) is { } layout)
+                {
+                    var head = new byte[e.HeadBytes];
+                    RenderNative.OutlineShape again = default;
+                    again.Size = (uint)sizeof(RenderNative.OutlineShape);
+                    int rc;
+                    fixed (byte* p = head) rc = t->GetOutlineShape(e.Handle, &again, p, (uint)head.Length);
+                    if (rc == 0 && again.State == RenderNative.ShapeOk && again.ModelKey == e.Key && again.HeadBytes == e.HeadBytes && Current(e))
+                        points = Decode(head, layout, e.Reader, out no, () => !Current(e));
+                }
+                if (Current(e))
+                {
+                    if (points != null) e.Points = points;
+                    else { e.FailedAt = Environment.TickCount64; e.Failed = no; }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (Current(e)) { e.FailedAt = Environment.TickCount64; e.Failed = ex.Message; }
+            }
+            finally { lock (CacheGate) _active = 0; }
+        }
+    }
+
+    /// <summary>Retire the cache and queued work without joining the worker or doing disk IO on a game/render thread.
+    /// A worker already reading can finish, but its detached entry cannot repopulate the cache.</summary>
+    internal static void Clear()
+    {
+        lock (CacheGate)
+        {
+            Models.Clear();
+            Pending.Clear();
+        }
+    }
+
     internal static void ResetForTests()
     {
-        Models.Clear();
+        Clear();
         lock (LayoutGate)
         {
             _layout = null;

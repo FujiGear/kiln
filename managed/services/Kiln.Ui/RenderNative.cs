@@ -144,7 +144,8 @@ internal static unsafe class RenderNative
         get
         {
             var t = T;
-            return t != null && t->Header.Size >= (uint)sizeof(TableV5) && ((TableV5*)t)->GetShapeStatus != null ? (TableV5*)t : null;
+            return t != null && t->Header.Version >= 5 && t->Header.Size >= (uint)sizeof(TableV5) &&
+                ((TableV5*)t)->GetOutlineShape != null && ((TableV5*)t)->GetShapeStatus != null ? (TableV5*)t : null;
         }
     }
 

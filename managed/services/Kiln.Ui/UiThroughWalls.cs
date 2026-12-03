@@ -44,7 +44,9 @@ internal static unsafe class ThroughWalls
     {
         lock (Gate)
         {
-            if (_drawing == 0 || WorldOutlines.LiveThroughWalls().Count != 0) return;
+            if (WorldOutlines.LiveThroughWalls().Count != 0) return;
+            MeshShapes.Clear();
+            if (_drawing == 0) return;
             UiEngine.FrameHandlers.Remove(DrawFn);
             Volatile.Write(ref _drawing, 0);
         }
@@ -105,8 +107,8 @@ internal static unsafe class ThroughWalls
                     n = support.Length <= MaxPoints
                         ? MeshShapes.Silhouette(cam, pose, support, ui.Width, ui.Height, points, hull)
                         : 0;
-                    shape = SilhouetteShape.Mesh;
-                    if (n < 3) why = SilhouetteReason.NotInView;
+                    if (n >= 3) shape = SilhouetteShape.Mesh;
+                    else why = want == SilhouetteShape.Auto ? SilhouetteReason.NoMeshShape : SilhouetteReason.NotInView;
                 }
                 else if (!Ui.World.MeshSilhouettesAvailable) why = SilhouetteReason.MeshUnavailable;
             }

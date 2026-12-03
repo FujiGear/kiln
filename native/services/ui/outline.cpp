@@ -65,8 +65,14 @@ bool g_shape_sigdb = false;
 std::atomic<int> g_shape_phase{0};  // 0 not resolved yet, 1 ready, 2 off (g_shape_detail says why)
 std::mutex g_shape_mu;              // resolving, g_shape_detail
 std::string g_shape_detail = "the game's model instances are not found on this build (feature ui.world_outline.mesh off)";
-std::unordered_map<KilnEntity, kout::HeadCache> g_heads;  // the world's thread only
-uint64_t g_heads_session = 0;
+struct Heads {
+    uint64_t session = 0;
+    std::unordered_map<KilnEntity, kout::HeadCache> entries;  // the world's thread only
+};
+// Main can retire the old world's/last owner's heads without touching a map in use by the stage.
+std::atomic<std::shared_ptr<Heads>> g_heads{std::make_shared<Heads>()};
+std::atomic<bool> g_shape_fault{false};
+bool g_was_live = false;  // main thread
 std::atomic<uint64_t> g_head_reads{0};
 
 // ---- state ----
@@ -186,8 +192,24 @@ bool seh_copy(uintptr_t at, void* out, size_t n) {
     }
 }
 
+// Validate every page before dereferencing a sigdb-derived pointer. SEH still covers a mapping changing after the query.
 struct GameMem final : kout::MemIo {
-    bool read(uintptr_t at, void* out, size_t n) override { return at && seh_copy(at, out, n); }
+    bool read(uintptr_t at, void* out, size_t n) override {
+        if (!at || !n || n > kout::kMaxHead || n > UINTPTR_MAX - at) return false;
+        const uintptr_t end = at + n;
+        for (uintptr_t p = at; p < end;) {
+            MEMORY_BASIC_INFORMATION mbi{};
+            if (VirtualQuery(reinterpret_cast<const void*>(p), &mbi, sizeof mbi) != sizeof mbi ||
+                mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS))) return false;
+            const DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                                   PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+            if (!(mbi.Protect & readable)) return false;
+            const uintptr_t base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+            if (mbi.RegionSize > UINTPTR_MAX - base || base + mbi.RegionSize <= p) return false;
+            p = base + mbi.RegionSize;
+        }
+        return seh_copy(at, out, n);
+    }
 };
 
 // kiln.types' layouts for the shapes, once kiln.types is here (any thread). True when shapes can be read.
@@ -227,13 +249,13 @@ bool shapes_ready() {
     const char* const xyzw[4] = {"x", "y", "z", "w"};
     for (int k = 0; k < 3; ++k) {
         need(field(t, "keen::WorldPosition", xyz[k], &off, &sz), "keen::WorldPosition.x/y/z");
-        l.pos[k] = pos + off;
+        l.pos[k] = pos <= kout::kMaxHead && off <= kout::kMaxHead ? pos + off : UINT64_MAX;
         need(field(t, "keen::float3", xyz[k], &off, &sz), "keen::float3.x/y/z");
-        l.scl[k] = scl + off;
+        l.scl[k] = scl <= kout::kMaxHead && off <= kout::kMaxHead ? scl + off : UINT64_MAX;
     }
     for (int k = 0; k < 4; ++k) {
         need(field(t, "keen::Quaternion", xyzw[k], &off, &sz), "keen::Quaternion.x/y/z/w");
-        l.rot[k] = rot + off;
+        l.rot[k] = rot <= kout::kMaxHead && off <= kout::kMaxHead ? rot + off : UINT64_MAX;
     }
     if (missing || !l.ok()) {
         g_shape_detail = std::string("kiln.types has no usable ") + (missing ? missing : "model or pose layout") + " on this build";
@@ -249,9 +271,10 @@ bool shapes_ready() {
 // The stage's shape reads (the world's thread, first slice of a step): every shown through-walls target's instance.
 void read_shapes(uintptr_t renderer, const kout::Plan& plan, const std::vector<uint8_t>& res, uint64_t step) {
     if (g_shape_phase.load() != 1) return;
-    if (g_heads_session != plan.session) {
-        g_heads.clear();
-        g_heads_session = plan.session;
+    auto heads = g_heads.load();
+    if (heads->session != plan.session) {
+        heads->entries.clear();
+        heads->session = plan.session;
     }
     std::unordered_map<KilnEntity, kout::Shape> shapes;
     GameMem mem;
@@ -259,15 +282,24 @@ void read_shapes(uintptr_t renderer, const kout::Plan& plan, const std::vector<u
         const kout::Target& t = plan.targets[i];
         if (!t.wall || res[i] != kout::kShown) continue;
         uint8_t* inst = nullptr;
-        if (!seh_instance(renderer, t.model, &inst) || !inst) continue;
+        if (shapes.size() >= kout::kMaxShapes) break;
+        bool faulted = !seh_instance(renderer, t.model, &inst);
+        if (!faulted && !inst) continue;
         kout::Shape sh;
         bool copied = false;
-        kout::read_shape(mem, g_shape_layout, reinterpret_cast<uintptr_t>(inst), g_heads[t.entity], sh, &copied);
+        if (!faulted) kout::read_shape(mem, g_shape_layout, reinterpret_cast<uintptr_t>(inst), heads->entries[t.entity], sh, &copied, &faulted);
+        if (faulted) {
+            g_shape_phase.store(2);  // outline_shape answers OFF immediately; main publishes the reason next Pre
+            g_shape_fault.store(true);
+            g_heads.store(std::make_shared<Heads>());
+            g_book.set_shapes({});
+            return;
+        }
         if (copied) g_head_reads.fetch_add(1, std::memory_order_relaxed);
         sh.step = static_cast<uint32_t>(step);
         shapes.emplace(t.entity, std::move(sh));
     }
-    std::erase_if(g_heads, [&](const auto& kv) { return !shapes.count(kv.first); });
+    std::erase_if(heads->entries, [&](const auto& kv) { return !shapes.count(kv.first); });
     g_book.set_shapes(std::move(shapes));
 }
 
@@ -513,6 +545,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     if (session != g_session) {
         if (g_session) g_book.end_all(KILN_RENDER_OUTLINE_WORLD);
         g_book.set_shapes({});  // the old world's shapes (the stage reads the new world's)
+        g_heads.store(std::make_shared<Heads>());
         g_seen.clear();
         g_models.clear();
         g_unavailable_since = 0;
@@ -527,6 +560,13 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     if (g_pre % 60 == 0)  // a mod's owner that was revoked (the mod unloaded without clearing)
         for (KilnOwner o : g_book.owners())
             if (g_api->post_world(o, KILN_WORLD_CLIENT, &noop, nullptr) == KILN_ERR_REVOKED) g_book.end_owner(o, KILN_RENDER_OUTLINE_OWNER);
+    if (g_shape_fault.exchange(false)) {
+        const std::string why = "mesh silhouettes stopped after an invalid or faulting model-instance read";
+        { std::lock_guard lk(g_shape_mu); g_shape_detail = why; }
+        logf(KILN_LOG_WARN, "render: %s; normal outlines and their boxes remain on", why.c_str());
+        if (const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), 1)))
+            caps->report(g_owner, ks("ui.world_outline.mesh"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, KilnStr{why.data(), why.size()});
+    }
     if (g_stage_fault.exchange(false)) {
         fail("the game's renderer faulted under the stage (SetGroups, Instance or the RenderScene)");
         return;
@@ -548,6 +588,11 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         }
     }
     const bool live = g_book.live() > 0;
+    if (!live && g_was_live) {
+        g_heads.store(std::make_shared<Heads>());
+        g_book.set_shapes({});
+    }
+    g_was_live = live;
     if (live && g_phase.load() == kHooking) install_step();
     if (g_phase.load() == kFailed) return;
     std::unordered_map<KilnEntity, uint32_t> models;

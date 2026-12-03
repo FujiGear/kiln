@@ -26,7 +26,7 @@ internal static unsafe class FakeRender
     public static void Install(bool v2 = true)
     {
         Free();
-        Table = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableV2));
+        Table = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableV5));
         Table->Base.Header = new ServiceHeader
         {
             Size = v2 ? (uint)sizeof(RenderNative.TableV2) : (uint)sizeof(RenderNative.Table), Version = v2 ? 2u : 1u,
@@ -487,6 +487,101 @@ public sealed unsafe class WorldOutlineTests : IDisposable
         Assert.Equal(184, sizeof(RenderNative.ShapeStatus));
         Assert.Equal(176, sizeof(RenderNative.TableV5));
         Assert.Equal([0, 1, 2], Enum.GetValues<SilhouetteShape>().Select(v => (int)v));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int MeshStatus(RenderNative.ShapeStatus* s) { s->Available = 1; return 0; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int MeshShape(ulong h, RenderNative.OutlineShape* s, void* head, uint cap)
+    {
+        s->State = RenderNative.ShapeOk;
+        s->ModelKey = h;
+        s->HeadBytes = 352 + 56;
+        s->Z = 10; s->Qw = 1; s->Sx = s->Sy = s->Sz = 1;
+        if (head != null)
+        {
+            var bytes = new Span<byte>(head, (int)cap);
+            bytes.Clear();
+            void U(int at, uint v) => System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>((byte*)head + at, 4), v);
+            void F(int at, float v) => U(at, BitConverter.SingleToUInt32Bits(v));
+            F(64, 1); F(68, 1); F(72, 1);
+            U(108, 352 - 108); U(112, 1); U(272, 8);
+            U(352 + 20, 1); bytes[352 + 55] = 1;  // a single support point: cannot draw a mesh hull
+        }
+        return 0;
+    }
+    private static void InstallMeshTable()
+    {
+        FakeRender.Table->Base.Header.Size = (uint)sizeof(RenderNative.TableV5);
+        FakeRender.Table->Base.Header.Version = 5;
+        var t = (RenderNative.TableV5*)FakeRender.Table;
+        t->GetShapeStatus = &MeshStatus;
+        t->GetOutlineShape = &MeshShape;
+        typeof(MeshShapes).GetField("_layout", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(null, new MeshLayout(352, 64, 68, 72, 76, 80, 84, 108, 116, 272, 16, 320, 56, 20, 40, 55, 1, 12, 0, 4));
+    }
+
+    [Fact]
+    public void An_incomplete_v5_tail_degrades_to_service_older()
+    {
+        PrepareSilhouettes([Ui.World.OutlineCapability, Ui.World.ThroughWallsCapability, Ui.World.MeshSilhouetteCapability]);
+        InstallMeshTable();
+        ((RenderNative.TableV5*)FakeRender.Table)->GetOutlineShape = null;
+        Assert.False(RenderNative.HasShapes);
+        Assert.Equal(CapabilityReason.ServiceOlder, UiCaps.MeshSilhouettesState().Reason);
+    }
+
+    [Fact]
+    public void Auto_keeps_the_box_when_a_decoded_shape_cannot_form_a_hull()
+    {
+        MeshShapes.ResetForTests();
+        try
+        {
+            PrepareSilhouettes([Ui.World.OutlineCapability, Ui.World.ThroughWallsCapability, Ui.World.MeshSilhouetteCapability]);
+            InstallMeshTable();
+            MeshShapes.ReadBlob = _ => new byte[8];
+            using var o = Ui.World.Outline(Chest, new OutlineOptions { ThroughWalls = true });
+            Position(o.Handle, 1, 0);
+            DrawSilhouettes();  // queues the decode
+            Assert.True(SpinWait.SpinUntil(() => MeshShapes.TryShape(o.Handle, out _, out _, out _), 5000));
+            _silhouettePolylines = 0;
+            DrawSilhouettes();
+            Assert.Equal(3, _silhouettePolylines);
+            Assert.Equal(SilhouetteShape.Box, o.SilhouetteShown);
+        }
+        finally { MeshShapes.ResetForTests(); }
+    }
+
+    [Fact]
+    public void Decode_work_is_bounded_and_idle_discards_queued_models()
+    {
+        MeshShapes.ResetForTests();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var drained = new ManualResetEventSlim();
+        var reads = 0;
+        try
+        {
+            PrepareSilhouettes([Ui.World.OutlineCapability, Ui.World.ThroughWallsCapability, Ui.World.MeshSilhouetteCapability]);
+            InstallMeshTable();
+            MeshShapes.ReadBlob = _ =>
+            {
+                Interlocked.Increment(ref reads);
+                entered.Set();
+                release.Wait(TimeSpan.FromSeconds(10));
+                drained.Set();
+                return new byte[8];
+            };
+            for (ulong h = 1; h <= MeshShapes.MaxModels + 16; h++) MeshShapes.TryShape(h, out _, out _, out _);
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+            Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref reads) > 1, 200));
+            // No live through-walls requests: unloading the last mod/world must cancel the queue, without joining it.
+            ThroughWalls.StopIfIdle();
+            release.Set();
+            Assert.True(drained.Wait(TimeSpan.FromSeconds(5)));
+            Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref reads) > 1, 200));
+        }
+        finally { release.Set(); MeshShapes.ResetForTests(); }
     }
 
     [Fact]

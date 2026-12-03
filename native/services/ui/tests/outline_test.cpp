@@ -150,6 +150,15 @@ int main() {
         for (int k = 0; k < 3; ++k) l.pos[k] = 8 * k, l.scl[k] = 40 + 4 * k;
         for (int k = 0; k < 4; ++k) l.rot[k] = 24 + 4 * k;
         check(l.ok(), "shapes: the layout of the current builds is usable");
+        auto bad = l;
+        bad.pos[0] = UINT64_MAX;
+        check(!bad.ok(), "shapes: every component offset is checked without overflow");
+        bad = l;
+        bad.inst_resource = INT64_MAX;
+        check(!bad.ok(), "shapes: sigdb offsets have a bounded range");
+        bad = l;
+        bad.model_size = UINT32_MAX;
+        check(!bad.ok(), "shapes: allocation sizes are bounded before a read");
         ShapeMem m;
         const uintptr_t inst = 0x10000, res = 0x20000, model = 0x30000;
         m.blocks[inst] = std::vector<uint8_t>(0x200);
@@ -192,6 +201,12 @@ int main() {
         m.put<uint64_t>(res + 0x38, model);
         kout::read_shape(m, l, inst, cache, sh, &copied);
 
+        const int before = m.reads;
+        kout::read_shape(m, l, UINTPTR_MAX - static_cast<uintptr_t>(l.inst_resource) + 17, cache, sh);
+        check(sh.state == KILN_RENDER_SHAPE_UNREADABLE && m.reads == before,
+              "shapes: overflowing instance addresses are rejected before dereference");
+        kout::read_shape(m, l, inst, cache, sh);
+
         // the Book: only a shown through-walls request answers; the head on request, a short buffer refused
         World w;
         w.models[1001] = w.r.make(7);
@@ -225,6 +240,7 @@ int main() {
         check(w.book.shape(1, &o, nullptr, 0, true) == KILN_OK && o.state == KILN_RENDER_SHAPE_OFF, "shapes: off on this build");
         check(w.book.shape(77, &o, nullptr, 0, false) == KILN_ERR_NOT_FOUND, "shapes: an unknown handle");
         w.book.clear(11);
+        check(w.book.shape_count() == 0, "shapes: unloading the last owner releases cached heads without another stage");
         o = blank();
         check(w.book.shape(1, &o, nullptr, 0, false) == KILN_ERR_NOT_FOUND || o.state == KILN_RENDER_SHAPE_NONE,
               "shapes: a cleared owner's request has none (its mod unloaded)");
