@@ -53,6 +53,7 @@ enum: Off, Unlimited, BuildingArea
 - `CharacterFlight { get; init; } -> CharacterFlightMode` — The character flight mode in force (`PlayerRules.CharacterFlight`); `CharacterFlightMode.Off` when none.
 - `Denied { get; init; } -> IReadOnlyList<string>` — What the server's limits or unavailable features took away, when they did.
 - `DigDamage { get; init; } -> double` — The multiplier on the damage the player's tools deal to terrain and building blocks (`PlayerRules.DigDamage`).
+- `FallSpeed { get; init; } -> double` `upcoming` — The multiplier on how fast the character falls outside a glide (`PlayerRules.FallSpeed`), 0 to...
 - `FlightCarriesBody { get; init; } -> bool` — The character goes where the player flew and is put on the ground when the flight ends...
 - `FlyAnywhere { get; init; } -> bool` — The building fly mode works outside bases too (`PlayerRules.FlyAnywhere`).
 - `FreeCrafting { get; init; } -> bool` — Crafting takes no input costs (`PlayerRules.FreeCrafting`).
@@ -78,6 +79,7 @@ enum: Off, Unlimited, BuildingArea
 - `MinStamina { get; init; } -> double` — The fraction of maximum stamina the player is kept at least at, 0 to 1 (`PlayerRules.MinStamina`).
 - `NoClip { get; init; } -> bool` `0.2.2` — The character flies without collision (`PlayerRules.NoClip`).
 - `NoFallDamage { get; init; } -> bool` — The player takes no damage from falls (`PlayerRules.NoFallDamage`).
+- `NoGlider { get; init; } -> bool` `upcoming` — The player cannot open the glider (`PlayerRules.NoGlider`).
 - `static None(EntityId player) -> EffectiveRules` — Rules that change nothing for `player`: the game's own rules.
 - `Player { get; init; } -> EntityId` — The player entity these rules are for.
 - `PlayerCompassDistance { get; init; } -> float?` `0.2.35` — The local viewer's compass radius in metres; null keeps vanilla (200 m).
@@ -144,6 +146,8 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `static Creative { get; } -> PlayerRules` — Kiln's built-in "creative" preset: free flight and building anywhere outside other players' bases, nothing costs or...
 - `static CreativeExtras { get; } -> PlayerRules` — What `/creative` requests in addition to the preset where it says nothing.
 - `DigDamage { get; init; } -> double?` — x the damage the player's tools deal to terrain and building blocks (1000 breaks anything breakable in one hit...
+- `FallSpeed { get; init; } -> double?` `upcoming` — x how fast the character falls outside a glide (1 = the game's; 0.5 = half as fast, a floaty fall; 0 = it does not...
+- `const FallSpeedLimit = 10 -> double` `upcoming` — The fastest `PlayerRules.FallSpeed` any rule may give: 10 times the game's.
 - `FlightCarriesBody { get; init; } -> bool?` — The character goes where the player flew: when the flight ends (the fly key, a hit, or the rule ending outside a...
 - `FlyAnywhere { get; init; } -> bool?` — The game's building fly mode outside bases too (the game allows it only inside a base, for players with the building...
 - `FreeCrafting { get; init; } -> bool?` — Requests crafting without input costs.
@@ -168,6 +172,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `MinStamina { get; init; } -> double?` — Stamina is kept at least at this fraction of its max (1 = never runs out).
 - `NoClip { get; init; } -> bool?` `0.2.2` — The character moves through terrain, blocks and props: it flies as with `PlayerRules.CharacterFlight` (at once, from...
 - `NoFallDamage { get; init; } -> bool?` — No damage from falls, from any height, and no hard-landing stagger (Kiln.Combat's fall event, canceled on the server).
+- `NoGlider { get; init; } -> bool?` `upcoming` — The player cannot open the glider: the game's own check of whether the glider may open (a glider equipped, in the...
 - `PlayerCompassDistance { get; init; } -> float?` `0.2.35` — Other players' compass marks within this horizontal distance, in metres.
 - `PlayerNameplateDistance { get; init; } -> float?` `0.2.35` — Other players' nameplates within this three-axis distance, in metres.
 - `PlayerNearDistance { get; init; } -> float?` `0.2.35` — The client UI's near-player flag within this three-axis distance, in metres.
@@ -270,6 +275,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `CursorCleared { get; init; } -> ulong` — Cursor evaluations where a refusal flag was cleared.
 - `Detail { get; init; } -> string` — Native hook notes and the state of each player-view-distance hook.
 - `DigsScaled { get; init; } -> ulong` — Damage values scaled.
+- `FallSpeed { get; init; } -> bool` `upcoming` — The fall's gravity and top speed (`PlayerRules.FallSpeed`; gravity_apply_velocity_actor, with...
 - `Faults { get; init; } -> ulong` — Hook bodies that faulted; the game's own path ran instead.
 - `Flight { get; init; } -> bool` — The fly-gate hook works (FlyAnywhere).
 - `FlyAllowed { get; init; } -> ulong` — Fly-gate decisions turned to allowed.
@@ -283,6 +289,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `MapReveal { get; init; } -> bool` — Game client: the fog of war's discover call (the creative menu's map reveal).
 - `Mining { get; init; } -> bool` — The dig damage hook works (DigDamage).
 - `NoClip { get; init; } -> bool` `0.2.2` — NoClip's hook on the character's collision step (NoClip; only ever on with `RulesStatus.CharacterFlight`).
+- `NoGlider { get; init; } -> bool` `upcoming` — The glider's eligibility check (`PlayerRules.NoGlider`; player_can_trigger_glider) is available on this build.
 - `Placement { get; init; } -> bool` — The build cursor's hook works (the placement rules).
 - `Players { get; init; } -> int` — Server entities that have rules set.
 - `RefundsScaled { get; init; } -> ulong` — Material lists scaled when dismantling and undoing.

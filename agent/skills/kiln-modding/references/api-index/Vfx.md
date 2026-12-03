@@ -89,6 +89,8 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 - `static Info(VfxHandle h) -> VfxInfo?` — Details of a handle (client), null when unknown.
 - `static IsKnown(VfxId vfx) -> bool` — Client: the game has this VFX registered.
 - `static IsPlaying(VfxHandle h) -> bool` — True while the VFX is queued or held by the FxController (false once it ended, after `Vfx.Stop`, for unknown handles...
+- `static Move(VfxHandle h, WorldPosition to, Quaternion? rotation = null) -> VfxMoveResult` `upcoming` — Moves an effect played at a position (`Vfx.PlayAt`, `Vfx.PlayFor`) to `to`, turned to `rotation` (null keeps its...
+- `static MoveAvailable { get; } -> bool` `upcoming` — True where `Vfx.Move` can move effects: in a game client, when its kiln.vfx can (capability `vfx.move`, the game's...
 - `static PlayAt(VfxId vfx, WorldPosition at, Quaternion? rotation = null, float scale = 1, VfxParams? parameters = null, TimeSpan? lifetime = null, float radius = 0) -> VfxHandle` — Plays `vfx` at `at`.
 - `static PlayFor(EntityId player, VfxId vfx, WorldPosition at, VfxParams? parameters = null, TimeSpan? lifetime = null) -> VfxHandle` — Server: plays `vfx` at `at` for one player (their Kiln client).
 - `static PlayOn(VfxId vfx, EntityId entity, Slot slot = Slot.Root, Offset offset = default(Offset), VfxParams? parameters = null, TimeSpan? lifetime = null, float radius = 0) -> VfxHandle` — Attaches `vfx` to `entity` at `slot`.
@@ -146,6 +148,9 @@ enum: None, Finished, Stopped, EntityGone, UnknownVfx, StartFailed, TimedOut, Wo
 - `State { get; init; } -> VfxState` — Where it stands.
 - `Thread { get; init; } -> int` — The id of the thread that made the game call.
 - `Unmatched { get; init; } -> bool` — The entity could not be verified near the position (a relayed `Vfx.PlayOn`): the effect played at `Position` without...
+
+## VfxMoveResult `upcoming` — What `Vfx.Move` did with a request (since 0.2.0-dev.32.12).
+enum: Moved, Sent, NotFound, Attached, Invalid, Unavailable
 
 ## VfxParams — Named parameters of an effect, set when it starts.
 - `Set(string name, Color value) -> VfxParams` — Adds a colour parameter.

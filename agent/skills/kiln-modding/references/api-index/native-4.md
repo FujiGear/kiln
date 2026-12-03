@@ -316,7 +316,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_widgets.h `KilnUiWidgetsApi.hint_bar_size` @232 `0.2.37` — hint_bar_size: the size in pixels hint_bar draws 'hints' with at the cursor (every hint, the last-used...
 
 ## services/kiln_vfx.h — service `kiln.vfx`
-### KilnVfxApi — 136 bytes
+### KilnVfxApi — 144 bytes
 - kiln_vfx.h `KilnVfxApi.status` @8
 - kiln_vfx.h `KilnVfxApi.play` @16 — 0: unavailable, bad arguments or too many live
 - kiln_vfx.h `KilnVfxApi.stop` @24 — immediate 0: the game's stop.
@@ -333,6 +333,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.resource_budget` @112 `0.2.4` — the resource budget: appended since 0.2.0-dev.29 (version stays 1).
 - kiln_vfx.h `KilnVfxApi.define_vfx_result` @120 `0.2.4` — Defines one VFX block of a mod with an answer. name: the block's name (letters, digits, '-', '_', '.'; at...
 - kiln_vfx.h `KilnVfxApi.vfx_registration` @128 `0.2.4` — The answer for registration_id now: what became of the definition since its call (registered once the...
+- kiln_vfx.h `KilnVfxApi.move` @136 `upcoming` — moving an effect: appended since 0.2.0-dev.32.12 (version stays 1).
 
 ## services/kiln_villager_guard.h — service `kiln.combat.villagers`
 ### KilnVillagerGuardApi — 40 bytes
