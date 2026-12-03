@@ -94,6 +94,14 @@ enum: Left, Right, Top, Bottom
 ## EntityScreenKind `0.2.35` — A game screen about an entity that `Ui.OpenEntityScreen` opens for the local player: the screen the game opens itself when the player talks to that NPC or uses that...
 enum: NpcCrafting, StationCrafting, StorageChest `0.2.36`, Factory `0.2.36`, FlameAltar `0.2.36`
 
+## EntityScreenNavEnd `upcoming` — Why a navigation session ended (`EntityScreenSession.EndReason`).
+enum: None, Closed, NotShown, WorldChanged, ByMod, Unavailable, Failed
+
+## EntityScreenNavEntry `upcoming` — One entry of a navigation session's bar (`Ui.OpenEntityScreenSession`): its label, drawn by the game in the crafting screen's top bar with the game's look.
+- `EntityScreenNavEntry(UiText label)` — An entry with this label.
+- `DisplayName { get; } -> string` — The label in the game's language now; never null.
+- `Label { get; } -> UiText` — The label, in the game's text language when shown (it follows a language change).
+
 ## EntityScreenOpenResult `0.2.35` — What `Ui.OpenEntityScreen` did.
 - `EntityScreenOpenResult(EntityId Target, EntityScreenKind Screen, EntityScreenRefusal Refusal, string Message)`
 - `Message { get; init; } -> string` — kiln-core's words for the refusal; empty when it opened.
@@ -106,6 +114,31 @@ enum: NpcCrafting, StationCrafting, StorageChest `0.2.36`, Factory `0.2.36`, Fla
 
 ## EntityScreenRefusal `0.2.35` — Why the game did not show the screen (`EntityScreenOpenResult.Refusal`).
 enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`
+
+## EntityScreenSession `upcoming` — A mod's navigation session over an NPC's or a station's crafting screen (`Ui.OpenEntityScreenSession`): the mod's `EntityScreenSession.Entries` in the screen's top...
+- `DisplayName { get; } -> string` — The session in words, for a log; never null.
+- `Dispose() -> void` — The same as `EntityScreenSession.End`.
+- `End() -> void` — Ends the session: the game's own bar is back at the next UI frame (the screen stays up); `EntityScreenSession.Ended`...
+- `Ended -> Action<EntityScreenSession>?` — The session ended (`EntityScreenSession.EndReason`); the game's own bar is back.
+- `EndMessage { get; } -> string` — kiln-core's words for `EntityScreenSession.EndReason`; empty while open.
+- `EndReason { get; } -> EntityScreenNavEnd` — Why the session ended; `EntityScreenNavEnd.None` while it is open.
+- `Entries { get; } -> IReadOnlyList<EntityScreenNavEntry>` — The entries shown, in order.
+- `IsOpen { get; } -> bool` — True until the session ends or the mod ended it.
+- `IsShown { get; } -> bool` — True once the session's screen showed (the game draws the entries).
+- `Screen { get; } -> EntityScreenKind` — The session's screen now: `EntityScreenKind.NpcCrafting` or `EntityScreenKind.StationCrafting` (it follows...
+- `Selected { get; } -> int` — The index in `EntityScreenSession.Entries` of the entry selected now: the player's last pick, or what the mod set.
+- `SelectionChanged -> Action<EntityScreenSession>?` — The player picked an entry with the game's navigation (Q/E, LB/RB or the mouse): `EntityScreenSession.Selected` is...
+- `SetEntries(IReadOnlyList<EntityScreenNavEntry> entries, int selected = 0) -> void` — Shows `entries` with `selected` selected from the next UI frame (no `EntityScreenSession.SelectionChanged` for it).
+- `Shown -> Action<EntityScreenSession>?` — The session's screen showed: the game draws the entries from now.
+- `SwitchTo(EntityId target, EntityScreenKind screen, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenOpenResult>` — Switches the session's screen to `screen` about `target`, as `Ui.OpenEntityScreen` does: the session follows the...
+- `Target { get; } -> EntityId` — The entity the session's screen is about now (it follows `EntityScreenSession.SwitchTo`).
+
+## EntityScreenSessionResult `upcoming` — What `Ui.OpenEntityScreenSession` did: `EntityScreenSessionResult.Session` when the game shows the screen with the mod's entries; otherwise null and...
+- `DisplayName { get; } -> string` — The session in words, for a log; never null.
+- `Ok { get; } -> bool` — True when the session is open over the shown screen.
+- `Open { get; } -> EntityScreenOpenResult` — The screen's open: `EntityScreenOpenResult.Refusal` says why it did not; `EntityScreenRefusal.Busy` when another...
+- `Reason { get; } -> string?` — Why not, in words; null when `EntityScreenSessionResult.Ok`.
+- `Session { get; } -> EntityScreenSession?` — The open session; null when the screen did not open (or another session is open).
 
 ## GameCompassGlyph `0.2.41` — A compass mark's shape (`GameCompassMark.Glyph`).
 enum: Star, Diamond, Dot
@@ -502,20 +535,3 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Rect(float x0, float y0, float x1, float y1, Color color, float thickness = 1, float rounding = 0) -> void` — A rectangle outline from (x0, y0) to (x1, y1).
 - `Text(float x, float y, string text, Color? color = null, float size = 0, TextAlign align = TextAlign.Left, TextStyle style = TextStyle.Shadow, bool middle = false) -> void` — Text at (x, y): the top left corner, the top centre (`TextAlign.Center`) or the top right.
 - `Triangle(Vector2 a, Vector2 b, Vector2 c, Color color, float thickness = 1) -> void` — A triangle outline through three points.
-
-## RenderFrameEvent — Posted on the Kiln event bus once per presented frame of the game client, while anything subscribes to it (Forge: `RenderGuiEvent` / `RenderLevelStageEvent`).
-- `Camera { get; } -> RenderCamera` — The camera the game renders with this frame (`RenderCamera.Valid` expires 500 ms after the last write, or is false...
-- `Capturing { get; } -> bool` — A Kiln screen or window has the mouse and keyboard.
-- `DeltaSeconds { get; } -> float` — Seconds since the previous frame (at most 0.25).
-- `Draw { get; } -> RenderDraw` — Drawing in pixels, under Kiln's windows and over the game's picture, the game's menus included.
-- `Fps { get; } -> float` — Frames per second, smoothed over about half a second.
-- `Frame { get; } -> ulong` — Overlay frames since the game started.
-- `Height { get; } -> float` — Screen height in pixels (`RenderFrameEvent.Width` is the width).
-- `MenuOpen { get; } -> bool` — The Kiln menu is open.
-- `PlayHud { get; } -> RenderDraw` `0.2.35` — Drawing in pixels like `RenderFrameEvent.Draw`, but only on the game's play HUD: it draws nothing while one of the...
-- `PlayHudShown { get; } -> bool` `0.2.35` — True when the game's play HUD shows this frame: no known game menu covers the world, so `RenderFrameEvent.PlayHud`...
-- `Scale { get; } -> float` — UI scale (DPI); multiply your own pixel sizes by it.
-- `Screen { get; } -> GameScreen` — The game's screen (main menu, in game, map, ...): the one read for this frame (since 0.2.0-dev.31; read again at...
-- `Width { get; } -> float` — Screen size in pixels.
-- `World { get; } -> WorldDraw` — Drawing at world positions with `RenderFrameEvent.Camera`.
-- `WorldOverMenus { get; } -> WorldDraw` `0.2.17` — Drawing at world positions like `RenderFrameEvent.World`, but also while a game menu (map, inventory, crafting, ...)...
