@@ -123,8 +123,9 @@ internal sealed class ProtectedTripTrack(uint id, ProtectedTeleportOptions optio
             return v.Seconds < _moveBy ? TripStep.Wait
                 : Failed($"the game's teleport did not answer within {MoveSeconds:0} s");
         if (!m.Moved) return Failed($"the game's teleport failed: {m.Reason}");
-        if (v.Server is not { TeleportsKnown: true } s) return Failed("the server cannot read the player's teleport count after the move");
-        _teleports = s.Teleports;
+        // moved: the protection stays until the ground is ready. A count unreadable at this step is taken at the next
+        // readable one (Streaming); ending here would drop the player unprotected where the ground may not be loaded.
+        _teleports = v.Server is { TeleportsKnown: true } s ? s.Teleports : null;
         _serverReady = 0;
         _deadline = v.Seconds + options.Timeout.TotalSeconds;
         Phase = ProtectedTripPhase.Streaming;
@@ -137,9 +138,12 @@ internal sealed class ProtectedTripTrack(uint id, ProtectedTeleportOptions optio
 
     private TripStep Streaming(in TripView v)
     {
-        if (v.Server is not { } s || !s.Protected)
-            return End(ProtectedTeleportOutcome.Interrupted, "the protection was taken away: " + (v.Server is { } x ? x.Missing() : "the server cannot read the player's landing"));
-        _serverReady = s.Ready ? _serverReady + 1 : 0;
+        // a read that says the protection is gone ends the trip; an unreadable step is a step without ready ground (the
+        // protection's rule set is still active: v.Protection), so it waits on, bounded by Timeout and the recovery
+        if (v.Server is { } s && !s.Protected)
+            return End(ProtectedTeleportOutcome.Interrupted, "the protection was taken away: " + s.Missing());
+        if (v.Server is { TeleportsKnown: true } c) _teleports ??= c.Teleports;
+        _serverReady = v.Server is { Ready: true } ? _serverReady + 1 : 0;
         var client = ClientGround(v.Client);
         if (_serverReady >= ServerReadySteps && client)
         {
@@ -150,7 +154,7 @@ internal sealed class ProtectedTripTrack(uint id, ProtectedTeleportOptions optio
         }
         if (v.Seconds < _deadline) return TripStep.Wait;
         return TimedOut(v.Seconds, $"the ground at the {(Recovering ? "start" : "destination")} did not load within {options.Timeout.TotalSeconds:0} s " +
-                        $"(server {(_serverReady >= ServerReadySteps ? "ready" : "not ready")}" +
+                        $"(server {(_serverReady >= ServerReadySteps ? "ready" : v.Server is null ? "cannot read the player's landing" : "not ready")}" +
                         (clientReports ? $", the player's game {(client ? "ready" : ClientNotReady(v.Client))})" : ")"));
     }
 
@@ -274,18 +278,24 @@ internal static class ProtectedTrips
             Handle = handle, Track = new ProtectedTripTrack(id, o, !simulated), Options = o, Began = began, Mod = mod, Host = host,
             Simulated = simulated, Connection = Players.Available ? Players.Find(player)?.Handle ?? 0 : 0,
         };
+        // The set is captured before it resolves (resolving runs other code): a throw there never leaves the protection
+        // registered without its trip.
         RuleSet? set = null;
+        EffectiveRules eff;
         try
         {
-            As(mod, () => set = Rules.Apply(RuleScope.ForPlayer(player), Full, ProtectedTeleport.MaxDuration,
-                $"landing protection (protected teleport {id})", made: null));
+            As(mod, () => Rules.Apply(RuleScope.ForPlayer(player), Full, ProtectedTeleport.MaxDuration,
+                $"landing protection (protected teleport {id})", made: s => set = s));
+            eff = Rules.Of(player);
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        catch (Exception e)
         {
-            return Refuse(handle, $"the protection could not be applied: {e.Message}", began);
+            set?.Dispose();
+            if (e is ArgumentException or InvalidOperationException)
+                return Refuse(handle, $"the protection could not be applied: {e.Message}", began);
+            throw;
         }
         trip.Set = set;
-        var eff = Rules.Of(player);
         if (!eff.NoGlider || eff.FallSpeed != 0 || !eff.NoFallDamage)
         {
             set!.Dispose();

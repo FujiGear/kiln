@@ -202,6 +202,35 @@ public sealed class ProtectedTeleportTests
     }
 
     [Fact]
+    public void AnUnreadableServerStepAfterTheMoveKeepsTheProtectionAndWaits()
+    {
+        // the move succeeded but the server's read failed at that step: the player has moved, so the trip streams on
+        // (protected), never NotMoved with the protection gone where the ground may not be loaded
+        var k = Track();
+        Assert.Equal(TripAction.Move, k.Step(View(0, Server(5), Client(40))).Action);
+        Assert.Equal(TripAction.None, k.Step(View(0.1, null, Client(40), moved: Moved)).Action);
+        Assert.Equal(ProtectedTripPhase.Streaming, k.Phase);
+        // an unreadable step while streaming starts the server's ready count over, and does not end the trip
+        var t = 0.2;
+        for (var i = 0; i < ProtectedTripTrack.ServerReadySteps - 1; i++, t += 0.04)
+            Assert.Equal(TripAction.None, k.Step(View(t, Server(6, ready: true), Client(41, ready: true, steps: 30))).Action);
+        Assert.Equal(TripAction.None, k.Step(View(t, null, Client(41, ready: true, steps: 30))).Action);
+        Assert.Equal(ProtectedTripPhase.Streaming, k.Phase);
+        t += 0.04;
+        Assert.Equal(TripAction.Restore, ReadyBoth(k, ref t).Action);
+        // the count first read after the move is the trip's own: a later change is another teleport
+        Assert.Equal(ProtectedTeleportOutcome.Interrupted, k.Step(View(t + 0.04, Server(7, protect: false))).Outcome);
+
+        // unreadable to the end: the timeout recovers as for ground that did not load, and says the read failed
+        k = Track();
+        k.Step(View(0, Server(5), Client(40)));
+        k.Step(View(0.1, Server(6), Client(40), moved: Moved));
+        Assert.Equal(TripAction.None, k.Step(View(30, null, Client(41, ready: true, steps: 30))).Action);
+        Assert.Equal(TripAction.Reprotect, k.Step(View(30.2, null, Client(41, ready: true, steps: 30))).Action);
+        Assert.True(k.Recovering);
+    }
+
+    [Fact]
     public void ACharacterWithNoGameLandsOnTheServersReadsAlone()
     {
         var k = Moving(client: false);

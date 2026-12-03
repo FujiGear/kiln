@@ -186,7 +186,9 @@ public sealed class ProtectedTrip
     public string DisplayName => $"protected teleport {Id} of {Player} to {Target} ({(Recovering ? "recovering, " : "")}{Phase})";
 
     /// <summary>Ends the trip now: the protection goes at once, the player stays where they are, and the result is
-    /// <see cref="ProtectedTeleportOutcome.Canceled"/>. False when it had already ended.</summary>
+    /// <see cref="ProtectedTeleportOutcome.Canceled"/>. False when it had already ended. In
+    /// <see cref="ProtectedTripPhase.Moving"/> the game's teleport has been asked for already and still moves the player,
+    /// then unprotected.</summary>
     [TickThreadOnly]
     public bool Cancel()
     {

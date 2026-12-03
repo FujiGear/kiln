@@ -807,7 +807,8 @@ stopping (`WorldStopped`), or the mod unloading (`Completion` is canceled). Its 
 `ProtectedTeleport.MaxDuration` (5 minutes) whatever happens. Other mods' rules are left alone and combine as always, so
 an explicit `NoGlider = false` or `FallSpeed` above 0 elsewhere, or a server whose `rules.json` disallows a part, refuses
 the trip with the reason. One trip per player: a second `To` while one runs is `Refused` (`Of(player)` gives the running
-one; `Cancel` it first to replace it).
+one; `Cancel` it first to replace it). `Cancel` drops the protection where the player is: in phase `Moving` the game's
+teleport is already asked for and still moves the player, unprotected, so cancel before or after it, not during.
 
 **Who can take one.** The player's game must confirm the protection and its ground, so a trip is `Refused` at once for
 a game without Kiln, Kiln older than 0.2.0-dev.32.17, Kiln without the rules channel, a game build where the read is
