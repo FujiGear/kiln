@@ -53,6 +53,12 @@ await Teleport.ToSpawnPoint(player, flameAltar);    // a landing pad of a Player
 - When the mod unloads, its pending teleports are cancelled (the move may still happen; the task is cancelled).
 - FindGround corrects only about ±10 m vertically; otherwise the entity lands on the raw target (`RawTarget`). Enemies
   moved far from every player are despawned by the game within a second (EMF); villagers are fine.
+- No travel show. `Teleport.To` is the move the game's own travel ends with (kiln.world's program adds the game's
+  `Teleport` component: the same move, replication and `TeleportCount`), not the travel before it. There is no spell
+  effect and no cast animation: the game plays those when a player's own `TeleportAction` input (`TeleporterType`
+  `Normal`) starts a trip, and Kiln never writes that input. For a show, play it first (`Vfx.PlayOn`,
+  `Abilities.PlaySequence`) and teleport after. An option that starts the game's own travel is not in Kiln yet: it needs
+  hooks in the player program and in the teleport's apply, and a game client to check the visuals.
 
 ### Tracked writes
 Since 0.2.0-dev.27. `World.TryRead` hands out a copy and `World.WriteRaw` (before: `TryWrite`) stores bytes straight

@@ -14,7 +14,7 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   `ItemsReceivedEvent.SourceOrigin == Mod` with `SourceMod` your id when the identity check succeeds (api-items.md).
   `NoTrack` keeps its shipped SpawnTime and needs a generation captured at creation; without that proof the origin stays
   `Unknown`. Guide: `docs/kiln/services/spawn.md` (Who made an entity).
-- World: positions are `WorldPosition` in metres; teleport and entity reads; dev.27+ `World.Query` gives entity sets.
+- World: positions are `WorldPosition` in metres; teleport and entity reads (`Teleport.To` moves without the game's travel spell or cast animation: play a show first if wanted); dev.27+ `World.Query` gives entity sets.
   Writes: [below](#tracked-world-writes-dev27). dev.28+ voxel rays, ground, line of sight, paths (Kiln.Queries), terrain
   overlays (Kiln.Terrain) and `World.SetTransformScale`: [gameplay.md](gameplay.md). Reads from a Kiln task:
   `WorldConcurrent` ([tasks.md](tasks.md)).
