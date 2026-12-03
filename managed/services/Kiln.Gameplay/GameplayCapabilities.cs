@@ -42,6 +42,10 @@ public static unsafe partial class Gameplay
         /// <summary>Kiln.Gameplay's own row: a Kiln client shows a protected object's prompt as locked (not in 0.2.30).</summary>
         public const string ObjectsClient = "gameplay.objects.client";
 
+        /// <summary>Kiln.Gameplay's own row: zones resolve their overlap (<see cref="Kiln.ZoneOverlap.SmallestWins"/>). Since
+        /// 0.2.0-dev.32.16.</summary>
+        public const string ZoneOverlap = "gameplay.zone_overlap";
+
         /// <summary>The sigdb features kiln.gameplay serves.</summary>
         public static readonly string[] Features =
         [
@@ -89,8 +93,11 @@ public static unsafe partial class Gameplay
                 "kiln.gameplay.protect is not loaded (a kiln-gameplay.dll older than 0.2.0-dev.31.33)", Caps.Service);
             foreach (var f in Caps.ProtectFeatures) ServiceCaps.Lower(f, reason, text);
             ServiceCaps.Static(Caps.Objects, false, reason, text, Caps.Service);
+            ServiceCaps.Static(Caps.ZoneOverlap, false, reason, text, Caps.Service);
             return;
         }
+        ServiceCaps.Static(Caps.ZoneOverlap, s.RankedZones != 0, CapabilityReason.ServiceOlder,
+            "this kiln-gameplay.dll does not resolve zone overlaps (older than 0.2.0-dev.32.16)", Caps.Service);
         var why = ProtectNative.Reason(s);
         if (why.Length == 0) why = "see kiln.log (protect:)";
         if (s.Transfer == 0) ServiceCaps.LowerOff(Caps.Transfer, CapabilityReason.Faulted, why);

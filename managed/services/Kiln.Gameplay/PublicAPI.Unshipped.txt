@@ -1,1 +1,6 @@
 #nullable enable
+Kiln.ProtectionZone.Overlap.get -> Kiln.ZoneOverlap
+Kiln.ProtectionZone.Overlap.init -> void
+Kiln.ZoneOverlap
+Kiln.ZoneOverlap.Combine = 0 -> Kiln.ZoneOverlap
+Kiln.ZoneOverlap.SmallestWins = 1 -> Kiln.ZoneOverlap
