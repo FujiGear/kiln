@@ -2226,8 +2226,10 @@ void record_qualifications(const std::filesystem::path& dir, const std::filesyst
         std::vector<std::string> with;
         for (const auto& b : got)
             if (b.name == "markers.map_pair") with = b.with;
-        CHECK(with == w.pairs, "repo records: %.8s pairs with exactly its list's (client exe, catalog) rows (%zu)",
-              w.sha.c_str(), with.size());
+        // as sets: build_record.py writes the values sorted, the list had its own row order
+        std::set<std::string> with_set(with.begin(), with.end()), want_set(w.pairs.begin(), w.pairs.end());
+        CHECK(with.size() == w.pairs.size() && with_set == want_set,
+              "repo records: %.8s pairs with exactly its list's (client exe, catalog) rows (%zu)", w.sha.c_str(), with.size());
         for (const std::string& p : w.pairs)
             CHECK(sigdb::feature("qualified/markers.map_pair/" + p), "repo records: %.8s answers its pair %.8s", w.sha.c_str(),
                   p.c_str());
