@@ -18,7 +18,7 @@
     }
   },
   "declared": {
-    "symbols": 1753,
+    "symbols": 1752,
     "constants": 1795,
     "features": 405
   },
@@ -1515,7 +1515,6 @@
     "ui/screen_rows.AltarUpgrade.ValueRow": "0xb4ec50",
     "ui/screen_rows.AltarUpgrade.ValueWidth": "0x11fe830",
     "ui/screen_rows.AltarUpgrade.actions.after": "0xbd05c8",
-    "ui/screen_rows.AltarUpgrade.actions.before": "0xbd0516",
     "ui/screen_rows.AltarUpgrade.value_width": "0x1401094",
     "ui/screen_rows.AltarUpgrade.values.after": "0xbcff90",
     "ui/screen_rows.AltarUpgrade.values.before": "0xbcfb24",
@@ -8361,7 +8360,6 @@
         "ui/screen_rows.AltarUpgrade.ValueRow": "static",
         "ui/screen_rows.AltarUpgrade.ValueWidth": "static",
         "ui/screen_rows.AltarUpgrade.actions.after": "static",
-        "ui/screen_rows.AltarUpgrade.actions.before": "static",
         "ui/screen_rows.AltarUpgrade.value_width": "static",
         "ui/screen_rows.AltarUpgrade.values.after": "static",
         "ui/screen_rows.AltarUpgrade.values.before": "static",

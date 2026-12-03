@@ -1129,7 +1129,9 @@ Static only: nothing of it has been seen in a running game.
   The main page's blocks are the flame level and the Shroud time; the blocks have no tooltip.
 - **Menu entries.** Each page then draws its entries with the game's menu entry `ui/SystemMenuEntry(text, 1, 0)`, which returns
   true in the frame it is activated (Kiln's chest buttons use the same call). The main page's and the upgrade page's entries
-  are separate code, so each has its own `actions.before`/`actions.after` site.
+  are separate code, so each has its own `actions.before`/`actions.after` site. sigdb defines AltarUpgrade's after site only
+  (owner's decision for 0.2.0-dev.32.15): a row before the Upgrade button that goes moves the button into its place for a
+  frame, and a press in that frame would spend materials.
 - Sites (27093864): values `0xbd0087` / `0xbd04f3`; FlameAltar actions `0xbd1316` / `0xbd16f3`; AltarUpgrade actions
   `0xbd0a79` / `0xbd0b2b`. Each is a safe mid-hook site on all four clients (whole, position-independent first 5 bytes; no branch
   lands inside: `native/services/ui/tests/ui_screen_rows_sigdb_test.py`).

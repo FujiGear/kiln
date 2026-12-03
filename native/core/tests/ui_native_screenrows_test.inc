@@ -43,7 +43,7 @@ uintptr_t ui_app = 0;
 float block_width = 180.0f;
 constexpr int64_t kData = 0x10, kState = 0x18, kUiState = 0x8, kHud = 0x40;
 constexpr uintptr_t kValuesBefore = 0x7000, kValuesAfter = 0x7010, kMainBefore = 0x7100, kMainAfter = 0x7110,
-                    kUpgradeBefore = 0x7200, kUpgradeAfter = 0x7210, kDeactivateBefore = 0x7300;
+                    kUpgradeAfter = 0x7210, kDeactivateBefore = 0x7300;
 constexpr uintptr_t kFrameFn = 0x9001, kWidthFn = 0x9002, kRowFn = 0x9003, kEndFn = 0x9004, kEntryFn = 0x9100;
 constexpr int64_t kFlameAltar = 12, kAltarUpgrade = 13, kAltarDeactivate = 15;
 
@@ -97,8 +97,10 @@ void prime() {
     fake::constants["ui/play.hud_screen"] = kHud;
     define("FlameAltar", {{"values.before", kValuesBefore}, {"values.after", kValuesAfter},
                           {"actions.before", kMainBefore}, {"actions.after", kMainAfter}}, true);
+    // as sigdb has it: the upgrade page's action rows go after its Upgrade button only (a Before row that goes would
+    // hand that frame's press to Upgrade, which spends materials)
     define("AltarUpgrade", {{"values.before", kValuesBefore}, {"values.after", kValuesAfter},
-                            {"actions.before", kUpgradeBefore}, {"actions.after", kUpgradeAfter}}, true);
+                            {"actions.after", kUpgradeAfter}}, true);
     Env& e = env();
     e.feature_open = [](const char* n) { return open.count(n) != 0; };
     e.features = [] { return features; };
@@ -203,7 +205,7 @@ void native_screenrows_tests() {
     CHECK(SR()->set_rows(fake::owner("mod:early"), kFlameAltar, &early, 1) == KILN_ERR_UNAVAILABLE,
           "screenrows: rows wait for the hooks\n");
     all = prepare();
-    CHECK(find(all, "FlameAltar")->ready && mids.size() == 6, "screenrows: installing hooks the resolved screens\n");
+    CHECK(find(all, "FlameAltar")->ready && mids.size() == 5, "screenrows: installing hooks the resolved screens\n");
 
     prime();
     huds.erase("AltarUpgrade");
@@ -217,10 +219,11 @@ void native_screenrows_tests() {
     huds["AltarUpgrade"] = kAltarUpgrade;
     all = prepare();
     up = find(all, "AltarUpgrade");
-    CHECK(up && up->ready && up->hud == kAltarUpgrade, "screenrows: prepared again once kiln.types knows it\n");
+    CHECK(up && up->ready && up->hud == kAltarUpgrade && up->value_places == (B | F) && up->action_places == F,
+          "screenrows: prepared again once kiln.types knows it; the upgrade page's actions go after only\n");
     std::set<uintptr_t> targets;
     for (const auto& m : mids) targets.insert(m.target);
-    CHECK(mids.size() == 6 && targets.size() == 6,
+    CHECK(mids.size() == 5 && targets.size() == 5,
           "screenrows: the stat list both pages share is hooked once (%zu hooks)\n", mids.size());
 
     prime();
@@ -301,6 +304,10 @@ void native_screenrows_tests() {
     auto after = row(2, A, F, "Later");
     CHECK(SR()->set_rows(mod, kAltarDeactivate, &after, 1) == KILN_ERR_UNAVAILABLE,
           "screenrows: a place the screen does not offer\n");
+    auto upgrade_before = row(3, A, B, "Ahead of Upgrade");
+    CHECK(SR()->set_rows(mod, kAltarUpgrade, &upgrade_before, 1) == KILN_ERR_UNAVAILABLE &&
+              SR()->set_rows(mod, kAltarUpgrade, &after, 1) == KILN_OK && SR()->set_rows(mod, kAltarUpgrade, nullptr, 0) == KILN_OK,
+          "screenrows: the upgrade page takes action rows after its button, not before\n");
     const KilnOwner gone = fake::owner("mod:gone");
     fake::revoke(gone);
     CHECK(SR()->set_rows(gone, kFlameAltar, &ok, 1) == KILN_ERR_REVOKED, "screenrows: a retired owner\n");
@@ -329,7 +336,6 @@ void native_screenrows_tests() {
     reach(kMainAfter);
     CHECK(actions.size() == 2 && actions[0].label == "Stoke" && actions[1].label == "Kindle" && actions[0].entry == kEntryFn,
           "screenrows: action rows among the main page's entries, each at its place\n");
-    reach(kUpgradeBefore);
     reach(kUpgradeAfter);
     CHECK(actions.size() == 2, "screenrows: the upgrade page's sites draw nothing while the main page shows\n");
     set_hud(kAltarUpgrade);

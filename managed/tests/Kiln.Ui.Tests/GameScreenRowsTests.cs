@@ -109,7 +109,8 @@ public sealed unsafe class GameScreenRowsTests
     }
 }
 
-/// <summary>A fake kiln.ui.screenrows: FlameAltar (12) and AltarUpgrade (13) ready with every kind but tooltips.</summary>
+/// <summary>A fake kiln.ui.screenrows: FlameAltar (12) and AltarUpgrade (13) ready with every kind but tooltips, as sigdb
+/// has them: AltarUpgrade's action rows go after its Upgrade button only.</summary>
 internal static unsafe class FakeScreenRows
 {
     public static readonly List<(ulong Owner, int Hud, string[] Labels, string[] Values)> Sets = new();
@@ -131,6 +132,7 @@ internal static unsafe class FakeScreenRows
             s->Ready = 1;
             s->Kinds = GameScreenRowsNative.KindValue | GameScreenRowsNative.KindNext | GameScreenRowsNative.KindAction;
             s->ValuePlaces = s->ActionPlaces = GameScreenRowsNative.Before | GameScreenRowsNative.After;
+            if (names[i] == "AltarUpgrade") s->ActionPlaces = GameScreenRowsNative.After;
             s->MaxRows = 8;
         }
         *count = (uint)names.Length;
@@ -340,6 +342,38 @@ public sealed unsafe class GameScreenRowsLifetimeTests
                 Assert.True(GameScreenRowsRuntime.Set(mod, "v0", new GameScreenRow(HudScreen.FlameAltar, "V0 again")).Ok);  // replacing
                 Assert.True(GameScreenRowsRuntime.Set(mod, "a0", new GameScreenRow(HudScreen.FlameAltar, "A0") { OnPress = _ => { } }).Ok);
                 Assert.True(GameScreenRowsRuntime.Set(mod, "u0", new GameScreenRow(HudScreen.AltarUpgrade, "U0")).Ok);
+            }
+            finally
+            {
+                GameScreenRowsRuntime.RemoveOwnedBy(mod);
+                mod.Retire();
+            }
+        });
+    }
+
+    [Fact]
+    public void TheUpgradePageTakesActionRowsAfterItsButtonOnly()
+    {
+        // A Before row that goes would move the game's Upgrade button into its place for a frame, and a press there spends
+        // the player's materials: sigdb offers no Before site on AltarUpgrade, so Support and Set say so.
+        var mod = Mod("rows-upgrade", 47);
+        WithFake(() =>
+        {
+            try
+            {
+                var s = Ui.GameScreenRows.Support(HudScreen.AltarUpgrade);
+                Assert.Equal([GameScreenRowPlace.After], s.ActionPlaces);
+                Assert.Equal([GameScreenRowPlace.Before, GameScreenRowPlace.After], s.ValuePlaces);
+                var before = GameScreenRowsRuntime.Set(mod, "ahead",
+                    new GameScreenRow(HudScreen.AltarUpgrade, "Ahead") { OnPress = _ => { }, Place = GameScreenRowPlace.Before });
+                Assert.False(before.Ok);
+                Assert.Equal("action rows cannot go before the game's on the AltarUpgrade screen", before.Reason);
+                Assert.True(GameScreenRowsRuntime.Set(mod, "behind",
+                    new GameScreenRow(HudScreen.AltarUpgrade, "Behind") { OnPress = _ => { } }).Ok);
+                Assert.True(GameScreenRowsRuntime.Set(mod, "value",
+                    new GameScreenRow(HudScreen.AltarUpgrade, "Cost") { Value = _ => "5", Place = GameScreenRowPlace.Before }).Ok);
+                Assert.Equal([GameScreenRowPlace.Before, GameScreenRowPlace.After],
+                    Ui.GameScreenRows.Support(HudScreen.FlameAltar).ActionPlaces);
             }
             finally
             {

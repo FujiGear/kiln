@@ -75,6 +75,17 @@ class Definitions(unittest.TestCase):
             self.assertLessEqual(CURRENT_SCREEN[0], syms, s)
             self.assertLessEqual(CURRENT_SCREEN[1], consts, s)
 
+    def test_altar_upgrade_takes_action_rows_after_its_button_only(self):
+        # Owner's decision (0.2.0-dev.32.15): the game knows a menu entry by its place, so in the frame a Before row goes
+        # the Upgrade button moves into its place and a press there spends the player's materials. No Before site.
+        p = PREFIX_SYMBOL + "AltarUpgrade."
+        f = self.doc["features"][PREFIX_FEATURE + "AltarUpgrade"]
+        self.assertNotIn(p + "actions.before", self.doc["symbols"])
+        self.assertNotIn(p + "actions.before", f["symbols"])
+        self.assertIn(p + "actions.after", f["symbols"])
+        for x in ("values.before", "values.after"):
+            self.assertIn(p + x, f["symbols"])
+
     def test_no_fallback_addresses(self):
         for name, d in self.doc["symbols"].items():
             if name.startswith(PREFIX_SYMBOL):
@@ -161,7 +172,7 @@ def client_case(path):
             a, b = PREFIX_SYMBOL + "FlameAltar.", PREFIX_SYMBOL + "AltarUpgrade."
             for x in ("values.before", "values.after", "ValueRow"):
                 self.assertEqual(self.rva(a + x), self.rva(b + x), x)
-            self.assertNotEqual(self.rva(a + "actions.before"), self.rva(b + "actions.before"))
+            self.assertNotEqual(self.rva(a + "actions.after"), self.rva(b + "actions.after"))
 
     ClientScreens.__name__ = f"ClientScreens_{Path(path).parent.name}"
     return ClientScreens

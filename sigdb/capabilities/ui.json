@@ -1433,11 +1433,6 @@
           "at": "native/core/src/services/ui_native_screenrows.cpp:206"
         },
         {
-          "symbol": "ui/screen_rows.AltarUpgrade.actions.before",
-          "mode": "steer",
-          "at": "native/core/src/services/ui_native_screenrows.cpp:206"
-        },
-        {
           "symbol": "ui/screen_rows.AltarUpgrade.actions.after",
           "mode": "steer",
           "at": "native/core/src/services/ui_native_screenrows.cpp:206"
@@ -1464,7 +1459,6 @@
           "what": "Kiln's action rows drawn among the screen's menu entries by the game's menu entry ui/SystemMenuEntry(label, 1, 0); its activation is queued as a press for the row's owner",
           "via": [
             "ui/SystemMenuEntry",
-            "ui/screen_rows.AltarUpgrade.actions.before",
             "ui/screen_rows.AltarUpgrade.actions.after"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:374"
@@ -1486,7 +1480,7 @@
         "native/services/ui/tests/ui_screen_rows_sigdb_test.py:122-164"
       ],
       "confidence": "guess",
-      "note": "Read from the game's code (ui/EntityAltarUi, the Flame Altar's UI) on clients 26430625, 27054636, 27063612 and 27093864; every site is a statically checked mid-hook site (ui_screen_rows_sigdb_test.py). Not yet seen in a running game. Its stat list is the same piece of code as FlameAltar's (one hook serves both, drawing the rows of the screen the game shows); its action rows sit among the upgrade page's entries."
+      "note": "Read from the game's code (ui/EntityAltarUi, the Flame Altar's UI) on clients 26430625, 27054636, 27063612 and 27093864; every site is a statically checked mid-hook site (ui_screen_rows_sigdb_test.py). Not yet seen in a running game. Its stat list is the same piece of code as FlameAltar's (one hook serves both, drawing the rows of the screen the game shows); its action rows go after the upgrade page's Upgrade button only (no Before site: a press in the frame a Before row goes could reach Upgrade, which spends materials)."
     },
     "ui.screen_rows.FlameAltar": {
       "kind": "sigdb-feature",

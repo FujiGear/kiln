@@ -189,6 +189,7 @@ Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/
   on that screen; `OnPress` runs as your mod on the UI thread after the frame it was pressed. No value on an action row.
   The game knows entries by place: a press in the frame a row comes or moves is dropped, and a row going from before the
   game's entries can pass that frame's press to the entry moving up. Prefer `Place = After` and no flickering `When` on actions.
+  `AltarUpgrade` takes action rows after its Upgrade button only (`ActionPlaces` is `After`; `Place = Before` is refused there).
 - `Set` returns `GameHudResult` (`Ok`, `Reason`) and never throws for a refusal (unknown or unavailable screen, a kind, place,
   next value or tooltip the screen lacks, value plus action, a label empty or over 128 UTF-8 bytes, a ninth row of a kind).
   `Remove(id)`, `Clear()`, unload removes all. Rows show one frame after their screen opens. Native: `kiln.ui.screenrows` v1.

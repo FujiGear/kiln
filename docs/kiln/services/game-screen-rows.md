@@ -61,7 +61,8 @@ Ui.GameScreenRows.Remove("goal");
   stands now in the frame before (a press in the frame a row appears or moves is dropped; kiln.log says so at debug level).
   Kiln cannot hold back the game's own entry: when a row before the game's entries goes, a press in that same frame can reach
   the game's entry that moved into its place. Prefer `Place = After` for action rows (nothing of the game's moves when your
-  rows change), and avoid a `When` that switches an action row on and off while the screen shows.
+  rows change), and avoid a `When` that switches an action row on and off while the screen shows. For that reason the altar's
+  upgrade page takes action rows after its Upgrade button only.
 - `Place`: `After` (the default) or `Before` the game's own rows of its kind; `GameScreenRowSupport.ValuePlaces` and
   `ActionPlaces` say which the screen offers.
 - `Tooltip`: only on a screen whose own rows carry a tooltip (`GameScreenRowSupport.Tooltips`). The Flame Altar's do not, so a
@@ -98,10 +99,12 @@ Ui.GameScreenRows.Remove("goal");
 | Screen | Value rows | Next value | Action rows | Tooltip |
 |---|---|---|---|---|
 | `FlameAltar` (the altar's main page) | before, after the game's blocks | yes | before, after the game's entries | no |
-| `AltarUpgrade` (the altar's upgrade page) | before, after the game's blocks | yes | before, after the game's entries | no |
+| `AltarUpgrade` (the altar's upgrade page) | before, after the game's blocks | yes | after the game's Upgrade button only | no |
 
 Both resolve on clients 26430625, 27054636, 27063612 and 27093864. The two pages share one piece of the game's code for their
-stat list: kiln-core hooks it once and draws the rows of the page the game shows.
+stat list: kiln-core hooks it once and draws the rows of the page the game shows. The upgrade page offers no place before its
+Upgrade button (`ActionPlaces` is `After` alone, and an action row with `Place = Before` there is refused): when a row before
+the button goes, the button moves into its place for a frame, and a press in that frame would spend the player's materials.
 
 ### Adding a screen (data only)
 
