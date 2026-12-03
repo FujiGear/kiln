@@ -426,6 +426,20 @@ bool map_view(uintptr_t map, MapView* m) {
     m->bits = reinterpret_cast<uint64_t*>(b), m->keys = reinterpret_cast<uint32_t*>(k), m->values = reinterpret_cast<uint64_t*>(v);
     return m->cap && (m->cap & (m->cap - 1)) == 0 && m->cap <= (1ull << 24) && m->count <= m->cap && b && k && v;
 }
+// The bytes map_view reads from a candidate header: where its farthest field ends, from the build's content/hmap.* captures
+// (the u32 count at +0x54 on every build so far: 0x58). Since 0.2.0-dev.32.14 the id-map scan's candidate size; 0: a field
+// before the header's start, nothing to scan.
+uintptr_t map_header_extent() {
+    const MapView m;
+    const int64_t fields[][2] = {{E.hm_cap, sizeof m.cap}, {E.hm_count, sizeof m.count}, {E.hm_bits, sizeof m.bits},
+                                 {E.hm_keys, sizeof m.keys}, {E.hm_values, sizeof m.values}};
+    int64_t end = 0;
+    for (const auto& f : fields) {
+        if (f[0] < 0) return 0;
+        end = std::max(end, f[0] + f[1]);
+    }
+    return static_cast<uintptr_t>(end);
+}
 // Inserts (or replaces the value of) key; refuses beyond half the capacity (the game's own load factor).
 bool map_put(uintptr_t map, uint32_t key, uint64_t value, const char* what, std::string* err) {
     MapView m;
@@ -470,7 +484,8 @@ uintptr_t id_map_of(std::vector<IdMap>& cache, uintptr_t world, const char* sing
     }
     std::vector<uint32_t> keys;
     std::vector<uint64_t> vals;
-    for (uintptr_t off = 0; off + 0x58 <= 0x400; off += 8) {
+    const uintptr_t extent = map_header_extent();
+    for (uintptr_t off = 0; extent && off + extent <= 0x400; off += 8) {
         // a candidate header's arrays must be readable at both ends before map_read walks them: clang-cl's __try does
         // not cover plain loads (only calls), so a junk pointer would fault the tick (rd() copies through a call)
         MapView m;

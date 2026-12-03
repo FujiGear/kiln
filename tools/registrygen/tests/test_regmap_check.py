@@ -750,7 +750,7 @@ class Checks(unittest.TestCase):
             db = rc.TypeDb.from_refl({"types": [], "exe_sha256": "x"})
             db.exe_path, db.side = exe, "server"
             names = db.hook_names(t)
-            self.assertTrue({"limits/AltarLimit", "limits/GiftRange", "limits/altars.cap", "limits/altars.table"} <= names, names)
+            self.assertTrue({"limits/AltarLimit", "limits/GiftRange", "limits/altars.cap", "limits/altars.table", "limits/altars.registry"} <= names, names)
         finally:
             shutil.rmtree(t, ignore_errors=True)
 

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -33,11 +34,13 @@ namespace {
 constexpr int64_t kTable = 0x1b8;
 std::set<std::string> g_installed;  // the fake installer's record: the hooks "in"
 bool g_hooks_fail = false;
+// where the fake game's BalancingRegistry keeps its table pointer (sigdb limits/altars.registry; nullopt: not captured)
+std::optional<int64_t> g_registry_slot = 0x20;
 
 // the game's AltarLimit, then (when Kiln's hook is in) what the hook answers: as the hooked function behaves
 uint32_t fake_altar(void* registry, uint32_t level) {
     uintptr_t table = 0;
-    std::memcpy(&table, static_cast<uint8_t*>(registry) + 0x20, sizeof table);
+    std::memcpy(&table, static_cast<uint8_t*>(registry) + g_registry_slot.value_or(0x20), sizeof table);
     if (!table) return 1;
     int32_t rel = 0;
     std::memcpy(&rel, reinterpret_cast<void*>(table + kTable), 4);
@@ -67,6 +70,7 @@ lm::Env env(bool with_gift = true) {
     e.constant = [](const char* n, int64_t* out) {
         if (std::string(n) == "limits/altars.cap") return *out = 16, true;
         if (std::string(n) == "limits/altars.table") return *out = kTable, true;
+        if (std::string(n) == "limits/altars.registry" && g_registry_slot) return *out = *g_registry_slot, true;
         return false;
     };
     e.read = [](uintptr_t a, void* out, size_t n) {
@@ -84,6 +88,7 @@ lm::Env env(bool with_gift = true) {
 
 void setup(bool with_gift = true) {
     lm::reset();
+    g_registry_slot = 0x20;
     g_installed.clear();
     g_hooks_fail = false;
     g_symbols = {{"limits/AltarLimit", reinterpret_cast<uintptr_t>(&fake_altar)}, {"limits/GiftRange", reinterpret_cast<uintptr_t>(&fake_gift)}};
@@ -151,7 +156,8 @@ int main() {
               "both taken: 20 altars, 50 m x4 = 200 m");
         CHECK(g_installed == std::set<std::string>({"altarCap", "giftRange"}), "both hooks in");
         const lm::Answers a = lm::answers();
-        CHECK(a.altar_cap == 20 && a.game_altar_cap == 16 && a.altar_table == kTable && a.gift_squared == 40000.0f, "the answers the hooks give");
+        CHECK(a.altar_cap == 20 && a.game_altar_cap == 16 && a.altar_table == kTable && a.altar_registry == 0x20 && a.gift_squared == 40000.0f,
+              "the answers the hooks give");
         CHECK(notes.size() == 2 && notes[0].find("limits.maxAltars = 20 (Kiln's hook answers the game's check with it; the game's own is 16)") != std::string::npos,
               "kiln.log: " + (notes.empty() ? std::string() : notes[0]));
         const json st = lm::state();
@@ -257,6 +263,42 @@ int main() {
         CHECK(lm::game_answer("altarCap", 255, &why) == 17.0 && lm::game_answer("giftRange", 0, &why) == 62.5, "the hooked functions answer the probes");
         lm::probe_clear("altarCap"), lm::probe_clear("giftRange");
         CHECK(lm::game_answer("altarCap", 255, &why) == 16.0 && lm::game_answer("giftRange", 0, &why) == 50.0, "taken back: the game's own again");
+    }
+    // ---- where the registry keeps its table pointer comes from the build (limits/altars.registry, 0.2.0-dev.32.14): Kiln's
+    // scratch registry and its hook's read follow the captured slot, and a build without it holds altarCap with a reason
+    {
+        CHECK(lm::registry_slot_ok(0x20) && lm::registry_slot_ok(8) && lm::registry_slot_ok(0x78) && !lm::registry_slot_ok(0) &&
+                  !lm::registry_slot_ok(-8) && !lm::registry_slot_ok(0x21) && !lm::registry_slot_ok(0x80),
+              "a slot is a positive, pointer-aligned one-byte displacement");
+        setup();
+        g_registry_slot = 0x28;  // a build whose registry moved the table pointer: the game's own function reads +0x28
+        CHECK(lm::game_answer("altarCap", 255, &why) == 16.0, "the scratch registry puts the table at the captured slot: " + why);
+        stage::BootResource rb;
+        rb.type = model::kHooksType;
+        rb.fields = {field("maxAltars", "altarCap", set(Value::integer(20)))};
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        CHECK(lm::apply(rb, &out, &notes) == 1 && lm::answers().altar_registry == 0x28, "taken over the slot of this build");
+        std::vector<uint8_t> table(kTable + 8 + 3, 0);
+        const int32_t rel = 8;
+        const uint32_t count = 3;
+        std::memcpy(table.data() + kTable, &rel, 4), std::memcpy(table.data() + kTable + 4, &count, 4);
+        table[kTable + 10] = 30;
+        uint8_t registry[0x40] = {};
+        const uintptr_t t = reinterpret_cast<uintptr_t>(table.data());
+        std::memcpy(registry + 0x28, &t, sizeof t);
+        CHECK(lm::altar_hook_answer(registry, 2, 16) == 20 && fake_altar(registry, 2) == 20, "the hook reads the level's value at +0x28 too");
+        for (std::optional<int64_t> bad : {std::optional<int64_t>{}, std::optional<int64_t>{0x21}, std::optional<int64_t>{0x80}}) {
+            setup();
+            g_registry_slot = bad;
+            const bool refused = !lm::base_value("altarCap", &v, &why) && why.find("another shape") != std::string::npos;
+            CHECK(refused && !lm::game_answer("altarCap", 255, &why) && why.find("another shape") != std::string::npos,
+                  "no usable limits/altars.registry: the game's altar value is not read, Kiln's scratch call is refused: " + why);
+            CHECK(lm::base_value("giftRange", &v, &why) && v.get<double>() == 50.0, "the gifting range does not need it: " + why);
+        }
+        setup();
+        g_registry_slot.reset();
+        CHECK(!lm::table_value_at(registry, 2), "the hook never reads the table before the slot was read");
     }
     // ---- another hook of the same game function (dev.32 review): More Flame Altars' own AltarLimitHook is a link of the chain
     // kiln.hooks keeps on the altar check; the first link that answers by itself decides. Warned and reported, never refused.

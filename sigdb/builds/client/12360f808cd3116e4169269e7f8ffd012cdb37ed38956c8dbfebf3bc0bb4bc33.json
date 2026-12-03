@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
     "symbols": 1732,
-    "constants": 1768,
+    "constants": 1769,
     "features": 403
   },
   "features": {
@@ -2150,6 +2150,7 @@
     "items/world.program_count": "0xe18b50",
     "items/world.program_stride": "0x1f30",
     "limits/altars.cap": "0x10",
+    "limits/altars.registry": "0x20",
     "limits/altars.table": "0x1b8",
     "limits/ui.allocator": "0x20",
     "limits/ui.array": "0x44ede0",
@@ -6122,6 +6123,7 @@
       },
       "constants": {
         "limits/altars.cap": "static",
+        "limits/altars.registry": "static",
         "limits/altars.table": "static"
       },
       "features": {}

@@ -40,24 +40,25 @@ public sealed class RegistryWorldTestMod : Mod
     // the game's functions, called as the game calls them: Kiln's hooks answer the registry's limits
     private unsafe void LimitsChecks()
     {
-        if (Symbols.TryGet("limits/AltarLimit", out var altar) && Constants.TryGet("limits/altars.table", out var off) && off > 0 && off < 0x10000)
+        if (Symbols.TryGet("limits/AltarLimit", out var altar) && Constants.TryGet("limits/altars.table", out var off) && off > 0 && off < 0x10000 &&
+            Constants.TryGet("limits/altars.registry", out var slot) && slot > 0 && slot < 0x80)
         {
             var table = new byte[off + 8 + 32];
             BitConverter.TryWriteBytes(table.AsSpan((int)off), 8);
             BitConverter.TryWriteBytes(table.AsSpan((int)off + 4), 32u);
             table.AsSpan((int)off + 8, 32).Fill(255);
-            var registry = new byte[0x40];
+            var registry = new byte[slot + 8];  // the registry keeps its table pointer at limits/altars.registry
             fixed (byte* t = table)
             fixed (byte* r = registry)
             {
-                *(nint*)(r + 0x20) = (nint)t;
+                *(nint*)(r + slot) = (nint)t;
                 var answer = ((delegate* unmanaged<byte*, uint, uint>)altar)(r, 0);
                 Check(answer == 20, $"limits.maxAltars 20: the game's altar check answers {answer} over a table of 255 (the game's own code says 16)");
             }
         }
         else
         {
-            Check(false, "the game's altar check was not found on this build (limits/AltarLimit, limits/altars.table)");
+            Check(false, "the game's altar check was not found on this build (limits/AltarLimit, limits/altars.table, limits/altars.registry)");
         }
         if (Symbols.TryGet("limits/GiftRange", out var gift))
         {
