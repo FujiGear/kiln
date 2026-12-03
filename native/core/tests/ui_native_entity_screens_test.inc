@@ -343,6 +343,12 @@ void setup() {
     if (!write_before) write_before = e.write;
     if (!hook_mid_before) hook_mid_before = e.hook_mid;
     e.feature_open = [](const char* n) { return open.count(n) != 0; };
+    // the HUD screens by name (kiln.types) from fake::huds: kiln.ui.screenrows' tests, which run before the navigation
+    // sessions' (they call this setup), put a reader of their own map in
+    e.hud_value = [](const char* n) -> int64_t {
+        const auto it = fake::huds.find(n);
+        return it == fake::huds.end() ? -1 : it->second;
+    };
     e.image_is = [](const char* sha) { return sha && image_sha == sha; };
     e.qualified = [](const char* f, std::string* why) { return fake_qualified(f, why); };
     e.hook_mid = [](uintptr_t t, const char* label, KilnMidFn fn) -> KilnResult {
