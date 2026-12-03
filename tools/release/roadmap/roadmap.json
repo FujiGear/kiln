@@ -5337,6 +5337,12 @@
           "kind": "improved"
         },
         {
+          "title": "Safer zip reading for EML mods",
+          "text": "Kiln reads Enshrouded Mod Loader mod zips with an updated zip library that fixes several security problems. Mod zips that loaded before still load, zips packed with 7-Zip's LZMA setting now load too, and when Kiln skips a mod zip the reason names the file and says how to fix it.",
+          "area": "compat",
+          "kind": "improved"
+        },
+        {
           "title": "New game builds verified sooner",
           "text": "Porting Kiln to a new game build can mark it verified with only the unproven features held, recognises signature alternatives already in its data, and proposes qualifications where the game's code is unchanged.",
           "area": "tools",
