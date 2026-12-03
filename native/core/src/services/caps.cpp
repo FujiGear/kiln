@@ -1164,9 +1164,12 @@ void fragment_rows(std::string_view id) {
                 if (!name_ok(r.name) ||
                     std::find(g_feature_names.begin(), g_feature_names.end(), r.name) != g_feature_names.end())
                     continue;
-                const Verdict v = !g_hooks ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, g_safe_idle}
-                                : r.ok     ? Verdict{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, {}}
-                                           : Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, r.problem};
+                // held for the session (sigdb::hold_at): as a held core feature (feature_verdict)
+                const Verdict v = !g_hooks          ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, g_safe_idle}
+                                : r.ok              ? Verdict{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, {}}
+                                : !r.held.empty()   ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
+                                                              gates::build_hold_text(r.held)}
+                                                    : Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, r.problem};
                 set_core_locked(r.name, kFeature, v.state, v.reason, v.text, "sigdb", 0, ev);
                 names.push_back(r.name);
             }
@@ -1204,6 +1207,22 @@ void holds_changed() {
         op([&](std::vector<Event>& ev) {
             g_gates_built = false;
             ensure_gates_locked(ev);
+            return 0;
+        });
+    } catch (...) {
+    }
+}
+
+// Since 0.2.0-dev.32.14: sigdb held these core features for the session (sigdb::hold_at: kiln.hooks refused an entry
+// detour on a symbol they name). Their rows follow (feature_verdict reads the hold). Before core_rows there are no rows
+// yet, and core_rows reads the holds when it builds them. Any thread.
+void features_changed(const std::vector<std::string>& names) {
+    if (names.empty() || !g_rows_built.load(std::memory_order_acquire)) return;
+    try {
+        op([&](std::vector<Event>& ev) {
+            for (const std::string& f : names)
+                if (std::find(g_feature_names.begin(), g_feature_names.end(), f) != g_feature_names.end())
+                    set_feature_locked(f, ev);
             return 0;
         });
     } catch (...) {

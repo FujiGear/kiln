@@ -1723,7 +1723,7 @@ void fragment_rows(const std::filesystem::path& dir) {
     CHECK(get("sig/m/Tail").rc == KILN_ERR_NOT_FOUND, "fragment: no row before the fragment loads");
     sigdb::FragmentSummary fs;
     std::string err;
-    CHECK(sigdb::load_fragment("m", file, {}, &fs, &err), "fragment: loads (%s)", err.c_str());
+    CHECK(sigdb::load_fragment("m", file, {}, &fs, &err, 7), "fragment: loads (%s)", err.c_str());
     const uint64_t before = T->generation();
     caps::fragment_rows("m");
     CHECK(is("sig/m/Tail", A, KILN_CAP_REASON_NONE) && get("sig/m/Tail").source == "sigdb" && T->generation() > before,
@@ -1741,7 +1741,7 @@ void fragment_rows(const std::filesystem::path& dir) {
       "m/Tail":{"find":[{"pattern":"8B 81 ?? ?? ?? ?? C3"}],
                 "sig":{"ret":"u32","args":[{"name":"self","type":"ptr"}],"abi":{"reads":["rcx"],"stack":[],"ret":"rax"}}}
     }})");
-    CHECK(sigdb::load_fragment("m", file, {}, &fs, &err), "fragment: reloads");
+    CHECK(sigdb::load_fragment("m", file, {}, &fs, &err, 7), "fragment: reloads");
     caps::fragment_rows("m");
     CHECK(is("sig/m/Tail", A, 0) && get("sig/m/Wrong").rc == KILN_ERR_NOT_FOUND && get("sig/m/Gone").rc == KILN_ERR_NOT_FOUND,
           "fragment: a reload keeps the rows it still has and drops the others");
@@ -2096,6 +2096,108 @@ void record_holds(const std::filesystem::path& dir) {
     t_paths.sigdb.clear();
 }
 
+// Since 0.2.0-dev.32.14 (pr-q3): kiln.hooks refused an entry detour on a symbol (sigdb::hold_at: not where a function
+// starts on this build). The features of the refused link's own definitions that name it are held for the session:
+// Kiln's when Kiln's link was refused, the mod's fragment when a mod's was (never Kiln's). Their rows follow once
+// kiln.caps is told (features_changed, fragment_rows): unavailable for policy with the hold's text, so
+// Capability.IsHeld is true, as for the build record's holds. Before the rows are built there is nothing to follow.
+void session_holds(const std::filesystem::path& dir) {
+    Loaded x;
+    sigdb::init_code();  // a second test image in this process; code()'s once_flag has already run
+    reset();
+    t_tick = t_lifecycle = true;
+    resolve_with(dir, "48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 {helper:rel32}");
+    caps::features_changed({"items.fuel"});  // no rows yet: nothing to follow, nothing made
+    CHECK(get("items.fuel").rc == KILN_ERR_NOT_FOUND, "session: before the rows are built, no row is made");
+    caps::core_rows(true, true, "");
+    // a mod's fragment with a described symbol at the address of Kiln's "tail" (kFunc + 15)
+    const auto file = dir / "s-client.json";
+    write(file, R"({"format":1,"symbols":{
+      "s/Tail":{"find":[{"pattern":"8B 81 ?? ?? ?? ?? C3"}],
+                "sig":{"ret":"u32","args":[{"name":"self","type":"ptr"}],"abi":{"reads":["rcx"],"stack":[],"ret":"rax"}}}
+    },"features":{"s/uses":{"symbols":["s/Tail"]}}})");
+    sigdb::FragmentSummary fs;
+    std::string err;
+    constexpr KilnOwner kMod = 42;  // the mod that loaded fragment "s"
+    CHECK(sigdb::load_fragment("s", file, {}, &fs, &err, kMod), "session: a fragment loads (%s)", err.c_str());
+    caps::fragment_rows("s");
+    CHECK(is("items.fuel", A, 0) && is("net.kick", A, 0) && is("tick", A, 0) && is("sig/s/Tail", A, 0) && is("s/uses", A, 0),
+          "session: everything is available first");
+    clear_log();
+    const uintptr_t base = kiln::test_image.base;
+    const std::string why = "root: rva 0x1010 is 0x5 bytes into the function at rva 0x100b, not where a function starts";
+    const sigdb::SessionHolds h = sigdb::hold_at(base + TestPe::kFunc, why, true, 0);
+    CHECK((h.features == std::vector<std::string>{"items.fuel"}) && h.fragments.empty(),
+          "session: the hold names Kiln's feature that needs the symbol (%zu, %zu)", h.features.size(), h.fragments.size());
+    CHECK(is("items.fuel", A, 0), "session: the row stays until kiln.caps is told");
+    caps::features_changed(h.features);
+    CHECK(is("items.fuel", U, KILN_CAP_REASON_POLICY) && get("items.fuel").text == held_text(why) && is("net.kick", A, 0),
+          "session: the held feature's row is unavailable for policy with the hold's text, the others stay (got '%s')",
+          get("items.fuel").text.c_str());
+    CHECK(!sigdb::feature("items.fuel") && !sigdb::any_feature("items.fuel") && !sigdb::failed_features().empty(),
+          "session: sigdb answers false for it");
+    size_t lines = 0;
+    CHECK(logged("hold: feature items.fuel is off for this session: " + why, &lines) && lines == 1,
+          "session: kiln.log names the hold once");
+
+    // at "tail": a symbol of Kiln's and a mod's described symbol at one address. Only the refused link's own definitions
+    // are held: a mod with no fragment there holds nothing, Kiln's link holds Kiln's four features (not the mod's), the
+    // mod's link holds its fragment's (not Kiln's)
+    const std::string tail_why = "tail: rva 0x101f is 0xf bytes into the function at rva 0x1010";
+    const uintptr_t tail = base + TestPe::kFunc + 15;
+    const sigdb::SessionHolds stranger = sigdb::hold_at(tail, tail_why, false, kMod + 1);
+    CHECK(stranger.features.empty() && stranger.fragments.empty() && sigdb::feature("tick") && sigdb::any_feature("s/uses"),
+          "session: another mod's link (no fragment of its own there) holds nothing, neither Kiln's nor the mod's");
+    sigdb::SessionHolds t = sigdb::hold_at(tail, tail_why, true, 0);
+    std::sort(t.features.begin(), t.features.end());
+    CHECK((t.features == std::vector<std::string>{"net.kick", "tick", "tick.wait_jobs", "world.lifecycle"}) &&
+              t.fragments.empty() && sigdb::any_feature("s/uses"),
+          "session: Kiln's refused link holds Kiln's features that name the symbol, not the mod's (%zu, %zu)",
+          t.features.size(), t.fragments.size());
+    caps::features_changed(t.features);
+    caps::fragment_rows("s");
+    CHECK(is("tick", U, KILN_CAP_REASON_POLICY) && get("tick").text == held_text(tail_why) && is("sig/s/Tail", A, 0) &&
+              is("s/uses", A, 0),
+          "session: Kiln's rows are held, the mod's stay (got '%s')", get("sig/s/Tail").text.c_str());
+    const std::string mod_why = "s/Tail: rva 0x101f is 0xf bytes into the function at rva 0x1010";
+    const sigdb::SessionHolds m = sigdb::hold_at(tail, mod_why, false, kMod);
+    CHECK(m.features.empty() && (m.fragments == std::vector<std::string>{"s"}),
+          "session: the mod's refused link holds its own fragment's features only (%zu, %zu)", m.features.size(),
+          m.fragments.size());
+    for (const std::string& id : m.fragments) caps::fragment_rows(id);
+    CHECK(is("sig/s/Tail", U, KILN_CAP_REASON_POLICY) && get("sig/s/Tail").text == held_text(mod_why) &&
+              is("s/uses", U, KILN_CAP_REASON_POLICY) && !sigdb::any_feature("s/uses") && get("tick").text == held_text(tail_why),
+          "session: the mod's rows are held with its link's reason (got '%s')", get("sig/s/Tail").text.c_str());
+    // Kiln's own features, held by no Kiln link, stay on whatever a mod's link does: a mod with no fragment, linking
+    // where Kiln's "root" is, holds nothing (items.fuel is held above by Kiln's own link)
+    const sigdb::SessionHolds mod_on_kiln = sigdb::hold_at(base + TestPe::kFunc, why, false, kMod);
+    CHECK(mod_on_kiln.features.empty() && mod_on_kiln.fragments.empty(),
+          "session: a mod's link on a place only Kiln's definitions name holds nothing");
+    clear_log();
+    const sigdb::SessionHolds again = sigdb::hold_at(base + TestPe::kFunc, "another reason", true, 0);
+    const sigdb::SessionHolds nowhere = sigdb::hold_at(base + 1, why, true, 0);
+    CHECK(again.features.empty() && again.fragments.empty() && nowhere.features.empty() && nowhere.fragments.empty() &&
+              !logged("hold: feature") && get("items.fuel").text == held_text(why),
+          "session: holding again, or where no symbol is, changes nothing and logs nothing");
+    sigdb::set_holds({});
+    CHECK(!sigdb::feature("items.fuel"), "session: the record's holds replaced, the session's stay");
+
+    // the fragment loaded again by another owner (a mod reloaded): a new resolve without the holds, and it is the new
+    // owner's
+    caps::fragment_gone("s");
+    CHECK(sigdb::load_fragment("s", file, {}, &fs, &err, kMod + 2), "session: the fragment loads again (%s)", err.c_str());
+    const sigdb::SessionHolds old_owner = sigdb::hold_at(tail, mod_why, false, kMod);
+    CHECK(old_owner.fragments.empty() && sigdb::any_feature("s/uses"),
+          "session: after a reload by another owner, the first owner's link holds nothing of it");
+    const sigdb::SessionHolds new_owner = sigdb::hold_at(tail, mod_why, false, kMod + 2);
+    CHECK((new_owner.fragments == std::vector<std::string>{"s"}) && !sigdb::any_feature("s/uses"),
+          "session: the new owner's link holds it");
+    sigdb::unload_fragment("s");
+    CHECK(sigdb::hold_at(tail, mod_why, false, kMod + 2).fragments.empty(), "session: an unloaded fragment is held by no one");
+    std::filesystem::remove(file);
+    reset();
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     const std::filesystem::path dir = argv[1];
@@ -2119,5 +2221,6 @@ int main(int argc, char** argv) {
     writer();
     writer_retry();
     idle_tick_fault(dir);
+    session_holds(dir);  // last: the core's definitions keep its session holds
     return g_fail ? 1 : 0;
 }

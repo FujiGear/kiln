@@ -58,6 +58,15 @@ does too, so the patterns sigport writes match the same bytes in the game:
   into the copy.
 - The uniqueness rule (exactly one hit), constant votes, fixed values, features, build records and the
   verified-build policy are unchanged. They run on the same results.
+- **Strategies must agree** (since 0.2.0-dev.32.14; `sigdb_check.py` has had the rule offline). A symbol resolves to
+  the first strategy that matches once, but when it has more than one, every strategy that matches exactly once must
+  name that same address, or the symbol is unresolved: `strategies disagree: <name> is <rva>, <name>.find[<j>] gives
+  <rva>` (in kiln.log, `sigdb-report.json` and the feature's capability row), and only the features that need it turn
+  off. Two strategies that each match once but name different places mean at least one of them finds the wrong code,
+  and Kiln cannot tell which, so it uses neither. Judged once everything is resolved; scoped
+  strategies count, probes and one-strategy symbols are not judged, mod fragments follow the same rule. On every
+  build with a record today (clients 26430625, 27054636, 27063612, 27093864; servers 26430253, 27054986, 27094742)
+  no symbol disagrees.
 - **Fallback.** sigdb scans the live `.text` as before, and logs a warning, when the file can't be mapped or parsed,
   its `.text` isn't the loaded one (build timestamp, image size, RVA or size differ), or more than 1% of its bytes
   differ from the live code. Hooks (a jump out of the image, a redirected call) never decide it. Bytes that differ in
@@ -190,6 +199,17 @@ python3 tools/sigport/build_record.py server <exe> --refresh --hold feature:tool
 python3 tools/sigport/build_record.py server <exe> --refresh --unhold capability:ai.target
 python3 tools/sigport/build_record.py check                 # validates the holds of every record
 ```
+
+### Session holds (since 0.2.0-dev.32.14)
+The core holds a feature for the rest of a session when kiln.hooks refuses an entry detour on a symbol it needs because
+the symbol is not where a function starts by the exe's exception table ([services/hooks.md](services/hooks.md#entry-detours-land-where-a-function-starts-since-020-dev3214)):
+the features of the refused link's own definitions that list a symbol at that address, and `sig/<symbol>`. Kiln's
+definitions when the link is Kiln's own (the core or one of Kiln's services), the fragments the mod loaded when it is
+a mod's; a mod's link never holds Kiln's features. A session hold reads like a record hold (`sigdb::feature()`, `KilnApi.feature()` and
+`Capabilities.Is` say off, the row is `unavailable` for `policy` with `game test pending: <reason> (held on this game
+build)`, `Capability.IsHeld` is true), with one kiln.log line `hold: feature <name> is off for this session:
+<reason>`. It never turns anything on, the record's holds stay as they are, and it lasts until the process ends (a
+mod fragment that is loaded again starts without them, and the next refused hook holds them again). On the builds above no entry detour Kiln makes is refused.
 
 `--hold` and `--unhold` work on `--refresh` (`--hold` also on a new record); a refresh keeps the holds as they are and
 warns about one that no longer fits; a plain write over a record with holds is refused. `check` refuses, on every record

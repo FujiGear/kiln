@@ -15,8 +15,10 @@
 # Env: SOURCE_DATE_EPOCH, KILN_GIT, KILN_RELEASE_BUILD (release.sh's), RELEASE_WORK (release.sh's $work: the path maps),
 # XWIN_ROOT (default ~/.cache/cargo-xwin/xwin), KILN_REMOTE_HOST (default kiln-win1); win1's slots as remote-win1.sh.
 # KILN_NATIVE_TEST_SUITE: unset = the DLL build above; items = tests/run.sh's Windows runs, items-received = its focused
-# received hook test, apis = full managed build + gen-apis --check, apis-generate = regenerate (returned under
-# RWORK/generated/). Test/generator modes do not return DLLs; successful runs are marked by RWORK/ok.
+# received hook test, hooks = kiln.hooks' registry tests (hooks_v2_test in its four modes and hooks_typed_test, the runs
+# native/core/tests/test-hooks-v2.sh and test-hooks-typed.sh make under Wine; 10 minutes each), apis = full managed
+# build + gen-apis --check, apis-generate = regenerate (returned under RWORK/generated/). Test/generator modes do not
+# return DLLs; successful runs are marked by RWORK/ok.
 set -euo pipefail
 [[ $# == 2 ]] || { echo "usage: $0 SRC RWORK" >&2; exit 2; }
 src=$(realpath -e -- "$1") rwork=$(realpath -m -- "$2")
@@ -55,6 +57,7 @@ case "$test_suite" in
     [[ ${#targets[@]} -gt 0 && ${targets[0]} == items-move-test ]] || { say "cannot read items test targets"; exit 2; }
     ;;
   items-received) targets=(items-move-test) ;;
+  hooks) targets=(hooks_v2_test hooks_typed_test) ;;
   apis|apis-generate) targets=() ;;
   '')
     targets=(kiln-core kiln-proxy kiln-native-hello)
@@ -137,6 +140,29 @@ cmake --build "\$J\out\cmake" -j $jobs --target ${targets[*]} *> "\$J\build.log"
 "remote-win1-native: build rc=\$rc, " + [int]((Get-Date) - \$t).TotalSeconds + " s with the upload's extraction"
 if (\$rc -ne 0) { Get-Content "\$J\build.log" | Select-String -Pattern 'error|FAILED' | Select-Object -First 30 | ForEach-Object { \$_.Line }; exit 5 }
 \$b = "\$J\out\cmake\bin"
+if ('$(esc "$test_suite")' -eq 'hooks') {
+    \$failed = 0
+    \$runs = @('hooks_v2_test.exe normal', 'hooks_v2_test.exe tls64', 'hooks_v2_test.exe slots', 'hooks_v2_test.exe targets', 'hooks_typed_test.exe')
+    foreach (\$run in \$runs) {
+        "== \$run (Windows native)"
+        \$parts = \$run.Split(' ')
+        \$log = "\$J\" + (\$run -replace '[^A-Za-z0-9_]', '-')
+        \$sp = @{ FilePath = "\$b\hooksv2\\\$(\$parts[0])"; WorkingDirectory = "\$b\hooksv2"; NoNewWindow = \$true; PassThru = \$true; RedirectStandardOutput = "\$log.txt"; RedirectStandardError = "\$log-err.txt" }
+        if (\$parts.Count -gt 1) { \$sp.ArgumentList = @(\$parts | Select-Object -Skip 1) }
+        \$p = \$null
+        \$p = Start-Process @sp
+        if (-not \$p) { "\${run}: did not start"; \$failed++; continue }  # never another run's exit code
+        \$null = \$p.Handle
+        if (-not \$p.WaitForExit(600000)) { \$p.Kill(); "\${run}: TIMEOUT (10 min)"; \$failed++; continue }
+        Get-Content "\$log.txt" | Select-String -Pattern '^FAIL|^  unexpected|passed|failed|^-- ' | ForEach-Object { \$_.Line }
+        Get-Content "\$log-err.txt" -ErrorAction SilentlyContinue | Select-Object -Last 20
+        "\$run rc=" + \$p.ExitCode
+        if (\$p.ExitCode -ne 0) { \$failed++ }
+    }
+    "remote-win1-native: tests " + (\$runs.Count - \$failed) + '/' + \$runs.Count + ' runs passed'
+    if (\$failed) { exit 8 }
+    exit 0
+}
 if ('$(esc "$test_suite")' -ne '') {
     \$runs = @('items-move-test.exe received')
     if ('$(esc "$test_suite")' -eq 'items') {
