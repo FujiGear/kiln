@@ -35,7 +35,9 @@ extern "C" {
 
 /* One entry. key: a Windows virtual-key code (kiln_ui.h's key codes; the mouse's middle and side buttons 0x04..0x06),
  * 0 = none; key_mods: KILN_UI_MOD_CTRL | SHIFT | ALT. pad: KILN_UI_VK_PAD_*, 0 = none; pad_mods: KILN_UI_MOD_PAD_*.
- * At least one of key and pad. label: UTF-8, 1..KILN_UI_GAMEHUD_LABEL bytes (label_len), no NUL. */
+ * At least one of key and pad. A half the game cannot draw (a key it has no key cap for, the wheel, the left or right
+ * mouse button, a controller button with more than three held) stays empty: the entry shows without a glyph on that
+ * device. label: UTF-8, 1..KILN_UI_GAMEHUD_LABEL bytes (label_len), no NUL. */
 typedef struct KilnUiGameHint {
     uint32_t key;
     uint32_t key_mods;
@@ -70,8 +72,8 @@ typedef struct KilnUiGameHudApi {
     KilnResult(KILN_CALL* prepare)(uint32_t kinds, KilnUiGameHudState* out);
     /* The entries the bar shows from the next frame on, in order (count 0: none), replacing the last set. kiln-core keeps
      * its own copy. OK. UNAVAILABLE: hints are not ready. BUFFER_TOO_SMALL: more than KILN_UI_GAMEHUD_HINTS_MAX.
-     * INVALID_ARGUMENT: hints NULL with a count, a label, a reserved field, no key and no pad, or a key or button the
-     * game has no glyph for (the wheel, the left and right mouse buttons). */
+     * INVALID_ARGUMENT: hints NULL with a count, a label, a reserved field, no key and no pad, or modifiers without
+     * their key or button. */
     KilnResult(KILN_CALL* set_hints)(const KilnUiGameHint* hints, uint32_t count);
 } KilnUiGameHudApi;
 #ifdef __cplusplus

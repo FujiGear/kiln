@@ -285,7 +285,8 @@ KilnResult KILN_CALL set_hints(const KilnUiGameHint* hints, uint32_t count) {
     for (uint32_t i = 0; i < count; ++i) {
         const KilnUiGameHint& h = hints[i];
         if (h.reserved || !h.label_len || h.label_len > KILN_UI_GAMEHUD_LABEL ||
-            !text::valid_utf8(std::string_view(h.label, h.label_len)) || !gamehud::encodable(h, g_l.record))
+            !text::valid_utf8(std::string_view(h.label, h.label_len)) || (!h.key && !h.pad) || (!h.key && h.key_mods) ||
+            (!h.pad && h.pad_mods))
             return KILN_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard lk(g_set_mu);

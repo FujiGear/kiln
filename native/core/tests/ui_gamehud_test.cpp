@@ -79,18 +79,23 @@ static void record_tests() {
     CHECK(rec[0] == 0 && rec[0x62 + 6] == 7 && rec[0x62 + 12 + 6] == 10 && rec[0x62 + 24 + 6] == 11,
           "Y, then the trigger before the shoulder (LT, RB); no keyboard half");
 
-    CHECK(!gh::encodable(hint(0x01, 0, 0, 0, "x"), l), "the left mouse button: no glyph");
-    CHECK(!gh::encodable(hint(0x100, 0, 0, 0, "x"), l), "the wheel: no glyph");
-    CHECK(!gh::encodable(hint(0, 0, 0, 0, "x"), l), "no key and no button");
-    CHECK(!gh::encodable(hint(0, gh::kCtrl, 0x20C, 0, "x"), l), "a modifier without a key");
-    CHECK(!gh::encodable(hint('G', gh::kPadLB, 0, 0, "x"), l), "a pad modifier on the keyboard half");
-    CHECK(!gh::encodable(hint(0, 0, 0x20C, gh::kPadMods, "x"), l), "four held buttons (three fit)");
-    CHECK(!gh::encodable(hint(0, 0, 0x20A, 0, "x"), l), "a pad code that is no button");
-    CHECK(!gh::write_record(rec, l, hint(0x100, 0, 0, 0, "x")), "nothing written for what the game cannot draw");
-
+    CHECK(!gh::key_ok(hint(0x01, 0, 0, 0, "x"), l), "the left mouse button: no key cap");
+    CHECK(!gh::key_ok(hint(0x100, 0, 0, 0, "x"), l), "the wheel: no key cap");
+    CHECK(!gh::key_ok(hint(0, 0, 0, 0, "x"), l) && !gh::pad_ok(hint(0, 0, 0, 0, "x"), l), "no key and no button");
+    CHECK(!gh::key_ok(hint('G', gh::kPadLB, 0, 0, "x"), l), "a pad modifier on the keyboard half");
+    CHECK(!gh::pad_ok(hint(0, 0, 0x20C, gh::kPadMods, "x"), l), "four held buttons (three fit)");
+    CHECK(!gh::pad_ok(hint(0, 0, 0x20A, 0, "x"), l), "a pad code that is no button");
+    CHECK(gh::key_ok(hint('G', gh::kCtrl | gh::kShift | gh::kAlt, 0, 0, "x"), l), "Ctrl+Shift+Alt+G: three modifiers fit");
+    // a half the game cannot draw is left empty; the other half is still written
+    std::memset(rec, 0xAB, sizeof rec);
+    CHECK(gh::write_record(rec, l, hint(0x100, 0, 0x20C, 0, "Wheel or A")), "the wheel and Pad:A: written");
+    CHECK(rec[0] == 0 && rec[2] == 0 && rec[0x62] == 6 && rec[0x62 + 6] == 5,
+          "the wheel's keyboard half stays empty, the controller half holds A");
     gh::RecordLayout bad = l;
     bad.pads = 0x70;  // the gamepad half would run past the record
-    CHECK(!gh::fits(bad) && !gh::write_record(rec, bad, hint('G', 0, 0, 0, "x")), "a layout past the record is refused");
+    std::memset(rec, 0xAB, sizeof rec);
+    CHECK(!gh::fits(bad) && !gh::write_record(rec, bad, hint('G', 0, 0, 0, "x")) && rec[0] == 0xAB,
+          "a layout past the record is refused, nothing written");
 }
 
 static void bar_tests() {

@@ -107,16 +107,16 @@ inline int popcount(uint32_t v) {
     return n;
 }
 
-// The game can draw this entry's binding: a key it has a usage for (or a middle/side mouse button), a controller button
-// it numbers, at most three modifiers a combination. A device with nothing bound shows nothing (the caller leaves the
-// entry out there).
-inline bool encodable(const KilnUiGameHint& h, const RecordLayout& l) {
-    if (!h.key && !h.pad) return false;
-    if (h.key && ((h.key_mods & ~kKeyMods) || (!vk_to_hid(h.key) && !mouse_button(h.key, l)))) return false;
-    if (!h.key && h.key_mods) return false;
-    if (h.pad && ((h.pad_mods & ~kPadMods) || !pad_button(h.pad, l) || popcount(h.pad_mods) > 3)) return false;
-    if (!h.pad && h.pad_mods) return false;
-    return true;
+// The game can draw the entry's keyboard half: a key it has a usage for (or a middle or side mouse button), with Ctrl,
+// Shift or Alt only.
+inline bool key_ok(const KilnUiGameHint& h, const RecordLayout& l) {
+    return h.key && !(h.key_mods & ~kKeyMods) && (vk_to_hid(h.key) || mouse_button(h.key, l));
+}
+
+// The game can draw the entry's controller half: a button it numbers, at most three held buttons (a combination has three
+// modifier operations).
+inline bool pad_ok(const KilnUiGameHint& h, const RecordLayout& l) {
+    return h.pad && !(h.pad_mods & ~kPadMods) && pad_button(h.pad, l) && popcount(h.pad_mods) <= 3;
 }
 
 namespace detail {
@@ -133,13 +133,14 @@ inline void put_pad(uint8_t* op, const RecordLayout& l, int64_t button) {
 
 // Writes h's binding into the record (l.size bytes): both halves cleared (primary and secondary), then the keyboard's
 // primary combination (the key, its modifiers after it) and the gamepad's (the main button, the held buttons after it,
-// triggers first, as Greeneye writes them). The action's own fields (between and after the halves) are left as they
-// are. False (nothing written) when the layout does not fit or the game cannot draw the binding.
+// triggers first, as Greeneye writes them), each where the game can draw it (key_ok, pad_ok; else that half stays
+// empty: the entry shows without a glyph on that device). The action's own fields (between and after the halves) are
+// left as they are. False (nothing written) when the layout does not fit.
 inline bool write_record(uint8_t* rec, const RecordLayout& l, const KilnUiGameHint& h) {
-    if (!rec || !fits(l) || !encodable(h, l)) return false;
+    if (!rec || !fits(l)) return false;
     std::memset(rec + l.keys, 0, static_cast<size_t>(2 * l.combo));
     std::memset(rec + l.pads, 0, static_cast<size_t>(2 * l.combo));
-    if (h.key) {
+    if (key_ok(h, l)) {
         uint8_t* combo = rec + l.keys;
         if (const int64_t button = mouse_button(h.key, l)) {
             detail::put_u8(combo, l.kind_mouse);
@@ -155,7 +156,7 @@ inline bool write_record(uint8_t* rec, const RecordLayout& l, const KilnUiGameHi
                 mod += l.op;
             }
     }
-    if (h.pad) {
+    if (pad_ok(h, l)) {
         uint8_t* combo = rec + l.pads;
         detail::put_pad(combo, l, pad_button(h.pad, l));
         uint8_t* mod = combo + l.op;
