@@ -596,6 +596,23 @@ class Qualified(Fixture):
         self.assertEqual(rc, 0, out)
         self.assertIn("1 qualified (tools.carve)", out)
 
+    def test_check_refuses_a_name_given_twice(self):
+        """json (here and in the core) keeps the last of a key given twice: the core qualifies neither, check says so."""
+        self.new()
+        text = self.path.read_text().rstrip().rstrip("}")
+        entry = '{"level": "lab", "date": "2026-12-03", "evidence": "e"}'
+        self.path.write_text(text + f', "qualified": {{"tools.carve": {entry}, "tools.carve": {entry}}}}}\n')
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("qualified tools.carve: given twice", out)
+        self.path.write_text(text + f', "qualified": {{"tools.carve": {entry}}}, "qualified": {{"tools.carve": {entry}}}}}\n')
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("qualified is given twice", out)
+        # a name that is also a key elsewhere (another section, an entry's own key) is no duplicate
+        self.path.write_text(text + f', "qualified": {{"tools.carve": {entry}}}}}\n')
+        self.assertEqual(self.check()[0], 0)
+
     def test_check_validates_superseded_records_too(self):
         """The core reads the "qualified" of whichever record matches the running exe, also an older build's."""
         self.new()
