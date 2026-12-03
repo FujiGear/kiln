@@ -281,11 +281,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_layout.h `KilnItemsLayoutApiV1.apply` @16 `0.2.34` — Checks the request now (tick thread, Pre or Post: KILN_ERR_WRONG_THREAD otherwise) against the player's...
 
 ## services/kiln_items_received.h — service `kiln.items.received`
-### KilnItemsReceivedApi — 40 bytes
+### KilnItemsReceivedApi — 48 bytes
 - kiln_items_received.h `KilnItemsReceivedApi.listen` @8 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.end` @16 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.status` @24 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.listen_v2` @32 `0.2.39` — v2 (0.2.0-dev.32.11; check header.size): listen with KilnItemsReceivedV2 rows. record_size must be...
+- kiln_items_received.h `KilnItemsReceivedApi.listen_v3` @40 `upcoming` — v3 (0.2.0-dev.32.12; check header.size): listen with KilnItemsReceivedV3 rows (the source's origin)....
 
 ## services/kiln_items_storage.h — service `kiln.items.storage`
 ### KilnItemsStorageApi — 128 bytes
