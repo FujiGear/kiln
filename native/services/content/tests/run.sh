@@ -35,6 +35,15 @@ if [[ -n ${KILN_SHOWN_CLIENT_EXES:-} ]]; then
 else
   echo "SKIP shown-item swap sites: supply KILN_SHOWN_CLIENT_EXES (':'-separated static copies of the client exes)"
 fi
+# Static input files only; loca_tables_sigdb_test.py never launches or modifies an executable (0.2.0-dev.32.17: the text
+# pool's layout, and each lost probe holds content.loca_tables alone).
+echo "== loca_tables_sigdb_test.py"
+if [[ -n ${KILN_SHOWN_CLIENT_EXES:-} ]]; then
+  IFS=: read -r -a loca_exes <<< "$KILN_SHOWN_CLIENT_EXES"
+  python3 -I "$here/loca_tables_sigdb_test.py" "${loca_exes[@]/#/--exe=}"
+else
+  echo "SKIP text pool layout: supply KILN_SHOWN_CLIENT_EXES (':'-separated static copies of the client exes)"
+fi
 bash "$here/bootpatch_test.sh"
 bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"
