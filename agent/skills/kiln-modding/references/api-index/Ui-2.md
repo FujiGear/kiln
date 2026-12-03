@@ -211,7 +211,7 @@ enum: End, AfterStats
 - `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
 - `static UnavailableReason { get; } -> string` — Why `GameHints.Available` is false, in plain words; empty when it is true.
 
-## Ui.GameScreenRows `upcoming` — A mod's rows on the game's own screens, drawn with the game's own widgets: value rows (a label and a value, with an optional next value) in a screen's stat list...
+## Ui.GameScreenRows `0.2.43` — A mod's rows on the game's own screens, drawn with the game's own widgets: value rows (a label and a value, with an optional next value) in a screen's stat list...
 - `static Available { get; } -> bool` — Rows can show on at least one screen (`GameScreenRows.Screens`).
 - `static CapabilityOf(HudScreen screen) -> string` — The capability row of `screen`: `ui.screen_rows.FlameAltar` for `HudScreen.FlameAltar`.
 - `const CapabilityPrefix = "ui.screen_rows." -> string` — The start of every screen's capability row: `ui.screen_rows.`, then the screen's name.

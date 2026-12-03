@@ -37496,6 +37496,45 @@ managed	Kiln.Ui	Kiln.GameScreen.StationWorkshop.get -> uint	<=0.2.0-dev.26	<=0.2
 managed	Kiln.Ui	Kiln.GameScreen.StationWorkshop.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.GameScreen.Target.get -> Kiln.EntityId	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	Kiln.GameScreen.Target.init -> void	0.2.0-dev.30	0.2.12
+managed	Kiln.Ui	Kiln.GameScreenRow	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.DisplayName.get -> string!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.GameScreenRow(Kiln.HudScreen screen, Kiln.UiText! label) -> void	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Kind.get -> Kiln.GameScreenRowKind	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Label.get -> Kiln.UiText!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Next.get -> System.Func<Kiln.GameScreen, string?>?	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Next.init -> void	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.OnPress.get -> System.Action<Kiln.GameScreen>?	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.OnPress.init -> void	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Order.get -> int	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Order.init -> void	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Place.get -> Kiln.GameScreenRowPlace	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Place.init -> void	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Screen.get -> Kiln.HudScreen	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Tooltip.get -> Kiln.UiText?	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Tooltip.init -> void	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Value.get -> System.Func<Kiln.GameScreen, string?>?	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.Value.init -> void	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.When.get -> System.Func<Kiln.GameScreen, bool>?	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRow.When.init -> void	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowKind	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowKind.Action = 1 -> Kiln.GameScreenRowKind	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowKind.Value = 0 -> Kiln.GameScreenRowKind	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowPlace	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowPlace.After = 0 -> Kiln.GameScreenRowPlace	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowPlace.Before = 1 -> Kiln.GameScreenRowPlace	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.ActionPlaces.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameScreenRowPlace>!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.ActionRows.get -> bool	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.Available.get -> bool	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.Capability.get -> string!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.DisplayName.get -> string!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.MaxRows.get -> int	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.NextValues.get -> bool	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.Screen.get -> Kiln.HudScreen	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.Tooltips.get -> bool	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.UnavailableReason.get -> string!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.ValuePlaces.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameScreenRowPlace>!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	Kiln.GameScreenRowSupport.ValueRows.get -> bool	0.2.0-dev.32.15	0.2.43
 managed	Kiln.Ui	Kiln.GameTextStyle	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	Kiln.GameTextStyle.BossName = 5 -> Kiln.GameTextStyle	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	Kiln.GameTextStyle.Hint = 8 -> Kiln.GameTextStyle	0.2.0-dev.32.2	0.2.35
@@ -38211,6 +38250,7 @@ managed	Kiln.Ui	Kiln.Ui.AmmoList	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Ui	Kiln.Ui.Crafting	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.Ui.GameCompass	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	Kiln.Ui.GameHints	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Ui	Kiln.Ui.GameScreenRows	0.2.0-dev.32.15	0.2.43
 managed	Kiln.Ui	Kiln.Ui.Inventory	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	Kiln.Ui.Menus	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.Ui.Screens	<=0.2.0-dev.26	<=0.2.1
@@ -39940,6 +39980,9 @@ managed	Kiln.Ui	const Kiln.Ui.EntityScreensCapability = "ui.entity_screens" -> s
 managed	Kiln.Ui	const Kiln.Ui.GameCompass.Capability = "ui.game_compass" -> string!	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	const Kiln.Ui.GameHints.Capability = "ui.game_hints" -> string!	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	const Kiln.Ui.GameHints.MaxShown = 8 -> int	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Ui	const Kiln.Ui.GameScreenRows.CapabilityPrefix = "ui.screen_rows." -> string!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	const Kiln.Ui.GameScreenRows.MaxRows = 8 -> int	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	const Kiln.Ui.GameScreenRows.MaxTextBytes = 128 -> int	0.2.0-dev.32.15	0.2.43
 managed	Kiln.Ui	const Kiln.Ui.Inventory.ChestButtonCapability = "ui.chest.buttons" -> string!	0.2.0-dev.31	0.2.17
 managed	Kiln.Ui	const Kiln.Ui.Inventory.ClickCapability = "ui.slots.click" -> string!	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	const Kiln.Ui.Inventory.MarkCapability = "ui.slots.inspect" -> string!	0.2.0-dev.30	0.2.12
@@ -40214,6 +40257,15 @@ managed	Kiln.Ui	static Kiln.Ui.GameHints.Clear() -> void	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	static Kiln.Ui.GameHints.Remove(string! id) -> bool	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	static Kiln.Ui.GameHints.Set(string! id, Kiln.GameHint! hint) -> Kiln.GameHudResult	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	static Kiln.Ui.GameHints.UnavailableReason.get -> string!	0.2.0-dev.32.13	0.2.41
+managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.Available.get -> bool	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.CapabilityOf(Kiln.HudScreen screen) -> string!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.Clear() -> void	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.IsAvailable(Kiln.HudScreen screen) -> bool	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.Remove(string! id) -> bool	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.Screens.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameScreenRowSupport!>!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.Set(string! id, Kiln.GameScreenRow! row) -> Kiln.GameHudResult	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.Support(Kiln.HudScreen screen) -> Kiln.GameScreenRowSupport!	0.2.0-dev.32.15	0.2.43
+managed	Kiln.Ui	static Kiln.Ui.GameScreenRows.UnavailableReason.get -> string!	0.2.0-dev.32.15	0.2.43
 managed	Kiln.Ui	static Kiln.Ui.Inventory.AddChestButton(string! caption, System.Action<Kiln.InventoryScreen>! handler) -> System.IDisposable!	0.2.0-dev.31	0.2.17
 managed	Kiln.Ui	static Kiln.Ui.Inventory.AddPanel(Kiln.UiText! title, System.Action<Kiln.UiDraw!, Kiln.InventoryScreen>! draw, Kiln.InventoryPanelOptions? options = null) -> System.IDisposable!	0.2.0-dev.30	0.2.12
 managed	Kiln.Ui	static Kiln.Ui.Inventory.ClearMarks() -> void	0.2.0-dev.30	0.2.12
@@ -43035,6 +43087,9 @@ native	services/kiln_ui_inventory.h	services/kiln_ui_inventory.h:KilnUiInventory
 native	services/kiln_ui_inventory.h	services/kiln_ui_inventory.h:KilnUiInventoryApi:subscribe_clicks	0.2.0-dev.30	0.2.12
 native	services/kiln_ui_inventory.h	services/kiln_ui_inventory.h:KilnUiInventoryApi:unsubscribe	0.2.0-dev.30	0.2.12
 native	services/kiln_ui_item_detail.h	services/kiln_ui_item_detail.h:KilnUiItemDetailApi:copy	0.2.0-dev.30.5	0.2.14
+native	services/kiln_ui_screenrows.h	services/kiln_ui_screenrows.h:KilnUiScreenRowsApi:prepare	0.2.0-dev.32.15	0.2.43
+native	services/kiln_ui_screenrows.h	services/kiln_ui_screenrows.h:KilnUiScreenRowsApi:set_rows	0.2.0-dev.32.15	0.2.43
+native	services/kiln_ui_screenrows.h	services/kiln_ui_screenrows.h:KilnUiScreenRowsApi:take_presses	0.2.0-dev.32.15	0.2.43
 native	services/kiln_ui_slots.h	services/kiln_ui_slots.h:KilnUiSlotsApi:subscribe	0.2.0-dev.30.5	0.2.14
 native	services/kiln_ui_snapshot.h	services/kiln_ui_snapshot.h:KilnUiSnapshotApi:acquire	0.2.0-dev.31	0.2.17
 native	services/kiln_ui_snapshot.h	services/kiln_ui_snapshot.h:KilnUiSnapshotApi:copy	0.2.0-dev.31	0.2.17

@@ -168,7 +168,7 @@ enum: Star, Diamond, Dot
 - `StationWorkshop { get; init; } -> uint` — The game's `keen::WorkshopId` of the crafting station the player uses; 0 when none.
 - `Target { get; init; } -> EntityId` `0.2.12` — The entity the open screen is about, on the screens the game draws as a chest-style transfer screen: a storage...
 
-## GameScreenRow `upcoming` — A mod's row on one of the game's own screens (`GameScreenRows`).
+## GameScreenRow `0.2.43` — A mod's row on one of the game's own screens (`GameScreenRows`).
 - `GameScreenRow(HudScreen screen, UiText label)` — A row on `screen` with this label.
 - `DisplayName { get; } -> string` — The label in the game's language now; never null.
 - `Kind { get; } -> GameScreenRowKind` — `GameScreenRowKind.Action` with `GameScreenRow.OnPress`, else `GameScreenRowKind.Value`.
@@ -182,13 +182,13 @@ enum: Star, Diamond, Dot
 - `Value { get; init; } -> Func<GameScreen, string?>?` — A value row's value, asked once a UI frame while the screen shows (on the game's UI thread, as your mod; keep it short).
 - `When { get; init; } -> Func<GameScreen, bool>?` — Shows the row only while this answers true (asked once a UI frame while the screen shows, as your mod).
 
-## GameScreenRowKind `upcoming` — What a row on a game screen is (`GameScreenRow.Kind`).
+## GameScreenRowKind `0.2.43` — What a row on a game screen is (`GameScreenRow.Kind`).
 enum: Value, Action
 
-## GameScreenRowPlace `upcoming` — Where a row goes on its screen, beside the game's own rows of its kind.
+## GameScreenRowPlace `0.2.43` — Where a row goes on its screen, beside the game's own rows of its kind.
 enum: After, Before
 
-## GameScreenRowSupport `upcoming` — What one of the game's screens takes on this game build (`GameScreenRows.Screens`).
+## GameScreenRowSupport `0.2.43` — What one of the game's screens takes on this game build (`GameScreenRows.Screens`).
 - `ActionPlaces { get; } -> IReadOnlyList<GameScreenRowPlace>` — Where an action row may go.
 - `ActionRows { get; } -> bool` — It takes action rows (`GameScreenRowKind.Action`).
 - `Available { get; } -> bool` — Rows can show on it now (its capability row `GameScreenRowSupport.Capability` is on and kiln-core found its sites on...
