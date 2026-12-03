@@ -392,7 +392,7 @@ foreach (var o in Knowledge.Objects(KnowledgeObjectKind.Player))
 | `Knowledge.Objects(World\|Player)` | tick | `KnowledgeObjectInfo {Id, Kind, Type, Flags, ExpectedFlags, ExperienceId, SkillPoints, CatalogName, DisplayName, DisplayNameSource, PaysExperience}`: every static object of that map in the game's order (empty before a world loads). `DisplayName`: the journal quest's, step's or NPC's text when the id is one of theirs, else from the catalog name or the id (derived). `Category`, `CategoryViaQuery`, `CategoryReason`: what it is for ([below](#what-each-object-is-for-since-020-dev3213)) |
 | `Knowledge.CatchUp(player, values, options?)` | any | raises the player to at least these values (`KnowledgeValue(Id, Value)`: Bool 1, a Counter's count, a Flags mask), 1 .. 65,536 ids. Returns a `KnowledgeCatchUp` (`Id`, `Player`, `Progress` any time, `Completion` on the tick thread, `Cancel()`) |
 | `KnowledgeCatchUpOptions` | | `SuppressExperience`; `StartNow` (do not wait for the character record); `GrantsPerStep` (0 = 256); `KeepQueueBelow` (a lower limit than `QueueLimit` for this one) |
-| `scope.WithholdExperience(ids)` | tick, a player scope | replaces this mod's guarded ids for the player (empty: none). The knowledge XP of those ids is taken out whenever they are set for that player. A quest's entry id among them also withholds that quest's reward (below). The ids end when the player leaves, the world stops or this mod unloads. `KilnUnavailableException` (`quests.experience_guard`) when the guard does not work here; (`quests.quest_reward_guard`) when an id is a quest's entry id and quest rewards cannot be withheld on this build (also for every id while the journal is not read yet) |
+| `scope.WithholdExperience(ids)` | tick, a player scope | replaces this mod's guarded ids for the player (empty: none). The knowledge XP of those ids is taken out whenever they are set for that player. A quest's entry id among them also withholds that quest's reward (below). The ids end when the player leaves, the world stops or this mod unloads. `KilnUnavailableException` (`quests.experience_guard`) when the guard does not work here (never for an empty list); (`quests.quest_reward_guard`) when an id is a quest's entry id and quest rewards cannot be withheld on this build (also for every id while the journal is not read yet) |
 
 **How a catch-up runs.** It waits for the world's first knowledge update and for the player's character record (it
 arrives ~3.5 s after a join and is written straight into the map, which would undo grants made before it; up to 600
@@ -431,7 +431,8 @@ quest's last step and its rewarded mark: guard the quest ids the mod shares and 
 `ShareStatus.QuestRewardGuard` says whether it works here (feature `quests.quest_rewards` resolved, its hooks in, no
 fault since). When it does not, `WithholdExperience` refuses ids that are a quest's entry id (and every id while the
 journal is not read yet), because their reward would still be paid; a reward list that does not read turns the part off
-(row `faulted`) and the game pays as it would.
+(row `faulted`) and the game pays as it would. That alone does not turn the guard off (`ExperienceGuard` stays true): the
+ids already held stay and their knowledge XP is still withheld; only quest rewards pay.
 
 **What is not there, and why.**
 - No callback that runs inside the game's step for every XP gain (`return false` to cancel): managed code in the game's

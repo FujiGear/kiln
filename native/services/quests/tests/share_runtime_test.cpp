@@ -187,6 +187,12 @@ void owner_cleanup() {
     CHECK(t_catchup_status(cu, &status) == KILN_OK && status.state == KILN_KNOW_CATCHUP_CANCELLED);
     CHECK(t_experience_guard(7, 1, &id, 1) != KILN_OK);
     CHECK(t_catchup_start(7, &req, nullptr) != KILN_OK);
+    // a release from a revoked or an unknown owner is accepted and touches only its own (owner, player) ids
+    revoke = false;
+    CHECK(t_experience_guard(8, 1, &id, 1) == KILN_OK && g_guard_count == 1);
+    revoke = true;
+    CHECK(t_experience_guard(7, 1, nullptr, 0) == KILN_OK && g_guard_count == 1);
+    CHECK(t_experience_guard(99, 1, nullptr, 0) == KILN_OK && g_guard_count == 1 && guarded(1, id));
     revoke = false;
     world_reset();
 }
@@ -318,6 +324,8 @@ void quest_rewards_guarded() {
     st = {};
     st.size = sizeof st;
     CHECK(t_share_status(&st) == KILN_OK && st.quest_guard == 0 && std::strstr(st.reason, "quest rewards not guarded"));
+    // the guard itself stays on: the ids stay held (their knowledge XP is still withheld), only quest rewards pay
+    CHECK(st.guard == 1 && st.guarded_ids == 1 && guarded(1, quest));
     // off: the game pays as it would, and nothing is read or told any more (QuestEntryId stays 0 while the row is off)
     hk_quest_reward(out, nullptr, &player, nullptr, quest);
     CHECK(paid == 750 && told.calls == 4);
