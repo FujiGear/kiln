@@ -6,7 +6,8 @@
 
 The voxel store's per-peer serializer (labbot/StoreSync) keeps, per stored chunk, one u64 per machine index and fills
 it up to the machine's index. Server 26430253 grows that array; server 27054986 keeps it inline with room for 16 and
-asserts "SmallDynamicArray is out of elements 16" for machine index 16 (the session has 17: 0 the server's own). Every
+asserts "SmallDynamicArray is out of elements 16" for machine index 16 (the session has 17: 0 the server's own); server
+27094742 keeps it inline with room for 17 (every machine index). Every
 build must resolve labbot/StorePeerPush with exactly one of its two shapes, and the inline shape's room must be the
 capacity the SmallDynamicArray assert next to it guards. No executable is launched or modified.
 """
@@ -30,6 +31,7 @@ NAMES = ("@labbot/StoreSyncThunk", "labbot/StoreSync", "labbot/StorePeerPush")
 KNOWN = {
     "f0d824be": (0x83BA40, "growable", None),  # server 26430253
     "d6037fd6": (0x845F80, "fixed", 16),       # server 27054986
+    "3eda8e4e": (0x846510, "fixed", 17),       # server 27094742 (hotfix: room for all 17 machine indices)
 }
 ASSERT_TEXT = b"SmallDynamicArray is out of elements %,u"
 
