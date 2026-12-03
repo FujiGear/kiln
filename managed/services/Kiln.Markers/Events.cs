@@ -40,7 +40,8 @@ public sealed class MarkerChangedEvent
     /// <summary>Whose record: a local one, a server layer's, or a received one.</summary>
     public MarkerSource Audience { get; }
 
-    /// <summary>The player a per-player server change is for; <see cref="EntityId.None"/> otherwise.</summary>
+    /// <summary>The player a per-player server change is for; <see cref="EntityId.None"/> otherwise. For a
+    /// <c>PlayerDeleted</c> change: the player who removed the marker (on a client, the local player).</summary>
     public EntityId Recipient { get; }
 
     /// <summary>kiln.markers' epoch of the world the record belongs to.</summary>
@@ -59,7 +60,10 @@ public sealed class MarkerChangedEvent
     public int Affected { get; }
 
     /// <summary>Why: <c>Api</c> (a call), <c>OwnerRetired</c> (its mod unloaded), <c>WorldStopped</c>, <c>PeerLeft</c>,
-    /// <c>Snapshot</c> or <c>LinkStale</c>.</summary>
+    /// <c>Snapshot</c>, <c>LinkStale</c>, or <c>PlayerDeleted</c> (since 0.2.0-dev.32.16: the player removed it with the
+    /// game's own map Remove; a <see cref="MarkerChangeKind.Removed"/> change whose <see cref="Recipient"/> is that player.
+    /// Nothing re-adds it: <see cref="Markers.Set"/> again shows a local marker again, <see cref="Markers.Send"/> to that
+    /// player a sent one. See <see cref="Markers.MapDeleteAvailable"/>).</summary>
     public string Cause { get; }
 }
 
@@ -119,7 +123,7 @@ public static unsafe partial class Markers
         }
     }
 
-    private static readonly string[] Causes = ["Api", "OwnerRetired", "WorldStopped", "PeerLeft", "Snapshot", "LinkStale"];
+    private static readonly string[] Causes = ["Api", "OwnerRetired", "WorldStopped", "PeerLeft", "Snapshot", "LinkStale", "PlayerDeleted"];
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnChange(MarkersNative.Change* c, void* user)

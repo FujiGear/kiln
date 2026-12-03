@@ -135,12 +135,19 @@ internal static unsafe class FakeMarkers
         return true;
     }
 
-    private static void Enqueue(ulong owner, uint kind, string key, uint affected, uint cause = 0)
+    /// <summary>The player removes a local marker with the game's own map Remove (issue 163): the native store's note.</summary>
+    public static void PlayerDeletes(ulong owner, string key, uint player)
+    {
+        Records.Remove((owner, key));
+        Enqueue(owner, 2, key, 1, MarkersNative.CausePlayerDeleted, player);
+    }
+
+    private static void Enqueue(ulong owner, uint kind, string key, uint affected, uint cause = 0, uint recipient = 0)
     {
         var c = new MarkersNative.Change
         {
-            Size = (uint)sizeof(MarkersNative.Change), Kind = kind, Audience = 0, WorldEpoch = 7, PublisherGeneration = owner,
-            Sequence = ++_sequence, Affected = affected, Cause = cause,
+            Size = (uint)sizeof(MarkersNative.Change), Kind = kind, Audience = 0, Recipient = recipient, WorldEpoch = 7,
+            PublisherGeneration = owner, Sequence = ++_sequence, Affected = affected, Cause = cause,
         };
         var o = Encoding.UTF8.GetBytes(Bound.TryGetValue(owner, out var ns) ? ns : "?");
         for (var i = 0; i < Math.Min(o.Length, 64); i++) c.Owner[i] = o[i];

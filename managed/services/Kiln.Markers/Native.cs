@@ -20,7 +20,7 @@ internal static unsafe class MarkersNative
 
     // KilnMarkerChange.cause
     public const uint CauseApi = 0, CauseOwnerRetired = 1, CauseWorldStopped = 2, CausePeerLeft = 3, CauseSnapshot = 4,
-        CauseLinkStale = 5;
+        CauseLinkStale = 5, CausePlayerDeleted = 6;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Vec3
