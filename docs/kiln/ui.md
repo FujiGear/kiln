@@ -589,6 +589,15 @@ offset + unit * scale), `unsubscribe`. Registrations share kiln.ui.values' budge
 size-guarded tail at byte 1040, after `chat_completion`'s slot at 1032) gives any native plugin the left and right presses
 over the game's UI with a take-or-pass answer.
 
+### Not on the recipe list (checked in 0.2.0-dev.32.12)
+Marks reach the slots the game draws as item slots (`ui/ItemSlot`): the backpack, chests, a station's or an NPC's input and
+output. They do not reach the recipe list of a crafting screen (the grid of recipes on the left). The game draws that grid's
+entries as plain item icons, not as item slots (GreeneyeDS' RE in find-enshrouded, MIT), so `Mark`, `MarkWhen`, `Hovered`
+and `OnClick` never see a recipe entry. Marking recipe entries would need a new hook on the game's icon drawing, proven on
+each client build and checked in a real client, so it is not part of this release. For now, use `Ui.Crafting.Current.Recipe`
+(the selected recipe) with `Ui.Crafting.AddPanel` beside the screen, or `Ui.Crafting.AddTab` / `AddSubcategory` for a
+group of recipes of your own.
+
 ### Panels beside the backpack and chest screens, and the chest's entity (0.2.0-dev.30)
 
 A mod can dock a Kiln panel (Kiln.Ui's own widgets, the player's look, KilnText) beside the game's backpack screen and a

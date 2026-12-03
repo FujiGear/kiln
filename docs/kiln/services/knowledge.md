@@ -136,6 +136,23 @@ applied in the next server-world step inside the game's knowledge update, comple
 (~40-80 ms; while the world loads, at its first knowledge update). Game reasons (player left, already set: `Changed` false) come back in the result; unknown ids, missing
 flags, query names and bad arguments throw.
 
+### Which NPC runs which workshop
+Already readable (confirmed for the GreeneyeDS ports in 0.2.0-dev.32.12; nothing new was needed). `KnowledgeNpc.Workshop` is
+the workshop id the game's NPC resource names (0 for an NPC without one), the same id the recipe reads use:
+`Gameplay.WorkshopRecipes(workshop)` lists what that workshop crafts and `Gameplay.Recipe(id).Workshop` gives it back
+(0 there is hand crafting, not an NPC). `Stations.WorkshopName(workshop)` names it. From a villager in the world:
+`Villagers.Of(entity).NpcId` matches `KnowledgeNpc.NpcId`. All tick thread. Test: `NpcWorkshopLinkTests` (Kiln.Contract.Tests).
+
+```csharp
+// the recipes the blacksmith's workshop runs, and the NPC behind a recipe
+var smith = Knowledge.FindNpc("NPC_Workshop_Blacksmith01");
+if (smith is { Workshop: not 0 })
+    foreach (var id in Gameplay.WorkshopRecipes(smith.Workshop))
+        Log.Info($"{Stations.WorkshopName(smith.Workshop)}: {Gameplay.Recipe(id)?.Outputs.FirstOrDefault()}");
+KnowledgeNpc? CrafterOf(uint recipe) =>
+    Gameplay.Recipe(recipe) is { Workshop: not 0 } r ? Knowledge.Npcs.FirstOrDefault(n => n.Workshop == r.Workshop) : null;
+```
+
 ### Events (posted on the tick thread, one step after the game's step; built only with subscribers)
 | Event | When | Cancel / result |
 |---|---|---|

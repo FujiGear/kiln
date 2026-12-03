@@ -120,6 +120,11 @@ builds them from the mod's files at boot, so changes need a restart).
 - `knowledge`: `{"name": {"scope": "world"}}`, resolved as `<mod>:<name>`.
 - Villagers: `Villagers.Find/Of/List`, `.Teleport`, `.GoTo`, `.Stay`, `.Follow`, `VillagerStateEvent`.
 
+Which NPC runs which workshop (tick thread): `Knowledge.Npcs` / `FindNpc(name)` give `KnowledgeNpc.Workshop` (0: none),
+the id `Gameplay.WorkshopRecipes(workshop)` takes and `Gameplay.Recipe(id).Workshop` answers (0 there: hand crafting);
+`Stations.WorkshopName(workshop)` names it; a villager's `NpcId` matches `KnowledgeNpc.NpcId`. Page
+`docs/kiln/services/knowledge.md` "Which NPC runs which workshop".
+
 ## NPC speech bubbles (Kiln.Npcs, dev.31.16+, mod API 0.2.23)
 The full guide to bubbles, picks, farewells, menu lines and talk pages is [api-npcs.md](api-npcs.md); this is the short form.
 Your text in the game's own speech bubble over a villager, craftsperson or assistant; the host decides, Kiln clients

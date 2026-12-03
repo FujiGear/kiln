@@ -57,6 +57,14 @@ Main thread of the game client only; null on a dedicated server (there `Texts.Ge
 `Content.TooltipValues(itemId)` gives an item type's tooltip rows (`TooltipValue`: `Label`, `Value`, `Display`), and
 `GameDataEntry.TooltipValues` does the same for a perk, a buff or a skill node. Not yet checked in a real game. Page
 `docs/kiln/services/content.md` "The game's own texts".
+dev.32.12+ **category and rarity labels:** `Content.CategoryLabel(ItemCategory, language = null)` and
+`Content.RarityLabel(ItemRarity, language = null)` give the game's own word ("Consumables", "Legendär") as a `GameLabel`
+(`DisplayName` never empty, `DisplayNameSource`, `LocaId`, `Language`, `Reason`). Any thread, never waits: until the
+game's UI configuration and texts are read, on a dedicated server, and for a category the game's UI has no word for
+(Instrument, FishingRod, AnimalFood, WeaponGem, ColorPalette) it is Kiln's English word with `Derived` and the reason.
+Row `content.item_labels`. Item fields a search reads (perks, buff amounts, ammunition, placed template) are typed
+`items` registry fields; never read `ItemInfo` by offset. Page `docs/kiln/services/content.md` "Category and rarity
+labels".
 dev.29+ **buff clones:** room for 4,096 for all mods together (1,024 before); `Content.Buffs.GetBudget()` says what is
 left. `Content.Buffs.Define(clone, new DefinitionRegistrationOptions(...))` answers Registered, AcceptedNextStart or
 Refused with a reason instead of throwing; `GetRegistration(id)` reads it later. Define many buffs in a data pack or
