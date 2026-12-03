@@ -724,7 +724,8 @@
       "name": "Gameplay",
       "summary": "Player/world interaction events on Kiln's bus (crafting, interaction, loot, pickups, building, terraforming, teleports, natural spawns) and protection zones",
       "guides": [
-        "docs/kiln/services/gameplay.md"
+        "docs/kiln/services/gameplay.md",
+        "docs/kiln/services/gameplay-hammer.md"
       ],
       "capabilities": [
         {
@@ -745,6 +746,10 @@
         },
         {
           "name": "gameplay.spawn_replace",
+          "members": 1
+        },
+        {
+          "name": "identity.entities",
           "members": 1
         },
         {
@@ -1770,7 +1775,8 @@
       "name": "Ui",
       "summary": "Kiln windows (immediate mode over Dear ImGui), HUD text, toasts, key bindings (kiln/config/keybinds.json) and the Kiln menu",
       "guides": [
-        "docs/kiln/services/ui.md"
+        "docs/kiln/services/ui.md",
+        "docs/kiln/services/client-build-cursor.md"
       ],
       "capabilities": [
         {

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Read-only exact-build checks for kiln.gameplay.hammer (sigdb feature gameplay.blueprint_material,
-sigdb/symbols/server.d/gameplay-hammer.json, docs/re/build.md "The hammer's material"); these tests never execute a game
+sigdb/symbols/server.d/gameplay-hammer.json, docs/re/building.md "The hammer's material"); these tests never execute a game
 binary.
 
 gameplay/PlaceBlueprint (the building core's placement of a hammer shape: rcx = the building op, rdx = the placement
