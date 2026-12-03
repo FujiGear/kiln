@@ -761,3 +761,37 @@ writing its `SlotAttachment`, and a server wrap of `equipment_visuals`). **[seen
   and that a prediction `EquipmentAnimationSets` write is what the local player's animation uses.
 - That the entity ids match on a joined client in practice (one log line: a character's id in the server's
   `players:` line and in a joined client's program), and what `attachedToEntityId` resolves to for dagger children.
+
+## Keeping a far area (since 0.2.0-dev.32.13)
+
+`World.KeepAreaLoaded` (kiln.world.area, `native/services/world/area.cpp`). Every site, layout and behaviour below is
+from Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT; `src/portal_travel.cpp`: `ObserversHook`, the despawn gatherer
+hook, the scene cell unload hook, and their comments). Kiln did no reverse engineering of its own here: his patterns
+are used unchanged in `sigdb/symbols/server.d/world-area.json`, and the offsets his code compiles in are captures cut
+from the same functions (`world/storage.*`, `world/send_state*`, `world/gather_*`, `world/cell*`), per build.
+
+| Site | What his code shows | Kiln's use |
+|---|---|---|
+| `world/ObserverList(block, storage, simd)` | lists each player's observer points once a server step. Before it, a player's second streaming point ("hot point", 16 of 12 bytes: x and z in whole metres and a set byte; cleared by the game each step, read by the relevance test and the scene cell loader) decides what that player is sent (entities within 100 m, some kinds 200 m) and which cells load. Each player has a send state (`{data, count}` block, in-use byte at +0, the player's index byte, a factor 1.0 down to 0.1 that scales the send radius) | `world.keep_area.relevance`: sets a lease's player's hot point at the lease's centre unless the game set it this step (a teleport takes it) or that player's factor is under 1; reads the in-use byte and index to see that the slot has a player (`PlayerLeft`) |
+| `world/DespawnGather(list, query)`, called from `world/DespawnCheck` (returns at `world/DespawnGatherReturn`) | the creature despawn check destroys a spawned creature once no player stands within its range; the positions come from this gatherer, players only. The list is `{data, count, capacity}` (16 inline), entries `{u32 id, the entity's CurrentTransform}`; the check reads only x, y, z. It runs on several worker threads at once | `world.keep_area.creatures`: after the game's gatherer, for that caller only, appends one entry per lease while there is room (never grows the list); the transform's fields come from kiln.types (`keen::WorldTransform`) |
+| `world/SceneCellUnload(storage, cell)` | the loader unloads a 256 m cell when every corner is over 258 m from every player and hot point; the request is asked again every step and returns at once for a cell already in that state, and refusing it holds up no other cell (his static check 2026-11-11) | `world.keep_area.cells`: answers "did nothing" for a cell whose square touches a lease's circle |
+
+**[static]** Every pattern matches once on server 26430253 and 27054986 and client 26430625, 27054636 and 27063612
+(`tools/sigport/build_record.py --refresh`), so the client uses the server file unchanged.
+
+What his code does not show, so Kiln does not do it: a call that loads a far cell on its own (the cells load round
+players and hot points only; without a player a lease keeps what is loaded), anything that grows the despawn list, and
+a setter of the hot point other than the plain write before `ObserverList` (the game's own setter is in its teleport
+system, which his code does not use).
+
+### Water (kiln.queries, since 0.2.0-dev.32.13)
+
+`Queries.WaterAt` / `WaterDepth` (`native/services/queries/water.cpp`), from Town Portals 2.0.4's `src/portal_water.cpp`
+(`sigdb/symbols/server.d/queries-water.json`): the GameServer's update reads the WaterSimulationServer resource first
+(`queries/WaterServerUpdate`, the server's pointer at `queries/water.server_sim`), and the game's in-water test
+`queries/WaterInside(resource, const i64 fixed[3])` answers true under the surface. Town Portals calls it right after
+the update, on the update's thread; Kiln does the same (an observer on the update records the server and its thread;
+a read on another thread answers `OtherThread`). The depth search is his `LevelAt` (0.25 m steps, then four halvings),
+with Kiln's own rise limit and per-step budget. Not shown by his code: the water's flow, and a dispenser that can be
+removed (his register call keeps a switched-off dispenser until the world unloads); see
+[queries.md](../kiln/services/queries.md#water-since-020-dev3213) for why Kiln has no water writes.
