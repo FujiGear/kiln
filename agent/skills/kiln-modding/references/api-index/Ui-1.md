@@ -438,9 +438,16 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `static Available { get; } -> bool` — Render events and drawing work in this process (a game client with Kiln's overlay).
 - `static Camera { get; } -> RenderCamera` — The latest camera.
 - `static CameraAvailable { get; } -> bool` — The game's camera is found on this build (world drawing works).
+- `static CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) -> WorldFaceBatch` `upcoming` — A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is disposed.
 - `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
+- `static FaceDepthAvailable { get; } -> bool` `upcoming` — `Render.FaceDepthCapability` is available now.
+- `const FaceDepthCapability = "ui.world_faces.depth" -> string` `upcoming` — The game's scene depth for world faces (`WorldFaceDepth.Tested`): the sigdb feature that finds the game's upscaler...
+- `static FacesAvailable { get; } -> bool` `upcoming` — `Render.FacesCapability` is available now.
+- `const FacesCapability = "ui.world_faces" -> string` `upcoming` — World faces (`Render.CreateFaces`): available on a game client once Kiln's overlay draws with Vulkan on the game's...
+- `static FaceStats { get; } -> WorldFaceStats?` `upcoming` — Every mod's world faces together, the scene depth's state, and why they are off; null without kiln.render v7.
 - `static FieldOfViewIsHorizontal { get; set; } -> bool` — Calibration: read the camera's field of view as horizontal instead of vertical.
 - `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
+- `const MaxFacesPerBatch = 131072 -> int` `upcoming` — Faces a batch holds at most (131,072).
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.
 - `const TextureCapability = "ui.render_texture" -> string` `0.2.42` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
 - `static TexturesAvailable { get; } -> bool` `0.2.42` — `Render.TextureCapability` is available now.
