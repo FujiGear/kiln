@@ -178,8 +178,9 @@ mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-s
     target that allows it. It is installed with the first such rule and stays.
 - **Catalog targets `combat_xp` and `hit`**: SET's signatures and field declarations, checked at startup (build,
   unique pattern, anchors). SET lists client builds 1792148057, 1792507660 and 1793791052. Kiln additionally enables
-  `combat_xp` on the dedicated-server builds 1793791038 (server 26430253, RVA `0x937270`) and 1796113531 (server
-  27054986, RVA `0x948570`): on each the pattern resolves uniquely, the anchors match, and the headless lab exercised
+  `combat_xp` on the dedicated-server builds 1793791038 (server 26430253, RVA `0x937270`), 1796113531 (server
+  27054986, RVA `0x948570`) and 1796228137 (server hotfix 27094742, RVA `0x948b00`, 27054986's code moved): on each the
+  pattern resolves uniquely, the anchors match, and the headless lab exercised
   field writes, blocking and the typed return/after link on the actual game function (see [Lab tests](#lab-tests)).
   `hit` also resolves uniquely on server 26430253 (RVA `0x190fb0`), but has no server damage-behavior proof, so it
   stays **client-only** (on 27054986 its third anchor differs too). On other builds the target stays off:
@@ -190,7 +191,7 @@ mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-s
 
   | Id | On Kiln |
   |---|---|
-  | `game_build` | compatible on SET's three client builds and on the server builds 1793791038 and 1796113531 (Kiln's lab) |
+  | `game_build` | compatible on SET's three client builds and on the server builds 1793791038, 1796113531 and 1796228137 (Kiln's lab) |
   | `resources` | kiln.assets is there. The game's data is checked on a world's thread (the first step of a world you host, or the first `Features()` there); until then, as in the main menu, it counts as available and SET tools show "not checked yet". `Res` itself needs a world's thread |
   | `english_names` | always (item and template names; other tags need the client text catalog) |
   | `game_options`, `field_of_view` | never: "Not available on Kiln" |
@@ -258,7 +259,7 @@ are not presented as complete upstream overlay parity.
   entity-id lists and build lists must be contiguous arrays; malformed entries are errors, not silently dropped
   conditions. Numeric operands and live parameters must be finite.
 - `GetGameBuild()` is the exe's link time stamp, as in SET (server 26430253: 1793791038, server 27054986:
-  1796113531). `GetVersion()` is "0.2.0".
+  1796113531, server 27094742: 1796228137). `GetVersion()` is "0.2.0".
 - The launcher inventories the Library-owned files in each placed copy separately from runtime/player files.
   Added files and changed SET `settings.json` survive reapply and updates. On disable/removal they are retained under
   `kiln/kept-mod-files/set/<id>/` and restored when that mod is placed again; activation returns a `keptFiles` result

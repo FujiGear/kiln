@@ -446,11 +446,12 @@ void checkCatalog() {
     CHECK(contracts::find("ok", found) && found.fn == s[0].fn && !contracts::find("missing", found));
     contracts::setChecked({});
     // SET's catalog lists its three client builds; Kiln also verifies combat_xp on its dedicated-server builds
-    // (26430253: link stamp 1793791038; 27054986: 1796113531, the same code, docs/kiln/set.md "Lab tests").
+    // (26430253: link stamp 1793791038; 27054986: 1796113531; 27094742: 1796228137, the same code, docs/kiln/set.md
+    // "Lab tests").
     const auto& cat = contracts::catalog();
     CHECK(cat.size() == 2 && std::string(cat[0].name) == "combat_xp" && std::string(cat[1].name) == "hit");
     CHECK(cat[0].thunk == hk::ThunkCombatXp && cat[1].thunk == hk::NoThunk && (cat[0].caps & contracts::After) && !(cat[1].caps & contracts::After));
-    for (uint32_t build : {1793791038u, 1796113531u}) {
+    for (uint32_t build : {1793791038u, 1796113531u, 1796228137u}) {
         const auto server = contracts::check(base, build, cat);
         CHECK(!server[0].fn && server[0].why.find("Pattern: ") == 0);  // listed, not in this image
         CHECK(!server[1].fn && server[1].why == "Untested build");      // hit: client builds only
@@ -475,7 +476,7 @@ void checkCatalog() {
     put(0x200 + 0x94F, {0x89, 0xB3, 0xBC, 0, 0, 0});
     auto real = contracts::check(nb, 1793791052, cat);
     CHECK(real[0].why.empty() && real[0].fn == nb + 0x800 && real[1].why.empty() && real[1].fn == nb + 0x200);
-    for (uint32_t build : {1793791038u, 1796113531u}) {
+    for (uint32_t build : {1793791038u, 1796113531u, 1796228137u}) {
         const auto realServer = contracts::check(nb, build, cat);
         CHECK(realServer[0].fn == nb + 0x800 && realServer[0].why.empty() && realServer[0].contract == build);
         CHECK(!realServer[1].fn && realServer[1].why == "Untested build");
