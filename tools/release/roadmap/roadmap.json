@@ -5292,6 +5292,65 @@
       ]
     },
     {
+      "version": "0.2.0-dev.32.16",
+      "status": "planned",
+      "title": "/build for admins, map pins and sturdier updates",
+      "summary": "Hosts and admins get Kiln's /build world edits without any extra mod, mods that slow or stop falls work in a game that joined a server, Remove on a mod's map pin takes that pin off your map, and mods can put their own entries in a crafting screen's top bar. Much more of what Kiln reads from the game now comes from the game itself or from Kiln's signature data, so game updates turn off less.",
+      "patch": true,
+      "features": [
+        {
+          "title": "/build without an extra mod",
+          "text": "Kiln adds /build itself: every dedicated server, and every game that hosts or plays offline, has Kiln's world edits (selection, schematics, shapes, props, undo) for hosts and admins, without a mod asking for them. Other players see no change.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
+          "title": "Fall mods in a joined game",
+          "text": "Mods that slow or stop falls, or forbid the glider, now work in a game that joined a server: the joined game's own falls are predicted with the mod's rules, not only applied by the server.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Remove on a mod's map pin",
+          "text": "Remove in the map's menu now removes a mod's marker pin from the player's map and leaves their own pins alone; the removal reaches the marker's owner, the mod that placed it.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mod entries in a crafting screen's top bar",
+          "text": "Navigation sessions let mods put their own entries in an NPC's or a station's crafting screen's top bar on game clients, for example one entry per survivor for a warehouse mod, moved through with Q/E, LB/RB or the mouse.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Sturdier after a game update",
+          "text": "Combat, health, player-vs-player, the shelter, action speed, skills, abilities, creature factions, sound scenes, path moves, biomes, taming, the altar limit, Kiln's own UI services and its dye, new-gear and crafting-stock hooks read the game's layout from the game itself or from Kiln's signature data. After a game update only what is missing turns off, and kiln.log says why.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "EMF and Shrouded Engine Tweaks support updates sooner",
+          "text": "The bundled EMF and Shrouded Engine Tweaks support find their game functions and fields through Kiln's signature data, so a game update that moves them needs a data update instead of new plugin code. EMF hit events name the weapon's item again.",
+          "area": "compat",
+          "kind": "improved"
+        },
+        {
+          "title": "New game builds verified sooner",
+          "text": "Porting Kiln to a new game build can mark it verified with only the unproven features held, recognises signature alternatives already in its data, and proposes qualifications where the game's code is unchanged.",
+          "area": "tools",
+          "kind": "improved"
+        },
+        {
+          "title": "kiln lint knows block-made items",
+          "text": "kiln lint no longer reports items that a mod's blocks make as missing in its data packs' looks and recipes; truly missing items and undeclared dependencies are still reported.",
+          "area": "tools",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33",
       "status": "planned",
       "title": "Attach, drive and move anything",
