@@ -45,6 +45,7 @@
 
 #include "knowledge_internal.h"
 #include "share_core.h"
+#include "../../core/src/owners_internal.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told a player's grants and revokes (G8)
 #include "nlohmann/json.hpp"
 #include "kiln_hook.hpp"
@@ -511,6 +512,11 @@ uint64_t new_state(uint32_t op, uint8_t type, uint64_t old, uint32_t value) {
 // changed (docs/re/quests.md 2.5); the game pays the list later in its knowledge update, after its query triggers.
 // Cutting the count back right after one apply takes exactly that apply's entries out (entries before it stay).
 std::atomic<uint64_t> g_xp_dropped{0}, g_xp_withheld{0};
+std::atomic<bool> g_xp_faulted{false};
+void xp_fault() {
+    g_xp_faulted = true;
+    g_xp_ok = false;  // only XP suppression is off; ordinary knowledge grants and catch-ups keep working
+}
 struct XpMark {
     void* sink = nullptr;
     uintptr_t list = 0;
@@ -527,23 +533,29 @@ XpMark xp_mark(void* sink) {
     return m;
 }
 // The entries added since `m` (0 when unknown). With `drop` they are taken back out: *dropped = true.
-uint32_t xp_since(const XpMark& m, bool drop, bool* dropped) {
+uint32_t xp_since(const XpMark& m, bool drop, bool* dropped, bool* known = nullptr) {
     *dropped = false;
+    if (known) *known = false;
     uintptr_t list = 0;
-    uint64_t now = 0;
+    uint64_t now = 0, cap = 0;
     if (!m.ok || !rd(reinterpret_cast<uintptr_t>(m.sink) + L.xp_list, &list) || list != m.list ||
-        !rd(list + L.xplist_count, &now) || now <= m.count)
+        !rd(list + L.xplist_count, &now) || !rd(list + L.xplist_cap, &cap) || now > cap || now < m.count)
         return 0;
     const uint64_t added = now - m.count;
-    if (drop && wr(list + L.xplist_count, m.count)) *dropped = true;
+    if (drop && added) {
+        if (!wr(list + L.xplist_count, m.count)) return 0;
+        *dropped = true;
+    }
+    if (known) *known = true;
     return static_cast<uint32_t>(std::min<uint64_t>(added, 0xffffffffu));
 }
 
 struct GrantDone {
-    bool ok = false;          // the game's apply ran (false: it faulted)
+    bool ok = false;          // the apply and its requested XP suppression succeeded
     bool xp_known = false;    // the XP list was read before and after
     uint32_t experience = 0;  // XP entries the apply queued
     bool dropped = false;     // ... and they were taken back out
+    const char* refusal = nullptr;  // XP suppression failed (not a fault of the game's apply)
 };
 // One grant through the game's per-operation apply (KnowledgeApplyOp: world twin, per-player apply, change list,
 // version, analytics, XP), inside the game's knowledge update. no_xp: its XP entries are taken back out.
@@ -557,11 +569,20 @@ GrantDone grant_op(uintptr_t reg, void* sink, KilnEntity target, uint32_t id, ui
     std::memcpy(op + 12, &ctx, 4);
     GrantDone d;
     const XpMark m = xp_mark(sink);
+    if (no_xp && !m.ok) {
+        xp_fault();
+        d.refusal = "not applied: the pending XP list could not be validated; XP suppression is off";
+        return d;
+    }
     if (!g_apply_op(reinterpret_cast<void*>(reg), sink, op)) return d;
-    d.ok = true;
-    d.xp_known = m.ok;
-    d.experience = xp_since(m, no_xp, &d.dropped);
+    d.experience = xp_since(m, no_xp, &d.dropped, &d.xp_known);
     if (d.dropped) g_xp_dropped.fetch_add(d.experience, std::memory_order_relaxed);
+    if (no_xp && !d.xp_known) {
+        xp_fault();
+        d.refusal = "the knowledge was applied, but its XP could not be safely removed (it may be paid); XP suppression is off";
+        return d;
+    }
+    d.ok = true;
     return d;
 }
 
@@ -589,19 +610,21 @@ void apply_request(uintptr_t reg, void* sink, const Req& q, Done& d) {
         return;
     }
     r.before = static_cast<uint32_t>(before);
-    bool xp_unknown = false;
     if (q.r.op == KILN_KNOW_OP_GRANT) {
         const bool no_xp = (q.r.flags & KILN_KNOW_REQ_NO_EXPERIENCE) != 0;
         const GrantDone g = grant_op(reg, sink, q.r.target, q.r.id, q.type, q.r.value, no_xp);
         if (!g.ok) {
-            r.status = KILN_ERR_INTERNAL;
-            res_reason(r, "the game's knowledge apply faulted");
-            g_changes_ok = false;
+            r.status = g.refusal ? KILN_ERR_UNAVAILABLE : KILN_ERR_INTERNAL;
+            res_reason(r, "%s", g.refusal ? g.refusal : "the game's knowledge apply faulted");
+            if (!g.refusal) g_changes_ok = false;
+            uint64_t after = before;
+            map_state(m, q.r.id, &after, &present);
+            r.after = static_cast<uint32_t>(after);
+            r.changed = r.after != r.before;
             return;
         }
         r.experience = static_cast<uint8_t>(std::min<uint32_t>(g.experience, 255));
         r.experience_dropped = g.dropped ? 1 : 0;
-        xp_unknown = no_xp && !g.xp_known;
     } else {
         const uint64_t ns = new_state(q.r.op, q.type, before, q.r.value);
         if (static_cast<uint32_t>(ns) != static_cast<uint32_t>(before)) {
@@ -631,8 +654,6 @@ void apply_request(uintptr_t reg, void* sink, const Req& q, Done& d) {
     if (!r.changed)
         res_reason(r, q.r.op == KILN_KNOW_OP_GRANT ? "no change (already set: the game only raises values)"
                                                    : "no change (the value was already that)");
-    else if (xp_unknown)
-        res_reason(r, "applied, but the pending XP list did not read: its XP (if any) was not taken out");
 }
 
 // ------------------------------------------------------------------------------------------- catch-ups --------
@@ -670,7 +691,18 @@ void run_catch_ups(uintptr_t reg, void* sink, uint32_t game_ops, uint32_t reques
             g_book.left(target, step);
             continue;
         }
-        const uint32_t i = target - 1;
+        uint8_t single = 0;
+        if (!rd(reg + L.single, &single)) {
+            share::say(c->st, "the player's knowledge block mode did not read");
+            share::finish(*c, KILN_KNOW_CATCHUP_FAILED, step);
+            continue;
+        }
+        // A single-player registry maps every valid entity to block 0 (as player_block does), not target - 1.
+        const uint32_t i = single ? 0 : target - 1;
+        if (i >= g_rec_seen.size()) {
+            g_book.left(target, step);
+            continue;
+        }
         share::wake(*c, g_applying.load(), g_rec_seen[i].load(), g_rec_gen[i].load(), step);
         share::record_again(*c, g_rec_gen[i].load());
         if (c->st.state != KILN_KNOW_CATCHUP_RUNNING) continue;
@@ -715,9 +747,9 @@ void run_catch_ups(uintptr_t reg, void* sink, uint32_t game_ops, uint32_t reques
                 }
                 const GrantDone d = grant_op(reg, sink, target, id, type, value, no_xp);
                 if (!d.ok) {
-                    g_changes_ok = false;
+                    if (!d.refusal) g_changes_ok = false;
                     g.outcome = share::Outcome::Fault;
-                    std::snprintf(g.why, sizeof g.why, "the game's knowledge apply faulted (id 0x%08x)", id);
+                    std::snprintf(g.why, sizeof g.why, "%s", d.refusal ? d.refusal : "the game's knowledge apply faulted");
                     return g;
                 }
                 uint64_t after = 0;
@@ -789,18 +821,19 @@ uint64_t hk_apply_player(void* reg, void* xp, const void* op, uint64_t player) {
     const uint32_t p = static_cast<uint32_t>(player);
     const uint64_t mask = g_guard_players.load(std::memory_order_acquire);
     if (p == 0 || p > 64 || !((mask >> (p - 1)) & 1)) return g_player_hook.call<uint64_t>(reg, xp, op, player);
-    const XpMark m = xp_mark(xp);
-    const uint64_t r = g_player_hook.call<uint64_t>(reg, xp, op, player);
     uint32_t id = 0;
-    if (m.ok && op && rd(reinterpret_cast<uintptr_t>(op), &id)) {
-        bool guarded = false;
-        {
-            std::lock_guard lock(g_guard_mu);
-            guarded = g_guard_ids[p - 1].contains(id);
-        }
-        bool dropped = false;
-        const uint32_t n = guarded ? xp_since(m, true, &dropped) : 0;
+    bool guarded = false;
+    if (op && rd(reinterpret_cast<uintptr_t>(op), &id)) {
+        std::lock_guard lock(g_guard_mu);
+        guarded = g_guard_ids[p - 1].contains(id);
+    }
+    const XpMark m = guarded ? xp_mark(xp) : XpMark{};
+    const uint64_t r = g_player_hook.call<uint64_t>(reg, xp, op, player);
+    if (guarded && g_xp_ok) {
+        bool dropped = false, known = false;
+        const uint32_t n = xp_since(m, true, &dropped, &known);
         if (dropped) g_xp_withheld.fetch_add(n, std::memory_order_relaxed);
+        if (!known) xp_fault();  // natural play still runs; never guess a count or leave the guard advertised as working
     }
     return r;
 }
@@ -834,6 +867,60 @@ void guard_player_left(KilnEntity player) {
     if (!any) return;
     for (uint32_t b = 0; b < 64; ++b)
         if (player == 0 || b + 1 == player) guard_rebuild_locked(b);
+}
+
+// Shared-progression state belongs to the calling owner, not to kiln-quests.dll's hook owner. Subscribe before
+// admission, then check liveness under the same lock the retiring callback takes (a racing late call cannot revive it).
+const KilnOwnersInternalApi* g_share_owners = nullptr;
+void KILN_CALL share_owner_retiring(KilnOwner owner, void*) {
+    {
+        std::lock_guard lock(g_cu_mu);
+        for (share::CatchUp* c : g_book.live())
+            if (c->owner == owner && !c->final()) {
+                g_book.cancel(c->id, g_step.load());
+                share::say(c->st, "the calling mod unloaded");
+            }
+        std::erase_if(g_cu_notes, [&](const GateNote& n) { return n.owner == owner; });
+        // Keep g_cu_live until Post retires the final statuses, including when this cancelled the last live one.
+    }
+    {
+        std::lock_guard lock(g_guard_mu);
+        uint64_t changed = 0;
+        for (auto it = g_guard_sets.begin(); it != g_guard_sets.end();) {
+            if (it->first.first == owner) {
+                changed |= 1ull << (it->first.second - 1);
+                it = g_guard_sets.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (uint32_t b = 0; b < 64; ++b)
+            if ((changed >> b) & 1) guard_rebuild_locked(b);
+    }
+}
+
+bool share_owner_ready() {
+    static std::once_flag once;
+    static bool ready = false;
+    std::call_once(once, [] {
+        g_share_owners = static_cast<const KilnOwnersInternalApi*>(g_api->service(kstr(KILN_OWNERS_INTERNAL_SERVICE), 1));
+        if (!g_share_owners || g_share_owners->header.size < offsetof(KilnOwnersInternalApi, grants) + sizeof(void*) ||
+            !g_share_owners->grants) return;
+        const auto* hooks = kiln::hooks_v2(g_api);
+        KilnHandle observer = 0;
+        if (!hooks || hooks->header.size < offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(void*) ||
+            !hooks->subscribe_owner_retiring ||
+            hooks->subscribe_owner_retiring(g_owner, &share_owner_retiring, nullptr, &observer) != KILN_OK) return;
+        ready = true;
+    });
+    return ready;
+}
+
+KilnResult share_owner_check(KilnOwner owner) {
+    if (!share_owner_ready()) return KILN_ERR_UNAVAILABLE;
+    if (!owner) return KILN_OK;
+    uint32_t grants = 0;
+    return g_share_owners->grants(owner, &grants);
 }
 
 kiln::RawHook g_apply_hook;
@@ -1601,10 +1688,8 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
                 const uintptr_t b = player_block(reg, e);
                 Shadow& sh = g_block_sh[i];
                 if (!b) {
-                    if (sh.valid) {
-                        sh = Shadow{};
-                        guard_player_left(e);  // the experience guard's ids of a player end with them
-                    }
+                    if (sh.valid) sh = Shadow{};
+                    guard_player_left(e);  // also when the player left before their first shadow was established
                     g_rec_seen[i] = false;
                     continue;
                 }
@@ -1638,6 +1723,11 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     static bool s_rows_on = true;  // the rows follow a fault of the in-step apply
     if (s_rows_on && !g_changes_ok) {
         s_rows_on = false;
+        report_share_rows();
+    }
+    static bool s_xp_rows_on = true;
+    if (s_xp_rows_on && g_xp_faulted) {
+        s_xp_rows_on = false;
         report_share_rows();
     }
     announce_held();
@@ -2128,8 +2218,10 @@ std::string share_reason() {
     std::string r;
     auto add = [&](const char* t) { r += r.empty() ? t : std::string("; ") + t; };
     if (!g_changes_ok) add("no in-step apply (quests.changes, or its detour is off): no grants without XP, no catch-ups, no guard");
+    else if (g_xp_faulted) add("the pending XP list could not be validated or safely cut: XP suppression and the guard are off");
     else if (!g_xp_ok) add("feature quests.grant_no_xp is off on this build: grants keep their XP, no guard");
     else if (g_guard_hook_state.load() < 0) add("the detour on the per-player apply could not be installed: no guard");
+    if (!share_owner_ready()) add("owner liveness or unload cleanup is unavailable: no catch-ups or experience guard");
     if (!g_objects_ok) add("feature quests.objects is off on this build: no object lists");
     return r;
 }
@@ -2140,8 +2232,8 @@ KilnResult KILN_CALL t_share_status(KilnKnowledgeShareStatus* out) {
     s.size = sizeof s;
     s.no_experience = g_changes_ok && g_xp_ok;
     s.objects = g_know_ok && g_objects_ok;
-    s.catch_up = g_changes_ok;
-    s.guard = g_changes_ok && g_xp_ok && F.apply_player && g_guard_hook_state.load() >= 0;
+    s.catch_up = g_changes_ok && share_owner_ready();
+    s.guard = g_changes_ok && g_xp_ok && F.apply_player && g_guard_hook_state.load() >= 0 && share_owner_ready();
     s.world_objects = t_object_count(KILN_KNOW_OBJECTS_WORLD);
     s.player_objects = t_object_count(KILN_KNOW_OBJECTS_PLAYER);
     s.queue_limit = share::queue_limit(static_cast<uint32_t>(L.queue_cap));
@@ -2164,11 +2256,15 @@ KilnResult KILN_CALL t_catchup_start(KilnOwner owner, const KilnKnowledgeCatchUp
     if (const KilnResult rc = share::Book::check(request); rc != KILN_OK) return rc;
     if (!g_know_ok || !g_changes_ok || !g_res_any.load()) return KILN_ERR_UNAVAILABLE;
     if ((request->flags & KILN_KNOW_CATCHUP_NO_EXPERIENCE) && !g_xp_ok) return KILN_ERR_UNAVAILABLE;
-    const uintptr_t reg = g_reg_any.load();
-    if (!reg || !player_block(reg, request->target)) return KILN_ERR_UNAVAILABLE;
+    if (!share_owner_ready()) return KILN_ERR_UNAVAILABLE;
     uint64_t id = 0;
     {
+        // Any thread: read the player's block under the lock world_reset takes after clearing g_reg_any, so the world
+        // stop cannot return (and the game free the registry) mid-read, and a stopped world is never admitted to.
         std::lock_guard lock(g_cu_mu);
+        const uintptr_t reg = g_reg_any.load();
+        if (!reg || !player_block(reg, request->target)) return KILN_ERR_UNAVAILABLE;
+        if (const KilnResult rc = share_owner_check(owner); rc != KILN_OK) return rc;
         if (const KilnResult rc = g_book.add(owner, request, g_step.load(), &id); rc != KILN_OK) return rc;
         g_cu_live = g_book.live_count();
     }
@@ -2196,6 +2292,7 @@ KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, cons
     if (player == 0 || player > 64 || count > share::kMaxEntries || (count && !ids)) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_know_ok || !g_changes_ok || !g_xp_ok || !F.apply_player || g_guard_hook_state.load() < 0) return KILN_ERR_UNAVAILABLE;
+    if (!share_owner_ready()) return KILN_ERR_UNAVAILABLE;
     const uintptr_t reg = g_reg_any.load();
     if (count && (!reg || !player_block(reg, player))) return KILN_ERR_UNAVAILABLE;
     if (count && g_guard_hook_state.load() == 0) {
@@ -2211,6 +2308,7 @@ KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, cons
     }
     const std::pair<KilnOwner, KilnEntity> key{owner, player};
     std::lock_guard lock(g_guard_mu);
+    if (const KilnResult rc = share_owner_check(owner); rc != KILN_OK) return rc;
     if (count) {
         std::vector<uint32_t> v(ids, ids + count);
         std::sort(v.begin(), v.end());
@@ -2232,12 +2330,13 @@ void report_share_rows() {
                   KilnStr{text.data(), text.size()});
     };
     const std::string why = "kiln.knowledge: " + share_reason();
+    if (g_xp_faulted) row("quests.grant_no_xp", false, KILN_CAP_REASON_FAULTED, why);
     // off since the load (a part did not resolve) or later (the in-step apply or the guard's detour faulted)
     const bool faulted = g_know_ok && g_changes_loaded && !g_changes_ok;
-    row("quests.catch_up", g_changes_ok.load(), faulted ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING, why);
-    const bool guard = g_changes_ok && g_xp_ok && F.apply_player && g_guard_hook_state.load() >= 0;
+    row("quests.catch_up", g_changes_ok && share_owner_ready(), faulted ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING, why);
+    const bool guard = g_changes_ok && g_xp_ok && F.apply_player && g_guard_hook_state.load() >= 0 && share_owner_ready();
     row("quests.experience_guard", guard,
-        faulted || g_guard_hook_state.load() < 0 ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING, why);
+        faulted || g_xp_faulted || g_guard_hook_state.load() < 0 ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING, why);
 }
 
 const KilnKnowledgeApi kTable = {

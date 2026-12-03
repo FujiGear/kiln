@@ -389,7 +389,7 @@ foreach (var o in Knowledge.Objects(KnowledgeObjectKind.Player))
 | `Knowledge.Objects(World\|Player)` | tick | `KnowledgeObjectInfo {Id, Kind, Type, Flags, ExpectedFlags, ExperienceId, SkillPoints, CatalogName, DisplayName, DisplayNameSource, PaysExperience}`: every static object of that map in the game's order (empty before a world loads). `DisplayName`: the journal quest's, step's or NPC's text when the id is one of theirs, else from the catalog name or the id (derived) |
 | `Knowledge.CatchUp(player, values, options?)` | any | raises the player to at least these values (`KnowledgeValue(Id, Value)`: Bool 1, a Counter's count, a Flags mask), 1 .. 65,536 ids. Returns a `KnowledgeCatchUp` (`Id`, `Player`, `Progress` any time, `Completion` on the tick thread, `Cancel()`) |
 | `KnowledgeCatchUpOptions` | | `SuppressExperience`; `StartNow` (do not wait for the character record); `GrantsPerStep` (0 = 256); `KeepQueueBelow` (a lower limit than `QueueLimit` for this one) |
-| `scope.WithholdExperience(ids)` | tick, a player scope | replaces this mod's guarded ids for the player (empty: none). The knowledge XP of those ids is taken out whenever they are set for that player. The ids end when the player leaves. `KilnUnavailableException` (`quests.experience_guard`) when the guard does not work here |
+| `scope.WithholdExperience(ids)` | tick, a player scope | replaces this mod's guarded ids for the player (empty: none). The knowledge XP of those ids is taken out whenever they are set for that player. The ids end when the player leaves, the world stops or this mod unloads. `KilnUnavailableException` (`quests.experience_guard`) when the guard does not work here |
 
 **How a catch-up runs.** It waits for the world's first knowledge update and for the player's character record (it
 arrives ~3.5 s after a join and is written straight into the map, which would undo grants made before it; up to 600
@@ -401,8 +401,18 @@ the target stay, so running the same catch-up again is safe; there are no "add" 
 grants stay below `QueueLimit` together with the game's operations and Kiln's requests (the limit the game's own queue
 keeps, less a margin), at most `GrantsPerStep` per catch-up; up to 64 catch-ups run at once, in turns. A catch-up ends
 `PlayerLeft` when the player's knowledge block is released and does not resume when they come back (start a new one: ids
-already reached cost no grant); `Failed` when the world stops or the game's apply faults. Grants applied before a cancel
-stay.
+already reached cost no grant); `Failed` when the world stops, the game's apply faults or requested XP suppression
+fails; `Cancelled` when its calling mod unloads. Grants applied before a cancel stay. `Cancel()` stops grants at once,
+but its completion task is settled by the next service tick, never by an off-tick caller. Only the last 64 final native
+statuses are retained; if a handle's status was evicted before its pump read it, completion is `Failed` with that reason
+instead of waiting forever.
+
+**XP-list failures.** Kiln validates both counts against their capacities and verifies that the same pending list
+survived the apply. A grant requesting no XP refuses before applying if its list cannot be marked. If the list changes,
+is invalid or cannot be cut after the apply, the result is not successful: its reason explicitly says that knowledge
+was already applied and XP may still be paid. Kiln never guesses a count or rolls back game progress; only XP suppression
+and the experience guard turn off, with a `ShareStatus.Reason`. Ordinary grants and catch-ups without suppression remain
+available. A guard failure during natural play likewise turns the guard off and leaves the game's own operation intact.
 
 **What is not there, and why.**
 - No callback that runs inside the game's step for every XP gain (`return false` to cancel): managed code in the game's

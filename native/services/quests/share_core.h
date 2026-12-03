@@ -187,6 +187,9 @@ bool run(CatchUp& c, uint32_t& grants, uint32_t& checks, uint64_t step, LookFn&&
                 ++c.cursor;
                 continue;
             }
+            // Do not cache a Counter's delta without a grant budget: the player's value can rise before next step.
+            // Keep cur_active false so the next turn reads and plans it again.
+            if (!mine) break;
             ++c.st.raised;
             c.cur_type = l.type;
             c.cur_next = 0;

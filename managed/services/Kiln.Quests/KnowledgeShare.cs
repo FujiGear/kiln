@@ -89,7 +89,8 @@ public enum KnowledgeCatchUpState
     Cancelled = 3,
     /// <summary>The player left (final; it does not resume when they come back: start a new one).</summary>
     PlayerLeft = 4,
-    /// <summary>The world stopped or the game's apply faulted (final; see the reason).</summary>
+    /// <summary>The world stopped, the game's apply or XP suppression failed, or the native final status was no longer
+    /// retained before it was read (final; see the reason).</summary>
     Failed = 5,
 }
 
@@ -146,7 +147,7 @@ public sealed unsafe class KnowledgeCatchUp
     {
         var s = KnowledgeNative.Share(KnowledgeNative.T);
         if (s == null || s->CatchUpCancel(Id) != KnowledgeNative.Ok) return false;
-        Poll();
+        // Cancel is any-thread; task continuations belong to the service tick, not to this caller.
         return true;
     }
 
@@ -159,7 +160,14 @@ public sealed unsafe class KnowledgeCatchUp
         if (s == null) return null;
         KnowledgeNative.CatchUpStatus st = default;
         st.Size = (uint)sizeof(KnowledgeNative.CatchUpStatus);
-        if (s->CatchUpStatusFn(Id, &st) != KnowledgeNative.Ok) return null;
+        var rc = s->CatchUpStatusFn(Id, &st);
+        if (rc == KnowledgeNative.NotFound)
+            return _last = _last.IsFinal ? _last : _last with
+            {
+                State = KnowledgeCatchUpState.Failed,
+                Reason = "the native catch-up status is no longer retained (only the last 64 final statuses are kept)",
+            };
+        if (rc != KnowledgeNative.Ok) return null;
         return _last = new KnowledgeCatchUpProgress((KnowledgeCatchUpState)st.State, (int)st.Entries, (int)st.Reached,
             (int)st.Raised, (int)st.Skipped, (int)st.Applied, (int)st.Failed, (int)st.ExperienceDropped, (int)st.Steps,
             KnowledgeNative.Text(st.Reason, 128));
@@ -230,8 +238,8 @@ public sealed partial class KnowledgeScope
     /// <summary>The XP of these ids is withheld for this player during play: when one of them is set for the player (by
     /// their own play, the game's triggers or a grant), the game's knowledge XP for it is taken out before it is paid.
     /// Replaces this mod's ids for the player (an empty list: none); other mods' ids count too. Only the knowledge's own
-    /// XP: quest rewards and other XP are not touched. The ids are dropped when the player leaves: set them again at the
-    /// next join. Tick thread, a player scope. Since 0.2.0-dev.32.13.</summary>
+    /// XP: quest rewards and other XP are not touched. The ids are dropped when this mod unloads or the player leaves:
+    /// set them again at the next join. Tick thread, a player scope. Since 0.2.0-dev.32.13.</summary>
     /// <param name="ids">The knowledge ids.</param>
     /// <exception cref="InvalidOperationException">The world scope.</exception>
     /// <exception cref="KilnUnavailableException">The guard does not work on this build (capability

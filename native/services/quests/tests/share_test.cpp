@@ -150,7 +150,7 @@ static void catch_up() {
 
     // per_step 2: step 1 grants 10 and 11; step 2 the flags 0, 1; step 3 flag 3, then 13 reached, 14 skipped -> DONE
     CHECK(step(*c, f, 100));
-    CHECK(f.values[10] == 1 && f.values[11] == 5 && c->st.applied == 2 && c->st.reached == 2 && c->st.raised == 3);
+    CHECK(f.values[10] == 1 && f.values[11] == 5 && c->st.applied == 2 && c->st.reached == 2 && c->st.raised == 2);
     CHECK(step(*c, f, 100));
     CHECK(f.values[12] == 0x7 && c->st.applied == 4 && c->st.reached == 2);
     CHECK(step(*c, f, 100, kChecksPerStep, 120));
@@ -186,7 +186,7 @@ static void budgets_and_checks() {
     grants = 1000, checks = 7;
     run(*c, grants, checks, 3, [&](uint32_t id) { return f.look(id); },
         [&](uint32_t id, uint8_t t, uint32_t v, bool nx) { return f.apply(id, t, v, nx); });
-    CHECK(checks == 0 && c->st.reached == 29 && c->st.applied == 14 && c->st.state == KILN_KNOW_CATCHUP_RUNNING);
+    CHECK(checks == 0 && c->st.reached == 28 && c->st.applied == 14 && c->st.state == KILN_KNOW_CATCHUP_RUNNING);
     // the per-step default (256) and the whole set
     while (c->st.state == KILN_KNOW_CATCHUP_RUNNING) step(*c, f, 1000);
     CHECK(c->st.state == KILN_KNOW_CATCHUP_DONE && c->st.applied == 50 && c->st.reached == 100);
@@ -224,6 +224,20 @@ static void meanwhile_and_failures() {
     f.values[20] |= 0x2;  // gained meanwhile
     step(*c, f, 10);
     CHECK(f.values[20] == 0x7 && c->st.applied == 2 && c->st.state == KILN_KNOW_CATCHUP_DONE);
+
+    // A Counter whose turn was reached with no grant budget must re-read before applying next step.
+    Fake counter;
+    counter.objects = {{1, {KILN_KNOW_BOOL, 0}}, {2, {KILN_KNOW_COUNTER, 0}}};
+    std::vector<KilnKnowledgeEntry> ce = {{1, 1}, {2, 10}};
+    Book counters;
+    auto cr = request(ce, 0, 1);
+    counters.add(1, &cr, 0, nullptr);
+    auto* cc = counters.live()[0];
+    wake(*cc, true, true, 1, 1);
+    step(*cc, counter, 10);
+    counter.values[2] = 7;  // earned while the catch-up waited for the next step
+    step(*cc, counter, 10);
+    CHECK(counter.values[2] == 10 && cc->st.applied == 2 && cc->st.raised == 2);
 
     // a grant that does not raise the value: counted, reason kept, the catch-up goes on and ends DONE
     Fake s;

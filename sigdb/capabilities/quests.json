@@ -564,7 +564,7 @@
             "quests/xplist.count",
             "quests/xplist.capacity"
           ],
-          "at": "native/services/quests/knowledge.cpp:537"
+          "at": "native/services/quests/knowledge.cpp:546"
         }
       ],
       "api": [
@@ -616,7 +616,8 @@
       "inputs": {
         "capabilities": [
           "quests.changes",
-          "quests.knowledge"
+          "quests.knowledge",
+          "hooks.owner_cleanup"
         ]
       },
       "writes": [
@@ -626,7 +627,7 @@
             "quests/KnowledgeApplyQueue",
             "quests/KnowledgeApplyOp"
           ],
-          "at": "native/services/quests/knowledge.cpp:715"
+          "at": "native/services/quests/knowledge.cpp:748"
         }
       ],
       "api": [
@@ -653,14 +654,15 @@
       "inputs": {
         "capabilities": [
           "quests.changes",
-          "quests.grant_no_xp"
+          "quests.grant_no_xp",
+          "hooks.owner_cleanup"
         ]
       },
       "hooks": [
         {
           "symbol": "quests/KnowledgeApplyPlayer",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:2201"
+          "at": "native/services/quests/knowledge.cpp:2299"
         }
       ],
       "writes": [
@@ -674,7 +676,7 @@
             "quests/xplist.count",
             "quests/xplist.capacity"
           ],
-          "at": "native/services/quests/knowledge.cpp:801"
+          "at": "native/services/quests/knowledge.cpp:834"
         }
       ],
       "api": [

@@ -77,10 +77,20 @@ public sealed unsafe class KnowledgeShareTests
 
             Assert.True(c.Cancel());
             Assert.Equal(1, _cancels);
+            Assert.False(c.Completion.IsCompleted);  // Cancel can run off-tick: only the service pump completes the task
+            Assert.True(c.Poll());
             Assert.True(c.Completion.IsCompleted);
             Assert.Equal(KnowledgeCatchUpState.Cancelled, c.Completion.Result.State);
             Assert.True(c.Completion.Result.IsFinal);
             Assert.False(c.Cancel());   // final already
+
+            // A final native status may be evicted after 64 later completions before this pump runs.
+            // The task must fail explicitly, not wait forever on a result that can never reappear.
+            var forgotten = new KnowledgeCatchUp(99, new EntityId(1), 3);
+            Assert.True(forgotten.Poll());
+            Assert.True(forgotten.Completion.IsCompleted);
+            Assert.Equal(KnowledgeCatchUpState.Failed, forgotten.Completion.Result.State);
+            Assert.Contains("retained", forgotten.Completion.Result.Reason);
 
             field.SetValue(null, null);   // kiln.knowledge went away: the last progress stays readable
             Assert.Equal(KnowledgeCatchUpState.Cancelled, c.Progress.State);

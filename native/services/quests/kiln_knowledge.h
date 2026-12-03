@@ -138,7 +138,10 @@ enum { KILN_KNOW_REQ_UNCHECKED = 1 }; /* flags: a GRANT goes to the game's apply
  * (a player object with experienceGainId whose value changed) is taken back out of the step's pending XP list before the
  * game pays it; KilnKnowledgeResult.experience_dropped says so. XP queued before or after it stays (kills, the game's
  * own knowledge, what the grant's query triggers unlock later in the step). Needs the in-step apply and feature
- * quests.grant_no_xp: submit answers KILN_ERR_UNAVAILABLE without them (share_status says why). */
+ * quests.grant_no_xp: submit answers KILN_ERR_UNAVAILABLE without them (share_status says why). If the pending list
+ * cannot be validated before the apply, the grant is refused without applying. If validation or the cut fails after
+ * applying, the result is UNAVAILABLE with a reason that knowledge may have changed and XP may be paid; only XP
+ * suppression and the guard turn off, never an invented rollback or a guessed count. */
 enum { KILN_KNOW_REQ_NO_EXPERIENCE = 2 };
 
 typedef struct KilnKnowledgeRequest {
@@ -488,11 +491,12 @@ enum {
                                           arrives while it runs makes it check every id again. */
     KILN_KNOW_CATCHUP_RUNNING = 1,
     KILN_KNOW_CATCHUP_DONE = 2,        /* every id was reached (final) */
-    KILN_KNOW_CATCHUP_CANCELLED = 3,   /* catchup_cancel (final; grants applied before it stay) */
+    KILN_KNOW_CATCHUP_CANCELLED = 3,   /* catchup_cancel or its owner unloaded (final; grants applied before it stay) */
     KILN_KNOW_CATCHUP_PLAYER_LEFT = 4, /* the player left (their knowledge block was released): it never resumes, also
                                           not when they join again (start a new one then: ids already reached cost no
                                           grant) (final) */
-    KILN_KNOW_CATCHUP_FAILED = 5,      /* the world stopped, or the game's apply faulted (final; reason) */
+    KILN_KNOW_CATCHUP_FAILED = 5,      /* the world stopped, the game's apply faulted, or its requested XP suppression
+                                          failed (final; reason) */
 };
 
 typedef struct KilnKnowledgeCatchUpRequest {
@@ -659,7 +663,9 @@ typedef struct KilnKnowledgeApi {
      *   entry the game's per-player knowledge apply queues for one of these ids for that player is taken back out before
      *   the game pays it, whatever made the change (the player's own play, the game's triggers, a Kiln grant). Only the
      *   knowledge's own experienceGainId: quest rewards and other XP are not touched. The ids of every owner count; they
-     *   are dropped when the player leaves. Tick thread. INVALID_ARGUMENT: player 0 or above 64, count above 65536, ids
+     *   are dropped when the player leaves, the world stops or that owner unloads. Catch-ups are cancelled on owner
+     *   unload too; catchup_start and experience_guard refuse revoked owners (REVOKED) or missing owner cleanup
+     *   (UNAVAILABLE). Tick thread. INVALID_ARGUMENT: player 0 or above 64, count above 65536, ids
      *   null with a count; UNAVAILABLE: no quests.grant_no_xp, the detour on the per-player apply (installed at the first
      *   non-empty call) failed, or the player is not in game. */
     KilnResult(KILN_CALL* share_status)(KilnKnowledgeShareStatus* out);                                            /* +264 */
