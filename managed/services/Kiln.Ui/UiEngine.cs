@@ -633,6 +633,7 @@ internal static unsafe class UiEngine
     internal static void ResetCaptureForTests()
     {
         _remapping = null;
+        _keysDrawn = false;  // a test that drew the Keys page without the frame's end (KeyRemapTests reads the next frame)
         _box = null;
         _boxDrawn = false;
         _boxEnded = null;
