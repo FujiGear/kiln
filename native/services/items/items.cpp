@@ -2342,8 +2342,11 @@ void resolve() {
              "held: the op record's captures (items/op.*) are missing or outside the record; moves, transfers and payments "
              "stay on");
     sym("items/GuidToItemId", &E.guid_to_id);
-    if (feat("items.recipe") && !(sym("items/RecipeApply", &E.recipe_apply) && sym("content/RecipeFind", &E.recipe_find)))
+    if (feat("items.recipe") && !(sym("items/RecipeApply", &E.recipe_apply) && sym("content/RecipeFind", &E.recipe_find) &&
+                                  resolve_recipe_layout(true, cst, &E.recipe_layout))) {
         E.recipe_apply = nullptr;
+        LOGW("recipe-result gives held: their recipe/station-argument layout or functions did not resolve; other item actions stay on");
+    }
     // Shared by the transaction checks, reading, the scan and the catalog.
     const bool common = sym("items/ComponentMapFind", &E.component_map_find) && sym("GetComponent", &E.get_component) &&
                         cst("items/registry.components", &E.registry_components) &&

@@ -29,6 +29,13 @@ a fill answers `Unavailable`). Moves, transfers, sorting, and dye, craft and loc
 says which captures were refused. This is a partial literal migration: setup-block layouts, other component layouts and hook
 qualification bytes still have separate guards and remaining backlog.
 
+### Recipe-result arguments
+
+The second literal batch also captures the recipe's workshop, station-level and NPC requirements, plus the NPC fields
+of the station argument synthesized by `Items.GiveRecipeResult`. These checks belong only to `items.recipe`: a missing
+capture refuses recipe-result gives, not ordinary gives, takes, moves, equipment or other transaction users. The
+synthesized argument is bounds-checked before the transaction starts. No mod call shape changes.
+
 ## Persistent player storage (since 0.2.0-dev.30.7)
 
 `Items.RegisterPlayerStorage` registers an independent inventory for each player, persisted by Kiln.Saves and paired

@@ -716,6 +716,17 @@ probes are anchored in items' hash-map readers, so they are inputs of `repl.filt
 rejects invalid captured displacements and state-index regions outside its scratch. When porting, run
 `native/services/repl/tests/layout_sigdb_test.py --exe <copy>` for each supported executable; it checks
 historical-value parity and that each lost anchor holds exactly its readers, without installed-game defaults.
+The second items batch captures station payment/fill fields from InventoryTxInit, player-source fields from
+BaseStockForPlayer and its permissions accessor, the cost-stack count from InventoryPay, and recipe-result argument
+fields from RecipeApply's requirements checker. These are independent service-local layout checks, except the recipe
+requirements, which belong only to `items.recipe`, and the player-record fields, which the four link features that check
+a link's player (`crafting.sources`, `items.lock_sources`, `crafting.respec_sources`, `crafting.build_sources`) list.
+Do not add their dependencies to `items.transaction`, `stations.read` or the shared `stations.fill` primitive: those
+also serve unrelated readers. Every capture has a reader, and every layout query follows that reader's own feature
+check. The negative tests in
+`native/services/items/tests/station_layout_sigdb_test.py` require the exact feature set held by each lost probe;
+`station_layout_runtime_test.sh` checks reader-local refusals, independent groups and that disabled features query no
+layout constants. The all-build value and existing-feature parity proof is separate from these negative cases.
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
