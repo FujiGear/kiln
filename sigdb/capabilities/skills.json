@@ -206,6 +206,106 @@
       "confidence": "checked",
       "note": "copies G38UiPlayData and g38_skilltree::SkillTree (world singletons by name) under SEH; reads only."
     },
+    "kiln.skills.canvas": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.skills.canvas",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "skills.canvas"
+        ]
+      },
+      "api": [
+        "SkillTreeCanvas.Available",
+        "SkillTreeCanvas.IsOpen",
+        "SkillTreeCanvas.View",
+        "SkillTreeCanvas.Nodes",
+        "SkillTreeCanvas.FindNodes",
+        "SkillTreeCanvas.Highlight",
+        "SkillTreeCanvas.CenterOn",
+        "SkillTreeCanvas.PanBy"
+      ],
+      "evidence": [
+        "native/services/skills/canvas.cpp:401-424",
+        "native/core/abi/services/kiln_skills_canvas.h:1-40"
+      ],
+      "confidence": "checked",
+      "note": "the table of the game's skill-tree page: state and nodes answer from Kiln's copy (reads); glide, the one write, checks skills.canvas in code and refuses while it is off, so that row carries it (class 4)."
+    },
+    "skills.canvas": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.skills.canvas",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "skills/TreePage",
+          "mode": "steer",
+          "at": "native/services/skills/canvas.cpp:415"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the page's view glide (from, centre, target, start time), as GreeneyeDS Find writes it, at the page's next draw",
+          "via": [
+            "skills/TreePage",
+            "ui/UiApp"
+          ],
+          "constants": [
+            "skills/canvas.from",
+            "skills/canvas.centre",
+            "skills/canvas.target",
+            "skills/canvas.glide_start",
+            "skills/canvas.app_time",
+            "skills/canvas.time_now"
+          ],
+          "at": "native/services/skills/canvas_logic.h:189"
+        },
+        {
+          "what": "an empty probe layer of Kiln's own with one named widget, opened and closed to find the UI system (Find's probe)",
+          "via": [
+            "skills/UiLayerBegin",
+            "ui/UiScopeOpen",
+            "skills/UiScopeClose",
+            "skills/UiLayerEnd"
+          ],
+          "constants": [
+            "skills/canvas.probe_order",
+            "skills/probe.layer_full",
+            "skills/probe.layer_index",
+            "skills/probe.layer_flags",
+            "skills/probe.text_len",
+            "skills/probe.text_hash",
+            "skills/probe.text_size",
+            "ui/scope.node",
+            "skills/canvas.node_system"
+          ],
+          "at": "native/services/skills/canvas.cpp:150"
+        }
+      ],
+      "api": [
+        "SkillTreeCanvas.Available",
+        "SkillTreeCanvas.IsOpen",
+        "SkillTreeCanvas.View",
+        "SkillTreeCanvas.Nodes",
+        "SkillTreeCanvas.FindNodes",
+        "SkillTreeCanvas.Highlight",
+        "SkillTreeCanvas.CenterOn",
+        "SkillTreeCanvas.PanBy"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/skills-canvas.json:1-5",
+        "native/services/skills/canvas.cpp:205-252",
+        "native/services/skills/canvas_logic.h:99-189"
+      ],
+      "confidence": "checked",
+      "note": "from GreeneyeDS' Find (find-enshrouded, MIT): walks the UI system's state store for the tree and canvas blocks by their per-build hashes and sizes, copies the view and node records under SEH; qualified only on client 27063612 (the build Find's offsets are for). Not run in a game here."
+    },
     "skills.functions": {
       "kind": "sigdb-feature",
       "sides": [

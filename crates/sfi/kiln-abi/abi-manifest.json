@@ -8190,6 +8190,65 @@
       },
       "sha256": "0991501296daedc9947d3064326c754f9eb2352cbbdca21f0c6c4ea67b333094"
     },
+    "native/core/abi/services/kiln_skills_canvas.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnSkillsCanvasApi": {
+          "align": 8,
+          "fields": {
+            "cancel": 32,
+            "glide": 24,
+            "header": 0,
+            "nodes": 16,
+            "state": 8
+          },
+          "size": 40
+        },
+        "KilnSkillsCanvasNode": {
+          "align": 4,
+          "fields": {
+            "id": 0,
+            "type": 4,
+            "x": 8,
+            "y": 12
+          },
+          "size": 16
+        },
+        "KilnSkillsCanvasState": {
+          "align": 8,
+          "fields": {
+            "age_ms": 80,
+            "centre_x": 12,
+            "centre_y": 16,
+            "copies": 72,
+            "detail": 96,
+            "draws": 64,
+            "glide_waiting": 7,
+            "glides_done": 88,
+            "glides_dropped": 92,
+            "middle_x": 36,
+            "middle_y": 40,
+            "nodes": 60,
+            "on": 4,
+            "open": 5,
+            "pivot_x": 28,
+            "pivot_y": 32,
+            "reading": 6,
+            "scaled_x": 20,
+            "scaled_y": 24,
+            "size": 0,
+            "view_h": 56,
+            "view_w": 52,
+            "view_x": 44,
+            "view_y": 48,
+            "zoom": 8
+          },
+          "size": 224
+        }
+      },
+      "sha256": "6d4c51126dc1ce3d7c73963753ab251c90cdc8d98f18bbf41bf4ce6106c60d25"
+    },
     "native/core/abi/services/kiln_skills_client.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -12743,7 +12802,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "3caf769fa6b494ed8b6d9d97bfe842a74e7648a64d31dea153622cded838b85b",
+    "src/layout.rs": "e3e57f64c0354a8c43ba502975e5ec14ec5c98bb0c988297f80cc59231543c6c",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12822,6 +12881,7 @@
     "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
     "src/services/kiln_screen.rs": "032f65c777b06cad73efa46a9e2d7ca01ee41e65b6582507951b855bd387ae4b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
+    "src/services/kiln_skills_canvas.rs": "f8b8f9b8c336e37e3a118dd2840c037490c38e1464722b923feaadc9088c5db3",
     "src/services/kiln_skills_client.rs": "77c319c395ef94591f37bfb76a007a25a5b8a3f8f971a9613fb01bf133de21ed",
     "src/services/kiln_spawn.rs": "d56698a9050177b57c854b109d32e0c359a12a8fd72f5161bd327aa36837a0a9",
     "src/services/kiln_station_menus.rs": "f9755639d612efc6c34785105f36e6798337387dfe8a642b78ca413a1e70cac8",
@@ -12859,7 +12919,7 @@
     "src/services/kiln_world.rs": "320641b9898417e32464aa8cb2e2941a654cf0677c6627c766dcf17af93d259d",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "ea91052b588ae08f2750bd3ab4789a5fe948537c1535565f0469a711efbaa4bb"
+    "src/services/mod.rs": "5e65f457cd19be92837d4bc5e30224a1ab53da5e9579e117825a433e1fc0152b"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
