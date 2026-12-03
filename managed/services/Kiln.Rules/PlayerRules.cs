@@ -1004,13 +1004,21 @@ public enum ActiveAltarPlacementRules : uint
     None = 0,
     /// <summary>Refuse ordinary placements whose known bounds are not fully inside one active Flame Altar's area.</summary>
     RequireFullCoverage = 1 << 0,
+    /// <summary>Waive the placement refusal for the game's no-build zones.</summary>
     IgnoreNoBuildZones = 1 << 1,
+    /// <summary>Allow placements inside the Shroud.</summary>
     BuildInShroud = 1 << 2,
+    /// <summary>Waive the placement refusal while enemies are nearby.</summary>
     IgnoreEnemiesNearby = 1 << 3,
+    /// <summary>Waive the placement refusal for a spot too far from the player.</summary>
     IgnoreTooFarAway = 1 << 4,
+    /// <summary>Waive the placement refusal for an occupied area.</summary>
     IgnoreAreaOccupied = 1 << 5,
+    /// <summary>Waive the placement refusal for a surface that is too steep.</summary>
     IgnoreSurfaceAngle = 1 << 6,
+    /// <summary>Waive the placement refusal for an unsuitable terrain material.</summary>
     IgnoreTerrainMaterial = 1 << 7,
+    /// <summary>Allow placements in water.</summary>
     BuildInWater = 1 << 8,
     /// <summary>Waive the placement refusal for the water source count.</summary>
     IgnoreWaterSourceLimit = 1 << 9,

@@ -1,6 +1,6 @@
 # Ui (Kiln.Ui): part 2 of 3
 
-## RenderTexture `upcoming` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
+## RenderTexture `0.2.42` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
 - `Capture(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Asks for one capture of `area` (default: the whole picture) at Kiln's next overlay frame (a frame the budget has...
 - `CaptureEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Like `RenderTexture.Capture`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
 - `Captures { get; } -> long` — Captures completed into it.
@@ -22,13 +22,13 @@
 - `TryReadPixels(Span<byte> rgba) -> bool` — `RenderTexture.ReadPixels` into `rgba` (at least `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes); false...
 - `Width { get; } -> int` — Width in pixels (1..4096), fixed at creation.
 
-## RenderTextureReason `upcoming` — Why a `RenderTexture` is in its state, or why a capture was refused (`RenderTexture.Capture`).
+## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture was refused (`RenderTexture.Capture`).
 enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit
 
-## RenderTextureState `upcoming` — A `RenderTexture`'s state.
+## RenderTextureState `0.2.42` — A `RenderTexture`'s state.
 enum: Waiting, Ready, Ended, Failed, Unavailable
 
-## RenderTextureStats `upcoming` — `Render.TextureStats`: the render textures of every mod.
+## RenderTextureStats `0.2.42` — `Render.TextureStats`: the render textures of every mod.
 - `RenderTextureStats()`
 - `RenderTextureStats(bool Available, int Live, int Pending, long Bytes, long Captures, long Deferred, string Detail)`
 - `Available { get; init; } -> bool` — Textures and captures work now (`Render.TextureCapability`'s native side).

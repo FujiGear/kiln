@@ -232,9 +232,41 @@ Kiln.VoxelSightResult.Reason.init -> void
 Kiln.VoxelSightResult.Visible.get -> bool
 Kiln.VoxelSightResult.Visible.init -> void
 Kiln.VoxelSightResult.VoxelSightResult(bool Ok, string? Reason, bool Visible, Kiln.VoxelRayHit? Obstruction) -> void
+Kiln.WaterAreaReading
+Kiln.WaterAreaReading.<Clone>$() -> Kiln.WaterAreaReading!
+Kiln.WaterAreaReading.Deconstruct(out bool Ok, out string? Reason, out System.Collections.Generic.IReadOnlyList<Kiln.WaterReading!>! Samples, out int Points) -> void
+Kiln.WaterAreaReading.Equals(Kiln.WaterAreaReading? other) -> bool
+Kiln.WaterAreaReading.Ok.get -> bool
+Kiln.WaterAreaReading.Ok.init -> void
+Kiln.WaterAreaReading.Points.get -> int
+Kiln.WaterAreaReading.Points.init -> void
+Kiln.WaterAreaReading.Reason.get -> string?
+Kiln.WaterAreaReading.Reason.init -> void
+Kiln.WaterAreaReading.Samples.get -> System.Collections.Generic.IReadOnlyList<Kiln.WaterReading!>!
+Kiln.WaterAreaReading.Samples.init -> void
+Kiln.WaterAreaReading.WaterAreaReading(bool Ok, string? Reason, System.Collections.Generic.IReadOnlyList<Kiln.WaterReading!>! Samples, int Points) -> void
+Kiln.WaterReading
+Kiln.WaterReading.<Clone>$() -> Kiln.WaterReading!
+Kiln.WaterReading.At.get -> Kiln.WorldPosition
+Kiln.WaterReading.At.init -> void
+Kiln.WaterReading.Deconstruct(out bool Ok, out string? Reason, out Kiln.WorldPosition At, out bool Wet, out bool SurfaceFound, out double Depth) -> void
+Kiln.WaterReading.Depth.get -> double
+Kiln.WaterReading.Depth.init -> void
+Kiln.WaterReading.Equals(Kiln.WaterReading? other) -> bool
+Kiln.WaterReading.Ok.get -> bool
+Kiln.WaterReading.Ok.init -> void
+Kiln.WaterReading.Reason.get -> string?
+Kiln.WaterReading.Reason.init -> void
+Kiln.WaterReading.SurfaceFound.get -> bool
+Kiln.WaterReading.SurfaceFound.init -> void
+Kiln.WaterReading.WaterReading(bool Ok, string? Reason, Kiln.WorldPosition At, bool Wet, bool SurfaceFound, double Depth) -> void
+Kiln.WaterReading.Wet.get -> bool
+Kiln.WaterReading.Wet.init -> void
 const Kiln.Queries.MaxEntities = 4096 -> int
 const Kiln.Queries.MaxPathDistance = 200 -> double
 const Kiln.Queries.MaxRayLength = 256 -> double
+const Kiln.Queries.MaxWaterPoints = 1024 -> int
+const Kiln.Queries.MaxWaterRise = 16 -> double
 override Kiln.DoorStateResult.Equals(object? obj) -> bool
 override Kiln.DoorStateResult.GetHashCode() -> int
 override Kiln.DoorStateResult.ToString() -> string!
@@ -271,6 +303,12 @@ override Kiln.VoxelSightOptions.ToString() -> string!
 override Kiln.VoxelSightResult.Equals(object? obj) -> bool
 override Kiln.VoxelSightResult.GetHashCode() -> int
 override Kiln.VoxelSightResult.ToString() -> string!
+override Kiln.WaterAreaReading.Equals(object? obj) -> bool
+override Kiln.WaterAreaReading.GetHashCode() -> int
+override Kiln.WaterAreaReading.ToString() -> string!
+override Kiln.WaterReading.Equals(object? obj) -> bool
+override Kiln.WaterReading.GetHashCode() -> int
+override Kiln.WaterReading.ToString() -> string!
 static Kiln.DoorStateResult.operator !=(Kiln.DoorStateResult? left, Kiln.DoorStateResult? right) -> bool
 static Kiln.DoorStateResult.operator ==(Kiln.DoorStateResult? left, Kiln.DoorStateResult? right) -> bool
 static Kiln.Doors.State(Kiln.EntityId door) -> Kiln.DoorStateResult!
@@ -285,6 +323,10 @@ static Kiln.Queries.GroundBelow(Kiln.WorldPosition from, double maxDown = 100, b
 static Kiln.Queries.RaycastVoxels(Kiln.WorldPosition from, Kiln.WorldPosition to, byte realm = 0) -> Kiln.VoxelRayResult!
 static Kiln.Queries.RequestPath(Kiln.QueryPathRequest! request) -> Kiln.QueryPathTicket!
 static Kiln.Queries.VoxelLineOfSight(Kiln.EntityId from, Kiln.EntityId to, Kiln.VoxelSightOptions? options = null) -> Kiln.VoxelSightResult!
+static Kiln.Queries.WaterArea(Kiln.WorldPosition center, double halfExtent, double spacing, double maxRise = 0) -> Kiln.WaterAreaReading!
+static Kiln.Queries.WaterAt(Kiln.WorldPosition at) -> Kiln.WaterReading!
+static Kiln.Queries.WaterAvailable.get -> bool
+static Kiln.Queries.WaterDepth(Kiln.WorldPosition at, double maxRise = 4) -> Kiln.WaterReading!
 static Kiln.QueryCancelResult.operator !=(Kiln.QueryCancelResult? left, Kiln.QueryCancelResult? right) -> bool
 static Kiln.QueryCancelResult.operator ==(Kiln.QueryCancelResult? left, Kiln.QueryCancelResult? right) -> bool
 static Kiln.QueryPathPoint.operator !=(Kiln.QueryPathPoint? left, Kiln.QueryPathPoint? right) -> bool
@@ -305,3 +347,7 @@ static Kiln.VoxelSightOptions.operator !=(Kiln.VoxelSightOptions? left, Kiln.Vox
 static Kiln.VoxelSightOptions.operator ==(Kiln.VoxelSightOptions? left, Kiln.VoxelSightOptions? right) -> bool
 static Kiln.VoxelSightResult.operator !=(Kiln.VoxelSightResult? left, Kiln.VoxelSightResult? right) -> bool
 static Kiln.VoxelSightResult.operator ==(Kiln.VoxelSightResult? left, Kiln.VoxelSightResult? right) -> bool
+static Kiln.WaterAreaReading.operator !=(Kiln.WaterAreaReading? left, Kiln.WaterAreaReading? right) -> bool
+static Kiln.WaterAreaReading.operator ==(Kiln.WaterAreaReading? left, Kiln.WaterAreaReading? right) -> bool
+static Kiln.WaterReading.operator !=(Kiln.WaterReading? left, Kiln.WaterReading? right) -> bool
+static Kiln.WaterReading.operator ==(Kiln.WaterReading? left, Kiln.WaterReading? right) -> bool
