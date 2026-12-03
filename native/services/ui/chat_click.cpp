@@ -14,9 +14,12 @@
 // line's speaker's name, its own-line byte and the text the game drew. Nothing of a line is logged.
 //
 // Off, each with one kiln.log line: kiln.json "ui": {"chatClicks": false} or KILN_CHAT_CLICKS=0; a build without
-// chat.ui.click; no chat field geometry (Tab completion and the history's search both off); a chat whose line rectangles
-// break the checks (that chat only, for the rest of the game); a fault or a frame not laid out as the build says (all
-// clicks, for the rest of the game). The server is told through Caps (KILN_UI_CHAT_FEATURE_CLICK).
+// chat.ui.click; no chat field geometry (Tab completion and the history's search both off); a fault or a frame not laid
+// out as the build says (all clicks, for the rest of the game). The server is told through Caps
+// (KILN_UI_CHAT_FEATURE_CLICK). A frame whose line rectangles break chat_click.h's checks takes no clicks in that chat
+// (logged a few times per game) and the next frame is checked again: lines scrolled out of the log or off the screen are
+// normal and are clipped, never a reason to turn clicks off (until 32.11 one such frame turned the HUD chat's clicks off
+// for the game, and a click on a line then reached the game, which closed the chat).
 #include <windows.h>
 
 #include <atomic>
@@ -63,6 +66,7 @@ const GameMem kMem;
 
 using RectFn = const float*(__fastcall*)(void*);
 uintptr_t g_rect_fn = 0;
+bool g_rect_faulted = false;  // UI thread: ui/UiNodeRect faulted this frame (clicks go off for the game)
 // ui/UiNodeRect(node): the node's laid-out rectangle (UI units), as chat_input_probe.cpp reads the chat field's.
 __declspec(noinline) bool node_rect(uintptr_t node, float raw[4]) {
     if (!g_rect_fn || node < kNullPageLimit) return false;
@@ -70,6 +74,7 @@ __declspec(noinline) bool node_rect(uintptr_t node, float raw[4]) {
     __try {
         r = reinterpret_cast<RectFn>(g_rect_fn)(reinterpret_cast<void*>(node));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_rect_faulted = true;
         return false;
     }
     return r && seh_copy(raw, r, 4 * sizeof(float));
@@ -96,6 +101,7 @@ std::atomic<bool> g_names{false};
 // UI thread only
 cc::Collector g_seen;
 uint32_t g_cleanup = 0;
+cc::RefusalLog g_refusals;  // refused frames logged, per chat
 
 // The last frame's lines (UI thread writes, any thread reads)
 std::mutex g_pub_mu;
@@ -115,6 +121,14 @@ void surface_off(uint8_t surface, const char* why) {
 void clicks_off(const char* why) {
     surface_off(cc::kHud, why);
     surface_off(cc::kSocial, why);
+}
+// A frame whose rectangles chat_click.h's checks refused: no clicks in that chat for this frame only (UI thread).
+void refused(uint8_t surface, const char* why) {
+    bool final = false;
+    if (!g_refusals.take(surface, why, &final)) return;
+    logf(KILN_LOG_INFO, "ui: clickable chat lines: a frame of the %s took no clicks: %s (checked again every frame%s)",
+         surface == cc::kHud ? "HUD chat" : "Social tab's chat", why ? why : "?",
+         final ? "; not logged again this game" : "");
 }
 void names_off(const char* why) {
     if (g_names.exchange(false))
@@ -275,9 +289,15 @@ void chat_click_after_frame(uintptr_t sys10) {
             if (field == cc::kHud) hud_field = f;
             else if (field == cc::kSocial) social_field = f;
         }
+        g_rect_faulted = false;
         fr = cc::frame_end(g_seen, &node_rect, m, hud_field, social_field, hud, social);
-        if (!fr.hud.ok) surface_off(cc::kHud, fr.hud.why);
-        if (!fr.social.ok) surface_off(cc::kSocial, fr.social.why);
+        if (g_rect_faulted) {
+            clicks_off("reading a chat line's laid-out rectangle faulted");
+            fr = cc::FrameResult{};
+        } else {
+            if (!fr.hud.ok) refused(cc::kHud, fr.hud.why);
+            if (!fr.social.ok) refused(cc::kSocial, fr.social.why);
+        }
     }
     g_seen.clear();
     {

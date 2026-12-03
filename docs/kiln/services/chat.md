@@ -183,13 +183,15 @@ The client side of `Click` and `Log` in Caps (lane chat-click-native; code `nati
 `chat_log.*`, `managed/services/Kiln.Ui/ChatLineOverlay.cs`, `ChatLogNative.cs`; game side: `docs/re/chat-input.md`
 "Clickable lines and the chat log").
 - **Clickable lines.** After each UI frame kiln.ui knows where the game laid out each Kiln line (tag2 = its id) in the HUD
-  chat and the Social tab's chat. It checks those rectangles first (on the screen, stacked in line order, above the chat
-  field and inside its span, a believable text height): a chat whose rectangles break a rule has no clickable lines for the
-  rest of the game (one `kiln.log` line, Caps without `Click` when both chats are off). While the HUD chat's field has
-  typing focus, or the Social tab shows its chat, resting the pointer on a Kiln line that has actions highlights it in
-  the player's look, shows what a click does, and takes the mouse over that line only; a click goes to the line's actions
+  chat and the Social tab's chat. It checks those rectangles every frame (stacked in line order, starting inside the chat
+  field's span, a believable text height): a frame that breaks a rule has no clickable lines in that chat and the next
+  frame is checked again (a few `kiln.log` lines per game). Lines the game draws out of sight (scrolled out of its log, off
+  the screen, under the chat field) are normal: each is clickable only where it shows on the screen above the chat field.
+  Only a fault reading a rectangle turns clicks off for the rest of the game (one `kiln.log` line, Caps without `Click`).
+  While the HUD chat's field has typing focus, or the Social tab shows its chat, resting the pointer on a Kiln line that
+  has actions highlights it in the player's look, shows what a click does, and takes the mouse over that line only; a click goes to the line's actions
   (one runs, several open the action popup). Nowhere else does Kiln take the mouse. A line whose rectangle has no layout
-  yet (its first frame) or is more than 6 text lines tall is not clickable. Needs the chat field's rectangle: Tab
+  yet (its first frame) or is more than 12 text lines tall is not clickable. Needs the chat field's rectangle: Tab
   completion on (the default) or chat history on.
 - **The chat log** keeps the last lines of the game's chat (every line a server sends this client, and Kiln's own local
   lines) in the game's memory only: nothing is written to a file or `kiln.log`, and it ends with the game. A separator

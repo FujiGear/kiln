@@ -693,12 +693,51 @@ internal static unsafe class UiNative
         return slot(&result) == Ok && result.Suggestions != 0;
     }
 
-    // One stable native call site: kiln.ui's hover capture is per caller.
-    // Always clear it when suggestions disappear or focus changes.
+    // kiln.ui's hover capture (set_hover_capture: while it is non-zero and the pointer is over a Kiln window, presses and
+    // the wheel are Kiln's, not the game's) is one value, read by the game window's thread at each press. Two parts make
+    // it: the panels beside the game's crafting and inventory screens (PanelHover, from UiEngine.Recount) and the chat
+    // panels (Tab completion's list, Ctrl+R's panel, the chat line action popup and the chat line overlay), decided once
+    // per frame: each chat panel's Draw only says it is hovered (ChatHover(true)), and UiEngine's frame calls
+    // ChatHoverFrameEnd after the last of them, which hands kiln.ui the sum in one call. Until 0.2.0-dev.32.12 completion
+    // cleared it at the start of every frame and the line overlay set it again later in the same frame: a press the window
+    // thread took in between reached the game, which closed the chat; and the clear dropped the crafting panels' part.
+    private static readonly object HoverGate = new();
+    private static uint _panelHover;
+    private static bool _chatHovered, _chatHoveredThisFrame;
+
+    /// <summary>A chat panel is under the pointer this frame (true); false says nothing (the frame's end decides). Render
+    /// thread.</summary>
     internal static void ChatHover(bool hovering)
     {
+        if (hovering) _chatHoveredThisFrame = true;
+    }
+
+    /// <summary>After the last chat panel of the frame: the chat panels' part of the hover capture is what they said this
+    /// frame, handed to kiln.ui with the panels' part. Render thread.</summary>
+    internal static void ChatHoverFrameEnd()
+    {
+        lock (HoverGate)
+        {
+            _chatHovered = _chatHoveredThisFrame;
+            _chatHoveredThisFrame = false;
+            SendHover();
+        }
+    }
+
+    /// <summary>The panels beside the game's screens that take the mouse while it is over them (UiEngine.Recount).</summary>
+    internal static void PanelHover(uint panels)
+    {
+        lock (HoverGate)
+        {
+            _panelHover = panels;
+            SendHover();
+        }
+    }
+
+    private static void SendHover()
+    {
         var t = T;
-        if (t != null) t->SetHoverCapture(hovering ? 1u : 0u);
+        if (t != null) t->SetHoverCapture(_panelHover + (_chatHovered ? 1u : 0u));
     }
 
     // Turning suggestions on names the snapshot (field, revision) they belong to: native refuses a stale one, so a
@@ -1216,6 +1255,11 @@ internal static unsafe class UiNative
         MouseKeysAvailable = false;
         PadKeysAvailable = false;
         UiKeyDispatch.ResetForTests();
+        lock (HoverGate)
+        {
+            _panelHover = 0;
+            _chatHovered = _chatHoveredThisFrame = false;
+        }
     }
 
     public static bool Available => T != null;

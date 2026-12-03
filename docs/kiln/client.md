@@ -134,7 +134,8 @@ ended while Kiln's lines were drawn (`kiln/state/chat-rich.trying`: off for one 
 it is set; read by kiln.ui at start (top level only). Y needs sigdb feature `chat.ui.padkeyboard` on the game build.
 `"ui": {"chatClicks": false}` (0.2.0-dev.32.11, GitHub #44 phase 3): clickable chat lines off; on by default,
 `KILN_CHAT_CLICKS=0/1` wins where set. Read by kiln.ui at start, shown in the launcher's Settings. Clicks need chat-field
-geometry (Tab completion or history search enabled); a failed rectangle check disables clicks in that chat for the game.
+geometry (Tab completion or history search enabled); a frame whose line rectangles fail a check takes no clicks in that
+chat (checked again every frame), and only a fault reading them turns clicks off for the game.
 `"ui": {"chatLog": false}`: the in-memory chat log off; on by default, `KILN_CHAT_LOG=0/1` wins where set. Read by
 kiln.ui at start, shown in the launcher's Settings. `"ui": {"chatLogLines": 2000}` sets its ring size (200-10000 lines).
 Rich bodies, including bodies waiting for their game chat line, share a 4 MiB budget. Nothing in this store is saved or
