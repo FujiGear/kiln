@@ -95,3 +95,33 @@ static Kiln.RenderTextureStats.operator ==(Kiln.RenderTextureStats left, Kiln.Re
 ~override Kiln.RenderCaptureArea.ToString() -> string
 ~override Kiln.RenderTextureStats.Equals(object obj) -> bool
 ~override Kiln.RenderTextureStats.ToString() -> string
+Kiln.BuildCursor
+Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.Closed = 1 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.Death = 3 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.Fault = 6 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.GameMenu = 2 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.None = 0 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.Unloaded = 5 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorEnd.World = 4 -> Kiln.BuildCursorEnd
+Kiln.BuildCursorOptions
+Kiln.BuildCursorOptions.BuildCursorOptions() -> void
+Kiln.BuildCursorOptions.DisplayName.get -> string?
+Kiln.BuildCursorOptions.DisplayName.init -> void
+Kiln.BuildCursorOptions.OnEnd.get -> System.Action<Kiln.BuildCursorEnd>?
+Kiln.BuildCursorOptions.OnEnd.init -> void
+Kiln.BuildCursorSession
+Kiln.BuildCursorSession.Active.get -> bool
+Kiln.BuildCursorSession.Applied.get -> ulong
+Kiln.BuildCursorSession.ClearTarget() -> void
+Kiln.BuildCursorSession.DisplayName.get -> string!
+Kiln.BuildCursorSession.Dispose() -> void
+Kiln.BuildCursorSession.Ended.get -> Kiln.BuildCursorEnd
+Kiln.BuildCursorSession.Ok.get -> bool
+Kiln.BuildCursorSession.Reason.get -> string?
+Kiln.BuildCursorSession.SetTarget(Kiln.WorldPosition position, System.Numerics.Vector3 normal) -> bool
+Kiln.BuildCursorSession.Target.get -> Kiln.WorldPosition?
+Kiln.BuildCursorSession.TargetNormal.get -> System.Numerics.Vector3?
+const Kiln.BuildCursor.Capability = "client.build_cursor" -> string!
+static Kiln.BuildCursor.Available.get -> bool
+static Kiln.BuildCursor.Begin(Kiln.BuildCursorOptions? options = null) -> Kiln.BuildCursorSession!
