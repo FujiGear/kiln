@@ -3,11 +3,12 @@
 // entity data, the altar matched by its template and place after a restart). What a class can do here:
 //   - NoTeleport: players not exempt cannot fast travel to it (the game's teleport is refused on the server, so every
 //     player's game obeys it, with or without Kiln).
-//   - Uncounted, Hidden: refused with their reasons (rules.altar_classes.uncounted, rules.altar_classes.hidden). The base
-//     count is the game's own counter, sent to every player's game (whose build cursor refuses a new altar at the limit);
-//     an altar's relevance is the game's replication, which builds every player's base zones and map markers from the
-//     replicated altar. Neither has a Kiln mechanism on these builds yet (docs/kiln/services/rule-zones.md "Altar classes").
-// The parts: AltarClassCore.cs (the rules, the game behind them). docs/kiln/services/rule-zones.md.
+//   - Uncounted (rules.altar_classes.uncounted): kiln.rules.base_count takes the altar back off the game's own count in
+//     every server step, within the room the game's 16 base structures leave above the altar limit.
+//   - Hidden (rules.altar_classes.hidden): NetEntityHolds keeps the altar out of every player's game but the host's and
+//     the exempt players'.
+// The parts: AltarClassCore.cs (the rules, the game behind them), AltarClassParts.cs (Uncounted, Hidden, the sweep that
+// drops a class with its altar). docs/kiln/services/rule-zones.md "Altar classes".
 namespace Kiln;
 
 /// <summary>What a mod marks a Flame Altar with. Since 0.2.0-dev.32.16.</summary>
@@ -17,11 +18,14 @@ public sealed record AltarClass
     public string Name { get; init; } = "";
     /// <summary>Players who are not exempt cannot fast travel to the altar (the teleport is refused; a respawn there stands).</summary>
     public bool NoTeleport { get; init; }
-    /// <summary>The altar does not count toward the base limit. Capability <c>rules.altar_classes.uncounted</c> (not on
-    /// any build yet: <see cref="AltarClasses.Set"/> refuses it with the reason).</summary>
+    /// <summary>The altar does not count toward the base limit, as far as the game's base structures allow: at most
+    /// (16 - the altar limit at the world's Flame level) altars are left out, and <see cref="AltarClasses.Set"/> refuses
+    /// one more with the reason. Capability <c>rules.altar_classes.uncounted</c> (since 0.2.0-dev.32.16).</summary>
     public bool Uncounted { get; init; }
-    /// <summary>Other players' games are not sent the altar. Capability <c>rules.altar_classes.hidden</c> (not on any build
-    /// yet: <see cref="AltarClasses.Set"/> refuses it with the reason).</summary>
+    /// <summary>Other players' games are not sent the altar (nor its map marker and zones): only the host's and those of
+    /// the players <see cref="Exempt"/> names. A game that has the altar already keeps it until the altar leaves its
+    /// range or the player joins again (<see cref="NetEntityHolds"/>). Capability <c>rules.altar_classes.hidden</c>
+    /// (since 0.2.0-dev.32.16).</summary>
     public bool Hidden { get; init; }
     /// <summary>Who the class does not apply to (the host always).</summary>
     public RuleExemptions Exempt { get; init; } = RuleExemptions.None;
@@ -36,7 +40,8 @@ public enum AltarClassStatus
     NotFound = 1,
     /// <summary>The entity is no Flame Altar of <see cref="Build.Bases"/> now; nothing changed.</summary>
     NotAnAltar = 2,
-    /// <summary>A part of the class cannot work here (the reason names its capability); nothing changed.</summary>
+    /// <summary>A part of the class cannot work here (the reason names its capability), or Uncounted has no room under the
+    /// game's base structures now; nothing changed.</summary>
     PartUnavailable = 3,
 }
 
@@ -102,9 +107,14 @@ public sealed class AltarTeleportRefusedEvent : KilnEvent
 /// <remarks>
 /// <para>The teleport gate refuses the game's own teleport on the server (<see cref="TeleportEvent"/> canceled when it
 /// travels to the altar), so it holds for every player, with Kiln or without. A dead player's respawn there stands.</para>
-/// <para><see cref="AltarClass.Uncounted"/> and <see cref="AltarClass.Hidden"/> are defined refusals on every build today
-/// (<see cref="UncountedAvailable"/>, <see cref="HiddenAvailable"/>): the base count and an entity's relevance are what the
-/// game sends every player's game, and Kiln has no mechanism for either yet.</para>
+/// <para><see cref="AltarClass.Uncounted"/> takes the altar back off the game's own altar count in every server step
+/// (<see cref="UncountedAvailable"/>); the count every player's build cursor reads is the server's, so it holds for
+/// players with Kiln or without. The game keeps 16 base structures, so at most 16 - the altar limit at the world's Flame
+/// level altars are left out (a higher Flame level leaves less room: the ones past it count again).
+/// <see cref="AltarClass.Hidden"/> holds the altar back from other players' games (<see cref="HiddenAvailable"/>,
+/// <see cref="NetEntityHolds"/>).</para>
+/// <para>A class goes with its altar: once the altar is destroyed (entity ids are reused) the class is dropped within
+/// about two seconds.</para>
 /// <para>One class per altar: a mod's <see cref="Set"/> replaces another's. The first call on the tick thread starts
 /// kiln.saves (classes are found again after a restart once it runs).</para>
 /// </remarks>
@@ -128,15 +138,15 @@ public static class AltarClasses
     /// <summary>True when altar classes work here (<see cref="Capability"/>).</summary>
     public static bool Available => AltarClassRuntime.Available() && Capabilities.Is(Capability);
 
-    /// <summary>True when <see cref="AltarClass.Uncounted"/> works here (<see cref="UncountedCapability"/>; no build yet).</summary>
+    /// <summary>True when <see cref="AltarClass.Uncounted"/> works here (<see cref="UncountedCapability"/>).</summary>
     public static bool UncountedAvailable => AltarClassRuntime.Available() && Capabilities.Is(UncountedCapability);
 
-    /// <summary>True when <see cref="AltarClass.Hidden"/> works here (<see cref="HiddenCapability"/>; no build yet).</summary>
+    /// <summary>True when <see cref="AltarClass.Hidden"/> works here (<see cref="HiddenCapability"/>).</summary>
     public static bool HiddenAvailable => AltarClassRuntime.Available() && Capabilities.Is(HiddenCapability);
 
     /// <summary>Marks <paramref name="altar"/> with <paramref name="value"/> (replacing its class, whoever set it).</summary>
     /// <returns>Ok; <see cref="AltarClassStatus.NotAnAltar"/>; <see cref="AltarClassStatus.PartUnavailable"/> (the reason
-    /// names the capability).</returns>
+    /// names the capability, or says that Uncounted has no room).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
     /// <exception cref="ArgumentException">A value is out of range (the message names it).</exception>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>

@@ -1,1 +1,18 @@
 #nullable enable
+Kiln.NetEntityHolds
+Kiln.NetHoldResult
+Kiln.NetHoldResult.<Clone>$() -> Kiln.NetHoldResult!
+Kiln.NetHoldResult.Entity.get -> Kiln.EntityId
+Kiln.NetHoldResult.Equals(Kiln.NetHoldResult? other) -> bool
+Kiln.NetHoldResult.Ok.get -> bool
+Kiln.NetHoldResult.Reason.get -> string?
+const Kiln.NetEntityHolds.Capability = "net.entity_hold" -> string!
+override Kiln.NetHoldResult.Equals(object? obj) -> bool
+override Kiln.NetHoldResult.GetHashCode() -> int
+override Kiln.NetHoldResult.ToString() -> string!
+static Kiln.NetEntityHolds.Available.get -> bool
+static Kiln.NetEntityHolds.Hold(Kiln.EntityId entity, System.Collections.Generic.IReadOnlyCollection<Kiln.EntityId>? seenBy = null) -> Kiln.NetHoldResult!
+static Kiln.NetEntityHolds.IsHeld(Kiln.EntityId entity) -> bool
+static Kiln.NetEntityHolds.Release(Kiln.EntityId entity) -> bool
+static Kiln.NetHoldResult.operator !=(Kiln.NetHoldResult? left, Kiln.NetHoldResult? right) -> bool
+static Kiln.NetHoldResult.operator ==(Kiln.NetHoldResult? left, Kiln.NetHoldResult? right) -> bool
