@@ -60,9 +60,10 @@ void decline(uint8_t* rec, uint32_t guest, uint32_t host, uint32_t offer) {
     if (g_declined.size() < 64) g_declined.push_back({guest, host, offer});
     uint8_t* d = rec + 8;
     wr32(rec, H.declined);
-    wr32(d + 0, guest);
-    wr32(d + 4, host);
-    wr32(d + 8, offer);
+    const auto& layout = events::current.declined;
+    wr32(d + layout.actor, guest);
+    wr32(d + layout.target, host);
+    wr32(d + layout.id, offer);
 }
 
 struct WalkStats {
@@ -81,16 +82,17 @@ void on_record(uint8_t* rec, uint32_t hash, uint32_t size) {
     const uint32_t inj = pid && pid == program_pid() ? KILN_GAMEPLAY_F_INJECTED : 0u;
     KilnGameplayEvent ev;
     if (hash == H.craft_request) {
-        if (size != kCraftSize) { ++g_walk.bad_size; return; }
+        const auto& layout = events::current.craft;
+        if (!layout.ok() || size != layout.size) { ++g_walk.bad_size; return; }
         if (!has_subscribers(KILN_GAMEPLAY_CRAFT) && !zones_any(KILN_GAMEPLAY_DENY_CRAFT) &&
             !objects_any(KILN_GAMEPLAY_DENY_CRAFT | KILN_GAMEPLAY_DENY_INTERACT))
             return;
         fill_base(&ev, KILN_GAMEPLAY_CRAFT, KILN_GAMEPLAY_F_CANCELABLE | inj);
-        ev.actor = rd32(d + 0x8);
-        ev.target = rd32(d + 0xC);
-        ev.id = rd32(d + 0x10);
+        ev.actor = rd32(d + layout.actor);
+        ev.target = rd32(d + layout.target);
+        ev.id = rd32(d + layout.id);
         uint16_t amount;
-        std::memcpy(&amount, d + 0x14, 2);
+        std::memcpy(&amount, d + layout.amount, 2);
         ev.amount = amount;
         if (ev.target == 0) return;  // already neutralized (or never valid)
         entity_position(ev.target, &ev.position);
@@ -99,20 +101,22 @@ void on_record(uint8_t* rec, uint32_t hash, uint32_t size) {
         apply_zone(&ev, KILN_GAMEPLAY_DENY_CRAFT, KILN_GAMEPLAY_DENY_CRAFT | KILN_GAMEPLAY_DENY_INTERACT);
         ++g_walk.handled;
         if (dispatch(&ev)) {
-            wr32(d + 0xC, 0);  // station 0: handle_crafting_events finds no station for it and skips it silently
+            wr32(d + layout.target, 0);  // station 0: handle_crafting_events finds no station for it and skips it silently
             ++g_walk.canceled;
             KG_D("craft canceled: operator %u station %u recipe %08x x%u%s%s", ev.actor, ev.target, ev.id, ev.amount,
                  ev.zone ? " (zone)" : "", ev.object ? " (object)" : "");
         }
     } else if (hash == H.accept_offer) {
-        if (size != kAcceptSize) { ++g_walk.bad_size; return; }
+        const auto& layout = events::current.accept;
+        if (!layout.ok() || size != layout.size || !events::current.declined.ok() ||
+            events::current.declined.size > size) { ++g_walk.bad_size; return; }
         if (!has_subscribers(KILN_GAMEPLAY_INTERACT) && !zones_any(KILN_GAMEPLAY_DENY_INTERACT) &&
             !objects_any(KILN_GAMEPLAY_DENY_INTERACT))
             return;
         fill_base(&ev, KILN_GAMEPLAY_INTERACT, KILN_GAMEPLAY_F_CANCELABLE | inj);
-        ev.actor = rd32(d + 0x8);
-        ev.target = rd32(d + 0xC);
-        ev.id = rd32(d + 0x10);
+        ev.actor = rd32(d + layout.actor);
+        ev.target = rd32(d + layout.target);
+        ev.id = rd32(d + layout.id);
         entity_position(ev.target, &ev.position);
         ev.host_kind = kind_of(ev.target);
         apply_zone(&ev, KILN_GAMEPLAY_DENY_INTERACT);
@@ -123,14 +127,16 @@ void on_record(uint8_t* rec, uint32_t hash, uint32_t size) {
             KG_D("interaction declined: guest %u host %u offer %u%s", ev.actor, ev.target, ev.id, ev.zone ? " (zone)" : "");
         }
     } else if (hash == H.loot) {
-        if (size != kLootSize) { ++g_walk.bad_size; return; }
+        const auto& layout = events::current.loot;
+        if (!layout.ok() || size != layout.size || !events::current.declined.ok() ||
+            events::current.declined.size > size) { ++g_walk.bad_size; return; }
         if (!has_subscribers(KILN_GAMEPLAY_LOOT) && !zones_any(KILN_GAMEPLAY_DENY_LOOT) && !objects_any(KILN_GAMEPLAY_DENY_LOOT))
             return;
         fill_base(&ev, KILN_GAMEPLAY_LOOT, KILN_GAMEPLAY_F_CANCELABLE | inj);
-        ev.actor = rd32(d + 0x8);
-        ev.target = rd32(d + 0xC);
-        ev.id = rd32(d + 0x10);
-        ev.op = (d[0x14] ? 1u : 0u) | (d[0x78] ? 2u : 0u);
+        ev.actor = rd32(d + layout.actor);
+        ev.target = rd32(d + layout.target);
+        ev.id = rd32(d + layout.id);
+        ev.op = (d[layout.all] ? 1u : 0u) | (d[layout.bypass] ? 2u : 0u);
         entity_position(ev.target, &ev.position);
         ev.host_kind = kind_of(ev.target);
         apply_zone(&ev, KILN_GAMEPLAY_DENY_LOOT);
@@ -141,35 +147,36 @@ void on_record(uint8_t* rec, uint32_t hash, uint32_t size) {
             KG_D("loot declined: guest %u host %u offer %u%s", ev.actor, ev.target, ev.id, ev.zone ? " (zone)" : "");
         }
     } else if (hash == H.pickup) {
-        if (size != kPickupSize) { ++g_walk.bad_size; return; }
+        const auto& layout = events::current.pickup;
+        if (!layout.ok() || size != layout.size) { ++g_walk.bad_size; return; }
         if (!has_subscribers(KILN_GAMEPLAY_PICKUP)) return;
         fill_base(&ev, KILN_GAMEPLAY_PICKUP, 0);
         float pos[3];
-        std::memcpy(pos, d + 0x8, 12);
+        std::memcpy(pos, d + layout.position, 12);
         ev.position = KilnVec3{pos[0], pos[1], pos[2]};
-        ev.id = rd32(d + 0x14);
-        ev.amount = rd32(d + 0x18);
-        ev.actor = rd32(d + 0x1C);
-        ev.target = rd32(d + 0x20);
-        ev.extra = rd32(d + 0x24);
-        ev.id2 = d[0x28];
-        ev.op = d[0x2C] ? 1u : 0u;
+        ev.id = rd32(d + layout.id);
+        ev.amount = rd32(d + layout.amount);
+        ev.actor = rd32(d + layout.actor);
+        ev.target = rd32(d + layout.target);
+        ev.extra = rd32(d + layout.extra);
+        ev.id2 = d[layout.slot];
+        ev.op = d[layout.hide] ? 1u : 0u;
         ++g_walk.handled;
         dispatch(&ev);
     } else if (hash == H.accepted || hash == H.declined) {
         const bool acc = hash == H.accepted;
-        if (size != (acc ? kAcceptedSize : kDeclinedSize)) {
+        const auto& layout = acc ? events::current.accepted : events::current.declined;
+        if (!layout.ok() || size != layout.size) {
             // a record Kiln declined keeps its original size byte; it was reported as INTERACT/LOOT already
-            if (!acc && (size == kAcceptSize || size == kLootSize)) return;
+            if (!acc && (size == events::current.accept.size || size == events::current.loot.size)) return;
             ++g_walk.bad_size;
             return;
         }
         if (!has_subscribers(KILN_GAMEPLAY_INTERACTED)) return;
         fill_base(&ev, KILN_GAMEPLAY_INTERACTED, 0);
-        const uint8_t* p = acc ? d + 8 : d;
-        ev.actor = rd32(p + 0);
-        ev.target = rd32(p + 4);
-        ev.id = rd32(p + 8);
+        ev.actor = rd32(d + layout.actor);
+        ev.target = rd32(d + layout.target);
+        ev.id = rd32(d + layout.id);
         ev.op = acc ? 1u : 0u;
         ++g_walk.handled;
         dispatch(&ev);
@@ -253,7 +260,8 @@ void read_queue(void* p) {
         const uint8_t* e = pg + 8 + off;
         off += c->stride;
         for (auto& d : g_declined)
-            if (rd32(e) == d.guest && rd32(e + 4) == d.host && rd32(e + 8) == d.offer) ++c->matched;
+            if (rd32(e + events::current.declined.actor) == d.guest && rd32(e + events::current.declined.target) == d.host &&
+                rd32(e + events::current.declined.id) == d.offer) ++c->matched;
     }
 }
 
@@ -262,7 +270,7 @@ uint32_t g_queue_checks = 0;
 }  // namespace
 
 void declined_check(const char* when) {
-    if (g_declined.empty() || !F.queues || g_queue_checks >= 20) return;
+    if (g_declined.empty() || !F.queues || g_queue_checks >= 20 || !events::current.declined.ok()) return;
     const uintptr_t w = world();
     if (!w) return;
     QueueCtx c{storage_of(w), H.declined};

@@ -13,6 +13,7 @@
 #include "kiln_api.h"
 #include "craft_phase.h"
 #include "services/kiln_gameplay.h"
+#include "event_layout.h"
 
 namespace kiln::gate { class UseCounter; }
 
@@ -104,8 +105,6 @@ struct EventIds {
     uint32_t craft_request, accept_offer, loot, pickup, accepted, declined, teleport, teleport_count;
 };
 extern EventIds H;
-constexpr uint32_t kCraftSize = 0x38, kAcceptSize = 0x18, kLootSize = 0x80, kPickupSize = 0x30, kAcceptedSize = 0x18,
-                   kDeclinedSize = 0x0C;
 
 // ---- world ----
 uintptr_t world();               // 0 before the first step

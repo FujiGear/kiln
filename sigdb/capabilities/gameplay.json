@@ -991,9 +991,7 @@
           "kiln.players",
           "kiln.gate"
         ],
-        "literals": [
-          "native/services/gameplay/internal.h:104 pending-event record sizes CraftRecipeEvent 0x38, AcceptOffered 0x18, Loot 0x80, Pickup 0x30 (which records are read)"
-        ],
+        "literals": [],
         "features": [
           "players.admin"
         ]
@@ -1133,10 +1131,30 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:102 CraftRecipeEvent record +8+0xC station = 0",
-            "native/services/gameplay/intercept.cpp:62 DeclinedInteraction record: hash at +0, guest/host/offer at +8/+0xC/+0x10"
+            "native/services/gameplay/intercept.cpp:60 pending record header remains compiled (payload +8, hash +0, program +4); payload fields now come from event_layout.h"
           ],
-          "at": "native/services/gameplay/intercept.cpp:102"
+          "at": "native/services/gameplay/intercept.cpp:102",
+          "layouts": [
+            "keen::ecs::CraftRecipeEvent@size",
+            "keen::ecs::CraftRecipeEvent.craftingOperatorId",
+            "keen::ecs::CraftRecipeEvent.craftingStationId",
+            "keen::ecs::CraftRecipeEvent.recipeId",
+            "keen::ecs::CraftRecipeEvent.recipeAmount",
+            "keen::ecs::AcceptOfferedInteractionEvent@size",
+            "keen::ecs::AcceptOfferedInteractionEvent.guestEntityId",
+            "keen::ecs::AcceptOfferedInteractionEvent.hostEntityId",
+            "keen::ecs::AcceptOfferedInteractionEvent.offerId",
+            "keen::ecs::LootInteractionEvent@size",
+            "keen::ecs::LootInteractionEvent.guestId",
+            "keen::ecs::LootInteractionEvent.hostId",
+            "keen::ecs::LootInteractionEvent.offerId",
+            "keen::ecs::LootInteractionEvent.lootAll",
+            "keen::ecs::LootInteractionEvent.bypassInteraction",
+            "keen::ecs::DeclinedInteraction@size",
+            "keen::ecs::DeclinedInteraction.guestEntityId",
+            "keen::ecs::DeclinedInteraction.hostEntityId",
+            "keen::ecs::DeclinedInteraction.offerId"
+          ]
         },
         {
           "what": "a canceled teleport marks the Teleport component applied; a retarget overwrites its position",
@@ -1157,11 +1175,25 @@
           "via": [
             "gameplay/EmitEvent"
           ],
-          "literals": [
-            "native/services/gameplay/program.cpp:90 event record +0x8 actor, +0xC target, +0x10 id, +0x14 amount",
-            "native/services/gameplay/program.cpp:98 LootInteractionEvent +0x14 lootAll, +0x78 bypassInteraction"
-          ],
-          "at": "native/services/gameplay/program.cpp:90"
+          "at": "native/services/gameplay/program.cpp:90",
+          "layouts": [
+            "keen::ecs::GameEvent.timeStamp",
+            "keen::ecs::CraftRecipeEvent@size",
+            "keen::ecs::CraftRecipeEvent.craftingOperatorId",
+            "keen::ecs::CraftRecipeEvent.craftingStationId",
+            "keen::ecs::CraftRecipeEvent.recipeId",
+            "keen::ecs::CraftRecipeEvent.recipeAmount",
+            "keen::ecs::AcceptOfferedInteractionEvent@size",
+            "keen::ecs::AcceptOfferedInteractionEvent.guestEntityId",
+            "keen::ecs::AcceptOfferedInteractionEvent.hostEntityId",
+            "keen::ecs::AcceptOfferedInteractionEvent.offerId",
+            "keen::ecs::LootInteractionEvent@size",
+            "keen::ecs::LootInteractionEvent.guestId",
+            "keen::ecs::LootInteractionEvent.hostId",
+            "keen::ecs::LootInteractionEvent.offerId",
+            "keen::ecs::LootInteractionEvent.lootAll",
+            "keen::ecs::LootInteractionEvent.bypassInteraction"
+          ]
         },
         {
           "what": "component_change: adds or removes an interaction offer's run-time components through kiln.world's queue",
@@ -1207,7 +1239,7 @@
         "native/services/gameplay/program.cpp:85-99"
       ],
       "confidence": "checked",
-      "note": "The table lets every caller in: subscribe (cancels steer the hooks and the pending-event walk), zones, inject, watch (teleports), component_change, spawn_replace. The sigdb features it serves (gameplay.build, .craft, .terraform, ...) are not inputs: the table registers when any of them resolves, and gameplay.terraform (rules.json) names kiln.gameplay as its input. inject also calls gameplay/JobProgramId and gameplay/JobEventBuffer, which have no symbol entry in sigdb. Highest class: compiled-in record offsets on the intercept, teleport, inject and terraform write paths."
+      "note": "The table lets every caller in: subscribe (cancels steer the hooks and the pending-event walk), zones, inject, watch (teleports), component_change, spawn_replace. The sigdb features it serves (gameplay.build, .craft, .terraform, ...) are not inputs: the table registers when any of them resolves, and gameplay.terraform (rules.json) names kiln.gameplay as its input. inject also calls gameplay/JobProgramId and gameplay/JobEventBuffer, which have no symbol entry in sigdb. Highest class: compiled-in record offsets on the intercept, teleport, inject and terraform write paths. Since 0.2.0-dev.32.14 event_layout.h resolves each pending-event payload independently. A missing payload field never changes the service-wide intercept/emit feature; only its own operation refuses. Timestamp is emitter-only."
     },
     "kiln.gameplay.protect": {
       "kind": "service",
