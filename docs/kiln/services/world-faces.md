@@ -84,7 +84,9 @@ The scene depth is there when:
   does not upscale there is no upscaler pass and no depth; `Render.FaceStats`' `DepthDetail` says so.
 
 The links are installed only when the first batch that wants depth is made (`Tested` or `TestedOrPlain`): nothing is
-hooked for a player whose mods never ask. A face is tested against the depth of the latest frame the game finished
+hooked for a player whose mods never ask. The links stay in for the session, but they leave the game's pass as it is
+(no declare, flush, command or copy) whenever no batch that draws wants depth (all released, hidden, empty or `Plain`);
+the first frame or two after one appears again can be without depth. A face is tested against the depth of the latest frame the game finished
 recording before Kiln's overlay frame began (the same frame, or the one before when the game records a frame ahead): on
 a fast turn the depth's edge can lag a frame behind.
 
@@ -168,7 +170,8 @@ pass, Kiln declares the depth texture with the use the game's FSR 3 branch gives
 knows), flushes the barriers and writes a small command of its own into the pass's command stream; when the game's
 render-command executor reaches that command, Kiln records a compute copy of the depth into its own image in the frame's
 command buffer and passes every other command on to the game. Kiln's overlay then reads the copy in the faces' fragment
-shader. A fault in any of it stops the tap for the session (`ui.world_faces.depth` says why) and the faces draw as their
+shader. Every read of the game's memory, every call into the game and Kiln's recording of the copy run under a fault guard: a
+fault in any of it stops the tap for the session (`ui.world_faces.depth` says why) and the faces draw as their
 depth mode says without depth. The capture names are checked on every supported client build
 (`test_world_faces_depth.py`); a build without them has the feature off and the faces draw untested.
 

@@ -61,7 +61,9 @@ void refresh_overlay_locked() {
 // The overlay draws frames for drawable batches; true: one wants the scene depth (the caller installs the tap, unlocked).
 bool sync_locked() {
     kui::g_faces_demand.store(g_core.demand(), std::memory_order_relaxed);
-    return g_core.wants_depth();
+    const bool depth = g_core.wants_depth();
+    kui::faces_depth::wanted(depth);  // the tap works only while one does (no copy each frame for nobody)
+    return depth;
 }
 void want_depth(bool wants) {
     if (wants) kui::faces_depth::want();

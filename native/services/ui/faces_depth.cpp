@@ -53,6 +53,7 @@ kfaces::DepthState g_state;
 char g_skip[128] = "no frame has asked for the depth yet";
 std::atomic<bool> g_on{false};       // the links are in and the tap runs
 std::atomic<bool> g_tried{false};    // want() tried to install once
+std::atomic<bool> g_wanted{false};   // a drawable batch wants depth now (faces.cpp): without one the links pass through
 std::atomic<uint32_t> g_seq{0};
 
 // The frames recorded, for the executor (a small ring keyed by the command's slot; g_rec_mu: the executor may run on
@@ -191,7 +192,19 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in) {
 
 void hk_record(void* ctx, uint8_t* state, uint8_t* in) {
     h_record.call<void>(ctx, state, in);
-    if (g_on.load(std::memory_order_relaxed)) tap(ctx, state, in);
+    // only while a batch that draws wants depth: once the last one goes, the game's pass is left as it is (no declare,
+    // flush, command or copy) although the links stay in
+    if (g_on.load(std::memory_order_relaxed) && g_wanted.load(std::memory_order_relaxed)) tap(ctx, state, in);
+}
+
+// Kiln's copy into the game's command buffer under a fault guard (the image view came from the game's memory): -1 a
+// fault, 0 nothing recorded, 1 recorded. No C++ object in this frame (SEH); /EHa unwinds copy_depth's lock.
+int record_copy_guarded(VkCommandBuffer cb, VkImageView view, const kfaces::DepthFrame* frame, uint32_t seq) {
+    __try {
+        return kui::faces::copy_depth(cb, view, *frame, seq) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
 }
 
 void hk_exec(void* st, void* fns, VkCommandBuffer cb, const uint8_t* cmd) {
@@ -204,8 +217,11 @@ void hk_exec(void* st, void* fns, VkCommandBuffer cb, const uint8_t* cmd) {
             std::lock_guard lk(g_rec_mu);
             r = g_rec[t.slot % kRecords];
         }
-        if (g_on.load(std::memory_order_relaxed) && r.seq == t.seq && r.view)
-            if (!kui::faces::copy_depth(cb, r.view, r.frame, t.seq)) skip("the depth copy was not recorded (no overlay device yet, or an image)");
+        if (g_on.load(std::memory_order_relaxed) && r.seq == t.seq && r.view) {
+            const int rc = record_copy_guarded(cb, r.view, &r.frame, t.seq);
+            if (rc < 0) stop("a fault while recording Kiln's depth copy in the game's command buffer");
+            else if (!rc) skip("the depth copy was not recorded (no overlay device yet, or an image)");
+        }
         return;  // Kiln's: never the game's
     }
     h_exec.call<void>(st, fns, cb, cmd);
@@ -277,6 +293,8 @@ void want() {
     }
     kui::faces::depth_changed();
 }
+
+void wanted(bool on) { g_wanted.store(on, std::memory_order_relaxed); }
 
 kfaces::DepthState state() {
     std::lock_guard lk(g_mu);
