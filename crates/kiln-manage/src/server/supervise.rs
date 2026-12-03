@@ -704,6 +704,22 @@ impl Supervised {
         true
     }
 
+    /// (0.2.0-dev.32.14) Before this supervisor goes (the launcher's self-update or quit): the run record names the
+    /// server process of this supervisor's run, so the next one takes it back ([`Supervised::adopt`]). The start wrote
+    /// it once the process was there; this writes it when that could not happen then (the process came up after the
+    /// start's wait, or the state folder refused the write). A process that started before this run began is never
+    /// taken for it. Some(pid) when a run of this supervisor runs.
+    pub fn leaving(&self) -> Result<Option<u32>> {
+        let (Some(run_id), Some(began)) = (self.run_id.clone(), self.run_started) else { return Ok(None) };
+        let pid = match super::adopt::identify(&self.instance) {
+            super::adopt::Found::Ours { pid, record, .. } if record.run_id.as_deref() == Some(run_id.as_str()) => return Ok(Some(pid)),
+            super::adopt::Found::Other { pid, .. } if crate::proc::start_time(pid).is_some_and(|t| t >= began) => pid,
+            _ => return Ok(None),
+        };
+        super::adopt::ensure_record(&self.instance, pid, Some((run_id, self.via.clone())), "leaving")?;
+        Ok(Some(pid))
+    }
+
     /// What there is to see once the process is gone.
     pub fn seen(&self) -> ExitSeen {
         let Some(dir) = self.dir() else { return ExitSeen::default() };

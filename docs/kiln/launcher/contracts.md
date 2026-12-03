@@ -1525,9 +1525,10 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | server | `server_create` | spec: ServerSpec | `TaskId` -> `ServerInstance` |
 | server | `server_import` | dir: string, name: string | `ServerInstance` |
 | server | `server_remove` | serverId, deleteFiles: boolean | null |
-| server | `server_status` | serverId | `ServerStatus` (+ `installed`: the Kiln runtime in the server folder from its receipt, else a hand-placed Kiln proxy's version or `"unknown"`; null without Kiln and for remote servers) |
+| server | `server_status` | serverId | `ServerStatus` (+ `installed`: the Kiln runtime in the server folder from its receipt, else a hand-placed Kiln proxy's version or `"unknown"`; null without Kiln and for remote servers; + `stillRunning` (0.2.0-dev.32.14): `{pid, started, why}` when a server process runs from the folder that the launcher cannot plainly call its own run, `why` one of `noRecord`, `otherProcess`, `rights`, `hidden`; absent otherwise) |
 | server | `server_start` | serverId | `TaskId` -> `ServerStatus` |
 | server | `server_stop` | serverId | `TaskId` -> `ServerStatus` |
+| server | `server_keep_running` | serverId, pid: number | `ServerStatus`; (0.2.0-dev.32.14) Keep running on the still-running notice: the process `pid` (`ServerStatus.stillRunning.pid`) is the server's run from now on, without supervision, and the notice goes. `conflict` when another process runs from the folder now, `not_found` when none does |
 | server | `server_restart` | serverId | `TaskId` -> `ServerStatus` |
 | server | `server_update` | serverId | `TaskId` -> string \| null (new build id) |
 | server | `server_deploy` | serverId, version: string | `TaskId` -> `InstallReceipt` + `changedBackedUp`, `backup` (as `runtime_install`) |

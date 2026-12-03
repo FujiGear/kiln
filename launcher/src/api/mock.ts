@@ -1326,7 +1326,7 @@ const mockServers = new Map<string, MockServer>();
  *  is stopped with Kiln 0.2.0-dev.30.2 (an update: the runtime list gets 30.4 and 30.2), Frostwood runs on vps-01 over
  *  SSH. Without it: the one "lab" server the other tests know. */
 const SERVERS3 = typeof location !== "undefined" && new URLSearchParams(location.search).get("servers") === "3";
-const stopped = (s: ServerStatus): ServerStatus => ({ ...s, state: "stopped", pid: null, uptimeS: null, players: null, kiln: null, boot: null, endpoint: null });
+const stopped = (s: ServerStatus): ServerStatus => ({ ...s, state: "stopped", pid: null, uptimeS: null, players: null, kiln: null, boot: null, endpoint: null, stillRunning: undefined });
 /** What run::remote_status can tell over SSH: running when the admin endpoint answers (else unknown), the Kiln it
  *  names; never a pid, uptime, players, last start, installed Kiln or boot. */
 const remoteStatus = (s: ServerStatus): ServerStatus => {
@@ -2214,6 +2214,14 @@ const handlers: Record<string, Handler> = {
       setServerStatus(rec, stopped(rec.running));
       return rec.status;
     });
+  },
+  // Keep running on the still-running notice (kiln_manage::server::adopt::keep): only the process the notice showed
+  server_keep_running: (a) => {
+    const rec = srvOf(a);
+    if (!rec.status.pid) reject("not_found", `${rec.inst.id} is not running any more`);
+    if (rec.status.pid !== a.pid) reject("conflict", `the server process of ${rec.inst.id} is pid ${rec.status.pid} now, not ${S(a.pid)}: look again`);
+    setServerStatus(rec, { ...rec.status, stillRunning: undefined });
+    return rec.status;
   },
   server_restart: (a) => {
     const rec = srvOf(a);

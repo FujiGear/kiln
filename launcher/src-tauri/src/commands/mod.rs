@@ -148,6 +148,7 @@ pub const NAMES: &[&str] = &[
     "server_status",
     "server_start",
     "server_stop",
+    "server_keep_running",
     "server_restart",
     "server_update",
     "server_deploy",

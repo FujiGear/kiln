@@ -416,6 +416,36 @@ fn another_process_in_the_recorded_runs_place_and_keep_running() {
     assert!(!super::supervise::Supervised::new(instance.clone(), "launcher").adopt(crate::util::now_unix()), "kept, not supervised");
 }
 
+/// A launcher about to go (its self-update, a quit) makes sure the next one can take its running server back, also
+/// when the start could not record the process: only a process that started after its run began counts as that run.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_launcher_leaving_records_the_run_it_started_for_the_next_one() {
+    use super::supervise::Supervised;
+    let root = scratch("adopt-leaving");
+    let instance = adopt_instance(&root, ServerRunner::Steam);
+    let _clean = Cleanup(instance.clone(), root.clone());
+    let dir = instance.dir.clone().unwrap();
+    // a server process from before the run began (started by hand): never this supervisor's run
+    let before = FakeServer::start(&dir);
+    std::thread::sleep(Duration::from_millis(1100));
+    let mut s = Supervised::new(instance.clone(), "launcher");
+    let run_id = s.begin_run().unwrap();
+    assert_eq!(s.leaving().unwrap(), None);
+    assert!(!record_file(&instance).exists());
+    drop(before);
+    // the run's own process, with no record yet
+    let server = FakeServer::start(&dir);
+    assert_eq!(s.leaving().unwrap(), Some(server.pid()));
+    assert!(record_file(&instance).is_file());
+    assert_eq!(s.leaving().unwrap(), Some(server.pid()), "again: nothing more to do");
+    drop(s);
+    super::supervise::end_runs(&dir);
+    let mut next = Supervised::new(instance.clone(), "launcher");
+    assert!(next.adopt(crate::util::now_unix()));
+    assert_eq!(next.run_id.as_deref(), Some(run_id.as_str()));
+}
+
 #[cfg(feature = "server")]
 fn print_progress(f: Option<f32>, m: &str) {
     println!("[{}] {m}", f.map(|f| format!("{:3.0}%", f * 100.0)).unwrap_or_else(|| "  ? ".into()));

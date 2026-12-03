@@ -8,7 +8,9 @@
 //! - a thread looks at each supervised server every [`EVERY`]: after its run's restart marker, or a crash, it restarts
 //!   it after the backoff and within the limit of the server's `supervisor.json` (Web Admin's Server page), SteamCMD
 //!   first when asked; the restart is a task (`server_supervise_restart`) like any other, and `kiln://server` follows;
-//! - at the start it takes over the servers its earlier run started that still run (their state file names it).
+//! - at the start it takes over the servers its earlier run started that still run (0.2.0-dev.32.14: their run record
+//!   names the process by pid, program and start, kiln_manage::server::adopt; a 32.13 launcher's state file still
+//!   counts), and [`leaving`] makes sure of that record before a self-update or a quit.
 //! Remote servers are not supervised here (their own machine's kilnctl is).
 
 use crate::commands::app::{launcher_log, spawn_task};
@@ -117,6 +119,19 @@ pub fn begin(app: AppHandle) {
         })
         .map_err(|e| launcher_log("server", &format!("the server supervisor did not start: {e}")))
         .ok();
+}
+
+/// (0.2.0-dev.32.14) The launcher goes (a self-update's restart or installer, a quit): each server it supervises that
+/// runs keeps a run record naming its process, so the next launcher takes it back with console, status and stop
+/// instead of finding a server it cannot manage (Supervised::leaving).
+pub fn leaving() {
+    for s in watched().values() {
+        match s.leaving() {
+            Ok(Some(pid)) => launcher_log("server", &format!("{}: keeps running (pid {pid}); the next launcher takes it back", s.instance.id)),
+            Ok(None) => {}
+            Err(e) => launcher_log("server", &format!("{}: its run could not be recorded for the next launcher: {}", s.instance.id, e.message)),
+        }
+    }
 }
 
 fn adopt_running() {
