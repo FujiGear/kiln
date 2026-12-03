@@ -756,7 +756,7 @@
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:39-50",
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:352",
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:357",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:542",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:551",
         "managed/services/Kiln.Blocks/World/LootChestCore.cs:358"
       ],
       "confidence": "checked",
@@ -800,9 +800,9 @@
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:376",
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:341",
         "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:345",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:437",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:393-411",
-        "managed/services/Kiln.Blocks/World/LootChestCore.cs:603"
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:446",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:401-419",
+        "managed/services/Kiln.Blocks/World/LootChestCore.cs:612"
       ],
       "confidence": "checked",
       "note": "the press comes back as kiln.gameplay's InteractEvent or LootEvent, canceled with DeniedByObject naming the lock's protection (gameplay.intercept); the hint goes through Notices (ui.notices, game chat without Kiln), an optional path that is not an input."

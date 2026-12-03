@@ -375,6 +375,14 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
         {
             if (check && !store.Holds(live.Chest))
             {
+                if (live.Debit is not null || live.Give is not null)
+                {
+                    // a payment or give in flight is applied first, once, and the lock stays held meanwhile: a check that
+                    // cannot vouch for the chest for a moment never loses a taken payment or a given stack
+                    PumpDebit(live);
+                    PumpFill(live, submit: false);
+                    continue;
+                }
                 Drop(live, "the chest is gone", forget: false);
                 continue;
             }
@@ -416,16 +424,17 @@ internal sealed class LootChestCore(ILootChestWorld world, ILootChestStore store
     {
         if (chest.IsNone || chest.IsPlayer) return null;
         if (_live.TryGetValue(chest.Value, out var live)) return live;
-        if (store.Get(chest) is not { } json) return null;
+        if (store.Get(chest) is not { } json || !store.Holds(chest)) return null;
         Loaded(chest, json);  // kept but not handed over yet (the store matched it at this lookup)
         return _live.GetValueOrDefault(chest.Value);
     }
 
-    // Records the store holds for live chests that are not here yet (handed over before this core listened).
+    // Records the store holds for live chests that are not here yet (handed over before this core listened). Only those the
+    // store still vouches for: a chest that is gone (its record not let go yet) is never taken up again.
     private void Adopt()
     {
         foreach (var e in store.Entities())
-            if (!_live.ContainsKey(e.Value))
+            if (!_live.ContainsKey(e.Value) && store.Holds(e))
                 Loaded(e, store.Get(e));
     }
 

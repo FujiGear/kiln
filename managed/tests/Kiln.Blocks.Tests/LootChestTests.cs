@@ -150,6 +150,8 @@ internal sealed class LootMemStore(LootFakeWorld world) : ILootChestStore
 {
     public readonly Dictionary<uint, string> Records = new();
     public bool Persistent = true;
+    /// <summary>kiln.saves cannot vouch for any live chest now (kiln.spawn cannot tell for a moment).</summary>
+    public bool HoldsOff;
 
     public bool Set(EntityId chest, string? json)
     {
@@ -160,7 +162,7 @@ internal sealed class LootMemStore(LootFakeWorld world) : ILootChestStore
     }
 
     public string? Get(EntityId chest) => Records.GetValueOrDefault(chest.Value);
-    public bool Holds(EntityId chest) => Records.ContainsKey(chest.Value) && world.Chests.ContainsKey(chest.Value);
+    public bool Holds(EntityId chest) => !HoldsOff && Records.ContainsKey(chest.Value) && world.Chests.ContainsKey(chest.Value);
     public IReadOnlyList<EntityId> Entities() => Records.Keys.Select(k => new EntityId(k)).ToList();
     public int Waiting => 0;
 }
@@ -736,6 +738,40 @@ public sealed class LootChestTests
         Check();
         Assert.Equal(0, core.LiveCount);
         Assert.Empty(world.Protections);
+    }
+
+    [Fact]
+    public void A_chest_that_is_gone_is_not_taken_up_again_while_its_record_is_still_listed()
+    {
+        Assert.True(core.Set(ChestA, Loot(lk: Pick()), "m").Ok);
+        world.Chests.Remove(ChestA.Value);  // kiln.saves has not let go of its record yet
+        Check(3);
+        Assert.Equal(0, core.LiveCount);
+        Assert.Single(world.Lines, l => l.Contains("the chest is gone"));
+        Assert.Null(core.Get(ChestA));
+        Assert.Empty(world.Protections);
+    }
+
+    [Fact]
+    public void A_payment_in_flight_is_applied_once_even_when_a_check_cannot_see_the_chest()
+    {
+        world.Instant = false;
+        Assert.True(core.Set(ChestA, Loot(lk: Pick()), "m").Ok);
+        world.Held[(Alice.Value, Lockpick.Value)] = 1;
+        core.Press(ChestA, Alice, world.ProtectionOf(ChestA));
+        store.HoldsOff = true;  // for a moment kiln.saves cannot say the record is the chest's
+        Check();
+        Assert.Single(world.Protections);  // still held shut: the payment is not answered yet
+        world.Commit();
+        core.Tick(check: false);
+        store.HoldsOff = false;
+        Check();
+        var info = core.Get(ChestA)!;
+        Assert.False(info.Locked);
+        Assert.Equal(1, info.Unlocks);
+        Assert.Equal(0, world.Held[(Alice.Value, Lockpick.Value)]);
+        Assert.Single(world.Takes);
+        Assert.Single(world.Posted.OfType<LootChestUnlockedEvent>());
     }
 
     // ---- the rows: exactly these inputs ----
