@@ -5,7 +5,7 @@
 1. Every sigdb name chat_rich.cpp reads is gated by chat.ui.rich, chat.ui.images or chat.ui.linecolor, and every name a
    feature lists is declared.
 2. With client exes (KILN_CLIENT_EXES=a:b:c or KILN_CLIENT_EXE; read as files, never run): the three features resolve with the merged client definitions; on the builds measured (26430625 5d9ef2f1,
-   27054636 9dc2f50d, 27063612 20f1d447) the captures have the values the static proofs read; a broken capture turns off
+   27054636 9dc2f50d, 27063612 20f1d447, 27093864 12360f80) the captures have the values the static proofs read; a broken capture turns off
    only its own feature (images or line colours without rich lines going, rich lines without its layout).
 """
 import copy
@@ -64,7 +64,7 @@ WANT = {  # the values the static proofs read on every measured build (out/chat-
     'chatui/textobj.color_bit': 1, 'chatui/markup.tag_stride': 0x20, 'chatui/markup.tag_count': 16,
     'chatui/markup.tag_path': 0x10, 'chatui/markup.image_stride': 0x20, 'chatui/markup.image_count': 22,
 }
-MEASURED = ('5d9ef2f1', '9dc2f50d', '20f1d447')
+MEASURED = ('5d9ef2f1', '9dc2f50d', '20f1d447', '12360f80')
 
 
 def broken(d, symbol, old, new):

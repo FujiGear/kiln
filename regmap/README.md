@@ -252,7 +252,12 @@ archive as `--new-exe` and `--archive`: 506 of 527 rows ok, 21 unproven (2643062
 the server build), the client offline proof 50 of 54 client-local rows. The first mirror of a client exe the tree has no
 record of carries no alias pins (kilnctl hands regmap_check only that exe's own record): 26430625's record has 81
 template pins, 27054636's none. Client hotfix 27063612 (`20f1d447`, the same game build) is mirrored the same way
-from the same server record: every row and reason as on 27054636 (the two client exes give the same reflection).
+from the same server record: every row and reason as on 27054636 (the two client exes give the same reflection). Client hotfix
+27093864 (`12360f80`, game build 1317040, 2026-12-03) is mirrored from server 27094742's lab record (`3eda8e4e`, the same
+game build): every row as on 27063612. The mirror leaves knowledge.kind and balance.skillPoints.{shroudRoot,elixirWell}
+unproven ("layout differs from the proven server build": its reflection closure does not reach GameKnowledgeQueryResourceDb);
+after review they are carried as on 27063612 and as the server proof accepted them (`--accept`): that type's layout
+(0xb2fce251) and the client's two knowledge resources are the same as the lab-proven servers', the evidence in the record's proof.
 
 **Id tables kept per build.** kilnctl keeps one id table per game build in a maintainer folder, `$KILN_REGMAP_IDS`
 (default `~/.local/state/kiln/regmap-ids/<side>/ids-<side>-<exe sha256>.json`, beside each proven build's values export

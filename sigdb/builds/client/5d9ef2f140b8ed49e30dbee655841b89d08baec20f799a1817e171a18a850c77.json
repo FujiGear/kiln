@@ -682,6 +682,7 @@
     "events/PickupInRange": "0x3fb900",
     "events/PickupInRangeAmount": "0x3fbb81",
     "events/PickupInRangeItem": "0x3fb9fe",
+    "events/PlayerMaskTest": "0x9adeae",
     "gamedata/GetBuffType": "0xe8c5c0",
     "gamedata/LoadBalancingTable": "0xebef00",
     "gamedata/RegisterTemplateInfo": "0x9cb220",
@@ -811,6 +812,7 @@
     "markers/MapIconDraw": "0xd7a4c0",
     "markers/MapName": "0xd3d350",
     "markers/PlayerText": "0xd28af0",
+    "markers/PlayerTextEscape": "0xd28bad",
     "markers/ReplicateHiddenTest": "0x316290",
     "markers/TooltipTexts": "0xd1df80",
     "models/Chain2CpuAdd": "0x11e2480",
@@ -4756,7 +4758,6 @@
       "symbols": {
         "@events/DeathNext": "static",
         "@events/ManualPickupCall": "unresolved",
-        "@events/PlayerMask": "static",
         "@events/RangePickupArgs": "static",
         "@events/RangePickupCall": "static",
         "events/BuildFinish": "static",
@@ -4769,7 +4770,8 @@
         "events/PickupInRange": "static",
         "events/PickupInRangeAmount": "static",
         "events/PickupInRangeItem": "static",
-        "events/PickupToInventory": "unresolved"
+        "events/PickupToInventory": "unresolved",
+        "events/PlayerMaskTest": "static"
       },
       "constants": {
         "events/pickup.feedback_arg": "static",
@@ -5134,9 +5136,9 @@
         "@markers/Append.label": "static",
         "@markers/Crosshair.title": "static",
         "@markers/MapName.order": "static",
-        "@markers/PlayerText.escape": "static",
         "markers/MapName": "static",
         "markers/PlayerText": "static",
+        "markers/PlayerTextEscape": "static",
         "markers/TooltipTexts": "static"
       },
       "constants": {

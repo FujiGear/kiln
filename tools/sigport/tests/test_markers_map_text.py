@@ -61,7 +61,7 @@ class MapTextDefinitions(unittest.TestCase):
         self.assertNotIn("extends", doc)  # a client-only definition: no server twin
         feature = doc["features"][FEATURE]
         self.assertEqual(
-            sorted(["markers/MapName", "@markers/MapName.order", "markers/PlayerText", "@markers/PlayerText.escape",
+            sorted(["markers/MapName", "@markers/MapName.order", "markers/PlayerText", "markers/PlayerTextEscape",
                     "markers/TooltipTexts", "@markers/Crosshair.title", "@markers/Append.label"]), sorted(feature["symbols"]))
         self.assertEqual(["markers/entry.label", "markers/entry.label_hash", "markers/entry.label_len"],
                          sorted(feature["constants"]))

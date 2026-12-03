@@ -36,7 +36,7 @@
       ]
     },
     "ui/EntityScreenEvent": {
-      "comment": "Update +0x5bf (0x2b89ef): OpenHudScreenEvent {playerEntityId +8, interactionHostId +12, screen +16} for the iterated player: play.target = the host, then the HUD screen setter (play, screen byte). No workshop clear on this path. The call (to the setter's 0x1221d00) is pinned, not captured: the setter resolves only by its own body, so a changed setter refuses. Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Update +0x5bf (0x2b89ef): OpenHudScreenEvent {playerEntityId +8, interactionHostId +12, screen +16} for the iterated player: play.target = the host, then the HUD screen setter (play, screen byte). No workshop clear on this path. The call (to the setter's 0x1221d00) is pinned, not captured: the setter resolves only by its own body, so a changed setter refuses. Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -61,11 +61,19 @@
           },
           "offset": 39,
           "pattern": "48 8D 95 40 06 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 44 24 78 39 08 75 1B 48 8B 45 88 48 8B CE 48 8B 55 80 8B 00 89 86 {ui/entity_screens.target:d32} 0F B6 12 E8 00 5F F9 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "offset": 39,
+          "pattern": "48 8D 95 40 06 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 44 24 78 39 08 75 1B 48 8B 45 88 48 8B CE 48 8B 55 80 8B 00 89 86 {ui/entity_screens.target:d32} 0F B6 12 E8 50 53 F9 00"
         }
       ]
     },
     "ui/EntityScreenMerge": {
-      "comment": "Update +0x5f2 (0x2b8a22): the merge after the screen-event loop (its loop exit at +0x5ea and the empty-stream je at +0x512 both land here), before the entity store (+0x75a) and the target's workshop read (+0x14d7). rsi = the play data (no write to rsi since +0x158). kiln.ui.entityscreens' mid hook (reads rsi, changes no register): two position-independent 7-byte instructions; a 5-byte jump covers the first, a 14-byte jump both; no branch lands inside. Installed on the post-frame UI tick (the update runs on the main thread in the client world's step). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Update +0x5f2 (0x2b8a22): the merge after the screen-event loop (its loop exit at +0x5ea and the empty-stream je at +0x512 both land here), before the entity store (+0x75a) and the target's workshop read (+0x14d7). rsi = the play data (no write to rsi since +0x158). kiln.ui.entityscreens' mid hook (reads rsi, changes no register): two position-independent 7-byte instructions; a 5-byte jump covers the first, a 14-byte jump both; no branch lands inside. Installed on the post-frame UI tick (the update runs on the main thread in the client world's step). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -90,6 +98,14 @@
           },
           "offset": 16,
           "pattern": "3B D0 0F 82 54 FF FF FF 44 0F B6 B5 08 D6 02 00 48 8B 95 A8 01 00 00 48 8D 8E 60 1E 00 00 E8 C8 71 F9 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "offset": 16,
+          "pattern": "3B D0 0F 82 54 FF FF FF 44 0F B6 B5 08 D6 02 00 48 8B 95 A8 01 00 00 48 8D 8E 60 1E 00 00 E8 18 66 F9 00"
         }
       ]
     },
@@ -169,7 +185,7 @@
       ]
     },
     "ui/EntityScreenSwitch": {
-      "comment": "Dispatcher +0xcab (0xbe947b): switch on HUD screen - 2 (cases 0..0x2c; byte map 0xbea0d8, targets 0xbea0b4): 25 -> StationCase (+0xd9f), 27 -> NpcCase (+0xcd4), 28 FactoryCrafting -> default. The static test decodes the tables. Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved -0x60; the rip displacement and both switch-table addresses moved with it, the tables' bytes identical, every target -0x60).",
+      "comment": "Dispatcher +0xcab (0xbe947b): switch on HUD screen - 2 (cases 0..0x2c; byte map 0xbea0d8, targets 0xbea0b4): 25 -> StationCase (+0xd9f), 27 -> NpcCase (+0xcd4), 28 FactoryCrafting -> default. The static test decodes the tables. Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved -0x60; the rip displacement and both switch-table addresses moved with it, the tables' bytes identical, every target -0x60). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build (27063612's switch moved +0x570; both table addresses moved with it, the byte map identical, every target +0x570).",
       "find": [
         {
           "scope": {
@@ -191,6 +207,13 @@
             "size": 6372
           },
           "pattern": "8D 43 FE 83 F8 2C 0F 87 81 02 00 00 48 8D 15 EB C3 40 FF 48 98 0F B6 84 02 6C 4A BF 00 8B 8C 82 48 4A BF 00 48 03 CA FF E1"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "8D 43 FE 83 F8 2C 0F 87 81 02 00 00 48 8D 15 7B BE 40 FF 48 98 0F B6 84 02 DC 4F BF 00 8B 8C 82 B8 4F BF 00 48 03 CA FF E1"
         }
       ]
     },
@@ -444,7 +467,7 @@
       ]
     },
     "ui/EntityNpcWindow": {
-      "comment": "kiln#179 (0.2.0-dev.32.11): the game's NPC window (client 26430625 0xc48d70, 27054636 0xc565e0, 27063612 0xc56570; chained chunks contiguous to +0xe1b / +0xe3d), called by PlayStateUi every UI frame (+0xb22, after the HUD tracker at +0x333 / +0x330). It draws NpcDialog (26) and, only when the UI's previous HUD screen is NpcDialog, NpcCrafting (27): the HUD dispatcher with mode 2, the only call that draws 27. Independent anchor of ui.entity_screens.npc. Not a fallback RVA.",
+      "comment": "kiln#179 (0.2.0-dev.32.11): the game's NPC window (client 26430625 0xc48d70, 27054636 0xc565e0, 27063612 0xc56570; chained chunks contiguous to +0xe1b / +0xe3d), called by PlayStateUi every UI frame (+0xb22, after the HUD tracker at +0x333 / +0x330). It draws NpcDialog (26) and, only when the UI's previous HUD screen is NpcDialog, NpcCrafting (27): the HUD dispatcher with mode 2, the only call that draws 27. Independent anchor of ui.entity_screens.npc. Not a fallback RVA. Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "pattern": "40 55 53 56 57 41 55 41 57 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 33 F6 48 8B 88 D0 00 00 00 4C 8B 39 4D 85 FF 75 0F 44 8B FE BB ?? ?? ?? ?? B9 ?? ?? ?? ?? EB 12 4D 8B 7F 38 48 8D 99 ?? ?? ?? ?? 48 81 C1 ?? ?? ?? ?? 41 0F B6 BF"
@@ -452,7 +475,7 @@
       ]
     },
     "ui/EntityNpcGate": {
-      "comment": "NPC window +0x57 (C 0xc48dc7; 27054636 0xc56637; 27063612 0xc565c7): rcx = GameUiData + prev (the UI's record of the previous HUD screen; the null-state path loads a constant instead), then movzx edi, play.hud (r15 = the UI's play data) and the window's draw flag: hud == NpcCrafting and [rcx] == NpcDialog, or hud == NpcDialog. kiln.ui.entityscreens' mid hook site (8-byte position-independent movzx, then 4/5- and 7-byte position-independent stores: a 5- or 14-byte jump; the only branch to it is the null-state path's jmp to its first byte). Kiln writes NpcDialog into [rcx] for its asked NPC request's screen. Captures play.hud, NpcCrafting (27) and NpcDialog (26) as the gate compares them, and prev.",
+      "comment": "NPC window +0x57 (C 0xc48dc7; 27054636 0xc56637; 27063612 0xc565c7): rcx = GameUiData + prev (the UI's record of the previous HUD screen; the null-state path loads a constant instead), then movzx edi, play.hud (r15 = the UI's play data) and the window's draw flag: hud == NpcCrafting and [rcx] == NpcDialog, or hud == NpcDialog. kiln.ui.entityscreens' mid hook site (8-byte position-independent movzx, then 4/5- and 7-byte position-independent stores: a 5- or 14-byte jump; the only branch to it is the null-state path's jmp to its first byte). Kiln writes NpcDialog into [rcx] for its asked NPC request's screen. Captures play.hud, NpcCrafting (27) and NpcDialog (26) as the gate compares them, and prev. Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -473,7 +496,7 @@
       ]
     },
     "ui/EntityNpcSkip": {
-      "comment": "NPC window +0xc18 (C 0xc49988; 27054636/27063612 +0xc3a): the draw flag 0 marks the dialog state (+0x15) and jumps to the window's end: no window, no dispatcher call, no close. Why HUD 27 set without the record stays up undrawn (kiln#179). Guard.",
+      "comment": "NPC window +0xc18 (C 0xc49988; 27054636/27063612 +0xc3a): the draw flag 0 marks the dialog state (+0x15) and jumps to the window's end: no window, no dispatcher call, no close. Why HUD 27 set without the record stays up undrawn (kiln#179). Guard. Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -485,7 +508,7 @@
       ]
     },
     "ui/EntityNpcDraw": {
-      "comment": "NPC window +0xd35 (C 0xc49aa5; 27054636/27063612 +0xd4f): HUD 27 (or 46): the HUD dispatcher (type = play.hud, mode 2). Its callee is captured as ui/EntityNpcWindowCallee, which kiln.ui.entityscreens requires to be ui/EntityScreenDispatch.",
+      "comment": "NPC window +0xd35 (C 0xc49aa5; 27054636/27063612 +0xd4f): HUD 27 (or 46): the HUD dispatcher (type = play.hud, mode 2). Its callee is captured as ui/EntityNpcWindowCallee, which kiln.ui.entityscreens requires to be ui/EntityScreenDispatch. Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -497,7 +520,7 @@
       ]
     },
     "ui/EntityNpcModeGate": {
-      "comment": "HUD dispatcher +0x8e (C 0xbe885e; 27054636 0xbf2fed, 27063612 0xbf2f8d): its draw decision: types 18, 19, 20, 25 and 46 always, 3 and f(type) (4..10, 44), and 27 or 46 only when mode == 2. PlayStateUi calls it with mode 3 (so it draws 25 but never 27); the NPC window is the only mode-2 caller. Guard of why NPC crafting needs the NPC window.",
+      "comment": "HUD dispatcher +0x8e (C 0xbe885e; 27054636 0xbf2fed, 27063612 0xbf2f8d): its draw decision: types 18, 19, 20, 25 and 46 always, 3 and f(type) (4..10, 44), and 27 or 46 only when mode == 2. PlayStateUi calls it with mode 3 (so it draws 25 but never 27); the NPC window is the only mode-2 caller. Guard of why NPC crafting needs the NPC window. Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -509,7 +532,7 @@
       ]
     },
     "ui/EntityNpcTracker": {
-      "comment": "The UI's HUD tracker (C 0xb34ce0 +0x79; 27054636 0xb3b630, 27063612 0xb3b5d0; called by PlayStateUi before the NPC window), base = GameUiData + 0x10: when play.hud differs from its last-seen byte it records the time, last-seen = play.hud and previous = the old last-seen (tracked_prev; the window's prev is the same byte, GameUiData + 0x10 + tracked_prev). It writes only on a change, so a record Kiln makes NpcDialog stays while the screen does. Guard.",
+      "comment": "The UI's HUD tracker (C 0xb34ce0 +0x79; 27054636 0xb3b630, 27063612 0xb3b5d0; called by PlayStateUi before the NPC window), base = GameUiData + 0x10: when play.hud differs from its last-seen byte it records the time, last-seen = play.hud and previous = the old last-seen (tracked_prev; the window's prev is the same byte, GameUiData + 0x10 + tracked_prev). It writes only on a change, so a record Kiln makes NpcDialog stays while the screen does. Guard. Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "pattern": "44 0F B6 B7 {ui/entity_npc.hud:d32} 44 0F B6 BB ?? ?? ?? ?? 40 38 B3 ?? ?? ?? ?? 74 09 45 84 F6 0F 84 ?? ?? ?? ?? 45 3A F7 8B D6 0F 95 C0 40 38 B3 ?? ?? ?? ?? 0F B6 C8 0F 44 D1 84 D2 0F 84 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 49 8B C9 E8 ?? ?? ?? ?? 4C 8B 0D ?? ?? ?? ?? 48 8B 08 41 0F B6 C7 48 89 8B ?? ?? ?? ?? 44 88 B3 ?? ?? ?? ?? 40 88 B3 ?? ?? ?? ?? 44 88 BB {ui/entity_npc.tracked_prev:d32}"
@@ -668,6 +691,17 @@
               "ui/entity_screens.entity": 32,
               "ui/entity_screens.workshop_id": 12
             }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "ui/entity_screens.target": 11344,
+              "ui/entity_screens.workshop": 11848,
+              "ui/entity_screens.hud": 7384,
+              "ui/entity_screens.entity": 32,
+              "ui/entity_screens.workshop_id": 12
+            }
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens (ui_native_entity_screens.cpp, kMeasuredClient) requires this exact client SHA as well as all ui.entity_screens anchors and the measured field values, even under permissive pattern policy (same rule as ui.confirm); ui_entity_screens_sigdb_test.py checks the two agree. No runtime behaviour (near or far entities, streaming, server acceptance of crafts) is claimed by static analysis."
@@ -719,6 +753,17 @@
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
+            "constants": {
+              "ui/entity_npc.hud": 7384,
+              "ui/entity_npc.npc": 27,
+              "ui/entity_npc.dialog": 26,
+              "ui/entity_npc.prev": 204688,
+              "ui/entity_npc.tracked_prev": 204672
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
             "constants": {
               "ui/entity_npc.hud": 7384,
               "ui/entity_npc.npc": 27,
@@ -784,6 +829,17 @@
               "ui/entity_chest.stride": 36720,
               "ui/entity_chest.entity": 32
             }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "ui/entity_chest.target": 11344,
+              "ui/entity_chest.models": 12384,
+              "ui/entity_chest.count": 12392,
+              "ui/entity_chest.stride": 36720,
+              "ui/entity_chest.entity": 32
+            }
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a storage chest (HUD 22) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
@@ -824,6 +880,14 @@
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
+            "constants": {
+              "ui/entity_factory.row": 11456,
+              "ui/entity_factory.base_valid": 2116
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
             "constants": {
               "ui/entity_factory.row": 11456,
               "ui/entity_factory.base_valid": 2116
@@ -876,6 +940,15 @@
               "ui/entity_altar.level": 11440,
               "ui/entity_altar.base": 11368
             }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "ui/entity_altar.hud": 7384,
+              "ui/entity_altar.level": 11440,
+              "ui/entity_altar.base": 11368
+            }
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a Flame Altar (HUD 12) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
@@ -903,6 +976,10 @@
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a chest, factory or Flame Altar only with this feature resolved on this exact client SHA (and the server's yes): at the open it checks the press rules the client sees itself (ClientInteractionOffer.isOffered +8, the InteractionLock template's requiredItem +0x10 and requiredPermission +0x14, ClientInteractionLock.itemUsed +0, PlayerPermissions with the client's BasicPlayerInfos). ui_entity_screens_v2_sigdb_test.py checks the layouts against the reflection catalog, the program catalog (player_ui reads them) and the adapter."

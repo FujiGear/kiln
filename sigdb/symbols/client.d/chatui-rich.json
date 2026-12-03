@@ -14,6 +14,10 @@
       "find": [
         {
           "pattern": "48 89 5C 24 08 48 89 7C 24 18 55 48 8D AC 24 30 FC FF FF 48 81 EC D0 04 00 00 48 8D 45 C8"
+        },
+        {
+          "comment": "Client 27093864 (hotfix 12-03, 12360f80): a third argument (r8b, kept in edi: escape the text; 0 = the filter and a plain copy) and a larger frame; with r8b 1 the escape path is the old one (the same format with escape char '\\\\' over the same set, the same result layout).",
+          "pattern": "48 89 5C 24 08 48 89 74 24 18 48 89 7C 24 20 55 48 8D AC 24 20 FC FF FF 48 81 EC E0 04 00 00 48 8D 45 D8 48 C7 45 C0 00 04 00 00 48 89 45 B0 41 0F B6 F8"
         }
       ]
     },
@@ -26,6 +30,15 @@
           },
           "pattern": "48 8D 53 {chatui/line.name:d8} 4C 89 7C 24 ?? 48 8D 4D ?? F2 0F 10 7C 24 ?? 33 FF E8 {chatui/LineEscape:rel32} 48 8D 93 {chatui/line.text:d32} 48 8D 4D {chatui/lr.text_result:d8} E8 {chatui/LineEscape:rel32}",
           "offset": 42
+        },
+        {
+          "comment": "Client 27093864 (hotfix 12-03, 12360f80): both escapes now pass r8b 1 (mov r8b,1 before each call: escape as before); the return point and rbx/rax are unchanged.",
+          "scope": {
+            "symbol": "chatui/LineRender",
+            "size": 256
+          },
+          "pattern": "48 8D 53 {chatui/line.name:d8} 4C 89 7C 24 ?? 48 8D 4D ?? F2 0F 10 7C 24 ?? 41 B0 01 33 FF E8 {chatui/LineEscape:rel32} 48 8D 93 {chatui/line.text:d32} 41 B0 01 48 8D 4D {chatui/lr.text_result:d8} E8 {chatui/LineEscape:rel32}",
+          "offset": 48
         }
       ]
     },

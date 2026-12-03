@@ -15,7 +15,7 @@
       ]
     },
     "ui/ConfirmWindow": {
-      "comment": "Renderer +0x30..+0x6d: destructive window (11 UTF-8 bytes), layer 0x1c. Also pins r14=title and rbx=answer. Name address is captured for static string validation; measured SHA remains mandatory. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Renderer +0x30..+0x6d: destructive window (11 UTF-8 bytes), layer 0x1c. Also pins r14=title and rbx=answer. Name address is captured for static string validation; measured SHA remains mandatory. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -37,11 +37,18 @@
             "size": 1857
           },
           "pattern": "48 8D 05 {ui/ConfirmWindowName:rel32} C7 44 24 28 01 00 00 00 4C 8B F2 48 89 45 E0 48 8B D9 48 C7 45 E8 0B 00 00 00 41 B9 1C 00 00 00 C7 44 24 20 FF FF FF FF 41 B0 01 48 8D 55 E0 48 8D 8D 90 01 00 00 E8 3E CF EA FF"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 1857
+          },
+          "pattern": "48 8D 05 {ui/ConfirmWindowName:rel32} C7 44 24 28 01 00 00 00 4C 8B F2 48 89 45 E0 48 8B D9 48 C7 45 E8 0B 00 00 00 41 B9 1C 00 00 00 C7 44 24 20 FF FF FF FF 41 B0 01 48 8D 55 E0 48 8D 8D 90 01 00 00 E8 2E CF EA FF"
         }
       ]
     },
     "ui/ConfirmZero": {
-      "comment": "Renderer +0x136: r15d=0, used by cancellation answer stores. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Renderer +0x136: r15d=0, used by cancellation answer stores. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -66,11 +73,19 @@
           },
           "offset": 7,
           "pattern": "48 8B 05 46 38 CE 01 45 33 FF 48 8B 88 D0 00 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 1857
+          },
+          "offset": 7,
+          "pattern": "48 8B 05 E6 22 CE 01 45 33 FF 48 8B 88 D0 00 00 00"
         }
       ]
     },
     "ui/ConfirmTitle": {
-      "comment": "Renderer +0x205..+0x232: title tuple (16+8 bytes) copied from r14 to native text rendering. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Renderer +0x205..+0x232: title tuple (16+8 bytes) copied from r14 to native text rendering. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -92,11 +107,18 @@
             "size": 1857
           },
           "pattern": "41 0F 10 06 48 8D 8D D0 01 00 00 41 B1 01 F2 41 0F 10 4E 10 4C 8B 80 C8 00 00 00 49 81 C0 6C 23 01 00 0F 29 44 24 40 F2 0F 11 4C 24 50 E8 D8 AE F8 FF"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 1857
+          },
+          "pattern": "41 0F 10 06 48 8D 8D D0 01 00 00 41 B1 01 F2 41 0F 10 4E 10 4C 8B 80 C8 00 00 00 49 81 C0 6C 23 01 00 0F 29 44 24 40 F2 0F 11 4C 24 50 E8 C8 AE F8 FF"
         }
       ]
     },
     "ui/ConfirmBody": {
-      "comment": "Renderer +0x28b..+0x2d5: body tuple (8+16 bytes) copied from rsi to the same native text renderer. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Renderer +0x28b..+0x2d5: body tuple (8+16 bytes) copied from rsi to the same native text renderer. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -118,11 +140,18 @@
             "size": 1857
           },
           "pattern": "F2 0F 10 4E 10 48 8D 8D 20 03 00 00 41 B1 01 F2 0F 11 4C 24 50 49 8B 80 C8 00 00 00 F3 0F 10 80 DC 11 01 00 66 83 8D 60 02 00 00 08 F3 0F 11 85 4C 02 00 00 0F 10 06 4D 8B 80 C8 00 00 00 49 81 C0 94 12 01 00 0F 29 44 24 40 E8 35 AE F8 FF"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 1857
+          },
+          "pattern": "F2 0F 10 4E 10 48 8D 8D 20 03 00 00 41 B1 01 F2 0F 11 4C 24 50 49 8B 80 C8 00 00 00 F3 0F 10 80 DC 11 01 00 66 83 8D 60 02 00 00 08 F3 0F 11 85 4C 02 00 00 0F 10 06 4D 8B 80 C8 00 00 00 49 81 C0 94 12 01 00 0F 29 44 24 40 E8 25 AE F8 FF"
         }
       ]
     },
     "ui/ConfirmYesText": {
-      "comment": "Renderer +0x416..+0x45f: first caption tuple copied from rdi (original R9). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Renderer +0x416..+0x45f: first caption tuple copied from rdi (original R9). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -144,11 +173,18 @@
             "size": 1857
           },
           "pattern": "F2 0F 10 4F 10 48 8D 54 24 40 F3 0F 59 35 4D 33 9C 00 48 8D 8D D0 00 00 00 44 88 7C 24 78 F2 0F 11 4C 24 50 0F 57 C0 0F 11 44 24 7C C7 44 24 70 02 00 00 00 0F 10 07 44 89 7C 24 60 0F 10 4C 24 70 C7 44 24 64 02 02 01 00 0F 29 44 24 40"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 1857
+          },
+          "pattern": "F2 0F 10 4F 10 48 8D 54 24 40 F3 0F 59 35 ED 1D 9C 00 48 8D 8D D0 00 00 00 44 88 7C 24 78 F2 0F 11 4C 24 50 0F 57 C0 0F 11 44 24 7C C7 44 24 70 02 00 00 00 0F 10 07 44 89 7C 24 60 0F 10 4C 24 70 C7 44 24 64 02 02 01 00 0F 29 44 24 40"
         }
       ]
     },
     "ui/ConfirmYes": {
-      "comment": "Renderer +0x509 button call, +0x512 AL=1, jump to common answer store at +0x60c. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Renderer +0x509 button call, +0x512 AL=1, jump to common answer store at +0x60c. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -170,6 +206,13 @@
             "size": 1857
           },
           "pattern": "E8 5C C3 FD FF 84 C0 74 07 B0 01 E9 EE 00 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 1857
+          },
+          "pattern": "E8 4C C3 FD FF 84 C0 74 07 B0 01 E9 EE 00 00 00"
         }
       ]
     },
@@ -193,7 +236,7 @@
       ]
     },
     "ui/ConfirmNo": {
-      "comment": "Renderer +0x5fd second button call, +0x606 AL=0, +0x60c answer byte write. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Renderer +0x5fd second button call, +0x606 AL=0, +0x60c answer byte write. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -215,11 +258,18 @@
             "size": 1857
           },
           "pattern": "E8 69 C2 FD FF 84 C0 74 44 32 C0 48 8D 4D F0 88 03"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 1857
+          },
+          "pattern": "E8 59 C2 FD FF 84 C0 74 44 32 C0 48 8D 4D F0 88 03"
         }
       ]
     },
     "ui/ConfirmAnswer": {
-      "comment": "Renderer +0x60c: [rbx]=AL (caller-owned answer byte). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Renderer +0x60c: [rbx]=AL (caller-owned answer byte). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -244,6 +294,14 @@
           },
           "offset": 4,
           "pattern": "48 8D 4D F0 88 03 E8 D8 D4 EA FF"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 1857
+          },
+          "offset": 4,
+          "pattern": "48 8D 4D F0 88 03 E8 C8 D4 EA FF"
         }
       ]
     },
@@ -267,7 +325,7 @@
       ]
     },
     "ui/ConfirmReturn": {
-      "comment": "Renderer +0x6d0..+0x6fb: cancel/back or close writes answer 0 and BL=0. +0x6fd pending sets BL=1. Common cleanup +0x6ff, EAX=BL at +0x71f, ret +0x740. All return values and the entire epilogue are guarded. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Renderer +0x6d0..+0x6fb: cancel/back or close writes answer 0 and BL=0. +0x6fd pending sets BL=1. Common cleanup +0x6ff, EAX=BL at +0x71f, ret +0x740. All return values and the entire epilogue are guarded. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -289,11 +347,18 @@
             "size": 2048
           },
           "pattern": "E8 D7 6B 22 00 84 C0 74 18 48 8B 4D F8 48 85 C9 74 08 44 38 39 0F 94 C0 88 01 44 88 3B 32 DB EB 02 B3 01 48 8D 8D A8 01 00 00 E8 AD D3 EA FF 48 8D 8D 90 01 00 00 E8 B1 CD EA FF 4C 8D 9C 24 70 08 00 00 0F B6 C3 49 8B 5B 20 49 8B 73 30 49 8B 7B 38 41 0F 28 73 F0 41 0F 28 7B E0 49 8B E3 41 5F 41 5E 5D C3 CC CC CC CC CC CC CC 40 55 57 41 56"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmRenderer",
+            "size": 2048
+          },
+          "pattern": "E8 07 6D 22 00 84 C0 74 18 48 8B 4D F8 48 85 C9 74 08 44 38 39 0F 94 C0 88 01 44 88 3B 32 DB EB 02 B3 01 48 8D 8D A8 01 00 00 E8 9D D3 EA FF 48 8D 8D 90 01 00 00 E8 A1 CD EA FF 4C 8D 9C 24 70 08 00 00 0F B6 C3 49 8B 5B 20 49 8B 73 30 49 8B 7B 38 41 0F 28 73 F0 41 0F 28 7B E0 49 8B E3 41 5F 41 5E 5D C3 CC CC CC CC CC CC CC 40 55 57 41 56"
         }
       ]
     },
     "ui/ConfirmFrame": {
-      "comment": "Independent confirmation scope anchor for GameUiFrame (client RVA 0xbd0f90). Its Windows unwind records are chained; insertion +0x69b belongs to the same parent. No hook on this entry (kiln.ui has its own); coexistence with other modals is not proven in a real game. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Independent confirmation scope anchor for GameUiFrame (client RVA 0xbd0f90). Its Windows unwind records are chained; insertion +0x69b belongs to the same parent. No hook on this entry (kiln.ui has its own); coexistence with other modals is not proven in a real game. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "pattern": "40 55 53 57 41 54 48 8D 6C 24 88 48 81 EC 78 01 00 00 0F 29 BC 24 50 01 00 00 48 8B FA 48 8B D9 E8 1B 03 CD FF 4C 8B C7 48 8D 4C 24 60 48 8B D3 E8 2B BA E6 FF"
@@ -303,11 +368,14 @@
         },
         {
           "pattern": "40 55 53 57 41 54 48 8D 6C 24 88 48 81 EC 78 01 00 00 0F 29 BC 24 50 01 00 00 48 8B FA 48 8B D9 E8 AB B7 CC FF 4C 8B C7 48 8D 4C 24 60 48 8B D3 E8 0B 71 E6 FF"
+        },
+        {
+          "pattern": "40 55 53 57 41 54 48 8D 6C 24 88 48 81 EC 78 01 00 00 0F 29 BC 24 50 01 00 00 48 8B FA 48 8B D9 E8 4B B3 CC FF 4C 8B C7 48 8D 4C 24 60 48 8B D3 E8 FB 70 E6 FF"
         }
       ]
     },
     "ui/ConfirmFrameZero": {
-      "comment": "GameUiFrame +0x6f: r12d=0 for the UiApp clear. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "GameUiFrame +0x6f: r12d=0 for the UiApp clear. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -332,11 +400,19 @@
           },
           "offset": 8,
           "pattern": "F3 0F 10 3D B1 4D 82 00 45 33 E4 C7 85 B0 00 00 00 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmFrame",
+            "size": 1856
+          },
+          "offset": 8,
+          "pattern": "F3 0F 10 3D 51 38 82 00 45 33 E4 C7 85 B0 00 00 00 00 00"
         }
       ]
     },
     "ui/ConfirmFramePublish": {
-      "comment": "GameUiFrame +0x186 publishes stack frame context to ConfirmUiApp. Clear must capture the same global. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "GameUiFrame +0x186 publishes stack frame context to ConfirmUiApp. Clear must capture the same global. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -361,11 +437,19 @@
           },
           "offset": 15,
           "pattern": "48 8D 4C 24 60 E8 7F B4 E7 FF 48 8D 44 24 60 48 89 05 {ui/ConfirmUiApp:rel32} E8 BE F4 1D 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmFrame",
+            "size": 1856
+          },
+          "offset": 15,
+          "pattern": "48 8D 4C 24 60 E8 6F B4 E7 FF 48 8D 44 24 60 48 89 05 {ui/ConfirmUiApp:rel32} E8 EE F5 1D 00"
         }
       ]
     },
     "ui/ConfirmFrameInsert": {
-      "comment": "GameUiFrame +0x69b (0xbd162b), before closing the outer native layout scope. UiApp remains published. Step 2: kiln.ui.confirm's mid hook (draws one mod question a frame; reads and changes no register). Suitability for every modal still requires a real client. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "GameUiFrame +0x69b (0xbd162b), before closing the outer native layout scope. UiApp remains published. Step 2: kiln.ui.confirm's mid hook (draws one mod question a frame; reads and changes no register). Suitability for every modal still requires a real client. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -390,11 +474,19 @@
           },
           "offset": 18,
           "pattern": "48 8D 4C 24 60 E8 7D 61 E7 FF 48 8B C8 E8 F5 CD FD FF 48 8D 8D B0 00 00 00 E8 19 A1 E6 FF"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmFrame",
+            "size": 1856
+          },
+          "offset": 18,
+          "pattern": "48 8D 4C 24 60 E8 6D 61 E7 FF 48 8B C8 E8 F5 CD FD FF 48 8D 8D B0 00 00 00 E8 09 A1 E6 FF"
         }
       ]
     },
     "ui/ConfirmFrameClear": {
-      "comment": "GameUiFrame +0x6a9 clears ConfirmUiApp with zero r12. Captured global must agree with publish. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "GameUiFrame +0x6a9 clears ConfirmUiApp with zero r12. Captured global must agree with publish. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -419,6 +511,14 @@
           },
           "offset": 2,
           "pattern": "33 C9 4C 89 25 {ui/ConfirmUiApp:rel32} E8 4B AF E7 FF"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmFrame",
+            "size": 1856
+          },
+          "offset": 2,
+          "pattern": "33 C9 4C 89 25 {ui/ConfirmUiApp:rel32} E8 3B AF E7 FF"
         }
       ]
     },
@@ -431,7 +531,7 @@
       ]
     },
     "ui/ConfirmCall1": {
-      "comment": "Vanilla direct call 1 at 0xb39b5d (parent +0x1ed) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Vanilla direct call 1 at 0xb39b5d (parent +0x1ed) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -456,11 +556,19 @@
           },
           "offset": 14,
           "pattern": "0F 29 45 B0 F2 0F 10 45 38 F2 0F 11 45 C0 E8 BE 86 05 00 84 C0 75 15 C6 87 A8 01 00 00 0F"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmCaller1",
+            "size": 742
+          },
+          "offset": 14,
+          "pattern": "0F 29 45 B0 F2 0F 10 45 38 F2 0F 11 45 C0 E8 CB 86 05 00 84 C0 75 15 C6 87 A8 01 00 00 0F"
         }
       ]
     },
     "ui/ConfirmCaller2": {
-      "comment": "Vanilla confirm caller 2, parent entry 0xb541a0; chained unwind chunks are not separate callers. Required only by ui.confirm. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Vanilla confirm caller 2, parent entry 0xb541a0; chained unwind chunks are not separate callers. Required only by ui.confirm. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "pattern": "48 89 54 24 10 48 89 4C 24 08 55 53 57 41 54 41 56 41 57 48 8D AC 24 E8 F6 FF FF 48 81 EC 18 0A"
@@ -470,11 +578,14 @@
         },
         {
           "pattern": "48 89 54 24 10 55 53 57 41 55 41 56 48 8D AC 24 D0 F6 FF FF 48 81 EC 30 0A 00 00 48 8B 05 66 05"
+        },
+        {
+          "pattern": "48 89 54 24 10 55 53 57 41 55 41 56 48 8D AC 24 D0 F6 FF FF 48 81 EC 30 0A 00 00 48 8B 05 16 F0"
         }
       ]
     },
     "ui/ConfirmCall2": {
-      "comment": "Vanilla direct call 2 at 0xb55f3d (parent +0x1d9d) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Vanilla direct call 2 at 0xb55f3d (parent +0x1d9d) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -499,11 +610,19 @@
           },
           "offset": 11,
           "pattern": "00 00 00 F2 0F 11 8D 90 00 00 00 E8 3C AD 03 00 84 C0 75 07 C6 86 A8 01 00 00 0F"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmCaller2",
+            "size": 8565
+          },
+          "offset": 11,
+          "pattern": "00 00 00 F2 0F 11 8D 90 00 00 00 E8 4C AD 03 00 84 C0 75 07 C6 86 A8 01 00 00 0F"
         }
       ]
     },
     "ui/ConfirmCaller3": {
-      "comment": "Vanilla confirm caller 3, parent entry 0xc1e320; chained unwind chunks are not separate callers. Required only by ui.confirm. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Vanilla confirm caller 3, parent entry 0xc1e320; chained unwind chunks are not separate callers. Required only by ui.confirm. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 08 DA FF FF B8 F8 26 00 00 E8 FE C2"
@@ -513,11 +632,14 @@
         },
         {
           "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 18 DA FF FF B8 E8 26 00 00 E8 FE 06"
+        },
+        {
+          "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 18 DA FF FF B8 E8 26 00 00 E8 7E F6"
         }
       ]
     },
     "ui/ConfirmCall3": {
-      "comment": "Vanilla direct call 3 at 0xc1f255 (parent +0xf35) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Vanilla direct call 3 at 0xc1f255 (parent +0xf35) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -542,6 +664,14 @@
           },
           "offset": 15,
           "pattern": "11 4D 80 0F 29 7D 70 F2 0F 11 B5 80 00 00 00 E8 1F DB F6 FF 84 C0 75 04 41 88 75 04"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmCaller3",
+            "size": 5827
+          },
+          "offset": 15,
+          "pattern": "11 4D 80 0F 29 7D 70 F2 0F 11 B5 80 00 00 00 E8 7F DA F6 FF 84 C0 75 04 41 88 75 04"
         }
       ]
     },
@@ -557,7 +687,7 @@
       ]
     },
     "ui/ConfirmCall4": {
-      "comment": "Vanilla direct call 4 to the renderer (26430625: 0xc600fe, parent +0x11ae, renderer 0xb8e960; 27054636: 0xc70212, parent +0x1bf2, renderer 0xb98b90, the caller's second call at +0x1e4a is listed by the qualification test). Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Vanilla direct call 4 to the renderer (26430625: 0xc600fe, parent +0x11ae, renderer 0xb8e960; 27054636: 0xc70212, parent +0x1bf2, renderer 0xb98b90, the caller's second call at +0x1e4a is listed by the qualification test). Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -582,11 +712,19 @@
           },
           "offset": 14,
           "pattern": "4D 00 4C 8D 44 24 30 48 8B CF 48 8D 55 F0 E8 99 8A F2 FF 88 85 40 08 00 00 38 1F 0F"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmCaller4",
+            "size": 7168
+          },
+          "offset": 14,
+          "pattern": "4D 00 4C 8D 44 24 30 48 8B CF 48 8D 55 F0 E8 F9 89 F2 FF 88 85 40 08 00 00 38 1F 0F"
         }
       ]
     },
     "ui/ConfirmCaller5": {
-      "comment": "Vanilla confirm caller 5, parent entry 0xc7d730; chained unwind chunks are not separate callers. Required only by ui.confirm. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Vanilla confirm caller 5, parent entry 0xc7d730; chained unwind chunks are not separate callers. Required only by ui.confirm. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 18 EE FF FF B8 E8 12 00 00 E8 F1 CE 6C 00 48"
@@ -596,11 +734,14 @@
         },
         {
           "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 08 EE FF FF B8 F8 12 00 00 E8 71 B3 6E 00 48"
+        },
+        {
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 08 EE FF FF B8 F8 12 00 00 E8 E1 A2 6E 00 48"
         }
       ]
     },
     "ui/ConfirmCall5": {
-      "comment": "Vanilla direct call 5 at 0xc7ebfc (parent +0x14cc) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Vanilla direct call 5 at 0xc7ebfc (parent +0x14cc) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -625,11 +766,19 @@
           },
           "offset": 14,
           "pattern": "F2 0F 10 4D A0 0F 29 45 B0 F2 0F 11 4D C0 E8 EA 81 F0 FF 0F B6 C8 FF C1"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmCaller5",
+            "size": 5541
+          },
+          "offset": 14,
+          "pattern": "F2 0F 10 4D A0 0F 29 45 B0 F2 0F 11 4D C0 E8 3A 81 F0 FF 0F B6 C8 FF C1"
         }
       ]
     },
     "ui/ConfirmCaller6": {
-      "comment": "Vanilla confirm caller 6, parent entry 0xc7ece0; chained unwind chunks are not separate callers. Required only by ui.confirm. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Vanilla confirm caller 6, parent entry 0xc7ece0; chained unwind chunks are not separate callers. Required only by ui.confirm. One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "pattern": "4C 8B DC 55 57 49 8D AB 28 FA FF FF 48 81 EC C8 06 00 00 48 8B 0D AE 07 BC 01 48 8B 81 D0 00 00"
@@ -639,11 +788,14 @@
         },
         {
           "pattern": "4C 8B DC 55 57 49 8D AB 28 FA FF FF 48 81 EC C8 06 00 00 48 8B 0D 7E BA BE 01 48 8B 81 D0 00 00"
+        },
+        {
+          "pattern": "4C 8B DC 55 57 49 8D AB 28 FA FF FF 48 81 EC C8 06 00 00 48 8B 0D 6E A4 BE 01 48 8B 81 D0 00 00"
         }
       ]
     },
     "ui/ConfirmCall6": {
-      "comment": "Vanilla direct call 6 at 0xc7fb6f (parent +0xe8f) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ).",
+      "comment": "Vanilla direct call 6 at 0xc7fb6f (parent +0xe8f) to renderer 0xb8e960. Static call opcode/target and surrounding instruction bytes are pinned; kiln.ui.confirm counts these through its entry hook to defer mod drawing (no hook on the call sites). One strategy per build shape: client 26430625, then client 27054636 (the same span cut from that build, literal bytes but the same holes). Client 27063612 (hotfix, 0.2.0-dev.32.6): one more strategy, the same span cut from that build with the same holes (27054636's code moved; only rip-relative and branch displacements differ). Client 27093864 (hotfix 12-03): one more strategy, the same span cut from that build with the same holes (only rip-relative and branch displacements differ).",
       "find": [
         {
           "scope": {
@@ -668,6 +820,14 @@
           },
           "offset": 17,
           "pattern": "F2 0F 11 4D 80 48 8D 54 24 70 48 8D 8D E0 05 00 00 E8 7C 72 F0 FF 84 C0 75 61 48 8D 54 24 30"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ConfirmCaller6",
+            "size": 3907
+          },
+          "offset": 17,
+          "pattern": "F2 0F 11 4D 80 48 8D 54 24 70 48 8D 8D E0 05 00 00 E8 CC 71 F0 FF 84 C0 75 61 48 8D 54 24 30"
         }
       ]
     }
@@ -723,6 +883,11 @@
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
+            "level": "static"
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
             "level": "static"
           }
         ],

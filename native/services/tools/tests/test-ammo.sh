@@ -13,6 +13,6 @@ for test in ammo_abi ammo_list ammo_allocation ammo_scope ammo_sources ammo_hook
     "$out/$test"
 done
 # Verify the production installer takes both expanded-layout clients, not only the old exact-SHA path.
-for sha in 9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c 20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d; do
+for sha in 9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c 20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d 12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33; do
     "$out/service_presentation_lifecycle" "$sha"
 done

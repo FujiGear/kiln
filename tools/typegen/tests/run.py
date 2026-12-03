@@ -529,6 +529,23 @@ def test_catalog_client_27063612_holds_its_game_builds_programs():
     assert rc == 1 and "815 programs, 0 with no update; the lab's directory counted 816 and 0" in so, so + se
 
 
+def test_catalog_client_27093864_holds_its_game_builds_programs():
+    # client hotfix 27093864 (12360f80...) is 27063612's code moved: the same 816 programs, every one with an update on a
+    # client; one fewer is refused
+    sha = "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33"
+    rc, so, se = catalog_run("check")
+    assert rc == 0 and "client/%s.json: 816 programs, 197 with flag 0x1, 0 with no update: ok" % sha in so, so + se
+    with open(os.path.join(CATALOGS, "client", sha + ".json"), encoding="utf-8") as f:
+        d = json.load(f)
+    d["programs"] = [p for p in d["programs"] if p["name"] != "durability_loss"]
+    path = os.path.join(work("catalog-27093864-counts"), "client", sha + ".json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(d, indent=1) + "\n")
+    rc, so, se = catalog_run("check", path)
+    assert rc == 1 and "815 programs, 0 with no update; the lab's directory counted 816 and 0" in so, so + se
+
+
 def test_catalog_a_made_up_catalog_passes():
     d = a_catalog()
     path = os.path.join(work("catalog-good"), "server", d["exe_sha256"] + ".json")
@@ -796,8 +813,8 @@ def test_aliases_the_committed_tables_pass_the_strict_check():
     tables = aliases.committed()
     names = {os.path.basename(os.path.dirname(t)) + "/" + os.path.basename(t)[:8] for t in tables}
     # every verified build whose layouts differ from the SDK's reference dump has one (server 27054986, clients
-    # 27054636 and 27063612)
-    assert {"server/d6037fd6", "client/9dc2f50d", "client/20f1d447"} <= names, names
+    # 27054636, 27063612 and 27093864; server 27094742)
+    assert {"server/d6037fd6", "server/3eda8e4e", "client/9dc2f50d", "client/20f1d447", "client/12360f80"} <= names, names
     probs = [p for t in tables for p in aliases.check_file(t, strict=True)]
     assert probs == [], "\n".join(probs)
 

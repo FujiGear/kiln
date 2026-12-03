@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.map's read of the game's own map marker under the cursor (feature map.hover, lane ge-map-bits, 0.2.0-dev.32.12; Greeneye's gap row 5). Clients 26430625 (5d9ef2f1), 27054636 (9dc2f50d), 27063612 (20f1d447); static analysis only, nothing of it run. Evidence: docs/re/map.md \"The marker under the cursor\"; proofs: native/core/tests/map_hover_sigdb_test.py. MapCanvas(mapScreen*) (26430625 0xc36070) clears the screen's hovered entry (+map/screen.hovered) and its tooltip entry (+map/screen.tooltip) and calls the map's hit test (26430625 0xd9ee20) with rcx = rbx = the screen: the hit test walks the marker layer's items (each a pointer to a list entry), the special list and the attention record, and keeps the nearest under the cursor in +map/screen.hovered; the icon pass then puts the hovered entry it drew into +map/screen.tooltip, the entry the crosshair window's hover card names (26430625 0xc2eea0 reads it first). ui/MapHoverTest remains the static hit-test anchor; Kiln's mid ui/MapHoverRead is the crosshair window's entry (rcx = the live screen), and copies +map/screen.tooltip and its entry's numbers there, before the game's own use. No screen or entry pointer survives until frame publication; a changed client session discards the copy. The entry is a MapEntry (markers/entry.*: 32.32 position, type); the name resolver (26430625 0xd3d350) takes its loca tag from +map/entry.loca (a u32 passed to the loca lookup). The same knowledge GreeneyeDS's The Worst Map Mod uses (MIT): its MarkerTitleTextHook and MapHoveredIcon export read the game's hovered marker and its position with height; Kiln reads the game's own field per build instead.",
+  "comment": "kiln.map's read of the game's own map marker under the cursor (feature map.hover, lane ge-map-bits, 0.2.0-dev.32.12; Greeneye's gap row 5). Clients 26430625 (5d9ef2f1), 27054636 (9dc2f50d), 27063612 (20f1d447), 27093864 (12360f80); static analysis only, nothing of it run. Evidence: docs/re/map.md \"The marker under the cursor\"; proofs: native/core/tests/map_hover_sigdb_test.py. MapCanvas(mapScreen*) (26430625 0xc36070) clears the screen's hovered entry (+map/screen.hovered) and its tooltip entry (+map/screen.tooltip) and calls the map's hit test (26430625 0xd9ee20) with rcx = rbx = the screen: the hit test walks the marker layer's items (each a pointer to a list entry), the special list and the attention record, and keeps the nearest under the cursor in +map/screen.hovered; the icon pass then puts the hovered entry it drew into +map/screen.tooltip, the entry the crosshair window's hover card names (26430625 0xc2eea0 reads it first). ui/MapHoverTest remains the static hit-test anchor; Kiln's mid ui/MapHoverRead is the crosshair window's entry (rcx = the live screen), and copies +map/screen.tooltip and its entry's numbers there, before the game's own use. No screen or entry pointer survives until frame publication; a changed client session discards the copy. The entry is a MapEntry (markers/entry.*: 32.32 position, type); the name resolver (26430625 0xd3d350) takes its loca tag from +map/entry.loca (a u32 passed to the loca lookup). The same knowledge GreeneyeDS's The Worst Map Mod uses (MIT): its MarkerTitleTextHook and MapHoveredIcon export read the game's hovered marker and its position with height; Kiln reads the game's own field per build instead.",
   "symbols": {
     "ui/MapHoverTest": {
       "comment": "MapCanvas's clear of the screen's tooltip and hovered entries right before its call of the map's hit test (26430625 0xc36566, 27054636 0xc43836, 27063612 0xc437c6): mov [rbx+tooltip], rsi; mov [rbx+hovered], rsi (rsi 0); call hit test; call; mov [rbx+0xd8], eax. Two whole 4-byte instructions for the mid's jump; rbx is the map screen.",
@@ -87,6 +87,18 @@
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
+            "constants": {
+              "map/screen.tooltip": 40,
+              "map/entry.loca": 56,
+              "markers/entry.position": 16,
+              "markers/entry.z": 32,
+              "markers/entry.type": 48,
+              "markers/entry.tag": 8
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
             "constants": {
               "map/screen.tooltip": 40,
               "map/entry.loca": 56,

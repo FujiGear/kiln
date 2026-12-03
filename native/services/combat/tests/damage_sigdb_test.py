@@ -4,8 +4,8 @@
 
     python3 -I native/services/combat/tests/damage_sigdb_test.py --exe <enshrouded_server.exe> [--exe <exe> ...]
 
-Each --exe must be one of the pinned builds below (servers 27094742, 27054986 and 26430253, clients 26430625, 27054636
-and 27063612). Checks the five sites and every frame constant on each, then that a changed register or a moved frame
+Each --exe must be one of the pinned builds below (servers 27094742, 27054986 and 26430253, clients 26430625, 27054636,
+27063612 and 27093864). Checks the five sites and every frame constant on each, then that a changed register or a moved frame
 slot turns only combat.damage_calc off (mutations of an in-memory image; nothing is launched or written).
 Requires Capstone only through tools/sigport.
 """
@@ -44,6 +44,9 @@ PINNED = {
         ("client 27054636", (0x3E0CF0, 0x3E218E, 0x3E2747, 0x3E294C, 0x3E29D8, 0x3EACA0, 0x3E3690, 0x3E3476, 0x3E3536)),
     "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d":
         ("client 27063612", (0x3E0CF0, 0x3E218E, 0x3E2747, 0x3E294C, 0x3E29D8, 0x3EACA0, 0x3E3690, 0x3E3476, 0x3E3536)),
+    # client hotfix 27093864: the same applyDamage code 0x130 further on
+    "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33":
+        ("client 27093864", (0x3E0E20, 0x3E22BE, 0x3E2877, 0x3E2A7C, 0x3E2B08, 0x3EADD0, 0x3E37C0, 0x3E35A6, 0x3E3666)),
 }
 CONSTANTS = {"combat/dmg.player_limit": 1022, "combat/dmg.vec_a": 0xF0, "combat/dmg.vec_b": 0x90, "combat/dmg.raw": 0xA0, "combat/dmg.attack_mod": 0x38,
              "combat/dmg.attack_mod_off": 0xA4, "combat/dmg.healing": 0x728, "combat/dmg.crit": 0x41,

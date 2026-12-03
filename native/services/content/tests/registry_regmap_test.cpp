@@ -740,6 +740,33 @@ int main(int argc, char** argv) {
             CHECK(nh.build.rows == nc.build.rows);
             std::printf("regmap client 27063612: %zu rows, the same as 27054636's: %s\n", nh.build.rows.size(),
                         nh.build.rows == nc.build.rows ? "yes" : "no");
+            // client hotfix 27093864 (12360f80, game build 1317040 = server 27094742's): mirrored from server 27094742's lab
+            // record; the three knowledge-query rows (knowledge.kind, balance.skillPoints.{shroudRoot,elixirWell}), which the
+            // mirror's reflection closure does not reach, carried as on 20f1d447 and as server 27094742's proof accepted them
+            // (GameKnowledgeQueryResourceDb layout 0xb2fce251 and both knowledge resources the same on the client exe/archive):
+            // every row as on 27063612
+            map::RegMap nj;
+            std::vector<std::string> e6;
+            CHECK(map::load_dir(argv[1], "client", "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33", &nj, &e6));
+            for (const std::string& e : e6) std::printf("  regmap client 27093864: %s\n", e.c_str());
+            CHECK(e6.empty());
+            CHECK(nj.has_build && nj.build.verified && nj.build.side == "client" && nj.build.game_build == "1317040");
+            CHECK(nj.build.regmap_digest == nj.common_digest);
+            CHECK(nj.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("1317040") != std::string::npos);
+            CHECK(nj.mapping("items", "toolWear", &why) == Mapping::Mapped);
+            int differ_j = 0;
+            for (const auto& [q, state] : nh.build.rows) {
+                const auto it = nj.build.rows.find(q);
+                if (it != nj.build.rows.end() && it->second == state) continue;
+                if (++differ_j <= 5) std::printf("  client 27093864: %s differs from 20f1d447's\n", q.c_str());
+            }
+            CHECK(differ_j == 0 && nj.build.rows.size() == nh.build.rows.size());
+            CHECK(nj.mapping("knowledge", "kind", &why) == Mapping::Mapped);
+            CHECK(nj.mapping("balance", "skillPoints.shroudRoot", &why) == Mapping::Mapped);
+            CHECK(nj.mapping("balance", "skillPoints.elixirWell", &why) == Mapping::Mapped);
+            CHECK(nj.mapping("knowledge", "skillPoints", &why) == Mapping::Mapped);
+            std::printf("regmap client 27093864: %zu rows, the same as 27063612's: %s\n", nj.build.rows.size(),
+                        differ_j == 0 ? "yes" : "no");
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);
     }

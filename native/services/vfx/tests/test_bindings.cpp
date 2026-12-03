@@ -128,6 +128,8 @@ int main(int argc, char** argv) {
         require(p && p->hash == 0xf4783aedu && listed, "27054636 gets f4783aed (the sha256 in any case)");
         p = all.for_build("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d", &listed);
         require(p && p->hash == 0xf4783aedu && listed, "27063612 gets f4783aed");
+        p = all.for_build("12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33", &listed);
+        require(p && p->hash == 0xf4783aedu && listed, "27093864 gets f4783aed (its vfx.gpc is 27063612's, byte for byte)");
         p = all.for_build(std::string(64, 'a'), &listed);
         require(p && p->hash == 0xf4783aedu && !listed, "a build not listed gets the newest layout");
         p = all.for_build("", &listed);

@@ -109,7 +109,7 @@ guard turns off and the game runs as vanilla, and kiln.vfx plays nothing, since 
 | A game call faults | `vfx: … faulted: kiln.vfx plays nothing more this session (the guard stays on)` |
 | `kiln/config/vfx.json` `{"enabled": false}` | `vfx: off by kiln/config/vfx.json: nothing hooked, mods play nothing` |
 | Dedicated server | No `kiln.vfx`; calls relay |
-| The game's particle binding list is not one Kiln knows | `vfx: this game build changed the particle bindings (…): mod particles are off until Kiln is updated; game VFX still work`. Kiln's VFX are treated as unknown; game VFX and the guard are unaffected ([vfx-cook.md](vfx-cook.md#binding-layouts)). Clients 26430625, 27054636 and 27063612 are known (since 0.2.0-dev.32.11; 32.10 refused the last two) |
+| The game's particle binding list is not one Kiln knows | `vfx: this game build changed the particle bindings (…): mod particles are off until Kiln is updated; game VFX still work`. Kiln's VFX are treated as unknown; game VFX and the guard are unaffected ([vfx-cook.md](vfx-cook.md#binding-layouts)). Clients 26430625, 27054636, 27063612 and 27093864 are known (since 0.2.0-dev.32.11; 32.10 refused 27054636 and 27063612) |
 
 ## The resource budget (since 0.2.0-dev.29)
 The game's VFX system holds a fixed number of VFX resources: its count limit, 2,048 on the game client 26430625, of which the

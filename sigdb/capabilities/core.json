@@ -564,7 +564,7 @@
         "native/core/src/services/client_skill_input.cpp:253-318"
       ],
       "confidence": "checked",
-      "note": "the input action writer's two skill blocks (UnlockSkillEvent: unlearn 0, reset = skill is 0; UnlearnSkillEvent: one 16-bit store unlearn 1, reset 0), each stamped by client/SkillActionStamp, which must be client/WorldStepOf (capture-only, compared at the first request); client 26430625 / 27054636 / 27063612"
+      "note": "the input action writer's two skill blocks (UnlockSkillEvent: unlearn 0, reset = skill is 0; UnlearnSkillEvent: one 16-bit store unlearn 1, reset 0), each stamped by client/SkillActionStamp, which must be client/WorldStepOf (capture-only, compared at the first request); client 26430625 / 27054636 / 27063612 / 27093864"
     },
     "client.input_observation": {
       "kind": "sigdb-feature",
@@ -4115,7 +4115,7 @@
         "native/core/tests/map_control_sigdb_test.py:1-38"
       ],
       "confidence": "checked",
-      "note": "kiln.map v2 (GitHub issue 178). Qualified for clients 26430625, 27054636, 27063612 (sigdb::qualified); waits for the mouse buttons to be up; static analysis only."
+      "note": "kiln.map v2 (GitHub issue 178). Qualified for clients 26430625, 27054636, 27063612, 27093864 (sigdb::qualified); waits for the mouse buttons to be up; static analysis only."
     },
     "map.tabs": {
       "kind": "sigdb-feature",
@@ -4175,7 +4175,7 @@
         "native/core/src/services/ui_map.cpp:793-856"
       ],
       "confidence": "checked",
-      "note": "kiln.map v2 (GitHub issue 178): also what Map.State reads of the menu (drawn, its tab). Qualified for clients 26430625, 27054636, 27063612 with their measured tab numbers."
+      "note": "kiln.map v2 (GitHub issue 178): also what Map.State reads of the menu (drawn, its tab). Qualified for clients 26430625, 27054636, 27063612, 27093864 with their measured tab numbers."
     },
     "map.open": {
       "kind": "sigdb-feature",
@@ -4226,7 +4226,7 @@
         "native/core/src/services/ui_values_service.cpp:738-742"
       ],
       "confidence": "checked",
-      "note": "kiln.map v2 (GitHub issue 178): only from the game's InGame HUD; while the in-game menu is up it switches the tab (map.tabs). Qualified for clients 26430625, 27054636, 27063612."
+      "note": "kiln.map v2 (GitHub issue 178): only from the game's InGame HUD; while the in-game menu is up it switches the tab (map.tabs). Qualified for clients 26430625, 27054636, 27063612, 27093864."
     },
     "map.center": {
       "kind": "sigdb-feature",
@@ -4275,7 +4275,7 @@
         "native/core/tests/map_control_sigdb_test.py:234-286"
       ],
       "confidence": "checked",
-      "note": "map-178-center. No hook of its own (kiln.map's MapCanvasDraw link, map.view's). Qualified for clients 26430625, 27054636, 27063612 with their measured map/view.focus_time and map/view.size; static analysis only. A fault in the focus turns it off for the session."
+      "note": "map-178-center. No hook of its own (kiln.map's MapCanvasDraw link, map.view's). Qualified for clients 26430625, 27054636, 27063612, 27093864 with their measured map/view.focus_time and map/view.size; static analysis only. A fault in the focus turns it off for the session."
     },
     "map.zoom": {
       "kind": "sigdb-feature",
@@ -4348,7 +4348,7 @@
         "native/core/src/services/ui_map_native.cpp:368-423"
       ],
       "confidence": "checked",
-      "note": "map-178-center. Also what Map.State reads of the zoom (the step, the count; Kiln orders the scales, 0 the widest). Qualified for clients 26430625, 27054636, 27063612 with their measured fields. Since 0.2.0-dev.32.13 also Map.SetZoomSteps (gel-native-map): Worst Map's sliding window as a mechanism; the room is map/view.step_count's measured byte."
+      "note": "map-178-center. Also what Map.State reads of the zoom (the step, the count; Kiln orders the scales, 0 the widest). Qualified for clients 26430625, 27054636, 27063612, 27093864 with their measured fields. Since 0.2.0-dev.32.13 also Map.SetZoomSteps (gel-native-map): Worst Map's sliding window as a mechanism; the room is map/view.step_count's measured byte."
     },
     "map.fog": {
       "kind": "sigdb-feature",
@@ -4386,7 +4386,7 @@
         "native/core/tests/map_native_sigdb_test.py:117-135"
       ],
       "confidence": "checked",
-      "note": "The client world's FogOfWar (ECS system data, found by name through the worldinfo singleton): its header (width, depth, tile counts, texel block) read per build from FogDiscover's own code, the tiles read under guards on the main thread. Read only. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT). Qualified for clients 26430625, 27054636, 27063612 with their measured values."
+      "note": "The client world's FogOfWar (ECS system data, found by name through the worldinfo singleton): its header (width, depth, tile counts, texel block) read per build from FogDiscover's own code, the tiles read under guards on the main thread. Read only. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT). Qualified for clients 26430625, 27054636, 27063612, 27093864 with their measured values."
     },
     "map.fog.reveal": {
       "kind": "sigdb-feature",
@@ -4522,7 +4522,7 @@
         "managed/services/Kiln.Map/MapGameMarker.cs:88-153"
       ],
       "confidence": "checked",
-      "note": "ge-map-bits (0.2.0-dev.32.12; Greeneye's gap row 5). A mid at the game's hover-card function entry (ui/MapHoverRead): rcx is the live map screen. It copies the tooltip entry's position, type, marker id and loca tag through fault-safe reads at the game's own use, registers untouched. Only copied numbers and their client session survive until frame publication; a session change drops the hover. No game pointer is retained or text pointer read. Qualified for clients 26430625, 27054636, 27063612 with their measured fields; static analysis only."
+      "note": "ge-map-bits (0.2.0-dev.32.12; Greeneye's gap row 5). A mid at the game's hover-card function entry (ui/MapHoverRead): rcx is the live map screen. It copies the tooltip entry's position, type, marker id and loca tag through fault-safe reads at the game's own use, registers untouched. Only copied numbers and their client session survive until frame publication; a session change drops the hover. No game pointer is retained or text pointer read. Qualified for clients 26430625, 27054636, 27063612, 27093864 with their measured fields; static analysis only."
     }
   }
 }

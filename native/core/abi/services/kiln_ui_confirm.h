@@ -5,7 +5,7 @@
  * localization keys). No game pointer, function or address reaches the caller.
  *
  * Availability (sigdb feature and capability row ui.confirm): a game client build whose verified build record qualifies
- * the dialog (measured: clients 26430625, 27054636 and 27063612 as of 0.2.0-dev.32.8), every ui.confirm signature resolved, kiln.ui's UI tick, and the two hooks kiln-core puts in at the
+ * the dialog (measured: clients 26430625, 27054636 and 27063612 as of 0.2.0-dev.32.8, 27093864 as of 32.13), every ui.confirm signature resolved, kiln.ui's UI tick, and the two hooks kiln-core puts in at the
  * next post-frame UI tick after the first status() or request(): the renderer's entry (counts the game's own
  * confirmations) and one point inside the game's UI frame (draws Kiln's). Available includes requests waiting for that
  * installation; a refused install completes those requests UNAVAILABLE. Otherwise status() says available 0 and why,

@@ -7,7 +7,7 @@ chatui-rich.json, features chat.ui.click, chat.ui.log, chat.ui.lognames; GitHub 
    chat.ui.log; chat_click.cpp's only mid hook is at chatui/LineTextReturn, chat_log.cpp's only link on chat/ChatLogAdd.
    Every name a feature lists is declared or captured.
 2. With client exes (KILN_CLIENT_EXES=a:b:c or KILN_CLIENT_EXE; read as files, never run; never the Steam folder): the
-   three features resolve; on the builds measured (26430625 5d9ef2f1, 27054636 9dc2f50d, 27063612 20f1d447) the captures
+   three features resolve; on the builds measured (26430625 5d9ef2f1, 27054636 9dc2f50d, 27063612 20f1d447, 27093864 12360f80) the captures
    have the values the static proofs read (out/chat-click-native/static-proofs.txt); LineRender's prologue puts its frame
    pointer lr.entry below its return address; LineRender has exactly two callers, the HUD chat's and the Social tab's
    (so its return address tells them apart); ClientReceiveAddLine returns from a call of ChatLogAdd; and a broken
@@ -83,7 +83,7 @@ WANT = {  # what the static proofs read on every measured build (out/chat-click-
     'chatui/line.name': 0x10, 'chatui/line.text': 0x148, 'chatui/line.type': 0x180, 'chatui/line.account': 0x178,
     'chatui/line.tag1': 0x160, 'chatui/line.tag2': 0x164,
 }
-MEASURED = ('5d9ef2f1', '9dc2f50d', '20f1d447')
+MEASURED = ('5d9ef2f1', '9dc2f50d', '20f1d447', '12360f80')
 
 
 def broken(d, symbol, old, new):

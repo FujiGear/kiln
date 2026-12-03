@@ -372,6 +372,18 @@
               "chatui/hud.step2": 2,
               "chatui/hud.step3": 12
             }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "chatui/play.online": 4618034,
+              "chatui/play.hud_screen": 7384,
+              "chatui/hud.first": 1,
+              "chatui/hud.step1": 28,
+              "chatui/hud.step2": 2,
+              "chatui/hud.step3": 12
+            }
           }
         ]
       }

@@ -196,6 +196,7 @@ void real_builds(const std::string& repo) {
         {"client 26430625", "client/5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77", 1472, 96},
         {"client 27054636", "client/9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c", 1480, 104},
         {"client 27063612", "client/20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d", 1480, 104},
+        {"client 27093864", "client/12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33", 1480, 104},
     };
     for (const Want& w : builds) {
         fake_types::Catalog c;

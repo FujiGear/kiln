@@ -5,8 +5,8 @@ read-only client exes; nothing is run and no file is changed.
 
     python3 -I native/core/tests/map_control_sigdb_test.py [client.exe ...]
 
-Without arguments it takes KILN_CLIENT_EXE and the three measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
-(26430625, 27054636, 27063612) when they exist; a missing exe is skipped, and with none the test is (Capstone is
+Without arguments it takes KILN_CLIENT_EXE and the measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
+(26430625, 27054636, 27063612, 27093864) when they exist; a missing exe is skipped, and with none the test is (Capstone is
 needed only when there is an exe). Per exe:
   1. the composed client set resolves map.close, map.tabs and map.open; each of their patterns matches exactly once;
      the build is in each feature's qualification and its measured constants are this exe's;
@@ -46,7 +46,8 @@ from sigdb_check import Resolver, parse  # noqa: E402
 BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77': 26430625,
          '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c': 27054636,
-         '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612}
+         '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612,
+         '12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33': 27093864}
 FEATURES = ('map.close', 'map.tabs', 'map.open', 'map.center', 'map.zoom')
 checks = 0
 
@@ -311,7 +312,7 @@ def run(exe):
 
 
 exes = sys.argv[1:] or [p for p in [os.environ.get('KILN_CLIENT_EXE')] +
-                        [str(BIN / f'client-{b}/enshrouded.exe') for b in (26430625, 27054636, 27063612)]
+                        [str(BIN / f'client-{b}/enshrouded.exe') for b in (26430625, 27054636, 27063612, 27093864)]
                         if p and Path(p).is_file()]
 if not exes:  # a runner without the read-only exes (and maybe without Capstone): nothing to read
     print('map control sigdb: no client exe, skipped')

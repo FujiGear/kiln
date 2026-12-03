@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.map v3 and kiln.markers.map v2 (0.2.0-dev.32.13, lane gel-native-map): the explored map (fog of war) read, revealed and its discovery range scaled; the game's own map markers shown, hidden and re-typed. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT): its fog read (map_key_panel.cpp IsPositionExploredByCharacter), its discover link (FogRevealHook) and its replicate patch site 1 (patches.h); Kiln reads the layout from the game's own code per build instead of compiled-in offsets, links instead of byte patches. Clients 26430625 (5d9ef2f1), 27054636 (9dc2f50d), 27063612 (20f1d447); static analysis only, nothing of it run. Evidence: docs/re/creative-mode-146.md Part 3 section 1 (FogOfWar, FogDiscover), docs/re/map.md \"The explored map\" and \"Hidden markers\"; proofs: native/core/tests/map_native_sigdb_test.py.",
+  "comment": "kiln.map v3 and kiln.markers.map v2 (0.2.0-dev.32.13, lane gel-native-map): the explored map (fog of war) read, revealed and its discovery range scaled; the game's own map markers shown, hidden and re-typed. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT): its fog read (map_key_panel.cpp IsPositionExploredByCharacter), its discover link (FogRevealHook) and its replicate patch site 1 (patches.h); Kiln reads the layout from the game's own code per build instead of compiled-in offsets, links instead of byte patches. Clients 26430625 (5d9ef2f1), 27054636 (9dc2f50d), 27063612 (20f1d447), 27093864 (12360f80); static analysis only, nothing of it run. Evidence: docs/re/creative-mode-146.md Part 3 section 1 (FogOfWar, FogDiscover), docs/re/map.md \"The explored map\" and \"Hidden markers\"; proofs: native/core/tests/map_native_sigdb_test.py.",
   "symbols": {
     "@map/FogDiscover.head": {
       "comment": "FogDiscover's head (26430625 0x3a278f, 27054636 0x3a708f, 27063612 0x3a708f): rdi = the FogOfWar's two tile counts {x, z} as one u64 (map/fog.tiles), xmm0 = the texels per metre (map/FogTexelScale, a float in .rdata: 0.125 on the measured builds, one texel per 8 m), xmm8 = the map's depth in metres (map/fog.depth) minus the point's z: texel row 0 is the north edge.",
@@ -172,6 +172,17 @@
               "map/fog.tile_shift": 10,
               "map/fog.texels": 24
             }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "map/fog.tiles": 8,
+              "map/fog.depth": 4,
+              "map/fog.edge_shift": 5,
+              "map/fog.tile_shift": 10,
+              "map/fog.texels": 24
+            }
           }
         ],
         "runtime_requirement": "kiln.map's fog read (ui_map_native.cpp) requires one of these client SHAs and their measured values (constants, decimal); map_native_sigdb_test.py checks the head and the tile loop on each build."
@@ -198,6 +209,10 @@
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
           }
         ],
         "runtime_requirement": "kiln.map's reveal and discovery range (ui_map_native.cpp: a raw link on FogDiscover, which calls the game's own discover) require one of these client SHAs; map_native_sigdb_test.py checks that FogDiscover has one caller, the fog_of_war system."
@@ -231,6 +246,13 @@
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
+            "constants": {
+              "markers/replicate.no_state": 9
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
             "constants": {
               "markers/replicate.no_state": 9
             }
@@ -271,6 +293,14 @@
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
+            "constants": {
+              "map/cache.dirty": 49588,
+              "map/cache.dirty_value": 1
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
             "constants": {
               "map/cache.dirty": 49588,
               "map/cache.dirty_value": 1
@@ -321,6 +351,16 @@
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
+            "constants": {
+              "markers/visibility.hidden": 0,
+              "markers/visibility.hint": 1,
+              "markers/visibility.visible": 2,
+              "markers/visibility.completed": 3
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
             "constants": {
               "markers/visibility.hidden": 0,
               "markers/visibility.hint": 1,

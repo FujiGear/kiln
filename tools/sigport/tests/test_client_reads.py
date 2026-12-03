@@ -16,7 +16,7 @@ These tests never execute a game binary.
 The catalog and dump checks need nothing. The exe checks run on the read-only copies named by KILN_CLIENT_READS_EXES
 (paths separated by ':'; each is matched to its dump and catalog by SHA-256), and are skipped without it:
 
-    KILN_CLIENT_READS_EXES=<client 26430625>:<client 27054636>:<client 27063612>:<server 26430253>:<server 27054986> \\
+    KILN_CLIENT_READS_EXES=<client 26430625>:<client 27054636>:<client 27063612>:<client 27093864>:<server 26430253>:<server 27054986> \\
         python3 -I tools/sigport/tests/test_client_reads.py
 """
 import hashlib

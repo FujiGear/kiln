@@ -185,6 +185,6 @@ d6037fd6… (27054986) holds 816 programs, 197 of them client programs, as kiln.
 (`program directory, 832 programs (816 of the game's, 197 of them with no update in this world)`): three programs gone,
 two new, 29 contracts changed (durability_loss and actor_spawn_entity kept theirs). Client 9dc2f50d… (27054636, that
 game build's client) holds the same 816 programs with the same contracts and flags, every one with an update; client
-20f1d447… (hotfix 27063612) the same catalog but for its exe hash; server 3eda8e4e… (hotfix 27094742)
+20f1d447… (hotfix 27063612) and 12360f80… (hotfix 27093864) the same catalog but for their exe hashes; server 3eda8e4e… (hotfix 27094742)
 d6037fd6…'s catalog but for its exe hash, its lab's directory row the same 816 and 197. A new game
 build needs a new catalog (registration order and access lists move between builds); commit it with its build record.

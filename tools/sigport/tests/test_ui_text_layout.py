@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Static constructor extent/guard checks; KILN_CHECKED_CLIENT_EXE is read, never executed.
 
-Run separately on the read-only copies of clients 26430625, 27054636 and 27063612.
+Run separately on the read-only copies of clients 26430625, 27054636, 27063612 and 27093864.
 """
 import copy
 import json

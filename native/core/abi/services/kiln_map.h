@@ -21,7 +21,7 @@
  *
  * v2 (0.2.0-dev.32.11, GitHub issue 178; check header.size before calling state or request): the map's screen state
  * and a small control: close the map with the game's own close, open it, switch the in-game menu's tab. Evidence:
- * docs/re/map.md "Closing, opening and the menu's tabs" (clients 26430625, 27054636, 27063612; static only).
+ * docs/re/map.md "Closing, opening and the menu's tabs" (clients 26430625, 27054636, 27063612, 27093864; static only).
  *   - One game menu draws the map key's map (HUD screen Map: KILN_MAP_SCREEN_STANDALONE) and the in-game menu's map tab
  *     (any other tabbed HUD screen on its map tab: KILN_MAP_SCREEN_MENU_TAB). Its tabs: KILN_MAP_TAB_*.
  *   - CLOSE answers the menu's own close decision for one UI frame, as Escape does: the game then runs its own close
@@ -63,7 +63,7 @@
  * v3 (0.2.0-dev.32.13, lane gel-native-map; check header.size before calling fog .. zoom_steps): the explored map (the
  * game's fog of war) and the map's zoom steps. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT). Evidence:
  * docs/re/creative-mode-146.md Part 3 section 1, docs/re/map.md "The explored map" (clients 26430625, 27054636,
- * 27063612; static only).
+ * 27063612, 27093864; static only).
  *   - The explored map is the client world's FogOfWar (ECS system data): one byte a texel (0 unexplored .. 255 explored;
  *     the game paints soft edges), texel_metres a side, in tiles of tile_texels x tile_texels; column = x / texel_metres,
  *     row = (world_depth - z) / texel_metres (row 0 is the north edge, as the map shows it). The game paints it round the
