@@ -689,6 +689,105 @@
       ],
       "confidence": "checked",
       "note": "the detour is installed at the first non-empty WithholdExperience, not at load; a failed install turns the row off (faulted)"
+    },
+    "quests.quest_rewards": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "quests.knowledge"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "quests/QuestReward",
+          "mode": "observe",
+          "at": "native/services/quests/knowledge.cpp:2578"
+        },
+        {
+          "symbol": "quests/QuestRewardPaid",
+          "mode": "steer",
+          "at": "native/services/quests/knowledge.cpp:2577"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the length of trigger_quest_rewards' resolved XP list set to 0 at the paid site for a guarded quest entry id (the rewarded mark is already pushed; nothing is paid or announced)",
+          "via": [
+            "quests/QuestRewardPaid"
+          ],
+          "constants": [
+            "quests/qreward.amount",
+            "quests/qreward.stride"
+          ],
+          "at": "native/services/quests/knowledge.cpp:927"
+        }
+      ],
+      "api": [
+        "KnowledgeScope.WithholdExperience",
+        "PlayerExperienceGainedEvent.QuestEntryId",
+        "PlayerExperienceGainedEvent.Withheld",
+        "KnowledgeShareStatus.QuestRewardGuard"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/dev32-kf-quest-xp.json:1-52",
+        "native/services/quests/knowledge.cpp:888-959",
+        "native/services/quests/knowledge.cpp:2528-2537"
+      ],
+      "confidence": "checked",
+      "note": "kiln.knowledge's hooks on trigger_quest_rewards' payment helper, installed at load; the entry ids of paid rewards go to kiln.progression for PlayerExperienceGainedEvent.QuestEntryId"
+    },
+    "quests.quest_reward_guard": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "quests.experience_guard",
+          "quests.quest_rewards"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "quests/QuestRewardPaid",
+          "mode": "steer",
+          "at": "native/services/quests/knowledge.cpp:908"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a guarded quest's reward list emptied after its rewarded mark was pushed (its XP withheld, the amounts posted as withheld XP events)",
+          "via": [
+            "quests/QuestReward",
+            "quests/QuestRewardPaid"
+          ],
+          "constants": [
+            "quests/qreward.amount",
+            "quests/qreward.stride"
+          ],
+          "at": "native/services/quests/knowledge.cpp:927"
+        }
+      ],
+      "api": [
+        "KnowledgeScope.WithholdExperience",
+        "KnowledgeShareStatus.QuestRewardGuard",
+        "PlayerExperienceGainedEvent.Withheld"
+      ],
+      "evidence": [
+        "native/services/quests/knowledge.cpp:888-959",
+        "native/services/quests/knowledge.cpp:2390-2420",
+        "native/services/quests/knowledge.cpp:2451-2455",
+        "native/services/players/progression.cpp:1346-1358"
+      ],
+      "confidence": "checked",
+      "note": "off (symbol-missing) without quests.quest_rewards, faulted when its hooks failed or a reward list did not read; while off, experience_guard refuses quest entry ids (and every id before the journal is read)"
     }
   }
 }
