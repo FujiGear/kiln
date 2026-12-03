@@ -1,6 +1,58 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.11",
+      "date": "2026-12-02",
+      "title": "Rich chat, offline chat and item events",
+      "summary": "Chat works in offline worlds, and mods can send coloured, clickable chat lines. Mods see every item a player receives and can move, replace and safely take items. Map control, creature max health and respec helpers. Mod API 0.2.39.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Chat in offline worlds",
+          "text": "Press Enter in a single-player offline world to use chat commands such as /help.",
+          "area": "core"
+        },
+        {
+          "title": "Rich and clickable chat lines",
+          "text": "Kiln clients draw colours, bold and italic text and the game's small images in mods' chat lines, and mods can make lines clickable.",
+          "area": "core"
+        },
+        {
+          "title": "Controller buttons in the chat",
+          "text": "D-pad for history, bumpers for Tab completion and B to close, on controllers and Steam Deck.",
+          "area": "core"
+        },
+        {
+          "title": "Steadier menu backdrop",
+          "text": "The blur behind Kiln's menus no longer flickers with lightning or flashing lights, and keeps a steadier brightness.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "Launcher Mods bar",
+          "text": "Links that do not fit move into the More button and come back when the window is wider.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Items received and safe item moves",
+          "text": "Mods see every item that enters a player's inventories, and can move items like a pickup, move within a backpack, replace an item and take one without ever destroying a socketed gem.",
+          "area": "api"
+        },
+        {
+          "title": "Map control, max health and respec helpers",
+          "text": "Mods can open, close and centre the map, raise a creature's maximum health, check whether a skill build can be restored and read the game's respec price.",
+          "area": "api"
+        },
+        {
+          "title": "Fixes",
+          "text": "Tracked world writes, mod particles on the updated client, NPC crafting menus, Gate mods' own-item data pack rules, the Settings page and one 'mods didn't start' notice.",
+          "area": "compat",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.10",
       "date": "2026-12-02",
       "title": "Skill-point rewards and website data-pack install",
@@ -5054,60 +5106,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.32.11",
-      "status": "next",
-      "title": "Rich chat, offline chat and item events",
-      "summary": "Chat works in offline worlds, and mods can send coloured, clickable chat lines. Mods see every item a player receives and can move, replace and safely take items. Map control, creature max health and respec helpers. Mod API 0.2.39.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Chat in offline worlds",
-          "text": "Press Enter in a single-player offline world to use chat commands such as /help.",
-          "area": "core"
-        },
-        {
-          "title": "Rich and clickable chat lines",
-          "text": "Kiln clients draw colours, bold and italic text and the game's small images in mods' chat lines, and mods can make lines clickable.",
-          "area": "core"
-        },
-        {
-          "title": "Controller buttons in the chat",
-          "text": "D-pad for history, bumpers for Tab completion and B to close, on controllers and Steam Deck.",
-          "area": "core"
-        },
-        {
-          "title": "Steadier menu backdrop",
-          "text": "The blur behind Kiln's menus no longer flickers with lightning or flashing lights, and keeps a steadier brightness.",
-          "area": "core",
-          "kind": "improved"
-        },
-        {
-          "title": "Launcher Mods bar",
-          "text": "Links that do not fit move into the More button and come back when the window is wider.",
-          "area": "launcher",
-          "kind": "improved"
-        },
-        {
-          "title": "Items received and safe item moves",
-          "text": "Mods see every item that enters a player's inventories, and can move items like a pickup, move within a backpack, replace an item and take one without ever destroying a socketed gem.",
-          "area": "api"
-        },
-        {
-          "title": "Map control, max health and respec helpers",
-          "text": "Mods can open, close and centre the map, raise a creature's maximum health, check whether a skill build can be restored and read the game's respec price.",
-          "area": "api"
-        },
-        {
-          "title": "Fixes",
-          "text": "Tracked world writes, mod particles on the updated client, NPC crafting menus, Gate mods' own-item data pack rules, the Settings page and one 'mods didn't start' notice.",
-          "area": "compat",
-          "kind": "fix"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33",
-      "status": "planned",
+      "status": "next",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
