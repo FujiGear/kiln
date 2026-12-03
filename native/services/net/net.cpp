@@ -1383,8 +1383,8 @@ void tell_missing(const knet::TemplateGuid* guid, uint32_t entity) {
 // The game's create path right before it uses its template lookup (net/CreateTemplateCall: C 0x961d07, C2 0x96848a), the
 // only call of it a message can make fail while the entity doesn't exist yet: r14 is the TemplateInfo. On client 26430625's
 // reader it is 0 on a miss, and the game doesn't test it; readers since 27054636 drop a miss on their own branch first
-// (hk_create_game_drop), so r14 is a template here. On every entity create, so the usual case is one test, or two when
-// something was dropped on this connection.
+// (hk_create_game_drop), so r14 is a template here. On every entity create, so the usual case is one test; a lock and a
+// set lookup once something was dropped on this connection.
 // Dropping resumes at the branch the game takes when that call fails (@net.create_guard_shape): it frees what the call's
 // argument set up and returns an empty result, and its caller then discards the message (C 0x9c70ee).
 void hk_create_template(safetyhook::Context& ctx) {

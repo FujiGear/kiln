@@ -25,8 +25,9 @@ public:
 
     // At the reader's template call (net/CreateTemplateCall). `found`: the reader has the template (a reader with its own
     // branch for a miss always has, there). `guid`: the create's template, null where this build does not say where it
-    // is. True: drop the create here (its template is missing, or its parent was dropped on this connection). *first is
-    // set when this is the first create of a missing template on this connection (the caller tells it).
+    // is. True: drop the create here (its template is missing, or its parent was dropped on this connection). A create
+    // that goes on clears its id from the dropped ones (should the server give a destroyed entity's id to a new one).
+    // *first is set when this is the first create of a missing template on this connection (the caller tells it).
     bool at_call(bool found, uint32_t entity, uint32_t parent, const TemplateGuid* guid, bool* first);
 
     // The game dropped a create of a template it lacks on its own branch (net/CreateTemplateMiss, readers since client
@@ -42,7 +43,7 @@ private:
     void dropped_locked(uint32_t entity);
 
     mutable std::mutex mu_;
-    std::set<uint32_t> dropped_;                // entities whose create was dropped on this connection
+    std::set<uint32_t> dropped_;                // entities whose last create was dropped on this connection
     std::map<TemplateGuid, uint64_t> missing_;  // templates this game lacks, creates dropped for each
     std::atomic<bool> any_{false};              // read on every create
     std::atomic<uint64_t> total_{0};

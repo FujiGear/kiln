@@ -563,7 +563,7 @@
       "evidence": [
         "native/services/net/net.cpp:2128-2159",
         "native/services/net/net.cpp:1341-1415",
-        "native/services/net/create_guard.cpp:22-39"
+        "native/services/net/create_guard.cpp:22-40"
       ],
       "confidence": "checked",
       "note": "a Kiln client's guard on the network create: the mid hook resumes on the call's failure branch for a create it refuses. Readers since client 27054636 drop a create of a template they lack on their own branch (net/CreateTemplateMiss, observed only: Kiln names the template and drops that create's children at the call); client 26430625's reader falls into the call (CreateTemplateMiss is the call there)"

@@ -76,6 +76,25 @@ void unknown_guid_and_reset() {
     check(first, "after a new connection a missing template is told again");
 }
 
+void a_dropped_id_the_server_gives_again() {
+    // The server may give a dropped entity's id to a new entity after it destroyed the old one. A create of it that goes
+    // on means this game has that entity now: its children are created, not dropped as a dropped parent's.
+    knet::CreateGuard g;
+    const knet::TemplateGuid lacking = guid(0xF6);
+    bool first = false;
+    g.game_dropped(40, &lacking, &first);
+    check(g.at_call(true, 41, 40, nullptr, &first), "reuse: a child of the game's dropped 40 is dropped");
+    check(!g.at_call(true, 40, 0, nullptr, &first), "reuse: 40 again, for a template this game has: created");
+    check(!g.at_call(true, 42, 40, nullptr, &first), "reuse: a child of the new 40 is created");
+    check(!g.at_call(true, 41, 42, nullptr, &first), "reuse: 41 again, the child of a created entity: created");
+    check(!g.at_call(true, 43, 41, nullptr, &first), "reuse: a child of the new 41 is created");
+    check(g.at_call(false, 44, 0, &lacking, &first), "reuse: the older reader drops 44 at the call");
+    check(g.at_call(true, 45, 44, nullptr, &first), "reuse: and its child");
+    check(!g.at_call(true, 44, 0, nullptr, &first) && !g.at_call(true, 46, 44, nullptr, &first),
+          "reuse: 44 created again: its children are created");
+    check(g.dropped_total() == 4, "reuse: four creates dropped (40, 41, 44, 45)");
+}
+
 void calls_while_a_connection_starts() {
     // the reader's thread (the hooks) and the client's connection reset race: no lost update, no torn state (TSan)
     knet::CreateGuard g;
@@ -102,6 +121,7 @@ int main() {
     older_reader_drops_at_the_call();
     newer_reader_drops_on_its_own_branch();
     unknown_guid_and_reset();
+    a_dropped_id_the_server_gives_again();
     calls_while_a_connection_starts();
     std::printf("%s: %d failed\n", g_failed ? "FAILED" : "OK", g_failed);
     return g_failed ? 1 : 0;

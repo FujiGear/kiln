@@ -367,7 +367,7 @@ Marks: **[dump]** read from a crash dump, **[log]** real logs, **[dis]** read in
   `rbp+0x3cb0`, `rbp+0x3cc0` (captured in `@net.create_fields`).
 - Dropping resumes at `0x961d18`, the branch the game takes when that call returns nothing: it frees what the argument set up, returns an empty result, and `0x9c70ee` discards the
   message. Hooking the miss branch itself (`0x961cc9`) would have cost nothing on a hit, but `0x961ccc` is a jump target inside the 5 bytes the hook overwrites.
-- Cost: the hook's stub plus one test per create, and a kiln.assets `resource_is_new` lookup for a found template (the first entity of each Kiln-only template is logged: `net: this game creates entity N of the Kiln template <guid> (TemplateInfo ...)`); a second test, and a set lookup for a create with a parent, only after something was dropped on this connection.
+- Cost: the hook's stub plus one test per create, and a kiln.assets `resource_is_new` lookup for a found template (the first entity of each Kiln-only template is logged: `net: this game creates entity N of the Kiln template <guid> (TemplateInfo ...)`); only after something was dropped on this connection, the guard's lock and a set lookup per create (a create that goes on clears its id from the dropped ones, since 0.2.0-dev.32.14).
 - `0x987910`'s other callers: `0x990645` is the hosted server's writer, with a template it read from a live entity. `0x96256d` is an update that carries a GUID, which is only reached once the
   reader has found the entity (`0x96235e` returns early otherwise), so its template is known. Not guarded.
 
@@ -396,7 +396,7 @@ Marks: **[dump]** read from a crash dump, **[log]** real logs, **[dis]** read in
 | What follows a dropped create | What happens |
 |---|---|
 | Later updates | the update reader `0x962260` looks the entity up first and returns empty on a miss (`0x96235e`). Discarded before `processMessage`, so its `Entity %,u not found` line doesn't fill the log |
-| Children | dropped too, by parent id, grandchildren included. A child that arrives before its parent is dropped stays, without a parent; the game's priority heap doesn't promise parents first, so it already has to allow that. Not run |
+| Children | dropped too, by parent id, grandchildren included. A child that arrives before its parent is dropped stays, without a parent; the game's priority heap doesn't promise parents first, so it already has to allow that. An id is a dropped parent only until a create of it goes on (since 0.2.0-dev.32.14; should the server give a destroyed entity's id to a new one, that one's children are not dropped). Not run |
 | A destroy | `0x9a2a10` looks the id up first and returns on a miss |
 | Acks | Corrected dev.28 [static] [lab]: acks name **message sequence numbers**, separate from the header tick. The server records per-peer state/baselines; a dropped create does not request the missing template. Hold late templates on the server rather than relying on this guard to retry |
 | Ids in components | as for a withheld entity: the client already handles ids it doesn't have. Not audited one by one |

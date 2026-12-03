@@ -21,12 +21,13 @@ void CreateGuard::dropped_locked(uint32_t entity) {
 
 bool CreateGuard::at_call(bool found, uint32_t entity, uint32_t parent, const TemplateGuid* guid, bool* first) {
     *first = false;
-    if (found && (quiet() || parent == 0)) return false;
+    if (found && quiet()) return false;
     std::lock_guard<std::mutex> lk(mu_);
     if (!found) {
         *first = note_missing_locked(guid);
-    } else if (!dropped_.count(parent)) {
-        return false;  // a child of something this game has
+    } else if (parent == 0 || !dropped_.count(parent)) {
+        dropped_.erase(entity);  // created: a dropped entity's id the server gave again is no longer a dropped parent
+        return false;            // no parent, or a child of something this game has
     }
     dropped_locked(entity);
     return true;
