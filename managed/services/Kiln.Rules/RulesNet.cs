@@ -12,6 +12,7 @@
 // 0.2.0-dev.32.2 appends the viewer's compass, nameplate and near distances; missing / invalid fields keep vanilla.
 // 0.2.0-dev.32.12 appends the fall speed to message 0 (an older server's message ends before it: the game's fall, 1) and
 // the fall-speed hook's bit to message 2 (an older server ignores it; an older game never sets it).
+// dev.32.14 appends the active-altar placement flags to message 0.
 namespace Kiln;
 
 internal static unsafe class RulesNet
@@ -115,32 +116,38 @@ internal static unsafe class RulesNet
         float GlideSink, float GlideThrust, float GlideMaxSpeed, float GlideLift, float GlideCoast, float GlideClimb,
         float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0,
         float? PlayerCompassDistance = null, float? PlayerNameplateDistance = null, float? PlayerNearDistance = null,
-        float FallSpeed = 1f);
+        float FallSpeed = 1f, ActiveAltarPlacementRules ActiveAltarPlacement = ActiveAltarPlacementRules.None);
 
-    internal static void WriteRules(RulesMsg m, NetWriter w) => w.UInt32(m.Flags).Single(m.BuildCost).Single(m.BuildRefund)
-        .Single(m.DigDamage).Single(m.ShroudFloor).Single(m.GlideSink).Single(m.GlideThrust).Single(m.GlideMaxSpeed).Single(m.GlideLift)
-        .Single(m.GlideCoast).Single(m.GlideClimb).Single(m.GlideSteerLimit).Single(m.SkillCost).Int32(m.SkillDiscount)
-        .Single(m.PlayerCompassDistance ?? 0).Single(m.PlayerNameplateDistance ?? 0).Single(m.PlayerNearDistance ?? 0)
-        .Single(m.FallSpeed);
+    internal static void WriteRules(RulesMsg m, NetWriter w)
+    {
+        w.UInt32(m.Flags).Single(m.BuildCost).Single(m.BuildRefund)
+            .Single(m.DigDamage).Single(m.ShroudFloor).Single(m.GlideSink).Single(m.GlideThrust).Single(m.GlideMaxSpeed).Single(m.GlideLift)
+            .Single(m.GlideCoast).Single(m.GlideClimb).Single(m.GlideSteerLimit).Single(m.SkillCost).Int32(m.SkillDiscount)
+            .Single(m.PlayerCompassDistance ?? 0).Single(m.PlayerNameplateDistance ?? 0).Single(m.PlayerNearDistance ?? 0)
+            .Single(m.FallSpeed);
+        if (m.ActiveAltarPlacement != ActiveAltarPlacementRules.None) w.UInt32((uint)m.ActiveAltarPlacement);
+    }
 
     // kiln.net may pad a frame by up to 3 zero bytes: a field is read only when all 4 of its bytes are there
     internal static RulesMsg ReadRules(ref NetReader r) => new(r.UInt32(), r.Single(), r.Single(), r.Single(), r.Single(), r.Single(),
         r.Single(), r.Single(), r.Single(), r.Single(), r.Single(), r.Remaining >= 4 ? r.Single() : 0f,
         r.Remaining >= 4 ? r.Single() : 1f, r.Remaining >= 4 ? r.Int32() : 0,
-        ReadDistance(ref r), ReadDistance(ref r), ReadDistance(ref r), r.Remaining >= 4 ? r.Single() : 1f);
+        ReadDistance(ref r), ReadDistance(ref r), ReadDistance(ref r), r.Remaining >= 4 ? r.Single() : 1f,
+        r.Remaining >= 4 ? (ActiveAltarPlacementRules)r.UInt32() : ActiveAltarPlacementRules.None);
 
     private static float? ReadDistance(ref NetReader r) => r.Remaining >= 4 ? PlayerRules.CleanViewDistance(r.Single()) : null;
 
     internal static RulesMsg MessageOf(RulesNativePart p) => new(p.Flags, p.BuildCost, p.BuildRefund, p.DigDamage, p.ShroudFloor,
         p.GlideSink, p.GlideThrust, p.GlideMaxSpeed, p.GlideLift, p.GlideCoast, p.GlideClimb, p.GlideSteerLimit, p.SkillCost,
-        p.SkillDiscount, p.PlayerCompassDistance, p.PlayerNameplateDistance, p.PlayerNearDistance, p.FallSpeed);
+        p.SkillDiscount, p.PlayerCompassDistance, p.PlayerNameplateDistance, p.PlayerNearDistance, p.FallSpeed, p.ActiveAltarPlacement);
 
     internal static RulesNativePart PartOf(RulesMsg m) => new(m.Flags, Clean(m.BuildCost), Clean(m.BuildRefund), Clean(m.DigDamage),
         Clean(m.ShroudFloor, 0f), Clean(m.GlideSink), Clean(m.GlideThrust, 0f), Clean(m.GlideMaxSpeed, 0f), Clean(m.GlideLift, 0f),
         Clean(m.GlideCoast, 0f), Clean(m.GlideClimb, 0f), Clean(m.GlideSteerLimit, 0f),
         m.SkillCost is >= 0f and <= 1f ? m.SkillCost : 1f, Math.Max(0, m.SkillDiscount),
         PlayerRules.CleanViewDistance(m.PlayerCompassDistance), PlayerRules.CleanViewDistance(m.PlayerNameplateDistance),
-        PlayerRules.CleanViewDistance(m.PlayerNearDistance), PlayerRules.CleanFallSpeed(m.FallSpeed));
+        PlayerRules.CleanViewDistance(m.PlayerNearDistance), PlayerRules.CleanFallSpeed(m.FallSpeed),
+        m.ActiveAltarPlacement & PlayerRules.KnownActiveAltarPlacementRules);
 
     public static bool Open => _channel is not null;
 

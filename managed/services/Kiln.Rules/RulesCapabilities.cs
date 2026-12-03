@@ -18,6 +18,7 @@ internal static unsafe class RulesCaps
         "rules.shroud", "rules.storage", "rules.zone",
         "rules.player_compass", "rules.player_nameplate", "rules.player_near", "rules.player_near_extra",
         "rules.no_glider", "rules.fall_speed",  // since 0.2.0-dev.32.12
+        "rules.active_altar_placement", "rules.active_altar_removal",
     ];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
@@ -27,9 +28,18 @@ internal static unsafe class RulesCaps
         if (RulesNative.T == null) ServiceCaps.LowerFeatures(Service, Features);
         ReportSkillCost();
         var hooks = RulesNative.Hooks;
+        ReportAltarHook(hooks, RulesNative.HookActiveAltarPlacement, "rules.active_altar_placement");
+        ReportAltarHook(hooks, RulesNative.HookActiveAltarRemoval, "rules.active_altar_removal");
         ServiceCaps.Report("rules.view_ranges", ViewRangesAvailable(hooks) ? CapabilityState.Available : CapabilityState.Unavailable,
             ViewRangesAvailable(hooks) ? CapabilityReason.None : RulesNative.T == null ? CapabilityReason.ServiceOlder : CapabilityReason.SymbolMissing,
             ViewRangesDetail(hooks));
+    }
+
+    private static void ReportAltarHook(uint hooks, uint bit, string id)
+    {
+        if ((hooks & bit) == 0 && Capabilities.Is(id))
+            ServiceCaps.Report(id, CapabilityState.Unavailable, CapabilityReason.Faulted,
+                "the native rules hook or its item layout is unavailable");
     }
 
     internal static bool ViewRangesAvailable(uint hooks) =>

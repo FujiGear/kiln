@@ -1,1 +1,30 @@
 #nullable enable
+Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.BuildInShroud = 4 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.BuildInWater = 256 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.IgnoreAreaOccupied = 32 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.IgnoreEnemiesNearby = 8 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.IgnoreNoBuildZones = 2 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.IgnoreSurfaceAngle = 64 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.IgnoreTameAnimalLimit = 1024 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.IgnoreTerrainMaterial = 128 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.IgnoreTooFarAway = 16 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.IgnoreWaterSourceLimit = 512 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.None = 0 -> Kiln.ActiveAltarPlacementRules
+Kiln.ActiveAltarPlacementRules.RequireFullCoverage = 1 -> Kiln.ActiveAltarPlacementRules
+Kiln.EffectiveRules.ActiveAltarPlacement.get -> Kiln.ActiveAltarPlacementRules
+Kiln.EffectiveRules.ActiveAltarPlacement.init -> void
+Kiln.EffectiveRules.IgnoreActiveAltarRemovalInhibitors.get -> bool
+Kiln.EffectiveRules.IgnoreActiveAltarRemovalInhibitors.init -> void
+Kiln.PlayerRules.ActiveAltarPlacement.get -> Kiln.ActiveAltarPlacementRules?
+Kiln.PlayerRules.ActiveAltarPlacement.init -> void
+Kiln.PlayerRules.IgnoreActiveAltarRemovalInhibitors.get -> bool?
+Kiln.PlayerRules.IgnoreActiveAltarRemovalInhibitors.init -> void
+Kiln.RulesPolicy.AllowActiveAltarPlacement.get -> bool
+Kiln.RulesPolicy.AllowActiveAltarPlacement.set -> void
+Kiln.RulesPolicy.AllowIgnoreActiveAltarRemovalInhibitors.get -> bool
+Kiln.RulesPolicy.AllowIgnoreActiveAltarRemovalInhibitors.set -> void
+Kiln.RulesStatus.ActiveAltarPlacement.get -> bool
+Kiln.RulesStatus.ActiveAltarPlacement.init -> void
+Kiln.RulesStatus.ActiveAltarRemoval.get -> bool
+Kiln.RulesStatus.ActiveAltarRemoval.init -> void

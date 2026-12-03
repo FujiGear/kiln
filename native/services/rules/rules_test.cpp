@@ -17,8 +17,9 @@ bool same(const KilnRulesPlayer& a, const KilnRulesPlayer& b) { return std::memc
 }
 
 int main() {
-    check(sizeof(KilnRulesPlayer) == 72 && offsetof(KilnRulesPlayer, fall_speed) == 68,
-          "player rules ABI appends the fall speed after the 68-byte layout (0.2.0-dev.32.12)");
+    check(sizeof(KilnRulesPlayer) == 76 && offsetof(KilnRulesPlayer, fall_speed) == 68 &&
+          offsetof(KilnRulesPlayer, active_altar_placement) == 72,
+          "ABI appends scoped placement after the earlier 72-byte layout");
     KilnRulesPlayer input = kDefault, out;
     input.size = 24;
     input.glide_sink = 0;
@@ -61,6 +62,23 @@ int main() {
             all = all && out.fall_speed == kept[i];
         }
         check(all, "the fall speed is held natively: not finite or negative = the game's (1), at most 10, 0 = no falling");
+        store(g_local, nullptr);
+    }
+    {
+        auto scoped = kDefault;
+        scoped.active_altar_placement = KILN_RULES_ALTAR_IGNORE_TAME_ANIMAL_LIMIT;
+        for (uint32_t size : {72, 73, 74, 75}) {
+            scoped.size = size;
+            check(read_in(&scoped, &out) && out.active_altar_placement == 0 && is_default(out),
+                  "missing or partial scoped placement field reads as default");
+        }
+        scoped.size = sizeof scoped;
+        check(read_in(&scoped, &out) && out.active_altar_placement == scoped.active_altar_placement && !is_default(out),
+              "the native snapshot carries the complete scoped placement field");
+        scoped.active_altar_placement |= 1u << 31;
+        store(g_local, &scoped);
+        load(g_local, &out);
+        check(out.active_altar_placement == KILN_RULES_ALTAR_IGNORE_TAME_ANIMAL_LIMIT, "native ignores unknown scoped bits");
         store(g_local, nullptr);
     }
     input = kDefault;

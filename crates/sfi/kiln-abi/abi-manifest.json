@@ -8045,6 +8045,7 @@
         "KilnRulesPlayer": {
           "align": 4,
           "fields": {
+            "active_altar_placement": 72,
             "build_cost": 8,
             "build_refund": 12,
             "dig_damage": 16,
@@ -8064,7 +8065,7 @@
             "shroud_floor": 24,
             "size": 0
           },
-          "size": 72
+          "size": 76
         },
         "KilnRulesStatus": {
           "align": 8,
@@ -8088,7 +8089,7 @@
           "size": 256
         }
       },
-      "sha256": "e7804b2468a9c692f9483105f41c00fd7cf6aa011eb9f10ed89f00d71fd90ac2"
+      "sha256": "437a51e131141aa55ea6917b16020249c85259201b6941e633693c9ae2810691"
     },
     "native/core/abi/services/kiln_saves.h": {
       "function_macros": [],
@@ -12940,7 +12941,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "460e7061574b7d26443c1949fe128736ae3b999664610408f9e53729debff3aa",
+    "src/layout.rs": "6982be85d0ed0c54a08771b3a2a59e84a1d71e0f794da4903f58605cebd11291",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -13016,7 +13017,7 @@
     "src/services/kiln_render.rs": "cb1d5740098444c9d9653423379adaef096357f498c9360cd564987bed2a004b",
     "src/services/kiln_repl.rs": "944f080e9d7dcd2348087aaf8f46b3bba795dfd91d26e2998f7ebf027163347d",
     "src/services/kiln_routines.rs": "0fc673ffd0779da62c111ea49bd1d31c40c47edbf6a6ca6659d5f49bdf959c21",
-    "src/services/kiln_rules.rs": "141864129a722bb24f93bfacd976bcbc0b0debcaf1a81831921ebee850f73f93",
+    "src/services/kiln_rules.rs": "76d7941b102af7c1c95540455ca9f6bd5803319899193be89eb8c55c75763be3",
     "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
     "src/services/kiln_screen.rs": "032f65c777b06cad73efa46a9e2d7ca01ee41e65b6582507951b855bd387ae4b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",

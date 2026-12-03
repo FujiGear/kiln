@@ -70,6 +70,8 @@ Every member is optional (null: no opinion).
 | `BuildInShroud` | switch | "inside the Shroud" lifted | server + client |
 | `IgnoreBasePermissions` | switch | "no permission" (other players' bases) lifted; only when the server's rules.json allows it | server + client |
 | `KeepBuildsOutsideBases` | switch | placements outside bases kept in the save (Kiln.Build's regions); default: with `BuildOutsideBases` | server |
+| `ActiveAltarPlacement` | flags | placement waivers for ordinary objects and hammer shapes fully inside one active Flame Altar area | server + client |
+| `IgnoreActiveAltarRemovalInhibitors` | switch | waive the build-inhibitor check for an eligible pickup or dismantle target inside one active Flame Altar area | server + client |
 | `BuildCost` | multiplier | what placing blocks, terrain and props takes (0 = free, which also lifts "missing materials"); 0 also makes upgrading a storage chest in place free | server (+ client for 0) |
 | `BuildRefund` | multiplier | what dismantling and undo give back | server |
 | `FreeCrafting` | switch | crafting takes no materials and needs none: the recipe's payment answers "paid" inside the game's own transaction, the output goes in as usual. This covers every craft made from a crafting menu: in the inventory, at a crafting station and with an NPC crafter. A recipe's water is still taken. A production station's own cycle (smelter, kiln, loom and the others that work over time) still takes its inputs from the station's slots, and filling a station moves real items. In the game's crafting menus Craft and Craft x10 are enabled without the materials when the game's other checks pass (the menus' own dry run, through kiln.items) | server (+ client for the buttons) |
@@ -122,6 +124,29 @@ can also come from the player's client; the server reapplies its effective rules
 (`rules.cursor_reported`). `rules.cursor_occupied` clears the collider result after the earlier cursor hook. Unrelated
 refusals remain. The Creative preset and its menu effects are unchanged: these five waivers are opt-in mod rules,
 not new grants for everyone using Creative.
+
+### Placement and removal inside active Flame Altars
+
+`ActiveAltarPlacement` is a set of flags applied to an eligible object's or hammer shape's complete placement bounds.
+The minimum bounds can touch the altar's lower edge. The maximum bounds must stay below the altar's upper edge on all
+three axes. A single active, non-abandoned altar must contain the entire placement. The check excludes items that use a
+Flame Altar slot. It leaves invalid or disabled cursors and unknown bounds as the game reported them.
+
+Combine any of `IgnoreNoBuildZones`, `BuildInShroud`, `IgnoreEnemiesNearby`, `IgnoreTooFarAway`, `IgnoreAreaOccupied`,
+`IgnoreSurfaceAngle`, `IgnoreTerrainMaterial`, `BuildInWater`, `IgnoreWaterSourceLimit`, and `IgnoreTameAnimalLimit`.
+These waivers leave the game's outside-zone, base-permission, material, recipe, altar-count, and save or factory budget
+checks in force. `RequireFullCoverage` separately refuses eligible placements with known bounds outside every active altar.
+
+Rule sets combine the flags. An explicit `None` cancels the scoped flags, and an explicit `false` on a corresponding
+placement switch denies that scoped waiver. The matching `rules.json` limits also apply. `allowActiveAltarPlacement` and
+`allowIgnoreActiveAltarRemovalInhibitors` let a host disallow the two scoped rules independently. JSON presets can name a
+comma-separated set of flags, for example `"activeAltarPlacement": "RequireFullCoverage, BuildInWater"`.
+
+`IgnoreActiveAltarRemovalInhibitors` applies to the target position for eligible objects and hammer targets. The game
+still decides whether the player can perform the action and whether the item uses an altar slot. Both rules require their
+native hooks. Check `Rules.Status().ActiveAltarPlacement` and `Rules.Status().ActiveAltarRemoval`, or the corresponding
+capabilities `rules.active_altar_placement` and `rules.active_altar_removal`. A joined client needs its own hooks for
+matching cursor feedback. The server applies its own check even when the joined client's cursor still follows vanilla.
 
 ### Other API
 - `Rules.Status()`: which hooks are installed on this build and side (`Flight`, `BuildingZone`, `Placement`, `Costs`,
@@ -556,7 +581,7 @@ upgrade (Creative Mode runs), character flight (Creative Mode runs)`.
 | The fly-mode gate | the server's hook **and** the player's game (its prediction runs the same decision) |
 | Gliding (stamina, sink, boost, steering) | the server's hooks **and** the player's game: the glide is predicted, and the same rules on both sides give the same motion |
 | `NoGlider`, `FallSpeed` (since 0.2.0-dev.32.12) | the server's hooks **and** the player's game (both programs run in its prediction); `FallSpeed` only once that game confirmed its hook, `NoGlider` for everyone |
-| The build cursor | the server's hook **and** the player's game (its cursor tells the player what is allowed and starts the action) |
+| The build cursor and removal inhibitors | the server's hooks **and** the player's game (its cursor tells the player what is allowed and starts the action) |
 
 The server sends each player's game its rules over `kiln:rules` (not required: a client without it joins as before).
 A game hosting a world (co-op or offline) is both sides in one process: the host's own rules go straight to its

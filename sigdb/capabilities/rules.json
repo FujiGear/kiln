@@ -319,7 +319,7 @@
         {
           "symbol": "rules/CursorFlagsStored",
           "mode": "steer",
-          "at": "native/services/rules/cursor.cpp:138"
+          "at": "native/services/rules/cursor.cpp:329"
         }
       ],
       "writes": [
@@ -348,7 +348,7 @@
             "keen::ecs::CursorFlag.NoPermissionItem",
             "keen::ecs::CursorFlag.NoPermissionMaterial"
           ],
-          "at": "native/services/rules/cursor.cpp:57"
+          "at": "native/services/rules/cursor.cpp:235"
         }
       ],
       "api": [
@@ -364,9 +364,9 @@
         "PlayerRules.BuildCost"
       ],
       "evidence": [
-        "native/services/rules/cursor.cpp:52-60",
-        "native/services/rules/cursor.cpp:98-114",
-        "native/services/rules/cursor.cpp:134-143",
+        "native/services/rules/cursor.cpp:229-238",
+        "native/services/rules/cursor.cpp:285-301",
+        "native/services/rules/cursor.cpp:325-334",
         "native/services/rules/game_bits.h:43-67",
         "native/services/rules/rules.cpp:669-676"
       ],
@@ -413,7 +413,7 @@
         {
           "symbol": "rules/CursorFlagsOccupied",
           "mode": "steer",
-          "at": "native/services/rules/cursor.cpp:153"
+          "at": "native/services/rules/cursor.cpp:344"
         }
       ],
       "writes": [
@@ -442,15 +442,15 @@
             "keen::ecs::CursorFlag.NoPermissionItem",
             "keen::ecs::CursorFlag.NoPermissionMaterial"
           ],
-          "at": "native/services/rules/cursor.cpp:57"
+          "at": "native/services/rules/cursor.cpp:235"
         }
       ],
       "api": [
         "PlayerRules.IgnoreAreaOccupied"
       ],
       "evidence": [
-        "native/services/rules/cursor.cpp:123-124",
-        "native/services/rules/cursor.cpp:145-156",
+        "native/services/rules/cursor.cpp:310-312",
+        "native/services/rules/cursor.cpp:336-347",
         "native/services/rules/rules.cpp:1468-1472"
       ],
       "note": "Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): items/JobStorage, rules/CurrentEntityId."
@@ -493,7 +493,7 @@
         {
           "symbol": "rules/CursorReported",
           "mode": "steer",
-          "at": "native/services/rules/cursor.cpp:162"
+          "at": "native/services/rules/cursor.cpp:353"
         }
       ],
       "writes": [
@@ -524,7 +524,7 @@
             "keen::ecs::CursorFlag.NoPermissionItem",
             "keen::ecs::CursorFlag.NoPermissionMaterial"
           ],
-          "at": "native/services/rules/cursor.cpp:71"
+          "at": "native/services/rules/cursor.cpp:258"
         }
       ],
       "api": [
@@ -532,9 +532,9 @@
         "PlayerRules.IgnoreSurfaceAngle"
       ],
       "evidence": [
-        "native/services/rules/cursor.cpp:63-76",
-        "native/services/rules/cursor.cpp:127-132",
-        "native/services/rules/cursor.cpp:157-165"
+        "native/services/rules/cursor.cpp:241-263",
+        "native/services/rules/cursor.cpp:315-323",
+        "native/services/rules/cursor.cpp:348-356"
       ],
       "note": "Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): items/JobStorage, rules/CurrentEntityId."
     },
@@ -1409,6 +1409,150 @@
         "native/services/rules/view_ranges.cpp:42-45",
         "native/services/rules/view_ranges.cpp:47-77"
       ]
+    },
+    "rules.active_altar_placement": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules",
+          "kiln.types",
+          "rules.cursor_reported"
+        ],
+        "enums": [
+          "keen::ecs::CursorFlag.CursorOutsideBuildingZone",
+          "keen::ecs::CursorFlag.InvalidCursorTransform",
+          "keen::ecs::CursorFlag.DisableCursor",
+          "keen::ecs::CursorFlag.CursorInsideFogZone",
+          "keen::ecs::CursorFlag.CursorTooFarAway",
+          "keen::ecs::CursorFlag.CursorInsideLenientBuildInhibitorZone",
+          "keen::ecs::CursorFlag.CursorInsideStrictBuildInhibitorZone",
+          "keen::ecs::CursorFlag.AreaOccupied",
+          "keen::ecs::CursorFlag.EnemiesNearby",
+          "keen::ecs::CursorFlag.InvalidSurfaceNormal",
+          "keen::ecs::CursorFlag.InvalidCursorVoxelMaterial",
+          "keen::ecs::CursorFlag.CursorInsideWater",
+          "keen::ecs::CursorFlag.MaxWaterSourceCountReached",
+          "keen::ecs::CursorFlag.MaxTameAnimalCountReached"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/AltarPlacementCapture",
+          "mode": "observe",
+          "at": "native/services/rules/cursor.cpp:147"
+        },
+        {
+          "symbol": "rules/AltarPlacementFinal",
+          "mode": "steer",
+          "at": "native/services/rules/cursor.cpp:195"
+        },
+        {
+          "symbol": "rules/CursorReported",
+          "mode": "steer",
+          "at": "native/services/rules/cursor.cpp:315"
+        }
+      ],
+      "writes": [
+        {
+          "what": "one placement cursor verdict, after full bounds and item qualification, and its matching server report",
+          "via": [
+            "rules/AltarPlacementFinal",
+            "rules/CursorReported"
+          ],
+          "constants": [
+            "tools/area.bases",
+            "tools/area.count",
+            "tools/area.shape",
+            "tools/area.abandoned",
+            "build/zone.entity",
+            "build/zone.stride",
+            "rules/altar.zones",
+            "rules/altar.bounds",
+            "rules/altar.bounds_end",
+            "rules/altar.helper_frame",
+            "rules/altar.outer_locals",
+            "rules/altar.query_item",
+            "rules/cursor.cctx",
+            "rules/cursor.primary",
+            "rules/cursor.secondary"
+          ],
+          "at": "native/services/rules/cursor.cpp:183"
+        }
+      ],
+      "api": [
+        "PlayerRules.ActiveAltarPlacement",
+        "RulesStatus.ActiveAltarPlacement"
+      ],
+      "evidence": [
+        "native/services/rules/cursor.cpp:134",
+        "native/services/rules/cursor.cpp:170",
+        "native/services/rules/cursor.cpp:241"
+      ],
+      "note": "Offline signatures checked on both executables and exact scoped behavior exercised by the host tests. Managed Rules lowers a resolved row if the native hook could not be installed. Game preview and placement remain untested."
+    },
+    "rules.active_altar_removal": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules",
+          "kiln.types"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/AltarRemovalInhibitor",
+          "mode": "steer",
+          "at": "native/services/rules/cursor.cpp:224"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the inhibitor result byte for an eligible removal target with a point inside one active altar",
+          "via": [
+            "rules/AltarRemovalInhibitor",
+            "items/ItemRegistryFind"
+          ],
+          "constants": [
+            "tools/area.bases",
+            "tools/area.count",
+            "tools/area.shape",
+            "tools/area.abandoned",
+            "build/zone.entity",
+            "build/zone.stride",
+            "rules/altar.removal_zones",
+            "rules/altar.removal_registry",
+            "rules/altar.removal_point",
+            "rules/altar.removal_item",
+            "rules/altar.removal_handle",
+            "rules/altar.removal_kind",
+            "rules/altar.removal_result"
+          ],
+          "at": "native/services/rules/cursor.cpp:221"
+        }
+      ],
+      "api": [
+        "PlayerRules.IgnoreActiveAltarRemovalInhibitors",
+        "RulesStatus.ActiveAltarRemoval"
+      ],
+      "evidence": [
+        "native/services/rules/cursor.cpp:203",
+        "native/services/rules/cursor.cpp:360"
+      ],
+      "note": "Offline signatures checked on both executables and target eligibility exercised by the host tests. The game still runs its other cursor and interaction checks. Runtime pickup and dismantle remain untested."
     },
     "rules.shroud": {
       "kind": "sigdb-feature",

@@ -73,7 +73,10 @@ void tick();   // once per tick of the side that simulates (the server's; a join
 KilnResult KILN_CALL state(KilnEntity entity, KilnRulesNoClip* out);
 }  // namespace kiln_rules_noclip
 
+struct KilnTypesApi;
+
 namespace kiln_rules_cursor {
+uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* types, bool stored, bool reported);
 // The build cursor's refusal flags (keen::ecs::CursorFlag) each rule waives: the build's own bit numbers, from its
 // reflection (game_bits.h, resolved in on_ready; 27054986 renumbered the enum). Until then, or for a name the build
 // lacks, a waiver clears nothing.
