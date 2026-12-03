@@ -149,12 +149,14 @@ class Strat:
 
 
 class Porter:
-    def __init__(self, old, new, tree, opts, log):
+    def __init__(self, old, new, tree, opts, log, old_parent=None, new_parent=None):
         self.a, self.b, self.tree, self.o, self.log = old, new, tree, opts, log
         self.doc = tree.doc
+        self.old_parent = old_parent or {}
         self._fi = ({}, {})
         self._al = {}
-        self.new_rva = {}
+        self.new_rva = {name: result["rva"] for name, result in (new_parent or {}).items()
+                        if result.get("ok") and "rva" in result and new.is_code(result["rva"])}
         self.own_rva = set()
         self.rva_votes = {}
 
@@ -205,8 +207,11 @@ class Porter:
 
     def old_range(self, s):
         if s.scope:
-            r = self.old_syms.get(s.scope["symbol"], {})
+            name = s.scope["symbol"]
+            r = self.old_syms.get(name, {})
             if not r.get("ok"):
+                r = self.old_parent.get(name, {})
+            if not r.get("ok") or "rva" not in r or not self.a.is_code(r["rva"]):
                 return None
             return r["rva"], min(self.a.text_hi, r["rva"] + s.scope["size"])
         return self.text_range(self.a)
@@ -221,7 +226,7 @@ class Porter:
 
     # ---- old side -------------------------------------------------------------------------------------------------
     def analyse_old(self):
-        self.old_syms, self.old_consts, self.old_feats = Resolver(self.a.image, copy.deepcopy(self.doc)).run()
+        self.old_syms, self.old_consts, self.old_feats = Resolver(self.a.image, copy.deepcopy(self.doc), self.old_parent).run()
         self.strats = []
         for name, d in self.doc["symbols"].items():
             for i, f in enumerate(d["find"]):
@@ -236,6 +241,9 @@ class Porter:
                 s.old_n = len(hits)
                 if len(hits) != 1:
                     s.error = f"{len(hits)}{'+' if len(hits) > 1 else ''} matches on the old exe"
+                    continue
+                if not s.probe and not self.a.is_code(hits[0] + s.offset):
+                    s.error = "symbol target is outside .text on the old exe"
                     continue
                 s.old_hit = hits[0]
                 for hname, kind, off in s.holes:
@@ -376,7 +384,9 @@ class Porter:
             return False
         fn, pconf, how = self.map_fn(s, fo, pseudo)
         exact_alt = None
-        if not self.o.no_exact:
+        site_outside_pattern = not s.probe and not 0 <= s.offset < s.length
+        must_map_offset = getattr(self.o, "map_external_offsets", False) and site_outside_pattern
+        if not self.o.no_exact and not must_map_offset:
             hits = scan(b.img, s.rx, rng[0], rng[1])
             if len(hits) == 1:
                 xn = hits[0] + (0 if s.probe else s.offset)
@@ -724,12 +734,12 @@ class Porter:
         return False
 
     # ---- driver ---------------------------------------------------------------------------------------------------
-    def run(self):
+    def run(self, matcher=None):
         t0 = time.time()
         self.analyse_old()
         self.log(f"old exe: {sum(1 for s in self.strats if s.old_hit is not None)}/{len(self.strats)} strategies "
                  f"match once ({time.time() - t0:.1f} s)")
-        self.M = Matcher(self.a, self.b, log=self.log).run()
+        self.M = matcher if matcher is not None else Matcher(self.a, self.b, log=self.log).run()
         self._matched_sorted = sorted(self.M.m)
         pending = [s for s in self.strats if s.old_hit is not None]
         while pending:

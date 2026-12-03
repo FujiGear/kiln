@@ -48,10 +48,11 @@ def parse(pattern):
 
 
 class Resolver:
-    def __init__(self, image, doc):
+    def __init__(self, image, doc, parent_symbols=None):
         self.img, self.doc = image, doc
         self.text_lo = image.text_va
         self.text_hi = image.text_va + len(image.text)
+        self.parent_symbols = parent_symbols or {}
         self.symbols, self.state = {}, {}
         self.const_votes, self.sym_votes = {}, {}
 
@@ -96,10 +97,11 @@ class Resolver:
                 lo, hi = self.text_lo, self.text_hi
                 if "scope" in f:
                     s = f["scope"]["symbol"]
-                    if not self.resolve(s):
+                    scoped = self.symbols[s] if self.resolve(s) else self.parent_symbols.get(s, {})
+                    if not scoped.get("ok") or not self.text_lo <= scoped.get("rva", -1) < self.text_hi:
                         r["error"] += f"; {tag}: scope {s} unresolved"
                         continue
-                    lo = self.symbols[s]["rva"]
+                    lo = scoped["rva"]
                     hi = min(self.text_hi, lo + f["scope"]["size"])
                 rx, holes, _ = parse(f["pattern"])
                 hits = self.scan(rx, lo, hi)
@@ -130,10 +132,13 @@ class Resolver:
         for j, f in enumerate(defn["find"]):
             lo, hi = self.text_lo, self.text_hi
             if "scope" in f:
-                scope = self.symbols.get(f["scope"]["symbol"], {})
+                base = f["scope"]["symbol"]
+                scope = self.symbols.get(base, {})
                 if not scope.get("ok"):
+                    scope = self.parent_symbols.get(base, {})
+                lo = scope.get("rva", -1)
+                if not scope.get("ok") or not self.text_lo <= lo < self.text_hi:
                     continue
-                lo = scope["rva"]
                 hi = min(self.text_hi, lo + f["scope"]["size"])
             hits = self.scan(parse(f["pattern"])[0], lo, hi)
             if len(hits) == 1 and hits[0] + f.get("offset", 0) != rva:

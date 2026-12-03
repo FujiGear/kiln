@@ -11,6 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <thread>
 
 #include "config.h"
@@ -26,12 +27,15 @@ namespace {
 
 using json = nlohmann::ordered_json;
 
+enum class Fallback { Off, ReadyScopes, Any };
+
 struct FindSpec {
     std::string text;
     Pattern pattern;
     int64_t offset = 0;
     std::string scope_symbol;
     size_t scope_size = 0;
+    bool release = false;
 };
 
 struct SymbolDef {
@@ -597,6 +601,49 @@ public:
         return true;
     }
 
+    // A release can supply strategies only for an existing named symbol. The installed
+    // fragment continues to own the namespace, descriptors and constant declarations.
+    void add_overrides(const json& mods, std::string_view id) {
+        if (!mods.is_object()) return;
+        const auto mod = mods.find(std::string(id));
+        if (mod == mods.end() || !mod->is_object()) return;
+        const std::string prefix = std::string(id) + "/";
+        for (const auto& [name, rows] : mod->items()) {
+            auto def = defs_.find(name);
+            if (def == defs_.end() || def->second.probe || !rows.is_array()) continue;
+            for (const auto& row : rows) {
+                try {
+                    FindSpec spec;
+                    spec.text = row.at("pattern").get<std::string>();
+                    if (auto offset = row.find("offset"); offset != row.end()) {
+                        if (!offset->is_number_integer() ||
+                            (offset->is_number_unsigned() && offset->get<uint64_t>() > INT64_MAX))
+                            throw std::runtime_error("offset must be a signed integer");
+                        spec.offset = offset->get<int64_t>();
+                    }
+                    spec.release = true;
+                    std::string why;
+                    if (!parse_pattern(spec.text, spec.pattern, why)) throw std::runtime_error(why);
+                    if (std::any_of(spec.pattern.holes.begin(), spec.pattern.holes.end(),
+                                    [&](const Hole& h) { return !h.name.starts_with(prefix); }))
+                        throw std::runtime_error("operand names must belong to the mod");
+                    if (row.contains("scope")) throw std::runtime_error("release patterns must scan all of .text");
+                    def->second.find.push_back(std::move(spec));
+                } catch (const std::exception& e) {
+                    KLOG_W("sigdb: build override for %s ignored: %s", name.c_str(), e.what());
+                }
+            }
+        }
+    }
+
+    void log_fragment_sources() const {
+        for (const auto& [name, r] : symbols_)
+            if (r.ok && !name.empty() && name[0] != '@')
+                KLOG_I("sigdb: mod symbol %s resolved using %s (%s)", name.c_str(),
+                       r.source.find("build override: ") != std::string::npos ? "Kiln's build override" : "the mod's shipped fragment",
+                       r.source.c_str());
+    }
+
     bool add_sig(const std::string& name, const json& sig) {
         if (!name.empty() && name[0] == '@') {
             load_error = name + ": a probe has no descriptor (describe the symbol it captures)";
@@ -631,7 +678,7 @@ public:
             std::vector<std::string> tags;
             for (auto& [name, def] : defs_)
                 for (size_t i = 0; i < def.find.size(); ++i)
-                    if (def.find[i].scope_symbol.empty()) {
+                    if (!def.find[i].release && def.find[i].scope_symbol.empty()) {
                         patterns.push_back(&def.find[i].pattern);
                         tags.push_back(name + ".find[" + std::to_string(i) + "]");
                     }
@@ -646,12 +693,26 @@ public:
         // scoped to, so we resolve, promote rel32-captured symbols, and repeat until nothing new resolves. This is
         // the "resolve rel32-captured symbols before scoped searches" fix: a scope symbol reached only through a
         // rel32 capture is available by the time a scoped strategy needs it.
-        bool progress = true;
-        for (size_t guard = 0; progress && guard <= defs_.size() + 4; ++guard) {
-            progress = false;
-            for (auto& [name, def] : defs_)
-                if (try_resolve(name, def)) progress = true;
-            if (promote_symbol_votes()) progress = true;
+        auto resolve_pass = [&](Fallback fallback) {
+            bool progress = true;
+            for (size_t guard = 0; progress && guard <= defs_.size() + 4; ++guard) {
+                progress = false;
+                for (auto& [name, def] : defs_)
+                    if (try_resolve(name, def, fallback)) progress = true;
+                if (promote_symbol_votes()) progress = true;
+            }
+        };
+        resolve_pass(Fallback::Off);
+        if (std::any_of(defs_.begin(), defs_.end(), [](const auto& entry) {
+                const auto& find = entry.second.find;
+                return !find.empty() && find.back().release;
+            })) {
+            for (const auto& [name, r] : symbols_)
+                if (!r.ok && !conflicted_.count(name)) state_.erase(name);
+            // An override for a dependency can make an authored scoped strategy
+            // work. Give it that chance before trying overrides for blocked scopes.
+            resolve_pass(Fallback::ReadyScopes);
+            resolve_pass(Fallback::Any);
         }
 
         // Final pass: record errors for anything still unresolved, and finalize constants.
@@ -1115,6 +1176,7 @@ private:
         std::string name;
         bool is_symbol;  // rel32 hole: the absolute target is a symbol address
         int64_t value;
+        bool release;
     };
     std::map<std::string, std::vector<Capture>> captures_;
     std::set<std::string> matched_;  // strategy tags already matched (not re-scanned)
@@ -1134,7 +1196,7 @@ private:
     }
 
     // Returns true when `name` became resolved on this call (new progress).
-    bool try_resolve(const std::string& name, const SymbolDef& def) {
+    bool try_resolve(const std::string& name, const SymbolDef& def, Fallback fallback) {
         if (state_[name] == 2) return false;
         Resolved& r = symbols_[name];
         const bool before = r.ok;
@@ -1144,6 +1206,8 @@ private:
 
         for (size_t i = 0; i < def.find.size(); ++i) {
             const FindSpec& f = def.find[i];
+            if (f.release && (fallback == Fallback::Off || (fallback == Fallback::ReadyScopes && pending_scope)))
+                break;
             const std::string tag = name + ".find[" + std::to_string(i) + "]";
             const pe::CodeView& cv = code();
             const uint8_t* begin = cv.scan;
@@ -1178,14 +1242,25 @@ private:
                            (hits.size() > 1 ? "+ matches" : " matches");
                 continue;
             }
+            if (f.release) {
+                const int64_t start = hits[0] - cv.scan;
+                if (f.offset < -start || f.offset >= static_cast<int64_t>(cv.size) - start) {
+                    r.error += (r.error.empty() ? "" : "; ") + tag + ": override target is outside .text";
+                    continue;
+                }
+                if (!release_targets_agree(f.pattern, hits[0], cv)) {
+                    r.error += (r.error.empty() ? "" : "; ") + tag + ": override branch target is invalid or disagrees";
+                    continue;
+                }
+            }
             matched_.insert(tag);
-            record_captures(f.pattern, hits[0], tag, cv);
+            record_captures(f.pattern, hits[0], tag, cv, f.release);
             spans_[tag] = {cv.to_live(hits[0]), f.pattern.bytes.size()};
             ++unique;
             if (!def.probe) {
                 r.ok = true;
                 r.value = static_cast<int64_t>(cv.to_live(hits[0]) + f.offset);
-                r.source = tag;
+                r.source = f.release ? "build override: " + tag : tag;
                 r.error.clear();
                 state_[name] = 2;
                 return !before;
@@ -1213,8 +1288,22 @@ private:
         return false;
     }
 
+    // A fallback cannot displace an address the fragment already found. Captures
+    // for new branch targets must stay in the executable's code.
+    bool release_targets_agree(const Pattern& p, const uint8_t* match, const pe::CodeView& cv) const {
+        for (const Hole& h : p.holes) {
+            if (h.kind != Hole::Rel32) continue;
+            int64_t captured = 0, previous = 0;
+            if (!hole_value(p, match, h.name, &captured, cv.delta()) ||
+                !cv.to_scan(static_cast<uintptr_t>(captured)) ||
+                (address_of(h.name, &previous) && previous != captured))
+                return false;
+        }
+        return true;
+    }
+
     // `match` points into the scanned bytes (cv): rel32 targets are computed for the live address.
-    void record_captures(const Pattern& p, const uint8_t* match, const std::string& tag, const pe::CodeView& cv) {
+    void record_captures(const Pattern& p, const uint8_t* match, const std::string& tag, const pe::CodeView& cv, bool release) {
         std::vector<Capture>& caps = captures_[tag];
         caps.clear();
         for (const Hole& h : p.holes) {
@@ -1233,7 +1322,7 @@ private:
             }
             int64_t v = 0;
             hole_value(p, match, h.name, &v, cv.delta());
-            caps.push_back({h.name, h.kind == Hole::Rel32, v});
+            caps.push_back({h.name, h.kind == Hole::Rel32, v, release});
         }
     }
 
@@ -1243,7 +1332,8 @@ private:
         std::map<std::string, std::vector<Vote>> votes;
         for (auto& [tag, caps] : captures_)
             for (const Capture& c : caps)
-                if (c.is_symbol) votes[c.name].push_back({c.value, tag});
+                if (c.is_symbol)
+                    votes[c.name].push_back({c.value, c.release ? "build override: " + tag : tag});
         bool progress = false;
         for (auto& [name, vs] : votes) {
             Resolved& r = symbols_[name];
@@ -1319,11 +1409,31 @@ bool g_core_loaded = false;
 double g_ms = 0;
 
 std::mutex g_frag_mutex;
+json g_mod_overrides;  // loaded with the core, guarded by g_frag_mutex
 std::map<std::string, std::unique_ptr<Resolver>> g_fragments;  // id -> resolver (core as parent)
 
 std::string prefix_of(std::string_view name) {
     const size_t slash = name.find('/');
     return slash == std::string_view::npos ? std::string() : std::string(name.substr(0, slash));
+}
+
+json read_mod_overrides(const std::filesystem::path& definitions, const std::string& sha) {
+    if (sha.size() != 64 || sha.find_first_not_of("0123456789abcdef") != std::string::npos || !code().disk)
+        return {};
+    const auto side = definitions.stem();
+    const auto file = definitions.parent_path() / "mods" / side / (sha + ".json");
+    std::ifstream in(file);
+    if (!in) return {};
+    try {
+        const json doc = json::parse(in);
+        if (doc.at("format") != 1 || doc.at("side") != side.string() ||
+            doc.at("exe_sha256") != sha || !doc.at("mods").is_object())
+            throw std::runtime_error("unexpected format, side, build or mods table");
+        return doc.at("mods");
+    } catch (const std::exception& e) {
+        KLOG_W("sigdb: mod build overrides ignored: %s", e.what());
+        return {};
+    }
 }
 
 }  // namespace
@@ -1348,6 +1458,11 @@ bool load_and_resolve(const std::filesystem::path& definitions) {
     g_core.resolve();
     ++g_sig_revision;
     g_core_loaded = true;
+    auto overrides = read_mod_overrides(definitions, image().sha256);
+    {
+        std::lock_guard lock(g_frag_mutex);
+        g_mod_overrides = std::move(overrides);
+    }
     g_ms = g_core.ms();
     g_core.log_unresolved();
     KLOG_I("sigdb: %zu/%zu symbols, %zu/%zu constants resolved in %.1f ms", g_core.symbol_count_ok(),
@@ -1380,7 +1495,12 @@ bool load_fragment(std::string_view id, const std::filesystem::path& file, const
         if (error) *error = res->load_error;
         return false;
     }
+    {
+        std::lock_guard lock(g_frag_mutex);
+        res->add_overrides(g_mod_overrides, id);
+    }
     res->resolve();
+    res->log_fragment_sources();
     if (!report.empty()) res->write_report(report);
     if (summary) res->summarize(*summary);
     std::lock_guard lock(g_frag_mutex);

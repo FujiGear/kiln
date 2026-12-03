@@ -200,6 +200,13 @@ class StageBundle(unittest.TestCase):
                 wrong = {p: cs for p, cs in got.items() if cs != [f"sigdb-{s}"]}
                 self.assertEqual(wrong, {}, f"regmap/{s} belongs to sigdb-{s} alone")
 
+    def test_mod_build_overrides_in_side_sigdb_only(self):
+        for side in SIDES:
+            root = REPO / "sigdb" / "mods" / side
+            expected = {f"kiln/sigdb/mods/{side}/{p.name}": [f"sigdb-{side}"] for p in root.glob("*.json")}
+            actual = {p: cs for p, cs in self.owners.items() if p.startswith(f"kiln/sigdb/mods/{side}/")}
+            self.assertEqual(actual, expected)
+
     def test_c_each_side_install_is_complete(self):
         for s in SIDES:
             with self.subTest(side=s):

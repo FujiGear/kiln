@@ -77,9 +77,9 @@ public static unsafe class Symbols
         return v;
     }
 
-    /// <summary>Loads the calling mod's shipped symbol fragment (<c>&lt;modDir&gt;/sigdb/server.json</c>) against the
-    /// running exe, so its "&lt;modid&gt;/name" symbols resolve like Kiln's own (and coremods survive game updates the
-    /// same way). Call once in <c>OnLoad</c>. Returns the resolution summary. Unloaded automatically on mod unload.</summary>
+    /// <summary>Loads the calling mod's shipped symbol fragment (<c>&lt;modDir&gt;/sigdb/&lt;side&gt;.json</c>) against the
+    /// running exe. If a shipped strategy cannot resolve a named symbol, Kiln tries its sigdb override for this build.
+    /// Call once in <c>OnLoad</c>. Returns the resolution summary. Unloaded automatically on mod unload.</summary>
     public static SigSummary LoadShipped()
     {
         var mod = HooksGate.RequireAdvanced("Symbols.LoadShipped");

@@ -263,6 +263,11 @@ deploy() {
   python3 "$repo/tools/sigport/sides.py" compose client "$k/sigdb/client.d" >/dev/null
   rm -rf "$k/sigdb/builds/client" && mkdir -p "$k/sigdb/builds/client"
   cp "$repo"/sigdb/builds/client/*.json "$k/sigdb/builds/client/" 2>/dev/null || true
+  rm -rf "$k/sigdb/mods/client"
+  for override in "$repo/sigdb/mods/client/"*.json; do
+    [[ -f "$override" ]] || continue
+    install -D -m 644 "$override" "$k/sigdb/mods/client/${override##*/}"
+  done
   rsync -a --delete "$repo/.cache/dotnet-win-x64/root/" "$k/dotnet/"
   rsync -a --delete --include='Kiln.*' --exclude='*' "$out/host/" "$k/host/"
   if ((probe)); then

@@ -117,8 +117,9 @@ and an address `Symbols.Get("name")` or `Symbols.TryGet("name", out var a)` foun
 hooks registry's field covers (the generated table reads the field's sigdb function from its regmap row), and then the message
 names the field. An address the mod computes (`base + rva`, a pattern of its own) is.
 
-**Why info.** These keep working until a game update moves the code or the memory; then only the mod can fix them. Kiln's
-registries and services cover much of the game's data and rules and keep working across updates.
+**Why info.** A raw address is tied to the game build it came from. Use a Kiln registry or service when it covers the
+operation. For a native hook you still need, declare a [named symbol or mid-hook site](../hooks.md#mod-shipped-symbols-coremods-that-survive-game-updates)
+in the mod's sigdb fragment so Kiln can port it in the game-build sigdb update.
 
 ## KILN140
 
