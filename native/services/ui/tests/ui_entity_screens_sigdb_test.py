@@ -359,11 +359,19 @@ def cases(client, server):
             self.assertFalse(qualified(self.image, self.doc, overlay_sha), "identical code in another PE does not qualify")
 
         def test_no_other_capability_depends_on_these_anchors(self):
+            # Another feature may list one of these names only when its own code reads it (sigport.md's S5 scope rule):
+            # then losing the name holds ui.entity_screens and that reader, nothing else. map.open (kiln.map v2,
+            # 0.2.0-dev.32.11, map-control.json) calls the game's toggleHudScreen that ui/EntityScreenClose captures.
+            readers = {"map.open": ({"ui/EntityScreenToggle"}, ROOT / "native/core/src/services/ui_map.cpp")}
             mine = set(NAMES) | set(CAPTURED) | set(CONSTANTS)
             for name, definition in self.tree.doc["features"].items():
                 if name != FEATURE:
                     with self.subTest(feature=name):
-                        self.assertFalse((set(definition.get("symbols", [])) | set(definition.get("constants", []))) & mine)
+                        used = (set(definition.get("symbols", [])) | set(definition.get("constants", []))) & mine
+                        shared, source = readers.get(name, (set(), None))
+                        self.assertEqual(used, shared)
+                        for n in shared:
+                            self.assertIn(f'"{n}"', source.read_text(), f"{name} lists {n} but its code does not read it")
 
         def test_zero_server_resolution(self):
             self.assertNotIn(FEATURE, self.server_tree.doc["features"])
