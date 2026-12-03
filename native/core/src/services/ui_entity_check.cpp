@@ -54,6 +54,8 @@ constexpr uint32_t kOpenHudType = 0x30f29e01, kOpenHudScreen = 0x60;  // the Ope
 constexpr uint8_t kRefusedOut = 6;  // the candidate test's rules' refusal (ui/EntityCheckRefusal's pattern pins it)
 // bounds of the walk (data is never trusted): a longer sequence is refused, never judged on the part walked
 constexpr uint32_t kTracksMax = 64, kEventsMax = 4096;
+// the largest track or event stride the walk steps by (sigdb's are 0x48 and 12 on every measured build)
+constexpr int64_t kStrideMax = 0x1000;  // kiln-game-value: not a game value: a bound on sigdb's values
 constexpr uint8_t kHudChest = 22, kHudFactory = 28, kHudAltar = 12;
 
 // What Kiln reads from sigdb on the running build, in Layout::f's order. ui/entity_check.block is the raw disp8 of the
@@ -107,10 +109,12 @@ struct Layout {
     int64_t event_stride() const { return f[20]; }
     // The walk's reads fit what it walks: a track {+0 self-relative events (4), +track_event_count count (4)}, an event
     // {+0 type (4), +event_payload self-relative payload (4)}; flags inside the lock template's reach; a byte's spark
-    // code. Checked after the qualification (each value is already the build's measured one).
+    // code; each stride a record's size the walk can step by (kTracksMax / kEventsMax steps stay inside the sequence's
+    // reach, never a wrapped address). Checked after the qualification (each value is already the build's measured one).
     bool fits() const {
         const auto field = [](int64_t at, int64_t size, int64_t whole) { return at >= 4 && at + size <= whole; };
-        return field(track_event_count(), 4, track_stride()) && field(event_payload(), 4, event_stride()) &&
+        return track_stride() <= kStrideMax && event_stride() <= kStrideMax &&
+               field(track_event_count(), 4, track_stride()) && field(event_payload(), 4, event_stride()) &&
                buff_enable() >= 0 && buff_enable() < 0x1000 && daytime_enable() >= 0 && daytime_enable() < 0x1000 &&
                spark_out() >= 0 && spark_out() <= 0xff;
     }

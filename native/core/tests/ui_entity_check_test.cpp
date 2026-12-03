@@ -947,6 +947,8 @@ void ec_moved() {
         {"an event smaller than its payload offset", {{"ui/entity_check.event_payload", 12}}},
         {"a track smaller than its count", {{"ui/entity_check.track_event_count", 0x48}}},
         {"no event stride", {{"ui/entity_check.event_stride", 0}}},
+        {"a track stride past the walk's bound", {{"ui/entity_check.track_stride", int64_t{1} << 40}}},
+        {"an event stride past the walk's bound", {{"ui/entity_check.event_stride", 0x1001}}},
         {"a negative flag", {{"ui/entity_check.buff_enable", -1}}},
         {"a spark code wider than a byte", {{"ui/entity_check.spark_out", 0x11e}}},
     };
