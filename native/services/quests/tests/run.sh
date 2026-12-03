@@ -69,3 +69,5 @@ ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=thread \
 ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -fsanitize=address,undefined \
   -I"$here/host" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/survivors_flow_test.cpp" -o "$out/survivors_flow_test"
 ASAN_OPTIONS=detect_leaks=0 "$out/survivors_flow_test"
+# shared progression (0.2.0-dev.32.13, knowledge-share): share_core.h's budget, plans, catch-ups and book
+"$here/share_test.sh"

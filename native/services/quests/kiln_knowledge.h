@@ -119,7 +119,11 @@ typedef struct KilnKnowledgeResult {
     uint32_t before;     /* the target's value before and after the apply */
     uint32_t after;
     uint8_t changed;     /* 1: the value changed */
-    uint8_t reserved[7];
+    uint8_t experience;  /* since 0.2.0-dev.32.13: XP entries the game queued for this grant (one per player whose
+                            player object with an experienceGainId changed: 0 or 1 for a player target; 0 when unknown,
+                            without feature quests.grant_no_xp) */
+    uint8_t experience_dropped; /* since 0.2.0-dev.32.13: 1 = KILN_KNOW_REQ_NO_EXPERIENCE took them out again */
+    uint8_t reserved[5];
     uint64_t step;       /* server-world step of the apply */
     char reason[128];    /* "" on success, else why, NUL-terminated */
 } KilnKnowledgeResult;   /* 184 bytes */
@@ -128,6 +132,14 @@ typedef void(KILN_CALL* KilnKnowledgeDoneFn)(const KilnKnowledgeResult* result, 
 
 enum { KILN_KNOW_REQ_UNCHECKED = 1 }; /* flags: a GRANT goes to the game's apply even when the id is in no static map (the
                                          game drops it; tests, see docs/kiln/services/npcs.md "The negative test") */
+/* Since 0.2.0-dev.32.13 (shared progression): a GRANT without the knowledge's XP. The game's apply runs exactly as for
+ * any grant (world twin, change list, version, analytics; the query triggers the game runs right after its apply see
+ * the change, so quests, NPCs and the world react). The XP entry the game's per-player apply queued for this one grant
+ * (a player object with experienceGainId whose value changed) is taken back out of the step's pending XP list before the
+ * game pays it; KilnKnowledgeResult.experience_dropped says so. XP queued before or after it stays (kills, the game's
+ * own knowledge, what the grant's query triggers unlock later in the step). Needs the in-step apply and feature
+ * quests.grant_no_xp: submit answers KILN_ERR_UNAVAILABLE without them (share_status says why). */
+enum { KILN_KNOW_REQ_NO_EXPERIENCE = 2 };
 
 typedef struct KilnKnowledgeRequest {
     uint32_t size;      /* sizeof(KilnKnowledgeRequest) */
@@ -448,6 +460,92 @@ typedef struct KilnFlameResult {
     char reason[96];
 } KilnFlameResult;           /* 152 bytes */
 
+/* ------------------------------------------------------------------------------- shared progression ---------- */
+/* Since 0.2.0-dev.32.13 (check header.size covers a member before calling it). What a mod that
+ * shares progress between players needs: grants without the knowledge's XP (KILN_KNOW_REQ_NO_EXPERIENCE above), the
+ * list of every static knowledge object, a catch-up that raises one player to a set of values over several steps, and
+ * a guard that withholds the XP of chosen ids for a player during play (experience_guard).
+ * Evidence: docs/re/quests.md 2.5; behaviour as described for StlnG's Enshrouded Together (inspiration only). */
+
+/* object_count / object_at kinds: which static map of GameKnowledgeResource */
+enum { KILN_KNOW_OBJECTS_WORLD = 1, KILN_KNOW_OBJECTS_PLAYER = 2 };
+
+/* A catch-up raises one player to at least the given values: per id, a Bool is set, a Counter raised by the missing
+ * amount (one grant of target - current), a Flags object gets each missing flag of the target mask (one grant per flag;
+ * flags the object does not have are left out). Everything goes through the game's own apply (KILN_KNOW_OP_GRANT), a
+ * few operations per step inside the game's knowledge update, so the query triggers and replication keep up. Values are
+ * read when an id's turn comes, so ids the player gained meanwhile cost nothing; values above the target stay. */
+enum {
+    KILN_KNOW_CATCHUP_NO_EXPERIENCE = 0x1, /* every grant as KILN_KNOW_REQ_NO_EXPERIENCE (needs share_status.no_experience) */
+    KILN_KNOW_CATCHUP_NOW = 0x2,           /* do not wait for the player's character record (see WAITING) */
+};
+/* KilnKnowledgeCatchUpStatus.state */
+enum {
+    KILN_KNOW_CATCHUP_WAITING = 0,     /* not started: the world's knowledge update has not run yet, or the player's
+                                          character record (it arrives ~3.5 s after the join and is written straight into
+                                          the map, so grants before it would be lost) has not been seen yet; a record
+                                          not seen within 600 steps is not waited for any longer. A record that
+                                          arrives while it runs makes it check every id again. */
+    KILN_KNOW_CATCHUP_RUNNING = 1,
+    KILN_KNOW_CATCHUP_DONE = 2,        /* every id was reached (final) */
+    KILN_KNOW_CATCHUP_CANCELLED = 3,   /* catchup_cancel (final; grants applied before it stay) */
+    KILN_KNOW_CATCHUP_PLAYER_LEFT = 4, /* the player left (their knowledge block was released): it never resumes, also
+                                          not when they join again (start a new one then: ids already reached cost no
+                                          grant) (final) */
+    KILN_KNOW_CATCHUP_FAILED = 5,      /* the world stopped, or the game's apply faulted (final; reason) */
+};
+
+typedef struct KilnKnowledgeCatchUpRequest {
+    uint32_t size;                     /* sizeof(KilnKnowledgeCatchUpRequest) */
+    KilnEntity target;                 /* a player in game */
+    const KilnKnowledgeEntry* entries; /* id -> the least value: Bool 1, Counter n, Flags a mask (copied by the call) */
+    uint32_t count;                    /* 1 .. 65536 */
+    uint32_t flags;                    /* KILN_KNOW_CATCHUP_* */
+    uint32_t per_step;                 /* the most grants a step; 0 = 256. The step's total stays below the queue's
+                                          limit (share_status.queue_limit) with the game's own operations counted */
+    uint32_t queue_below;              /* 0, or a lower limit for this one: it grants only while the step's total (the
+                                          game's own operations, Kiln's requests and the grants of every catch-up before
+                                          it) stays below this */
+} KilnKnowledgeCatchUpRequest;          /* 32 bytes */
+
+typedef struct KilnKnowledgeCatchUpStatus {
+    uint32_t size;          /* sizeof(KilnKnowledgeCatchUpStatus) */
+    uint32_t state;         /* KILN_KNOW_CATCHUP_* */
+    uint64_t id;
+    KilnEntity target;
+    uint32_t entries;       /* ids asked for */
+    uint32_t reached;       /* ids whose turn came (entries when DONE) */
+    uint32_t raised;        /* of them: ids that needed at least one grant */
+    uint32_t skipped;       /* of them: no player object of that id (or a Flags mask with none of its flags) */
+    uint32_t applied;       /* grants the game applied */
+    uint32_t failed;        /* grants that did not apply (the reason of the last one in reason) */
+    uint32_t experience_dropped; /* XP entries taken out (KILN_KNOW_CATCHUP_NO_EXPERIENCE) */
+    uint32_t steps;         /* steps that applied at least one grant */
+    uint32_t reserved;
+    uint64_t submitted_step, finished_step; /* server-world steps (finished: 0 until final) */
+    char reason[128];       /* why it waits, ended or failed; "" while it runs normally */
+} KilnKnowledgeCatchUpStatus; /* 200 bytes */
+
+typedef struct KilnKnowledgeShareStatus {
+    uint32_t size;               /* sizeof(KilnKnowledgeShareStatus) (0 = the full size; a smaller size gets that much) */
+    uint8_t no_experience;       /* KILN_KNOW_REQ_NO_EXPERIENCE works (quests.changes + quests.grant_no_xp) */
+    uint8_t objects;             /* object_count / object_at work on this build (quests.objects); they answer once a
+                                    world's knowledge registry is found */
+    uint8_t catch_up;            /* catch-ups work (the in-step apply, quests.changes) */
+    uint8_t guard;               /* experience_guard works (quests.grant_no_xp; 0 also when its detour failed) */
+    uint32_t world_objects;      /* object_count(KILN_KNOW_OBJECTS_WORLD) */
+    uint32_t player_objects;     /* object_count(KILN_KNOW_OBJECTS_PLAYER) */
+    uint32_t catch_ups;          /* catch-ups not final */
+    uint32_t queue_limit;        /* the operations a step may hold in all: the queue's capacity less a margin of 1/64
+                                    (2016 of 2048, the limit shared-progression mods keep to) */
+    uint32_t guarded_ids;        /* ids experience_guard holds, all players and mods together */
+    uint32_t reserved;
+    uint64_t experience_dropped; /* XP entries taken out by NO_EXPERIENCE grants and catch-ups since the start */
+    uint64_t experience_withheld; /* XP entries experience_guard took out since the start */
+    uint64_t catch_up_grants;    /* grants applied by catch-ups since the start */
+    char reason[160];            /* why a part is off, "" when all is on */
+} KilnKnowledgeShareStatus;      /* 216 bytes */
+
 typedef struct KilnKnowledgeApi {
     KilnServiceHeader header; /* { sizeof(KilnKnowledgeApi), KILN_KNOWLEDGE_VERSION } */
 
@@ -543,7 +641,37 @@ typedef struct KilnKnowledgeApi {
     KilnResult(KILN_CALL* roster_budget)(uint32_t world_kind, uint32_t generation, KilnCapacityInfo* out);       /* +248 */
     KilnResult(KILN_CALL* npc_unlock_at)(uint32_t world_kind, uint32_t generation, uint32_t npc_id,
                                          KilnNpcUnlockReply* out);                                                /* +256 */
-} KilnKnowledgeApi; /* 264 bytes since 0.2.0-dev.29 (240 before) */
+
+    /* Appended in 0.2.0-dev.32.13: shared progression (see the section above the table). Check header.size covers a
+     * member before calling it. Any thread.
+     * share_status: INVALID_ARGUMENT for a null out.
+     * object_count: the static objects of that kind (0 before a world's knowledge registry is found, or a wrong kind).
+     * object_at: entry index of that map in the game's own order, as info() describes it (flags, types, expected
+     *   flags, experience id, skill points). NOT_FOUND past the end; UNAVAILABLE with no world; INVALID_ARGUMENT for
+     *   a wrong kind.
+     * catchup_start: copies the entries; *out_id = its id. INVALID_ARGUMENT: bad size, flags, count, or target 0;
+     *   UNAVAILABLE: no in-step apply, NO_EXPERIENCE without share_status.no_experience, or the player is not in game;
+     *   BUFFER_TOO_SMALL: 64 catch-ups are not final.
+     * catchup_status: NOT_FOUND for an id never given or forgotten (the last 64 final ones are kept).
+     * catchup_cancel: ends it now (CANCELLED: no grant after the call returns; a step running it on another thread
+     *   finishes first; grants applied before stay); NOT_FOUND when it is final or unknown.
+     * experience_guard: replaces the ids this owner withholds XP for, for one player (count 0: none). From then on the XP
+     *   entry the game's per-player knowledge apply queues for one of these ids for that player is taken back out before
+     *   the game pays it, whatever made the change (the player's own play, the game's triggers, a Kiln grant). Only the
+     *   knowledge's own experienceGainId: quest rewards and other XP are not touched. The ids of every owner count; they
+     *   are dropped when the player leaves. Tick thread. INVALID_ARGUMENT: player 0 or above 64, count above 65536, ids
+     *   null with a count; UNAVAILABLE: no quests.grant_no_xp, the detour on the per-player apply (installed at the first
+     *   non-empty call) failed, or the player is not in game. */
+    KilnResult(KILN_CALL* share_status)(KilnKnowledgeShareStatus* out);                                            /* +264 */
+    uint32_t(KILN_CALL* object_count)(uint32_t kind);                                                             /* +272 */
+    KilnResult(KILN_CALL* object_at)(uint32_t kind, uint32_t index, KilnKnowledgeInfo* out);                     /* +280 */
+    KilnResult(KILN_CALL* catchup_start)(KilnOwner owner, const KilnKnowledgeCatchUpRequest* request,
+                                         uint64_t* out_id);                                                       /* +288 */
+    KilnResult(KILN_CALL* catchup_status)(uint64_t id, KilnKnowledgeCatchUpStatus* out);                          /* +296 */
+    KilnResult(KILN_CALL* catchup_cancel)(uint64_t id);                                                           /* +304 */
+    KilnResult(KILN_CALL* experience_guard)(KilnOwner owner, KilnEntity player, const uint32_t* ids,
+                                            uint32_t count);                                                      /* +312 */
+} KilnKnowledgeApi; /* 320 bytes since 0.2.0-dev.32.13 (264 since 0.2.0-dev.29, 240 before) */
 
 #ifdef __cplusplus
 }
