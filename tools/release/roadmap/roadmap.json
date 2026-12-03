@@ -1,6 +1,49 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.14",
+      "date": "2026-12-03",
+      "title": "Altar menus, game-update fixes and render textures",
+      "summary": "Bases with more than 32 Flame Altars keep working base menus, chest gems and linked storage counts work again on the current game version, Esc and B close the Kiln menu on the first press, and a new game version backs up your saves first. Mods can capture and show render textures, read the skill-tree page, keep far areas loaded and read the server's water. Mod API 0.2.42.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Base menus with more than 32 Flame Altars",
+          "text": "Kiln itself keeps the game's base menus working when a base holds more than 32 Flame Altars, on every supported game version.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Game-update fixes",
+          "text": "Chest gems at the Shroud Forge, linked storage counts in crafting, other mods' root and well skill points, and the missing-mod guard work again on the current game version.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Kiln menu closes on the first press",
+          "text": "Esc and controller B close the Kiln menu on the first press again.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Save backup on a new game version",
+          "text": "The first time a new game version starts, Kiln copies your saves before any mod runs.",
+          "area": "core"
+        },
+        {
+          "title": "Render textures, skill tree, far areas and water",
+          "text": "Mods capture the game's picture and show it on screen or in the world, read the game's skill-tree page, keep a far area loaded on the server and read the server's water.",
+          "area": "api"
+        },
+        {
+          "title": "Mod signatures follow game updates",
+          "text": "A coremod's named game signatures are ported by Kiln when a game update moves them.",
+          "area": "api",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.13",
       "date": "2026-12-03",
       "title": "Chat choices, map tools and shared progression",
