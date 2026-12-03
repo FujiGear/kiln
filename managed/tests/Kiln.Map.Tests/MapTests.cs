@@ -716,7 +716,11 @@ public sealed class AbiTests
     [Fact]
     public unsafe void TheMirrorsMatchTheHeaders()
     {
-        Assert.Equal(128, sizeof(MapNative.View));
+        Assert.Equal(168, sizeof(MapNative.View));  // KILN_MAP_VIEW_HOVER_SIZE (v1: 128, MapNative.ViewV1Size)
+        Assert.Equal(MapNative.ViewV1Size, (int)Marshal.OffsetOf<MapNative.View>(nameof(MapNative.View.HoverX)));
+        Assert.Equal(152, (int)Marshal.OffsetOf<MapNative.View>(nameof(MapNative.View.HoverType)));
+        Assert.Equal(156, (int)Marshal.OffsetOf<MapNative.View>(nameof(MapNative.View.HoverMarker)));
+        Assert.Equal(160, (int)Marshal.OffsetOf<MapNative.View>(nameof(MapNative.View.HoverName)));
         Assert.Equal(40, (int)Marshal.OffsetOf<MapNative.View>(nameof(MapNative.View.MapX)));
         Assert.Equal(72, (int)Marshal.OffsetOf<MapNative.View>(nameof(MapNative.View.WorldWidth)));
         Assert.Equal(92, (int)Marshal.OffsetOf<MapNative.View>(nameof(MapNative.View.ViewportX)));

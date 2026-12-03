@@ -1,1 +1,19 @@
 #nullable enable
+Kiln.MapGameMarker
+Kiln.MapGameMarker.<Clone>$() -> Kiln.MapGameMarker!
+Kiln.MapGameMarker.DisplayName.get -> string!
+Kiln.MapGameMarker.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.MapGameMarker.Equals(Kiln.MapGameMarker? other) -> bool
+Kiln.MapGameMarker.Height.get -> double?
+Kiln.MapGameMarker.Icon.get -> Kiln.MarkerIcon
+Kiln.MapGameMarker.MarkerId.get -> uint
+Kiln.MapGameMarker.NameTag.get -> uint
+Kiln.MapGameMarker.Position.get -> Kiln.WorldPosition
+Kiln.MapView.GameMarker.get -> Kiln.MapGameMarker?
+override Kiln.MapGameMarker.Equals(object? obj) -> bool
+override Kiln.MapGameMarker.GetHashCode() -> int
+override Kiln.MapGameMarker.ToString() -> string!
+static Kiln.Map.GameMarkersAvailable.get -> bool
+static Kiln.Map.GameMarkersUnavailableReason.get -> string!
+static Kiln.MapGameMarker.operator !=(Kiln.MapGameMarker? left, Kiln.MapGameMarker? right) -> bool
+static Kiln.MapGameMarker.operator ==(Kiln.MapGameMarker? left, Kiln.MapGameMarker? right) -> bool

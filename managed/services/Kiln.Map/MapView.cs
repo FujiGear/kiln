@@ -54,6 +54,7 @@ public sealed record MapView
         _oy = data.Viewport.Y * ky;
         WorldRect = ToPixels(data.Map);
         Visible = data.HasClip ? ToPixels(data.Clip) : WorldRect;
+        GameMarker = data.Hover is { } h ? MapGameMarkers.From(h) : null;
     }
 
     internal MapViewData Data { get; }
@@ -113,6 +114,12 @@ public sealed record MapView
     /// <summary>The world position under the game's own mouse cursor as the game kept it that frame, or null (a
     /// controller drives the map, or the build gave Kiln no cursor).</summary>
     public WorldPosition? GameCursor => Data.HasCursor ? new WorldPosition(Data.CursorX, 0, Data.CursorZ) : null;
+
+    /// <summary>The game's own map marker under the game's mouse cursor in that frame (the one its hover card names), or
+    /// null: no marker there, a Kiln marker there (that is <see cref="MapClick.Marker"/> on a click), or the game's markers
+    /// are not read here (<see cref="Map.GameMarkersAvailable"/>). A click's view has the one under the cursor at the press
+    /// (<c>click.View.GameMarker</c>). Since 0.2.0-dev.32.12.</summary>
+    public MapGameMarker? GameMarker { get; }
 
     /// <summary>The world position under <paramref name="pixel"/> (client pixels), anywhere on the plane, also off the map
     /// (height 0).</summary>
