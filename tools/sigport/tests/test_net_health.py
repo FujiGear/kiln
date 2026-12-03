@@ -31,6 +31,12 @@ CLIENT_FRAGMENT = ROOT / "sigdb/symbols/client.d/net.json"
 
 # The reviewed places per server build.
 BUILDS = {
+    "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956": {  # 27094742 (hotfix of 2026-12-02)
+        "env": "KILN_NET_SERVER_EXE_27094742", "steam": 27094742,
+        "PacketPoolAlloc": 0x9DD920, "PoolAlloc": 0x549530, "OnlineAllocPacket": 0x9DD890,
+        "SessionReceiveLoop": 0xA23840, "SessionReceiveEntry": 0xA23862, "SessionReceiveNext": 0xA23888,
+        "SessionReceiveExit": 0xA23AD1, "provider_receive": 0xA06540, "free_packet": 0x9E3C10, "pool_made": 0x9DFF7D,
+    },
     "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": {  # 27054986 (live since 2026-12-01)
         "env": "KILN_NET_SERVER_EXE_27054986", "steam": 27054986,
         "PacketPoolAlloc": 0x9DD390, "PoolAlloc": 0x549580, "OnlineAllocPacket": 0x9DD300,
@@ -204,6 +210,10 @@ class ServerBuild(unittest.TestCase):
                 # those are reported for a look
                 bad += [(i, tgt) for a, b in windows if a <= tgt < b and img[i - 1] not in (0x0F,)]
         self.assertEqual([], [(hex(a), hex(t)) for a, t in bad])
+
+
+class Server27094742(ServerBuild):
+    sha = "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956"
 
 
 class Server27054986(ServerBuild):
