@@ -18,7 +18,7 @@
     }
   },
   "declared": {
-    "symbols": 1727,
+    "symbols": 1741,
     "constants": 1768,
     "features": 403
   },
@@ -1164,6 +1164,20 @@
     "settings/WorldSlotIdValid": "0xec6280",
     "settings/WorldSlotLoaded": "0xe06c30",
     "settings/WorldSlotResolve": "0xe348b0",
+    "shroudlink/area_deposit": "0x4181b0",
+    "shroudlink/boot_system": "0x406bd0",
+    "shroudlink/build_ctx": "0x41e420",
+    "shroudlink/dispatch_events": "0xa2c5c0",
+    "shroudlink/give_items": "0x417740",
+    "shroudlink/impact_apply_buff": "0x3e09f0",
+    "shroudlink/impact_get_self": "0x3eb750",
+    "shroudlink/init_ctx": "0x223f90",
+    "shroudlink/mark_sent": "0xec89e0",
+    "shroudlink/move_all": "0x4196f0",
+    "shroudlink/next_pending": "0xea9470",
+    "shroudlink/quick_stack": "0x418f70",
+    "shroudlink/set_string": "0xe8f680",
+    "shroudlink/take_items": "0x41e570",
     "skills/IsUnlocked": "0xec61f0",
     "skills/LevelsValid": "0xee8a20",
     "skills/LoginCheck": "0x2f74c0",
@@ -7290,6 +7304,29 @@
         "settings.world": "static",
         "settings.world_save": "static"
       }
+    },
+    "shroudlink": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "shroudlink/area_deposit": "static",
+        "shroudlink/boot_system": "static",
+        "shroudlink/build_ctx": "static",
+        "shroudlink/dispatch_events": "static",
+        "shroudlink/give_items": "static",
+        "shroudlink/impact_apply_buff": "static",
+        "shroudlink/impact_get_self": "static",
+        "shroudlink/init_ctx": "static",
+        "shroudlink/mark_sent": "static",
+        "shroudlink/move_all": "static",
+        "shroudlink/next_pending": "static",
+        "shroudlink/quick_stack": "static",
+        "shroudlink/set_string": "static",
+        "shroudlink/take_items": "static"
+      },
+      "constants": {},
+      "features": {}
     },
     "skills": {
       "level": "static",

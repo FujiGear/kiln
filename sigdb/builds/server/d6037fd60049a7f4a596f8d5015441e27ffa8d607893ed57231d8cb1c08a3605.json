@@ -46,7 +46,7 @@
     }
   },
   "declared": {
-    "symbols": 1016,
+    "symbols": 1030,
     "constants": 1058,
     "features": 260
   },
@@ -829,6 +829,20 @@
     "settings/DaytimeSetDurations": "0x97b540",
     "settings/SendServerInfo": "0x7cca00",
     "settings/TypeByHash": "0x7eb9c0",
+    "shroudlink/area_deposit": "0x1b5cb0",
+    "shroudlink/boot_system": "0x1a5e30",
+    "shroudlink/build_ctx": "0x1bc540",
+    "shroudlink/dispatch_events": "0x6c5e80",
+    "shroudlink/give_items": "0x1b51a0",
+    "shroudlink/impact_apply_buff": "0x17fb20",
+    "shroudlink/impact_get_self": "0x18a880",
+    "shroudlink/init_ctx": "0x3fb40",
+    "shroudlink/mark_sent": "0x9603e0",
+    "shroudlink/move_all": "0x1b71f0",
+    "shroudlink/next_pending": "0x940dc0",
+    "shroudlink/quick_stack": "0x1b6a70",
+    "shroudlink/set_string": "0x926e60",
+    "shroudlink/take_items": "0x1bc690",
     "skills/IsUnlocked": "0x95dbf0",
     "skills/LevelsValid": "0x981070",
     "skills/LoginCheck": "0xe1f10",
@@ -4611,6 +4625,29 @@
         "settings.resend": "static",
         "settings.world": "static"
       }
+    },
+    "shroudlink": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "shroudlink/area_deposit": "static",
+        "shroudlink/boot_system": "static",
+        "shroudlink/build_ctx": "static",
+        "shroudlink/dispatch_events": "static",
+        "shroudlink/give_items": "static",
+        "shroudlink/impact_apply_buff": "static",
+        "shroudlink/impact_get_self": "static",
+        "shroudlink/init_ctx": "static",
+        "shroudlink/mark_sent": "static",
+        "shroudlink/move_all": "static",
+        "shroudlink/next_pending": "static",
+        "shroudlink/quick_stack": "static",
+        "shroudlink/set_string": "static",
+        "shroudlink/take_items": "static"
+      },
+      "constants": {},
+      "features": {}
     },
     "skills": {
       "level": "static",
