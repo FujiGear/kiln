@@ -78,6 +78,13 @@
             "constants": {
               "emf/gc.chat": 248
             }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "emf/gc.chat": 248
+            }
           }
         ],
         "runtime_requirement": "api_net_client.cpp installs the client chat links only on these reviewed client images (the first three: EMF upstream's svn 1273043, 1285601, 1287369 list as it was compiled in; 27054636 since 0.2.0-dev.32.6, static: the three functions are 26430625's) and reads the chat system at GameClient+emf/gc.chat."

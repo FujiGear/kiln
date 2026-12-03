@@ -884,6 +884,11 @@
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
             "level": "static"
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "level": "static"
           }
         ],
         "runtime_requirement": "kiln.ui.confirm (ui_native_confirm.cpp) requires the running client's verified build record (KilnBuildInfo.verified; its holds can keep ui.confirm off) as well as all ui.confirm anchors, even under permissive pattern policy (same rule as private UI values). The builds listed here are the ones ui_confirm_sigdb_test.py checked the dialog's contract on; a build gets a verified record only after that. No runtime availability or modal coexistence is claimed by static analysis."

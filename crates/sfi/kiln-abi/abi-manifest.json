@@ -5831,7 +5831,7 @@
           "size": 168
         }
       },
-      "sha256": "9c1f42e98f12ccb6598506e25de42da933ec2eafb7187a2c02900cd5b112242c"
+      "sha256": "00d782d2564c0c40425fe5827369b9ff259334fcdd2355ab4a2c619daff78a99"
     },
     "native/core/abi/services/kiln_markers.h": {
       "function_macros": [],
@@ -10688,7 +10688,7 @@
           "size": 208
         }
       },
-      "sha256": "9cf2ece9616b5480cb8470d22629c4fda6f5d21ff43dd74cfa2a7e6ca2f05aa4"
+      "sha256": "e2212e37710b3b26637a1e161275fee8cffdf0f25c0629b9b24341367e4a4f98"
     },
     "native/core/abi/services/kiln_ui_entity_check.h": {
       "function_macros": [],
@@ -10715,7 +10715,7 @@
           "size": 208
         }
       },
-      "sha256": "8e3a67e35f438fcda2b5e1a630756cd12ad08c8d064e725ec7a0edb808079741"
+      "sha256": "fc87481c584a310ba66448294801633224903ee843f0390dafd1c970b0bcab9f"
     },
     "native/core/abi/services/kiln_ui_entity_screens.h": {
       "function_macros": [],
@@ -10759,7 +10759,7 @@
           "size": 48
         }
       },
-      "sha256": "86d7869f009a0fc627bf715a1ad195e4135d696c3cdacf82dd56da9afb4d56ce"
+      "sha256": "b5b9de9ef1ae68a6bec40c106f0a375b3c4dbfe2bf2812840a562e4b909f0db6"
     },
     "native/core/abi/services/kiln_ui_gamehud.h": {
       "function_macros": [],

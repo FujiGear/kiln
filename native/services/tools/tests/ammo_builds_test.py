@@ -31,6 +31,10 @@ BUILDS = {
         (27063612, 0x413780, 0x413190, 0x411300, 0x4114d0, 0x4120b0, 0xbef8e0, 0xeb4930, 0xea6c20,
          0x3b441b, 0x3b441b, 0x2bfc66, 0x2bffd7, 0xb3c66d, 0xbf07cf, 0xa20, 0x320b0,
          [0x2b760b, 0x2bfc66, 0x3adec7, 0x3b2709, 0x3b441b, 0x3b45dd]),
+    "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33":
+        (27093864, 0x4138b0, 0x4132c0, 0x411430, 0x411600, 0x4121e0, 0xbefe40, 0xeb4fc0, 0xea72b0,
+         0x3b454b, 0x3b454b, 0x2bfd96, 0x2c0107, 0xb3cbbd, 0xbf0d2f, 0xa20, 0x320b0,
+         [0x2b773b, 0x2bfd96, 0x3adff7, 0x3b2839, 0x3b454b, 0x3b470d]),
 }
 NAMES = ["tools/MaterialSelector", "ui/AmmoFinalizer", "ui/AmmoPick", "ui/AmmoCycle", "ui/AmmoSelectAction",
          "ui/AmmoListDraw", "ui/AmmoItemLookup", "ui/AmmoItemMap", "ui/AmmoSelectReturn", "ui/AmmoCycleReturn",
@@ -141,8 +145,9 @@ class AmmoBuilds(unittest.TestCase):
                 if row[0] != 26430625:
                     self.assertEqual(row[9],row[10],"absolute and relative wishes share one pick call")
                     # Both input branches converge on the shared call. Cycle resolves through the group's row list.
-                    code = list(Cs(CS_ARCH_X86,CS_MODE_64).disasm(image.img[0x3b433f:row[9]],0x3b433f))
-                    self.assertIn(("jmp","0x3b4400"),[(i.mnemonic,i.op_str) for i in code])
+                    # the branches' block starts 0xdc before the shared call and jumps to 0x1b before it (27054636 0x3b433f/0x3b4400)
+                    code = list(Cs(CS_ARCH_X86,CS_MODE_64).disasm(image.img[row[9]-0xdc:row[9]],row[9]-0xdc))
+                    self.assertIn(("jmp",hex(row[9]-0x1b)),[(i.mnemonic,i.op_str) for i in code])
                     self.assertIn(("call",hex(cycle)),[(i.mnemonic,i.op_str) for i in code])
                 # Negative cycling wraps with unsigned division, positive cycling modulo row count; both store the cursor.
                 code = list(Cs(CS_ARCH_X86,CS_MODE_64).disasm(image.img[cycle:cycle+0xb0],cycle))

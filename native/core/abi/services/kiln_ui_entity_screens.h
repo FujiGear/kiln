@@ -42,7 +42,7 @@
  * player's back, another screen or the entity leaving the client's world closes it as usual.
  *
  * Availability (sigdb feature and capability row ui.entity_screens): a game client build Kiln measured this on
- * (clients 26430625, 27054636 and 27063612; each with its own measured values, the sigdb qualification of
+ * (clients 26430625, 27054636, 27063612 and 27093864; each with its own measured values, the sigdb qualification of
  * ui.entity_screens and of each kind's own feature), every ui.entity_screens signature resolved, kiln.ui's UI tick, and
  * the one hook kiln-core puts in at the first status() or request() (a point inside the game's player-UI update). The
  * two crafting kinds also need kiln.ui's view of the crafting menu (sigdb feature ui.crafting); NPC_CRAFTING also needs
