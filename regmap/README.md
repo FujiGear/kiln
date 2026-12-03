@@ -270,7 +270,11 @@ folder inside a Kiln tree: tables, entries and values hold the game's names and 
 1. **Reflection diff**: the old and new exe's reflection (`tools/kfc/kfc.py --exe <the exe, read as data> types --closure <root types>`),
    per row the members its paths walk, the leaf types and the enum values it maps. Same, carried (offsets moved, the enum
    gained values) or new (resolves only on the new build) rows go on; a changed row is reviewed by a human, with a rename
-   or move proposal where one fits (`--accept <registry.field>` after the review).
+   or move proposal where one fits (`--accept <registry.field>` after the review). The diff's closure starts at the
+   registries' root types, so a row whose paths walk another resource does not resolve on either build: server hotfix
+   27094742 (3eda8e4e, game build 1317040, proven against 27054986's record) needed `--accept` for knowledge.kind and
+   balance.skillPoints.{shroudRoot,elixirWell}, whose `GameKnowledgeQueryResourceDb` paths are outside it (that type's
+   layout is the same on both exes in regmap_check.py's records); every row ended as on 27054986.
 2. **Formulas**: kilnctl computes gear.power and gear.armor itself (the same numbers as gear.cpp and GearMath) over the
    lab's raw member values, with the build's gear constants.
 3. **Round trip** in the lab, live fields in a live generation and boot fields in a boot generation (file below).

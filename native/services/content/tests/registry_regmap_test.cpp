@@ -687,6 +687,20 @@ int main(int argc, char** argv) {
             CHECK(differ == 1 && nb.build.rows.size() == server_rows.size());
             const auto fishing = nb.build.rows.find("difficultyPresets.fishingDifficulty");
             CHECK(fishing != nb.build.rows.end() && fishing->second == map::BuildRow::Unmapped);
+            // server hotfix 27094742 (3eda8e4e): its own lab proof (gu-27094742), bound to this regmap/common; the game data
+            // is byte-identical to 27054986's, so every row as on d6037fd6 (fishingDifficulty unmapped there too)
+            map::RegMap nn;
+            std::vector<std::string> e5;
+            CHECK(map::load_dir(argv[1], "server", "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", &nn, &e5));
+            for (const std::string& e : e5) std::printf("  regmap 27094742: %s\n", e.c_str());
+            CHECK(e5.empty());
+            CHECK(nn.has_build && nn.build.verified && nn.build.side == "server" && nn.build.game_build == "1317040");
+            CHECK(nn.build.regmap_digest == nn.common_digest);
+            CHECK(nn.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
+            CHECK(nn.mapping("items", "toolWear", &why) == Mapping::Mapped);  // tool wear approved on this build too (wear.h)
+            CHECK(nn.build.rows == nb.build.rows);
+            std::printf("regmap server 27094742: %zu rows, the same as 27054986's: %s\n", nn.build.rows.size(),
+                        nn.build.rows == nb.build.rows ? "yes" : "no");
         }
         // client 27054636 (9dc2f50d, the same game build): mirrored from that server record (kilnctl regproof --mirror, owner
         // ruling: no client is run for a proof) with the client offline proof of the client-local rows. Every row as on
