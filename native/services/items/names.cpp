@@ -33,6 +33,9 @@ constexpr size_t kRecordOffsets = 0x38;                // 8-aligned offsets 0..0
 
 std::atomic<uintptr_t> g_table_world{0};
 std::atomic<uintptr_t> g_table{0};  // the singleton, for g_table_world
+// kiln.items.client (0.2.0-dev.32.13): the client world's own table, on the client world's thread
+std::atomic<uintptr_t> g_client_table_world{0};
+std::atomic<uintptr_t> g_client_table{0};
 std::atomic<uint32_t> g_found{0};
 std::atomic<bool> g_layout_warned{false};
 std::atomic<bool> g_layout_logged{false};
@@ -44,25 +47,29 @@ void set_detail(const char* s) {
     std::snprintf(g_names_detail, sizeof g_names_detail, "%s", s);
 }
 
-uintptr_t table_for(uintptr_t world) {
-    if (g_table_world.load(std::memory_order_acquire) == world) return g_table.load(std::memory_order_acquire);
+uintptr_t table_for(uintptr_t world, bool client = false) {
+    auto& table_world = client ? g_client_table_world : g_table_world;
+    auto& table = client ? g_client_table : g_table;
+    if (table_world.load(std::memory_order_acquire) == world) return table.load(std::memory_order_acquire);
     const KilnApi* api = items_api();
-    if (!api || !api->on_tick_thread()) return 0;  // the singleton map is looked up on the tick thread, once per world
+    // the singleton map is looked up on the world's own thread (the server world's: the tick thread), once per world
+    if (!api || !(client ? api->on_world_thread(KILN_WORLD_CLIENT) : api->on_tick_thread())) return 0;
     const uintptr_t t = api->singleton(world, KilnStr{"CustomPlayerStringsSystem", 25});
-    g_table.store(t, std::memory_order_release);
-    g_table_world.store(world, std::memory_order_release);
-    if (!t) set_detail("the CustomPlayerStringsSystem singleton is not in this world");
+    table.store(t, std::memory_order_release);
+    table_world.store(world, std::memory_order_release);
+    if (!t && !client) set_detail("the CustomPlayerStringsSystem singleton is not in this world");
     return t;
 }
 
 // 0 found, 1 no such name, 2 layout / table problem
-int lookup_impl(uintptr_t world, KilnEntity entity, char* buf, uint32_t capacity, uint32_t* len, uint32_t* total) {
+int lookup_impl(uintptr_t world, KilnEntity entity, char* buf, uint32_t capacity, uint32_t* len, uint32_t* total,
+                bool client) {
     PtrSize ps{};
     E.get_component(&ps, world, kHashCustomPlayerString, entity);
     if (!ps.ptr || ps.size < 8) return 1;
     const uint64_t key = rdn<uint64_t>(ps.ptr, 0);
     if (key == 0) return 1;
-    const uintptr_t strings = table_for(world);
+    const uintptr_t strings = table_for(world, client);
     if (!strings) return 2;
     // the table's HashMap sits where its bitmap pointer is, minus the map's own bitmap offset
     const uint8_t* map = reinterpret_cast<const uint8_t*>(strings) + (E.strings_bitmap - E.hmap_bits);
@@ -109,16 +116,17 @@ int lookup_impl(uintptr_t world, KilnEntity entity, char* buf, uint32_t capacity
 
 }  // namespace
 
-KilnResult name_of(uintptr_t world, KilnEntity entity, char* buf, uint32_t capacity, uint32_t* out_len) {
+namespace {
+KilnResult name_in(uintptr_t world, KilnEntity entity, char* buf, uint32_t capacity, uint32_t* out_len, bool client) {
     if (out_len) *out_len = 0;
     if (!E.names_ok || !E.read_ok || !world) return KILN_ERR_UNAVAILABLE;
     uint32_t len = 0, total = 0;
     int rc = 2;
     __try {
-        rc = lookup_impl(world, entity, buf, capacity, &len, &total);
+        rc = lookup_impl(world, entity, buf, capacity, &len, &total, client);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         rc = 2;
-        set_detail("reading the string table faulted");
+        if (!client) set_detail("reading the string table faulted");
     }
     if (rc == 1) return KILN_ERR_NOT_FOUND;
     if (rc != 0) return KILN_ERR_UNAVAILABLE;
@@ -126,10 +134,24 @@ KilnResult name_of(uintptr_t world, KilnEntity entity, char* buf, uint32_t capac
     if (out_len) *out_len = total;
     return total > len ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
 }
+}  // namespace
+
+KilnResult name_of(uintptr_t world, KilnEntity entity, char* buf, uint32_t capacity, uint32_t* out_len) {
+    return name_in(world, entity, buf, capacity, out_len, false);
+}
+
+KilnResult name_of_client(uintptr_t world, KilnEntity entity, char* buf, uint32_t capacity, uint32_t* out_len) {
+    return name_in(world, entity, buf, capacity, out_len, true);
+}
 
 void names_world_closed() {
     g_table_world.store(0);
     g_table.store(0);
+}
+
+void names_client_world_closed() {
+    g_client_table_world.store(0);
+    g_client_table.store(0);
 }
 
 uint32_t names_found() { return g_found.load(); }

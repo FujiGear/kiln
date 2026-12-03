@@ -15,6 +15,10 @@ namespace kitems {
 // singleton is looked up there once per world); other threads get names only once it has been.
 KilnResult name_of(uintptr_t world, KilnEntity entity, char* buf, uint32_t capacity, uint32_t* out_len);
 void names_world_closed();                      // forget the cached table pointer
+// kiln.items.client (since 0.2.0-dev.32.13): the same lookup in the client world, through that world's own
+// CustomPlayerStringsSystem (KILN_ERR_UNAVAILABLE when it has none); the client world's thread.
+KilnResult name_of_client(uintptr_t world, KilnEntity entity, char* buf, uint32_t capacity, uint32_t* out_len);
+void names_client_world_closed();               // forget the client world's cached table pointer
 uint32_t names_found();                         // lookups that found a name
 void names_detail(char* out, uint32_t cap);     // why names are off or what the table looks like
 

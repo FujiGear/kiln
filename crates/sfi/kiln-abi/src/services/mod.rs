@@ -40,6 +40,7 @@ pub mod kiln_gemcraft;
 pub mod kiln_hooks;
 pub mod kiln_item_costs;
 pub mod kiln_items;
+pub mod kiln_items_client;
 pub mod kiln_items_inventory_kinds;
 pub mod kiln_items_layout;
 pub mod kiln_items_received;
