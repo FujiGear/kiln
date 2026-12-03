@@ -954,7 +954,7 @@
       },
       "evidence": [
         "native/services/tools/catalog_layout.h:1",
-        "native/services/tools/ammo_runtime.inl:184"
+        "native/services/tools/ammo_runtime.inl:201"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.14. A data reader only, not an input of the shared selector installer. Missing captures refuse the reader with a core feature reason; existing list/pick/tool feature states are unchanged."
@@ -973,7 +973,7 @@
       },
       "evidence": [
         "native/services/tools/catalog_layout.h:1",
-        "native/services/tools/ammo_runtime.inl:184"
+        "native/services/tools/ammo_runtime.inl:282"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.14. A data reader only, not an input of the shared selector installer. Missing captures refuse the reader with a core feature reason; existing list/pick/tool feature states are unchanged."

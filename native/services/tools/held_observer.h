@@ -64,6 +64,10 @@ public:
         if(!api||!owner||!api->service||!api->symbol||!api->subscribe_world||!api->unsubscribe)return false;
         const auto* client=static_cast<const KilnClientApi*>(api->service({KILN_CLIENT_SERVICE,sizeof(KILN_CLIENT_SERVICE)-1},KILN_CLIENT_VERSION));
         if(!client||client->header.size<offsetof(KilnClientApi,client_world)+sizeof(client->client_world)||!client->state||!client->subscribe_tick||!client->unsubscribe||!client->on_client_thread||!client->client_world)return false;
+        uintptr_t get=0;if(api->symbol({"GetComponent",12},&get)!=KILN_OK||!get)return false;
+        KilnClientState state{};state.size=sizeof state;
+        if(client->state(&state)!=KILN_OK||state.side!=KILN_SIDE_CLIENT||!(state.flags&KILN_CLIENT_LIFECYCLE))return false;
+        // The layout check runs after the sigdb symbol and side checks, so its reason never hides theirs.
         if(!held_actionbar_offset(api,sizeof(HeldSelection),actionbar_offset_)) {
             if(api->log) {
                 constexpr char reason[]="tools: held-item observer unavailable: SlotSelection.actionbarSlotSelection/index layout is missing or outside the copied component";
@@ -71,9 +75,6 @@ public:
             }
             return false;
         }
-        uintptr_t get=0;if(api->symbol({"GetComponent",12},&get)!=KILN_OK||!get)return false;
-        KilnClientState state{};state.size=sizeof state;
-        if(client->state(&state)!=KILN_OK||state.side!=KILN_SIDE_CLIENT||!(state.flags&KILN_CLIENT_LIFECYCLE))return false;
         api_=api;client_=client;get_=reinterpret_cast<HeldGetComponent>(get);owner_.store(owner,std::memory_order_release);
         if(api->subscribe_world(owner,&lifecycle,this,&world_)!=KILN_OK||client->subscribe_tick(owner,KILN_TICK_POST,&post,this,&tick_)!=KILN_OK){stop();return false;}
         return true;

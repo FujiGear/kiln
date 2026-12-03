@@ -105,6 +105,23 @@ uint64_t revision{};
 struct PendingPick {KilnOwner owner;KilnUiAmmoPick value;uint32_t generation,player;};
 std::deque<PendingPick> pending;
 int (*backpack_probe)(uint32_t,uint32_t){}; // private fixture seam; production uses stable ECS snapshots
+// The catalog, held-context and backpack readers' captured/reflected layouts. load_readers() fills them once, from
+// start() before ready is published: the selector and pick paths read only these copies, never sigdb/kiln.types.
+// A reader whose layout is missing refuses alone: no catalog (KUA_REASON_CATALOG), no context, or an unreadable backpack.
+struct Readers {AmmoCatalogLayout catalog{};int64_t held_info{};AmmoInventoryLayout inventory{};bool catalog_ok{},context_ok{},inventory_ok{};};
+Readers readers;
+void load_readers() {
+    Readers next{};
+    next.catalog_ok=ammo_catalog_layout(api,next.catalog);
+    next.context_ok=ammo_held_info_offset(api,next.held_info);
+    next.inventory_ok=ammo_inventory_layout(api,next.inventory);
+    readers=next;
+    if(!api||!api->log)return;
+    auto say=[](const char* line){api->log(parent_owner,KILN_LOG_WARN,{line,std::strlen(line)});};
+    if(!next.catalog_ok)say("ui.ammo: item catalog reader unavailable on this game build (sigdb feature ui.ammo.catalog); mod rows are not composed");
+    if(!next.context_ok)say("ui.ammo: held-item context reader unavailable on this game build (sigdb feature ui.ammo.context); lists are not observed");
+    if(!next.inventory_ok)say("ui.ammo: backpack reader unavailable: InventorySetup size/fields or InventoryCategory names do not match this game build");
+}
 int backpack(uint32_t actor,uint32_t item);
 void backpack(uint32_t actor,const uint32_t* items,uint32_t n,int8_t* held);
 // A pick of a provided row that went to the game (GitHub issue 145): logged at debug level from the client Post tick,
@@ -182,7 +199,8 @@ void KILN_CALL report_post(const KilnTickInfo*,void*) {
 // The exact ItemRegistry lookup at Ce94470 uses map+0x38; Ce86770 gives these map field offsets. Copy only
 // validated ammunition identities/categories, never a borrowed ItemInfo pointer. Refresh on each new client session.
 bool copy_catalog(void* access,uint32_t session) {
-    AmmoCatalogLayout fields{};if(!ammo_catalog_layout(api,fields))return false;
+    if(!readers.catalog_ok)return false;
+    const auto& fields=readers.catalog;
     if(catalog_session==session)return true;
     const uint8_t* registry=nullptr;
     if(!access||!read(registry,static_cast<const uint8_t*>(access)+fields.registry)||!registry)return false;
@@ -261,8 +279,8 @@ void after(Frame& frame,SelectorGroup* groups,void* access) try {
     if(!available()||!groups||!access)return;
     KilnClientState before{};if(!state(before))return;
     const uint32_t* info=nullptr;uint32_t held=0;
-    int64_t held_info=0;if(!ammo_held_info_offset(api,held_info))return;
-    if(!read(info,static_cast<const uint8_t*>(access)+held_info)||(info&&!read(held,info)))return;
+    if(!readers.context_ok)return;
+    if(!read(info,static_cast<const uint8_t*>(access)+readers.held_info)||(info&&!read(held,info)))return;
     std::lock_guard lock(mutex);
     if(catalog_session&&catalog_session!=before.client_session)clear_session();
     const bool known=copy_catalog(access,before.client_session);
@@ -359,15 +377,8 @@ bool component(uint32_t entity,uint32_t hash,void* out,uint32_t size) {
 void backpack(uint32_t actor,const uint32_t* items,uint32_t n,int8_t* held) {
     if(backpack_probe){for(uint32_t k=0;k<n;++k){const int r=backpack_probe(actor,items[k]);held[k]=int8_t(r>0?1:r==0?0:-1);}return;}
     std::fill_n(held,n,int8_t(-1));
-    AmmoInventoryLayout fields{};
-    if(!ammo_inventory_layout(api,fields)) {
-        static std::atomic<bool> reported{};
-        if(!reported.exchange(true)&&api&&api->log) {
-            constexpr char reason[]="ui.ammo: backpack reader unavailable: InventorySetup size/fields or InventoryCategory names do not match this game build";
-            api->log(parent_owner,KILN_LOG_WARN,{reason,sizeof reason-1});
-        }
-        return; // Unreadable, never proof that a synthetic pick has no backpack stack.
-    }
+    if(!readers.inventory_ok)return; // Unreadable, never proof that a synthetic pick has no backpack stack (logged at start).
+    const auto& fields=readers.inventory;
     std::array<uint32_t,64> todo{},seen{};uint32_t used=1,visited=0;todo[0]=actor;
     std::array<bool,KUA_CAPACITY> found{};if(n>found.size())return;
     while(used) {
@@ -747,6 +758,7 @@ bool start() {
             "; the HUD list draw is not traced on this game build (ui/AmmoListDraw is not qualified), so every frame number is 0");
         api->log(parent_owner,KILN_LOG_INFO,{line.data(),line.size()});
     }
+    if(final&&pick_ok)load_readers(); // before ready: the hooks read these copies only once available() says so
     ready.store(final&&pick_ok,std::memory_order_release);return available();
 }
 void stop() {

@@ -53,7 +53,7 @@ int main() {
 
     // Replace -> native group -> synthetic pick -> public queue, then a cast's updated publication.
     KilnClientApi client_api{};client_api.state=&layout_state;client_api.on_client_thread=&layout_thread;
-    ammo::client=&client_api;ammo::ready.store(true);ammo::backpack_probe=&absent;
+    ammo::client=&client_api;ammo::load_readers();ammo::ready.store(true);ammo::backpack_probe=&absent;
     ammo::catalog_session=9;ammo::catalog[1]={555,556};
     const uint32_t held=42;const uint32_t* access[16]{};access[15]=&held;
     auto* access_ptr=const_cast<void*>(static_cast<const void*>(access));

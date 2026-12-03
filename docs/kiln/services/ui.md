@@ -379,7 +379,9 @@ RE: [../../re/client-render.md](../../re/client-render.md#highlight-groups-outli
 Since 0.2.0-dev.32.14 the catalog's registry/map fields, ItemInfo category/subtype routing and held-item
 pointer come from the running client's sigdb captures (`ui/ammo.catalog_*`, `ui/ammo.held_info`), not an old
 client's offsets. Missing captures hold only `ui.ammo.catalog` or `ui.ammo.context`; they do not hold tool previews,
-brush families or the rest of the UI. The backpack reader checks `InventorySetup`'s reflected size and fields
+brush families or the rest of the UI. Without `ui.ammo.catalog` a list's context reports `KUA_REASON_CATALOG` and no
+mod rows are shown; without `ui.ammo.context` the lists are not observed, so `context` answers
+`KUA_REASON_NO_CONTEXT`. `kiln.log` names the missing reader once at start. The backpack reader checks `InventorySetup`'s reflected size and fields
 before reading its local copy. A missing or changed layout is unreadable, never proof that an item is absent;
 synthetic picks are refused and `kiln.log` names the missing layout. No API changes.
 
