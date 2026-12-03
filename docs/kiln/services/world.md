@@ -18,6 +18,16 @@ game's program registration; every other service registers programs through it.
 Fails soft: a missing piece turns off only what needs it (logged once at boot: `kiln.world: programs on, entities on,
 …`). If neither programs nor entity access work, the service is not published (`api->service` returns NULL).
 
+## Transform layout on game updates
+
+Since **0.2.0-dev.32.14**, native transform reads, frame position/scale fields and teleport payload transforms read
+`CurrentTransform.transform`, `Teleport.targetTransform` and their position/orientation/scale fields by name from
+`kiln.types`. There is no historical-offset fallback. The scalar kinds, widths, vector lanes and component bounds
+must fit the existing bounded byte codecs; an incompatible field refuses the operations that need it and logs why.
+A missing orientation does not disable position reads or scale writes, and a missing scale does not disable position
+reads. Raw component access, unrelated ECS reads, program registration and other services remain available.
+The seven supported December builds have the same values and feature states as before this change.
+
 ## Managed (mods)
 
 Reference it like the API: `<ProjectReference Include="…/managed/services/Kiln.World/Kiln.World.csproj"

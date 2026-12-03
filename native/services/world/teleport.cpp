@@ -13,6 +13,7 @@
 #include <memory>
 
 #include "world_internal.h"
+#include "transform_layout.h"
 
 namespace kw {
 namespace {
@@ -166,17 +167,17 @@ bool stage(Request& q, std::string& why, bool& wait) {
     uint8_t* p = q.payload;
     std::memset(p, 0, sizeof q.payload);
     const int64_t fx = m_to_fixed(q.target.x), fy = m_to_fixed(q.target.y), fz = m_to_fixed(q.target.z);
-    std::memcpy(p + 0, &fx, 8);
-    std::memcpy(p + 8, &fy, 8);
-    std::memcpy(p + 16, &fz, 8);
+    std::memcpy(p + g_teleport_source.position[0], &fx, sizeof fx);
+    std::memcpy(p + g_teleport_source.position[1], &fy, sizeof fy);
+    std::memcpy(p + g_teleport_source.position[2], &fz, sizeof fz);
     if (q.flags & KILN_TELEPORT_FACE_YAW) {
         const double h = q.yaw * 3.14159265358979323846 / 360.0;
         const float quat[4] = {0.0f, static_cast<float>(std::sin(h)), 0.0f, static_cast<float>(std::cos(h))};
-        std::memcpy(p + 0x18, quat, 16);
+        std::memcpy(p + g_teleport_source.rotation, quat, sizeof quat);
     } else {
-        std::memcpy(p + 0x18, static_cast<const uint8_t*>(ct) + 0x18, 16);
+        std::memcpy(p + g_teleport_source.rotation, static_cast<const uint8_t*>(ct) + g_transform_source.rotation, 16);
     }
-    std::memcpy(p + 0x28, static_cast<const uint8_t*>(ct) + 0x28, 12);  // #701 copies scale too: keep the current one
+    std::memcpy(p + g_teleport_source.scale, static_cast<const uint8_t*>(ct) + g_transform_source.scale, 12);  // #701 copies scale too: keep the current one
     std::memcpy(p + L.tp_target_entity, &q.spawn_point, 4);
     p[L.tp_find_ground] = (q.flags & KILN_TELEPORT_FIND_GROUND) ? 1 : 0;
     p[L.tp_applied] = 0;
@@ -206,8 +207,11 @@ KilnResult teleport_force_stuck(KilnEntity entity, KilnTeleportFn cb, void* user
     auto q = std::make_unique<Request>();
     q->id = g_next_id.fetch_add(1);
     q->entity = entity;
-    q->target = {fixed_to_m(rd<int64_t>(ct)), fixed_to_m(rd<int64_t>(ct, 8)), fixed_to_m(rd<int64_t>(ct, 16))};
-    std::memcpy(q->payload, ct, 52);
+    if (!transform_position(static_cast<const uint8_t*>(ct), size, &q->target)) return KILN_ERR_UNAVAILABLE;
+    for (unsigned i = 0; i < 3; ++i)
+        std::memcpy(q->payload + g_teleport_source.position[i], static_cast<const uint8_t*>(ct) + g_transform_source.position[i], 8);
+    std::memcpy(q->payload + g_teleport_source.rotation, static_cast<const uint8_t*>(ct) + g_transform_source.rotation, 16);
+    std::memcpy(q->payload + g_teleport_source.scale, static_cast<const uint8_t*>(ct) + g_transform_source.scale, 12);
     q->cb = cb;
     q->user = user;
     q->t0 = now_ms();
@@ -220,7 +224,10 @@ KilnResult teleport_force_stuck(KilnEntity entity, KilnTeleportFn cb, void* user
     return KILN_OK;
 }
 
-bool teleport_init() { return F.teleport && F.queue && F.programs && F.entities; }
+bool teleport_init() {
+    return F.teleport && F.queue && F.programs && F.entities &&
+           g_transform_source.complete(kTransformMinSize) && g_teleport_source.complete(kTeleportSize);
+}
 
 uint32_t teleports_pending() {
     std::lock_guard lock(g_mutex);

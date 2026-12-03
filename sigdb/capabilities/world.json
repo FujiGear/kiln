@@ -999,13 +999,20 @@
           "literals": [
             "native/services/world/teleport.cpp:20 keen::ecs::Teleport hash 0x23384d40",
             "native/services/world/teleport.cpp:25 Teleport size 80",
-            "native/services/world/teleport.cpp:166 WorldTransform position i64 x/y/z at +0/+8/+16 (32.32 fixed)",
-            "native/services/world/teleport.cpp:173 orientation at +0x18 (copied from CurrentTransform +0x18)",
-            "native/services/world/teleport.cpp:175 scale at +0x28 (copied from CurrentTransform +0x28)",
             "native/services/world/teleport.cpp:390 checkpoint record kind 0x10, size 0x10, entity at +0xC",
             "native/services/world/teleport.cpp:130 CurrentTransform at least 52 bytes"
           ],
-          "at": "native/services/world/teleport.cpp:376-392"
+          "at": "native/services/world/teleport.cpp:376-392",
+          "layouts": [
+            "keen::ecs::CurrentTransform.transform",
+            "keen::ecs::Teleport.targetTransform",
+            "keen::WorldTransform.position",
+            "keen::WorldTransform.orientation",
+            "keen::WorldTransform.scale",
+            "keen::WorldPosition.x",
+            "keen::WorldPosition.y",
+            "keen::WorldPosition.z"
+          ]
         }
       ],
       "api": [
@@ -1016,10 +1023,11 @@
         "native/services/world/world.cpp:74",
         "native/services/world/world.cpp:130-134",
         "native/services/world/teleport.cpp:163-181",
-        "native/services/world/teleport.cpp:376-392"
+        "native/services/world/teleport.cpp:376-392",
+        "native/services/world/transform_layout.h:20-100"
       ],
       "confidence": "checked",
-      "note": "The Teleport payload's transform part is laid out by compiled offsets (keen::WorldTransform 56 bytes: position, orientation +24, scale +40, matching the committed type dumps), only the three trailing bytes come from sigdb constants."
+      "note": "Since 0.2.0-dev.32.14 the transform fields are read by name through kiln.types, including their scalar kinds, widths and enclosing component bounds. Missing transform fields refuse only teleport/transform operations that read them; position reads and scale writes remain independent. The existing bounded byte codecs refuse fields outside their capacity. Trailing Teleport fields remain sigdb constants."
     },
     "world.tracked_writes": {
       "kind": "managed-row",
