@@ -987,6 +987,63 @@ void player_deletes_over_the_link() {
     kmk_test::end("link.player_deletes: the game's Remove of a received marker removes it for that player only and tells its publisher");
 }
 
+// A delete the server cannot keep (its publisher at 128 sent markers: the suppression would be a 129th definition) is
+// refused cleanly: no event for the publisher, the marker goes to that player again under a new wire id, the link stays
+// up. A MAP_DELETE on a link whose WELCOME did not accept MapDelete is a bad message (three suspend that link).
+void player_delete_refused_at_the_limits() {
+    kmk_test::begin();
+    World w;
+    Proc& p = w.client();
+    Proc& u = w.client(false);  // no map: MapDelete not accepted
+    u.catalog.publish(synthetic_catalog(true), true, "");
+    w.net.join(&p, 0x81, 101);
+    w.net.join(&u, 0x83, 103);
+    w.net.settle();
+    std::vector<Spec> specs;
+    specs.reserve(kPerPublisherSent);
+    for (uint32_t i = 0; i < kPerPublisherSent; ++i) specs.emplace_back("m" + std::to_string(i), "Chest", KILN_MARKER_MAP, kCamp);
+    for (size_t i = 0; i < specs.size(); ++i) {
+        CHECK_EQ(w.send(0, specs[i]).committed, 1u);
+        if (i % 30 == 0) w.net.step();  // the step takes the queued notes (64 per publisher may wait)
+    }
+    w.net.settle();
+    CHECK_EQ(w.srv.server->definitions(), kPerPublisherSent);
+    CHECK(p.row("m0") != nullptr);
+    const uint64_t old_id = p.row("m0") ? p.row("m0")->wire_id : 0;
+    const size_t server_before = w.srv.changes[0].size();
+    const uint32_t defs_before = w.srv.server->definitions();
+    CHECK(player_removes(p, "m0", 101));
+    CHECK(!p.row("m0"));
+    w.net.settle();
+    CHECK_EQ(w.srv.changes[0].size(), server_before);  // nothing for the publisher
+    CHECK_EQ(w.srv.server->definitions(), defs_before);  // no suppression stored
+    const ClientRow* again = p.row("m0");
+    CHECK(again && again->wire_id != old_id);  // the player sees it again, under a new wire id
+    Server::LinkInfo li;
+    CHECK(w.srv.server->link_info(0x81, &li) && !li.suspended && li.view == kPerPublisherSent);
+    CHECK(p.receiver->info().phase == Receiver::Phase::Linked);
+
+    // u's link never accepted MapDelete: a crafted MAP_DELETE (u's own tuple) is bad, the third suspends the link
+    CHECK(w.srv.server->link_info(0x83, &li) && !(li.accepted & wire::kCapMapDelete) && !li.suspended);
+    const auto ui = u.receiver->info();
+    wire::Header h;
+    h.server_epoch = ui.server_epoch;
+    h.client_nonce = ui.nonce;
+    h.sequence = ui.applied;
+    wire::MapDelete md;
+    md.ns = "author";
+    md.publisher_generation = 1;
+    md.key = "m1";
+    md.wire_id = 1;
+    const auto bytes = wire::encode_map_delete(h, md);
+    for (int i = 0; i < 3; ++i) w.srv.inbox[0].push(0x83, w.net.conns[1].sgen, wire::kMapDelete, bytes.data(), bytes.size());
+    w.net.settle();
+    CHECK(w.srv.server->link_info(0x83, &li) && li.suspended);
+    CHECK_EQ(w.srv.changes[0].size(), server_before);
+    CHECK(w.srv.server->link_info(0x81, &li) && !li.suspended);
+    kmk_test::end("link.player_delete_limits: a delete over the publisher's limit is refused cleanly (shown again); MAP_DELETE without the capability is bad");
+}
+
 void hosted_loopback() {  // route 2: the hosting player's own receiver, counted once with its Network row
     kmk_test::begin();
     World w;
@@ -1661,6 +1718,7 @@ int main(int argc, char** argv) {
     error_rule();
     native_tooltip_per_player();
     player_deletes_over_the_link();
+    player_delete_refused_at_the_limits();
     client_world_stop();
     bridge_rules();
     hello_backs_off();
