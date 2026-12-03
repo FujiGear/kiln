@@ -145,6 +145,36 @@ fn block_generated_items_do_not_hide_missing_items() {
     }
 }
 
+/// A missing block item in an `item:` look is named whole (not cut to the mod id), so its message and quick fix are right.
+#[test]
+fn block_generated_item_looks_report_the_whole_missing_name() {
+    let path = fixtures().join("block-generated-items/content/relays.json");
+    let o = LintOptions { catalog: Some(fixtures().join("catalog/client.json")), ..Default::default() };
+    for (look, missing) in [("item:fixture-relays.relay-brazer", "fixture-relays.relay-brazer"), ("item:fixture-relays.missing.iconModel", "fixture-relays.missing.iconModel")] {
+        let text = std::fs::read_to_string(&path).unwrap().replace("item:fixture-relays.relay-brazier", look);
+        let r = lint::lint_text(&path, &text, &o);
+        let d = r.diagnostics.iter().find(|d| d.code == "KL401").unwrap_or_else(|| panic!("{look}:\n{}", r.to_text()));
+        assert!(d.message.contains(&format!("no item \"{missing}\"")), "{look}:\n{}", r.to_text());
+    }
+    // the typo's quick fix writes the block item, not "<suggestion>.<rest of the typo>"
+    let text = std::fs::read_to_string(&path).unwrap().replace("item:fixture-relays.relay-brazier", "item:fixture-relays.relay-brazer");
+    let r = lint::lint_text(&path, &text, &o);
+    let fix = r.diagnostics.iter().find(|d| d.code == "KL401").and_then(|d| d.fixes.first()).unwrap_or_else(|| panic!("{}", r.to_text()));
+    assert_eq!(fix.edits[0].new_text, "\"item:fixture-relays.relay-brazier\"", "{}", r.to_text());
+}
+
+/// A block key twice is one finding (the blocks rule's), not a second "item defined twice" error per generated item.
+#[test]
+fn duplicate_item_blocks_are_reported_once() {
+    let dir = tmp("block-generated-duplicate");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"fixture-dupe","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"kiln","license":"MIT"}"#).unwrap();
+    std::fs::write(dir.join("blocks/a.json"), r#"{"format":1,"items":{"lamp":{"name":"Lamp"}}}"#).unwrap();
+    std::fs::write(dir.join("blocks/b.json"), r#"{"format":1,"items":{"lamp":{"name":"Lamp too"}}}"#).unwrap();
+    let r = run(&[dir], &opts());
+    assert_eq!(r.diagnostics.iter().filter(|d| d.code == "KL305").count(), 1, "{}", r.to_text());
+}
+
 #[test]
 fn block_generated_items_match_item_producing_kinds() {
     let dir = tmp("block-generated-kinds");

@@ -802,7 +802,10 @@ or `Was`. This covers spells, weapons, items, wands, armor, stations, props, cos
 blueprints, hair, beards, building materials and building tools. Terrain materials count only with `placeable: true`;
 terrain brushes only when a linted building tool names them. An ability with an `item` defines
 `<mod-id>.<ability-key>.item`; an ability without one defines no item. Items from other mods checked together still
-need a dependency or `loadAfter`, as for data-pack items ([KL206](#kl206-undeclared-dependency)).
+need a dependency or `loadAfter`, as for data-pack items ([KL206](#kl206-undeclared-dependency)). Blueprints, building
+and terrain materials, building tools with their brushes, and placed things with `provides` get their item only once
+kiln.worldtables has their table entry: from the first start for a block in `blocks/*.json`, never on a game build where
+kiln.worldtables is off (kiln.log says so for the block). The lint cannot know the build, so it counts them as made.
 
 ```text
 content/x.json:6:12: warning KL401: no item with GUID 9e6c2a10-9b1e-4c3a-8d7f-1e2a3b4c5d60 in the game or the mods

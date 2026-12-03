@@ -224,6 +224,8 @@ struct Defs {
     by_id: HashMap<String, HashMap<u32, Vec<usize>>>,
     /// Every GUID a mod makes exist (definitions, assets.json resources, cook outputs): for "resources" references.
     resources: HashMap<String, Vec<usize>>,
+    /// The ids of the linted mods: a dotted reference that starts with one names a mod's item (`<mod-id>.<block-key>`).
+    mod_ids: HashSet<String>,
 }
 
 /// GUID namespaces that share one id space at run time.
@@ -236,7 +238,7 @@ fn guid_group(ns: &str) -> &str {
 
 impl Defs {
     fn collect(mods: &[LMod]) -> Defs {
-        let mut d = Defs { guids: vec![], names: vec![], by_name: HashMap::new(), by_guid: HashMap::new(), by_id: HashMap::new(), resources: HashMap::new() };
+        let mut d = Defs { guids: vec![], names: vec![], by_name: HashMap::new(), by_guid: HashMap::new(), by_id: HashMap::new(), resources: HashMap::new(), mod_ids: mods.iter().filter_map(|m| m.id.clone()).collect() };
         for (mi, m) in mods.iter().enumerate() {
             for f in &m.files {
                 for a in &f.annots {
@@ -379,6 +381,8 @@ fn block_item_names(mods: &[LMod]) -> Vec<DefRec> {
     let mut names = Vec::new();
     for (mi, m) in mods.iter().enumerate() {
         let Some(id) = m.id.as_deref() else { continue };
+        // A block key defined twice is the blocks rule's KL305 (the later block replaces the earlier): one item, one finding.
+        let mut keys = HashSet::new();
         for f in m.files.iter().filter(|f| f.kind == "blocks") {
             let Some(root) = &f.root else { continue };
             for section in ["spells", "weapons", "items", "wands", "armor", "stations", "props", "cosmetics", "containers", "doors", "beds", "seats", "blueprints", "hair", "beards", "buildingMaterials", "terrainMaterials", "buildingTools", "terrainBrushes", "abilities"] {
@@ -391,6 +395,7 @@ fn block_item_names(mods: &[LMod]) -> Vec<DefRec> {
                         if b.value.get("item").and_then(Node::as_object).is_none() { continue; }
                         ".item"
                     } else { "" };
+                    if !keys.insert(b.key.clone()) { continue; }
                     names.push(DefRec { m: mi, file: f.display.clone(), ns: "items".into(), value: format!("{id}.{}{suffix}", b.key), span: b.key_span });
                 }
             }
@@ -726,10 +731,13 @@ fn classify(value: &str, forms: &[String], section: &str, defs: &Defs) -> (Strin
         if let Some(rest) = value.strip_prefix(prefix) {
             // Block-made items have dotted names. Resolve the complete known name before reading an optional
             // field suffix (item:<mod>.<block>.iconModel), rather than truncating it to the mod id.
+            // Unknown: a game name has no dots (item:<name>.<field>), but one under a linted mod's id is that mod's
+            // missing item, said and fixed whole rather than as the mod id.
+            let first = rest.split('.').next().unwrap_or(rest);
             let name = defs.by_name.get(target).into_iter().flat_map(|names| names.keys())
                 .filter(|name| rest.strip_prefix(name.as_str()).is_some_and(|tail| tail.is_empty() || tail.starts_with('.')))
                 .max_by_key(|name| name.len()).map(String::as_str)
-                .unwrap_or_else(|| rest.split('.').next().unwrap_or(rest)).to_string();
+                .unwrap_or(if defs.mod_ids.contains(first) { rest } else { first }).to_string();
             return (target.into(), if suggest::has_wild(&name) { Form::Glob(name) } else { Form::Name(name) });
         }
     }
