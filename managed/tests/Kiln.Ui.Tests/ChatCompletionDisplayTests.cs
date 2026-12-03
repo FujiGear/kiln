@@ -82,9 +82,10 @@ public sealed class ChatCompletionDisplayTests
         // no scrollbar and no clipped glyphs for 1..10 rows: content plus the child's own top and bottom padding fits
         Assert.True(child >= content + 2 * ChatCompletionDisplayRules.RowsPadY * scale,
             $"child {child} < content {content} + padding at scale {scale}");
-        // more than ten matches scroll: exactly ten full rows, never a part of the eleventh
-        var eleventh = content + ChatCompletionDisplayRules.Gap * scale + row + ChatCompletionDisplayRules.RowsPadY * scale;
-        Assert.True(child < eleventh, $"child {child} shows part of an eleventh row ({eleventh})");
+        // More matches must not grow the child beyond ten rows' worth of space. ImGui's clip rectangle extends
+        // through padding, so this formula alone cannot promise that no pixel of the eleventh row is visible.
+        if (matches > ChatCompletionDisplayRules.MaxVisible)
+            Assert.Equal(ChatCompletionDisplayRules.RowsHeight(scale, row, ChatCompletionDisplayRules.MaxVisible), child);
         // a small slack only (rounding), not a gap under the list
         Assert.True(child - content - 2 * ChatCompletionDisplayRules.RowsPadY * scale <= 2f);
     }
@@ -116,6 +117,19 @@ public sealed class ChatCompletionDisplayTests
         var row = ChatCompletionDisplayRules.RowHeight(scale, text);
         Assert.True(row >= 40f * scale);
         Assert.True(row >= text);
+    }
+
+    [Fact]
+    public void OversizedPopupUsesTheLargerSideWithoutCoveringTheEditor()
+    {
+        var above = ChatCompletionDisplayRules.PopupRect(1280, 720, 2.25f, 40, 650, 600, 40, 1100);
+        Assert.Equal(4f, above.Y);
+        Assert.Equal(641f, above.Height);
+        Assert.Equal(650 - 5, above.Y + above.Height);
+        var below = ChatCompletionDisplayRules.PopupRect(1280, 720, 2.25f, 40, 40, 600, 40, 1100);
+        Assert.Equal(85f, below.Y);
+        Assert.Equal(631f, below.Height);
+        Assert.Equal(720 - 4, below.Y + below.Height);
     }
 
     [Fact]

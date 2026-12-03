@@ -66,10 +66,15 @@ internal static class ChatCompletionDisplayRules
     {
         var width = MathF.Min(MathF.Max(fieldWidth, 320 * scale), MathF.Min(620 * scale, screenWidth - 8));
         var x = Math.Clamp(fieldX, 4, Math.Max(4, screenWidth - width - 4));
-        var y = fieldY >= height + 12
-            ? fieldY - height - 5
-            : Math.Min(screenHeight - height - 4, fieldY + fieldHeight + 5);
-        return (x, Math.Max(4, y), width, height);
+        // Prefer above, then below. If neither side fits (large UI scale/small display), use the larger side and
+        // shrink the rows child with the popup, rather than letting the list leave the screen or cover the editor.
+        var available = Math.Max(1, screenHeight - 8);
+        var above = Math.Clamp(fieldY - 5 - 4, 0, available);
+        var below = Math.Clamp(screenHeight - 4 - (fieldY + fieldHeight + 5), 0, available);
+        var useAbove = height <= above || (height > below && above >= below);
+        height = Math.Min(height, Math.Max(1, useAbove ? above : below));
+        var y = useAbove ? fieldY - height - 5 : fieldY + fieldHeight + 5;
+        return (x, Math.Clamp(y, 4, Math.Max(4, screenHeight - height - 4)), width, height);
     }
 }
 
@@ -119,6 +124,9 @@ internal static unsafe class ChatCompletionPanel
     private static string _requestText = "", _prefix = "";
     private static string? _expectedEdit;
     private static string[] _suggestions = [];
+    private static string[]? _drawnSuggestions;
+    private static int _drawnSelected = -1;
+    private static (float Row, float Child) _drawnLayout;
     private static uint _requestId;
     private static int _selected;
     private static long _changedAt, _lastAttempt;
@@ -130,6 +138,8 @@ internal static unsafe class ChatCompletionPanel
         _line = _requestText = _prefix = "";
         _expectedEdit = null;
         _suggestions = [];
+        _drawnSuggestions = null;
+        _drawnSelected = -1;
         _requestId = 0;
         _selected = 0;
         _active = _dismissed = _askedForLine = false;
@@ -314,16 +324,19 @@ internal static unsafe class ChatCompletionPanel
             var rowsHeight = ChatCompletionDisplayRules.RowsHeight(s, rowHeight, count);
             var height = ChatCompletionDisplayRules.PopupHeight(
                 s, ChatCompletionDisplayRules.HeaderHeight(s, hintHeight, 1), rowsHeight);
-            var (x, y, width, _) = ChatCompletionDisplayRules.PopupRect(
+            var (x, y, width, popupHeight) = ChatCompletionDisplayRules.PopupRect(
                 ui, input.X, input.Y, input.Width, input.Height, height);
+            rowsHeight = Math.Max(4f, rowsHeight - (height - popupHeight));
             // The popup's own padding and spacing: the rows math above holds for every look (the player look's large
             // WindowPadding inset the list ~40 px and pushed the only match under a scrollbar).
             using var pad = ui.PushVar(UiStyleVar.WindowPadding, ChatCompletionDisplayRules.PadX * s, ChatCompletionDisplayRules.PadY * s);
             using var gap = ui.PushVar(UiStyleVar.ItemSpacing, 8f * s, ChatCompletionDisplayRules.Gap * s);
             ui.NextWindowPos(x, y, 1);
-            ui.NextWindowSize(width, height, 1);
-            if (ui.BeginWindowNoClose(KilnText.T("chat.completion.title") + "###kiln.chat.complete", flags))
+            ui.NextWindowSize(width, popupHeight, 1);
+            var visible = ui.BeginWindowNoClose(KilnText.T("chat.completion.title") + "###kiln.chat.complete", flags);
+            try
             {
+                if (!visible) return;
                 // Use the same game font through Kiln's v3 font-size API.
                 // Keep the hint fully legible and candidates comparable to
                 // the original native chat edit, instead of tiny defaults.
@@ -332,8 +345,14 @@ internal static unsafe class ChatCompletionPanel
 
                 // Show at most ten rows, with enough height for the larger
                 // game font; additional candidates remain scrollable.
-                if (ChatPopupMetrics.BeginRows(ui, "##kiln.chat.completion.rows", rowsHeight))
+                var rowsVisible = ChatPopupMetrics.BeginRows(ui, "##kiln.chat.completion.rows", rowsHeight);
+                try
                 {
+                    if (!rowsVisible) return;
+                    // Scroll only when the selection/reply changes, not every frame: mouse-wheel scrolling stays free.
+                    var layout = (rowHeight, rowsHeight);
+                    var scrollSelection = _drawnSuggestions != _suggestions || _drawnSelected != _selected ||
+                                          _drawnLayout != layout;
                     using (ui.FontSize(ChatPopupMetrics.RowFont))
                     {
                         for (var i = 0; i < _suggestions.Length; ++i)
@@ -344,13 +363,17 @@ internal static unsafe class ChatCompletionPanel
                                 _active = true;
                                 Accept(input, text, i, keyboard: false);
                             }
+                            if (scrollSelection && i == _selected) ui.ScrollHere();
                             if (ui.ItemHovered) hovered = true;
                         }
                     }
+                    _drawnSuggestions = _suggestions;
+                    _drawnSelected = _selected;
+                    _drawnLayout = layout;
                 }
-                ui.EndChild();
+                finally { ui.EndChild(); }
             }
-            ui.EndWindow();
+            finally { ui.EndWindow(); }
         }
         finally { UiNative.ChatHover(hovered); ui.PopStyleRaw(); }
     }
