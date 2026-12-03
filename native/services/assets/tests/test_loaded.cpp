@@ -940,6 +940,18 @@ void test_write_refusals() {
         r = reply();
         CHECK(write_u32(c, 2, before, 4, 1u, r) == KILN_ECS_ERR_NOT_WRITABLE && asked == asks && g_commits == commits + 1);
         CHECK(g_acquires == acquires);
+        // A world transition while the served copy is sampled must not write into the next session.
+        answer = ka::loaded::kWritten;
+        g_served[id_bytes(g_entries[2].key)] = {before, false};
+        c.served = +[](void* user, const KilnAssetKey& key, std::vector<std::uint8_t>* out, bool* is_new) {
+            const bool found = served(user, key, out, is_new);
+            ++g_server_session;
+            return found;
+        };
+        const int asks_before_session_change = asked;
+        r = reply();
+        CHECK(write_u32(c, 2, before, 4, 1u, r) == KILN_ECS_ERR_STALE && asked == asks_before_session_change);
+        g_server_session = 77;
         g_served.clear();
     }
     // another session, none

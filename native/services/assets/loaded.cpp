@@ -523,6 +523,8 @@ KilnResult compare_exchange_named(const Source& s, KilnOwner owner, const KilnAs
         std::vector<std::uint8_t> served;
         bool is_new = false;
         if (s.served && s.served(s.user, *key, &served, &is_new)) {
+            // Taking the served snapshot can allocate/copy a large resource and span a world transition.
+            if (s.server_session(s.user) != expected_session) return finish(KILN_ECS_STALE, KILN_ECS_WRITE_WHY_REF);
             std::uint64_t expected_bits = 0, desired_bits = 0, observed = 0;
             std::memcpy(&expected_bits, static_cast<const std::uint8_t*>(expected_full) + offset, width);
             std::memcpy(&desired_bits, desired, width);
