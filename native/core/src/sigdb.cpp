@@ -1471,6 +1471,7 @@ double g_ms = 0;
 
 std::mutex g_frag_mutex;
 std::map<std::string, std::unique_ptr<Resolver>> g_fragments;  // id -> resolver (core as parent)
+std::map<std::string, KilnOwner> g_fragment_owners;            // id -> the owner that loaded it (hold_at), as g_fragments
 
 std::string prefix_of(std::string_view name) {
     const size_t slash = name.find('/');
@@ -1520,21 +1521,26 @@ bool feature_problem(std::string_view feature, std::string* name, std::string* t
 std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds) { return g_core.set_holds(holds); }
 bool held(std::string_view feature, std::string* reason) { return g_core.held(feature, reason); }
 bool function_start(uintptr_t live_addr, std::string* why) { return function_start_in(fp_pdata(), code(), live_addr, why); }
-SessionHolds hold_at(uintptr_t live_addr, const std::string& reason) {
+SessionHolds hold_at(uintptr_t live_addr, const std::string& reason, bool kiln, KilnOwner owner) {
     SessionHolds out;
     auto logged = [&](const std::vector<std::string>& names) {
         for (const std::string& f : names) KLOG_W("hold: feature %s is off for this session: %s", f.c_str(), reason.c_str());
         return !names.empty();
     };
-    std::vector<std::string> symbols = g_core.names_at(live_addr);
+    if (kiln) {  // Kiln's own link: the core definitions only
+        const std::vector<std::string> symbols = g_core.names_at(live_addr);
+        if (!symbols.empty()) logged(out.features = g_core.hold_symbols(symbols, reason));
+        return out;
+    }
+    if (!owner) return out;
+    // a mod's link: the fragments that owner loaded (a feature names its own definitions' symbols)
     std::lock_guard lock(g_frag_mutex);
-    for (auto& [id, res] : g_fragments)
-        for (std::string& n : res->names_at(live_addr)) symbols.push_back(std::move(n));
-    if (symbols.empty()) return out;
-    out.features = g_core.hold_symbols(symbols, reason);
-    logged(out.features);
-    for (auto& [id, res] : g_fragments)
-        if (logged(res->hold_symbols(symbols, reason))) out.fragments.push_back(id);
+    for (auto& [id, res] : g_fragments) {
+        const auto o = g_fragment_owners.find(id);
+        if (o == g_fragment_owners.end() || o->second != owner) continue;
+        const std::vector<std::string> symbols = res->names_at(live_addr);
+        if (!symbols.empty() && logged(res->hold_symbols(symbols, reason))) out.fragments.push_back(id);
+    }
     return out;
 }
 bool qualified(std::string_view feature, std::string* why) { return g_core.qualified(feature, why); }
@@ -1542,7 +1548,7 @@ double resolve_ms() { return g_ms; }
 void write_report(const std::filesystem::path& file) { g_core.write_report(file); }
 
 bool load_fragment(std::string_view id, const std::filesystem::path& file, const std::filesystem::path& report,
-                   FragmentSummary* summary, std::string* error) {
+                   FragmentSummary* summary, std::string* error, KilnOwner owner) {
     const std::string prefix = std::string(id) + "/";
     auto res = std::make_unique<Resolver>(&g_core);
     if (!res->load(file, prefix)) {
@@ -1554,6 +1560,7 @@ bool load_fragment(std::string_view id, const std::filesystem::path& file, const
     if (summary) res->summarize(*summary);
     std::lock_guard lock(g_frag_mutex);
     g_fragments[std::string(id)] = std::move(res);
+    g_fragment_owners[std::string(id)] = owner;
     ++g_sig_revision;
     return true;
 }
@@ -1561,6 +1568,7 @@ bool load_fragment(std::string_view id, const std::filesystem::path& file, const
 bool unload_fragment(std::string_view id) {
     std::lock_guard lock(g_frag_mutex);
     const bool removed = g_fragments.erase(std::string(id)) != 0;
+    g_fragment_owners.erase(std::string(id));
     if (removed) ++g_sig_revision;
     return removed;
 }

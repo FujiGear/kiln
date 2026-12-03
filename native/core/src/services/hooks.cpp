@@ -182,7 +182,7 @@ KilnResult KILN_CALL h_load_symbols(KilnOwner owner, KilnStr modid, KilnStr json
     sigdb::FragmentSummary fs;
     std::string err;
     const auto report = paths().logs / (L"sigdb-" + to_wide(id) + L".json");
-    if (!sigdb::load_fragment(id, to_wide(path), report, &fs, &err)) {
+    if (!sigdb::load_fragment(id, to_wide(path), report, &fs, &err, owner)) {  // owner: whose entry refusals hold it
         KLOG_W("hooks: mod %s symbols rejected: %s", id.c_str(), err.c_str());
         return KILN_ERR_INVALID_ARGUMENT;
     }
@@ -199,7 +199,6 @@ KilnResult KILN_CALL h_load_symbols(KilnOwner owner, KilnStr modid, KilnStr json
         summary->features = static_cast<uint32_t>(fs.features);
         summary->features_ok = static_cast<uint32_t>(fs.features_ok);
     }
-    (void)owner;
     return KILN_OK;
 }
 

@@ -55,12 +55,17 @@ need(re.search(r"gates::set_build_holds\(rows\);\s*caps::holds_changed\(\);", co
 # Since 0.2.0-dev.32.14 (pr-q3): entry detours land where a function starts. The hooks engine asks boot's entry_check
 # from right after the resolve and its holds, before the tick hook, the services and every mod's hook; a refused symbol's
 # features are held for the session and their rows (core and fragment) follow (caps_test session_holds runs those steps).
+# Only the refused link's own definitions are held: Kiln's (the core, owner 0, and Kiln's services) or, for any other
+# owner, the fragments that owner loaded; a mod's link never holds Kiln's features.
 e = at("hooks::chain::set_entry_check(&entry_check);")
 need(0 <= g2 < e < at("tick::install()") and e < at("svc::init_all()") and body.count("set_entry_check(") == 1,
      "the entry check is wired once, after the resolve and its holds, before the tick hook and the services")
-fn = code[code.find("static bool entry_check("):]
+fn = code[code.find("static bool entry_check(KilnOwner owner, uintptr_t target, std::string* why) {"):]
 fn = fn[:fn.find("\n}\n")]
-need(fn.find("sigdb::function_start(target") < fn.find("sigdb::symbol_name_at(target)") < fn.find("sigdb::hold_at(target") and
+steps = [fn.find(s) for s in ("sigdb::function_start(target", "sigdb::symbol_name_at(target)",
+                              "const bool kiln = owner == 0 || service_owner(owner);", "sigdb::hold_at(target, *why, kiln, owner)")]
+need(fn and all(x >= 0 for x in steps) and steps == sorted(steps) and
      "caps::features_changed(held.features)" in fn and "caps::fragment_rows(id)" in fn and fn.count("return false;") == 1,
-     "entry_check refuses only a sigdb symbol that is no function start, holds its features and has their rows follow")
+     "entry_check refuses only a sigdb symbol that is no function start and holds the features of the link's owner's "
+     "definitions (Kiln's for the core and its services, else the owner's fragments), with their rows following")
 PY

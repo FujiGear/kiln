@@ -643,6 +643,12 @@ void KILN_CALL run_ready(void* p) {
 
 const std::vector<PluginRecord>& plugin_records() { return g_plugin_records; }
 
+bool service_owner(KilnOwner owner) {
+    if (!owner) return false;
+    std::lock_guard lock(g_published_mutex);
+    return std::find(g_service_owners.begin(), g_service_owners.end(), owner) != g_service_owners.end();
+}
+
 std::vector<std::string> published_services() {
     std::vector<std::string> out;
     std::lock_guard lock(g_published_mutex);

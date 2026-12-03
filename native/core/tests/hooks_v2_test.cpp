@@ -191,7 +191,7 @@ bool any_constant(std::string_view, int64_t*) { return false; }
 std::vector<uintptr_t> scan_code(const Pattern&, size_t) { return {}; }
 bool hole_value_at(const Pattern&, uintptr_t, std::string_view, int64_t*) { return false; }
 bool load_fragment(std::string_view, const std::filesystem::path&, const std::filesystem::path&, FragmentSummary*,
-                   std::string*) {
+                   std::string*, KilnOwner) {
     return false;
 }
 bool unload_fragment(std::string_view) { return false; }
@@ -2966,10 +2966,12 @@ void retire_owner(KilnOwner o) {
 // KILN_ERR_UNAVAILABLE with nothing written and its reason for the thread (entry_refusal). Mid links are never asked, nor
 // targets in another module (the exe's table says nothing about them).
 std::vector<uintptr_t> g_entry_asked;
+std::vector<KilnOwner> g_entry_owners;  // the link's owner, as the host is told it (it holds that owner's definitions)
 uintptr_t g_entry_refuse = 0;
 const char* const kEntryWhy = "t/entry: rva 0x10 is 0x5 bytes into the function at rva 0xb, not where a function starts";
-bool entry_check_fake(uintptr_t target, std::string* why) {
+bool entry_check_fake(KilnOwner owner, uintptr_t target, std::string* why) {
     g_entry_asked.push_back(target);
+    g_entry_owners.push_back(owner);
     if (target != g_entry_refuse) return true;
     *why = kEntryWhy;
     return false;
@@ -2980,6 +2982,7 @@ void test_entry_check() {
     const uintptr_t refuse = reinterpret_cast<uintptr_t>(&game_entry), allow = reinterpret_cast<uintptr_t>(&game_entry_ok);
     g_entry_refuse = refuse;
     g_entry_asked.clear();
+    g_entry_owners.clear();
     chain::set_entry_check(&entry_check_fake);
     uint8_t before[16];
     std::memcpy(before, reinterpret_cast<const void*>(refuse), sizeof before);
@@ -3005,6 +3008,7 @@ void test_entry_check() {
     check(A->detour2(6, refuse, &os2, 1, s2, nullptr, nullptr) == KILN_ERR_UNAVAILABLE &&
               A->detour(6, refuse, 0, v1, nullptr, nullptr) == KILN_ERR_UNAVAILABLE,
           "structured and v1 links too");
+    check(g_entry_owners == std::vector<KilnOwner>{6, 6, 6}, "the host is told each link's owner");
     check(std::memcmp(before, reinterpret_cast<const void*>(refuse), sizeof before) == 0 && chain::code_bytes_used() == c0 &&
               chain::chain_of(refuse).empty(),
           "nothing was written: the function's bytes, no stub, no link");
