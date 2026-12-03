@@ -92,41 +92,43 @@ public readonly record struct VfxHandle(uint Value)
 }
 
 /// <summary>The game's attachment slots (keen::AttachmentSlot). A body that has no bone for a slot plays the effect nowhere.
-/// The game maps each slot to a joint of the body's skeleton through its animation graph, so which joint a slot is differs per body.</summary>
+/// The game maps each slot to a joint of the body's skeleton through its animation graph, so which joint a slot is differs per body.
+/// Numbers are stable Kiln identifiers; since 0.2.0-dev.32.14 the game value is resolved by name before client playback.</summary>
+// kiln-game-value: not a game value: stable Kiln slot/relay ids; VfxSlots resolves AttachmentSlot by name before native play
 public enum Slot : byte
 {
     /// <summary>The body's root. The default of <see cref="Vfx.PlayOn"/>.</summary>
-    Root = 0, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    Root = 0,
     /// <summary>The head.</summary>
-    Head = 1, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    Head = 1,
     /// <summary>The chest.</summary>
-    Chest = 2, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    Chest = 2,
     /// <summary>The pelvis.</summary>
-    Pelvis = 3, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    Pelvis = 3,
     /// <summary>The left foot.</summary>
-    FootL = 4, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    FootL = 4,
     /// <summary>The right foot.</summary>
-    FootR = 5, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    FootR = 5,
     /// <summary>The game's second left foot slot, the left one of the <c>FootRL</c> / <c>FootRR</c> pair.</summary>
-    FootRL = 6, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    FootRL = 6,
     /// <summary>The game's second right foot slot, the right one of the <c>FootRL</c> / <c>FootRR</c> pair.</summary>
-    FootRR = 7, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    FootRR = 7,
     /// <summary>The right hand.</summary>
-    HandR = 8, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    HandR = 8,
     /// <summary>The left hand.</summary>
-    HandL = 9, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    HandL = 9,
     /// <summary>The right knee.</summary>
-    KneeR = 10, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    KneeR = 10,
     /// <summary>The left knee.</summary>
-    KneeL = 11, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    KneeL = 11,
     /// <summary>The left arm. It has no right counterpart.</summary>
-    ArmL = 12, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    ArmL = 12,
     /// <summary>The game's <c>Block</c> slot (a joint of the player's skeleton).</summary>
-    Block = 13, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    Block = 13,
     /// <summary>The right palm.</summary>
-    HandPalmR = 14, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    HandPalmR = 14,
     /// <summary>The left palm.</summary>
-    HandPalmL = 15, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
+    HandPalmL = 15,
     /// <summary>One of the game's 20 generic slots (<c>Generic00</c>). Which joint, if any, it is depends on the body.</summary>
     Generic00 = 16,
     /// <summary>One of the game's 20 generic slots (<c>Generic01</c>). Which joint, if any, it is depends on the body.</summary>

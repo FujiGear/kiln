@@ -16,12 +16,6 @@ internal static class VfxSlots
             why = $"unknown Kiln VFX slot {(byte)slot}";
             return false;
         }
-        // Generic slots are the next literal batch; their existing boundary is unchanged for now.
-        if (slot >= Slot.Generic00)
-        {
-            value = (uint)slot;
-            return true;
-        }
         var type = GameTypes.Find(Type);
         var values = type?.EnumValues;
         if (type is not null && (type.Kind != GameTypeKind.Enum || type.Size != sizeof(byte) || values!.Count != type.FieldCount))

@@ -46,8 +46,8 @@ Vfx.Preload(Boom);                                                              
 
 ## Attachment slot mapping (since 0.2.0-dev.32.14)
 
-`Slot` values and the relay's slot byte are stable Kiln identifiers. Before client playback, named body slots
-(`Root` through `HandPalmL`) are looked up by name in the running game's `keen::AttachmentSlot` through `kiln.types`.
+`Slot` values and the relay's slot byte are stable Kiln identifiers. Before client playback, all 36 slots
+(`Root` through `Generic19`) are looked up by name in the running game's `keen::AttachmentSlot` through `kiln.types`.
 A missing, ambiguous, unreadable or out-of-range name refuses that attachment, returns `VfxHandle.None` locally and
 logs the missing name; Kiln does not guess a joint from an old number. Position-only effects do not need this lookup.
 The relay keeps Kiln's identifiers, so the receiving client uses its own game's numbers, not the server's.

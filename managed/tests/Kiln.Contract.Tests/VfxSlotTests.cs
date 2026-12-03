@@ -106,6 +106,26 @@ public sealed unsafe class VfxSlotTests : FakeTableTest
     [InlineData(Slot.Block)]
     [InlineData(Slot.HandPalmR)]
     [InlineData(Slot.HandPalmL)]
+    [InlineData(Slot.Generic00)]
+    [InlineData(Slot.Generic01)]
+    [InlineData(Slot.Generic02)]
+    [InlineData(Slot.Generic03)]
+    [InlineData(Slot.Generic04)]
+    [InlineData(Slot.Generic05)]
+    [InlineData(Slot.Generic06)]
+    [InlineData(Slot.Generic07)]
+    [InlineData(Slot.Generic08)]
+    [InlineData(Slot.Generic09)]
+    [InlineData(Slot.Generic10)]
+    [InlineData(Slot.Generic11)]
+    [InlineData(Slot.Generic12)]
+    [InlineData(Slot.Generic13)]
+    [InlineData(Slot.Generic14)]
+    [InlineData(Slot.Generic15)]
+    [InlineData(Slot.Generic16)]
+    [InlineData(Slot.Generic17)]
+    [InlineData(Slot.Generic18)]
+    [InlineData(Slot.Generic19)]
     public void A_slot_is_mapped_by_name_not_by_its_public_or_relay_number(Slot slot)
     {
         Reflect((slot.ToString(), 200));
@@ -147,6 +167,24 @@ public sealed unsafe class VfxSlotTests : FakeTableTest
         Reflect(("255", 1));
         Assert.False(VfxSlots.TryNative((Slot)255, out _, out var why));
         Assert.Contains("unknown Kiln VFX slot", why);
+    }
+
+    [Fact]
+    public void The_relay_keeps_the_Kiln_slot_id_and_maps_on_the_receiving_client()
+    {
+        Reflect(("Generic19", 201));
+        var h = VfxRelay.Loopback(Guid.NewGuid(), default, 1, new EntityId(7), Slot.Generic19, default, -1, null);
+        Assert.False(h.IsNone);
+        Assert.Equal(201u, _slot);
+    }
+
+    [Fact]
+    public void An_unknown_relay_slot_does_not_silently_attach_to_Root()
+    {
+        Reflect(("Root", 0));
+        var h = VfxRelay.Loopback(Guid.NewGuid(), default, 1, new EntityId(7), (Slot)255, default, -1, null);
+        Assert.True(h.IsNone);
+        Assert.Equal(0, _plays);
     }
 
     [Fact]
