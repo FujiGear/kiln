@@ -188,11 +188,12 @@ bool fingerprint(uintptr_t live_addr, hooks::fp::Fingerprint* out);
 // A symbol a mid link uses may carry a contract: the registers, flags and stack slots the link reads and writes there,
 // each with the instruction texts measured around the site ("site" in its entry, or under a file's "sites" section;
 // services/hooks_fingerprint.h). At resolve each one is checked against the code around the site; a contract that does
-// not hold (Mismatch), cannot be decided (Unknown: the code there cannot be followed, a slot's constant did not
-// resolve) or is malformed (Bad) holds, for the session, the features of the same definitions that name a symbol at that
-// address (a core contract the core's features, applied by load_and_resolve; a fragment's contract that fragment's,
-// applied by load_fragment), and kiln.hooks refuses the mid links there of the same owner (site_check): Kiln's measurement
-// never takes a mod's links or features away, nor a mod's Kiln's. The symbol itself still resolves.
+// not hold (Mismatch), cannot be decided (Unknown: the code there cannot be followed) or is malformed (Bad) holds,
+// for the session, the features of the same definitions that name a symbol at that address (a core contract the
+// core's features, applied by load_and_resolve; a fragment's contract that fragment's, applied by load_fragment), and
+// kiln.hooks refuses the mid links there of the same owner (site_check): Kiln's measurement never takes a mod's links
+// or features away, nor a mod's Kiln's. The symbol itself still resolves. A slot whose constant did not resolve is left
+// out of the check (noted in the text): it holds nothing by itself.
 struct SiteInfo {
     std::string symbol;
     SigStatus status = SigStatus::Unresolved;

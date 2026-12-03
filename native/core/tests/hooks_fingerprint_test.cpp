@@ -710,6 +710,12 @@ void test_site_parse() {
     bad(R"({"reads":["[rbp+{a:s16}]"]})", "\"[rbp+{a:s16}]\" is no operand", "signed reads are :s8 or :s32");
     bad(R"({"reads":["rax","rax"]})", "reads lists rax twice", "an operand twice");
     bad(R"({"read":["rax"]})", "\"read\" is not part of a site block", "an unknown key");
+    check(fp::parse_site(R"({"reads":["r14"],"wildcards":{"r14":"the movzx's destination differs by build; r14 is read"}})", &s,
+                         &err) && s.reads.size() == 1,
+          "wildcards (the pins rule's accepted wildcards) are part of a site block and change nothing the core checks", err);
+    bad(R"({"wildcards":{"r14d":"x"}})", "wildcards: \"r14d\" is no operand", "a wildcard names an operand");
+    bad(R"({"wildcards":{"r14":""}})", "wildcards is an object of operand: why", "every accepted wildcard says why");
+    bad(R"({"wildcards":["r14"]})", "wildcards is an object of operand: why", "wildcards is an object");
     bad(R"({"reads":5})", "reads is an object", "a section of the wrong type");
     bad(R"({"pins":{"rax":["x"]}})", "pins is a list of operands", "pins carry no texts");
     bad(R"({"reads":{"rax":5}})", "reads.rax: a text or a list of texts", "a text that is no string");

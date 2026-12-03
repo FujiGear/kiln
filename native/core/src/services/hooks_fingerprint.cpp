@@ -1264,7 +1264,20 @@ bool parse_site(std::string_view json_text, Site* out, std::string* error) {
         if (k == "reads") ok = parse_section(x, "reads", true, &out->reads, &err);
         else if (k == "writes") ok = parse_section(x, "writes", true, &out->writes, &err);
         else if (k == "pins") ok = parse_section(x, "pins", false, &out->pins, &err);
-        else if (k != "comment") ok = (err = "\"" + k + "\" is not part of a site block (reads, writes, pins, comment)", false);
+        else if (k == "wildcards") {  // sigdb_check's pins rule: operands a pattern may wildcard, each with its proof
+            ok = x.is_object();
+            if (ok)
+                for (auto& [op, why] : x.items()) {
+                    SiteOperand o;
+                    if (!parse_operand(op, &o, &err)) {
+                        if (error) *error = "wildcards: " + err;
+                        return false;
+                    }
+                    if (!why.is_string() || why.get<std::string>().empty()) ok = false;
+                }
+            if (!ok) err = "wildcards is an object of operand: why its wildcard is safe";
+        } else if (k != "comment")
+            ok = (err = "\"" + k + "\" is not part of a site block (reads, writes, pins, wildcards, comment)", false);
         if (!ok) {
             if (error) *error = err;
             return false;
