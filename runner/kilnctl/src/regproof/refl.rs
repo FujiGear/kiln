@@ -1041,6 +1041,41 @@ pub(crate) mod tests {
         }
     }
 
+    /// Near matches the ordinary diff calls Same or Carried (the read member did not move, the hash is unchanged) are not
+    /// an exact layout: reordered siblings, a moved base member and a changed selected variant or variant wrapper.
+    #[test]
+    fn static_layout_evidence_refuses_reordered_members_and_changed_variants() {
+        let map = sample();
+        let f = &map["gadgets"];
+        let old = db(old_types(), "a");
+        let mut types = old_types();
+        replace(&mut types, st("demo::Hit", 12, 0x2222, &[("isSet", "demo::bool", 0), ("pace", "demo::f32", 4), ("mod", "demo::f32", 8)]));
+        let new = db(types, "b");
+        assert_eq!(status(&diff(&map, &old, &new), "gadgets.label"), Status::Same, "the ordinary diff only walks the read member");
+        assert!(layout_evidence(f, "label", &f.rows["label"], &old, &new).is_err(), "reordered siblings with an unchanged hash");
+
+        let rf = crate::regproof::regmap::parse(&json!({"regmap": 1, "registry": "abilities",
+            "entries": {"kind": "resource", "resourceType": "demo::Seq", "name": "subSequences[0].name"},
+            "rows": {
+                "releases": {"paths": ["subSequences[0].events[demo::act::Spawn#*]"], "conv": "list", "read": "now", "backend": "live"},
+                "releases[].time": {"paths": ["time"], "conv": "time", "read": "now", "backend": "none"}
+            }}).to_string(), "abilities").unwrap();
+        let row = &rf.rows["releases[].time"];
+        let old = db(seq_types(), "a");
+        assert!(layout_evidence(&rf, "releases[].time", row, &old, &db(seq_types(), "b")).is_ok());
+        let variants: [(&str, Value); 4] = [
+            ("selected variant", json!({"name": "demo::act::Spawn", "kind": K_STRUCT, "size": 24, "layout": 0x99, "inner": "demo::Event", "fields": []})),
+            ("variant base", st("demo::Event", 16, 0x11, &[("duration", "demo::Time", 0), ("time", "demo::Time", 8)])),
+            ("variant wrapper", json!({"name": "demo::BlobVariant<demo::Event>", "kind": K_BLOB_VARIANT, "size": 16, "layout": 0, "inner": "demo::Event"})),
+            ("no longer a variant of the list", json!({"name": "demo::act::Spawn", "kind": K_STRUCT, "size": 24, "layout": 0x12, "inner": null, "fields": []})),
+        ];
+        for (what, v) in variants {
+            let mut types = seq_types();
+            replace(&mut types, v);
+            assert!(layout_evidence(&rf, "releases[].time", row, &old, &db(types, "b")).is_err(), "{what}");
+        }
+    }
+
     #[test]
     fn paths_take_index_and_variant_selectors() {
         let d = db(seq_types(), "a");

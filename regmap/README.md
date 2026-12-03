@@ -264,7 +264,8 @@ id/value inputs), or to a client `--mirror` command with that client's `--old-ex
 proofs still decide the writes; identical layouts never override a failed sample. A lab proof remains `provenBy: lab`,
 a client mirror `provenBy: mirror`, and the output can then match the fully proven record rather than the provisional holds.
 The knowledge-kind and skill-point family queries now join the reflection closure automatically, eliminating the old
-missing-closure `--accept` workaround when those layouts match. `creatures.kind` uses the same general component/path rule.
+missing-closure `--accept` workaround when those layouts match. `creatures.kind` uses the same general component/path rule
+and does not qualify between 26430253 and 27054986 (a component it reads changed size), so it stays held until a lab reviews it.
 
 **Client records mirror the server proof** (owner ruling, 2026-11-23): no game client is ever run for a proof. `kilnctl
 regproof --side client --tree <tree> --new-exe <client exe> --mirror regmap/server/<server sha>.json --server-exe <server
