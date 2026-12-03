@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../queries.cpp"
+#include "kiln_hook.hpp"
 
 // Both production service translation units are linked; only the game-memory and game-call leaves are fake.
 #include "../path_core.h"
@@ -289,6 +290,15 @@ static std::map<std::string, int64_t> path_constants;
 static KilnResult find_result = KILN_OK, position_result = KILN_OK;
 static const uintptr_t kMinimum = 0x500000;
 static KilnWorldApi service_world{};
+// water (since 0.2.0-dev.32.13): its server-pointer constant only when a test sets it; kiln.hooks for its update hook
+static int64_t water_sim = -1;
+static KilnHooksApi fake_hooks{};
+static void* water_hook_fn = nullptr;
+static uintptr_t water_hook_target = 0;
+static int water_update_calls = 0, water_calls = 0;
+static double water_surface = 0;
+static bool water_fault = false, water_reenter = false;
+static uintptr_t water_resource_seen = 0;
 static KilnCapsApi service_caps{};
 static KilnApi service_api{};
 
@@ -298,6 +308,15 @@ bool seh_path_create(uintptr_t, void*, uint32_t*, const void*) { ++game_calls; r
 bool seh_path_result(uintptr_t, void*, void*, uint32_t, bool*) { ++game_calls; return false; }
 bool seh_path_destroy(uintptr_t, void*, uint32_t, uint32_t, bool*) { ++game_calls; return false; }
 bool seh_copy(uintptr_t address, void* out, size_t n) { return fake_read(address, out, n); }
+// the game's in-water test over a flat surface at water_surface metres
+bool seh_water(uintptr_t fn, void* resource, const int64_t* position, uint8_t* inside, unsigned long* code) {
+    CHECK(fn == 0x600000);
+    ++water_calls;
+    water_resource_seen = reinterpret_cast<uintptr_t>(resource);
+    if (water_fault) { *code = 0xc0000005; return false; }
+    *inside = static_cast<double>(position[1]) / 4294967296.0 < water_surface;
+    return true;
+}
 bool seh_ray(uintptr_t fn, void* out, uintptr_t grid, const float* from, const float* to, const uint8_t* options, unsigned long* code) {
     CHECK(fn == 0x600000 && grid == kGrid);
     CHECK((reinterpret_cast<uintptr_t>(out) & 15) == 0);
@@ -348,7 +367,8 @@ static void service_start(uint32_t minimum) {
     service_caps.find = [](KilnStr, KilnCapRow*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
     service_caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
         const std::string row(name.ptr, name.len);
-        CHECK(row == "queries.voxel_ray" || row == "queries.ground" || row == "queries.line_of_sight" || row == "queries.path" || row == "queries.reachability");
+        CHECK(row == "queries.voxel_ray" || row == "queries.ground" || row == "queries.line_of_sight" || row == "queries.path" || row == "queries.reachability" ||
+              row == "queries.water");
         CHECK(reason == KILN_CAP_REASON_FAULTED);
         reported_rows[row] = state;
         if (row == "queries.voxel_ray") {
@@ -386,6 +406,10 @@ static void service_start(uint32_t minimum) {
         return KILN_OK;
     };
     service_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+        if (std::string(name.ptr, name.len) == "queries/water.server_sim") {
+            *out = water_sim;
+            return water_sim >= 0 ? KILN_OK : KILN_ERR_NOT_FOUND;
+        }
         if (const auto it = path_constants.find(std::string(name.ptr, name.len)); it != path_constants.end()) {
             *out = it->second;
             return KILN_OK;
@@ -403,6 +427,7 @@ static void service_start(uint32_t minimum) {
     service_api.service = [](KilnStr name, uint32_t) -> const void* {
         const std::string n(name.ptr, name.len);
         if (n == KILN_GATE_INTERNAL_SERVICE) return &fake_gate;
+        if (n == KILN_HOOKS_SERVICE) return &fake_hooks;
         return n == KILN_CAPS_SERVICE ? static_cast<const void*>(&service_caps) : &service_world;
     };
     service_api.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
@@ -654,7 +679,9 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 72);
+          sizeof(KilnQueriesApi) == 80);
+    // appended in 0.2.0-dev.32.13: water
+    CHECK(offsetof(KilnQueriesApi, water) == 72 && sizeof(KilnQueryWaterRequest) == 40 && sizeof(KilnQueryWaterResult) == 48);
     // appended in 0.2.0-dev.32 (the Gate): the owner-taking ray and entity queries after path_retire
     CHECK(offsetof(KilnQueriesApi, ray_voxels_by) == 56 && offsetof(KilnQueriesApi, entities_by) == 64);
 }
@@ -892,6 +919,132 @@ static void test_path_queue() {
     CHECK(take(dead, A, &u) == KILN_OK && u.terminal && u.status == KQ_REFUSED && std::string(u.reason.ptr, u.reason.len) == "GameCallFault" && dead.open() == 0);
 }
 
+// ---- water (since 0.2.0-dev.32.13) -------------------------------------------------------------------------------------
+
+using WaterUpdateFn = void (*)(void*, void*);
+static const uintptr_t kServer = 0x800000, kResource = 0x900000;
+
+static KilnQueryWaterResult water(double y, double rise, KilnResult want, KilnOwner owner = 0) {
+    KilnQueryWaterRequest r{};
+    r.size = sizeof r;
+    r.at = {100, y, 200};
+    r.max_rise = rise;
+    KilnQueryWaterResult out{};
+    out.size = sizeof out;
+    CHECK(t_water(owner, &r, &out) == want);
+    return out;
+}
+static std::string why(const KilnQueryWaterResult& r) { return std::string(r.reason.ptr, r.reason.len); }
+
+// the game's update: kiln.queries' hook runs first and then this, its original
+static void fake_update(void*, void*) {
+    ++water_update_calls;
+    if (water_reenter) {
+        const auto r = water(10, 0, KILN_ERR_WRONG_THREAD);  // the update is mid-step
+        CHECK(why(r) == "InsideProgram");
+    }
+}
+
+static void water_start(int64_t sim) {
+    fake_hooks = {};
+    fake_hooks.header = {sizeof fake_hooks, 2};
+    fake_hooks.raw_detour = [](KilnOwner, uintptr_t target, const KilnHookOrder*, void* fn, void** original, KilnHandle* out) -> KilnResult {
+        water_hook_target = target;
+        water_hook_fn = fn;
+        *original = reinterpret_cast<void*>(&fake_update);
+        *out = 77;
+        return KILN_OK;
+    };
+    fake_hooks.revoke = [](KilnHandle) -> KilnResult { return KILN_OK; };
+    fake_hooks.caller = [](KilnHandle) -> uintptr_t { return 0; };
+    water_hook_fn = nullptr;
+    water_update_calls = water_calls = 0;
+    water_fault = water_reenter = false;
+    water_surface = 11.3;
+    water_sim = sim;
+    service_start(kRayMinLengthBits);
+    ++service_step;  // past the world's first Pre
+    g_mem[kServer].assign(0x200, 0);
+    poke<uintptr_t>(kServer, 0x1a8, kResource);
+}
+static void update_once() { reinterpret_cast<WaterUpdateFn>(water_hook_fn)(reinterpret_cast<void*>(kServer), nullptr); }
+
+static void test_water() {
+    // the constant did not resolve: water is off, the game untouched
+    water_start(-1);
+    CHECK(water_hook_fn == nullptr);
+    water(10, 4, KILN_ERR_UNAVAILABLE);
+    water_start(0x1a8);
+    CHECK(water_hook_fn != nullptr && water_hook_target == 0x600000);
+    // the arguments are checked first, then the thread
+    water(NAN, 1, KILN_ERR_INVALID_ARGUMENT);
+    water(10, -1, KILN_ERR_INVALID_ARGUMENT);
+    water(10, KILN_QUERY_WATER_MAX_RISE + 1, KILN_ERR_INVALID_ARGUMENT);
+    water(2147483640.0, 16, KILN_ERR_INVALID_ARGUMENT);  // the top of the search is out of range
+    service_tick = false;
+    water(10, 1, KILN_ERR_WRONG_THREAD);
+    service_tick = true;
+    // before the game's update ran in this world: nothing is known, the game is not asked
+    auto r = water(10, 4, KILN_OK);
+    CHECK(!r.ok && why(r) == "WorldNotReady" && water_calls == 0);
+    update_once();
+    CHECK(water_update_calls == 1);
+    // the surface 1.3 m above: wet, its depth within a halving step
+    r = water(10, 4, KILN_OK);
+    CHECK(r.ok && r.wet && r.surface && r.depth <= 1.3 && 1.3 - r.depth < 0.02 && r.probes == 11 && water_calls == 11);
+    CHECK(water_resource_seen == kResource);
+    r = water(12, 4, KILN_OK);  // above the surface: dry, one test
+    CHECK(r.ok && !r.wet && !r.surface && r.depth == 0 && r.probes == 1);
+    r = water(10, 0, KILN_OK);  // no rise asked: whether it is wet only
+    CHECK(r.ok && r.wet && !r.surface && r.depth == 0 && r.probes == 1);
+    water_surface = 100;  // deeper than the reach
+    r = water(10, 2, KILN_OK);
+    CHECK(r.ok && r.wet && !r.surface && r.depth == 2);
+    // the tick thread is not the update's: refused, not read
+    g_stub_thread_id = 2;
+    const int before = water_calls;
+    r = water(10, 1, KILN_OK);
+    CHECK(!r.ok && why(r) == "OtherThread" && water_calls == before);
+    g_stub_thread_id = 1;
+    // inside the update itself
+    water_reenter = true;
+    update_once();
+    water_reenter = false;
+    // the step's tests: 4096, a deep question takes at most 69; the refusal takes none; the next step has room again
+    int answered = 0;
+    for (;;) {
+        r = water(10, KILN_QUERY_WATER_MAX_RISE, KILN_OK);
+        if (!r.ok) break;
+        ++answered;
+    }
+    CHECK(why(r) == "BudgetExceeded" && answered >= 4096 / 69 - 1);
+    ++service_step;
+    CHECK(water(10, KILN_QUERY_WATER_MAX_RISE, KILN_OK).ok);
+    // the owner's strict frame budget: refused before the game is asked
+    gate_answer = KILN_ERR_UNAVAILABLE;
+    const int calls = water_calls;
+    r = water(10, 1, KILN_OK, 7);
+    CHECK(!r.ok && why(r) == "FrameBudget" && water_calls == calls);
+    gate_answer = KILN_OK;
+    // no simulation yet in the server: not ready
+    poke<uintptr_t>(kServer, 0x1a8, 0);
+    CHECK(why(water(10, 1, KILN_OK)) == "WorldNotReady");
+    poke<uintptr_t>(kServer, 0x1a8, kResource);
+    // the world stops: its server is forgotten until the next world's update
+    KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_SERVER, service_session, 0x700000};
+    on_world(&stop, nullptr);
+    CHECK(why(water(10, 1, KILN_OK)) == "WorldNotReady");
+    // a fault in the game's test: off for the process, the row says so
+    water_start(0x1a8);
+    update_once();
+    water_fault = true;
+    water(10, 4, KILN_ERR_UNAVAILABLE);
+    CHECK(reported_rows.at("queries.water") == KILN_CAP_UNAVAILABLE);
+    water_fault = false;
+    water(10, 4, KILN_ERR_UNAVAILABLE);
+    water_sim = -1;
+}
+
 int main() {
     test_grid();
     test_ray_numbers();
@@ -907,6 +1060,7 @@ int main() {
     test_path_params();
     test_path_layout_refusal();
     test_path_queue();
+    test_water();
     std::printf("queries-test: PASS (%d checks)\n", g_checks);
     return 0;
 }
