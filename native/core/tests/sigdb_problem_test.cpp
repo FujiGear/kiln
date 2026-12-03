@@ -224,7 +224,11 @@ void record_qualification(const std::filesystem::path& dir) {
     write(a, (R"({"format":1,
       "symbols":{"tail":{"find":[{"pattern":"8B 81 {field:d32} C3"}]},"gone":{"find":[{"pattern":"0F 0B 0F 0B"}]}},
       "features":{"r.feature":{"symbols":["tail"]},"r.gone":{"symbols":["gone"]},
-        "r.defined":{"symbols":["tail"],"qualification":{"exe_sha256":")" + other + R"("}}}})").c_str());
+        "r.defined":{"symbols":["tail"],"qualification":{"exe_sha256":")" + other + R"("}},
+        "r.measured":{"symbols":["tail"],"constants":["field"],"qualification":{"builds":[
+          {"exe_sha256":")" + mine + R"(","constants":{"field":4661}}]}},
+        "r.measured_ok":{"symbols":["tail"],"constants":["field"],"qualification":{"builds":[
+          {"exe_sha256":")" + other + R"(","constants":{"field":4661}},{"exe_sha256":")" + mine + R"(","constants":{"field":4660}}]}}}})").c_str());
     sigdb::g_core = sigdb::Resolver();
     CHECK(sigdb::g_core.load(a, ""), "record qualified: definitions load");
     sigdb::g_core.resolve();
@@ -239,7 +243,9 @@ void record_qualification(const std::filesystem::path& dir) {
                                {"markers.pair", "static", {std::string(64, 'c') + "/" + std::string(64, 'd'), "c2/d1"}},
                                {"r.feature", "static", {}},
                                {"r.gone", "lab", {}},
-                               {"r.defined", "static", {}}});
+                               {"r.defined", "static", {}},
+                               {"r.measured", "lab", {}},
+                               {"r.measured_ok", "lab", {}}});
     why = "unset";
     CHECK(sigdb::feature("qualified/tools.thing") && sigdb::qualified("tools.thing", &why) && why == "unset",
           "record qualified: a name the record lists is qualified, also when no feature has that name");
@@ -263,6 +269,13 @@ void record_qualification(const std::filesystem::path& dir) {
           "record qualified: the record qualifies a feature whose definition lists only other builds");
     CHECK(!sigdb::feature("r.gone") && sigdb::qualified("r.gone", nullptr) && !sigdb::feature("qualified/r.gone"),
           "record qualified: a qualified feature that did not resolve stays off under qualified/");
+    // a definition that lists this exe with measured values: they still have to hold, whatever the record says
+    why = "unset";
+    CHECK(sigdb::feature("r.measured") && !sigdb::qualified("r.measured", &why) &&
+              why == "field is 0x1234, not the 0x1235 measured on this build" && !sigdb::feature("qualified/r.measured"),
+          "record qualified: the record never overrides a value measured on this exe (%s)", why.c_str());
+    CHECK(sigdb::feature("qualified/r.measured_ok") && sigdb::qualified("r.measured_ok", nullptr),
+          "record qualified: a value measured on this exe that holds: qualified");
     sigdb::set_holds({{"r.feature", "test", false}});
     CHECK(!sigdb::feature("qualified/r.feature") && sigdb::qualified("r.feature", nullptr),
           "record qualified: a held feature stays off under qualified/ whatever the record qualifies");
@@ -283,7 +296,7 @@ void record_qualification(const std::filesystem::path& dir) {
     {
         std::ifstream in(report);
         const auto doc = nlohmann::json::parse(in);
-        CHECK(doc.contains("qualified") && doc["qualified"].size() == 5 && doc["qualified"]["tools.thing"]["level"] == "lab" &&
+        CHECK(doc.contains("qualified") && doc["qualified"].size() == 7 && doc["qualified"]["tools.thing"]["level"] == "lab" &&
                   doc["qualified"]["markers.pair"]["with"].size() == 2 && !doc["qualified"]["tools.thing"].contains("with"),
               "record qualified: sigdb-report.json lists them under \"qualified\" with their level and values");
     }

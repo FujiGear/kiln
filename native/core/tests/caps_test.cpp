@@ -2148,6 +2148,28 @@ void record_qualifications(const std::filesystem::path& dir, const std::filesyst
     size_t n = 0;
     CHECK(logged("qualifies nothing", &n) && n == 8 && logged("bad.level") && logged("bad.value") && logged("slash/name"),
           "qualified: each such entry is one kiln.log warning naming it (%zu)", n);
+    // a name given twice (JSON would keep the last) is ambiguous: neither qualifies, one warning; the others still do
+    put(record, "server",
+        R"({"twice.name":{"level":"lab","date":"2026-12-03","evidence":"e"},)"
+        R"("ok.name":{"level":"seen","date":"2026-12-03","evidence":"e"},)"
+        R"("twice.name":{"level":"static","date":"2026-12-03","evidence":"e"}})");
+    clear_log();
+    q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    n = 0;
+    CHECK(q.size() == 1 && q[0].name == "ok.name" && logged("given twice", &n) && n == 1 && logged("twice.name"),
+          "qualified: a name given twice qualifies nothing, one warning; the others still do (%zu, %zu)", q.size(), n);
+    // "qualified" itself given twice: nothing at all
+    write(record, (R"({"sha256":")" + sha + R"(","side":"server","qualified":{"ok.name":{"level":"lab"}},)"
+                   R"("qualified":{"other.name":{"level":"lab"}}})").c_str());
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("gives \"qualified\" twice"),
+          "qualified: a record that gives \"qualified\" twice qualifies nothing, with a warning");
+    // the same names elsewhere in the record (another section's keys, an entry's own) are no duplicates
+    write(record, (R"({"sha256":")" + sha + R"(","side":"server","features":{"ok.name":true},)"
+                   R"("qualified":{"ok.name":{"level":"lab","with":["a/b"]},"level":{"level":"lab"}}})").c_str());
+    clear_log();
+    q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    CHECK(q.size() == 2 && !logged("twice"), "qualified: a name used in another section is no duplicate (%zu)", q.size());
     put(record, "server", R"([{"name":"ok.name","level":"lab"}])");
     clear_log();
     CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("not an object"),

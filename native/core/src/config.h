@@ -109,10 +109,11 @@ struct BuildQualification {
 };
 // The "qualified" of kiln/sigdb/builds/<side>/<sha256>.json: {"<name>": {"level", "date", "evidence", "with"?}, ...}.
 // Read whatever "verified" says (policy any applies them too; a service that needs a verified build asks for that too).
-// The safe side wins: an entry that is not as written (a name with '/' or outside the capability name rule, a level
-// that is none of the three, a "with" that is not a list of non-empty value strings) qualifies nothing, one kiln.log
-// warning each; the others still qualify. No record, or no "qualified": none, silently. A "qualified" that is not an
-// object, or a record that is unreadable or for another exe or side: none, with a warning.
+// The safe side wins: an entry that is not as written (a name with '/' or outside the capability name rule, a name
+// given twice, a level that is none of the three, a "with" that is not a list of non-empty value strings) qualifies
+// nothing, one kiln.log warning each; the others still qualify. No record, or no "qualified": none, silently. A
+// "qualified" that is not an object or is given twice, or a record that is unreadable or for another exe or side: none,
+// with a warning.
 std::vector<BuildQualification> build_qualifications(uint32_t side, const std::string& sha256);
 
 }  // namespace kiln

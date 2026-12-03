@@ -246,16 +246,18 @@ new game build needs record entries for them and no code change:
 - The core reads it at boot under every policy, verified record or not (like the holds; a service that also needs a
   verified build asks for that itself), and answers through `KilnApi.feature`:
   - `"qualified/<name>"`: for a sigdb feature, on, not held, and qualified here (this record, or its definition's
-    measured-build qualification above); for a name that is no feature (a service's own), the record lists it;
+    measured-build qualification above; where the definition lists this exe, the values it measured still have to
+    hold, whatever the record says); for a name that is no feature (a service's own), the record lists it;
   - `"qualified/<name>/<value>"`: the same, and `<value>` is exactly one of the entry's `with` values (a definition's
     qualification has none).
   The record never turns anything on by itself: the service still checks its own symbols, bytes and policy, and a hold
   still wins. `sigdb-report.json` lists the entries under `qualified`; kiln.log has one `build record: qualified on
   this game build: ...` line.
-- Fail closed, the safe side as for holds: an entry with a bad name, level or `with` qualifies nothing (a kiln.log
-  warning naming it; the others still count); a `qualified` that is not an object, or a record that is unreadable or
-  for another exe or side, qualifies nothing (a warning). No record: nothing qualified, so on a game build Kiln has not
-  seen every one of these services stays off with its reason ("this build's record does not qualify ...").
+- Fail closed, the safe side as for holds: an entry with a bad name, level or `with`, or a name given twice, qualifies
+  nothing (a kiln.log warning naming it; the others still count); a `qualified` that is not an object or is given
+  twice, or a record that is unreadable or for another exe or side, qualifies nothing (a warning). No record: nothing
+  qualified, so on a game build Kiln has not seen every one of these services stays off with its reason ("this build's
+  record does not qualify ...").
 - **Older cores** (0.2.0-dev.32.13 and before) do not read the key and answer `qualified/<name>` off for a name that is
   no feature; their services still carry their own lists. A record and its core ship together.
 
