@@ -25,7 +25,8 @@ public sealed record JournalInfo(long Id, string Owner, string Label, BuildEditK
 public sealed record UndoResult(long Id, string Label, long CellsRestored, long CellsKept, int PropsRemoved, int PropsRestored,
     bool Complete);
 
-/// <summary>Per-owner bounds across undo and redo combined. Zero disables retention; the newest entry also obeys the cell bound.
+/// <summary>Per-owner bounds across undo and redo combined. Entries = 0 disables retention; the cell bound never evicts the
+/// owner's newest entry.
 /// Since 0.2.0-dev.32.16.</summary>
 public sealed record BuildHistoryDepth
 {
@@ -135,7 +136,9 @@ internal static class Journal
         var d = Depth(owner);
         var all = Entries.Concat(Redos).Where(e => e.Owner == owner).OrderBy(e => e.Id).ToList();
         long cells = all.Sum(e => e.CellCount);
-        while (all.Count > d.Entries || cells > d.Cells)
+        // As before 0.2.0-dev.32.16, the cell bound never evicts an owner's newest entry (one big paste stays undoable);
+        // only an explicit Entries = 0 retains nothing.
+        while (all.Count > d.Entries || (all.Count > 1 && cells > d.Cells))
         {
             var e = all[0]; all.RemoveAt(0); cells -= e.CellCount;
             Entries.Remove(e); Redos.Remove(e);
@@ -204,7 +207,9 @@ internal sealed class JournalReversal(JournalEntry entry)
             {
                 var p = Build.Prop(id);
                 if (p is null) continue;
-                if (!entry.PlacedState.TryGetValue(id, out var expected) || p != expected) { _complete = false; continue; }
+                // A prop changed since (a later change wins) is kept. With no state readable at placement, identity alone
+                // decides, as before 0.2.0-dev.32.16.
+                if (entry.PlacedState.TryGetValue(id, out var expected) && p != expected) { _complete = false; continue; }
                 if (Build.RemovePropCore(p, Inverse)) _removed++; else _complete = false;
             }
             foreach (var p in entry.Removed)
@@ -241,25 +246,25 @@ public static partial class Build
     }
     /// <summary>Reverts the newest entry of the calling mod, the supplied owner, or anyone ("*"). Loads tiles first.</summary>
     [TickThreadOnly, RequiresCapability("kiln.build")]
-    public static Task<UndoResult?> Undo(string? owner = null, TimeSpan? timeout = null)
+    public static async Task<UndoResult?> Undo(string? owner = null, TimeSpan? timeout = null)
     {
-        Ensure("Build.Undo");
-        return ReverseEntry(Journal.Last(owner == "*" ? null : owner ?? Caller), false, timeout);
+        Ensure("Build.Undo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
+        return await ReverseEntry(Journal.Last(owner == "*" ? null : owner ?? Caller), false, timeout);
     }
     /// <summary>Reverts a journal entry by id.</summary>
     [TickThreadOnly, RequiresCapability("kiln.build")]
-    public static Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout = null)
+    public static async Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout = null)
     {
-        Ensure("Build.Undo");
-        return ReverseEntry(Journal.Find(id), false, timeout);
+        Ensure("Build.Undo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
+        return await ReverseEntry(Journal.Find(id), false, timeout);
     }
     /// <summary>Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
     /// A new edit by that owner clears redo. Since 0.2.0-dev.32.16.</summary>
     [TickThreadOnly, RequiresCapability("build.transactions")]
-    public static Task<UndoResult?> Redo(string? owner = null, TimeSpan? timeout = null)
+    public static async Task<UndoResult?> Redo(string? owner = null, TimeSpan? timeout = null)
     {
-        Ensure("Build.Redo");
-        return ReverseEntry(Journal.Last(owner == "*" ? null : owner ?? Caller, true), true, timeout);
+        Ensure("Build.Redo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
+        return await ReverseEntry(Journal.Last(owner == "*" ? null : owner ?? Caller, true), true, timeout);
     }
     private static async Task<UndoResult?> ReverseEntry(JournalEntry? e, bool redo, TimeSpan? timeout)
     {

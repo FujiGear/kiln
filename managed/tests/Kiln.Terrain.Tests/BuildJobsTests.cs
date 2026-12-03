@@ -195,4 +195,26 @@ public sealed class BuildJobsTests
         kiln.StepUntil(() => job.Completed.IsCompleted, 20);
         Assert.True(job.Completed.Result.Succeeded);
     }
+
+    [Fact]
+    public void A_job_addresses_only_the_cells_its_edit_changes()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness();
+        kiln.Step(2); FakeBuildTable.Reset();
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 8, MinimumTicksPerSecond = 0 }));
+        var box = new CellBox(64, 104, 64, 8, 1, 1);
+        // a native write addresses every unmasked cell (a kept write takes those out of the transient journal), so a job
+        // must not address the cells its kernel returned unchanged
+        var job = kiln.Run(() => Build.StartJob(box, (p, v) => p.X < 66 ? Voxel.Of(3) : v));
+        kiln.StepUntil(() => job.Completed.IsCompleted, 20);
+        Assert.True(job.Completed.Result.Succeeded);
+        Assert.Equal(2, FakeBuildTable.LastWriteAddressed);
+        Assert.Equal(2, job.Progress.CellsChanged);
+        FakeBuildTable.LastWriteAddressed = -1;
+        var noop = kiln.Run(() => Build.StartJob(box, (_, v) => v));
+        kiln.StepUntil(() => noop.Completed.IsCompleted, 20);
+        Assert.True(noop.Completed.Result.Succeeded);
+        Assert.Equal(-1, FakeBuildTable.LastWriteAddressed); // nothing to change: no write at all
+    }
 }

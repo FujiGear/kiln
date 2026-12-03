@@ -132,11 +132,19 @@ public sealed class BuildJob
             }
             var before = Build.Read(box);
             var after = new Voxel[before.Length];
+            var mask = new bool[before.Length];
+            var any = false;
             for (var i = 0; i < after.Length; i++)
+            {
                 after[i] = _edit!(new CellPos(box.X + i % box.SizeX, box.Y + i / box.SizeX, box.Z), before[i]);
+                any |= mask[i] = after[i] != before[i];
+            }
             // A kernel or an editing handler can request cancel. Do not start another slice after the request.
             if (_cancel) { BeginRollback("canceled"); return count0; }
-            var result = Build.WriteIfUnchanged(box, after, before, _transaction.Options);
+            // Address only the cells the kernel changed: a native write takes every addressed cell out of the transient
+            // journal (or makes it this session's), which an unchanged cell must not be. A slice with no change writes nothing.
+            var result = any ? Build.WriteIfUnchanged(box, after, before, _transaction.Options, mask)
+                : new BuildResult(0, 0, true, false, box, 0, BuildRefusal.None);
             _offset += count0; _changed += result.CellsChanged;
             Set(BuildJobState.Running, "");
             if (result.Refused || !result.Verified || result.Refusal == BuildRefusal.DryRun)

@@ -94,6 +94,10 @@ internal static unsafe class FakeBuildTable
     public static uint BlockRequestSize, BlockFlags, FindFlags;
     /// <summary>KilnBuildWrite.flags of the last write_cells call.</summary>
     public static uint LastWriteFlags;
+    /// <summary>Cells the last write_cells call addressed (every cell without a mask, else the mask's true cells).</summary>
+    public static long LastWriteAddressed;
+    /// <summary>prop_info answers "not found" while set (a prop not queryable right after it was placed).</summary>
+    public static bool HidePropInfo;
     public static bool FailAfterFirstCell, FailWrites;
     public static double TerrainScale, TerrainExpiry, SphereRadius, SphereMargin, SphereMinimum;
     public static byte SelectionFirst;
@@ -138,7 +142,7 @@ internal static unsafe class FakeBuildTable
         lock (Lock)
         {
             Cells.Clear(); Props.Clear();
-            FailAfterFirstCell = FailWrites = false;
+            FailAfterFirstCell = FailWrites = HidePropInfo = false;
             _loaded = true;
             _commits = 0;
         }
@@ -198,7 +202,7 @@ internal static unsafe class FakeBuildTable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int InfoFn(uint id, byte* p)
     {
-        if (!Props.TryGetValue(id, out var bytes)) return 2;
+        if (HidePropInfo || !Props.TryGetValue(id, out var bytes)) return 2;
         bytes.CopyTo(new Span<byte>(p, 216));
         return Ok;
     }
@@ -235,6 +239,9 @@ internal static unsafe class FakeBuildTable
         lock (Lock)
         {
             LastWriteFlags = w->Flags;
+            LastWriteAddressed = 0;
+            for (var k = 0; k < (long)w->Dims[0] * w->Dims[1] * w->Dims[2]; k++)
+                if (w->Mask == null || w->Mask[k] != 0) LastWriteAddressed++;
             if (FailWrites) { r->Flags = 0; r->CellsChanged = 0; return 7; }
             if (!_loaded)
             {

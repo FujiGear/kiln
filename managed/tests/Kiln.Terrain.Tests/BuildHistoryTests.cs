@@ -93,7 +93,7 @@ public sealed class BuildHistoryTests
     }
 
     [Fact]
-    public void History_depth_bounds_entries_and_cells_per_owner_including_an_oversized_newest()
+    public void History_depth_bounds_entries_and_cells_per_owner_but_keeps_an_oversized_newest()
     {
         using var kiln = Start();
         const string owner = "player:91006";
@@ -103,9 +103,15 @@ public sealed class BuildHistoryTests
             Assert.Equal(2, Build.HistoryDepth(owner).Entries);
             for (byte i = 1; i <= 3; i++) Build.Write(Box, [Voxel.Of(i), Voxel.Of(i)], Options(91006));
             Assert.Equal(2, Build.History(owner).Count);
+            var newest = Build.History(owner)[0].Id;
             Build.ConfigureHistory(new BuildHistoryDepth { Entries = 10, Cells = 1 }, owner);
-            Assert.Empty(Build.History(owner));
+            Assert.Equal(newest, Assert.Single(Build.History(owner)).Id);
             Build.Write(Box, [Voxel.Of(8), Voxel.Of(8)], Options(91006));
+            // As before 0.2.0-dev.32.16: the newest entry is never evicted by the cell bound (a big paste stays undoable).
+            var first = Assert.Single(Build.History(owner)).Id;
+            Build.Write(Box, [Voxel.Of(9), Voxel.Of(9)], Options(91006));
+            Assert.True(Assert.Single(Build.History(owner)).Id > first); // the older one goes, the newest stays
+            Build.ConfigureHistory(new BuildHistoryDepth { Entries = 0, Cells = 1 }, owner);
             Assert.Empty(Build.History(owner));
             Assert.Throws<ArgumentOutOfRangeException>(() => Build.ConfigureHistory(new BuildHistoryDepth { Entries = -1 }, owner));
             using var tx = Build.BeginTransaction(Options(91007));
@@ -142,5 +148,30 @@ public sealed class BuildHistoryTests
         var changed = Assert.Single(events);
         Assert.Equal(BuildEditKind.Redo, changed.Kind);
         Assert.True(changed.Changed);
+    }
+
+    [Fact]
+    public void Undo_refusals_stay_on_the_returned_task_as_before()
+    {
+        using var kiln = Start();
+        // off the tick thread: Undo/UndoEntry were async before 0.2.0-dev.32.16, so the refusal faulted the task
+        var undo = Build.Undo("player:91010");
+        var entry = Build.UndoEntry(12345);
+        var redo = Build.Redo("player:91010");
+        Assert.True(undo.IsFaulted);
+        Assert.True(entry.IsFaulted);
+        Assert.True(redo.IsFaulted);
+    }
+
+    [Fact]
+    public async Task Undo_removes_a_placed_prop_whose_state_was_not_readable_at_placement()
+    {
+        using var kiln = Start();
+        FakeBuildTable.HidePropInfo = true;
+        var prop = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: Options(91011)));
+        FakeBuildTable.HidePropInfo = false;
+        var undo = await kiln.Run(() => Build.Undo("player:91011"));
+        Assert.Equal(1, undo!.PropsRemoved);
+        Assert.Null(kiln.Run(() => Build.Prop(prop)));
     }
 }
