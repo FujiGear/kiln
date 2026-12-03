@@ -88,10 +88,13 @@ uint8_t vanilla_buildings(void*, void*, uint32_t item) { ++building_calls; CHECK
 KilnResult KILN_CALL build_info(KilnBuildInfo* out) {
     out->verified = scenario != "unverified";
     out->hooks_enabled = scenario != "safe-idle";
-    out->side = scenario == "server" || scenario == "server-27054986" ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT;
-    // server 27054986 (d6037fd6) is qualified too; its hash on a client is not
+    out->side = scenario == "server" || scenario == "server-27054986" || scenario == "server-27094742" ?
+        KILN_SIDE_SERVER : KILN_SIDE_CLIENT;
+    // servers 27054986 (d6037fd6) and 27094742 (3eda8e4e) are qualified too; their hashes on a client are not
     const char* hash = scenario == "server-27054986" || scenario == "client-27054986-hash" ?
-        "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605" : out->side == KILN_SIDE_SERVER ?
+        "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605" :
+        scenario == "server-27094742" || scenario == "client-27094742-hash" ?
+        "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956" : out->side == KILN_SIDE_SERVER ?
         "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2" :
         "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
     std::memcpy(out->exe_sha256, hash, 65);
@@ -281,7 +284,8 @@ int main(int argc, char** argv) {
         std::printf("terrain hooks %s: %d checks passed\n", scenario.c_str(), checks.load());
         return 0;
     }
-    if (scenario != "client" && scenario != "server" && scenario != "server-27054986" && scenario != "managed-code" && !report_layout_scenario()) {
+    if (scenario != "client" && scenario != "server" && scenario != "server-27054986" && scenario != "server-27094742" &&
+        scenario != "managed-code" && !report_layout_scenario()) {
         CHECK(reported_kernel == 0 && reported_buildings == 0);
         CHECK(installs == (refuse_kernel ? 1 : refuse_dispatch ? 2 : refuse_buildings ? 3 : 0));
         CHECK(revoked == (refuse_buildings ? 2 : refuse_dispatch ? 1 : 0));

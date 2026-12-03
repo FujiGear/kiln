@@ -115,9 +115,13 @@ bool exact_build(const KilnApi* api) {
     // Server 27054986: the kernel and the dispatch are the same code but for addresses, RemoveBuildingVoxels differs only
     // in its operation's own offsets (the hook forwards or returns 1, never reads them), the report constants are equal.
     constexpr char server_27054986[] = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";
+    // Server hotfix 27094742: the kernel, the dispatch and RemoveBuildingVoxels are 27054986's code (the first two
+    // moved), the report constants are equal.
+    constexpr char server_27094742[] = "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956";
     return (build.side == KILN_SIDE_CLIENT && std::memcmp(build.exe_sha256, client, sizeof client) == 0) ||
            (build.side == KILN_SIDE_SERVER && (std::memcmp(build.exe_sha256, server, sizeof server) == 0 ||
-                                               std::memcmp(build.exe_sha256, server_27054986, sizeof server_27054986) == 0));
+                                               std::memcmp(build.exe_sha256, server_27054986, sizeof server_27054986) == 0 ||
+                                               std::memcmp(build.exe_sha256, server_27094742, sizeof server_27094742) == 0));
 }
 } // namespace
 
