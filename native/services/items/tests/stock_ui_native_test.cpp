@@ -133,17 +133,32 @@ int main() {
         CHECK(!avail_resolve());
         CHECK(fixture::lowered.count("stations.stock_ui") && fixture::lowered["stations.stock_ui"] == KILN_CAP_REASON_SYMBOL_MISSING);
     }
-    // a station screen or list site that is not the return of a call to the count: the feature is lowered
+    // a station screen or list site that is not the return of a call to the count: that site alone keeps the game's count
+    // (the row lowered with the reason), the other sites stay on
     for (const char* site : {"stations/client.AvailableRowRet1", "stations/client.AvailableRowRet2", "stations/client.AvailableListRet"}) {
         fixture::symbols = all; fixture::symbols[site] = NOT_COUNT; fixture::lowered.clear();
-        CHECK(!avail_resolve() && fixture::lowered["stations.stock_ui"] == KILN_CAP_REASON_SYMBOL_MISSING);
+        CHECK(avail_resolve() && fixture::lowered["stations.stock_ui"] == KILN_CAP_REASON_SYMBOL_MISSING);
+        const std::string name = site;
+        CHECK(g_avail_sites.row1 == (name == "stations/client.AvailableRowRet1" ? 0 : ROW1) &&
+              g_avail_sites.row2 == (name == "stations/client.AvailableRowRet2" ? 0 : ROW2) &&
+              g_avail_sites.list == (name == "stations/client.AvailableListRet" ? 0 : LIST) && g_avail_sites.option == OPTION);
     }
-    // the inlined option count (27054636 on): it needs the menu's slot and flag; with them the join is the mid hook's
+    // no site calls the count: the count itself is not proven, nothing is hooked (the inlined option's join included)
+    fixture::symbols = all; fixture::lowered.clear();
+    for (const char* site : {"stations/client.AvailableRowRet1", "stations/client.AvailableRowRet2", "stations/client.AvailableListRet"})
+        fixture::symbols[site] = NOT_COUNT;
+    fixture::symbols["stations/client.AvailableOptionRet"] = JOIN;
+    CHECK(!avail_resolve() && fixture::lowered["stations.stock_ui"] == KILN_CAP_REASON_SYMBOL_MISSING && !g_avail_option_at);
+    // the inlined option count (27054636 on): it needs the menu's slot and flag; without them only the options keep the
+    // game's count, with them the join is the mid hook's
     fixture::symbols = all; fixture::symbols["stations/client.AvailableOptionRet"] = JOIN;
     for (const char* missing : {"stations/client.option.menu_slot", "stations/client.menu.stock_flag"}) {
         fixture::constants = consts; fixture::constants.erase(missing); fixture::lowered.clear();
-        CHECK(!avail_resolve() && fixture::lowered["stations.stock_ui"] == KILN_CAP_REASON_SYMBOL_MISSING && !g_avail_option_at);
+        CHECK(avail_resolve() && fixture::lowered["stations.stock_ui"] == KILN_CAP_REASON_SYMBOL_MISSING && !g_avail_option_at &&
+              g_avail_sites.option == 0 && g_avail_sites.row1 == ROW1 && g_avail_sites.row2 == ROW2 && g_avail_sites.list == LIST);
     }
+    fixture::constants = consts; fixture::constants["stations/client.menu.stock_flag"] = 0x100; fixture::lowered.clear();
+    CHECK(avail_resolve() && fixture::lowered["stations.stock_ui"] == KILN_CAP_REASON_SYMBOL_MISSING && !g_avail_option_at);
     fixture::constants = consts; fixture::lowered.clear();
     CHECK(avail_resolve() && fixture::lowered.empty() && g_avail_option_at == JOIN && g_avail_sites.option == 0 &&
           g_avail_option_slot == SLOT && g_avail_option_flag == FLAG && g_avail_sites.list == LIST);

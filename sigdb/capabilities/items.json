@@ -419,17 +419,17 @@
         {
           "symbol": "respec/client.NodeCountRet",
           "mode": "steer",
-          "at": "native/services/items/stations.cpp:6106"
+          "at": "native/services/items/stations.cpp:6134"
         },
         {
           "symbol": "respec/client.AltarCountRet",
           "mode": "steer",
-          "at": "native/services/items/stations.cpp:6107"
+          "at": "native/services/items/stations.cpp:6135"
         },
         {
           "symbol": "respec/client.HeaderCountRet",
           "mode": "steer",
-          "at": "native/services/items/stations.cpp:6116"
+          "at": "native/services/items/stations.cpp:6144"
         },
         {
           "symbol": "rules/InventoryPay",
@@ -484,7 +484,7 @@
             "respec/client.header.modrm"
           ],
           "literals": [
-            "native/services/items/stations.cpp:6008 ui cost = ui item + 4",
+            "native/services/items/stations.cpp:6036 ui cost = ui item + 4",
             "native/services/items/stations.cpp:4901 node cost u16 in r14"
           ],
           "at": "native/services/items/stations.cpp:4899-4952"
@@ -4323,7 +4323,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/stations-fill-ui.json:96",
-        "native/services/items/stations.cpp:5749-5787",
+        "native/services/items/stations.cpp:5749-5815",
         "native/services/items/stations.cpp:1910-1956",
         "native/services/items/stations.cpp:1961-2022",
         "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:193"

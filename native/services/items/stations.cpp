@@ -5747,39 +5747,67 @@ bool cst(const char* name, int64_t* out) { return g_api->constant(str(name), out
 bool feat(const char* name) { return g_api->feature(str(name)); }
 
 // stations_resolve, on a client with stations.stock_ui: the count, its four sites and the list's fixed-slot count. Each
-// one is required; without them the feature is lowered and nothing is hooked. The station screen's two sites and the
-// list's are returns of calls to the count (checked in the exe's own bytes). The option count is one too where the build
-// calls the count there (client 26430625); where it inlined the count (clients 27054636 on) it is the inlined count's
-// join, hooked mid-function with the menu's slot and flag (stations/client.option.menu_slot, .menu.stock_flag).
+// symbol is required; without one the feature is lowered and nothing is hooked. Then each site on its own: the station
+// screen's two sites and the list's must be returns of calls to the count (checked in the exe's own bytes). The option
+// count is one too where the build calls the count there (client 26430625); where it inlined the count (clients 27054636
+// on) it is the inlined count's join, hooked mid-function with the menu's slot and flag (stations/client.option.menu_slot,
+// .menu.stock_flag). A site that does not check out keeps the game's count alone (logged, the row lowered with the reason);
+// with no call site left the count itself is not proven and nothing is hooked.
 bool avail_resolve() {
     AvailSites s;
-    uintptr_t fixed = 0, option = 0;
+    uintptr_t fixed = 0, row1 = 0, row2 = 0, list = 0, option = 0;
     int64_t slot = 0, flag = 0;
     g_avail_option_at = 0;
-    const bool named = sym("stations/client.UiAvailableCount", &g_avail_fn) && sym("stations/client.AvailableRowRet1", &s.row1) &&
-                       sym("stations/client.AvailableRowRet2", &s.row2) && sym("stations/client.AvailableListRet", &s.list) &&
-                       sym("stations/client.AvailableOptionRet", &option) && sym("stations/client.UiFixedSlotsCount", &fixed) &&
-                       g_avail_fn && s.row1 && s.row2 && s.list && option && fixed;
-    const bool calls = named && call_matches_original(s.row1, g_avail_fn) && call_matches_original(s.row2, g_avail_fn) &&
-                       call_matches_original(s.list, g_avail_fn);
-    const bool option_call = calls && call_matches_original(option, g_avail_fn);
-    const bool option_inline = calls && !option_call && cst("stations/client.option.menu_slot", &slot) &&
-                               cst("stations/client.menu.stock_flag", &flag) && flag >= 0 && flag <= 0xff;
-    g_avail_feat = option_call || option_inline;
+    g_avail_feat = sym("stations/client.UiAvailableCount", &g_avail_fn) && sym("stations/client.AvailableRowRet1", &row1) &&
+                   sym("stations/client.AvailableRowRet2", &row2) && sym("stations/client.AvailableListRet", &list) &&
+                   sym("stations/client.AvailableOptionRet", &option) && sym("stations/client.UiFixedSlotsCount", &fixed) &&
+                   g_avail_fn && row1 && row2 && list && option && fixed;
     if (!g_avail_feat) {
         lower("stations.stock_ui", KILN_CAP_REASON_SYMBOL_MISSING,
-              "stations/client.UiAvailableCount, its call sites, the crafting menu's option count or its fixed-slot count did not "
-              "resolve or check out");
+              "stations/client.UiAvailableCount, its sites or the crafting menu's fixed-slot count did not resolve");
         return false;
     }
+    const char* off = nullptr;  // the first site that keeps the game's count, for the capability row
+    const auto call_site = [&](uintptr_t ret, uintptr_t* into, const char* name) {
+        if (call_matches_original(ret, g_avail_fn)) {
+            *into = ret;
+            return;
+        }
+        LOGW("stations: %s %p is not the return of a call to stations/client.UiAvailableCount: that site keeps the game's count",
+             name, reinterpret_cast<void*>(ret));
+        if (!off) off = name;
+    };
+    call_site(row1, &s.row1, "stations/client.AvailableRowRet1");
+    call_site(row2, &s.row2, "stations/client.AvailableRowRet2");
+    call_site(list, &s.list, "stations/client.AvailableListRet");
+    const bool option_call = call_matches_original(option, g_avail_fn);
     if (option_call) {
         s.option = option;
-    } else {
+    } else if (cst("stations/client.option.menu_slot", &slot) && cst("stations/client.menu.stock_flag", &flag) && flag >= 0 &&
+               flag <= 0xff) {
         g_avail_option_at = option;
         g_avail_option_slot = slot;
         g_avail_option_flag = flag;
+    } else {
+        LOGW("stations: stations/client.AvailableOptionRet %p is no call to the available count and stations/client.option.menu_slot "
+             "or .menu.stock_flag did not resolve: the crafting menu's options keep the game's count", reinterpret_cast<void*>(option));
+        if (!off) off = "stations/client.AvailableOptionRet";
+    }
+    if (!s.row1 && !s.row2 && !s.list && !s.option) {
+        g_avail_feat = false;
+        g_avail_option_at = 0;
+        lower("stations.stock_ui", KILN_CAP_REASON_SYMBOL_MISSING,
+              "no site of stations/client.UiAvailableCount is the return of a call to it (see kiln.log): nothing is hooked");
+        return false;
+    }
+    if (g_avail_option_at)
         LOGI("stations: this build counts the crafting menu's options inline (no call to the available count there): its "
              "options are raised at the count's end %p", reinterpret_cast<void*>(option));
+    if (off) {
+        char why[192];
+        std::snprintf(why, sizeof why, "%s did not check out (see kiln.log): that site keeps the game's count, the others count the "
+                      "server's snapshot", off);
+        lower("stations.stock_ui", KILN_CAP_REASON_SYMBOL_MISSING, why);
     }
     g_avail_sites = s;
     g_avail_fixed = reinterpret_cast<FixedSlotsFn>(fixed);

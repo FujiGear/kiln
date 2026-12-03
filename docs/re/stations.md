@@ -869,7 +869,9 @@ apart by whether a call to `UiAvailableCount` ends there (in the exe's own bytes
 the count's hook) reads the list from `[rbp + stations/client.option.menu_slot]` and, only when its
 `stations/client.menu.stock_flag` byte is set (the call's site was reached only then), raises `edi` for an item the
 snapshot names, as the call's site did; a fault there stands that site down alone. The station screen's two sites and the
-list's must be returns of calls to the count on every build. `stations_logic.h` `stock_ui_site`,
+list's must be returns of calls to the count on every build: a site that is not (or an option site that is neither a call
+nor, with the menu's slot and flag, a join) keeps the game's count alone, logged and the row lowered (`symbol-missing`);
+with no call site left nothing is hooked. `stations_logic.h` `stock_ui_site`,
 `stock_ui_site_count`, host-tested; `tests/stock_ui_native_test.cpp` runs the hooks on fake functions and fake registers
 (Linux: `tests/stock_ui_runtime_test.sh`); the sigdb rows are checked on the four clients and the servers by
 `tools/sigport/tests/test_stations_stock_ui.py` (clients: each once, at these RVAs, the inlined count is
