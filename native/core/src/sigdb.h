@@ -49,9 +49,29 @@ bool feature_problem(std::string_view feature, std::string* name, std::string* t
 // stay what resolved; its "held" section lists the holds. A hold never turns a feature on. Of `holds`, a feature hold
 // whose name is no feature of the core definitions (their features and "sig/<symbol>") is one kiln.log warning and
 // ignored; a capability hold that names a feature is held as one (the safe side). Returns the feature holds it applied,
-// each name once. Replaces earlier holds (none: set_holds({})). Not for fragments: a mod's own features are not held.
+// each name once. Replaces earlier holds (none: set_holds({})), not the session's (hold_at). Not for fragments: a mod's
+// own features are not held by the record.
 std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds);
+// The reason of a hold: the build record's (set_holds), else the session's (hold_at).
 bool held(std::string_view feature, std::string* reason);
+// kiln.hooks' entry detours (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md "Entry detours land where a function
+// starts"): true when a function starts at live address `a` by the exe's exception table (services/hooks_fingerprint.h
+// entry_of: the begin of a function's first part, or where a leaf function without unwind data sits). Otherwise false,
+// with `why` in words, also when it cannot be decided: `a` not in the exe's code, or an exe without an exception table
+// (the safe side). The byte before `a` is the exe file's when its code is in use. Any thread, after load_and_resolve.
+bool function_start(uintptr_t live_addr, std::string* why);
+// Session holds (since 0.2.0-dev.32.14): kiln.hooks refused an entry detour at live address `a` (function_start said no
+// on a sigdb symbol). Every feature of the core definitions and of each loaded fragment that names a symbol resolved to
+// `a` (core or fragment), and "sig/<symbol>" of each described one, is held until the process ends, with `reason`: it
+// answers false in feature() and any_feature(), held() gives the reason, failed_features() lists it once,
+// fragment_features() marks it, write_report's "held" names it. set_holds leaves these alone; a fragment loaded again is
+// a new resolve without them. kiln.log names each feature newly held once ("hold: feature <name> is off for this
+// session: <reason>"). Returns what it newly held, for kiln.caps' rows. Any thread.
+struct SessionHolds {
+    std::vector<std::string> features;   // core features newly held
+    std::vector<std::string> fragments;  // ids of the fragments with a feature newly held
+};
+SessionHolds hold_at(uintptr_t live_addr, const std::string& reason);
 // The measured-build qualification of a core feature (since 0.2.0-dev.32.6): the game builds its code was measured on,
 // as data in its definition, each with the values its constants were measured at there:
 //   "qualification": {"side": ..., "level": "static", "builds": [{"exe_sha256": <hex>, "steam_build": N,
@@ -83,12 +103,13 @@ bool load_fragment(std::string_view id, const std::filesystem::path& file, const
 bool unload_fragment(std::string_view id);
 // The features of fragment `id` as capability rows (kiln.caps, caps::fragment_rows): "sig/<symbol>" for every symbol
 // the fragment describes, then its own features. `ok` as feature() answers; when off, `problem` is the first piece that
-// failed as feature_problem() words it ("symbol <name>: <reason>", "constant <name>: <reason>"). Empty when no
-// fragment `id` is loaded.
+// failed as feature_problem() words it ("symbol <name>: <reason>", "constant <name>: <reason>"), or for a feature
+// held for the session (hold_at) the hold's reason, which `held` carries too. Empty when no fragment `id` is loaded.
 struct FeatureRow {
     std::string name;
     bool ok = false;
     std::string problem;
+    std::string held;  // since 0.2.0-dev.32.14: not empty = held for the session (hold_at), with this reason
 };
 std::vector<FeatureRow> fragment_features(std::string_view id);
 // Core first, then the fragment named by the part before the first '/'.

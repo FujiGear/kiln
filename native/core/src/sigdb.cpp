@@ -479,6 +479,44 @@ hooks::fp::Fingerprint fingerprint_of(uintptr_t live_addr) {
     return hooks::fp::compute(r, live_addr);
 }
 
+// function_start (sigdb.h) against a given exception table and code view (the host tests give their own).
+bool function_start_in(const hooks::fp::Pdata* p, const pe::CodeView& cv, uintptr_t a, std::string* why) {
+    const ImageInfo& img = image();
+    auto no = [&](std::string text) {
+        if (why) *why = std::move(text);
+        return false;
+    };
+    const std::string at = a >= img.base && a - img.base < img.size ? "rva " + hex(static_cast<int64_t>(a - img.base))
+                                                                     : "address " + hex(static_cast<int64_t>(a));
+    const auto text = reinterpret_cast<uintptr_t>(img.text);
+    if (!img.text || a < text || a - text >= img.text_size) return no(at + " is not in the exe's code (.text)");
+    const std::string no_table = "the exe has no exception table (.pdata), so Kiln cannot tell where its functions start";
+    if (!p) return no(no_table);
+    int before = -1;
+    if (a > text) {
+        // the file's byte when its code is in use: another engine may have written the live one
+        const uint8_t* b = cv.to_scan(a - 1);
+        before = b ? *b : *reinterpret_cast<const uint8_t*>(a - 1);
+    }
+    const uint64_t rva = a - img.base;
+    uint64_t fn = 0;
+    switch (hooks::fp::entry_of(*p, rva, before, &fn)) {
+        case hooks::fp::Entry::Start:
+        case hooks::fp::Entry::Leaf: return true;
+        case hooks::fp::Entry::Inside:
+            return no(at + " is " + hex(static_cast<int64_t>(rva - fn)) + " bytes into the function at rva " +
+                      hex(static_cast<int64_t>(fn)) + ", not where a function starts (the exe's exception table)");
+        case hooks::fp::Entry::Part:
+            return no(at + " begins a later part of the function at rva " + hex(static_cast<int64_t>(fn)) +
+                      ", not where a function starts (the exe's exception table)");
+        case hooks::fp::Entry::Between:
+            return no(at + " is in no function of the exe's exception table and not where a function without one starts "
+                           "(on a 16-byte boundary behind int3 or ret padding)");
+        case hooks::fp::Entry::NoTable: break;
+    }
+    return no(no_table);
+}
+
 const char* sig_status_name(SigStatus s) {
     switch (s) {
         case SigStatus::Match: return "match";
@@ -848,6 +886,7 @@ public:
     }
     bool feature(std::string_view name) const {
         if (!held_.empty() && held_.find(name) != held_.end()) return false;  // the build record holds it (set_holds)
+        if (session_.find(name, nullptr)) return false;                        // kiln.hooks refused its entry detour
         if (const SigDef* d = sig_feature(name)) return d->status == SigStatus::Match;
         // "qualified/<feature>" (sigdb.h): the feature is on and the running build is one it was measured on
         if (name.substr(0, kQualifiedFeature.size()) == kQualifiedFeature) {
@@ -883,9 +922,27 @@ public:
     }
     bool held(std::string_view name, std::string* reason) const {
         const auto it = held_.find(name);
-        if (it == held_.end()) return false;
+        if (it == held_.end()) return session_.find(name, reason);
         if (reason) *reason = it->second;
         return true;
+    }
+    // The symbols (not probes) resolved to exactly `a`, by name.
+    std::vector<std::string> names_at(uintptr_t a) const {
+        std::vector<std::string> v;
+        for (auto& [n, r] : symbols_)
+            if (r.ok && n[0] != '@' && static_cast<uintptr_t>(r.value) == a) v.push_back(n);
+        return v;
+    }
+    // Session holds (sigdb.h hold_at) for these definitions: every feature naming one of `symbols`, and "sig/<symbol>" of
+    // each described one. Returns the names newly held (a name held already keeps its first reason).
+    std::vector<std::string> hold_symbols(const std::vector<std::string>& symbols, const std::string& reason) {
+        auto named = [&](const std::string& s) { return std::find(symbols.begin(), symbols.end(), s) != symbols.end(); };
+        std::vector<std::string> names;
+        for (const FeatureDef& f : features_)
+            if (std::any_of(f.symbols.begin(), f.symbols.end(), named)) names.push_back(f.name);
+        for (auto& [n, d] : sigs_)
+            if (named(n)) names.push_back(std::string(kSigFeature) + n);
+        return session_.add(names, reason);
     }
     // The measured-build qualification of a feature (sigdb.h qualified). A feature defined twice is judged by its last
     // definition, as resolve() does.
@@ -931,10 +988,11 @@ public:
     std::vector<std::string> failed_features() const {
         std::vector<std::string> v;
         for (auto& [n, ok] : feature_ok_)
-            if (!ok || held_.count(n)) v.push_back(n);
-        for (auto& [n, d] : sigs_)
-            if (d.status != SigStatus::Match || held_.count(std::string(kSigFeature) + n))
-                v.push_back(std::string(kSigFeature) + n);
+            if (!ok || held_.count(n) || session_.find(n, nullptr)) v.push_back(n);
+        for (auto& [n, d] : sigs_) {
+            const std::string f = std::string(kSigFeature) + n;
+            if (d.status != SigStatus::Match || held_.count(f) || session_.find(f, nullptr)) v.push_back(f);
+        }
         return v;
     }
     double ms() const { return ms_; }
@@ -1036,6 +1094,8 @@ public:
         // the build record's holds (set_holds): "features" above stay what resolved (build_record.py collect compares
         // them with the offline resolve); what the record keeps off is here, with its reason
         for (auto& [n, why] : held_) doc["held"][n] = why;
+        for (auto& [n, why] : session_.all())  // the session's (hold_at), when the report is written after one
+            if (!held_.count(n)) doc["held"][n] = why;
         for (auto& [n, d] : sigs_) {
             json j;
             j["status"] = sig_status_name(d.status);
@@ -1111,6 +1171,48 @@ private:
     std::map<std::string, Resolved> constants_;
     std::map<std::string, bool> feature_ok_;
     std::map<std::string, std::string, std::less<>> held_;  // the build record's holds: feature -> reason (set_holds)
+    // The session's holds (hold_at): feature -> reason. Added on any thread at any time, so guarded, unlike held_ (set
+    // once at boot, before any reader). Moves with the resolver.
+    struct SessionHeld {
+        mutable std::mutex mutex;
+        std::atomic<bool> any{false};
+        std::map<std::string, std::string, std::less<>> reasons;
+
+        SessionHeld() = default;
+        SessionHeld(SessionHeld&& o) { take(o); }
+        SessionHeld& operator=(SessionHeld&& o) {
+            if (this != &o) take(o);
+            return *this;
+        }
+        void take(SessionHeld& o) {
+            std::scoped_lock lock(mutex, o.mutex);
+            reasons = std::move(o.reasons);
+            o.reasons.clear();
+            any.store(!reasons.empty(), std::memory_order_release);
+            o.any.store(false, std::memory_order_release);
+        }
+        bool find(std::string_view name, std::string* reason) const {
+            if (!any.load(std::memory_order_acquire)) return false;
+            std::lock_guard lock(mutex);
+            const auto it = reasons.find(name);
+            if (it == reasons.end()) return false;
+            if (reason) *reason = it->second;
+            return true;
+        }
+        std::vector<std::string> add(const std::vector<std::string>& names, const std::string& reason) {
+            std::vector<std::string> added;
+            std::lock_guard lock(mutex);
+            for (const std::string& n : names)
+                if (reasons.emplace(n, reason).second) added.push_back(n);
+            if (!reasons.empty()) any.store(true, std::memory_order_release);
+            return added;
+        }
+        std::map<std::string, std::string, std::less<>> all() const {
+            std::lock_guard lock(mutex);
+            return reasons;
+        }
+    };
+    SessionHeld session_;
     // Captures keyed by strategy tag ("name.find[i]"), overwritten on re-evaluation so a strategy never votes twice.
     struct Capture {
         std::string name;
@@ -1415,6 +1517,24 @@ bool feature_problem(std::string_view feature, std::string* name, std::string* t
 }
 std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds) { return g_core.set_holds(holds); }
 bool held(std::string_view feature, std::string* reason) { return g_core.held(feature, reason); }
+bool function_start(uintptr_t live_addr, std::string* why) { return function_start_in(fp_pdata(), code(), live_addr, why); }
+SessionHolds hold_at(uintptr_t live_addr, const std::string& reason) {
+    SessionHolds out;
+    auto logged = [&](const std::vector<std::string>& names) {
+        for (const std::string& f : names) KLOG_W("hold: feature %s is off for this session: %s", f.c_str(), reason.c_str());
+        return !names.empty();
+    };
+    std::vector<std::string> symbols = g_core.names_at(live_addr);
+    std::lock_guard lock(g_frag_mutex);
+    for (auto& [id, res] : g_fragments)
+        for (std::string& n : res->names_at(live_addr)) symbols.push_back(std::move(n));
+    if (symbols.empty()) return out;
+    out.features = g_core.hold_symbols(symbols, reason);
+    logged(out.features);
+    for (auto& [id, res] : g_fragments)
+        if (logged(res->hold_symbols(symbols, reason))) out.fragments.push_back(id);
+    return out;
+}
 bool qualified(std::string_view feature, std::string* why) { return g_core.qualified(feature, why); }
 double resolve_ms() { return g_ms; }
 void write_report(const std::filesystem::path& file) { g_core.write_report(file); }
@@ -1455,7 +1575,9 @@ std::vector<FeatureRow> fragment_features(std::string_view id) {
     for (std::string& n : names) {
         FeatureRow row;
         row.ok = r.feature(n);
-        if (!row.ok) {
+        if (!row.ok && r.held(n, &row.held)) {
+            row.problem = row.held;  // the session holds it (hold_at); a fragment has no record holds
+        } else if (!row.ok) {
             std::string name, text;
             bool constant = false;
             row.problem = r.feature_problem(n, &name, &text, &constant)
