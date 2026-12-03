@@ -72,7 +72,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/players_test.cpp" "$here/../src/api_players.cpp" "$here/../src/players_model.cpp" "$here/../src/api_events.cpp" \
     -o "$out/players_test"
-for mode in "" unavailable goes-off no-types no-mods; do "$out/players_test" $mode; done
+for mode in "" host unavailable goes-off no-types no-mods; do "$out/players_test" $mode; done
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
     "$here/text_test.cpp" "$here/../src/api_text.cpp" -o "$out/text_test"

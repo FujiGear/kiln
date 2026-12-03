@@ -12,8 +12,10 @@
 // On Kiln:
 //  - the players are kiln.players' (its last server-world scan): in game, the record's account, ready =
 //    KILN_PLAYER_IN_GAMEPLAY (PlayerInput.fromClientIsReadyForGameplay) where kiln.players read it, else ready (EMF's
-//    rule for a player without PlayerInput), the host's own player (kiln.client's local player) ready at once, the name
-//    as player_name gives it. kiln.players says whether this build can read the field (the capability row
+//    rule for a player without PlayerInput), the name as player_name gives it. The host (the local player on a hosted
+//    world: kiln.client's session HOST and local player) is ready at once, EMF's rule, whatever kiln.players' flag says
+//    for them: a hosted game always announces its host. That is this adapter's policy alone; the flag in kiln.players
+//    stays as the game says. kiln.players says whether this build can read the field (the capability row
 //    players.gameplay): where it cannot, no player event comes at all (a "joined" while a game still loads would break
 //    the contract) and on_player answers false with the row's reason; while the row is pending, the list is not read.
 //  - the world's load: kiln.saves' LOADED event (poll_saves, the server world's Pre: players_world_loaded).
@@ -133,6 +135,16 @@ bool gameplay_known() {
     return state == KILN_CAP_AVAILABLE;
 }
 
+// The host's entity: the local player on a hosted world (kiln.client: session HOST, the server world runs in this game;
+// its ids are the client world's), else 0 (a dedicated server has no host; nor has a hosted game whose local player
+// is not known yet: the host is then ready as anyone is, and at once from the read that knows them).
+uint32_t hosting_player() {
+    if (!S.client || !S.client->state) return 0;
+    KilnClientState c{};
+    c.size = sizeof c;
+    return S.client->state(&c) == KILN_OK && c.session == KILN_SESSION_HOST ? c.local_player : 0;
+}
+
 std::optional<std::vector<players::Seen>> read_players(EmfWorld* w) {
     if (!gameplay_known()) return std::nullopt;
     KilnPlayer p[KILN_PLAYERS_MAX_SLOTS];
@@ -140,7 +152,7 @@ std::optional<std::vector<players::Seen>> read_players(EmfWorld* w) {
     const KilnResult rc = S.players->list(KILN_PLAYERS_LIST_IN_GAME, p, KILN_PLAYERS_MAX_SLOTS, &n);
     if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) return std::nullopt;
     const EmfApi* t = api_table();
-    const uint32_t host = t->local_player ? t->local_player() : 0;
+    const uint32_t host = hosting_player();
     std::vector<players::Seen> out;
     for (uint32_t i = 0; i < n && i < KILN_PLAYERS_MAX_SLOTS; ++i) {
         if (p[i].state != KILN_PLAYER_IN_GAME || !p[i].entity) continue;
@@ -148,6 +160,7 @@ std::optional<std::vector<players::Seen>> read_players(EmfWorld* w) {
         s.entity = p[i].entity;
         s.account = p[i].account_id;
         s.host = host != 0 && s.entity == host;
+        // ready: the host at once (whatever the flag says for them); anyone else by the flag where it was read
         const bool read = p[i].flags & KILN_PLAYER_HAS_GAMEPLAY;
         s.ready = s.host || !read || (p[i].flags & KILN_PLAYER_IN_GAMEPLAY);
         char name[65] = {};  // a connection's name is 1-64 bytes: read whole (EMF)

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Host test of kiln-emf's v28 on_player (api_players.cpp, players_model.cpp) through the production event relay
-// (api_events.cpp) with fake kiln.players, kiln.caps, kiln.types and kiln.world: no game, no Wine.
+// (api_events.cpp) with fake kiln.players, kiln.caps, kiln.types, kiln.world and kiln.client: no game, no Wine.
 //   players_test              the roster as EMF's: nothing before the load, everyone 1 s after the first step that
 //                             follows it (the host first), readiness, the 250 ms reads, a late callback's introduction,
 //                             deaths with their killers (the step's hits first, 10 s, not themselves), left and back as
 //                             another entity, a faulting callback, a new session (nobody leaves, an old load arms nothing)
+//   players_test host         the host (the local player on a hosted world) joins at once whatever kiln.players'
+//                             gameplay flag says for them; not known as the local player yet: waits as anyone, joins
+//                             at the read that knows them; a dedicated server has no host
 //   players_test unavailable  this build cannot tell when a player's game is ready (players.gameplay off): refused
 //   players_test goes-off     the row turns unavailable after a callback was taken: no events, the mod is told why
 //   players_test no-types     no reflected EntityDiedEvent / HitEvent fields: joined and left come, "died" does not
@@ -104,13 +107,11 @@ uint32_t type_size(uint32_t hash) {
 std::string format(const char*, ...) { return {}; }
 const void* component_of(EmfWorld*, uint32_t, uint32_t, uint64_t*) { return nullptr; }
 
-// the rest of the table: local_player (kiln.client's) and player_name (kiln.chat's, then kiln.players')
-static uint32_t host_entity = 1;
+// the rest of the table: player_name (kiln.chat's, then kiln.players')
 static std::map<uint32_t, std::string> names;
 const EmfApi* api_table() {
     static EmfApi t = [] {
         EmfApi x{};
-        x.local_player = [] { return host_entity; };
         x.player_name = [](EmfWorld*, uint32_t id, char* buf, uint32_t size) {
             if (buf && size) buf[0] = 0;
             auto it = names.find(id);
@@ -139,6 +140,12 @@ struct Listed {
 static std::vector<Listed> players_now;
 static int list_calls = 0;
 static KilnPlayersApi players_api{};
+// kiln.client: a hosted world (session HOST) whose local player is entity 1, as its state() says it (the local player
+// only in a game, hosted or joined)
+static uint32_t client_side = KILN_SIDE_CLIENT, client_session = KILN_SESSION_HOST;
+static uint32_t host_entity = 1;
+static bool local_known = true;
+static KilnClientApi client_api{};
 // kiln.caps: the row players.gameplay
 static uint32_t gameplay_state = KILN_CAP_PENDING;
 static bool gameplay_row = true;
@@ -289,6 +296,18 @@ static void setup(KilnApi& api, KilnWorldApi& world) {
         return *n > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
     };
     S.players = &players_api;
+    client_api.header.size = sizeof client_api;
+    client_api.state = [](KilnClientState* out) -> KilnResult {
+        if (!out || out->size < sizeof(KilnClientState)) return KILN_ERR_INVALID_ARGUMENT;
+        *out = KilnClientState{};
+        out->size = sizeof *out;
+        out->side = client_side;
+        out->session = client_session;
+        const bool in_game = client_session == KILN_SESSION_HOST || client_session == KILN_SESSION_REMOTE;
+        out->local_player = in_game && local_known ? host_entity : 0;
+        return KILN_OK;
+    };
+    S.client = &client_api;
     caps.header.size = sizeof caps;
     caps.find = [](KilnStr n, KilnCapRow* out) -> KilnResult {
         if (std::string(n.ptr, n.len) != "players.gameplay" || !gameplay_row) return KILN_ERR_NOT_FOUND;
@@ -423,6 +442,63 @@ static void test_roster(EmfApi& t) {
     CHECK(unsupported_calls == 0);
 }
 
+// ---- the host: ready at once on a hosted world, whatever kiln.players' gameplay flag says for them ----
+static void test_host(EmfApi& t) {
+    CHECK(t.on_player(&cb_a, nullptr));
+    players_on_ready(true);
+    events_on_ready();
+    players_after_ready();
+    gameplay_state = KILN_CAP_AVAILABLE;
+
+    // a hosted world: kiln.players reads the host (1) and another player (2) as not in gameplay yet
+    players_now = {{2, 0x22, KILN_PLAYER_HAS_GAMEPLAY}, {1, 0x11, KILN_PLAYER_HAS_GAMEPLAY}};
+    players_world_loaded();
+    uint64_t ms = 1000;
+    step(ms);
+    step(ms += 1000);
+    CHECK(list_calls == 1 && got_a.ev.size() == 1);
+    if (got_a.ev.size() == 1)
+        CHECK(is(got_a.ev[0], EMF_PLAYER_JOINED, 1, 0x11) && got_a.ev[0].host == 1 && std::string(got_a.ev[0].name) == "Host");
+    // the flag never turns on for the host: joined once, and no more; 2 waits for theirs
+    for (int i = 0; i < 40; ++i) step(ms += 250);
+    CHECK(list_calls == 41 && got_a.ev.size() == 1 && !(players_now[1].flags & KILN_PLAYER_IN_GAMEPLAY));
+    players_now[0].flags |= KILN_PLAYER_IN_GAMEPLAY;
+    step(ms += 250);
+    CHECK(got_a.ev.size() == 2 && is(got_a.ev.back(), EMF_PLAYER_JOINED, 2, 0x22) && got_a.ev.back().host == 0);
+    // the host's flag turning on later changes nothing
+    players_now[1].flags |= KILN_PLAYER_IN_GAMEPLAY;
+    step(ms += 250);
+    CHECK(got_a.ev.size() == 2);
+
+    // a hosted game whose local player kiln.client does not know yet: the host waits as anyone, then joins as the host
+    session = 2;
+    local_known = false;
+    players_now = {{1, 0x11, KILN_PLAYER_HAS_GAMEPLAY}};
+    players_world_loaded();
+    step(ms = 20000);
+    step(ms += 1000);
+    step(ms += 250);
+    CHECK(got_a.ev.size() == 2);
+    local_known = true;
+    step(ms += 250);
+    CHECK(got_a.ev.size() == 3 && is(got_a.ev.back(), EMF_PLAYER_JOINED, 1, 0x11) && got_a.ev.back().host == 1);
+
+    // a dedicated server: no host; a player read as not in gameplay waits for their flag
+    session = 3;
+    client_side = KILN_SIDE_SERVER;
+    client_session = KILN_SESSION_DEDICATED;
+    players_now = {{1, 0x11, KILN_PLAYER_HAS_GAMEPLAY}};
+    players_world_loaded();
+    step(ms = 40000);
+    step(ms += 1000);
+    for (int i = 0; i < 4; ++i) step(ms += 250);
+    CHECK(got_a.ev.size() == 3);
+    players_now[0].flags |= KILN_PLAYER_IN_GAMEPLAY;
+    step(ms += 250);
+    CHECK(got_a.ev.size() == 4 && is(got_a.ev.back(), EMF_PLAYER_JOINED, 1, 0x11) && got_a.ev.back().host == 0);
+    CHECK(unsupported_calls == 0);
+}
+
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
     KilnApi api{};
@@ -437,6 +513,8 @@ int main(int argc, char** argv) {
     }
     if (mode.empty()) {
         test_roster(t);
+    } else if (mode == "host") {
+        test_host(t);
     } else if (mode == "unavailable") {
         gameplay_state = KILN_CAP_UNAVAILABLE;
         CHECK(!t.on_player(&cb_a, nullptr) && unsupported_fns.count("on_player") == 1);
