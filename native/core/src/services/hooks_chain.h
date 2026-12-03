@@ -63,6 +63,17 @@ struct Env {
 bool init(const Env& env);   // false: no thread-local slot (the engine stays unavailable)
 bool ready();
 
+// Entry detours land where a function starts (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md). The host's check is
+// asked before an entry link (raw, structured, v1 or typed; never a mid link) on a target inside the exe
+// ([Env::image_lo, image_hi)) is written. False = refused: the install returns KILN_ERR_UNAVAILABLE, nothing is
+// written, `why` is this thread's entry_refusal() and is logged once per address. Production (boot.cpp, after the
+// resolve): sigdb's exception-table check, which also holds the features of the symbol there. Null (the default): no
+// check. Any thread; the check runs outside the registry mutex and may take other locks.
+using EntryCheck = bool (*)(uintptr_t target, std::string* why);
+void set_entry_check(EntryCheck check);
+// Why this thread's last install was refused by the entry check; empty when it was not (cleared by every install).
+const std::string& entry_refusal();
+
 KilnResult install_raw(KilnOwner owner, uintptr_t target, const Order& order, void* fn, void** original,
                        KilnHandle* out);
 KilnResult install_structured(KilnOwner owner, uintptr_t target, const Order& order, uint32_t arg_count,

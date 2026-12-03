@@ -52,4 +52,15 @@ need(re.search(r"for \(const auto& feature : sigdb::failed_features\(\)\)\s*if \
      is not None, "the 'unavailable on this build' lines leave out held features (named once by the gate)")
 need(re.search(r"gates::set_build_holds\(rows\);\s*caps::holds_changed\(\);", code) is not None,
      "gate_holds hands the set to the gate and has kiln.caps rebuild the gate rows")
+# Since 0.2.0-dev.32.14 (pr-q3): entry detours land where a function starts. The hooks engine asks boot's entry_check
+# from right after the resolve and its holds, before the tick hook, the services and every mod's hook; a refused symbol's
+# features are held for the session and their rows (core and fragment) follow (caps_test session_holds runs those steps).
+e = at("hooks::chain::set_entry_check(&entry_check);")
+need(0 <= g2 < e < at("tick::install()") and e < at("svc::init_all()") and body.count("set_entry_check(") == 1,
+     "the entry check is wired once, after the resolve and its holds, before the tick hook and the services")
+fn = code[code.find("static bool entry_check("):]
+fn = fn[:fn.find("\n}\n")]
+need(fn.find("sigdb::function_start(target") < fn.find("sigdb::symbol_name_at(target)") < fn.find("sigdb::hold_at(target") and
+     "caps::features_changed(held.features)" in fn and "caps::fragment_rows(id)" in fn and fn.count("return false;") == 1,
+     "entry_check refuses only a sigdb symbol that is no function start, holds its features and has their rows follow")
 PY
