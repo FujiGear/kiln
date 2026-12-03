@@ -1,0 +1,54 @@
+{
+  "about": "Input of tools/readme/nexus_stats.py: which Enshrouded mods on Nexus Mods count as Kiln mods, and the README's mod tables (names: shorter names for our own mods; blurbs: their one-line descriptions; summaries: a line for another mod whose Nexus summary does not say what it does). A Kiln mod is a published Enshrouded mod (not Kiln itself) that (1) lists Kiln (Nexus mod 301) as a requirement on Nexus, (2) says Kiln in its title or summary, (3) says on its page that it needs Kiln or is built for it (the script's description rule), or (4) is listed under include below (it ships a Kiln edition next to other ones). exclude names mods the rules would catch by mistake (a kiln is also a crafting station). Ids are Nexus mod ids. Review the script's 'to review' lines after a run and add each id to include or exclude.",
+  "game": {
+    "domain": "enshrouded",
+    "id": 5811
+  },
+  "kiln": 301,
+  "own": [
+    355,
+    353,
+    369,
+    375,
+    311,
+    438,
+    419
+  ],
+  "names": {
+    "375": "Dressed to Kill",
+    "419": "Kilnwarden"
+  },
+  "blurbs": {
+    "355": "Walk and the loot comes to you: items, rocks, plants, ripe crops and chests. Quest items stay for you.",
+    "353": "16 Flame Altars at every Flame level, so you can found every base from day one.",
+    "369": "Keeps your production stations stocked from your Magic chests and stops them when you have enough.",
+    "375": "One key holsters your weapon on your hip or back and draws it again. Controllers too.",
+    "311": "A watering can with 1,000 charges (10x the game's) that fills and pours 4x faster.",
+    "438": "Binds your chests to one searchable ledger. Move items between storage and your backpack.",
+    "419": "Run your dedicated server from any browser: players, live map, commands, schedules and mod updates."
+  },
+  "summaries": {
+    "330": "Crafting stations such as the smelter, kiln, tannery and loom work faster. You choose the speed."
+  },
+  "libraries": [
+    377
+  ],
+  "include": {
+    "263": "Endless Chests: ships a Kiln edition with its own install steps",
+    "449": "More Flame Alters (MicDrop7): ships a dedicated-server build for Kiln",
+    "453": "Move Full Chests: ships a dedicated-server build for Kiln"
+  },
+  "exclude": {
+    "79": "EMBER: a Kiln version is announced, not released yet",
+    "188": "XHL native mod, no longer maintained; its page points to the Kiln version",
+    "215": "Craft From Stations (EML): 'kiln' is the crafting station",
+    "236": "XHL-Core: the native core; its page points to XHL-Kiln-Core",
+    "242": "EnshroudedVRM: a standalone mod that runs next to Kiln, with an optional install helper",
+    "261": "Solo Toolkit: 'kilns' is the crafting station",
+    "326": "Quest Desync Fixer: names Kiln in its credits",
+    "336": "Survivor Crafting Anywhere: says it works next to Kiln mods",
+    "361": "Smart Workshop: 'kilns' is the crafting station",
+    "455": "Native Tweaks: names Kiln in its credits"
+  },
+  "featured": 12
+}
