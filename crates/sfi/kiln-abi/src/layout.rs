@@ -5726,7 +5726,17 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesNoClip, skipped) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesNoClip, total) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesNoClip, faults) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesApi>() == 80);
+    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesLanding>() == 32);
+    assert!(core::mem::align_of::<crate::services::kiln_rules::KilnRulesLanding>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesLanding, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesLanding, flags) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesLanding, entity) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesLanding, world_kind) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesLanding, teleports) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesLanding, hooks) == 20);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesLanding, rules_flags) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesLanding, fall_speed) == 28);
+    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesApi>() == 88);
     assert!(core::mem::align_of::<crate::services::kiln_rules::KilnRulesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, set) == 8);
@@ -5738,6 +5748,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, creative) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, noclip) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, set_by) == 72);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, landing) == 80);
     assert!(core::mem::size_of::<crate::services::kiln_saves::KilnSaveEvent>() == 88);
     assert!(core::mem::align_of::<crate::services::kiln_saves::KilnSaveEvent>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSaveEvent, size) == 0);
