@@ -118,7 +118,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
         {
             sources.Add(read());
         }
-        catch (Exception e) when (e is InvalidDataException or JsonException or InvalidOperationException or FormatException or KeyNotFoundException)
+        catch (Exception e) when (e is InvalidDataException or JsonException or InvalidOperationException or FormatException or KeyNotFoundException or ArgumentException)
         {
             sources.Add(new KnowledgeCategorySource(name, false, 0, e.Message));
         }
@@ -471,11 +471,13 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
         var batch = RegistryReads.AdvancedMany(ItemView, null, ["itemId"], out var why) ?? throw new InvalidDataException($"the {ItemView} view did not read: {why}");
         var n = 0;
         foreach (var row in batch.Rows)
-            if (row.Missing is null && ViewJson.U32(row.Node(0)) is var id and not 0)
-            {
-                build.Id(id, KnowledgeCategory.Item, $"item {row.Id}");
-                n++;
-            }
+        {
+            var id = ViewJson.U32(row.Node(0));
+            if (row.Missing is not null || id == 0)
+                throw new InvalidDataException($"{ItemView}[{row.Id}].itemId did not read: {row.Missing ?? row.Reason(0) ?? "no nonzero id"}");
+            build.Id(id, KnowledgeCategory.Item, $"item {row.Id}");
+            n++;
+        }
         if (n == 0) throw new InvalidDataException($"no {ItemView} entry's itemId read");
         return new KnowledgeCategorySource("items", true, n, $"the {ItemView} view");
     }

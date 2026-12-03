@@ -44,7 +44,7 @@ public enum KnowledgeCategory : uint
     ElixirWell = 1 << 6,
     /// <summary>Read by the game's Ancient Obelisk achievement queries (an obelisk read).</summary>
     Obelisk = 1 << 7,
-    /// <summary>Read by a lore page's visibility requirement in the journal (a lore document page found).</summary>
+    /// <summary>Read by a lore page's requirements in the journal (visible, done or progress).</summary>
     Lore = 1 << 8,
     /// <summary>Read or set by the journal's collections (item sets): an entry's completion, a hint, a set's unlock or
     /// completion, a set's reward.</summary>
@@ -61,23 +61,23 @@ public enum KnowledgeCategory : uint
     Recipe = 1 << 14,
 }
 
-/// <summary>Where the categories stand (<see cref="KnowledgeCategoryReport.State"/>).</summary>
+/// <summary>Where the categories stand (<see cref="KnowledgeCategoryReport.State"/>). Since 0.2.0-dev.32.13.</summary>
 public enum KnowledgeCategoryState
 {
     /// <summary>Being read (the first ask starts it; it waits for the registry views and the world's knowledge objects).</summary>
     Reading = 0,
     /// <summary>Every source read.</summary>
     Ready = 1,
-    /// <summary>Read, but some sources did not: their categories are missing (<see cref="KnowledgeCategoryReport.Sources"/>).</summary>
+    /// <summary>Read, but some sources did not fully read: categories may be missing (<see cref="KnowledgeCategoryReport.Sources"/>).</summary>
     Partial = 2,
     /// <summary>Not available here (<see cref="KnowledgeCategoryReport.Reason"/>).</summary>
     Off = 3,
 }
 
-/// <summary>One source of the categories and how it read.</summary>
+/// <summary>One source of the categories and how it read. Since 0.2.0-dev.32.13.</summary>
 /// <param name="Name">The source: <c>journal quests</c>, <c>journal lore</c>, <c>journal collections</c>, <c>dialogue</c>,
-/// <c>skill points</c>, <c>world places</c>, <c>named queries</c>, <c>achievements</c>, <c>items</c>, <c>recipes</c>.</param>
-/// <param name="Read">True when it read.</param>
+/// <c>journal hints</c>, <c>skill points</c>, <c>world places</c>, <c>named queries</c>, <c>achievements</c>, <c>items</c>, <c>recipes</c>.</param>
+/// <param name="Read">True when it fully read. A failed source may still have supplied some ids before it failed.</param>
 /// <param name="Entries">How many entries it gave (quests, pages, lines, rewards, ...).</param>
 /// <param name="Detail">What it read, or why it did not.</param>
 public sealed record KnowledgeCategorySource(string Name, bool Read, int Entries, string Detail)
@@ -136,7 +136,9 @@ public static unsafe partial class Knowledge
     /// <summary>Completes when the categories are read (<see cref="KnowledgeCategoryState.Ready"/> or
     /// <see cref="KnowledgeCategoryState.Partial"/>) or <see cref="KnowledgeCategoryState.Off"/>, or after
     /// <paramref name="timeout"/> (default 10 minutes; a server's world can take that long to load) with the report of then.
-    /// Any thread; the continuation runs on a pool thread. Since 0.2.0-dev.32.13.</summary>
+    /// Any thread; completion does not marshal back to the tick thread. A timeout ends only this wait, not the shared read;
+    /// there is no cancellation token. The read (including Partial or Off) is retained for this process, not reset on world
+    /// changes; restart after a game update or changes to the source data. Since 0.2.0-dev.32.13.</summary>
     public static Task<KnowledgeCategoryReport> WhenCategorized(TimeSpan? timeout = null)
     {
         KnowledgeCategoryIndex.EnsureStarted();
@@ -226,9 +228,15 @@ internal static class KnowledgeCategoryIndex
 
     public static async Task<KnowledgeCategoryReport> WhenDone(TimeSpan timeout)
     {
-        var done = _done.Task;
-        if (await Task.WhenAny(done, Task.Delay(timeout)).ConfigureAwait(false) == done) return await done.ConfigureAwait(false);
-        return _report;
+        try
+        {
+            // WaitAsync disposes its timeout timer when the shared read wins (including an already completed read).
+            return await _done.Task.WaitAsync(timeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return _report;   // only this wait ended: the process-wide read and the other callers keep going
+        }
     }
 
     /// <summary>The capability row: available once read (also partially), unavailable when off or without the object lists,
@@ -240,7 +248,7 @@ internal static class KnowledgeCategoryIndex
         {
             case KnowledgeCategoryState.Ready:
             case KnowledgeCategoryState.Partial:
-                ServiceCaps.Session(Capability, true, "", "quests.objects");
+                ServiceCaps.Session(Capability, Capabilities.Is("quests.objects"), "knowledge categories: waiting for quests.objects", "quests.objects");
                 break;
             case KnowledgeCategoryState.Off:
                 ServiceCaps.Report(Capability, CapabilityState.Unavailable, CapabilityReason.Faulted, "knowledge categories: " + r.Reason);
@@ -267,6 +275,11 @@ internal static class KnowledgeCategoryIndex
 
     private static void Finish(KnowledgeCategoryReport r)
     {
+        if (r.State == KnowledgeCategoryState.Off)
+        {
+            _unknown = "the categories are unavailable: " + r.Reason;
+            _entries = null;
+        }
         _report = r;
         _done.TrySetResult(r);
         ReportRow();
@@ -410,15 +423,21 @@ internal sealed class KnowledgeCategoryBuilder
 
     private void Walk(QueryRecord q, HashSet<uint> seen, Action<uint> add)
     {
-        if (!seen.Add(q.Id)) return;
-        foreach (var a in q.Actions)
+        // Each query is queued once: cycles terminate, and both work and heap are bounded by the query snapshot,
+        // independent of nesting depth. Recursion here could overflow the process stack on a long acyclic chain.
+        var pending = new Stack<QueryRecord>();
+        if (seen.Add(q.Id)) pending.Push(q);
+        while (pending.TryPop(out var current))
         {
-            var id = a.Query.Id;
-            if (id == 0) continue;
-            if (a.IsSimple) add(id);
-            // a nested query: an action of type Query, or a knowledge action whose requirement is itself a named query
-            else if ((a.Type == QueryAction.NamedQuery || (a.Type == QueryAction.Knowledge && (KnowledgeQueryType)a.Query.Type == KnowledgeQueryType.Extern)) &&
-                     _queries!.TryGetValue(id, out var inner)) Walk(inner, seen, add);
+            foreach (var a in current.Actions)
+            {
+                var id = a.Query.Id;
+                if (id == 0) continue;
+                if (a.IsSimple) add(id);
+                // a nested query: an action of type Query, or a knowledge action whose requirement is itself a named query
+                else if ((a.Type == QueryAction.NamedQuery || (a.Type == QueryAction.Knowledge && (KnowledgeQueryType)a.Query.Type == KnowledgeQueryType.Extern)) &&
+                         _queries!.TryGetValue(id, out var inner) && seen.Add(inner.Id)) pending.Push(inner);
+            }
         }
     }
 

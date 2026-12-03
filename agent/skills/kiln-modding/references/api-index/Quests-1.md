@@ -350,8 +350,8 @@ enum: Unknown, QuestStep, QuestReward, WorldQuestTwin, DialogueLine, DialogueOut
 - `KnowledgeCategorySource(string Name, bool Read, int Entries, string Detail)`
 - `Detail { get; init; } -> string` — What it read, or why it did not.
 - `Entries { get; init; } -> int` — How many entries it gave (quests, pages, lines, rewards, ...).
-- `Name { get; init; } -> string` — The source: `journal quests`, `journal lore`, `journal collections`, `dialogue`, `skill points`, `world places`...
-- `Read { get; init; } -> bool` — True when it read.
+- `Name { get; init; } -> string` — The source: `journal quests`, `journal lore`, `journal collections`, `dialogue`, `journal hints`, `skill points`...
+- `Read { get; init; } -> bool` — True when it fully read.
 
 ## KnowledgeCategoryState `upcoming` — Where the categories stand (`KnowledgeCategoryReport.State`).
 enum: Reading, Ready, Partial, Off

@@ -430,7 +430,11 @@ available. A guard failure during natural play likewise turns the guard off and 
 the objects of one list in some categories, and `Knowledge.Categories` reports the coverage. Flags: one id can be several
 things (the Alchemist's "Shelter" option sets `88b160c1`, the visibility of "Alchemist Needs Shelter": `QuestStep |
 DialogueOutcome`). Server side (the registry views open there); read once per process on a background thread, a few seconds
-after the world loads.
+after the world loads. This is a process-wide snapshot of static source data, not saved world or player state. Switching
+worlds does not re-read it; a Partial or Off result is retained too. Restart after a game update or changes to the source
+registries/resources. `WhenCategorized`'s timeout ends only that caller's wait and returns the current report (which can
+still be Reading); it does not cancel or restart the shared read. There is no cancellation token, and completion does not
+marshal back to the tick thread. The worker gives up waiting for object lists after 30 minutes.
 
 ```csharp
 using Kiln;
@@ -454,7 +458,7 @@ var unknown = Knowledge.ObjectsIn(KnowledgeObjectKind.Player, KnowledgeCategory.
 | `DialogueOutcome` | the same lines' knowledge operations: the ids a line sets |
 | `ShroudRoot`, `ElixirWell` | the `knowledge` registry's `kind` of each skill-point reward (from the game's named queries) |
 | `Obelisk`, `Spire`, `FlameShrine` | the world progress index ([world-progress.md](world-progress.md)): the obelisk achievement queries, each spire's unlock, top and beacon, each shrine's discovery |
-| `Lore` | the journal's lore documents: each page's visibility requirement (tutorial pages and other collections are not counted) |
+| `Lore` | the journal's lore documents: each page's visible, done and progress requirements (tutorial pages and other collections are not counted) |
 | `JournalCollection` | the journal's collections (item sets): each entry's completion, its hints (their requirements lie deeper than a view reads, so Kiln reads them from the same resource through kiln.types' reflection, `ReflectedResources`, and checks their number against the view's), a set's unlock and completion, a set's reward |
 | `Achievement` | `gameKnowledge`'s achievements |
 | `Item`, `Recipe` | the object whose id is an item's (`itemInfo.itemId`) or a recipe's (`recipeRegistry`): the game makes one per item and per recipe |
@@ -462,8 +466,8 @@ var unknown = Knowledge.ObjectsIn(KnowledgeObjectKind.Player, KnowledgeCategory.
 An id no source names is `Unknown`, and `CategoryReason` says so and which sources were read; a categorized id's reason
 names the first source (`quest 0x8755c335 step 1 visible`, `dialogue NPC_Workshop_Alchemist01 dialogOptions[3] sets
 it`, `... via query <name>`) and how many more there are. Nothing is guessed from an id's value or its type. A source that
-does not read leaves its categories out: the report is `Partial` and names it, the ids it would have named stay `Unknown`
-with that reason.
+does not fully read makes the report `Partial` and is named with its reason. Ids already read from that source keep
+their categories; unread ids stay `Unknown` unless another source names them. If no source reads, the report is `Off`.
 
 | Member | Threads | Notes |
 |---|---|---|

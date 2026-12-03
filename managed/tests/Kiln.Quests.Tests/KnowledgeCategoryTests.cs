@@ -144,8 +144,9 @@ public sealed class KnowledgeCategoryTests : IDisposable
             (Collected, KnowledgeQueryType.SimpleFlag, "collection set 0x00007777 entry 1 hint done")];
     }
 
-    private static KnowledgeCategorySources Sources(bool objects = true, KnowledgeCategorySources.HintsSource? hints = null) => new(
-        () => (Queries, Places(), "the world progress index (test)"),
+    private static KnowledgeCategorySources Sources(bool objects = true, KnowledgeCategorySources.HintsSource? hints = null,
+        KnowledgeCategorySources.PlacesSource? places = null) => new(
+        places ?? (() => (Queries, Places(), "the world progress index (test)")),
         (out IReadOnlyList<(uint, KnowledgeObjectFlags)>? w, out IReadOnlyList<(uint, KnowledgeObjectFlags)>? p, out string? off) =>
         {
             w = objects ? World : null;
@@ -251,6 +252,117 @@ public sealed class KnowledgeCategoryTests : IDisposable
         Assert.Equal(KnowledgeCategory.JournalCollection, KnowledgeCategoryIndex.Of(Collected)?.Category);   // the view's part still reads
     }
 
+    private sealed class StackCheckedActions(QueryAction action) : IReadOnlyList<QueryAction>
+    {
+        public int Count => 1;
+        public QueryAction this[int index] => index == 0 ? action : throw new ArgumentOutOfRangeException(nameof(index));
+        public IEnumerator<QueryAction> GetEnumerator()
+        {
+            var walks = new System.Diagnostics.StackTrace().GetFrames().Count(f =>
+                f.GetMethod() is { Name: "Walk", DeclaringType: var type } && type == typeof(KnowledgeCategoryBuilder));
+            Assert.Equal(1, walks);   // count only the walker, not the test runner's own variable-depth stack
+            yield return action;
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public void A_deep_named_query_chain_uses_bounded_call_stack()
+    {
+        var build = new KnowledgeCategoryBuilder();
+        var queries = Enumerable.Range(1, 512).Select(i => new QueryRecord((uint)i, $"query_{i}", 0, false,
+            i < 512 ? [new QueryAction(QueryAction.NamedQuery, "next", new QueryData((uint)i + 1, 0, 0, 0, false))]
+                : new StackCheckedActions(new QueryAction(QueryAction.Knowledge, "leaf", new QueryData(Visible, 1, 0, 1, false))))).ToArray();
+        build.Queries(queries);
+        Assert.Equal([Visible], build.Reads(1));
+    }
+
+    [Fact]
+    public void A_missing_reflected_hint_type_only_makes_hints_partial()
+    {
+        Game();
+        static IReadOnlyList<(uint, KnowledgeQueryType, string)> MissingType(out int hints) =>
+            throw new ArgumentException("unknown type 'keen::JournalRegistryResource'", "type");
+        var r = Read(Sources(hints: MissingType));
+        Assert.Equal(KnowledgeCategoryState.Partial, r.State);
+        Assert.Contains(r.Sources, s => s is { Name: "journal hints", Read: false } && s.Detail.Contains("unknown type", StringComparison.Ordinal));
+        Assert.Equal(KnowledgeCategory.QuestReward, KnowledgeCategoryIndex.Of(Reward)?.Category);
+    }
+
+    [Fact]
+    public void An_unread_item_id_is_partial_not_ready()
+    {
+        Game();
+        _views.Refuse(KnowledgeCategorySources.ItemView, "game:shield", "itemId", RegistryReads.Unavailable, "item id did not read");
+        var r = Read(Sources());
+        Assert.Equal(KnowledgeCategoryState.Partial, r.State);
+        Assert.Contains(r.Sources, s => s is { Name: "items", Read: false });
+        Assert.Equal(KnowledgeCategory.Item, KnowledgeCategoryIndex.Of(Item)?.Category);
+    }
+
+    [Fact]
+    public void A_finished_report_does_not_claim_availability_without_object_lists()
+    {
+        Game();
+        Read(Sources());
+        Capabilities.Report("quests.objects", CapabilityState.Available);
+        try
+        {
+            KnowledgeCategoryIndex.ReportRow();
+            Assert.Equal(CapabilityState.Available, Capabilities.Get(KnowledgeCategoryIndex.Capability).State);
+            Capabilities.Report("quests.objects", CapabilityState.Unavailable, CapabilityReason.Faulted, "test lists off");
+            KnowledgeCategoryIndex.ReportRow();
+            var row = Capabilities.Get(KnowledgeCategoryIndex.Capability);
+            Assert.Equal(CapabilityState.Unavailable, row.State);
+            Assert.Contains("test lists off", row.ReasonText, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Capabilities.Reset();
+        }
+    }
+
+    [Fact]
+    public void A_timeout_does_not_cancel_or_restart_the_shared_read()
+    {
+        Game();
+        using var release = new ManualResetEventSlim();
+        var reads = 0;
+        KnowledgeCategoryIndex.Inputs = Sources(places: () =>
+        {
+            Interlocked.Increment(ref reads);
+            if (!release.Wait(TimeSpan.FromSeconds(30))) throw new InvalidOperationException("test read was not released");
+            return (Queries, Places(), "test");
+        });
+        try
+        {
+            var timed = Knowledge.WhenCategorized(TimeSpan.Zero).GetAwaiter().GetResult();
+            Assert.Equal(KnowledgeCategoryState.Reading, timed.State);
+            var waiting = Knowledge.WhenCategorized();
+            Assert.False(waiting.IsCompleted);
+            release.Set();
+            Assert.Equal(KnowledgeCategoryState.Ready, waiting.GetAwaiter().GetResult().State);
+            Assert.Equal(1, reads);
+            Assert.Same(waiting.Result, Knowledge.WhenCategorized().GetAwaiter().GetResult());
+        }
+        finally
+        {
+            release.Set();
+            KnowledgeCategoryIndex.ResetForTests();   // join before disposing the gate, even after an assertion fails
+        }
+    }
+
+    [Fact]
+    public void Completed_waits_do_not_leave_timeout_timers_running()
+    {
+        Game();
+        Read(Sources());
+        var before = System.Threading.Timer.ActiveCount;
+        for (var i = 0; i < 64; i++)
+            Assert.Equal(KnowledgeCategoryState.Ready, Knowledge.WhenCategorized().GetAwaiter().GetResult().State);
+        Assert.InRange(System.Threading.Timer.ActiveCount - before, 0, 1);
+    }
+
     [Fact]
     public void Without_object_lists_the_categories_are_off()
     {
@@ -258,7 +370,8 @@ public sealed class KnowledgeCategoryTests : IDisposable
         var r = Read(Sources(objects: false));
         Assert.Equal(KnowledgeCategoryState.Off, r.State);
         Assert.Contains("quests.objects", r.Reason, StringComparison.Ordinal);
-        Assert.Contains("the categories are not read yet", KnowledgeCategoryIndex.For(Reward).Reason, StringComparison.Ordinal);
+        Assert.Contains("the categories are unavailable", KnowledgeCategoryIndex.For(Reward).Reason, StringComparison.Ordinal);
+        Assert.Contains("quests.objects", KnowledgeCategoryIndex.For(Reward).Reason, StringComparison.Ordinal);
     }
 
     [Fact]
