@@ -1029,6 +1029,7 @@ internal static partial class KilnApis
         "P:Kiln.Assets.Available=kiln.assets", // T != null: Services.Get("kiln.assets")
         "P:Kiln.Blocks.Available=kiln.assets,kiln.gamedata", // via Kiln.Assets.Available; via Kiln.Content.GameDataAvailable
         "P:Kiln.Build.Available=kiln.build", // T != null: Services.Get("kiln.build")
+        "P:Kiln.BuildCursor.Available=client.build_cursor", // [CapabilityGuard("client.build_cursor")]
         "P:Kiln.BuildingInput.Available=client.building_input,kiln.client", // BuildingInputNative.Members != null: Services.Get("kiln.client"); Is("client.building_input")
         "P:Kiln.Chat.Available=kiln.chat", // T != null: Services.Get("kiln.chat")
         "P:Kiln.Client.Available=kiln.client", // T != null: Services.Get("kiln.client")
@@ -1053,6 +1054,7 @@ internal static partial class KilnApis
         "P:Kiln.GameSystems.Available=kiln.types", // t != null: Services.Get("kiln.types")
         "P:Kiln.GameTypes.Available=kiln.types", // table != null: Services.Get("kiln.types")
         "P:Kiln.Gameplay.Available=kiln.gameplay", // GameplayNative.T != null: Services.Get("kiln.gameplay")
+        "P:Kiln.HammerMaterials.Available=gameplay.hammer_material,kiln.gameplay.hammer", // [CapabilityGuard("gameplay.hammer_material")]; HammerNative.T != null: Services.Get("kiln.gameplay.hammer")
         "P:Kiln.Hooks.Available=kiln.hooks", // HooksNative.T != null: Services.Get("kiln.hooks")
         "P:Kiln.ItemCosts.StacksAvailable=items.costs.exact", // StacksOn(): Is("items.costs.exact")
         "P:Kiln.ItemCosts.WearAvailable=items.costs.wear", // WearOn(): Is("items.costs.wear")

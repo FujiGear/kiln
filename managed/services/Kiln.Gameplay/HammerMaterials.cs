@@ -104,8 +104,8 @@ public static unsafe class HammerMaterials
 
     private static ulong Owner => ModContext.CurrentMod?.Owner ?? 0;
 
-    /// <summary>Why <paramref name="cellId"/> is no material the game defines; null when it is one (the game's voxel
-    /// material catalog; a test's own).</summary>
+    /// <summary>Why a cell id is no material the game defines; null when it is one (the game's voxel material catalog; a
+    /// test's own).</summary>
     internal static Func<int, string?> Defined = DefinedByGame;
 
     private static string? DefinedByGame(int cellId)
