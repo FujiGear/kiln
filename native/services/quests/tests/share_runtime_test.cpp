@@ -158,7 +158,11 @@ Registry* setup(Block& block, Registry& reg) {
     L.data_player_map = 0;
     F.player_find = [](const void*, uint32_t) -> const uint8_t* { return nullptr; };
     F.index = [](const void*, const uint32_t*) -> uint64_t { return 0; };
-    F.apply_player = reinterpret_cast<uintptr_t>(+[](void*, void*, const void*, uint64_t) -> uint64_t { return 0; });
+    // the per-player apply queues the player's XP entry for a gain (the guard's detour cuts it back out)
+    F.apply_player = reinterpret_cast<uintptr_t>(+[](void*, void* xp, const void*, uint64_t) -> uint64_t {
+        if (xp) ++static_cast<Sink*>(xp)->list->count;
+        return 0;
+    });
     g_know_ok = g_changes_ok = g_xp_ok = g_world_ok = g_applying = true;
     g_reg_any = reinterpret_cast<uintptr_t>(&reg);
     g_res_any = reinterpret_cast<uintptr_t>(&reg);
@@ -264,10 +268,7 @@ void* fake_reward(void* out, void*, const uint32_t*, void*, uint32_t) {
     for (uint64_t i = 0; i < c.rax && i < 2; ++i) paid += list[i].amount;
     return out;
 }
-void quest_rewards_guarded() {
-    Block block;
-    Registry reg;
-    setup(block, reg);
+void quest_setup() {
     progression.header = {sizeof progression, KILN_PROGRESSION_INTERNAL_VERSION};
     progression.quest_reward = [](KilnEntity p, uint32_t e, const uint32_t* a, const uint8_t*, uint32_t n, uint8_t w) {
         told.player = p, told.entry = e, told.count = n, told.withheld = w, ++told.calls;
@@ -275,8 +276,15 @@ void quest_rewards_guarded() {
     };
     L.quest_amount = offsetof(RewardEntry, amount);
     L.quest_stride = sizeof(RewardEntry);
-    CHECK(g_quest_hook.install(&api, 1, reinterpret_cast<uintptr_t>(&fake_reward), reinterpret_cast<void*>(&hk_quest_reward), "test"));
+    if (!g_quest_hook)  // once: a second install revokes the first link, and the fake kiln.hooks has no revoke
+        CHECK(g_quest_hook.install(&api, 1, reinterpret_cast<uintptr_t>(&fake_reward), reinterpret_cast<void*>(&hk_quest_reward), "test"));
     g_quest_state = 1;
+}
+void quest_rewards_guarded() {
+    Block block;
+    Registry reg;
+    setup(block, reg);
+    quest_setup();
     uint8_t out[8] = {};
     const uint32_t player = 1, quest = 0x77;
     // not guarded: the game pays, kiln.progression gets the entry id for the announcements
@@ -326,6 +334,91 @@ void quest_rewards_guarded() {
     g_quest_state = 0;
     world_reset();
 }
+// guard-fault-release (Kindred Flame review): once the guard is off, whatever turned it off, nothing is withheld any more
+// (its ids go and every withholding path checks that it works), a release is always accepted and new ids are refused.
+void guard_after_faults() {
+    const uint32_t player = 1, quest = 0x77, id = 19, both[2] = {19, 0x77};
+    uint8_t out[8] = {};
+    XpList list;
+    Sink sink{&list};
+    KilnKnowledgeShareStatus st{};
+    {
+        // XP suppression faults (the pending XP list did not validate or could not be cut)
+        Block block;
+        Registry reg;
+        setup(block, reg);
+        xp_setup();
+        quest_setup();
+        CHECK(t_experience_guard(7, player, both, 2) == KILN_OK && g_guard_count == 2);
+        hk_quest_reward(out, nullptr, &player, nullptr, quest);
+        CHECK(paid == 0 && told.withheld == 1);  // working: withheld
+        xp_fault();
+        CHECK(g_guard_count == 0 && g_guard_players == 0);
+        hk_quest_reward(out, nullptr, &player, nullptr, quest);
+        CHECK(paid == 750 && told.withheld == 0);
+        CHECK(t_experience_guard(7, player, nullptr, 0) == KILN_OK);  // the mod can always clear its guard
+        CHECK(t_experience_guard(7, player, &id, 1) == KILN_ERR_UNAVAILABLE);
+        st = {};
+        st.size = sizeof st;
+        CHECK(t_share_status(&st) == KILN_OK && !st.guard && !st.quest_guard && st.guarded_ids == 0);
+        g_xp_faulted = false;
+        world_reset();
+    }
+    {
+        // the in-step apply faults (the game's apply threw under a grant): the guard goes off with it
+        Block block;
+        Registry reg;
+        setup(block, reg);
+        xp_setup();
+        quest_setup();
+        CHECK(t_experience_guard(7, player, both, 2) == KILN_OK);
+        list.count = 2;
+        const uint64_t withheld = g_xp_withheld;
+        hk_apply_player(nullptr, &sink, &id, player);
+        CHECK(list.count == 2 && g_xp_withheld == withheld + 1);  // working: the player's XP entry is cut
+        F.apply_op = [](void*, void*, const void*) { throw 1; };   // a structured exception on Windows
+        Req q;
+        q.r.op = KILN_KNOW_OP_GRANT;
+        q.r.target = player;
+        q.r.id = 0x55;
+        q.type = KILN_KNOW_BOOL;
+        Done d;
+        apply_request(reinterpret_cast<uintptr_t>(&reg), nullptr, q, d);
+        CHECK(!g_changes_ok && d.res.status == KILN_ERR_INTERNAL);
+        CHECK(g_guard_count == 0 && g_guard_players == 0);
+        hk_apply_player(nullptr, &sink, &id, player);
+        CHECK(list.count == 3 && g_xp_withheld == withheld + 1);  // paid
+        hk_quest_reward(out, nullptr, &player, nullptr, quest);
+        CHECK(paid == 750 && told.withheld == 0);
+        CHECK(t_experience_guard(7, player, nullptr, 0) == KILN_OK);
+        CHECK(t_experience_guard(7, player, &id, 1) == KILN_ERR_UNAVAILABLE);
+        world_reset();
+    }
+    {
+        // a part that is off with ids still held (the check alone, not the drop): nothing is withheld, the release clears
+        Block block;
+        Registry reg;
+        setup(block, reg);
+        xp_setup();
+        quest_setup();
+        CHECK(t_experience_guard(7, player, both, 2) == KILN_OK);
+        g_changes_ok = false;
+        list.count = 2;
+        hk_apply_player(nullptr, &sink, &id, player);
+        CHECK(list.count == 3);
+        hk_quest_reward(out, nullptr, &player, nullptr, quest);
+        CHECK(paid == 750 && told.withheld == 0);
+        CHECK(t_experience_guard(7, player, nullptr, 0) == KILN_OK && g_guard_count == 0);
+        // the per-player detour did not install: a release is accepted, ids are refused
+        g_changes_ok = true;
+        g_guard_hook_state = -1;
+        CHECK(t_experience_guard(7, player, nullptr, 0) == KILN_OK);
+        CHECK(t_experience_guard(7, player, &id, 1) == KILN_ERR_UNAVAILABLE);
+        g_guard_hook_state = 1;
+        world_reset();
+    }
+    g_quest_state = 0;
+}
 int main() {
     xp_bounds_and_refusal();
     owner_cleanup();
@@ -333,6 +426,7 @@ int main() {
     left_before_first_shadow();
     admission_world_lifetime();
     quest_rewards_guarded();
+    guard_after_faults();
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

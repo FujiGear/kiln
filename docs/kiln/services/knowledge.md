@@ -416,6 +416,9 @@ is invalid or cannot be cut after the apply, the result is not successful: its r
 was already applied and XP may still be paid. Kiln never guesses a count or rolls back game progress; only XP suppression
 and the experience guard turn off, with a `ShareStatus.Reason`. Ordinary grants and catch-ups without suppression remain
 available. A guard failure during natural play likewise turns the guard off and leaves the game's own operation intact.
+Once the guard is off, whatever turned it off, nothing is withheld any more (knowledge XP and quest rewards pay, every
+mod's guarded ids are dropped), and `WithholdExperience` with an empty list (a release) is always accepted, so a mod can
+always clear its guard; new ids are refused.
 
 **Quest rewards under the guard** (`quests.quest_reward_guard`). A journal quest pays its reward XP outside the
 knowledge apply: when its last step is done, `trigger_quest_rewards` pushes the quest's own player Bool (its entry id,
