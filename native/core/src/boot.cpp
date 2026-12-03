@@ -10,7 +10,9 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -31,6 +33,7 @@
 #include "gates.h"
 #include "launch.h"
 #include "nlohmann/json.hpp"
+#include "packs.h"
 #include "profile.h"
 #include "progress_state.h"
 #include "save_backup.h"
@@ -57,6 +60,8 @@ namespace kiln::caps {
 void core_rows(bool hooks, bool verified, const std::string& safe_idle);
 void boot_complete();
 void holds_changed();
+void features_changed(const std::vector<std::string>& names);
+void fragment_rows(std::string_view id);
 }  // namespace kiln::caps
 
 // kiln.boot, Mod.OnBoot's definition phase (services/boot_service.cpp, abi/services/kiln_boot.h).
@@ -393,6 +398,15 @@ void write_boot_json(const BootFacts& f) {
     for (const auto& w : foreign::waits())
         waits.push_back({{"module", w.module}, {"end", foreign::wait_end_name(w.end)}, {"ms", w.ms}, {"line", null_if_empty(w.line)}});
     doc["waitedFor"] = waits;
+    // the data-only build pack that stands in for this Kiln's data of the exe, if any (packs.h), and why the other
+    // installed packs are not used (since 0.2.0-dev.32.15; docs/kiln/build-packs.md)
+    {
+        const packs::Selection& pk = packs::active();
+        json skipped = json::array();
+        for (const auto& k : pk.skipped) skipped.push_back({{"id", k.folder}, {"reason", k.reason}});
+        doc["buildPack"] = {{"id", pk.active() ? json(pk.id) : json(nullptr)}, {"created", pk.active() ? json(pk.created) : json(nullptr)},
+                            {"reason", pk.reason}, {"skipped", skipped}};
+    }
     doc["boot"] = boot_svc::report();  // Mod.OnBoot's generation (kiln.boot): deferred or not, each mod's state, issues
     for (uint32_t k = 0; k < KILN_PROFILE_KINDS; ++k)
         if (profile::dropins(k)) doc["profile"]["dropins"].push_back(profile::kind_name(k));
@@ -781,6 +795,55 @@ void gate_holds(const std::vector<BuildHold>& holds, const std::vector<BuildHold
     caps::holds_changed();
 }
 
+// kiln.hooks' entry rule (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md "Entry detours land where a function
+// starts"), asked by the hooks engine before an entry link (raw, structured, v1 or typed; never mid) on a target in the
+// exe is written. A sigdb symbol must be where a function starts by the exe's exception table (sigdb::function_start):
+// a pattern that a game update left matching inside a function, or that names such a place, would otherwise put a detour
+// where no call arrives with its arguments. Then the link is refused, and the features of the link owner's own
+// definitions that name the symbol are held for the session (sigdb::hold_at), their kiln.caps rows with them: Kiln's
+// when the owner is Kiln's (the core, owner 0, or one of Kiln's services), else the fragments that owner loaded. A mod's
+// link never holds Kiln's features (it may aim at a place Kiln uses otherwise, a mid site), nor Kiln's link a mod's.
+// Any other address is the caller's own (a mod's pattern, a pointer it computed): mechanism, not policy, so it is written
+// as asked, with one kiln.log line when it is no function start.
+static bool entry_check(KilnOwner owner, uintptr_t target, std::string* why) {
+    std::string where;
+    if (sigdb::function_start(target, &where)) return true;
+    const std::string symbol = sigdb::symbol_name_at(target);
+    if (symbol.empty()) {
+        static std::mutex m;
+        static std::set<uintptr_t> told;
+        bool first = false;
+        {
+            std::lock_guard lock(m);
+            first = told.size() < 1024 && told.insert(target).second;
+        }
+        if (first) KLOG_I("hooks: an entry detour on a place no sigdb symbol names: %s; written as asked", where.c_str());
+        return true;
+    }
+    *why = symbol + ": " + where + "; Kiln does not detour it there on this game build";
+    const bool kiln = owner == 0 || service_owner(owner);
+    const sigdb::SessionHolds held = sigdb::hold_at(target, *why, kiln, owner);
+    if (!held.features.empty()) caps::features_changed(held.features);
+    for (const std::string& id : held.fragments) caps::fragment_rows(id);
+    return false;
+}
+
+// kiln.hooks' site rule (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md "Mid-link site contracts"), asked by the
+// hooks engine before a mid link on a target in the exe is written. The link owner's own definitions decide, as for the
+// entry rule: Kiln's link (the core, owner 0, or one of Kiln's services) the core's site contracts, a mod's link those
+// of the fragments that owner loaded. A contract there that does not hold on this build (the registers, flags or stack
+// slots the links rely on moved) refuses the link, and the owner's features naming a symbol there are held for the
+// session (sigdb::hold_at; the resolve held them already), their kiln.caps rows with them. A mod's link is never
+// refused by Kiln's measurement, nor Kiln's by a mod's. No contract of the owner's there: written as asked.
+static bool site_check(KilnOwner owner, uintptr_t target, std::string* why) {
+    const bool kiln = owner == 0 || service_owner(owner);
+    if (sigdb::site_check(target, why, kiln, owner)) return true;
+    const sigdb::SessionHolds held = sigdb::hold_at(target, *why, kiln, owner);
+    if (!held.features.empty()) caps::features_changed(held.features);
+    for (const std::string& id : held.fragments) caps::fragment_rows(id);
+    return false;
+}
+
 void boot() {
     snapshot_entry();  // before anything loads a DLL
     init_paths();
@@ -819,6 +882,17 @@ void boot() {
     gates::configure(side, config().preview_all, config().preview);  // before early plugins or any service init
     // after apply_side: kiln.json's side section may switch .NET (clr) off or on, and the plan follows what applies
     progress_state::begin(kiln_build, side_name(side), f.started_ms, started_utc, start_plan());
+    // A data-only build pack for this exe (packs.h, docs/kiln/build-packs.md): chosen once, before the record is read;
+    // when one is chosen its record, definitions overlay, regmap record and engine profile stand in for this Kiln's.
+    packs::set_active(packs::select(paths().kiln, paths().sigdb / L"builds" / to_wide(side_name(side)) / to_wide(image().sha256 + ".json"),
+                                    side, image().sha256, kVersion, KILN_BUILD,
+                                    [&](const std::filesystem::path& file, std::string* why) {
+                                        return sigdb::check_overlay(paths().sigdb / to_wide(std::string(side_name(side)) + ".json"), file, why);
+                                    }));
+    set_build_pack(packs::active().dir);
+    if (packs::active().active()) KLOG_I("build pack: %s", packs::active().reason.c_str());
+    else if (!packs::active().skipped.empty()) KLOG_I("build pack: none (%s)", packs::active().reason.c_str());
+    for (const auto& k : packs::active().skipped) KLOG_I("build pack %s is not used: %s", k.folder.c_str(), k.reason.c_str());
     std::string note;
     const bool verified = build_verified(side, image().sha256, &note);
     f.verified = verified;
@@ -857,6 +931,8 @@ void boot() {
 
     // Capability holds precede native DLLs and early plugins. Feature holds join after resolution.
     const std::vector<BuildHold> holds = build_holds(side, image().sha256);
+    // What the record qualifies on this exe (docs/kiln/sigport.md "Qualified on this build"): to sigdb with the holds
+    const std::vector<BuildQualification> qualifications = build_qualifications(side, image().sha256);
     gate_holds(holds, {});
     start_proxy_chain(allow_mods);
     progress_state::step("native-early");
@@ -877,10 +953,22 @@ void boot() {
 
     progress_state::step("signatures");
     const auto definitions = paths().sigdb / to_wide(std::string(side_name(side)) + ".json");  // + <side>.d/*.json
-    const bool resolved = sigdb::load_and_resolve(definitions);
+    // the build pack's definitions over this Kiln's (when its manifest lists one; checked when the pack was chosen)
+    std::filesystem::path overlay;
+    if (packs::active().active() && std::filesystem::exists(packs::active().dir / L"sigdb" / L"overlay" / to_wide(std::string(side_name(side)) + ".json")))
+        overlay = packs::active().dir / L"sigdb" / L"overlay" / to_wide(std::string(side_name(side)) + ".json");
+    const bool resolved = sigdb::load_and_resolve(definitions, overlay);
     if (resolved) {
         gate_holds(holds, sigdb::set_holds(holds));  // before the report, the rows and every service
+        sigdb::set_qualifications(qualifications);
+        if (!qualifications.empty()) {
+            std::string names;
+            for (const BuildQualification& q : qualifications) names += (names.empty() ? "" : ", ") + q.name + " (" + q.level + ")";
+            KLOG_I("build record: qualified on this game build: %s", names.c_str());
+        }
         sigdb::write_report(paths().logs / L"sigdb-report.json");
+        hooks::chain::set_entry_check(&entry_check);  // before the tick hook, the services and every mod's hook
+        hooks::chain::set_site_check(&site_check);
     }
 
     const bool hooks = resolved && allow_mods;

@@ -132,6 +132,14 @@ right above the build number: Kiln's mark, then **Kiln &lt;version&gt; - &lt;N&g
   not.
 
 ### Which screen is open
+
+Since 0.2.0-dev.32.15, all 54 HUD screen names (`Invalid` through `YcPlayground`) are read through the running game's
+`keen::HudScreenType` reflection. Their `HudScreen` values are stable Kiln identifiers, not numbers to send to game
+memory. If a screen cannot be named unambiguously, `Ui.Screens.Current` returns `GameScreen.None`, and its value-change
+identity is not published, and `Ui.Inventory` draws no slot marks on it. The log explains the missing mapping once per session; menus outside play do not need the
+in-game screen enum. The enum lookup is local to the screen being read, not a new prerequisite of the broad
+`ui.screens` feature; other reflected screen names remain usable when one name is missing.
+
 ```csharp
 var s = Ui.Screens.Current;           // GameScreen: Kind, State (keen::UiState), Hud (keen::HudScreenType), Crafting, Language
 if (s.Kind == ScreenKind.MainMenu) …

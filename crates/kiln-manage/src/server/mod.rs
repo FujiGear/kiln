@@ -64,12 +64,23 @@ pub struct ServerStatus {
     #[serde(default)]
     pub installed: Option<String>,
     pub boot: Option<BootJson>,
+    /// Current local run's capability snapshot; unknown for remote/rented servers (since 0.2.0-dev.32.15).
+    #[serde(default)]
+    pub capabilities: Option<crate::state::CapabilitiesJson>,
+    /// Current local executable's record check, including while stopped (since 0.2.0-dev.32.15).
+    #[serde(default)]
+    pub build: Option<crate::direct::BuildCheck>,
     pub endpoint: Option<crate::admin::protocol::Endpoint>,
     /// (0.2.0-dev.32.14) A server process runs from this folder that this launcher cannot plainly call its own run (no
     /// record names it, the recorded run ended and another runs, or this user may not end or look into it): what the
     /// Servers page says, with Stop and Keep running (adopt.rs). Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub still_running: Option<adopt::StillRunning>,
+    /// (since 0.2.0-dev.32.15) the build packs of the server's exe (docs/kiln/build-packs.md): the installed pack that
+    /// stands in for Kiln's data of it and what the last index read removed (`buildpacks::note`); None for none, and for
+    /// a remote server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack: Option<crate::buildpacks::PackNote>,
 }
 
 /// `<server>/kiln/mods/<id>/.kiln-source.json`: where a synced mod came from.

@@ -355,6 +355,25 @@ SOURCE_ARCHIVE = re.compile(r"^source/[^/!]+-src\.tar\.gz!")
 SOURCE_ALLOWED = {"the labbot-test mod (lab servers only)", "the tools-test mod (lab servers only)", "the aitarget-lab mod (lab servers only)",
                   "the damage-lab mod (lab servers only)",
                   "the atkspeed-test mod (lab servers only)"}
+# Test fixtures that carry a refused name on purpose, each allowed by its exact bytes only: repository path -> (size,
+# sha256). pr-q4's save-backup fixture (schema/fixtures/save-backup: the backup format the core's host test and
+# kiln-manage's restore test read) names a world file the way a backup holds one; its 6 bytes ("world0") are no save.
+# Allowed only at that path in the release's corresponding source (kiln-<version>/<path> in source/kiln-<version>-src.tar.gz)
+# and only while its bytes are these: a changed file at that path, or a .ksd anywhere else, is a save file again.
+PINNED_FIXTURES = {
+    "schema/fixtures/save-backup/client/20261204T120000Z-1a2b3c4d5e6f/steam-12345/world0.ksd":
+        (6, "d38a8139dbc4e7a913ec5b77554b54b0c3c43b6fdce636264eebfe9eaa2be521"),
+}
+SOURCE_PATH = re.compile(r"^source/kiln-[^/!]+-src\.tar\.gz!kiln-[^/!]+/(?P<path>[^!]+)$")
+
+
+def pinned_fixture(where, data):
+    """True when `where` is a PINNED_FIXTURES path in the source archive and `data` is exactly its pinned bytes."""
+    m = SOURCE_PATH.match(where)
+    pin = PINNED_FIXTURES.get(m.group("path")) if m else None
+    return pin is not None and len(data) == pin[0] and hashlib.sha256(data).hexdigest() == pin[1]
+
+
 BAD_BYTES = [
     # the build machine's home folder (from the environment, so this file does not match itself)
     (re.compile(re.escape(os.path.expanduser("~").encode()) + rb"(?![\w.-])"), "a home path"),
@@ -433,17 +452,17 @@ class Scanner:
         if (data[:3] == b"KFC" and b"\0" in data[:64]) or (re.search(r"(?i)\.kfc(_data|_resources)?$", where) and len(data) > 4096):
             self.bad(where, "game data (a KFC container)")
 
-    def scan_name(self, where):
+    def scan_name(self, where, data=None):
         in_source = SOURCE_ARCHIVE.match(where) is not None
         for rx, what in BAD_NAMES:
             if in_source and what in SOURCE_ALLOWED:
                 continue
-            if rx.search(where):
+            if rx.search(where) and not (data is not None and pinned_fixture(where, data)):
                 self.bad(where, what)
 
     def scan_file(self, path, where, depth=0):
-        self.scan_name(where)
         data = open(path, "rb").read()
+        self.scan_name(where, data)
         self.scan_bytes(where, data)
         if depth > 4:
             return

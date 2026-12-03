@@ -440,11 +440,14 @@ inline std::string sha256_hex(std::string_view data) {
 }
 
 // ---- the game build this engine knows ----
-// Enshrouded client build 26430625 (enshrouded.exe SHA-256 5d9ef2f1...0c77): the one build the mods for this loader are
-// made for. The two functions Kiln hooks, their first bytes as the exe on disk has them (checked before hooking), and
-// where a world slot keeps its id. Facts of the game's code; where they come from: docs/kiln/engines/dllmod.md.
+// Enshrouded client build 26430625: the one build the mods for this loader are made for. The two functions Kiln hooks,
+// their first bytes as the exe on disk has them (checked before hooking), and where a world slot keeps its id. Facts of
+// the game's code; where they come from: docs/kiln/engines/dllmod.md.
+// Which exe a binding holds on is build record data (since 0.2.0-dev.32.15; before, an exe SHA-256 compared here): the
+// record's "qualified" entry "dllmod.binding" names the binding by its `name` ("with": ["26430625"]), docs/kiln/sigport.md
+// "Qualified on this build". An exe with the same code (a hotfix that moved none of it) is a record entry, no code change.
 struct GameBinding {
-    const char* sha256;
+    const char* name;  // the value a build record names it by
     uint32_t start_local_rva;  // starts a local world (single player or hosting): fn(world slot*)
     std::array<uint8_t, 16> start_local_bytes;
     uint32_t start_session_rva;  // starts a session: fn(request*); joining another machine's world has 0 in its first field
@@ -454,7 +457,7 @@ struct GameBinding {
 };
 
 inline const GameBinding kClient26430625{
-    "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+    "26430625",
     0xd8ed80,
     {0x48, 0x89, 0x5c, 0x24, 0x18, 0x56, 0x48, 0x83, 0xec, 0x20, 0x4c, 0x8b, 0x0d, 0x17, 0x07, 0xab},
     0xd8efb0,
@@ -463,11 +466,16 @@ inline const GameBinding kClient26430625{
     0x14,
 };
 
-inline const GameBinding* binding_for(std::string_view sha256) {
-    std::string low(sha256);
-    for (char& c : low)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return low == kClient26430625.sha256 ? &kClient26430625 : nullptr;
+inline const GameBinding* const kBindings[] = {&kClient26430625};
+inline constexpr char kBindingQualified[] = "qualified/dllmod.binding/";  // + a binding's name
+
+// The binding this exe's build record selects: `feature` answers KilnApi.feature("qualified/dllmod.binding/<name>").
+// nullptr when the record names none of them (or there is no answer): Kiln starts no mod for this loader (fail closed).
+inline const GameBinding* binding_for(const std::function<bool(const std::string& feature)>& feature) {
+    if (!feature) return nullptr;
+    for (const GameBinding* b : kBindings)
+        if (feature(kBindingQualified + std::string(b->name))) return b;
+    return nullptr;
 }
 
 }  // namespace kdllmod

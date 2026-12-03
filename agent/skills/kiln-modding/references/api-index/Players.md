@@ -26,12 +26,12 @@ enum: None, Exploration, Lore, Quest, Combat, Mining, ItemSetCompleted
 - `Invoke(ref JumpSelection jump) -> void`
 
 ## JumpSelection `0.2.35` — A copied jump candidate, valid for the synchronous handler: only `JumpSelection.Chosen` is writable.
-- `Chosen { get; set; } -> JumpType` — The previous handler's accepted choice; set to any raw game value 0..19.
+- `Chosen { get; set; } -> JumpType` — The previous handler's accepted choice; set to any defined `JumpType`.
 - `Entity { get; } -> EntityId` — The current player entity; None when the engine reports none.
 - `Original { get; } -> JumpType` — The game's original candidate (the same for every handler).
 - `World { get; } -> JumpWorld` — Authority or client prediction, not the process side.
 
-## JumpType `0.2.35` — Raw game keen::actor::JumpType bytes, NOT `PlayerStateId` values.
+## JumpType `0.2.35` — Jump choices, NOT `PlayerStateId` values.
 enum: Invalid, Default, DoubleDefault, DoubleSprint, DoubleMountain, Sprint, DefaultSubmerged, StruggleSubmerged, Glider, HookSwingEnter, HookSwingDefaultExit, HookSwingSprintExit, LadderClimbing, FreeClimbing, Mountain, Slide, Attack, Airwolf, NpcMovement, JumpPad
 
 ## JumpWorld `0.2.35` — The world making a jump choice; a host runs both.

@@ -298,3 +298,11 @@ for t in ui_entity_screens_v2_sigdb_test.py ui_entity_check_sigdb_test.py ui_ent
         echo "SKIP $t: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
     fi
 done
+# 0.2.0-dev.32.15 (EMBER #14b): mods' rows on the game's own screens (ui.screen_rows.*): the naming contract always,
+# every screen's sites and value recipe with a client copy (read as a file, never launched).
+echo "== ui_screen_rows_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} ]]; then
+    PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/ui_screen_rows_sigdb_test.py" --client "$KILN_CLIENT_EXE"
+else
+    PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/ui_screen_rows_sigdb_test.py"
+fi

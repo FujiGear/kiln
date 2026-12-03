@@ -27,6 +27,7 @@
 #include "include/kiln_engine_native.h"
 #include "invoke.h"
 #include "profiles.g.h"
+#include "host/profile_path.h"
 #include "services/kiln_caps.h"
 #include "../../../core/src/launch_internal.h"
 
@@ -95,6 +96,7 @@ void KILN_CALL logger(KilnOwner, int32_t level, KilnStr text) {
 std::string g_data_dir;
 KilnResult KILN_CALL path_of(int32_t kind, char* buffer, size_t capacity, size_t* out_len) {
     ++g_api_calls;
+    if (kind == KILN_PATH_KILN || kind == KILN_PATH_GAME) return kiln_test_profile_path(kind, buffer, capacity, out_len);
     if (kind != KILN_PATH_DATA || g_data_dir.empty()) return KILN_ERR_NOT_FOUND;
     *out_len = g_data_dir.size();
     if (capacity < g_data_dir.size()) return KILN_ERR_BUFFER_TOO_SMALL;
@@ -193,7 +195,7 @@ void primitives(const KilnEngineNativeApi& n, KilnApi& api, const Profile& p) {
     const std::string id = std::string(p.id) + ": ";
     check(n.header.size == sizeof(KilnEngineNativeApi) && n.copy && n.ecs_view && n.ecs_write_supported && n.profile,
           id + "every internal member present");
-    check(n.profile() == &p && std::string(n.profile()->attribute_calculation_model) == "attribute-command-v1",
+    check(n.profile() && std::string(n.profile()->id) == p.id && std::string(n.profile()->attribute_calculation_model) == "attribute-command-v1",
           id + "profile() is the selected profile with its published attribute model");
     fake::Region r(4096);
     fake::put<std::uint64_t>(r.at(16), 0x0123456789abcdefull);
@@ -732,7 +734,7 @@ void exact_build(const Profile& p) {
           std::string(p.id) + ": engine.attribute_model names the profile's published model");
     char why[160]{};
     const KilnEngineNativeApi* native = kiln_engine_native(&api, 7, sizeof(KilnEngineNativeApi), why, sizeof why);
-    check(native && native->layout && native->layout() == &p.layout, "internal table hands out the selected layout");
+    check(native && native->layout && native->profile() && std::string(native->profile()->id) == p.id && native->layout() == &native->profile()->layout, "internal table hands out the selected layout");
     // version and layout-size mismatches refuse loudly (a consumer from another Kiln build)
     KilnEngineNativeApi copy = *native;
     g_tables[KILN_ENGINE_NATIVE_SERVICE] = &copy;
@@ -996,6 +998,21 @@ void dialect_owner(const Profile& p) {
     check(!after.spared && after.other_latched, id + "the next boot without the table: main's gate again");
 }
 
+void missing_profile_catalog() {
+    fresh();
+    g_facts = facts_of(generated::kProfiles[0]);
+    KilnApi api = make_api();
+    api.path = nullptr;
+    check(boot(api) == KILN_OK, "missing catalog keeps the service available for diagnostics");
+    const auto* t = static_cast<const KilnEngineApi*>(lookup({KILN_ENGINE_SERVICE, 11}, 1));
+    KilnEngineIdentity id{}; id.size = sizeof id;
+    check(t && t->identity(&id) == KILN_OK && id.status == KILN_ENGINE_UNKNOWN_BUILD,
+          "no runtime profile path: compiled profiles must not enable the engine");
+    check(!selected_layout(), "no runtime profile path: no selected layout");
+    check(g_rows["engine.profile"].text.find("profile") != std::string::npos,
+          "missing runtime profiles have a readable capability reason");
+}
+
 void internal_refused() {
     fresh();
     g_facts = facts_of(generated::kProfiles[0]);
@@ -1010,7 +1027,7 @@ void internal_refused() {
 }  // namespace
 
 namespace kiln::engine {
-ImageFacts gather_facts(const KilnApi*) { return g_facts; }
+ImageFacts gather_facts(const KilnApi*) { kiln_test_set_profile(g_facts); return g_facts; }
 }  // namespace kiln::engine
 
 int main() {
@@ -1022,6 +1039,7 @@ int main() {
     unknown_build();
     raise_switch(generated::kProfiles[0]);
     internal_refused();
+    missing_profile_catalog();
     reset_for_tests();
     std::printf("engine plugin host: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

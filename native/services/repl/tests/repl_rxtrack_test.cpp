@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "layout_fixture.h"
 // kiln.repl.net on a JOINED game client (from package 15 review repro repl_review_client_test.cpp) (no server world), built with the service's
 // own sources like tests/repl_client_test.cpp (same stand-in kiln.hooks). Two cases:
 //  A. a receive track (SidecarClient's) without any receive watch: does a create the client stores reach the track?
@@ -74,6 +75,7 @@ KilnResult KILN_CALL api_symbol(KilnStr name, uintptr_t* out) {
     return KILN_OK;
 }
 KilnResult KILN_CALL api_constant(KilnStr name, int64_t* out) {
+    if (repl_layout_constant(std::string_view(name.ptr, name.len), out)) return KILN_OK;
     if (std::string(name.ptr, name.len) != "world.storage") return KILN_ERR_NOT_FOUND;
     *out = 0xe179c0;
     return KILN_OK;

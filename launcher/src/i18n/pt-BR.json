@@ -1,4 +1,22 @@
 {
+  "buildFeatures": {
+    "title": "Build e recursos",
+    "verified": "Verificada",
+    "unverified": "Não verificada",
+    "holds": "Verificada com restrições",
+    "unknown": "Estado da build desconhecido",
+    "pending": "{count} aguardando a sessão",
+    "missing": "O estado dos recursos não está disponível. Inicie com Kiln para ver os recursos desta execução.",
+    "missingRun": "O estado dos recursos não está disponível. O Kiln não informou os recursos desta execução.",
+    "safeIdle": "Os hooks estão desativados: {reason}",
+    "details": "Recursos e motivos",
+    "scope": "São capacidades em execução, incluindo requisitos de lado e sessão, não apenas a compatibilidade da build. Os motivos são exibidos como o Kiln os informa.",
+    "noReason": "O Kiln não forneceu explicação (motivo: {reason}).",
+    "off": {
+      "one": "{count} recurso desativado",
+      "other": "{count} recursos desativados"
+    }
+  },
   "language": {
     "name": "Português (Brasil)"
   },
@@ -5045,6 +5063,9 @@
     "savedSteam": "O Kiln agora inicia este jogo pela Steam",
     "unknownBuild": "O Kiln ainda não verificou esta versão do jogo. Os arquivos salvos podem estar em risco e alguns recursos podem falhar.",
     "unknownBuildTitle": "Versão do jogo não verificada",
+    "packTitle": "Suporte a esta versão do jogo",
+    "packUsed": "O Kiln usa um suporte baixado para esta versão do jogo (de {date}) até que uma atualização do Kiln o inclua.",
+    "packRemoved": "O Kiln removeu o suporte baixado para esta versão do jogo: {reason}",
     "continueUnverified": "Continuar com os mods mesmo assim?",
     "withoutModsLoss": "Iniciar sem mods: blocos e itens que mods adicionaram a um mundo com mods são apagados quando o jogo salva.",
     "withoutModsBackup": "O Kiln faz backup dos seus saves antes. Para recuperá-los: Saves, Backups, Restaurar.",

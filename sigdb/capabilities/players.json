@@ -385,6 +385,28 @@
       "inputs": {
         "capabilities": [
           "kiln.jump"
+        ],
+        "enums": [
+          "keen::actor::JumpType.Invalid",
+          "keen::actor::JumpType.Default",
+          "keen::actor::JumpType.DoubleDefault",
+          "keen::actor::JumpType.DoubleSprint",
+          "keen::actor::JumpType.DoubleMountain",
+          "keen::actor::JumpType.Sprint",
+          "keen::actor::JumpType.DefaultSubmerged",
+          "keen::actor::JumpType.StruggleSubmerged",
+          "keen::actor::JumpType.Glider",
+          "keen::actor::JumpType.HookSwingEnter",
+          "keen::actor::JumpType.HookSwingDefaultExit",
+          "keen::actor::JumpType.HookSwingSprintExit",
+          "keen::actor::JumpType.LadderClimbing",
+          "keen::actor::JumpType.FreeClimbing",
+          "keen::actor::JumpType.Mountain",
+          "keen::actor::JumpType.Slide",
+          "keen::actor::JumpType.Attack",
+          "keen::actor::JumpType.Airwolf",
+          "keen::actor::JumpType.NpcMovement",
+          "keen::actor::JumpType.JumpPad"
         ]
       },
       "writes": [
@@ -400,9 +422,11 @@
         "JumpSelection"
       ],
       "evidence": [
-        "managed/services/Kiln.Players/PlayersCapabilities.cs:23-24"
+        "managed/services/Kiln.Players/PlayersCapabilities.cs:23-24",
+        "managed/services/Kiln.Players/JumpTypes.cs:6"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "Public JumpType ids remain stable; the managed listener resolves every game byte by name before registration, after the native hook check. A lost name holds only players.jump_selection."
     },
     "players.jump_type": {
       "kind": "sigdb-feature",

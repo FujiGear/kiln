@@ -12,6 +12,7 @@
 // another thread while the callback runs), owner retirement. Racing writers against a simulated frame and a drain under
 // ThreadSanitizer. The policy's plain-bytes rule over
 // sigdb's reflection of both exact builds, and the hold time of the largest writable component of each.
+#include "transform_fixture.h"
 #include <algorithm>
 #include <cstdlib>
 #include <new>
@@ -1436,7 +1437,12 @@ void exact(const Profile& p) {
     g_real = native;
     KilnEngineNativeApi hooked = *native;
     hooked.copy = &failing_copy;
-    Reader reader(source_of(&hooked, worlds));
+    auto reader_source = source_of(&hooked, worlds);
+    // dialect_cases deliberately destroys/reboots the engine while keeping this reader. Its immutable layout
+    // snapshot must outlive both boots now that the engine's catalog is runtime-owned, not a static header.
+    const auto reader_layout = *reader_source.layout;
+    reader_source.layout = &reader_layout;
+    Reader reader(reader_source);
     Rig rig;
     rig.reader = &reader;
     rig.worlds = &worlds;
@@ -1551,6 +1557,7 @@ void sigdb_policy(const std::string& dir) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    transform_fixture();
     g_caps.header = {sizeof g_caps, KILN_CAPS_VERSION};
     g_caps.report = &cap_report;
     kw::ecs::writes::g_hold_test_point = &on_hold_point;

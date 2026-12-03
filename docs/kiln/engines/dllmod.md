@@ -10,6 +10,12 @@ Game client only, build 26430625 (`enshrouded.exe` SHA-256 `5d9ef2f1...0c77`), s
 world, as the loader and its mods themselves. Kiln starts none of them on another game build or on a dedicated server,
 and says so in `kiln/logs/kiln.log` and on the launcher's Engines view.
 
+Which exe kiln-dllmod's binding (the two hooked functions, their first bytes, the world slot's offsets) holds on is build
+record data since 0.2.0-dev.32.15 (before, the exe's SHA-256 compared in `package.h`): the record's `qualified` entry
+`dllmod.binding` names the binding, `"with": ["26430625"]` ([sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build)).
+Client 26430625's record does. An exe with the same code (a hotfix that moved none of it) is one more record entry; a
+build whose functions moved needs a new binding in `package.h` until they are sigdb symbols (pending, GV-0105).
+
 ## Install a mod
 
 Add the mod's release zip (or its folder, or the DLL together with its `.dll.mod`) in the Kiln launcher, as any mod, and

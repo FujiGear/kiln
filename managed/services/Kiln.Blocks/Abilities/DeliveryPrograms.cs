@@ -47,7 +47,7 @@ internal sealed partial class EffectEmitter
         var at = _b.V(name, ImpactType.Float3);
         _b.Call("getTransform", null, null, at, entity);
         _b.Pop();
-        _b.Call("GetSlotTransform", null, null, at, _b.VByte("slotChest", ImpactType.Slot, (byte)Slot.Chest), entity, null);
+        _b.Call("GetSlotTransform", null, null, at, _b.VSlot("slotChest", Slot.Chest, _ctx.Block, "delivery.slot"), entity, null);
         _b.Pop();
         return at;
     }
@@ -180,7 +180,7 @@ internal sealed partial class EffectEmitter
         _b.Call("getTransform", null, origin, null, Caster);
         _b.Pop();
         var turned = ForwardOf(origin, "");
-        _b.Call("GetSlotTransform", null, null, chest, _b.VByte("slotChest", ImpactType.Slot, (byte)Slot.Chest), Caster, null);
+        _b.Call("GetSlotTransform", null, null, chest, _b.VSlot("slotChest", Slot.Chest, _ctx.Block, "delivery.slot"), Caster, null);
         _b.Pop();
         InRange(origin, beam.Range + 1, beam.Affects, id, (who, next) => WithinAim(who, chest, turned, null, beam.Width, id, next),
             (who, _, _) => OnTarget(beam.Effects, who, $"{path}.effects"));

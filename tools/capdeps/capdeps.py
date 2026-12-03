@@ -38,7 +38,7 @@ SIDES = ("server", "client")
 CONFIDENCE = ("checked", "guess")
 HOOK_MODES = ("observe", "steer")
 INPUT_KEYS = ("features", "symbols", "constants", "enums", "layouts", "regmap", "engineProfile", "capabilities", "literals")
-WRITE_KEYS = ("what", "via", "constants", "layouts", "enums", "literals", "at")
+WRITE_KEYS = ("what", "via", "constants", "layouts", "enums", "literals", "engineProfile", "at")
 ENTRY_KEYS = ("kind", "sides", "producer", "class", "game", "inputs", "hooks", "writes", "api", "evidence",
               "confidence", "note", "pattern")
 ROW_NAME = re.compile(r"^[A-Za-z0-9._/\-*]{1,96}$")
@@ -379,9 +379,9 @@ def check_entry(name, e, where, ctx, rep):
     writes = e.get("writes", [])
     if not isinstance(writes, list) or any(not isinstance(x, dict) or set(x) - set(WRITE_KEYS) or
                                            not isinstance(x.get("what"), str) or
-                                           any(k in x and not strs(x[k]) for k in WRITE_KEYS[1:6])
+                                           any(k in x and not strs(x[k]) for k in WRITE_KEYS[1:-1])
                                            for x in writes):
-        rep.error(w, f"writes: a list of objects with a \"what\" and string lists {list(WRITE_KEYS[1:6])}")
+        rep.error(w, f"writes: a list of objects with a \"what\" and string lists {list(WRITE_KEYS[1:-1])}")
         writes = []
     for x in writes:
         check_sigdb(w, sides, [], x.get("via", []), x.get("constants", []), ctx, rep)
@@ -393,6 +393,9 @@ def check_entry(name, e, where, ctx, rep):
             check_evidence(w, x["at"], ctx, rep)
         for lit in x.get("literals", []):
             check_literal(w, lit, ctx, rep)
+        for section in x.get("engineProfile", []):
+            if section not in ctx["engine"]:
+                rep.error(w, f"engine profile section {section}: no profile in sigdb/engine has it")
     if e.get("game") is False:  # always on (no proof level applies), so nothing of the game may hide behind it
         named = [k for k in INPUT_KEYS if k != "capabilities" and inp.get(k)]
         if kind == "sigdb-feature" and any(ctx["sigdb"][s]["uses"].get(name) for s in SIDES):
@@ -411,9 +414,9 @@ def check_entry(name, e, where, ctx, rep):
         rep.error(w, "class 2 (observe hook) names its hooks")
     if cls in (3, 4) and e.get("confidence") == "checked" and not writes and not any(h["mode"] == "steer" for h in hooks):
         rep.error(w, "a checked class 3/4 row names its writes or its steering hooks")
-    if cls == 4 and e.get("confidence") == "checked" and not any(x.get("constants") or x.get("layouts") or x.get("literals")
-                                                                  for x in writes):
-        rep.error(w, "a checked class 4 row names the layout (constants, layouts or literals) its writes go through")
+    if cls == 4 and e.get("confidence") == "checked" and not any(x.get("constants") or x.get("layouts") or
+                                                               x.get("literals") or x.get("engineProfile") for x in writes):
+        rep.error(w, "a checked class 4 row names the layout (constants, layouts, engineProfile or literals) its writes go through")
     return inp.get("capabilities", []), feats
 
 

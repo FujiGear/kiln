@@ -476,6 +476,7 @@ void owner_retired(KilnOwner owner) {
     confirm_owner_retired(owner);  // kiln.ui.confirm: its questions go without a call
     entity_screens_owner_retired(owner);  // kiln.ui.entityscreens: its requests go without a call
     map_owner_retired(owner);             // kiln.map v2: its requests go without a call
+    screenrows_owner_retired(owner);      // kiln.ui.screenrows: its rows and presses go
 }
 
 size_t active(std::string_view mod) {

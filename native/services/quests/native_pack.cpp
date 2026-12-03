@@ -41,6 +41,7 @@
 #include "questpack.h"
 #include "start_stop.h"
 #include "kiln_boot_collector.hpp"
+#include "kiln_game_enum.hpp"
 #include "kiln_hook.hpp"
 #include "services/kiln_assets.h"
 #include "services/kiln_content.h"
@@ -51,6 +52,39 @@
 namespace fs = std::filesystem;
 
 namespace kiln::knowledge {
+
+// The game's quest layouts (questbuild.h Layout), read once all services are loaded (on_ready, a build, the catalog):
+// kiln.types by name and sigdb's quests/blob.count. A part that does not read is off with its reason; the builders and
+// readers that need it refuse with that reason. A layout already set (a test's fixture) stays.
+void ensure_layout() {
+    static std::mutex mu;
+    std::lock_guard lock(mu);
+    if (qb::layout_set()) return;
+    qb::LayoutSource src;
+    if (const KilnTypesApi* t = kiln::game_enum::types(g_api)) {
+        src.field = [t](std::string_view type, std::string_view field, uint64_t* at, uint32_t* size) {
+            return kiln::game_enum::field(t, type, field, at, size);
+        };
+        src.size = [t](std::string_view type) { return kiln::game_enum::type_size(t, type); };
+        src.base = [t](std::string_view type) -> std::string {
+            KilnTypeInfo ti{}, bi{};
+            ti.size = sizeof ti, bi.size = sizeof bi;
+            const KilnType* ty = t->type_by_name(KilnStr{type.data(), type.size()});
+            if (!ty || t->type_info(ty, &ti) != KILN_OK || !ti.inner || t->type_info(ti.inner, &bi) != KILN_OK) return {};
+            return std::string(bi.qualified_name.ptr, bi.qualified_name.len);
+        };
+        src.value = [t](std::string_view type, std::string_view name) { return kiln::game_enum::value(t, type, name); };
+    }
+    src.constant = [](std::string_view name, int64_t* value) {
+        return g_api->constant(KilnStr{name.data(), name.size()}, value) == KILN_OK;
+    };
+    qb::Layout l;
+    if (!qb::resolve_layout(src, &l))
+        for (const uint32_t part : {qb::kPartKnowledge, qb::kPartJournal, qb::kPartNpcs, qb::kPartTemplates, qb::kPartLines,
+                                    qb::kPartQueries, qb::kPartEvents})
+            if (!l.has(part)) KW("%s: what needs it is off", l.refusal(part).c_str());
+    qb::set_layout(l);
+}
 
 namespace {
 
@@ -115,6 +149,7 @@ bool res_read(const qb::Guid& g, uint32_t type, const uint8_t** p, size_t* n) {
 // Template names -> GUIDs, built once when a name is first asked for (every TemplateResource's name field).
 std::unordered_map<std::string, qb::Guid> g_template_names;
 bool template_by_name(const std::string& name, qb::Guid* out) {
+    ensure_layout();
     if (g_template_names.empty()) {
         size_t count = 0;
         A->resource_list(qb::kTypeTemplate, nullptr, 0, &count);
@@ -1049,6 +1084,7 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
     if (g_pack_failure.set) { if (stop) *stop = g_pack_failure; return; }
     if (g_built) return;
     g_built = true;
+    ensure_layout();
     const auto bridge = content_boot_bridge();
     g_pack_used = bridge != nullptr;  // even an empty early plan must not withdraw the shared knowledge owner
     g_pack_applied.clear();

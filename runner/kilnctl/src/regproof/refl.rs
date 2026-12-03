@@ -846,6 +846,83 @@ fn diff_one(name: &str, f: &RegFile, old: &TypeDb, new: &TypeDb) -> ReflDiff {
     out
 }
 
+/// Exact layout evidence for a static carry. Unlike `diff`, moved offsets, added enum values, absent hashes and
+/// incomplete closures cannot qualify. Include the root, entry selectors, inherited/wrapper types and every member
+/// path's owner and leaf: a matching outer hash alone does not describe the layout behind an array or variant.
+pub fn layout_evidence(f: &RegFile, field: &str, row: &Row, old: &TypeDb, new: &TypeDb) -> Result<BTreeMap<String, String>> {
+    fn ty(db: &TypeDb, name: &str, out: &mut BTreeMap<String, Type>) -> Result<()> {
+        if out.contains_key(name) { return Ok(()); }
+        let t = db.get(name).with_context(|| format!("{name}: missing type"))?;
+        anyhow::ensure!(t.layout.is_some(), "{name}: missing layout hash");
+        out.insert(name.into(), t.clone());
+        if let Some(inner) = &t.inner { ty(db, inner, out)?; }
+        Ok(())
+    }
+    fn path(db: &TypeDb, root: &str, p: &str, out: &mut BTreeMap<String, Type>) -> Result<()> {
+        ty(db, root, out)?;
+        let steps = walk(db, root, p).map_err(|s| anyhow::anyhow!("{root}.{p}: {}", s.why))?;
+        for s in steps {
+            ty(db, &s.owner, out)?;
+            ty(db, &s.ty, out)?;
+            // walk's step selects an element/variant; also retain the member's actual array/variant wrappers.
+            if let Some(m) = db.get(&s.owner).and_then(|t| db.fields(t).into_iter().find(|m| m.name == s.member.split('[').next().unwrap_or_default())) {
+                ty(db, &m.ty, out)?;
+            }
+        }
+        Ok(())
+    }
+    fn collect(f: &RegFile, field: &str, row: &Row, db: &TypeDb) -> Result<BTreeMap<String, Type>> {
+        anyhow::ensure!(f.entries.kind != "hooks" && !row.kiln_valued(), "not a reflected layout");
+        let mut out = BTreeMap::new();
+        let root = &f.entries.resource_type;
+        ty(db, root, &mut out)?;
+        if f.entries.kind == "array" { path(db, root, &f.entries.array, &mut out)?; }
+        let entry = entry_root(db, f).map_err(|m| anyhow::anyhow!("{}", m.why()))?;
+        ty(db, &entry, &mut out)?;
+        for p in [&f.entries.name, &f.entries.guid, &f.entries.id, &f.entries.key_member].into_iter().filter(|p| !p.is_empty()) {
+            path(db, &entry, p, &mut out)?;
+        }
+        if let Some((t, p)) = f.entries.name_from.rsplit_once('.') { path(db, t, p, &mut out)?; }
+        for c in f.entries.with_component.iter().chain(f.entries.traits.values().flatten()) {
+            path(db, &entry, c, &mut out)?;
+        }
+        if let Some(u) = &f.entries.used_by {
+            path(db, root, &u.array, &mut out)?;
+            let steps = walk(db, root, &u.array).map_err(|s| anyhow::anyhow!("{}", s.why))?;
+            let users = db.element(&leaf(&steps)).context("usedBy is not an array")?;
+            for p in [&u.index, &u.id] { path(db, &users.name, p, &mut out)?; }
+        }
+        if let Some(list) = list_of(field) {
+            let parent = f.rows.get(list).context("missing list row")?;
+            for p in &parent.paths { path(db, &entry, p, &mut out)?; }
+        }
+        let base = if row.conv == "knowledgeRewards" { "keen::GameKnowledgeResource".to_string() }
+            else { base_of(db, f, &entry, field).map_err(|m| anyhow::anyhow!("{}", m.why()))? };
+        ty(db, &base, &mut out)?;
+        for p in row.paths.iter().chain(&row.needs) { path(db, &base, p, &mut out)?; }
+        if matches!(row.conv.as_str(), "knowledgeKind" | "knowledgeRewards") {
+            for p in ["queries[0].actions[0].name", "queries[0].actions[0].type", "queries[0].actions[0].query.knowledgeOrQueryId.value"] {
+                path(db, "keen::GameKnowledgeQueryResourceDb", p, &mut out)?;
+            }
+        }
+        if row.conv == "component" {
+            for c in row.values.values() { path(db, &entry, c, &mut out)?; }
+        }
+        // A config's payload is a selected variant, not reachable from the ordinary path. An absent kind cannot be
+        // assumed absent in the new build; the same set of types and layouts must be available in both dumps.
+        if matches!(row.conv.as_str(), "impactConfig" | "configMap") {
+            for k in &super::roundtrip::CONFIG_KIND_TABLE {
+                if let Some(t) = k.game_type.filter(|t| db.get(t).is_some()) { ty(db, t, &mut out)?; }
+            }
+        }
+        Ok(out)
+    }
+    let a = collect(f, field, row, old)?;
+    let b = collect(f, field, row, new)?;
+    anyhow::ensure!(a == b, "root or member path layouts differ");
+    Ok(a.iter().map(|(n, t)| (n.clone(), hex(t.layout))).collect())
+}
+
 impl std::fmt::Display for Change {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -928,6 +1005,75 @@ pub(crate) mod tests {
             arr("demo::Subs", "demo::Sub"),
             st("demo::Seq", 24, 0x15, &[("id", "demo::Guid", 0), ("subSequences", "demo::Subs", 16)]),
         ]
+    }
+
+    #[test]
+    fn static_layout_evidence_checks_root_nested_enum_and_missing_hashes() {
+        let map = sample();
+        let f = &map["gadgets"];
+        let old = db(old_types(), "a");
+        let same = db(old_types(), "b");
+        assert!(layout_evidence(f, "power", &f.rows["power"], &old, &same).is_ok());
+        for (name, key, value) in [
+            ("demo::Gadget", "layout", json!(0x1112)),
+            ("demo::Hit", "layout", json!(0x2223)),
+            ("demo::Hit", "layout", Value::Null),
+            ("demo::f32", "size", json!(8)),
+        ] {
+            let mut types = old_types();
+            types.iter_mut().find(|t| t["name"] == name).unwrap()[key] = value;
+            assert!(layout_evidence(f, "power", &f.rows["power"], &old, &db(types, "b")).is_err(), "{name}.{key}");
+        }
+        let mut types = old_types();
+        replace(&mut types, en("demo::Grade", &[("Low", 0), ("High", 2)]));
+        assert!(layout_evidence(f, "tier", &f.rows["tier"], &old, &db(types, "b")).is_err(), "equal hash is not enough for changed enum values");
+    }
+
+    #[test]
+    fn static_layout_evidence_covers_list_wrappers_and_elements() {
+        let map = sample();
+        let f = &map["plans"];
+        let old = db(old_types(), "a");
+        for name in ["demo::PlanBook", "demo::PlanArray", "demo::Plan", "demo::PartArray", "demo::Part"] {
+            let mut types = old_types();
+            types.iter_mut().find(|t| t["name"] == name).unwrap()["layout"] = json!(0xdead);
+            assert!(layout_evidence(f, "parts[].count", &f.rows["parts[].count"], &old, &db(types, "b")).is_err(), "{name}");
+        }
+    }
+
+    /// Near matches the ordinary diff calls Same or Carried (the read member did not move, the hash is unchanged) are not
+    /// an exact layout: reordered siblings, a moved base member and a changed selected variant or variant wrapper.
+    #[test]
+    fn static_layout_evidence_refuses_reordered_members_and_changed_variants() {
+        let map = sample();
+        let f = &map["gadgets"];
+        let old = db(old_types(), "a");
+        let mut types = old_types();
+        replace(&mut types, st("demo::Hit", 12, 0x2222, &[("isSet", "demo::bool", 0), ("pace", "demo::f32", 4), ("mod", "demo::f32", 8)]));
+        let new = db(types, "b");
+        assert_eq!(status(&diff(&map, &old, &new), "gadgets.label"), Status::Same, "the ordinary diff only walks the read member");
+        assert!(layout_evidence(f, "label", &f.rows["label"], &old, &new).is_err(), "reordered siblings with an unchanged hash");
+
+        let rf = crate::regproof::regmap::parse(&json!({"regmap": 1, "registry": "abilities",
+            "entries": {"kind": "resource", "resourceType": "demo::Seq", "name": "subSequences[0].name"},
+            "rows": {
+                "releases": {"paths": ["subSequences[0].events[demo::act::Spawn#*]"], "conv": "list", "read": "now", "backend": "live"},
+                "releases[].time": {"paths": ["time"], "conv": "time", "read": "now", "backend": "none"}
+            }}).to_string(), "abilities").unwrap();
+        let row = &rf.rows["releases[].time"];
+        let old = db(seq_types(), "a");
+        assert!(layout_evidence(&rf, "releases[].time", row, &old, &db(seq_types(), "b")).is_ok());
+        let variants: [(&str, Value); 4] = [
+            ("selected variant", json!({"name": "demo::act::Spawn", "kind": K_STRUCT, "size": 24, "layout": 0x99, "inner": "demo::Event", "fields": []})),
+            ("variant base", st("demo::Event", 16, 0x11, &[("duration", "demo::Time", 0), ("time", "demo::Time", 8)])),
+            ("variant wrapper", json!({"name": "demo::BlobVariant<demo::Event>", "kind": K_BLOB_VARIANT, "size": 16, "layout": 0, "inner": "demo::Event"})),
+            ("no longer a variant of the list", json!({"name": "demo::act::Spawn", "kind": K_STRUCT, "size": 24, "layout": 0x12, "inner": null, "fields": []})),
+        ];
+        for (what, v) in variants {
+            let mut types = seq_types();
+            replace(&mut types, v);
+            assert!(layout_evidence(&rf, "releases[].time", row, &old, &db(types, "b")).is_err(), "{what}");
+        }
     }
 
     #[test]

@@ -44,9 +44,9 @@ TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/ecs_reads_test_tsan"
 engine="$here/../../engine"
 for kind in asan tsan; do
   if [[ $kind == asan ]]; then san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined); else san=(-fsanitize=thread); fi
-  g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror "${san[@]}" -I"$engine" -I"$engine/include" -I"$engine/tests" \
+  g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror "${san[@]}" -I"$engine" -I"$engine/../../third_party" -I"$engine/include" -I"$engine/tests" \
       -I"$here/../../../core/abi" "$here/ecs_engine_test.cpp" "$here/../ecs_engine.cpp" "$here/../ecs_lookup.cpp" "$here/../ecs_reads.cpp" \
-      "$engine/engine.cpp" "$engine/identity.cpp" "$engine/resolve.cpp" "$engine/gate.cpp" "$engine/resource_guard.cpp" \
+      "$engine/engine.cpp" "$engine/profiles.cpp" "$engine/profile_image.cpp" "$engine/identity.cpp" "$engine/resolve.cpp" "$engine/gate.cpp" "$engine/resource_guard.cpp" \
       "$engine/invoke.cpp" "$engine/tests/host/memory_host.cpp" "$engine/tests/host/invoke_host.cpp" \
       -o "$out/ecs_engine_test_$kind"
   TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/ecs_engine_test_$kind"
@@ -60,10 +60,10 @@ python3 -I "$here/lint_hold.py"
 for kind in asan tsan; do
   if [[ $kind == asan ]]; then san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined); else san=(-fsanitize=thread); fi
   g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -Wno-mismatched-new-delete "${san[@]}" -DKILN_ENGINE_GATE_TEST_POINTS \
-      -DKILN_WORLD_HOLD_TEST_POINTS -I"$engine" -I"$engine/include" -I"$engine/tests" -I"$here/../../../core/abi" \
+      -DKILN_WORLD_HOLD_TEST_POINTS -I"$engine" -I"$engine/../../third_party" -I"$engine/include" -I"$engine/tests" -I"$here/../../../core/abi" \
       -I"$here/../../../third_party" "$here/ecs_writes_test.cpp" "$here/../ecs_writes.cpp" "$here/../ecs_write_hold.cpp" \
       "$here/../ecs_write_policy.cpp" "$here/../ecs_engine.cpp" "$here/../ecs_lookup.cpp" "$here/../ecs_reads.cpp" \
-      "$engine/engine.cpp" "$engine/identity.cpp" "$engine/resolve.cpp" "$engine/gate.cpp" "$engine/resource_guard.cpp" \
+      "$engine/engine.cpp" "$engine/profiles.cpp" "$engine/profile_image.cpp" "$engine/identity.cpp" "$engine/resolve.cpp" "$engine/gate.cpp" "$engine/resource_guard.cpp" \
       "$engine/invoke.cpp" "$engine/tests/host/memory_host.cpp" "$engine/tests/host/invoke_host.cpp" \
       -o "$out/ecs_writes_test_$kind"
   TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/ecs_writes_test_$kind" "$here/../../../../sigdb/types"
@@ -76,9 +76,9 @@ done
 for kind in asan tsan; do
   if [[ $kind == asan ]]; then san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined); else san=(-fsanitize=thread); fi
   g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -Wno-mismatched-new-delete "${san[@]}" -DKILN_ENGINE_GATE_TEST_POINTS \
-      -DKILN_WORLD_HOLD_TEST_POINTS -I"$engine" -I"$engine/include" -I"$engine/tests" -I"$here/../../../core/abi" \
+      -DKILN_WORLD_HOLD_TEST_POINTS -I"$engine" -I"$engine/../../third_party" -I"$engine/include" -I"$engine/tests" -I"$here/../../../core/abi" \
       -I"$here/../../../third_party" "$here/named_services_test.cpp" "$here/../named_services.cpp" \
-      "$here/../named_service_hold.cpp" "$engine/engine.cpp" "$engine/identity.cpp" "$engine/resolve.cpp" "$engine/gate.cpp" \
+      "$here/../named_service_hold.cpp" "$engine/engine.cpp" "$engine/profiles.cpp" "$engine/profile_image.cpp" "$engine/identity.cpp" "$engine/resolve.cpp" "$engine/gate.cpp" \
       "$engine/resource_guard.cpp" "$engine/invoke.cpp" "$engine/tests/host/memory_host.cpp" \
       "$engine/tests/host/invoke_host.cpp" -o "$out/named_services_test_$kind"
   TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/named_services_test_$kind"
@@ -88,7 +88,7 @@ done
 # observer: a subscription before on_ready carries over, one of an owner revoked before on_ready ends.
 for kind in asan tsan; do
   if [[ $kind == asan ]]; then san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined); else san=(-fsanitize=thread); fi
-  g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror "${san[@]}" -D__fastcall= -I"$engine" -I"$engine/include" \
+  g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror "${san[@]}" -D__fastcall= -I"$engine" -I"$engine/../../third_party" -I"$engine/include" \
       -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/ecs_prod_test.cpp" "$here/../ecs_prod.cpp" \
       "$here/../ecs_writes.cpp" "$here/../ecs_write_hold.cpp" "$here/../ecs_write_policy.cpp" "$here/../ecs_engine.cpp" \
       "$here/../ecs_lookup.cpp" "$here/../ecs_reads.cpp" -o "$out/ecs_prod_test_$kind"

@@ -14,12 +14,96 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace kiln::qb {
 
 using Bytes = std::vector<uint8_t>;
+
+// ---- The game's layouts (since 0.2.0-dev.32.15) ---------------------------------------------------------------------
+// Every offset, size and enum number of the game's quest, journal, NPC and dialogue types that the builders below and
+// kiln.knowledge's readers (catalog.cpp, knowledge.cpp, questpack.cpp) use, read by name from the running build: its
+// reflection (kiln.types) and one sigdb capture (quests/blob.count, from StaticWorldFind). Nothing is compiled in
+// (docs/kiln/sigport.md "Game values come from the build"). The layout is in parts; a part with a name the build does not
+// have is off with that name as its reason, and every builder or reader that needs it refuses with the reason.
+enum LayoutPart : uint32_t {
+    kPartKnowledge = 1u << 0,  // GameKnowledgeResource: the two static maps and their objects
+    kPartJournal = 1u << 1,    // JournalRegistryResource: quests, steps, rewards
+    kPartNpcs = 1u << 2,       // NpcCollection: the roster's entries
+    kPartTemplates = 1u << 3,  // ecs::TemplateResource: its components Kiln edits (NpcDialog and the NPC's own)
+    kPartLines = 1u << 4,      // the dialogue lines (NpcDialogOptionResourceBase and its four kinds)
+    kPartQueries = 1u << 5,    // GameKnowledgeQueryResourceDb: the named queries
+    kPartEvents = 1u << 6,     // ecs::ServerSelectDialogOptionEvent: the dialogue events kiln.knowledge reads
+};
+// What the build answers. native_pack.cpp: kiln.types and api->constant; tests: a fixture of the builds' reflection.
+struct LayoutSource {
+    // An own field of the struct `type`: its offset and its type's size.
+    std::function<bool(std::string_view type, std::string_view field, uint64_t* offset, uint32_t* size)> field;
+    std::function<uint32_t(std::string_view type)> size;                          // 0: missing
+    std::function<std::string(std::string_view type)> base;                       // the struct's base ("" none)
+    std::function<int64_t(std::string_view type, std::string_view name)> value;   // an enum name's number, -1: missing
+    std::function<bool(std::string_view name, int64_t* value)> constant;         // a sigdb constant
+};
+struct Layout {
+    uint32_t ok = 0;          // the LayoutPart bits that resolved
+    std::string why[7];       // by part bit index: what is missing
+    bool has(uint32_t parts) const { return (ok & parts) == parts; }
+    // keen::KnowledgeQueryData and its two enums read (every part that holds one is off when they do not)
+    bool query_ok() const { return (ok & (kPartJournal | kPartNpcs | kPartTemplates | kPartLines)) != 0; }
+    // The first missing part's reason, as a sentence for a refusal.
+    std::string refusal(uint32_t parts) const;
+
+    // BlobArray / BlobString: {i32 offset from the field, u32 count at blob_count}
+    uint32_t blob_count = 0;
+    // keen::KnowledgeQueryData, keen::CompareOperator, keen::KnowledgeQueryDataType
+    uint32_t query_size = 0, q_id = 0, q_value = 0, q_cmp = 0, q_type = 0, q_explicit = 0;
+    uint8_t cmp_greater = 0, cmp_less = 0, cmp_equals = 0, qt_extern = 0, qt_bool = 0, qt_count = 0, qt_flag = 0;
+    // keen::GameKnowledgeResource, its two maps (World/PlayerKnowledgeMap: one layout) and their objects
+    uint32_t know_size = 0, know_world = 0, know_player = 0;
+    uint32_t map_entries = 0, map_keys = 0, map_values = 0, pmap_entries = 0, pmap_keys = 0, pmap_values = 0;
+    uint32_t bucket_size = 0, bucket_start = 0, bucket_count = 0, key_size = 0;
+    uint32_t world_obj = 0, player_obj = 0;
+    uint32_t obj_id = 0, obj_analytics = 0, obj_twin = 0, obj_is_player = 0, obj_type = 0, obj_flags = 0;
+    uint32_t obj_per_flag = 0, obj_xp = 0, obj_skill_points = 0;
+    uint8_t kt_bool = 0, kt_counter = 0, kt_flags = 0;  // keen::KnowledgeType
+    // keen::JournalRegistryResource, JournalQuestResource : JournalCollectionResource, JournalEntryResource, QuestRewardResource
+    uint32_t journal_size = 0, journal_quests = 0;
+    uint32_t quest_size = 0, quest_entry_id = 0, quest_lore = 0, quest_name = 0, quest_document = 0, quest_priority = 0,
+             quest_tutorial = 0, quest_entries = 0, quest_source = 0, quest_type = 0, quest_main = 0, quest_all_players = 0,
+             quest_rewards = 0;
+    uint32_t step_size = 0, step_entry_id = 0, step_name = 0, step_text = 0, step_marker = 0, step_visible = 0, step_done = 0,
+             step_progress = 0, step_voiceover = 0, step_icon = 0, step_level = 0;
+    uint32_t reward_size = 0, reward_item = 0, reward_xp = 0;
+    // keen::NpcCollection, keen::NpcResource
+    uint32_t npcs_array = 0, npc_size = 0, npc_id = 0, npc_name = 0, npc_assistant = 0, npc_roaming = 0, npc_unlock = 0,
+             npc_workshop = 0, npc_workshop_label = 0, npc_item = 0, npc_item_ref = 0, npc_debug_name = 0;
+    // keen::ecs::TemplateResource and the components Kiln edits
+    uint32_t tpl_size = 0, tpl_name = 0, tpl_components = 0;
+    uint32_t active_npc_id = 0, loca_tag = 0, craft_workshop = 0, craft_workshop_id = 0, marker_id = 0, req_hint = 0,
+             req_visible = 0, req_completed = 0;
+    uint32_t dialog_size = 0, dialog_resource = 0;  // keen::ecs::NpcDialog
+    uint32_t dlg_headline = 0, dlg_init = 0, dlg_transition = 0, dlg_farewell = 0, dlg_options = 0;  // keen::NpcDialogResource
+    // the dialogue lines: keen::NpcDialogOptionResourceBase, its four kinds, keen::KnowledgeUnlockOperation
+    uint32_t line_id = 0, line_override = 0, line_sequence = 0, line_ops = 0, line_requirement = 0, line_bodies = 0,
+             line_voiceovers = 0, line_hint = 0, line_start = 0, line_end = 0;
+    uint32_t init_size = 0, transition_size = 0, farewell_size = 0, option_size = 0, init_wakeup = 0, option_text = 0;
+    uint32_t op_size = 0, op_id = 0, op_type = 0, op_value = 0, body_size = 0, voiceover_size = 0;
+    // keen::GameKnowledgeQueryResourceDb, GameKnowledgeQueryResource : GameKnowledgeQueryResourceBase
+    uint32_t qdb_queries = 0, qres_size = 0, qres_name = 0, qres_id = 0, qres_index = 0, qres_type = 0, qres_player = 0,
+             qres_knowledge = 0;
+    // keen::ecs::ServerSelectDialogOptionEvent
+    uint32_t ev_size = 0, ev_npc = 0, ev_player = 0, ev_option = 0, ev_type = 0;
+};
+// Reads every part from `src`. Returns true when all of them resolved; a part that did not is off, with its reason.
+bool resolve_layout(const LayoutSource& src, Layout* out);
+// The layout the builders and the readers use, one per process: set once the build's answers are there (native_pack.cpp
+// ensure_layout; tests: their fixture). Before that every part is off ("not read yet").
+void set_layout(const Layout& layout);
+bool layout_set();
+const Layout& layout();
 
 // A GUID in the game's byte order (.NET Guid.ToByteArray(): the bytes of ItemInfo.objectId).
 struct Guid {
@@ -34,7 +118,7 @@ std::string guid_text(const Guid& g);
 // RFC 4122 version 5 (Python's uuid.uuid5(ns, name)): what tools/soundcook uses for cues and voice-overs.
 Guid uuid5(const Guid& ns, const std::string& name);
 
-// Fixed type hashes and sizes of svn 1287369 (the builders check what they can against the data they are given).
+// The type hashes (FNV-1a of the qualified names) the resources are filed under; the layouts come from the build (above).
 constexpr uint32_t kTypeKnowledge = 0xbc47511cu;   // keen::GameKnowledgeResource
 constexpr uint32_t kTypeJournal = 0x60b5ed8au;     // keen::JournalRegistryResource
 constexpr uint32_t kTypeNpcs = 0x43ae2af5u;        // keen::NpcCollection
@@ -46,11 +130,13 @@ constexpr uint32_t kCompCrafting = 0xad776575u;    // keen::ecs::Crafting
 constexpr uint32_t kCompMapMarker = 0x8af070c5u;   // keen::ecs::MapMarker
 constexpr uint32_t kCompMarkerReq = 0x3f65cd0bu;   // keen::ecs::RuntimeMapMarkerUnlockRequirements
 
-enum : uint8_t { kBool = 0, kCounter = 1, kFlags = 2 };                         // keen::KnowledgeType
-enum : uint8_t { kQueryExtern = 0, kQueryBool = 1, kQueryCount = 2, kQueryFlag = 3 };  // KnowledgeQueryDataType
-enum : uint8_t { kCmpGreater = 0, kCmpLess = 1, kCmpEquals = 2 };
+// Kiln's own kinds (since 0.2.0-dev.32.15 not the game's numbers: put_query and the knowledge builders write the build's
+// keen::KnowledgeType, KnowledgeQueryDataType and CompareOperator numbers for them, by name, through the layout).
+enum : uint8_t { kBool, kCounter, kFlags };
+enum : uint8_t { kQueryExtern, kQueryBool, kQueryCount, kQueryFlag };
+enum : uint8_t { kCmpGreater, kCmpLess, kCmpEquals };
 
-// keen::KnowledgeQueryData (12 B)
+// A keen::KnowledgeQueryData in Kiln's kinds (put_query writes the game's)
 struct Query {
     uint32_t id = 0, value = 0;
     uint8_t cmp = kCmpGreater, type = kQueryExtern, explicit_player = 0;
@@ -59,6 +145,16 @@ inline Query query_bool(uint32_t id) { return Query{id, 1, kCmpEquals, kQueryBoo
 inline Query query_unset(uint32_t id) { return Query{id, 0, kCmpEquals, kQueryCount, 0}; }
 // The journal's counter of a step: value / target. target >= 1.
 inline Query query_progress(uint32_t id, uint32_t target) { return Query{id, target - 1, kCmpGreater, kQueryCount, 0}; }
+// A keen::KnowledgeQueryData of the game's data (query_size bytes at `p`) in Kiln's kinds: the game's numbers mapped back
+// by name. False when the layout's query does not read or a number is none of the names Kiln knows.
+bool decode_query(const Layout& L, const uint8_t* p, Query* out);
+// `q` (Kiln's kinds) as the game's keen::KnowledgeQueryData into `out` (query_size bytes, at most `cap`). False when the
+// layout's query does not read or a kind is none of Kiln's.
+bool encode_query(const Layout& L, const Query& q, uint8_t* out, size_t cap);
+// Of `count` resources of one type (kiln.assets lists the game's and the mods' new ones alike), the game's own: the index
+// of the one `is_new` does not call a mod's new resource; -1 when the game has none or more than one (`games`: how many).
+// A mod's new resource of the type is never taken for the game's (catalog.cpp: the query db, the GameKnowledgeResource).
+int game_resource(size_t count, const std::function<bool(size_t)>& is_new, size_t* games);
 
 // ---- GameKnowledgeResource -----------------------------------------------------------------------------------------
 struct KnowledgeDef {
@@ -138,6 +234,8 @@ uint32_t npc_count(const uint8_t* res, size_t len);
 std::vector<uint32_t> npc_ids(const uint8_t* res, size_t len);
 // The game's roster entry by NpcId: nullptr if none.
 const uint8_t* npc_find(const uint8_t* res, size_t len, uint32_t id);
+// The unlock knowledge (unlockRequirement's id) of the entry whose debugName is `debug_name`: false if none, or 0.
+bool npc_unlock_by_name(const uint8_t* res, size_t len, const std::string& debug_name, uint32_t* out);
 
 // ---- ecs::TemplateResource: NpcDialog lines, clones ----------------------------------------------------------------
 struct OpDef {

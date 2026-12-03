@@ -17,6 +17,7 @@
 #include "fake_engine.h"
 #include "include/kiln_engine_native.h"
 #include "profiles.g.h"
+#include "tests/host/profile_path.h"
 #include "services/kiln_caps.h"
 
 #include "../ecs_engine.h"
@@ -76,6 +77,7 @@ KilnResult KILN_CALL subscribe_world(KilnOwner, KilnWorldEventFn, void*, KilnHan
 KilnResult KILN_CALL subscribe_tick(KilnOwner, int32_t, KilnTickFn, void*, KilnHandle* out) { core_call(); *out = 0; return KILN_OK; }
 KilnApi make_api() {
     KilnApi api{};
+    api.path = &kiln_test_profile_path;
     api.size = sizeof api; api.abi_version = KILN_ABI_VERSION;
     api.service = &lookup; api.register_service = &publish; api.log = &logger; api.build_info = &build;
     api.on_world_thread = &on_world; api.subscribe_world = &subscribe_world; api.subscribe_tick = &subscribe_tick;
@@ -150,5 +152,5 @@ Source source_of(const KilnEngineNativeApi* native, Worlds& w) {
 }  // namespace
 
 namespace kiln::engine {
-ImageFacts gather_facts(const KilnApi*) { return g_facts; }
+ImageFacts gather_facts(const KilnApi*) { kiln_test_set_profile(g_facts); return g_facts; }
 }  // namespace kiln::engine
