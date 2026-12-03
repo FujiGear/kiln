@@ -5,6 +5,8 @@
 // activity panel above. Otherwise: the Kiln update when a newer runtime is here, the numbers that matter (players,
 // health, uptime, versions), one line about each section, who is online and the console. Kiln missing from the folder:
 // the Install Kiln banner first.
+import { BuildFeatures } from "../../components/BuildFeatures";
+import { partialMode } from "../../shell/partialMode";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
@@ -66,6 +68,7 @@ function Starting({ id, flow }: { id: string; flow: Flow | undefined }) {
   const hint = (x: string) => t(remote && x === "preparing" ? "servers.overview.stageHint.remote" : `servers.overview.stageHint.${x}`);
   return (
     <div className="k-sov k-sov-start">
+      {st.data?.boot && <BuildFeatures key={id} view={partialMode(st.data.boot, st.data.capabilities, st.data.build)} />}
       {/* what screen readers hear: the stage when it changes, not the clock */}
       <span className="k-sr-only" role="status" aria-live="polite">
         {stopping ? t("servers.overview.srStopping", { name }) : t("servers.overview.srStage", { name, stage: label(v.stage) })}
@@ -156,6 +159,7 @@ function Steady({ id }: { id: string }) {
           {running ? t("servers.overview.kilnUpdateRunning", { latest: update.latest, current: update.current }) : t("servers.overview.kilnUpdateStopped", { latest: update.latest, current: update.current })}
         </Banner>
       )}
+      {!noKiln && status && <BuildFeatures key={id} view={partialMode(status.boot, status.capabilities, status.build)} />}
       {webPanel && <OpenWebPanel key={id} id={id} />}
       <dl className="k-sstats">
         <div className="k-sstat">

@@ -1,4 +1,21 @@
 {
+  "buildFeatures": {
+    "title": "ビルドと機能",
+    "verified": "検証済み",
+    "unverified": "未検証",
+    "holds": "制限付きで検証済み",
+    "unknown": "ビルドの状態不明",
+    "pending": "{count} 個がセッション待ち",
+    "missing": "機能の状態を取得できません。Kiln で起動すると、今回の実行の機能を確認できます。",
+    "safeIdle": "フックは無効です: {reason}",
+    "details": "機能と理由",
+    "scope": "ビルドの互換性だけでなく、クライアント・サーバー側やセッションの条件を含む実行時の機能です。理由は Kiln の報告どおりに表示します。",
+    "noReason": "Kiln から説明がありません（理由: {reason}）。",
+    "off": {
+      "one": "{count} 個の機能が無効",
+      "other": "{count} 個の機能が無効"
+    }
+  },
   "language": {
     "name": "日本語"
   },

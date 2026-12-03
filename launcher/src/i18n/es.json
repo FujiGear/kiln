@@ -1,4 +1,21 @@
 {
+  "buildFeatures": {
+    "title": "Compilación y funciones",
+    "verified": "Verificada",
+    "unverified": "Sin verificar",
+    "holds": "Verificada con restricciones",
+    "unknown": "Estado de compilación desconocido",
+    "pending": "{count} en espera de la sesión",
+    "missing": "El estado de las funciones no está disponible. Inicia con Kiln para ver las funciones de esta ejecución.",
+    "safeIdle": "Los hooks están desactivados: {reason}",
+    "details": "Funciones y motivos",
+    "scope": "Estas son capacidades de ejecución, incluidos los requisitos de lado y sesión, no solo la compatibilidad de la compilación. Los motivos se muestran tal como los informa Kiln.",
+    "noReason": "Kiln no dio una explicación (motivo: {reason}).",
+    "off": {
+      "one": "{count} función desactivada",
+      "other": "{count} funciones desactivadas"
+    }
+  },
   "language": {
     "name": "Español"
   },

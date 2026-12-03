@@ -5,7 +5,7 @@ import { mockStoppedFile, readMockStop, type StopScript } from "./mockStoppedSta
 // a fake game that "runs" after Play. Fixtures are built on schema/examples (the contract examples).
 // Commands without a mock reject with not_implemented, like the wave-0 Rust stubs.
 import type {
-  Activation, AddReport, BootSnapshot, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, CookJob, CookReason, CookedMod, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
+  Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, CookJob, CookReason, CookedMod, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
   FoundMod, FoundReport, GameInstall, GameStatus, ImportReport, InstallReceipt, InstallResult, InstallState, Json, KilnError, LastServer, LaunchRequest, NewerKilnMod, GraphicsToolNote, GraphicsStepAside, GraphicsStateFile,
   LaunchResult, LauncherSettings, RenderInfo, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
   NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, SaveBackup, SaveSlot,
@@ -791,6 +791,11 @@ function bootFor(gameId: string): BootJson | null {
   return b;
 }
 
+type BuildFeaturesFixture = { boot: BootJson; capabilities: CapabilitiesJson | null; stale?: boolean; build?: BuildCheck };
+let buildFeaturesFixture: BuildFeaturesFixture | null = null;
+const fixtureBuild = (f: BuildFeaturesFixture): BuildCheck => f.build ?? { sha256: f.boot.exe?.sha256 ?? "", short: "fixture",
+  known: f.boot.exe?.verified === true, from: "game", policy: "ask" };
+
 function status(gameId: string): GameStatus {
   const g = gameOf(gameId);
   const r = live(gameId);
@@ -811,6 +816,8 @@ function status(gameId: string): GameStatus {
     ...(g.kind === "client" ? { start: startOf(g), build: buildOf(g) } : {}),
     ...(steamBuildOf(g) ? { steamBuild: steamBuildOf(g)! } : {}),
     ...(startOf(g) === "direct" ? { launchOptions: null } : {}),
+    ...(buildFeaturesFixture && gameId === "client-steam" ? { running: true, pid: buildFeaturesFixture.boot.pid,
+      boot: buildFeaturesFixture.boot, build: fixtureBuild(buildFeaturesFixture) } : {}),
   };
 }
 
@@ -2089,6 +2096,7 @@ const handlers: Record<string, Handler> = {
     return true;
   },
   launch_state: (a): BootState => {
+    if (buildFeaturesFixture && S(a.gameId) === "client-steam") return { ...buildFeaturesFixture, stale: !!buildFeaturesFixture.stale, mods: null, native: null };
     const boot = bootFor(S(a.gameId));
     const r = live(S(a.gameId));
     // the example's run logged two errors after its boot (a service tick at the menu); a run started here has none
@@ -2928,6 +2936,17 @@ export function mockEmit(name: string, payload: unknown): void {
 
 // Playwright and the dev console reach the fake game through this (mock mode only).
 if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown }).__kilnMock = { community: communityMockHooks(mockEmit), crash: mockCrash, scriptStoppedStart, externalStart: mockExternalStart, stopGame: mockStopGame, emit: mockEmit, setLastServer: mockSetLastServer,
+  /** Read-only build/feature fixtures for Play and the local dedicated server (dev.32.14). */
+  setBuildFeatures: (fixture: BuildFeaturesFixture, target: "client" | "server" = "client") => {
+    const f = clone(fixture);
+    if (target === "client") { buildFeaturesFixture = f; emitGame("client-steam", "boot"); }
+    else {
+      const rec = mockServers.get(server.id)!;
+      f.boot.side = "server";
+      if (f.capabilities) f.capabilities.side = "server";
+      setServerStatus(rec, { ...rec.status, boot: f.stale ? null : f.boot, capabilities: f.stale ? null : f.capabilities, build: fixtureBuild(f) });
+    }
+  },
   /** Rented servers (0.2.0-dev.31.33): forget a server's password (memory only, after a restart), change its key,
    *  read the plans written. */
   rented: {
