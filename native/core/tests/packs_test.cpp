@@ -328,6 +328,17 @@ void precedence(const fs::path& root) {
         install(e.kiln, Pack{});
         write(e.release_record(), "{not json");
         CHECK(e.select().active(), "an unreadable release record counts as not verified (a newer pack is used)");
+        // a "verified" that is no boolean: not verified, as build_verified reads it, and select() does not throw
+        write(e.release_record(), "{\"sha256\":\"" + SHA + "\",\"side\":\"server\",\"verified\":\"yes\"}");
+        bool threw = false;
+        kiln::packs::Selection s;
+        try {
+            s = e.select();
+        } catch (...) {
+            threw = true;
+        }
+        CHECK(!threw && s.active(), "a release record whose verified is no boolean counts as not verified, without an exception");
+        CHECK(!e.select(VERSION, "+20261204.8bfea76").active(), "... and still yields only to a pack of a later day");
     }
     {
         Env e(root, "newest");

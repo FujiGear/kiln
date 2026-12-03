@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: exempt kiln record (Kiln's own pack files under <game>/kiln/packs: never game memory)
-// Data-only build packs (docs/kiln/build-packs.md, since 0.2.0-dev.32.14): the launcher or kilnctl installs a pack into
+// Data-only build packs (docs/kiln/build-packs.md, since 0.2.0-dev.32.15): the launcher or kilnctl installs a pack into
 // <game>/kiln/packs/<id>/ (the zip's files, kiln-pack.json, and installed.json: the index entry it was installed from).
 // At boot, before the build record is read and before sigdb resolves, select() decides once whether one installed
 // pack stands in for the release's data of the running exe; the core never fetches anything (no network code here).

@@ -105,7 +105,7 @@ enum {
                               configDir (docs/kiln/launcher/contracts.md) */
     KILN_PATH_STATE = 7,   /* <game>/kiln/state: status files Kiln writes for the launcher (boot.json, mods.json,
                               native.json, last-server.json); created at boot */
-    KILN_PATH_PACK = 8,    /* since 0.2.0-dev.32.14: the build pack whose data stands in for this Kiln's on the running
+    KILN_PATH_PACK = 8,    /* since 0.2.0-dev.32.15: the build pack whose data stands in for this Kiln's on the running
                               exe (<game>/kiln/packs/<id>, docs/kiln/build-packs.md); KILN_ERR_NOT_FOUND when none is */
 };
 

@@ -190,7 +190,7 @@ std::vector<BuildHold> build_holds(uint32_t, const std::string&) {
     maybe_throw("holds");
     return {{"ai.target", "r", true}};
 }
-// The record's qualifications (config.h, since 0.2.0-dev.32.14): read beside the holds, handed to sigdb after resolution.
+// The record's qualifications (config.h, since 0.2.0-dev.32.15): read beside the holds, handed to sigdb after resolution.
 struct BuildQualification {
     std::string name;
 };

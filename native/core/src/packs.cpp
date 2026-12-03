@@ -265,7 +265,9 @@ Selection select(const fs::path& kiln_dir, const fs::path& release_record, uint3
     if (fs::exists(release_record, ec)) {
         read_small(release_record, kFileMax, &rec);
         const json r = json::parse(rec, nullptr, false, true);
-        const bool verified = r.is_object() && text_of(r, "sha256") == sha256 && r.value("verified", false) == true &&
+        // as build_verified reads it (a "verified" that is not a boolean is no verified record there either); never throws
+        const auto v = r.is_object() ? r.find("verified") : r.end();
+        const bool verified = r.is_object() && text_of(r, "sha256") == sha256 && v != r.end() && v->is_boolean() && v->get<bool>() &&
                               (!r.contains("side") || text_of(r, "side") == side_text);
         if (verified) {
             out.reason = "this Kiln's own record of this game build is verified; build pack " + best.id + " is not used";

@@ -506,7 +506,7 @@ public:
         return load_doc(doc, require_prefix, false);
     }
 
-    // A build pack's definitions overlay (docs/kiln/build-packs.md, since 0.2.0-dev.32.14), after every file loaded:
+    // A build pack's definitions overlay (docs/kiln/build-packs.md, since 0.2.0-dev.32.15), after every file loaded:
     // {"format": 1, "overlay": 1, ...} whose symbols, constants, features, sigs and structs replace the loaded entries of
     // the same name (a symbol entry with its own descriptor or without one), add new names, and whose "remove":
     // {section: [names]} drops names. The same rules as load() for each entry; one bad entry refuses the whole overlay,

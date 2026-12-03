@@ -37,7 +37,7 @@ std::string kiln_dir() {
     if (!g_api || g_api->path(KILN_PATH_KILN, b, sizeof b, &n) != KILN_OK) return {};
     return std::string(b, n);
 }
-// the active build pack's regmap folder (KILN_PATH_PACK, since 0.2.0-dev.32.14), empty without one (or an older core)
+// the active build pack's regmap folder (KILN_PATH_PACK, since 0.2.0-dev.32.15), empty without one (or an older core)
 std::string pack_regmap_dir() {
     char b[1024];
     size_t n = 0;

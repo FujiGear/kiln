@@ -406,7 +406,7 @@ int main(int argc, char** argv) {
         CHECK(stray.mapping("items", "rolled", &why) == Mapping::Unproven && why.find("items - Copy.json") != std::string::npos &&
               why.find("repair or reinstall Kiln") != std::string::npos && why.find("kilnctl") == std::string::npos);
         fs::remove(d / "common" / "items - Copy.json");
-        // ---- build packs (since 0.2.0-dev.32.14, pr-b5's rule): lab-proven over carry over nothing; a record proven by a
+        // ---- build packs (since 0.2.0-dev.32.15, pr-b5's rule): lab-proven over carry over nothing; a record proven by a
         // lab on this server (markedLocally) is never replaced; same or better replaces; worse is kept aside, not applied
         {
             const fs::path pack = d / "pack-regmap";

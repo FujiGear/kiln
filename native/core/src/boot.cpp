@@ -387,7 +387,7 @@ void write_boot_json(const BootFacts& f) {
         waits.push_back({{"module", w.module}, {"end", foreign::wait_end_name(w.end)}, {"ms", w.ms}, {"line", null_if_empty(w.line)}});
     doc["waitedFor"] = waits;
     // the data-only build pack that stands in for this Kiln's data of the exe, if any (packs.h), and why the other
-    // installed packs are not used (since 0.2.0-dev.32.14; docs/kiln/build-packs.md)
+    // installed packs are not used (since 0.2.0-dev.32.15; docs/kiln/build-packs.md)
     {
         const packs::Selection& pk = packs::active();
         json skipped = json::array();

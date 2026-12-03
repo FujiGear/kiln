@@ -194,7 +194,7 @@ bool load_record(const json& doc, BuildRecord* out, std::vector<std::string>* er
 // breaks the routing rule (check_routing) is loaded as unproven, its reason the rule it breaks, and named in *errs.
 bool load_dir(const std::string& dir, const std::string& side, const std::string& exe_sha256, RegMap* out, std::vector<std::string>* errs);
 
-// Build packs (docs/kiln/build-packs.md, since 0.2.0-dev.32.14): how far a record of the running exe is proven, for which
+// Build packs (docs/kiln/build-packs.md, since 0.2.0-dev.32.15): how far a record of the running exe is proven, for which
 // record stands in for which. Lab-proven over carry over nothing:
 //   3  marked on this server from its own lab proof (markedLocally, not carry): never replaced by a pack's or an install's;
 //   2  lab or client mirror (a verified record without provenBy too: every record before carry was one);
