@@ -422,6 +422,60 @@ fn a_start_without_kilns_mods_backs_up_the_world_first_and_says_where() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// (0.2.0-dev.32.14) The backup Kiln's core made in the server folder before a new game version's first start is on the
+/// Backups list ("new-build"), refused while the server runs, and restored when it is stopped; what the restore replaced
+/// is listed beside it.
+#[test]
+fn the_cores_new_build_backup_is_on_the_backups_list_and_restores() {
+    let root = scratch("server-new-build-backup");
+    let instance = fake_instance(&root, ServerRunner::Windows);
+    let dir = instance.dir.clone().unwrap();
+    fake_world(&dir, b"world with mod blocks");
+    let saves = crate::saves::server_backup_dirs(&dir, &dir.join("savegame"));
+    // the core's backup, as save_backup.cpp writes it (the format's own test: saves.rs and the core's host test)
+    let id = "20261204T120000Z-27094742abcd";
+    let set = crate::saves::new_build_dir(&dir);
+    let mut entries = Vec::new();
+    for d in &saves {
+        for e in walkdir(&d.path) {
+            let rel = e.strip_prefix(&d.path).unwrap().to_string_lossy().replace('\\', "/");
+            let bytes = std::fs::read(&e).unwrap();
+            std::fs::create_dir_all(set.join(id).join(&d.label).join(&rel).parent().unwrap()).unwrap();
+            std::fs::write(set.join(id).join(&d.label).join(&rel), &bytes).unwrap();
+            entries.push(serde_json::json!({"dir": d.label, "rel": rel, "source": e.display().to_string(), "size": bytes.len(),
+                "sha256": crate::hash::sha256_hex(&bytes)}));
+        }
+    }
+    let m = serde_json::json!({"format": 1, "gameId": "server", "id": id, "created": "2026-12-04T12:00:00Z", "reason": "launch",
+        "profileId": null, "fingerprint": null, "note": null, "files": entries.len(), "bytes": 1, "newBuild": "ab".repeat(32),
+        "entries": entries});
+    std::fs::write(set.join(id).join("backup.json"), m.to_string()).unwrap();
+    let listed: Vec<_> = super::backup::list(&instance).unwrap().into_iter().filter(|b| b.source == "new-build").collect();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].name, format!("new-build-{id}"));
+    // not a Kiln.Saves backup, though it is under kiln/backups
+    assert!(!super::backup::list(&instance).unwrap().iter().any(|b| b.source == "kiln"));
+    std::fs::write(dir.join("savegame/3ad85aea"), b"world without mod blocks").unwrap();
+    std::fs::remove_dir_all(dir.join("kiln/data/worlds")).unwrap();
+    let mut lines = Lines::default();
+    super::backup::restore(&instance, &listed[0].name, &mut lines).unwrap();
+    assert_eq!(std::fs::read(dir.join("savegame/3ad85aea")).unwrap(), b"world with mod blocks");
+    assert!(dir.join("kiln/data/worlds/3ad85aea/7/world.json").is_file());
+    assert!(lines.0.last().unwrap().contains("what it replaced is backed up in"), "{:?}", lines.0.last());
+    let names: Vec<_> = super::backup::list(&instance).unwrap().into_iter().filter(|b| b.source == "new-build").map(|b| b.name).collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.iter().any(|n| n.starts_with("new-build-before-restore-")) && names.contains(&listed[0].name), "{names:?}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn walkdir(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_type().unwrap().is_dir() { out.extend(walkdir(&e.path())); } else { out.push(e.path()); }
+    }
+    out
+}
+
 /// A backup that fails before a start without Kiln's mods refuses the start: the world never loads without a copy.
 #[test]
 fn a_failed_backup_before_a_start_without_mods_refuses_the_start() {

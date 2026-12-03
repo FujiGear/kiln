@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // kiln_boot: called by the dinput8 proxy on the main thread, at the game's entry point, before any game code ran.
-//   paths, log, staged mod updates (kiln/staged, staged.h), kiln.json, profile (kiln.profile), image + side, build record, compat's early rules, the ShroudForge
+//   paths, log, staged mod updates (kiln/staged, staged.h), kiln.json, profile (kiln.profile), image + side, build record,
+//   (an unverified build's first start) the save backup (save_backup.h), compat's early rules, the ShroudForge
 //   backend frozen (kiln.launch), other loaders' byte scans (foreign_scan.h), native mods "early", sigdb, hooks,
 //   in-core services, service DLLs + plugins, native mods "boot", native "world" armed, .NET host, chain DLLs named in
 //   chain.ini [late], state/boot.json, state/hooks.json.
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <optional>
@@ -13,6 +16,7 @@
 
 #include "api.h"
 #include <shellapi.h>
+#include <shlobj.h>
 #include "boot_with_chain.h"
 #include "chain_status.h"
 #include "clr.h"
@@ -29,6 +33,7 @@
 #include "nlohmann/json.hpp"
 #include "profile.h"
 #include "progress_state.h"
+#include "save_backup.h"
 #include "sigdb.h"
 #include "staged.h"
 #include "stop_facts.h"
@@ -197,8 +202,9 @@ void start_proxy_chain_after_failure() noexcept {
 
 // The owner's question, then what No does to a modded world and where a backup comes from (unverified_prompt.h). Yes has
 // the focus, so Enter continues with mods (kUnverifiedPromptDefaultYes, owner 2026-12-01).
-bool ask_unverified_build(const std::string& sha256) {
-    const auto text = to_wide(unverified_prompt_text(sha256));
+// `backup`: the folder (under the game folder) of the save backup made just before the question, or empty (save_backup.h).
+bool ask_unverified_build(const std::string& sha256, const std::string& backup) {
+    const auto text = to_wide(unverified_prompt_text(sha256, backup));
     const UINT default_button = kUnverifiedPromptDefaultYes ? MB_DEFBUTTON1 : MB_DEFBUTTON2;
     return MessageBoxW(nullptr, text.c_str(), L"Kiln",
                        MB_YESNO | MB_ICONWARNING | default_button | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
@@ -225,6 +231,7 @@ struct BootFacts {
     bool clr_tried = false, clr_started = false;
     std::string clr_error;
     std::vector<std::string> errors;
+    nlohmann::json new_build_backup;  // boot.json "newBuildBackup": null on a verified build
 };
 
 // The exe's entry point and the proxy's gate on it. The gate is a 14-byte jump (FF 25 00000000, target inside the
@@ -379,6 +386,7 @@ void write_boot_json(const BootFacts& f) {
         {"native", {{"loaded", native.loaded}, {"failed", native.failed}, {"pending", native.pending}}},
         {"clr", {{"started", f.clr_started}, {"error", f.clr_tried && !f.clr_started ? json(f.clr_error) : json(nullptr)}}},
         {"errors", f.errors},
+        {"newBuildBackup", f.new_build_backup},
     };
     // other loaders Kiln waited for before it hooked (foreign_scan.h)
     json waits = json::array();
@@ -674,6 +682,93 @@ void stop_state(void*, const std::string& last_line, const std::string& why, uin
         KLOG_W("boot: the stop goes on without seeing its line in kiln.log (a second at most)");
 }
 
+// ---- the save backup at an unverified build's first start (save_backup.h, since 0.2.0-dev.32.14) ----
+// The Steam folders the game client may keep its saves in: Proton's STEAM_COMPAT_CLIENT_INSTALL_PATH (the Linux Steam
+// folder, through Wine's Z: drive), then HKCU\Software\Valve\Steam\SteamPath (Kiln.Saves' native service reads the same).
+std::vector<std::filesystem::path> steam_roots() {
+    std::vector<std::filesystem::path> roots;
+    wchar_t buf[2048];
+    const DWORD n = GetEnvironmentVariableW(L"STEAM_COMPAT_CLIENT_INSTALL_PATH", buf, 2048);
+    if (n > 0 && n < 2048) {
+        std::wstring p(buf, n);
+        if (p[0] == L'/') {
+            std::replace(p.begin(), p.end(), L'/', L'\\');
+            p = L"Z:" + p;
+        }
+        roots.emplace_back(p);
+    }
+    DWORD size = sizeof buf;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS)
+        roots.emplace_back(std::wstring(buf));
+    return roots;
+}
+// The Steam app the game runs as: Steam names it to every game it starts (SteamAppId, SteamGameId; Proton also
+// STEAM_COMPAT_APP_ID). Kiln compiles none in; none named (a start outside Steam): no Steam save folder is backed up.
+// 0 is no app (SteamAppId of a non-Steam shortcut, inherited from a launcher that Steam started as one).
+std::string steam_app_id() {
+    for (const wchar_t* name : {L"SteamAppId", L"SteamGameId", L"STEAM_COMPAT_APP_ID"}) {
+        wchar_t buf[64];
+        const DWORD n = GetEnvironmentVariableW(name, buf, 64);
+        if (n == 0 || n >= 64) continue;
+        const std::string id = to_utf8(std::wstring(buf, n));
+        if (!id.empty() && std::all_of(id.begin(), id.end(), [](unsigned char c) { return std::isdigit(c) != 0; }) &&
+            id.find_first_not_of('0') != std::string::npos)
+            return id;
+    }
+    return {};
+}
+// The user's Saved Games folder (its known-folder location; C:\users\steamuser\Saved Games under Proton).
+std::filesystem::path saved_games() {
+    PWSTR p = nullptr;
+    std::filesystem::path dir;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_SavedGames, 0, nullptr, &p)) && p) dir = p;
+    CoTaskMemFree(p);
+    return dir;
+}
+
+// The first start of a game build with no verified record, on any side and from any start (launcher, Steam's Play
+// button, a server's own start), whatever the answer to the unverified-build question: the save folders this game uses
+// and Kiln's world records are copied before Kiln's proxy chain, any native mod or any hook (save_backup::run). Once
+// per exe; its outcome is boot.json "newBuildBackup"; a failure is one of boot.json's errors (the start goes on: Kiln
+// staying idle would load a modded world without its mods, which is no safer). Returns the folder of the backup this start
+// made, under the game folder (kiln\backups\new-build\<id>), for the unverified-build question; else empty.
+std::string new_build_backup(uint32_t side, BootFacts& f) try {
+    save_backup::Env env;
+    env.root = paths().kiln / L"backups" / L"new-build";
+    env.side = side_name(side);
+    env.exe_sha256 = image().sha256;
+    std::transform(env.exe_sha256.begin(), env.exe_sha256.end(), env.exe_sha256.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    env.kiln = std::string(kVersion) + KILN_BUILD;
+    env.folders = side == KILN_SIDE_SERVER ? save_backup::server_folders(paths().game)
+                                           : save_backup::client_folders(paths().game, steam_roots(), steam_app_id(), saved_games());
+    const NewBuildBackupConfig& c = config().new_build_backup;
+    env.options.enabled = c.enabled;
+    env.options.max_bytes = uint64_t{c.max_mib} << 20;
+    env.options.keep = c.keep;
+    env.log = [](save_backup::Level l, const std::string& line) {
+        log::writef(l == save_backup::Level::Error ? KILN_LOG_ERROR : l == save_backup::Level::Warn ? KILN_LOG_WARN : KILN_LOG_INFO, "kiln", "%s",
+                    line.c_str());
+    };
+    if (c.enabled) progress_state::step("native-early", "Backing up your saves before a new game version's first start");
+    const save_backup::Result r = save_backup::run(env);
+    f.new_build_backup = {{"outcome", save_backup::outcome_name(r.outcome)},
+                          {"folder", r.folder.empty() ? nlohmann::json(nullptr) : nlohmann::json(u8(r.folder))},
+                          {"files", r.files},
+                          {"bytes", r.bytes},
+                          {"reason", r.why.empty() ? nlohmann::json(nullptr) : nlohmann::json(r.why)}};
+    if (r.outcome == save_backup::Outcome::Failed)
+        f.errors.push_back("the save backup before this game version's first start failed (" + r.why + "); the next start tries again");
+    return r.outcome == save_backup::Outcome::Made ? "kiln\\backups\\new-build\\" + u8(r.folder.filename()) : std::string();
+} catch (...) {  // never the boot's end: an exception here (out of memory) is the backup's failure only
+    try {
+        KLOG_E("save backup: not made, an unexpected error; the next start tries again");
+        f.new_build_backup = {{"outcome", "failed"}, {"folder", nullptr}, {"files", 0}, {"bytes", 0}, {"reason", "an unexpected error"}};
+        f.errors.push_back("the save backup before this game version's first start failed (an unexpected error)");
+    } catch (...) {
+    }
+    return {};
+}
+
 // The running exe's build record holds (config.h build_holds) into the gate, as rows held like the list's: `features`
 // as sigdb applied them (sigdb::set_holds; none before the resolve), then every capability hold. kiln.log names each
 // hold once (gates::set_build_holds), kiln.caps rebuilds the gate rows.
@@ -730,6 +825,9 @@ void boot() {
     // The player's Continue in the launcher for this start (kiln/unverified-start.json): read and deleted on every
     // client start, so it never answers a later one; it stands in for the dialog below, nothing else.
     const bool launcher_yes = side == KILN_SIDE_CLIENT && launcher_allowed_unverified(image().sha256, launcher_start_nonce());
+    // an unverified build: a copy of the saves it will load, before the question below, the proxy chain, native mods,
+    // early plugins and every hook (the question names it when this start made it)
+    const std::string backup = verified ? std::string() : new_build_backup(side, f);
     const bool ask = config().policy == BuildPolicy::Ask;
     const bool no_mods = g_boot_info.play_once == KILN_PLAY_ONCE_NO_MODS;
     bool allow_mods = verified || config().policy == BuildPolicy::Any;
@@ -739,7 +837,7 @@ void boot() {
         else if (!no_mods && launcher_yes) allow_mods = true;
         else if (!no_mods) {
             progress_state::step("native-early", "Waiting for your answer in Kiln's dialog");
-            allow_mods = ask_unverified_build(image().sha256);
+            allow_mods = ask_unverified_build(image().sha256, backup);
             g_chain_allowed = allow_mods;  // before progress reporting (which may itself fail)
             progress_state::step("native-early", "Checking build-record holds");
         }

@@ -34,6 +34,14 @@ int main() {
     // no backup can be made before the game's own question: only a launcher start makes one
     check(has(text, "Only a start from Kiln's launcher backs up your saves first."), "where a backup comes from");
     check(text.find('\r') == std::string::npos, "MessageBoxW breaks lines at \\n");
+    // (0.2.0-dev.32.14) the first start of the build: the core's backup was made just before the question, and the text
+    // names it instead (save_backup.h); the question and the loss sentence stay as they are
+    const std::string made = kiln::unverified_prompt_text(sha, "kiln\\backups\\new-build\\20261204T120000Z-0123456789ab");
+    check(made.rfind(owner, 0) == 0, "with a backup: the owner's question first, word for word");
+    check(has(made, "deleted when the game saves. Kiln backed up your saves before this question, in the game folder: "
+                    "kiln\\backups\\new-build\\20261204T120000Z-0123456789ab."),
+          "with a backup: where it is, after the loss sentence");
+    check(!has(made, "Only a start from Kiln's launcher"), "with a backup: not the sentence for a start without one");
     // Enter gives Yes: the question opens with Yes focused (owner 2026-12-01, 0.2.0-dev.32.9)
     check(kiln::kUnverifiedPromptDefaultYes, "Yes is the default answer");
     // a short or empty hash never throws

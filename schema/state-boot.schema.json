@@ -341,6 +341,56 @@
       },
       "description": "Boot errors worth showing to the player."
     },
+    "newBuildBackup": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "(0.2.0-dev.32.14) The save backup at a start of a game build Kiln has no verified record of (native/core/src/save_backup.h): made once per exe in <game>/kiln/backups/new-build before any hook. Null on a verified build; older cores do not write it.",
+      "required": [
+        "outcome",
+        "folder",
+        "files",
+        "bytes",
+        "reason"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "off",
+            "done",
+            "nothing",
+            "made",
+            "too-big",
+            "no-room",
+            "failed"
+          ],
+          "description": "made: copied this start; done: this build's first start already handled it (folder: its backup); nothing: no save yet; too-big: over kiln.json new_build_backup.max_mib; no-room: not enough free disk (tried again next start); failed: a file could not be copied (tried again next start); off: new_build_backup.enabled is false."
+        },
+        "folder": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The backup's folder (made, done), else null."
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it was not made (too-big, no-room, failed), in words; else null."
+        }
+      }
+    },
     "boot": {
       "type": "object",
       "description": "Mod.OnBoot's generation (kiln.boot, since 0.2.0-dev.28; docs/kiln/services/boot.md): whether this process took the deferred route, each boot mod's state and every issue.",

@@ -2197,6 +2197,8 @@
       "stopToRestoreModsOff": "Arrêtez le serveur pour restaurer cette copie de secours",
       "modsOff": "avant un démarrage sans mods",
       "modsOffHint": "Faite avant un démarrage qui a chargé le monde sans les mods de Kiln : la sauvegarde et les données de monde de Kiln d'avant ce démarrage.",
+      "newBuild": "avant une nouvelle version du jeu",
+      "newBuildHint": "Faite par Kiln au premier démarrage d'une version du jeu qu'il n'avait pas encore vérifiée, avant qu'aucun mod ne s'exécute : la sauvegarde et les données de monde de Kiln d'avant ce démarrage.",
       "restore": "Restaurer",
       "title": "Copies de secours",
       "subRunning": "Une copie de secours faite maintenant est créée juste après une nouvelle sauvegarde.",
@@ -3741,7 +3743,8 @@
       "manual": "manuelle",
       "restore": "avant restauration",
       "withoutMods": "avant un lancement sans mods",
-      "unverified": "avant un lancement non vérifié"
+      "unverified": "avant un lancement non vérifié",
+      "newBuild": "avant une nouvelle version du jeu"
     },
     "title": "Copies de secours",
     "when": "Quand",

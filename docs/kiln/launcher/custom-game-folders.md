@@ -123,8 +123,10 @@ saves about 30 seconds later, and then they are gone (a Flamebound Ledger and it
 them). Cancel in the launcher starts nothing. Before every launcher start where Kiln's mods are or may be off (Vanilla,
 Without mods, an unverified build under `verified-only`, or one where the game will ask), the launcher backs up your
 saves and Kiln's records of your worlds first, and the Backups list says "before a start without mods" (or "before an
-unverified start"). A start from Steam's Play button makes no backup: the game asks before any world loads, but nothing
-of Kiln's that could copy the saves runs before that question. To keep a modded world: answer Yes (or Continue in the
+unverified start"). A start from Steam's Play button makes no backup, except the first start of a game version Kiln has
+not verified: since 0.2.0-dev.32.14 Kiln itself copies your saves then, before its question, and the question says where
+([client.md](../client.md#a-new-game-version-backs-up-your-saves-first-020-dev3214)); later Play-button starts of that
+version ask without a new copy. To keep a modded world: answer Yes (or Continue in the
 launcher), or wait for the Kiln update that verifies the new game version, and play other worlds in the meantime.
 
 ## Getting a world's Kiln content back
@@ -135,7 +137,8 @@ launcher start; earlier launchers backed up only when the mod set changed, and S
 1. Close the game, and don't load that world again until it is restored: each save replaces more of the game's own
    backups.
 2. In the launcher: **Saves**, **Backups**. Pick the newest backup from before the start without mods ("before a start
-   without mods", or "before launch" from before that day with an older launcher) and **Restore**. Your saves as they are
+   without mods", or "before launch" from before that day with an older launcher; "before a new game version" is Kiln's
+   own copy from the first start of a new game version, 0.2.0-dev.32.14, from the Play button too) and **Restore**. Your saves as they are
    now are backed up first, so this can be undone. A restore puts back the save files and Kiln's world records
    (`kiln/data/worlds`, `worldtables/worlds`, `kiln.build/regions`, `kiln.terrain`, `characters`), byte for byte.
 3. Steam Cloud: at the next start Steam may ask which copy to keep. Pick the **local** one (the restored files). Restore on

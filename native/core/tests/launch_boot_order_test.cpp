@@ -9,6 +9,10 @@
 // The launcher's Continue (kiln/unverified-start.json, config.cpp launcher_allowed_unverified) is read on every client
 // start, after the build check; on an unverified ask client it answers for the dialog, which then does not show.
 // Servers never read it, and play-once no-mods or a side opt-out (verified-only) still win.
+// (0.2.0-dev.32.14) The save backup at an unverified build's first start (save_backup.h): every start of an unverified
+// build asks for it, once, whatever the answer and on either side, after the build check and the launcher's answer and
+// before the question (which names the backup it made), the proxy chain, the freeze, native mods, early hooks and early
+// plugins; a verified build's start never does.
 // The proxy chain: boot.cpp's start_proxy_chain and kiln_boot_with_chain (cut out as they are) ask the proxy for the
 // player's chained DLLs once per start; a boot that throws before that point still loads them after the error (as the
 // proxy did before the core decided them), and never a second time when boot() had already asked.
@@ -161,9 +165,16 @@ void gate_holds(const std::vector<BuildHold>& holds, const std::vector<BuildHold
     calls.push_back("gate holds " + std::to_string(holds.size()) + "/" + std::to_string(features.size()));
 }
 void allow_unverified_session() {}
-bool ask_unverified_build(const std::string&) { calls.push_back("prompt"); return g_yes; }
+bool ask_unverified_build(const std::string&, const std::string& backup) {
+    calls.push_back(backup == "kiln\\backups\\new-build\\made" ? "prompt" : "prompt without the backup");
+    return g_yes;
+}
 bool launcher_allowed_unverified(const std::string&, const std::string&) { calls.push_back("launcher answer"); return g_launcher_yes; }
 void warn_unverified_build(uint32_t, const std::string&) { calls.push_back("warning"); }
+std::string new_build_backup(uint32_t, BootFacts&) {
+    calls.push_back("save backup");
+    return "kiln\\backups\\new-build\\made";
+}
 namespace log {
 void start() { calls.push_back("kiln.log"); }
 void writef(int, const char*, const char*, ...) {
@@ -310,6 +321,16 @@ void run_case(const char* name, bool image_ok, bool verified, bool policy_any, b
               std::string(name) + ": prompt before chained DLLs");
     check((at("warning") < calls.size()) == (!verified && runs),
           std::string(name) + ": warns whenever mods run on an unverified build");
+    check(count("save backup") == (verified ? 0u : 1u),
+          std::string(name) + ": the save backup is asked for once on every unverified start, never on a verified one: " + seen);
+    if (!verified)
+        check(at("verified") < at("save backup") && (server || at("launcher answer") < at("save backup")) &&
+                  (!prompts || at("save backup") < at("prompt")) &&
+                  at("save backup") < at(runs ? "chain allowed" : "chain skipped") && at("save backup") < at("freeze") &&
+                  at("save backup") < at("discover") && at("save backup") < at("early hooks") &&
+                  at("save backup") < at("native early mod: frozen " + std::string(kiln ? "kiln" : "hosted") + ", verified 0"),
+              std::string(name) + ": the save backup after the build check and the launcher's answer, before the question, "
+                                  "the chain, the freeze, native mods and every early hook: " + seen);
     check(at("verified") < at("holds") && at("holds") < at("gate holds 1/0") &&
               at("gates") < at("gate holds 1/0") && at("gate holds 1/0") < at("freeze"),
           std::string(name) + ": record holds precede native and plugin loading: " + seen);

@@ -52,8 +52,48 @@ Measured (kiln.log, tick-stats.jsonl, probe mod):
   unverified build): the game has no template for a block, prop or item a Kiln mod added, drops them as the world loads
   and saves about 30 s later. The launcher says so where you pick such a start and backs up the saves and Kiln's world
   records (`kiln/data/worlds`, `worldtables/worlds`, `kiln.build/regions`, `kiln.terrain`, `characters`) before every
-  one (0.2.0-dev.32.8, `kiln_manage::launch::without_mods`); a Steam Play start makes no backup. Getting a world back:
-  [launcher/custom-game-folders.md](launcher/custom-game-folders.md#getting-a-worlds-kiln-content-back).
+  one (0.2.0-dev.32.8, `kiln_manage::launch::without_mods`); a Steam Play start makes no backup, except the first start
+  of a game version Kiln has not verified, which Kiln backs up itself ([below](#a-new-game-version-backs-up-your-saves-first-020-dev3214)).
+  Getting a world back: [launcher/custom-game-folders.md](launcher/custom-game-folders.md#getting-a-worlds-kiln-content-back).
+
+## A new game version backs up your saves first (0.2.0-dev.32.14)
+
+The first time a game build starts that Kiln has no verified record of (a game update Kiln does not know yet), Kiln
+copies your saves before anything of Kiln's or of a mod touches the game. It does that whoever started the game: the
+Kiln Launcher, Steam's Play button, or a dedicated server's own start (the same on a server,
+[dedicated-servers.md](dedicated-servers.md#a-new-game-versions-first-start-backs-up-the-world-first-020-dev3214)), and
+whatever you answer to the unverified-version question. Kiln's mods on an unknown game build are where a save can go
+wrong (a field that moved in the update), so this copy is from before the first such session.
+
+- **What:** the save folders the game uses (every Steam account's `userdata/<account>/<app>/remote` of the app Steam
+  started, the game's own rolling copies in `remote/backup` left out; `Saved Games/keen games/Enshrouded` and
+  `Saved Games/Enshrouded`) and Kiln's records of your worlds (`kiln/data/characters`, `worlds`, `worldtables/worlds`,
+  `kiln.build/regions`, `kiln.terrain`), each file with its checksum, read only: nothing in your save folders is ever
+  moved, changed or deleted.
+- **Where:** in the game folder, `kiln/backups/new-build/<UTC time>-<build>/`, in the launcher's backup format. The
+  launcher's **Saves**, **Backups** list shows it as "before a new game version", and **Restore** puts it back like any of
+  its own backups (your saves as they are now are backed up first). By hand: close the game and copy each folder's files
+  back (`steam-<account>/` into that account's `remote/`, `local/` into `Saved Games/keen games/Enshrouded/`,
+  `kiln-worlds/` into `kiln/data/worlds/`, and so on).
+- **When:** once per game build: `kiln/backups/new-build/builds/<exe sha256>.json` marks a build as done (delete it to
+  back up that build again at its next start). A verified build never backs up here.
+- **The question names it:** on a client the copy is made before Kiln's unverified-version question, which then ends
+  with "Kiln backed up your saves before this question, in the game folder: kiln\backups\new-build\<id>." instead of
+  "Only a start from Kiln's launcher backs up your saves first."
+- **Bounds** (`kiln.json` `"new_build_backup"`, also in a side section): `"keep"` (default 3, 1 to 50) automatic backups
+  stay in that folder, the newest; `"max_mib"` (default 4096, 1 to 1048576): a bigger copy is not made; and it is made
+  only with 2 GiB still free on that disk afterwards. `"enabled": false` turns it off.
+- **kiln.log** says what happened in one line starting `save backup:` (copied, nothing to copy, too big, not enough room,
+  failed), and `kiln/state/boot.json` `newBuildBackup` has the outcome. Not enough room and a failure try again at the next
+  start; a failure is also one of boot.json's errors, and the start goes on (an idle Kiln would load a modded world
+  without its mods, which is no safer). On Windows a start while the launcher restores a backup of this game's saves copies
+  nothing either (the launcher holds `kiln/backups/new-build/.lock`; under Proton the game's Wine lock and the launcher's
+  Linux lock do not see each other): the next start backs up. The launcher refuses a restore while the game runs, so
+  never during that copy.
+- Not covered: a start where Kiln cannot read the game exe at all (Kiln stays idle and copies nothing), and later starts
+  of the same build (the launcher's own backups cover those: before every start without mods or with a changed mod set).
+  A start Steam did not make (the launcher's direct start of a folder no Steam library knows) names no Steam app, so its
+  copy has no Steam account folder, only the local folders and Kiln's records, and it still counts as the build's one copy.
 
 ## Profiles, chain loading, native mods
 On a client, the Kiln Launcher activates a **profile** by writing `<client>/kiln/profile.json`: the managed, native,
@@ -99,7 +139,8 @@ whose Continue the player already pressed does not ask again (`kiln/unverified-s
 command-line nonce, that start only). A leftover file cannot approve a later Steam Play start. The dedicated server always warns and continues under `ask`. Set `any` to skip the client prompt or `verified-only` to start
 unverified builds with Kiln idle. The question's second paragraph (0.2.0-dev.32.8, `native/core/src/unverified_prompt.h`)
 says what No does: "Starting without mods: blocks and items that mods added to a modded world are deleted when the game
-saves. Only a start from Kiln's launcher backs up your saves first." `verified-only` on an unverified build is such a
+saves. Only a start from Kiln's launcher backs up your saves first." (Since 0.2.0-dev.32.14 the first start of a build
+backs up before the question, and the question names that backup instead: [above](#a-new-game-version-backs-up-your-saves-first-020-dev3214).) `verified-only` on an unverified build is such a
 start every time, and so is a dedicated server's idle under it: the world's Kiln content goes at its next save (since
 0.2.0-dev.32.9 the server's start backs the world up first, [dedicated-servers.md](dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)). A top-level `"policy": "verified-only"` now also means `ask` (kept for old
 files). Put the opt-out in the `client` or `server` section as above. The launcher saves the
@@ -108,6 +149,9 @@ setting to the selected game's side. Verification and record holds still come fr
 `"preview"`: lifts the client gate ([services/caps.md](services/caps.md#the-client-gate-dev28)) for capabilities that
 are held until their game test (the core's list holds only `kiln-sfi.sf18`, a release-policy veto that `preview` does not lift): `true` for all of them, or a list of capability names. In a side section it
 replaces the top-level value.
+`"new_build_backup"` (0.2.0-dev.32.14): `{"enabled": true, "max_mib": 4096, "keep": 3}`, the save backup at a new game
+version's first start ([above](#a-new-game-version-backs-up-your-saves-first-020-dev3214)); a side section replaces it key by
+key, a wrong type or a value out of its bound gives the default and one kiln.log warning.
 `"developer_debugging"`: `true` writes `kiln/state/debug/<pid>.json` and serves a local control pipe, so `kiln debug` can prove which process it attaches to ([modding/debugging.md](modding/debugging.md)); default `false`, and a side section's value replaces the top-level one.
 `"cooked"`: what kiln.assets does with a mod's cooked file no cook of this game made (no receipt lists it,
 [modding/cooking.md](modding/cooking.md)): `"warn"` (the default, `kCookedDefault` in `native/services/assets/cooktrust.h`)

@@ -8,6 +8,11 @@
 //!   records, each file with its sha256); listed as `before-mods-off-<stamp>` (`before-restore-<stamp>`: what a restore of
 //!   one replaced).
 //!
+//! - `new-build` (0.2.0-dev.32.14): made by Kiln's core at the first start of a server build it has no verified record
+//!   of, whoever started the server, before any hook, in `<server>/kiln/backups/new-build/<stamp>-<build>/`
+//!   (native/core/src/save_backup.h; crate::saves' format); listed as `new-build-<id>` (`new-build-before-restore-<id>`:
+//!   what a restore of one replaced), restored file by file like `mods-off`.
+//!
 //! Restore with the server stopped: the current savegame (and kiln/data/worlds) move aside to
 //! `<backup_dir>/before-restore-<stamp>/` first; a `mods-off` backup is put back file by file, all or nothing, after a
 //! backup of what it replaces into its own set (crate::saves::restore_server). While it runs: a kiln backup is staged
@@ -27,7 +32,8 @@ pub struct ServerBackup {
     pub name: String,
     pub created: String,
     pub bytes: u64,
-    /// "kilnctl" (tar.gz) | "kiln" (Kiln.Saves) | "mods-off" (before a start without Kiln's mods, 0.2.0-dev.32.9)
+    /// "kilnctl" (tar.gz) | "kiln" (Kiln.Saves) | "mods-off" (before a start without Kiln's mods, 0.2.0-dev.32.9) |
+    /// "new-build" (by Kiln's core before a new game version's first start, 0.2.0-dev.32.14)
     pub source: String,
 }
 
@@ -35,6 +41,10 @@ pub struct ServerBackup {
 /// without Kiln's mods, and one made before a restore of such a backup (what the restore replaced).
 const MODS_OFF: &str = "before-mods-off-";
 const MODS_OFF_RESTORE: &str = "before-restore-";
+/// The name prefixes of the core's backups before a new game version's first start in [`list`], and of the backups made
+/// before a restore of one (in the same folder).
+const NEW_BUILD: &str = "new-build-";
+const NEW_BUILD_RESTORE: &str = "new-build-before-restore-";
 
 /// The id a server's backups before starts without Kiln's mods are kept under: its kilnctl instance name when it is
 /// one (what `kilnctl run` uses), else its id.
@@ -173,6 +183,10 @@ pub fn list(instance: &ServerInstance) -> Result<Vec<ServerBackup>> {
         let created = meta.get("created").and_then(|c| c.as_str()).map(String::from).unwrap_or_default();
         out.push(ServerBackup { name: e.file_name().to_string_lossy().into(), created, bytes: dir_size(&p), source: "kiln".into() });
     }
+    for (_, s) in crate::saves::server_new_build_backups(server) {
+        let prefix = if s.reason == crate::saves::BackupReason::Restore { NEW_BUILD_RESTORE } else { NEW_BUILD };
+        out.push(ServerBackup { name: format!("{prefix}{}", s.id), created: s.created, bytes: s.bytes, source: "new-build".into() });
+    }
     if let Ok(b) = backup_dir(instance) {
         for (_, s) in crate::saves::server_backups(&b, mods_off_id(instance)) {
             let prefix = if s.reason == crate::saves::BackupReason::Restore { MODS_OFF_RESTORE } else { MODS_OFF };
@@ -258,7 +272,7 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
     let backups = list(instance)?;
     let b = backups.iter().find(|b| b.name == name).ok_or_else(|| Error::not_found(format!("no backup {name}")))?;
     if super::run::pid(instance).is_some() {
-        if b.source == "mods-off" {
+        if b.source == "mods-off" || b.source == "new-build" {
             return Err(Error::new(ErrorCode::Conflict, "stop the server to restore this backup"));
         }
         if b.source != "kiln" {
@@ -284,6 +298,18 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
         let before = crate::saves::restore_server(&dir, mods_off_id(instance), &crate::saves::server_backup_dirs(&server, &save), id, &stopped)?;
         progress.report(Some(1.0), &format!("restored {name}; what it replaced is backed up in {}",
             crate::saves::server_store_dir(&dir, mods_off_id(instance)).join(&before.id).display()));
+        return Ok(());
+    }
+    if b.source == "new-build" {
+        let id = name.strip_prefix(NEW_BUILD_RESTORE).or_else(|| name.strip_prefix(NEW_BUILD)).unwrap_or(name);
+        progress.report(Some(0.1), &format!("restoring {name}: the save and Kiln's world records, file by file"));
+        let stopped = || match super::run::pid(instance) {
+            Some(p) => Err(Error::new(ErrorCode::Conflict, format!("stop the server to restore this backup (it runs again, pid {p})"))),
+            None => Ok(()),
+        };
+        let before = crate::saves::restore_server_new_build(&server, &crate::saves::server_backup_dirs(&server, &save), id, &stopped)?;
+        progress.report(Some(1.0), &format!("restored {name}; what it replaced is backed up in {}",
+            crate::saves::new_build_dir(&server).join(&before.id).display()));
         return Ok(());
     }
     let aside = backup_dir(instance)?.join(format!("before-restore-{}", crate::util::stamp(std::time::SystemTime::now())));

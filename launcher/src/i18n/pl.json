@@ -2279,6 +2279,8 @@
       "stopToRestoreModsOff": "Zatrzymaj serwer, aby przywrócić tę kopię",
       "modsOff": "przed startem bez modów",
       "modsOffHint": "Zrobiona przed startem, który wczytał świat bez modów Kiln: zapis i dane świata Kiln sprzed tego startu.",
+      "newBuild": "przed nową wersją gry",
+      "newBuildHint": "Zrobiona przez Kiln przy pierwszym starcie wersji gry, której jeszcze nie sprawdził, zanim zadziałał jakikolwiek mod: zapis i dane świata Kiln sprzed tego startu.",
       "restore": "Przywróć",
       "title": "Kopie zapasowe",
       "subRunning": "Kopia zrobiona teraz powstaje zaraz po świeżym zapisie.",
@@ -3881,7 +3883,8 @@
       "manual": "ręcznie",
       "restore": "przed przywróceniem",
       "withoutMods": "przed uruchomieniem bez modów",
-      "unverified": "przed niezweryfikowanym uruchomieniem"
+      "unverified": "przed niezweryfikowanym uruchomieniem",
+      "newBuild": "przed nową wersją gry"
     },
     "title": "Kopie zapasowe",
     "when": "Kiedy",
