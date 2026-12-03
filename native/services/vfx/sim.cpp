@@ -80,8 +80,9 @@ public:
             }, [](uintptr_t p, void* dst, size_t bytes) { std::memcpy(dst, reinterpret_cast<void*>(p), bytes); return true; });
     }
 
-    uint32_t play_at(const Frame& f, const uint8_t guid[16], const WorldTransform&, const FxParams& p, const FxTiming& d) override {
+    uint32_t play_at(const Frame& f, const uint8_t guid[16], const WorldTransform& t, const FxParams& p, const FxTiming& d) override {
         last_start = p;
+        last_start_transform = t;
         return start(f, guid, d, true);
     }
     uint32_t play_on(const Frame& f, const uint8_t guid[16], const FxAttach& a, const FxParams& p, const FxTiming& d) override {
@@ -119,6 +120,12 @@ public:
         std::memcpy(last_param, data, size < sizeof last_param ? size : sizeof last_param);
         ++params_applied;
         KV_I("vfx: sim: parameter 0x%08x type 0x%08x on instance 0x%x, %zu B", hash, type, instance, size);
+    }
+    bool can_move() const override { return can_move_; }
+    void set_transform(const Frame&, uint32_t instance, const WorldTransform& t) override {
+        last_move_instance = instance;
+        last_move = t;
+        ++moves;
     }
     bool entity_position(const Frame&, uint32_t entity, KilnVec3* out) override {
         if (entity == kSimEntity || entity == kSimEntityNoSlot) {
@@ -161,6 +168,15 @@ public:
     uint64_t last_param_hash = 0, last_param_type = 0, last_param_instance = 0, last_param_size = 0, params_applied = 0, preloads = 0;
     uint8_t last_param[16] = {};
     FxParams last_start{};
+    WorldTransform last_start_transform{}, last_move{};
+    uint32_t last_move_instance = 0;
+    uint64_t moves = 0;
+    bool can_move_ = true;
+    // as the FxController re-creating an instance (culling, a retried start): every live FX gets a new one
+    void renew_instances() {
+        for (auto& kv : fx_)
+            if (kv.second.instance && !kv.second.dead) kv.second.instance = ++next_instance_;
+    }
 
 private:
     // the game's VfxRegister: slot = low 32 bits & (capacity - 1), then linear
@@ -257,6 +273,14 @@ void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float) {
     std::memcpy(first_float, sim()->last_param, sizeof(float));
 }
 uint64_t sim_preloads() { return sim()->preloads; }
+uint64_t sim_moves() { return sim()->moves; }
+void sim_last_move(uint32_t* instance, WorldTransform* t) {
+    *instance = sim()->last_move_instance;
+    *t = sim()->last_move;
+}
+WorldTransform sim_last_start_transform() { return sim()->last_start_transform; }
+void sim_set_can_move(bool on) { sim()->can_move_ = on; }
+void sim_renew_instances() { sim()->renew_instances(); }
 FxParams sim_last_start_params() { return sim()->last_start; }
 
 void sim_update() {

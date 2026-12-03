@@ -14,7 +14,7 @@ https://frostdev.io/kiln/wiki/status.
 - Scaffold: `kiln new vfx MyFx`. Bigger example: `mods/samples/VfxSample`.
 - A `vfx` section in `blocks/*.json`, or `Blocks.Define("name", new VfxBlock { ... })` with `KilnServices` `Blocks`. Prefer data: a block in a file is there from the first start, and one from code from the next, because the game lists VFX once (dev.27+: Kiln.Sdk bakes code-defined VFX into the mod at build, so they are there from the first start too).
 - A particle block needs `burst` or `rate`. Textures are PNGs in `vfx/`, power of two, 4 to 2048.
-- Attach with a `Vfx` field on an effect, area, on-hit, cast, projectile or status: a block's name, `"other-mod:name"`, `"game:<name>"` or a GUID. From code: `Vfx.PlayAt`, `Vfx.PlayOn`, `Vfx.Stop`.
+- Attach with a `Vfx` field on an effect, area, on-hit, cast, projectile or status: a block's name, `"other-mod:name"`, `"game:<name>"` or a GUID. From code: `Vfx.PlayAt`, `Vfx.PlayOn`, `Vfx.Stop`. dev.32.12+: `Vfx.Move(handle, position, rotation)` moves a playing `PlayAt`/`PlayFor` effect without a restart (a `VfxMoveResult`; `Attached` for `PlayOn`; `Invalid` for a non-finite position or one outside signed 32.32 metres; guard `Vfx.MoveAvailable`; not yet seen in a running game).
 
 ## The game's VFX
 - Never guess a name: `kiln catalog search fireball --section vfx`, then `kiln vfx info <name>` for its length and parameters.

@@ -11,8 +11,8 @@ namespace Kiln;
 /// <list type="bullet">
 /// <item>switches (<c>bool?</c>): <c>true</c> from any rule set grants it, an explicit <c>false</c> from any rule set
 /// denies it, and a denial wins. The server's <c>kiln/config/rules.json</c> can deny any switch for everyone;</item>
-/// <item>multipliers (<see cref="BuildCost"/>, <see cref="BuildRefund"/>, <see cref="DigDamage"/>): multiplied
-/// together, then held to the server's limits;</item>
+/// <item>multipliers (<see cref="BuildCost"/>, <see cref="BuildRefund"/>, <see cref="DigDamage"/>, <see cref="GlideSink"/>,
+/// <see cref="FallSpeed"/>): multiplied together, then held to the server's limits;</item>
 /// <item>floors (<see cref="MinHealth"/>, <see cref="MinStamina"/>, <see cref="MinMana"/>, <see cref="MinShroudTime"/>): the
 /// highest wins;</item>
 /// <item><see cref="Water"/>: the most generous wins (the fastest rate; the items of every rule set).</item>
@@ -154,6 +154,31 @@ public sealed record PlayerRules
     /// <see cref="GlideBoost"/>'s plane path); denied where this server's build has no steering hook. The largest
     /// angle of every rule set wins.</summary>
     public GlideSteerRule? GlideSteer { get; init; }
+
+    // ---- the glider and falling (since 0.2.0-dev.32.12; kiln.rules' NoGlider and FallSpeed hooks) ----
+
+    /// <summary>The player cannot open the glider: the game's own check of whether the glider may open (a glider equipped,
+    /// in the air) answers "no" each step while the rule is on. A glider already open stays open until it ends as in the
+    /// game. The server's answer holds for every player's game; a game without Kiln's hook predicts the glider opening and
+    /// is put back (with the hook, kiln:rules, it stays closed on the player's screen too). Combined as a switch: an
+    /// explicit false from any rule set wins. Denied where this server's build has no hook (<c>noGliderUnavailable</c>;
+    /// <see cref="RulesStatus.NoGlider"/>). Since 0.2.0-dev.32.12.</summary>
+    public bool? NoGlider { get; init; }
+
+    /// <summary>The fastest <see cref="FallSpeed"/> any rule may give: 10 times the game's.</summary>
+    public const double FallSpeedLimit = 10;
+
+    /// <summary>x how fast the character falls outside a glide (1 = the game's; 0.5 = half as fast, a floaty fall; 0 = it
+    /// does not fall at all): the gravity the game picks while the character is not rising, and the top falling speed the
+    /// game holds it to, are both scaled, so a jump rises as before and comes down at this speed. A glide's sink stays
+    /// <see cref="GlideSink"/>'s. Multiplied with other rule sets' values, held to 0..<see cref="FallSpeedLimit"/>. Fall
+    /// damage still follows the game's rule for the fall's height (<see cref="NoFallDamage"/> turns it off). The fall runs
+    /// in the player's game too, so it applies to a player only once their game confirmed its fall-speed hook (Kiln's
+    /// rules channel); until then that player falls at the game's speed. Denied where this server's build has no hook
+    /// (<c>fallSpeedUnavailable</c>; <see cref="RulesStatus.FallSpeed"/>). Since 0.2.0-dev.32.12.</summary>
+    public double? FallSpeed { get; init; }
+
+    internal static float CleanFallSpeed(float v) => float.IsFinite(v) && v >= 0 ? Math.Min(v, (float)FallSpeedLimit) : 1f;
 
     // ---- character flight (needs Kiln in the player's game: the flight runs in the game's prediction too) ----
 
@@ -323,6 +348,7 @@ public sealed record PlayerRules
         FreezeShroudTimer = other.FreezeShroudTimer ?? FreezeShroudTimer, MinShroudTime = other.MinShroudTime ?? MinShroudTime,
         UnlimitedGliding = other.UnlimitedGliding ?? UnlimitedGliding, GlideSink = other.GlideSink ?? GlideSink,
         GlideBoost = other.GlideBoost ?? GlideBoost, GlideSteer = other.GlideSteer ?? GlideSteer,
+        NoGlider = other.NoGlider ?? NoGlider, FallSpeed = other.FallSpeed ?? FallSpeed,
         Water = other.Water ?? Water,
         CharacterFlight = other.CharacterFlight ?? CharacterFlight,
         NoClip = other.NoClip ?? NoClip,
@@ -352,6 +378,8 @@ public sealed record PlayerRules
         Frac("minMana", MinMana);
         Frac("minShroudTime", MinShroudTime);
         Mult("glideSink", GlideSink);
+        Mult("fallSpeed", FallSpeed);
+        if (FallSpeed is > FallSpeedLimit) p.Add($"fallSpeed: {FallSpeed} is over {FallSpeedLimit} (x the game's fall)");
         if (GlideBoost is { } g)
         {
             Mult("glideBoost.thrust", g.Thrust);
@@ -537,6 +565,11 @@ public sealed record EffectiveRules
     public GlideBoostRule? GlideBoost { get; init; }
     /// <summary>The glider steering in force (<see cref="PlayerRules.GlideSteer"/>); null when no rule set asks for it.</summary>
     public GlideSteerRule? GlideSteer { get; init; }
+    /// <summary>The player cannot open the glider (<see cref="PlayerRules.NoGlider"/>). Since 0.2.0-dev.32.12.</summary>
+    public bool NoGlider { get; init; }
+    /// <summary>The multiplier on how fast the character falls outside a glide (<see cref="PlayerRules.FallSpeed"/>), 0 to
+    /// <see cref="PlayerRules.FallSpeedLimit"/>. 1 is the game's own fall. Since 0.2.0-dev.32.12.</summary>
+    public double FallSpeed { get; init; } = 1;
     /// <summary>The water refill in force (<see cref="PlayerRules.Water"/>); null when no rule set asks for one.</summary>
     public WaterRule? Water { get; init; }
     /// <summary>The character flight mode in force (<see cref="PlayerRules.CharacterFlight"/>); <see cref="CharacterFlightMode.Off"/> when none.</summary>
@@ -578,7 +611,8 @@ public sealed record EffectiveRules
                              !IgnoreBasePermissions && !IgnoreTooFarAway && !IgnoreAreaOccupied && !IgnoreSurfaceAngle &&
                              !IgnoreTerrainMaterial && !BuildInWater && !KeepBuildsOutsideBases && BuildCost == 1 && BuildRefund == 1 && !FreeCrafting && !KeepConsumables && DigDamage == 1 &&
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
-                             MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null && Water is null &&
+                             MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null &&
+                             !NoGlider && FallSpeed == 1 && Water is null &&
                              CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1 &&
                              PlayerCompassDistance is null && PlayerNameplateDistance is null && PlayerNearDistance is null;
 
@@ -593,12 +627,12 @@ public sealed record EffectiveRules
         (GlideBoost is not null ? RulesNative.GlideBoost : 0) | (GlideSteer is not null ? RulesNative.GlideSteer : 0) |
         (FreeCrafting ? RulesNative.FreeCrafting : 0) | (KeepConsumables ? RulesNative.KeepConsumables : 0) |
         (CharacterFlight == CharacterFlightMode.Unlimited || CharacterFlight == CharacterFlightMode.BuildingArea && FlightAreaAllowed
-            ? RulesNative.CharacterFlight : 0) | (NoClip ? RulesNative.NoClip : 0),
+            ? RulesNative.CharacterFlight : 0) | (NoClip ? RulesNative.NoClip : 0) | (NoGlider ? RulesNative.NoGlider : 0),
         (float)BuildCost, (float)BuildRefund, (float)DigDamage, (float)MinShroudTime, (float)GlideSink,
         (float)(GlideBoost?.Thrust ?? 0), (float)(GlideBoost?.MaxSpeed ?? 0), (float)(GlideBoost?.Lift ?? 0),
         (float)(GlideBoost?.Coast ?? 0), (float)(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0),
         (float)SkillCost, PlayerCompassDistance: PlayerCompassDistance, PlayerNameplateDistance: PlayerNameplateDistance,
-        PlayerNearDistance: PlayerNearDistance);
+        PlayerNearDistance: PlayerNearDistance, FallSpeed: (float)FallSpeed);
 
     /// <summary>The same values, ignoring <see cref="From"/>.</summary>
     public bool SameAs(EffectiveRules o) => this with { From = o.From, Denied = o.Denied } == o;
@@ -636,6 +670,8 @@ public sealed record EffectiveRules
             parts.Add(GlideSink != 0 ? $"glide sink x{GlideSink:0.##}" : GlideSteer is null ? "gliding holds altitude" : "no gravity while gliding");
         if (GlideSteer is { } st) parts.Add("glider steering (" + st + ")");
         if (GlideBoost is { } g) parts.Add("glide " + (GlideSteer is null ? g.ToString() : g.SteeredText()));
+        if (NoGlider) parts.Add("no glider");
+        if (FallSpeed != 1) parts.Add(FallSpeed == 0 ? "no falling" : $"falls x{FallSpeed:0.##}");
         if (Water is { } w) parts.Add("water: " + w);
         if (CharacterFlight != CharacterFlightMode.Off)
             parts.Add(CharacterFlight == CharacterFlightMode.BuildingArea ? "character flight (building areas)" : "character flight");
@@ -668,7 +704,12 @@ internal static class RulesMath
         {
             var m = 1.0;
             foreach (var (_, r) in sets)
-                if (get(r) is { } v && double.IsFinite(v) && v >= 0) m *= v;
+                if (get(r) is { } v && double.IsFinite(v) && v >= 0)
+                {
+                    // Zero still wins if earlier positive factors overflowed: infinity * 0 would become NaN.
+                    if (v == 0) return 0;
+                    m *= v;
+                }
             return m;
         }
         double Smallest(Func<PlayerRules, double?> get)
@@ -727,6 +768,8 @@ internal static class RulesMath
             GlideSink = Product(r => r.GlideSink),
             GlideBoost = Boost(sets.Select(s => s.Rules.GlideBoost)),
             GlideSteer = Steer(sets.Select(s => s.Rules.GlideSteer)),
+            NoGlider = Switch(r => r.NoGlider),
+            FallSpeed = Math.Min(Product(r => r.FallSpeed), PlayerRules.FallSpeedLimit),
             Water = Water(sets.Select(s => s.Rules.Water)),
             CharacterFlight = Flight(sets.Select(s => s.Rules.CharacterFlight)),
             NoClip = Switch(r => r.NoClip),

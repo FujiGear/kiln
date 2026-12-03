@@ -592,6 +592,72 @@
       ],
       "note": "The TerraformImpact detour only records the player on a thread_local (observe); it is installed before kiln.gameplay's own steering hook on the same function."
     },
+    "rules.fall_speed": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules",
+          "rules.glide"
+        ],
+        "literals": [
+          "native/services/rules/rules.cpp:321 keen::actor::StateFlag HangGliding=37 (a glider's fall stays GlideSink's)"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/FallLimit",
+          "mode": "steer",
+          "at": "native/services/rules/falls.cpp:131"
+        },
+        {
+          "symbol": "rules/GlideGravity",
+          "mode": "steer",
+          "at": "native/services/rules/rules.cpp:589"
+        }
+      ],
+      "writes": [
+        {
+          "what": "gravity_apply_velocity_actor's top falling speed (xmm6) scaled by fall_speed for an actor that is not gliding",
+          "via": [
+            "rules/FallLimit"
+          ],
+          "constants": [
+            "rules/grav.actor"
+          ],
+          "at": "native/services/rules/falls.cpp:104"
+        },
+        {
+          "what": "the falling gravity (xmm6) scaled by fall_speed while the velocity's y is not above 0 (not gliding)",
+          "via": [
+            "rules/GlideGravity"
+          ],
+          "constants": [
+            "rules/grav.actor",
+            "rules/grav.velocity",
+            "rules/velocity.y"
+          ],
+          "at": "native/services/rules/falls.cpp:155"
+        }
+      ],
+      "api": [
+        "PlayerRules.FallSpeed"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules.json:154",
+        "native/services/rules/falls.cpp:96-108",
+        "native/services/rules/falls.cpp:145-156",
+        "native/services/rules/falls.cpp:178-185",
+        "native/services/rules/rules.cpp:589"
+      ],
+      "note": "Installed lazily on the tick thread once a rule set asks for a FallSpeed (falls.cpp tick()); the falling gravity rides on the glider's gravity hook (rules.glide). Also on the path, captured inside sigdb patterns: rules/ActorStateTest, rules/CurrentEntityId."
+    },
     "rules.flight": {
       "kind": "sigdb-feature",
       "sides": [
@@ -1068,6 +1134,48 @@
         "native/services/rules/creative.cpp:103-166",
         "native/services/rules/creative.cpp:351-356"
       ]
+    },
+    "rules.no_glider": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/GliderAllowed",
+          "mode": "steer",
+          "at": "native/services/rules/falls.cpp:131"
+        }
+      ],
+      "writes": [
+        {
+          "what": "player_can_trigger_glider's answer (cl) made 'no' for NO_GLIDER; the game's own code then clears PlayerState's CanTriggerGlider bit and marks it written",
+          "via": [
+            "rules/GliderAllowed"
+          ],
+          "at": "native/services/rules/falls.cpp:90"
+        }
+      ],
+      "api": [
+        "PlayerRules.NoGlider",
+        "CharacterState.Rules.NoGlider"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules.json:148",
+        "native/services/rules/falls.cpp:85-93",
+        "native/services/rules/falls.cpp:127-139",
+        "native/services/rules/falls.cpp:158-176"
+      ],
+      "note": "Installed lazily on the tick thread once a rule set asks for NoGlider (falls.cpp tick()). Also on the path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/CurrentEntityId."
     },
     "rules.noclip": {
       "kind": "sigdb-feature",

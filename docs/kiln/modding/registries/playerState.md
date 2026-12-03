@@ -4,7 +4,7 @@ Generated from schema/registry/playerState.json by tools/registrygen/registrygen
 
 One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity is this registry's, whatever entity the character plays). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.
 
-- Key: `character` (one value per character); side: server; version 0.1.1, experimental (KILNX032)
+- Key: `character` (one value per character); side: server; version 0.1.2, experimental (KILNX032)
 - Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `CharacterState.<Field>`; refs: `playerState[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |
@@ -31,6 +31,7 @@ One character's live values while it plays on this server: its progression (leve
 | `rules.glideUnlimited` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Gliding costs no stamina (GLIDE_UNLIMITED). |
 | `rules.glideBoost` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Gliding like a plane (GLIDE_BOOST). |
 | `rules.glideSteer` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); The glider's pitch is steered (GLIDE_STEER). |
+| `rules.noGlider` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); The glider cannot be opened (NO_GLIDER). Since 0.2.0-dev.32.12. |
 | `rules.freeCrafting` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Crafting pays nothing (FREE_CRAFTING). |
 | `rules.keepConsumables` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES). |
 | `rules.flight` | bool | pin | step | session | The character flies (CHARACTER_FLIGHT). |

@@ -53,6 +53,9 @@ struct ParamSpan {
     size_t size;
 };
 using SetParameterFn = void (*)(uintptr_t scene, uint32_t instance, uint32_t hash, uint32_t type, const ParamSpan* value);
+// VfxSetTransform (vfx/SetTransform, feature vfx.move; the reading Radiance 1.2.0 by Greeneye0, MIT, uses as FxMove): a stale
+// instance is a no-op; a changed transform is copied in and the instance marked moved.
+using SetTransformFn = void (*)(uintptr_t scene, uint32_t instance, const WorldTransform* t);
 using RenderCreateFn = uint32_t (*)(uintptr_t render, const uint8_t* guid, const FxParams* p, const WorldTransform* t);
 using ResolveFn = uint32_t (*)(uintptr_t sys, const uint8_t* guid);
 using GetTransformFn = const int64_t* (*)(uintptr_t world, uint32_t entity);
@@ -63,6 +66,7 @@ struct Fns {
     FxStopFn stop = nullptr;
     FxLookupFn lookup = nullptr;
     SetParameterFn set_param = nullptr;
+    SetTransformFn set_transform = nullptr;  // null: vfx.move is off on this build
     RenderCreateFn render_create = nullptr;
     ResolveFn resolve = nullptr;
     GetTransformFn get_transform = nullptr;
@@ -208,6 +212,14 @@ bool seh_set_param(uintptr_t scene, uint32_t inst, uint32_t hash, uint32_t type,
     __try {
         const ParamSpan s{data, size};
         F.set_param(scene, inst, hash, type, &s);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool seh_set_transform(uintptr_t scene, uint32_t inst, const WorldTransform* t) {
+    __try {
+        F.set_transform(scene, inst, t);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -467,6 +479,14 @@ public:
         if (scene && !seh_set_param(scene, instance, hash, type, data, size)) fault("VfxSetParameter");
     }
 
+    bool can_move() const override { return F.set_transform && g_play_on.load(std::memory_order_relaxed); }
+
+    void set_transform(const Frame& f, uint32_t instance, const WorldTransform& t) override {
+        if (!F.set_transform || !instance) return;
+        const uintptr_t scene = scene_of(reinterpret_cast<uintptr_t>(f.fxc));
+        if (scene && !seh_set_transform(scene, instance, &t)) fault("VfxSetTransform");
+    }
+
     bool entity_position(const Frame& f, uint32_t entity, KilnVec3* out) override {
         uintptr_t world = 0;
         if (!F.get_transform || !entity || !seh_read(reinterpret_cast<uintptr_t>(f.fxc) + L.fxc_world, &world, sizeof world) || !world)
@@ -609,6 +629,10 @@ Game* real_game(const KilnApi* api, KilnOwner owner) {
     F.lookup = reinterpret_cast<FxLookupFn>(a_lookup);
     F.set_param = reinterpret_cast<SetParameterFn>(a_param);
     F.render_create = reinterpret_cast<RenderCreateFn>(a_render);
+    // moving a live instance has its own feature: without it only Vfx.Move is off (capability vfx.move)
+    uintptr_t a_move = 0;
+    if (feat("vfx.move") && sym("vfx/SetTransform", &a_move)) F.set_transform = reinterpret_cast<SetTransformFn>(a_move);
+    else KV_W("vfx: feature vfx.move is off on this game build (sigdb client.d/vfx.json): effects play, Vfx.Move answers Unavailable");
     if (sym("GetEntityTransform", &a_tf)) F.get_transform = reinterpret_cast<GetTransformFn>(a_tf);
     else KV_W("vfx: GetEntityTransform missing: effects on an entity won't start");
     g_start_hook.install(api, owner, a_start, reinterpret_cast<void*>(&hk_fx_start), "vfx/FxStart");

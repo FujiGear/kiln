@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -67,6 +68,8 @@ struct Entry {
     uint32_t thread = 0;
     uint64_t queued_ms = 0, started_ms = 0, ended_ms = 0;
     bool stop_req = false, stop_immediate = false;
+    bool move_req = false;  // a move (core_move) waits for the next update with an instance
+    bool moved = false;     // moved since its start: a new instance of the entry gets the moved transform too
     std::vector<ParamOp> params;
 };
 
@@ -76,7 +79,7 @@ std::set<std::string> g_preload_done;
 std::vector<std::string> g_preload_queue;
 KilnVfx g_next = 1;
 uint32_t g_live = 0;
-uint64_t g_played = 0, g_failed = 0;
+uint64_t g_played = 0, g_failed = 0, g_moves = 0;
 int g_logged_plays = 0, g_logged_ends = 0, g_logged_fails = 0;
 uint64_t g_last_sweep = 0;
 bool g_said_no_game = false;
@@ -149,6 +152,17 @@ void normalize(float q[4]) {
         return;
     }
     for (int i = 0; i < 4; ++i) q[i] /= n;
+}
+
+// An entry played at a position, as the game's WorldTransform: its position, rotation and uniform scale.
+WorldTransform transform_of(const Entry& e) {
+    WorldTransform t{};
+    t.pos[0] = m_to_fixed(e.position.x);
+    t.pos[1] = m_to_fixed(e.position.y);
+    t.pos[2] = m_to_fixed(e.position.z);
+    std::memcpy(t.rot, e.rotation, sizeof t.rot);
+    t.scale[0] = t.scale[1] = t.scale[2] = e.scale;
+    return t;
 }
 
 double dist(const KilnVec3& a, const KilnVec3& b) {
@@ -248,13 +262,7 @@ void start(Game& game, const Frame& f, Entry& e) {
         fx = game.play_on(f, e.guid, a, params, timing);
         e.position = entity_at;
     } else {
-        WorldTransform t{};
-        t.pos[0] = m_to_fixed(e.position.x);
-        t.pos[1] = m_to_fixed(e.position.y);
-        t.pos[2] = m_to_fixed(e.position.z);
-        std::memcpy(t.rot, e.rotation, sizeof t.rot);
-        t.scale[0] = t.scale[1] = t.scale[2] = e.scale;
-        fx = game.play_at(f, e.guid, t, params, timing);
+        fx = game.play_at(f, e.guid, transform_of(e), params, timing);
     }
     if (!game.can_play()) {
         finish(e, KILN_VFX_FAILED, KILN_VFX_END_FAULT);
@@ -297,6 +305,7 @@ void update(Game& game, const Frame& f, Entry& e) {
         finish(e, KILN_VFX_STOPPED, KILN_VFX_END_FINISHED);
         return;
     }
+    const bool fresh = instance != e.instance;  // the FxController made a (new) instance for the entry since the last update
     e.instance = instance;
     if (!instance && now_ms() - e.started_ms > kNoInstanceMs) {
         game.stop(f, e.fx, true);
@@ -306,6 +315,13 @@ void update(Game& game, const Frame& f, Entry& e) {
     if (instance && !e.params.empty()) {
         for (const auto& p : e.params) game.set_param(f, instance, p.hash, p.type, p.data, p.size);
         e.params.clear();
+    }
+    // Vfx.Move: the game's VfxSetTransform once there is an instance. The FxController starts a new instance (a retried start)
+    // from the entry's own transform, which Kiln does not write, so a new instance of a moved entry is moved again.
+    if (instance && (e.move_req || (e.moved && fresh)) && !(e.info_flags & KILN_VFX_INFO_ATTACHED)) {
+        game.set_transform(f, instance, transform_of(e));
+        e.move_req = false;
+        ++g_moves;
     }
     if ((e.info_flags & KILN_VFX_INFO_ATTACHED) != 0) {
         KilnVec3 at{};
@@ -339,6 +355,12 @@ uint32_t fnv1a(const char* s) {
 }
 
 bool finite3(const KilnVec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+
+// Signed 32.32 metres, not a game-world bound: llround(m * 2^32) must fit in int64_t.
+bool move_position(const KilnVec3& v) {
+    constexpr double minimum = std::numeric_limits<int32_t>::min();
+    return v.x >= minimum && v.x < -minimum && v.y >= minimum && v.y < -minimum && v.z >= minimum && v.z < -minimum;
+}
 
 }  // namespace
 
@@ -567,6 +589,7 @@ KilnResult core_status(KilnVfxStatus* out) {
     if (game) {
         if (game->has_guard()) out->flags |= KILN_VFX_HAS_GUARD;
         if (game->can_play()) out->flags |= KILN_VFX_HAS_PLAY;
+        if (game->can_play() && game->can_move()) out->flags |= KILN_VFX_HAS_MOVE;
         if (game->is_sim()) out->flags |= KILN_VFX_SIM;
         const MapView v = game->map(fxc);
         if (v.count) out->flags |= KILN_VFX_SYSTEM;
@@ -680,6 +703,31 @@ KilnResult core_set_param(KilnVfx vfx, uint32_t hash, uint32_t type, const void*
     return KILN_OK;
 }
 
+// Vfx.Move (since 0.2.0-dev.32.12). A pending play starts at the new place; a playing one is moved at the next FxController update
+// that has its instance. An effect on an entity follows the entity: refused while it is attached (or not started, when it may
+// attach); one that played at the position (KILN_VFX_VERIFY found its entity elsewhere) can move.
+KilnResult core_move(KilnVfx vfx, const KilnVec3* position, const float* rotation) {
+    if (!position || !move_position(*position)) return KILN_ERR_INVALID_ARGUMENT;
+    Game* game = core_game();
+    if (!game || !game->can_move()) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lk(g_mu);
+    auto it = g_entries.find(vfx);
+    if (it == g_entries.end()) return KILN_ERR_NOT_FOUND;
+    Entry& e = it->second;
+    if (final_state(e.state) || e.stop_req) return KILN_ERR_NOT_FOUND;  // nothing left to move
+    if ((e.flags & KILN_VFX_ON) && (e.state != KILN_VFX_PLAYING || (e.info_flags & KILN_VFX_INFO_ATTACHED))) return KILN_ERR_INVALID_ARGUMENT;
+    e.position = *position;
+    if (rotation) {
+        std::memcpy(e.rotation, rotation, sizeof e.rotation);
+        normalize(e.rotation);
+    }
+    if (e.state == KILN_VFX_PLAYING) {
+        e.move_req = true;
+        e.moved = true;
+    }
+    return KILN_OK;
+}
+
 uint32_t core_state(KilnVfx vfx) {
     std::lock_guard lk(g_mu);
     sweep(now_ms());
@@ -749,15 +797,21 @@ KilnResult core_status_json(char* buf, size_t cap, size_t* out_len) {
     KilnVfxStatus s{};
     s.size = sizeof s;
     core_status(&s);
+    uint64_t moves = 0;
+    {
+        std::lock_guard lk(g_mu);
+        moves = g_moves;
+    }
     char b[512];
     std::snprintf(b, sizeof b,
-                  "{\"guard\":%s,\"play\":%s,\"controller\":%s,\"system\":%s,\"sim\":%s,\"registered\":%u,\"mapCapacity\":%u,\"thread\":%u,"
-                  "\"live\":%u,\"played\":%llu,\"failed\":%llu,\"refused\":%llu,\"updates\":%llu,\"handles\":[",
+                  "{\"guard\":%s,\"play\":%s,\"move\":%s,\"controller\":%s,\"system\":%s,\"sim\":%s,\"registered\":%u,\"mapCapacity\":%u,"
+                  "\"thread\":%u,\"live\":%u,\"played\":%llu,\"failed\":%llu,\"refused\":%llu,\"updates\":%llu,\"moves\":%llu,\"handles\":[",
                   (s.flags & KILN_VFX_HAS_GUARD) ? "true" : "false", (s.flags & KILN_VFX_HAS_PLAY) ? "true" : "false",
+                  (s.flags & KILN_VFX_HAS_MOVE) ? "true" : "false",
                   (s.flags & KILN_VFX_CONTROLLER) ? "true" : "false", (s.flags & KILN_VFX_SYSTEM) ? "true" : "false",
                   (s.flags & KILN_VFX_SIM) ? "true" : "false", s.registered, s.map_capacity, s.thread, s.live,
                   static_cast<unsigned long long>(s.played), static_cast<unsigned long long>(s.failed),
-                  static_cast<unsigned long long>(s.refused), static_cast<unsigned long long>(s.updates));
+                  static_cast<unsigned long long>(s.refused), static_cast<unsigned long long>(s.updates), static_cast<unsigned long long>(moves));
     std::string j = b;
     {
         std::lock_guard lk(g_mu);

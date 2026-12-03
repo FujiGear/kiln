@@ -162,8 +162,10 @@ void KILN_CALL on_ready(void*) {
 
 static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 88 && sizeof(KilnVfxStatus) == 64);
 // v1's 13 members (112 bytes), then the resource budget's three, appended in 0.2.0-dev.29: the table grows at its end only
+// and move, appended in 0.2.0-dev.32.12
 static_assert(offsetof(KilnVfxApi, bind_guid) == 104 && offsetof(KilnVfxApi, resource_budget) == 112 &&
-                  offsetof(KilnVfxApi, define_vfx_result) == 120 && offsetof(KilnVfxApi, vfx_registration) == 128 && sizeof(KilnVfxApi) == 136,
+                  offsetof(KilnVfxApi, define_vfx_result) == 120 && offsetof(KilnVfxApi, vfx_registration) == 128 &&
+                  offsetof(KilnVfxApi, move) == 136 && sizeof(KilnVfxApi) == 144,
               "kiln.vfx's table grows at its end only");
 
 const KilnVfxApi kTable = {
@@ -184,6 +186,7 @@ const KilnVfxApi kTable = {
     &build_resource_budget,
     &build_define_vfx_result,
     &build_vfx_registration,
+    &core_move,
 };
 
 }  // namespace

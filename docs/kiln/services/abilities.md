@@ -138,6 +138,11 @@ Cast flow (server): unknown ability → cast lock ("busy casting") → cooldown 
 `CanCast` → `AbilityCastEvent` (cancelable; `Cost` writable; `Reason`) → cost check ("not enough mana (12/40)") → pay
 → cooldown + lock start → `CastSequence` → `AbilityCastedEvent` → `OnCast` (exceptions go to the mod's log).
 
+The cast lock does not stop the caster from moving. A `CastSequence` holds the character still only if the game's
+sequence itself does. In a game client, `GameInput.OnSample` can release `Dodge` and `Jump` for the cast, and
+`WasPressed(GameAction.Jump)` can cancel it ([client-game-input.md](client-game-input.md)). Kiln has no way yet to stop
+the movement stick, sprint or glide during a cast.
+
 Triggers:
 - **Key** (Kiln client with the mod): `KeyBindings` → channel `kiln:abilities` (`CastRequest`, not required for mod
   sync) → the server validates with the sender's player entity → `CastReply` (refusal toast, a HUD cooldown line

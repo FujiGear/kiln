@@ -476,6 +476,7 @@ internal static unsafe class RulesRuntime
         if ((part.Flags & RulesNative.NoClip) != 0 && !CanPredictNoClip(s.Entity)) part = part.WithoutNoClip;
         var steer = (part.Flags & RulesNative.GlideSteer) != 0;
         if (steer && !CanPredictSteer(s.Entity)) part = part.WithoutSteer;
+        if (part.HasFallSpeed && !CanPredictFall(s.Entity)) part = part.WithoutFallSpeed;
         if (steer && s.SteerSaid != ((part.Flags & RulesNative.GlideSteer) != 0))
         {
             s.SteerSaid = (part.Flags & RulesNative.GlideSteer) != 0;
@@ -508,6 +509,12 @@ internal static unsafe class RulesRuntime
     // its steering hook (kiln:rules message 2). A hosting game is both worlds in one process with the same hooks.
     internal static bool CanPredictSteer(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
         Network.Available && RulesNet.SteerReady(Network.PeerOf(player));
+
+    // FallSpeed changes the fall the player's game predicts: on a dedicated server only for a game that confirmed its
+    // fall-speed hook (kiln:rules message 2, since 0.2.0-dev.32.12). A game without it would fall at the game's speed in
+    // its prediction while the server's character does not, and be corrected every step.
+    internal static bool CanPredictFall(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.FallReady(Network.PeerOf(player));
 
     // NoClip moves the character in the player's game too: on a dedicated server only for a game that flies (the flight
     // capability) and confirmed its collision hook (kiln:rules message 2). A game without it would collide in its
@@ -565,6 +572,7 @@ internal static unsafe class RulesRuntime
         if (!CanPredictFlight(s.Entity)) part = part.WithoutFlight;
         if ((part.Flags & RulesNative.NoClip) != 0 && !CanPredictNoClip(s.Entity)) part = part.WithoutNoClip;
         if ((part.Flags & RulesNative.GlideSteer) != 0 && !CanPredictSteer(s.Entity)) part = part.WithoutSteer;
+        if (part.HasFallSpeed && !CanPredictFall(s.Entity)) part = part.WithoutFallSpeed;
         if (s.ClientSent && part == s.Client) return;
         bool host;
         try

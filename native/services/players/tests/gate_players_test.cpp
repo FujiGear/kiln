@@ -476,6 +476,15 @@ void test_rules_and_actions() {
             check(has(journal(*f.g, ref(n)), "\"who\":\"old\""), std::string("an old rules set's ") + n + " is in the journal under its mod");
         f.game.players[1].rules = aft;
     }
+    // 0.2.0-dev.32.12: NoGlider is a playerState field too, noted the same way
+    {
+        KilnRulesPlayer ng = aft;
+        ng.flags |= KILN_RULES_NO_GLIDER;
+        gp::rules_set(old, 1, aft, ng);
+        f.turn();
+        check(has(journal(*f.g, ref("rules.noGlider")), "\"who\":\"old\""), "an old rules set's rules.noGlider is in the journal under its mod");
+        f.game.players[1].rules = aft;
+    }
     gp::rules_set(f.svc, 1, b4, aft);  // the binder's own (kiln-players') writes are not noted again
     // actions: addExperience PENDING then the receipt
     const uint64_t ta = f.act(m, ref("addExperience"), R"({"amount":40})");

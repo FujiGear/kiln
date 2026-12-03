@@ -672,6 +672,26 @@ memory slot isn't marked in use that frame; marked means its chunk isn't stopped
 of the chunk's own (a fence or a readback, **[hyp]**). The entry itself is only released once its end time has passed and the instance is gone
 (`0x2a28c0`). An entry with no end time isn't released until something stops it.
 
+### 4.6 Moving a live instance **[static]** (0.2.0-dev.32.12; client 27063612 unless named)
+`VfxSetTransform(scene, u32 instance, const WorldTransform* t)` (sigdb `vfx/SetTransform`, feature `vfx.move`; c25 `0x1a50b0`, c27a and
+c27 `0x1a7460`). The reading and the pattern are Radiance 1.2.0's (Greeneye0, MIT), which calls it `FxMove` and moves its torch lights
+with it; Kiln's sigdb entry is that pattern, checked to match once on all three client builds.
+
+- **The function.** Handle 0 returns. The slot (`instance & 0xffff`) is checked against the instance count at `[scene+0x58]`; past it is the
+  game's fatal "corrupted vfx instance handle" path, as for every instance call (4.1). The table at `[scene+0x50]`, 0xc0 bytes a slot: the
+  generation at `+8` must equal the handle, else it returns (a stale handle is a no-op). The 0x38-byte transform at slot `+0x18` is compared
+  with `t`; when it differs it is copied in and the slot's bit set in a dirty set reached from `scene+0x80` (a culling or bounds update, **[hyp]**).
+- **Who calls it.** One reference, the render layer's wrapper `0xf87a0(render, instance, t)`: instance 0 returns, else
+  `render+0xa0 -> +0x950` is the scene (the chain kiln.vfx reads as `render.holder` / `holder.scene`) and it jumps in. Its callers: the
+  FxController's own `0x2a3fc0` / `0x2a4030` (fxc, fx handle, t: `FxLookup` the entry, then the instance's transform, or the sound's at `+0x174`;
+  neither writes the entry's transform at `+0x50`), `FxUpdate` at `0x2a565b`, and two others (`0xfa441`, `0x125db9c`).
+- **The FxController does not undo a move.** `FxUpdate` sets an entry's transform on its instance (`0x2a565b`) only when a flag byte of the
+  entry has bits `0x8` and `0x10`, then clears `0x10`: once per change, not every frame. A moved instance played at a position stays where it was
+  moved. Kiln moves only its own instances, read from a live entry of its own (`fx.vfx_handle`), so no handle it passes is out of range. An entry
+  whose start is retried makes a new instance from the entry's transform (the old place): kiln.vfx moves a new instance of a moved entry again.
+- **Attached entries** follow their entity through the attachment; Kiln does not move them (`Vfx.Move` answers `Attached`).
+- **Not run in a client yet:** the calls above are read from the code (no game client in this wave).
+
 ## 5. Materials **[refl] [data] [dis]**
 `RenderMaterialResource` = {`effectId`, `flags`, `data`, `dataTypeSignature`, `images`, `textureFeedbacks`, `debugName`}:
 

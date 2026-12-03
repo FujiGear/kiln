@@ -1,1 +1,10 @@
 #nullable enable
+Kiln.VfxMoveResult
+Kiln.VfxMoveResult.Attached = 3 -> Kiln.VfxMoveResult
+Kiln.VfxMoveResult.Invalid = 4 -> Kiln.VfxMoveResult
+Kiln.VfxMoveResult.Moved = 0 -> Kiln.VfxMoveResult
+Kiln.VfxMoveResult.NotFound = 2 -> Kiln.VfxMoveResult
+Kiln.VfxMoveResult.Sent = 1 -> Kiln.VfxMoveResult
+Kiln.VfxMoveResult.Unavailable = 5 -> Kiln.VfxMoveResult
+static Kiln.Vfx.Move(Kiln.VfxHandle h, Kiln.WorldPosition to, System.Numerics.Quaternion? rotation = null) -> Kiln.VfxMoveResult
+static Kiln.Vfx.MoveAvailable.get -> bool

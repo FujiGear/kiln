@@ -350,6 +350,15 @@
      "readOnly": false,
      "type": "float"
     },
+    "fallSpeed": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 10,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
     "flightCarriesBody": {
      "applies": "now",
      "joinedClient": "now",
@@ -500,6 +509,13 @@
      "readOnly": false,
      "type": "bool"
     },
+    "noGlider": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "playerCompassDistance": {
      "applies": "now",
      "joinedClient": "now",
@@ -535,7 +551,7 @@
      "type": "bool"
     }
    },
-   "version": "0.1.2"
+   "version": "0.1.3"
   },
   "kiln:rarityRolls": {
    "backend": "binder",

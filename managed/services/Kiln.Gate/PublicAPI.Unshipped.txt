@@ -1,1 +1,2 @@
 #nullable enable
+[KILNX032]static readonly Kiln.CharacterState.Rules.NoGlider -> Kiln.GateField<bool>!

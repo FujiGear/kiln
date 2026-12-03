@@ -56,6 +56,8 @@ public static class CharacterState
         public static readonly global::Kiln.GateField<bool> GlideBoost = new("playerState", "rules.glideBoost");
         /// <summary>The glider's pitch is steered (GLIDE_STEER). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> GlideSteer = new("playerState", "rules.glideSteer");
+        /// <summary>The glider cannot be opened (NO_GLIDER). Since 0.2.0-dev.32.12. (holds pin (step))</summary>
+        public static readonly global::Kiln.GateField<bool> NoGlider = new("playerState", "rules.noGlider");
         /// <summary>Crafting pays nothing (FREE_CRAFTING). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> FreeCrafting = new("playerState", "rules.freeCrafting");
         /// <summary>Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES). (holds pin (step))</summary>

@@ -282,6 +282,28 @@ public enum VfxEndReason
     NoInstance = 10,
 }
 
+/// <summary>What <see cref="Vfx.Move"/> did with a request (since 0.2.0-dev.32.12).</summary>
+public enum VfxMoveResult
+{
+    /// <summary>Taken: an effect that has not started yet starts at the new place; a playing one moves there at the game's
+    /// next update of its effects, and stays there.</summary>
+    Moved = 0,
+    /// <summary>Server side: sent to the Kiln clients, and moved on this host's own client. A client that does not play this
+    /// effect, or has a Kiln older than 0.2.0-dev.32.12, leaves it where it is.</summary>
+    Sent = 1,
+    /// <summary>No such effect here, or it has ended or been stopped: there is nothing to move.</summary>
+    NotFound = 2,
+    /// <summary>The effect was played on an entity (<see cref="Vfx.PlayOn"/>) and follows it; it is not moved. A relayed
+    /// <see cref="Vfx.PlayOn"/> that played at its position instead (<see cref="VfxInfo.Unmatched"/>) can move.</summary>
+    Attached = 3,
+    /// <summary>The position is not finite or outside signed 32.32 metres, or the rotation is not a usable quaternion
+    /// (not finite, or of length 0).</summary>
+    Invalid = 4,
+    /// <summary>Effects cannot be moved here: this game build has no move (capability <c>vfx.move</c>), kiln.vfx is older
+    /// than 0.2.0-dev.32.12 or missing, or on the server side the relay channel is not open (<see cref="Vfx.MoveAvailable"/>).</summary>
+    Unavailable = 5,
+}
+
 /// <summary>Details of a VFX (client side).</summary>
 /// <param name="Handle">The handle asked about.</param>
 /// <param name="State">Where it stands.</param>
@@ -418,6 +440,29 @@ public static unsafe class Vfx
 
     /// <inheritdoc cref="Set(VfxHandle,string,float)"/>
     public static void Set(VfxHandle h, string parameter, int value) => VfxCore.Set(h, VfxParam.Of(parameter, value));
+
+    /// <summary>True where <see cref="Move"/> can move effects: in a game client, when its kiln.vfx can (capability
+    /// <c>vfx.move</c>, the game's own setter of a live effect's transform on this build); on the server side, while the
+    /// relay reaches someone, as <see cref="Available"/>. Since 0.2.0-dev.32.12.</summary>
+    public static bool MoveAvailable => VfxCore.ServerSide ? VfxRelay.HasListeners : VfxCore.LocalMoveAvailable;
+
+    /// <summary>Moves an effect played at a position (<see cref="PlayAt"/>, <see cref="PlayFor"/>) to <paramref name="to"/>,
+    /// turned to <paramref name="rotation"/> (null keeps its rotation; its scale stays), without restarting it: a light that
+    /// follows a thrown torch, a marker that slides. An effect that has not started yet starts there; a playing one moves at
+    /// the game's next update of its effects, with the game's own setter of a live effect's transform, and stays there (a new
+    /// instance the game makes of it is moved too). Call it as often as the effect should move: once a frame for a smooth
+    /// path. An effect played on an entity (<see cref="PlayOn"/>) follows that entity and answers
+    /// <see cref="VfxMoveResult.Attached"/>. Client: any thread. Server: tick thread; sent to every Kiln client (a client
+    /// that does not play the effect ignores it), answering <see cref="VfxMoveResult.Sent"/>. Check
+    /// <see cref="MoveAvailable"/>. Since 0.2.0-dev.32.12.</summary>
+    /// <returns>What happened; never throws for a refused move.</returns>
+    public static VfxMoveResult Move(VfxHandle h, WorldPosition to, Quaternion? rotation = null)
+    {
+        if (!VfxCore.UsableMovePosition(to)) return VfxMoveResult.Invalid;
+        if (rotation is { } q && !VfxCore.UsableRotation(q)) return VfxMoveResult.Invalid;
+        if (h.IsNone) return VfxMoveResult.NotFound;
+        return h.IsRemote ? VfxRelay.Move(h, to, rotation) : VfxCore.MoveLocal(h, to, rotation);
+    }
 
     /// <summary>Client: holds a reference on the VFX for the session, so its first real play does not start late (pipelines load in the
     /// background on first use). No effect on a server.</summary>
@@ -743,6 +788,48 @@ internal static unsafe class VfxCore
         var t = VfxNative.T;
         if (t == null) return;
         fixed (byte* d = param.Data) t->SetParam(h.Value, param.Hash, param.Type, d, (nuint)param.Data.Length);
+    }
+
+    /// <summary>This game client's kiln.vfx can move effects: it has the member (0.2.0-dev.32.12) and says it can reach the
+    /// game's setter (KILN_VFX_HAS_MOVE: feature vfx.move).</summary>
+    public static bool LocalMoveAvailable
+    {
+        get
+        {
+            var t = VfxNative.T;
+            if (t == null || VfxNative.MoveFn == null) return false;
+            var s = new VfxNative.Status { Size = (uint)sizeof(VfxNative.Status) };
+            return t->GetStatus(&s) == VfxNative.Ok && (s.Flags & VfxNative.HasPlay) != 0 && (s.Flags & VfxNative.HasMove) != 0;
+        }
+    }
+
+    // Signed 32.32 metres: conversion to the game's int64 position must not overflow; reject before relaying too.
+    public static bool UsableMovePosition(WorldPosition p) =>
+        p.X >= int.MinValue && p.X < -(double)int.MinValue &&
+        p.Y >= int.MinValue && p.Y < -(double)int.MinValue &&
+        p.Z >= int.MinValue && p.Z < -(double)int.MinValue;
+
+    public static bool UsableRotation(Quaternion q) =>
+        float.IsFinite(q.X) && float.IsFinite(q.Y) && float.IsFinite(q.Z) && float.IsFinite(q.W) && q.LengthSquared() > 1e-12f;
+
+    /// <summary>kiln.vfx's answer to a move. The position and the rotation are checked before (<see cref="Vfx.Move"/>), so
+    /// its invalid-argument answer is the effect that follows an entity.</summary>
+    public static VfxMoveResult MoveResultOf(int rc) => rc switch
+    {
+        VfxNative.Ok => VfxMoveResult.Moved,
+        VfxNative.NotFound => VfxMoveResult.NotFound,
+        VfxNative.InvalidArgument => VfxMoveResult.Attached,
+        _ => VfxMoveResult.Unavailable,
+    };
+
+    public static VfxMoveResult MoveLocal(VfxHandle h, WorldPosition to, Quaternion? rotation)
+    {
+        var move = VfxNative.MoveFn;
+        if (move == null) return VfxMoveResult.Unavailable;
+        var at = new VfxNative.Vec3(to);
+        if (rotation is not { } q) return MoveResultOf(move(h.Value, &at, null));
+        var r = stackalloc float[4] { q.X, q.Y, q.Z, q.W };
+        return MoveResultOf(move(h.Value, &at, r));
     }
 }
 

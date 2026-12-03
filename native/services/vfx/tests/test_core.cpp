@@ -4,6 +4,7 @@
 //   them), and real VfxResource bytes with their expected numbers (test_real_resources)
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -203,6 +204,108 @@ static void test_real_guids(const char* path) {
         near += map_find(v, x.data()) == 0;
     }
     check(near == all.size(), "real set: every real GUID with one bit flipped is refused");
+}
+
+// ---- Vfx.Move (since 0.2.0-dev.32.12): core_move, the game's VfxSetTransform at the update, and its refusals ----
+static void test_move(const uint8_t known[16]) {
+    auto same_pos = [](const WorldTransform& t, float x, float y, float z) {
+        return t.pos[0] == m_to_fixed(x) && t.pos[1] == m_to_fixed(y) && t.pos[2] == m_to_fixed(z);
+    };
+    check((status().flags & KILN_VFX_HAS_MOVE) != 0, "move: the simulated game can move effects");
+
+    // a pending play starts where it was moved, with the new rotation; nothing goes through VfxSetTransform
+    auto p = at(known, -1);
+    const KilnVfx a = core_play(1, &p);
+    const KilnVec3 to1{5, 6, 7};
+    const float turn[4] = {0, 2, 0, 0};  // normalised to (0, 1, 0, 0)
+    const uint64_t moves0 = sim_moves();
+    check(core_move(a, &to1, turn) == KILN_OK, "move: a pending play takes a move");
+    ticks(1);
+    const WorldTransform st = sim_last_start_transform();
+    check(core_state(a) == KILN_VFX_PLAYING && same_pos(st, 5, 6, 7) && st.rot[1] == 1.f && st.rot[3] == 0.f && st.scale[0] == 1.f,
+          "move: the pending play starts at the new place, turned (rotation normalised)");
+    check(sim_moves() == moves0, "move: a play moved before its start needs no VfxSetTransform");
+
+    // a playing one: VfxSetTransform at the next update, the last move wins, the rotation stays when none is given
+    const KilnVec3 to2{-1.f, 2.5f, 1000.f}, to3{-2.f, 3.5f, 900.f};
+    check(core_move(a, &to2, nullptr) == KILN_OK && core_move(a, &to3, nullptr) == KILN_OK, "move: a playing effect takes moves");
+    check(sim_moves() == moves0, "move: nothing reaches the game before the FxController update");
+    ticks(1);
+    uint32_t inst = 0;
+    WorldTransform mt{};
+    sim_last_move(&inst, &mt);
+    check(sim_moves() == moves0 + 1 && inst == info(a).instance && inst != 0, "move: one VfxSetTransform on the effect's instance");
+    check(same_pos(mt, -2.f, 3.5f, 900.f) && mt.rot[1] == 1.f && mt.scale[0] == 1.f, "move: the last move wins, the rotation and the scale stay");
+    check(info(a).position.x == -2.0 && info(a).position.z == 900.0, "move: Info reports the new position");
+    ticks(2);
+    check(sim_moves() == moves0 + 1, "move: applied once, not every update");
+
+    // the game makes the entry a new instance (a retried start, culling): a moved entry is moved again, another one is not
+    auto q = at(known, -1);
+    const KilnVfx b = core_play(1, &q);
+    ticks(1);
+    sim_renew_instances();
+    ticks(1);
+    sim_last_move(&inst, &mt);
+    check(sim_moves() == moves0 + 2 && inst == info(a).instance && same_pos(mt, -2.f, 3.5f, 900.f),
+          "move: a new instance of a moved effect is moved to where it was moved; an unmoved one keeps the game's place");
+
+    // refusals
+    const KilnVec3 nan{std::nanf(""), 0, 0};
+    check(core_move(a, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT && core_move(a, &nan, nullptr) == KILN_ERR_INVALID_ARGUMENT,
+          "move: no position, or not finite: refused");
+    for (double coordinate : {2147483648.0, -2147483649.0, 1e300}) {
+        for (const KilnVec3 invalid : {KilnVec3{coordinate, 0, 0}, KilnVec3{0, coordinate, 0}, KilnVec3{0, 0, coordinate}})
+            check(core_move(a, &invalid, nullptr) == KILN_ERR_INVALID_ARGUMENT,
+                  "move: a finite position outside signed 32.32 is refused before conversion");
+    }
+    check(info(a).position.x == to3.x && info(a).position.y == to3.y && info(a).position.z == to3.z,
+          "move: a refused position leaves the live effect unchanged");
+    check(core_move(987654, &to1, nullptr) == KILN_ERR_NOT_FOUND, "move: an unknown handle");
+    core_stop(b, 0);
+    check(core_move(b, &to1, nullptr) == KILN_ERR_NOT_FOUND, "move: a stopped effect is not moved");
+    ticks(1);
+    check(core_move(b, &to1, nullptr) == KILN_ERR_NOT_FOUND, "move: an ended effect is not moved");
+
+    KilnVfxPlay on{};
+    on.size = sizeof on;
+    on.flags = KILN_VFX_ON;
+    std::memcpy(on.vfx, known, 16);
+    on.entity = kSimEntity;
+    on.lifetime_ns = -1;
+    const KilnVfx c = core_play(1, &on);
+    check(core_move(c, &to1, nullptr) == KILN_ERR_INVALID_ARGUMENT, "move: an effect for an entity, not started yet: refused (it may attach)");
+    ticks(1);
+    check((info(c).flags & KILN_VFX_INFO_ATTACHED) && core_move(c, &to1, nullptr) == KILN_ERR_INVALID_ARGUMENT,
+          "move: an attached effect follows its entity: refused");
+    KilnVfxPlay verify = on;
+    verify.flags |= KILN_VFX_AT | KILN_VFX_VERIFY;
+    verify.position = KilnVec3{100, 2, 4};
+    const KilnVfx d = core_play(1, &verify);
+    ticks(1);
+    const uint64_t before_d = sim_moves();
+    check((info(d).flags & KILN_VFX_INFO_UNMATCHED) && core_move(d, &to1, nullptr) == KILN_OK, "move: a verified play that stayed at its position can move");
+    ticks(1);
+    check(sim_moves() == before_d + 1, "move: and it is moved");
+
+    sim_set_can_move(false);
+    check(!(status().flags & KILN_VFX_HAS_MOVE) && core_move(a, &to1, nullptr) == KILN_ERR_UNAVAILABLE,
+          "move: a build without VfxSetTransform (vfx.move off): unavailable, the status says so");
+    check((status().flags & KILN_VFX_HAS_PLAY) != 0, "move: effects still play there");
+    sim_set_can_move(true);
+
+    // A move queued while the entry still looks live must not touch an instance that expires before the next update.
+    auto fleeting = at(known, 1);
+    const KilnVfx ended = core_play(1, &fleeting);
+    ticks(1);
+    check(core_move(ended, &to1, nullptr) == KILN_OK, "move: queue a move before observing the effect's expiry");
+    const uint64_t before_expiry = sim_moves();
+    ticks(1);
+    check(core_state(ended) == KILN_VFX_STOPPED && sim_moves() == before_expiry,
+          "move: expiry is checked before applying the queued transform, so no dead instance is written");
+
+    for (KilnVfx h : {a, c, d}) core_stop(h, 1);
+    ticks(1);
 }
 
 int main(int argc, char** argv) {
@@ -667,6 +770,8 @@ int main(int argc, char** argv) {
     check(info(h_given).lifetime_ns == 123'000'000, "built one-shot: a lifetime the caller gave stands");
     core_stop(h_given, 1);
     core_set_build_hooks(nullptr, nullptr, nullptr);
+
+    test_move(known);
 
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

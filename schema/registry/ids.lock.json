@@ -5668,7 +5668,7 @@
     },
     "playerState": {
       "id": 28,
-      "version": "0.1.1",
+      "version": "0.1.2",
       "since": "0.1.0",
       "history": [
         {
@@ -5676,6 +5676,9 @@
         },
         {
           "version": "0.1.1"
+        },
+        {
+          "version": "0.1.2"
         }
       ],
       "fields": {
@@ -5982,6 +5985,15 @@
           "applies": "now",
           "ops": "set",
           "readOnly": false
+        },
+        "rules.noGlider": {
+          "id": 35,
+          "since": "0.1.2",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly"
         }
       },
       "retired": {},
