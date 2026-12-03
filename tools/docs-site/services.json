@@ -319,6 +319,14 @@
           "members": 2
         },
         {
+          "name": "world.loot_chests",
+          "members": 6
+        },
+        {
+          "name": "world.loot_chests.locks",
+          "members": 1
+        },
+        {
           "name": "worldtables.budgets",
           "members": 2
         },
