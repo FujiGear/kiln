@@ -997,7 +997,7 @@ def partial_plan(doc, syms, consts, min_conf, must_failed, mismatches):
     """A candidate's explicit feature holds, not permission to verify it without the normal lab gate.
 
     An unproven name with no declared feature consumer cannot safely be contained, so marking still refuses.
-    Must-port failures and a written-tree mismatch are never excused by holds. Since 0.2.0-dev.32.14.
+    Must-port failures and a written-tree mismatch are never excused by holds. Since 0.2.0-dev.32.16.
     """
     bad = {section: {n for n, r in rows.items() if (r.get('ok_old') or r.get('ok_new')) and
                      (not r.get('ok_new') or r.get('confidence', 0) < min_conf)}

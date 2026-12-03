@@ -429,7 +429,7 @@ exe rows, and with `KILN_FPTOOL` the core's pass on them). Measured when the twi
 function entry of both exes' exception tables, 26,200 on the server and 39,406 on the client, gives the same
 fingerprint in both passes.
 
-## Identical-code qualifications (`qualify.py`, since 0.2.0-dev.32.14)
+## Identical-code qualifications (`qualify.py`, since 0.2.0-dev.32.16)
 
 An exact signature match is not permission to carry a build qualification. The optional port stage
 `port.py ... --prove-identical --old-record OLD_RECORD --test-table STATIC_TEST.py` writes proposals under
@@ -523,7 +523,7 @@ record (deployed `kiln/sigdb/builds/server/` or the source tree's `sigdb/builds/
 ### `kilnctl update <name>`
 stop → backup → cache the exe (if verified) → steamcmd → `sigdb_check` → if Kiln is deployed and the new sha has no
 verified record: **port → gate → mark → registry proof** → summary → start. Marking requires all three:
-1. the port is complete, **or** it has a contained partial-port plan (since 0.2.0-dev.32.14): every unproven
+1. the port is complete, **or** it has a contained partial-port plan (since 0.2.0-dev.32.16): every unproven
    symbol/constant and its scope/capture consumers are covered by explicit feature holds with readable reasons.
    Required features and typed-link rows are held too. A must-port failure, written-tree mismatch, or unproven name
    without a declared consumer still refuses marking,

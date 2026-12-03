@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "Record-only guard dependencies, since 0.2.0-dev.32.14. Names, not game values. A missing/incomplete or non-code proof never qualifies. Existing sigdb features use their full declarations, probes and captures.",
+  "comment": "Record-only guard dependencies, since 0.2.0-dev.32.16. Names, not game values. A missing/incomplete or non-code proof never qualifies. Existing sigdb features use their full declarations, probes and captures.",
   "guards": {
     "build.filtered_terrain": {
       "symbols": ["tools/TerrainCarveKernel", "tools/TerrainCarveDispatch", "tools/RemoveBuildingVoxels"],

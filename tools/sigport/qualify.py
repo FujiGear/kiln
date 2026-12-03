@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""sigport's conservative qualification stage (since 0.2.0-dev.32.14).
+"""sigport's conservative qualification stage (since 0.2.0-dev.32.16).
 
 Writes proposed record/legacy qualification entries, test-table rows and qual-proof.txt, never live definitions.
 Usage: python3 -I tools/sigport/qualify.py --report PORT/report.json --defs TREE/client.json --cache CACHE -o OUT
