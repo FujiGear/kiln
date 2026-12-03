@@ -95,7 +95,11 @@ public sealed class SteepGroundJump : Mod
 - `Entity` is the current entity. `World` is `JumpWorld.Server` or `JumpWorld.Prediction`; **a host runs both**.
 - `Original` is the game's original choice. `Chosen` starts as that choice and carries each previous handler's accepted
   answer, in registration order. Only `Chosen` is writable. Values outside 0..19 throw `ArgumentOutOfRangeException`.
-- `JumpType` uses the raw game bytes: `Default = 1`, `Mountain = 14`. These are **not** `PlayerStateId` values.
+- `JumpType` uses stable Kiln ids: `Default = 1`, `Mountain = 14`. These are **not** `PlayerStateId` values.
+  Since 0.2.0-dev.32.14, Kiln translates the game's incoming and outgoing bytes by the names in
+  `keen::actor::JumpType`, once when registering a handler, not on the job thread. A missing, ambiguous or invalid
+  name refuses only `players.jump_selection`, with the name in the reason; it never guesses the old number.
+  The native v1 listener still requires its original candidate range; a reflected value outside that range is refused.
   The example replaces every selected `Mountain`, including the game's sliding-jump branches; it leaves `DoubleMountain` alone.
 - This is **synchronous on the game's job thread**, not the next-Pre `PlayerJumpEvent`. Be fast, deterministic and
   replay-safe. Do not block, await, call tick-thread-only APIs or unconditionally spend items, send messages or update
@@ -106,8 +110,9 @@ public sealed class SteepGroundJump : Mod
 - The mod must be on **server AND clients**, with the same version and configuration (`"side": "both"`, normally
   `"clients": "mod"`). Kiln does not synchronize handler policy for you. A server-only change can disagree with client
   prediction; the exact visible correction behavior has not been measured.
-- Capability `players.jump_selection` is true only when `kiln.jump status()` says its hook is installed.
-  `OnJumpSelecting` throws `NotSupportedException` with the native reason when it is unavailable, never a silent no-op.
+- Capability `players.jump_selection` is true only when `kiln.jump status()` says its hook is installed and its
+  reflected jump names are valid. `OnJumpSelecting` throws `NotSupportedException` with the reason when it is
+  unavailable, never a silent no-op. The native hook's reason takes precedence over a missing reflected name.
 
 The hook is `players/JumpTypeChosen`, in `sigdb/symbols/{server,client}.d/player-jump.json`; native ABI
 `native/core/abi/services/kiln_jump.h`, managed API `managed/services/Kiln.Players/JumpSelection.cs`.

@@ -7,7 +7,9 @@ using System.Text;
 
 namespace Kiln;
 
-/// <summary>Raw game keen::actor::JumpType bytes, NOT <see cref="PlayerStateId"/> values. Since 0.2.0-dev.32.2.</summary>
+/// <summary>Jump choices, NOT <see cref="PlayerStateId"/> values. Since 0.2.0-dev.32.2.
+/// Since 0.2.0-dev.32.14 these stable Kiln ids are translated by name to the running game's keen::actor::JumpType.</summary>
+// kiln-game-value: not a game value: stable public Kiln ids; JumpTypes resolves both directions by name, never by these numbers
 public enum JumpType : byte
 {
     /// <summary>No jump type; the game's water branch can select it instead of a submerged jump.</summary>
@@ -80,14 +82,14 @@ public struct JumpSelection
     public JumpWorld World { get; }
     /// <summary>The game's original candidate (the same for every handler).</summary>
     public JumpType Original { get; }
-    /// <summary>The previous handler's accepted choice; set to any raw game value 0..19.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The value is outside 0..19.</exception>
+    /// <summary>The previous handler's accepted choice; set to any defined <see cref="JumpType"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not a defined <see cref="JumpType"/>.</exception>
     public JumpType Chosen
     {
         get => _chosen;
         set
         {
-            if ((byte)value > 19) throw new ArgumentOutOfRangeException(nameof(value), value, "JumpType must be a raw game value 0..19");
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value), value, "JumpType must be a defined Kiln jump choice");
             _chosen = value;
         }
     }
@@ -158,9 +160,10 @@ internal static unsafe class JumpNative
         var length = 0;
         while (length < 128 && status.Reason[length] != 0) length++;
         var reason = Encoding.UTF8.GetString(status.Reason, length);
-        return status.Installed != 0
-            ? (true, CapabilityReason.None, "")
-            : (false, CapabilityReason.SymbolMissing, reason.Length > 0 ? reason : "kiln.jump return-site hook is not installed");
+        if (status.Installed == 0)
+            return (false, CapabilityReason.SymbolMissing, reason.Length > 0 ? reason : "kiln.jump return-site hook is not installed");
+        if (!JumpTypes.TryGet(out _, out reason)) return (false, CapabilityReason.SymbolMissing, reason);
+        return (true, CapabilityReason.None, "");
     }
 
     internal static void ReportCapability()
@@ -186,6 +189,7 @@ internal static unsafe class JumpDispatch
         public required ModContext? Mod;
         public required ModState State;
         public required JumpNative.Table* Table;
+        public required JumpTypes Types;
         public ulong Native;
         public int Active = 1;
         public void Dispose() => Remove(this);
@@ -203,6 +207,7 @@ internal static unsafe class JumpDispatch
         var status = JumpNative.Availability(out var table);
         JumpNative.ReportCapability();
         if (!status.Installed) throw new NotSupportedException($"Players.OnJumpSelecting: {status.Reason}");
+        if (!JumpTypes.TryGet(out var types, out var why)) throw new NotSupportedException($"Players.OnJumpSelecting: {why}");
         var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(handler);
         var state = mod is null ? NoMod : States.GetValue(mod, _ => new ModState());
         lock (Gate)
@@ -217,7 +222,7 @@ internal static unsafe class JumpDispatch
             // If it raced the subscriptions, reject here before publishing any callback into the mod.
             if (mod is { Alive: false } or { Unloading: true } || Volatile.Read(ref state.Closed) != 0)
                 throw new InvalidOperationException("Players.OnJumpSelecting: the calling mod is unloading");
-            var entry = new Entry { Id = Interlocked.Increment(ref _ids), Handler = handler, Mod = mod, State = state, Table = table };
+            var entry = new Entry { Id = Interlocked.Increment(ref _ids), Handler = handler, Mod = mod, State = state, Table = table, Types = types! };
             Entries[entry.Id] = entry;
             ulong handle = 0;
             var rc = table->Listen(mod?.Owner ?? 0, &Dispatch, (void*)entry.Id, &handle);
@@ -273,14 +278,14 @@ internal static unsafe class JumpDispatch
             try
             {
                 if (Volatile.Read(ref entry.Active) == 0 || Volatile.Read(ref entry.State.Closed) != 0 || entry.Mod is { Alive: false }) return;
+                if (!entry.Types.TryPublic(native->Original, out var original) || !entry.Types.TryPublic(native->Chosen, out var chosen)) return;
                 ModContext.CurrentMod = entry.Mod;
                 _inside++;
                 try
                 {
-                    var jump = new JumpSelection(new EntityId(native->Entity), (JumpWorld)native->World,
-                        (JumpType)native->Original, (JumpType)native->Chosen);
+                    var jump = new JumpSelection(new EntityId(native->Entity), (JumpWorld)native->World, original, chosen);
                     entry.Handler(ref jump);
-                    native->Chosen = (byte)jump.Chosen;  // commit only on success; an exception preserves the incoming value
+                    native->Chosen = entry.Types.Native(jump.Chosen);  // commit only on success; an exception preserves the incoming value
                 }
                 catch (Exception error)
                 {
