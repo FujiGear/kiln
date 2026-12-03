@@ -25,6 +25,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/hold_test.cpp" -o "$out/hold-test"
 "$out/hold-test"
+# the reflected layouts (since 0.2.0-dev.32.14): the transform view, damage requests' transforms, HitEventFlags bits by name
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
+    -I"$here/../../../core/abi" "$here/reflected_test.cpp" -o "$out/reflected-test"
+"$out/reflected-test"
 # kiln.combat.speed (Kiln's action speed, since 0.2.0-dev.31.30): rate table, routes, clock / graph / bow hooks over fakes;
 # since 0.2.0-dev.32.9 the weapon classes, with the real keen::ItemRegistryResource when KILN_ITEMREG_RESOURCE names its
 # bytes or the game folder is given as above (listed by type; the GUID is not baked into the test)
@@ -65,6 +69,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/guard_test
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -D__fastcall= -I"$here/../../npcai/tests/stubs" \
     -I"$here/../../../core/abi" "$here/../shelter.cpp" "$here/shelter_ready_test.cpp" -o "$out/shelter-ready-test"
 timeout 10 "$out/shelter-ready-test"
+# ... and on a build whose reflection lacks the keen::FactionType names (since 0.2.0-dev.32.14): off at Ready with the
+# names in the row and the status, every hold refused
+timeout 10 "$out/shelter-ready-test" no-factions
 # combat.shelter's row follows kiln.world's ai.target binder (game update 27054986): aggro: false with the binder's reason
 # while it refuses (no layout for this build, writes not ready), a changed reason re-reported, aggro: true once it applies
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -D__fastcall= -I"$here/../../npcai/tests/stubs" \

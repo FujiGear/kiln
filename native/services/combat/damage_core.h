@@ -49,10 +49,11 @@ inline int32_t disp8(int64_t v) {
     return v >= 128 && v <= 255 ? static_cast<int32_t>(v) - 256 : static_cast<int32_t>(v);  // kiln-game-value: not a game value: an x86 disp8's sign
 }
 
-// The pending hit record as kiln.combat reads it (its H: size, kind, flags, healthChange captured by sigdb; ignoreConsecutive
-// its HitOffsets; the entity fields hold_filter.h's) and the HitEventFlags bits damage.cpp reads from kiln.types
-// (keen::ecs::HitEventFlags WasBlocked, WasCrit, WasImmune, WasBackstab, WasVisceral). Zero until set: a record of no size is never read.
-struct HitLayout {
+// The pending hit record as kiln.combat reads it (its H: size, kind, flags, healthChange and the entity fields of
+// HitFields captured by sigdb; ignoreConsecutive its HitOffsets) and the HitEventFlags bits damage.cpp reads from kiln.types
+// (keen::ecs::HitEventFlags WasBlocked, WasCrit, WasImmune, WasBackstab, WasVisceral). Zero until set: a record of no size,
+// or whose entity fields are not inside it, is never read.
+struct HitLayout : HitFields {
     int64_t size = 0, kind = 0, flags = 0, health_change = 0, ignore_consecutive = 0;
     uint32_t blocked = 0, crit = 0, immune = 0, backstab = 0, visceral = 0;
 };
@@ -231,7 +232,7 @@ inline const KilnDamageHit* parts_of(const std::vector<KilnDamageHit>& parts, ui
 template <class AlreadyHit>
 uint32_t land(uint8_t* data, uint64_t count, const HitLayout& L, AlreadyHit&& already_hit, const std::vector<KilnDamageHit>& parts,
               const Dispatch* d, GuardedCall call, Counters& c, Landings* out = nullptr) {
-    if ((!out && (!d || !d->fn)) || !data || !count || L.size <= 0 || !L.crit) return 0;
+    if ((!out && (!d || !d->fn)) || !data || !count || L.size <= 0 || !L.crit || !L.fits(L.size)) return 0;
     struct Group {
         uint64_t winner;
         std::vector<uint64_t> members;
@@ -241,11 +242,11 @@ uint32_t land(uint8_t* data, uint64_t count, const HitLayout& L, AlreadyHit&& al
     for (uint64_t i = 0; i < count; ++i) {
         const uint8_t* rec = data + i * L.size;
         if (field<uint8_t>(rec, L.kind) != 0) continue;  // terrain and building hits change no health
-        if (consecutive_repeat(rec, L.ignore_consecutive, already_hit)) {  // the conclusion skips it
+        if (consecutive_repeat(rec, L, L.ignore_consecutive, already_hit)) {  // the conclusion skips it
             c.repeats.fetch_add(1, std::memory_order_relaxed);
             continue;
         }
-        auto [it, fresh] = index.try_emplace(hit_group(rec), groups.size());
+        auto [it, fresh] = index.try_emplace(hit_group(rec, L), groups.size());
         if (fresh) groups.push_back(Group{i, {}});
         Group& g = groups[it->second];
         g.members.push_back(i);
@@ -264,13 +265,13 @@ uint32_t land(uint8_t* data, uint64_t count, const HitLayout& L, AlreadyHit&& al
         }
         if (out) {
             Landing snapshot;
-            snapshot.group = hit_group(win);
+            snapshot.group = hit_group(win, L);
             std::memcpy(snapshot.final_value, p->final_value, sizeof snapshot.final_value);
             out->push_back(snapshot);
         }
         if (!d || !d->fn) continue;  // event-only capture: no managed call on the conclusion thread
         KilnDamageHit h = *p;
-        h.target = field<uint32_t>(win, kHitTarget);  // the alternate push may redirect the computed target
+        h.target = field<uint32_t>(win, L.target);  // the alternate push may redirect the computed target
         if (flags & L.blocked) h.flags |= KILN_DAMAGE_HIT_BLOCKED;
         if (flags & L.immune) h.flags |= KILN_DAMAGE_HIT_IMMUNE;
         if (flags & L.backstab) h.flags |= KILN_DAMAGE_HIT_BACKSTAB;

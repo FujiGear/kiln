@@ -19,6 +19,10 @@
 namespace ks = kc::sampler;
 namespace sp = kc::speed;
 
+// keen::AttachmentSlot HandR, HandL as all 7 builds reflect them; since 0.2.0-dev.32.14 the DLL reads them by name at
+// on_ready (action_speed.cpp, SLayout.hand_r / hand_l)
+constexpr uint32_t kHandR = 8, kHandL = 9;
+
 static int g_fail = 0;
 #define CHECK(cond)                                                          \
     do {                                                                     \
@@ -145,6 +149,7 @@ struct Game {
     uint8_t pframe[0x200] = {};     // the preparation's frame: [rbp - 0x69] = the impact entity
 
     Game() {
+        L.hand_r = kHandR, L.hand_l = kHandL;
         g_scratch = &scratch;
         g_stock = ks::NativeList{g_stock_buf, 0, 8, nullptr};
         std::memcpy(g_physics + 0x5D8, &g_stock, sizeof g_stock);
@@ -152,10 +157,10 @@ struct Game {
         std::memcpy(g_system + 0x1A0, &phys, 8);
         const uintptr_t comp = reinterpret_cast<uintptr_t>(slots);
         std::memcpy(frame + 0x48, &comp, 8);
-        const uint64_t mask = (1ull << ks::kHandR) | (1ull << ks::kHandL);
+        const uint64_t mask = (1ull << kHandR) | (1ull << kHandL);
         std::memcpy(slots, &mask, 8);
         set_window(180 * kMs, 150 * kMs);
-        event[0x91] = ks::kHandR;
+        event[0x91] = kHandR;
         const int32_t rel = 0x20;            // entries at colliders + 0x20
         const uint32_t one = 1;
         std::memcpy(event + 0x19C, &rel, 4);
@@ -219,7 +224,8 @@ struct Game {
         FakeSlot s{};
         std::memcpy(s.rot, h.rot, sizeof s.rot);
         for (int i = 0; i < 3; ++i) s.pos[i] = static_cast<float>(h.pos[i]);
-        std::memcpy(slots + 0x20 + ks::kHandR * 0x30, &s, sizeof s);
+        const int64_t at = L.hand_r >= 0 ? L.hand_r : kHandR;  // the build's right hand (none read: the old slot)
+        std::memcpy(slots + 0x20 + at * 0x30, &s, sizeof s);
         KilnRegisters r{};
         r.r15 = 0x100000 + player;
         r.rsp = reinterpret_cast<uintptr_t>(frame);
@@ -294,6 +300,47 @@ static void capture_sweep_merge() {
     g.collide(102, 820 * kMs, false);
     CHECK(g_casts == before);
     CHECK(g.st->counters.merged == 1);
+}
+
+// ---- since 0.2.0-dev.32.14 the hands are the build's (keen::AttachmentSlot by name): none read, nothing sampled ----
+static void hands_by_name() {
+    {
+        Game g;
+        g.L.hand_r = g.L.hand_l = -1;  // a build without HandR / HandL (on_ready also turns the sampler off then)
+        g.set_rate(10.0f);
+        g_targets = {target_mid()};
+        g_casts = 0;
+        g.slots_row(99, 0);
+        g.clock(100, 0, 410 * kMs);
+        g.slots_row(100, 410 * kMs);
+        g.clock(101, 410 * kMs, 820 * kMs);
+        g.collide(101, 410 * kMs, true);
+        g.prepare(101);
+        CHECK(g.st->counters.poses == 0 && g_casts == 0 && !g.st->pending.has(kImpact) && g.stream_count() == 0);
+        ks::NativeList stock;
+        std::memcpy(&stock, g_physics + 0x5D8, sizeof stock);
+        CHECK(stock.count == 0 && g_stock.count == 0);
+    }
+    {
+        // a build that renumbers the slots: the event's slot byte and the hand buffer follow the names
+        Game g;
+        g.L.hand_r = 12, g.L.hand_l = 13;
+        const uint64_t mask = (1ull << 12) | (1ull << 13);
+        std::memcpy(g.slots, &mask, 8);
+        g.event[0x91] = 12;
+        g.set_rate(10.0f);
+        g_targets = {target_mid()};
+        g_casts = 0;
+        g.slots_row(99, 0);  // the player stands, then swings, as in capture_sweep_merge
+        g.clock(100, 0, 410 * kMs);
+        g.slots_row(100, 410 * kMs);  // the hand pose at that build's right-hand slot
+        g.clock(101, 410 * kMs, 820 * kMs);
+        g.collide(101, 410 * kMs, true);
+        CHECK(g_casts >= 1 && g.st->pending.has(kImpact));
+        g.slots_row(101, 820 * kMs);
+        g.prepare(101);
+        CHECK(g.stream_count() == 1 && g.stream_target(0) == 17);
+    }
 }
 
 // ---- a swing shorter than a tick: the whole window inside one step, sampled at evenly spaced times ----
@@ -571,10 +618,10 @@ static void threads() {
                 r.lo = step * 10, r.hi = step * 10 + 10, r.step = step, r.seq = 1, r.kind = KILN_ACTION_MELEE, r.rate = 10;
                 st.step_of(p).store(r);
                 ks::HandRec h;
-                if (!st.hand_of(p, ks::kHandR).load(&h)) h = ks::HandRec{};
+                if (!st.hand_seq(p, false).load(&h)) h = ks::HandRec{};
                 h.history.push(r.hi, hand_at(r.hi));
                 h.step = step, h.seq = 1;
-                st.hand_of(p, ks::kHandR).store(h);
+                st.hand_seq(p, false).store(h);
             }
         });
     uint64_t reads = 0, torn = 0;
@@ -582,7 +629,7 @@ static void threads() {
         for (int i = 0; i < 20000; ++i)
             for (uint32_t p = 1; p <= 4; ++p) {
                 ks::HandRec h;
-                if (st.hand_of(p, ks::kHandR).load(&h)) {
+                if (st.hand_seq(p, false).load(&h)) {
                     ++reads;
                     torn += h.history.size() && h.history.latest() != static_cast<int64_t>(h.step) * 10 + 10;
                 }
@@ -648,6 +695,7 @@ static void cost() {
 
 int main() {
     capture_sweep_merge();
+    hands_by_name();
     sub_tick_swing();
     late_collider();
     capacity_full();

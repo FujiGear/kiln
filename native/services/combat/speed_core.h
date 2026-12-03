@@ -42,18 +42,24 @@ struct Mark {
     uint32_t step = 0;  // the world's step (KilnGameSlice.step), low 32 bits
 };
 
-// ---- the game's enums (reflected on 26430625 / 26430253: keen::actor::ActionSequenceTrigger,
-// keen::EquipmentSlotType, keen::ranged_weapon::WeaponType) ----
-enum Trigger : uint16_t {
-    kPrimary = 1, kPrimaryTap = 2, kPrimaryHold = 3, kHeavy = 4, kSecondary = 5, kToolTrigger = 6,
-    kSpecialAbility = 15,  // a tool's skill swing (the axe's and the pickaxe's; a weapon's special is not classified)
-    // how server_player_ranged_weapon starts the shot and its recovery, with the bow (RangedWeapon.triggerWeaponInstance)
-    // as the used item (S 0xD9414 / C 0x2ED474: `mov word [rsp+0x20], 0x18` before the sequence start;
-    // docs/re/actionspeed-audit.md). Falls and deaths use it too, without an item (their writer clears the context).
-    kExternalOverride = 24,
+// ---- the game's enums ----
+// The keen::actor::ActionSequenceTrigger numbers the routes compare and keen::ranged_weapon::WeaponType's Bow: since
+// 0.2.0-dev.32.14 by name from the build's reflection at on_ready (action_speed.cpp), never compiled in. -1: not read yet,
+// or the build lacks the name; a trigger (u16) or a weapon type (u8) never equals -1, so that route keeps the game's
+// timing. Primary, Primary_Tap, Primary_Hold and Heavy are the attacks; Tool and SpecialAbility a tool's own swings (the
+// axe's and the pickaxe's skill swing; a weapon's special is not classified); ExternalAbortAndOverride is how
+// server_player_ranged_weapon starts the shot and its recovery with the bow (RangedWeapon.triggerWeaponInstance) as the
+// used item (docs/re/actionspeed-audit.md; falls and deaths use it too, without an item).
+struct Routes {
+    int32_t primary = -1, primary_tap = -1, primary_hold = -1, heavy = -1, tool = -1, special_ability = -1,
+            external_override = -1;
+    int32_t bow = -1;  // keen::ranged_weapon::WeaponType Bow
+    bool complete() const {
+        return primary >= 0 && primary_tap >= 0 && primary_hold >= 0 && heavy >= 0 && tool >= 0 && special_ability >= 0 &&
+               external_override >= 0 && bow >= 0;
+    }
 };
 enum EquipSlot : uint8_t { kSlotMelee = 1, kSlotTool = 2, kSlotBuildTool = 3, kSlotMidRange = 4, kSlotRange = 5 };
-constexpr uint8_t kWeaponBow = 0, kRangedUnknown = 0xFF;
 
 // keen::ItemFlag bits (KilnItemInfo.item_flags, reflected on 26430625): HasPIDE (an item entity of its own) and
 // IsTerraformer (the item digs or shapes terrain)
@@ -79,17 +85,18 @@ inline int item_kind_of(uint8_t slot, uint32_t item_flags) {
 // Kiln's routes: the running action's trigger, its used item's kind and the actor's ranged weapon type to an action
 // kind, or kNone (the game's timing). Blocks, parries, dodges, interactions, spells and anything without a classified
 // item stay out.
-inline int classify(uint16_t trigger, int item_kind, uint8_t ranged_type) {
-    const bool attack = trigger == kPrimary || trigger == kPrimaryTap || trigger == kPrimaryHold || trigger == kHeavy;
+// ranged_type: the actor's WeaponType as the bow site last saw it, -1 when never (RangedTypes). The numbers are the
+// build's (Routes): one the build lacks matches no trigger, and its actions keep the game's timing.
+inline int classify(uint16_t trigger, int item_kind, int ranged_type, const Routes& r) {
+    const int t = trigger;
+    const bool primary = t == r.primary || t == r.primary_tap || t == r.primary_hold;
+    const bool attack = primary || t == r.heavy;
     switch (item_kind) {
     case KILN_ACTION_MELEE: return attack ? KILN_ACTION_MELEE : kNone;
-    case KILN_ACTION_TOOL: return attack || trigger == kToolTrigger || trigger == kSpecialAbility ? KILN_ACTION_TOOL : kNone;
+    case KILN_ACTION_TOOL: return attack || t == r.tool || t == r.special_ability ? KILN_ACTION_TOOL : kNone;
     case KILN_ACTION_BOW:
         // the draw (a Primary trigger of the bow's own sequences) and the shot (the ranged program's override)
-        return (trigger == kPrimary || trigger == kPrimaryTap || trigger == kPrimaryHold || trigger == kExternalOverride) &&
-                       ranged_type == kWeaponBow
-                   ? KILN_ACTION_BOW
-                   : kNone;
+        return (primary || t == r.external_override) && r.bow >= 0 && ranged_type == r.bow ? KILN_ACTION_BOW : kNone;
     default: return kNone;
     }
 }
@@ -391,18 +398,19 @@ private:
 };
 
 // ---- the actor's ranged weapon type, as the bow site last saw it (any run; one value per entity) ----
+// -1: never seen (a WeaponType is a byte, so -1 is no game number).
 class RangedTypes {
 public:
     RangedTypes() {
-        for (auto& t : t_) t.store(kRangedUnknown, std::memory_order_relaxed);
+        for (auto& t : t_) t.store(-1, std::memory_order_relaxed);
     }
     void put(uint32_t e, uint8_t type) {
         if (is_player(e)) t_[e].store(type, std::memory_order_relaxed);
     }
-    uint8_t get(uint32_t e) const { return is_player(e) ? t_[e].load(std::memory_order_relaxed) : kRangedUnknown; }
+    int get(uint32_t e) const { return is_player(e) ? t_[e].load(std::memory_order_relaxed) : -1; }
 
 private:
-    std::atomic<uint8_t> t_[kPlayerMax + 1];
+    std::atomic<int16_t> t_[kPlayerMax + 1];
 };
 
 // ---- graph instance -> rate, written at the binding (a program's slice) and read at the evaluation (a job, later) ----
@@ -607,6 +615,7 @@ struct Layout {
     int64_t client_actor = 0;   // the same in client_update_animation_graph_2
     int64_t bow_params = -1;    // rbp-relative WeaponParameters at the bow site
     int64_t bow_type = 0, bow_charge = 8, bow_fire = 0x10;  // WeaponParameters fields
+    Routes routes;              // the trigger and weapon type numbers the routes compare (since 0.2.0-dev.32.14)
 };
 
 // What a hook needs from the process (action_speed.cpp: world/CurrentEntityId, kiln.client, the wrap marks).
@@ -623,13 +632,15 @@ struct Env {
     uint32_t now_ms = 0;
 };
 
-// The game's ActionSequenceTrigger names (reflected on 26430625 / 26430253), for kiln.log.
-inline const char* trigger_name(uint16_t t) {
-    static const char* const k[] = {"Invalid", "Primary", "Primary_Tap", "Primary_Hold", "Heavy", "Secondary", "Tool",
-                                    "Evade", "Block", "Parry", "Jump", "Glider", "Interact", "InteractHold", "Dismantle",
-                                    "SpecialAbility", "DropItem", "Sneak", "Sit", "Climb", "HitReaction", "Respawn",
-                                    "ExternalTrigger", "Parried", "ExternalAbortAndOverride", "Death", "ParriedOverride"};
-    return t < sizeof k / sizeof *k ? k[t] : "another trigger";
+// The game's ActionSequenceTrigger names by number, for kiln.log: since 0.2.0-dev.32.14 the build's own (action_speed.cpp
+// fills them from kiln.types at on_ready, before the game runs; read-only after). A number without a name: "trigger N".
+inline std::vector<std::string>& trigger_names() {
+    static std::vector<std::string> names;
+    return names;
+}
+inline std::string trigger_name(uint16_t t) {
+    const auto& n = trigger_names();
+    return t < n.size() && !n[t].empty() ? n[t] : "trigger " + std::to_string(t);
 }
 
 struct Counters {
@@ -640,7 +651,8 @@ struct Counters {
     // while a rate was set, and the last such unclassified item per trigger. Relaxed counters: a summary, not a census
     // to the step.
     enum ItemClass : int { kNoItem = 0, kOtherItem = 1, kMeleeItem = 2, kBowItem = 3, kToolItem = 4, kClasses = 5 };
-    static constexpr int kTriggers = 28;  // ActionSequenceTrigger 0..26, and 27 for any other value
+    // kiln-game-value: not a game value: Kiln's census buckets (trigger numbers 0..62, and 63 for any other)
+    static constexpr int kTriggers = 64;
     std::atomic<uint64_t> scaled[kKinds] = {};
 
     void note_kept(uint16_t trigger, int item_kind, uint32_t item) {
@@ -693,8 +705,9 @@ struct Counters {
             const Row& r = rows[i];
             char last[32] = "";
             if (r.cls == kOtherItem) std::snprintf(last, sizeof last, " (last 0x%08x)", last_item(r.t));
-            std::snprintf(buf, sizeof buf, "%s %s with %s%s x%llu", i ? "," : "", trigger_name(static_cast<uint16_t>(r.t)),
-                          what[r.cls], last, static_cast<unsigned long long>(r.n));
+            const std::string name = r.t == kTriggers - 1 ? "another trigger" : trigger_name(static_cast<uint16_t>(r.t));
+            std::snprintf(buf, sizeof buf, "%s %s with %s%s x%llu", i ? "," : "", name.c_str(), what[r.cls], last,
+                          static_cast<unsigned long long>(r.n));
             out += buf;
         }
         return out;
@@ -754,7 +767,7 @@ inline void seq_clock(KilnRegisters& r, const Layout& L, const Env& env, Counter
     std::memcpy(&trigger, seq + L.seq_trigger, 2);
     std::memcpy(&item, seq + L.seq_item, 4);
     const int item_kind = env.items->kind(item);
-    const int kind = classify(trigger, item_kind, env.ranged->get(entity));
+    const int kind = classify(trigger, item_kind, env.ranged->get(entity), L.routes);
     if (kind == kNone) c.note_kept(trigger, item_kind, item);
     // the item's weapon class multiplies the kind's rate (a class layer, since 0.2.0-dev.32.9)
     const uint8_t klass = kind == kNone ? 0 : env.items->klass(item);
@@ -816,7 +829,7 @@ inline void bow_timing(KilnRegisters& r, const Layout& L, const Env& env, Counte
     auto* p = reinterpret_cast<uint8_t*>(r.rax);
     const uint8_t type = p[L.bow_type];
     env.ranged->put(entity, type);
-    if (type != kWeaponBow) return;
+    if (L.routes.bow < 0 || type != L.routes.bow) return;  // the build's Bow (Routes); unknown: the game's timing
     const float rate = env.rates->rate(entity, KILN_ACTION_BOW, env.bow_classes ? env.bow_classes->get(entity) : 0);
     if (rate == 1.0f) return;
     int64_t charge = 0, fire = 0;

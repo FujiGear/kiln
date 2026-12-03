@@ -819,6 +819,13 @@ quest_layout_types_test.py --exe <static-copy> ...` parses the same tables, reso
 `kiln_game_enum.hpp` does, checks every build gives one value equal to the host tests' fixture
 (`tests/quest_layout_fixture.h`) and the replaced literal, and that each lost capture holds exactly its features
 (the blob capture none, a flame capture `quests.flame` and nothing else).
+Since 0.2.0-dev.32.14, kiln.combat's first literal batch follows both routes by who reads the value. The HitCandidate's
+entity fields are read by the hit hooks, which install at boot before kiln.types is available. So sigdb captures them
+(`@combat/HitConclusion.entities`, the five `combat/hit.*` entity constants), and they are inputs of `combat.hits` only.
+The transforms a damage request writes, Kiln's WorldTransform view and the HitEventFlags bits are read by kiln.types at
+`on_ready` (`native/services/combat/reflected_hit.h`); a missing name turns off only damage requests, transform reads or
+that bit. `native/services/combat/tests/hit_fields_sigdb_test.py --exe <static-copy> ...` checks the values and that a
+lost probe holds exactly `combat.hits`; `tests/reflected_test.cpp` checks the reflected part over a fake kiln.types.
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,

@@ -28,18 +28,20 @@
 #include <unordered_map>
 #include <vector>
 
+#include "factions.h"
+
 namespace kc::shelter {
 
 constexpr uint32_t kMaxPlayer = 1023;  // player entities are 1..1023 (16 on a dedicated server: slot + 1)
 inline bool player_id(uint32_t e) { return e >= 1 && e <= kMaxPlayer; }
-// keen::FactionType of the players' side (kiln.creatures' catalog order; villager_guard.h has the same three)
-constexpr uint8_t kFactionPlayer = 7, kFactionAutomatedPlayer = 8, kFactionPlayerAlly = 11;
-inline bool player_side(uint8_t f) { return f == kFactionPlayer || f == kFactionAutomatedPlayer || f == kFactionPlayerAlly; }
-// keen::FactionType of traps, hazards and the environment, not of creatures (game data: spike, wall and pendulum traps,
-// proximity mines and fog barrels are HitAll, saw blades HitOthers, moving platforms and props Environment). A source of
-// one of these is a creature only with an enemy's brain (DynamicAggro: the HitOthers plant spitters, the Environment fish).
-constexpr uint8_t kFactionEnvironment = 0, kFactionHitAll = 1, kFactionHitOthers = 9;
-inline bool hazard_faction(uint8_t f) { return f == kFactionEnvironment || f == kFactionHitAll || f == kFactionHitOthers; }
+// keen::FactionType of the players' side (Player, AutomatedPlayer, PlayerAlly), and of traps, hazards and the
+// environment, not of creatures (Environment, HitAll, HitOthers). Since 0.2.0-dev.32.14 the build's numbers by name
+// (factions.h game_factions()). A source of a hazard faction is a creature only with an enemy's brain (DynamicAggro: the
+// HitOthers plant spitters, the Environment fish). On a build without one of the names the shelter takes no hold
+// (shelter.cpp), and the rules below drop nothing and clear no aggro.
+inline bool factions_known() { return game_factions().players_known() && game_factions().hazards_known(); }
+inline bool player_side(uint8_t f) { return game_factions().player_side(f); }
+inline bool hazard_faction(uint8_t f) { return game_factions().hazard(f); }
 
 constexpr uint64_t kScanEvery = 5;   // Pre runs between aggro scans (about 0.2 s on a server)
 constexpr uint32_t kSlots = 6;       // DynamicAggro.targets: StaticArray<AggroTarget, 6>
@@ -231,7 +233,7 @@ inline bool needs_brain(const HitFacts& f, const Bits& b) {
 // The rule for one hit: true = it does not land (no health or stamina change, no reaction, no HitEvent). A creature not on
 // the players' side: a creature faction, or a trap's or the environment's faction with an enemy's brain.
 inline bool drops(const HitFacts& f, const Bits& b) {
-    if (!needs_faction(f, b) || !f.faction_known || player_side(f.faction)) return false;
+    if (!factions_known() || !needs_faction(f, b) || !f.faction_known || player_side(f.faction)) return false;
     return !hazard_faction(f.faction) || f.brain;
 }
 
@@ -342,7 +344,7 @@ inline bool names_sheltered(const AggroView& v, const Bits& b) {
 
 inline AggroPlan plan(const AggroView& v, const Bits& b) {
     AggroPlan p;
-    if (!b.count() || !v.faction_known || player_side(v.faction)) return p;  // pets, allies, villagers: not enemies
+    if (!b.count() || !factions_known() || !v.faction_known || player_side(v.faction)) return p;  // pets, allies, villagers: not enemies
     for (uint32_t i = 0; i < kSlots; ++i)
         if (b.test(v.slots[i])) p.clear |= static_cast<uint8_t>(1u << i);
     if (b.test(v.target)) {
@@ -365,8 +367,9 @@ inline std::string aggro_why(bool layout, bool npcai, bool npcai_failed, const s
 
 // The capability row's text. aggro: -1 not decided yet (no server world so far), 0 off (why), 1 on. buffs_off: why
 // enemies' buffs still land ("" when they don't).
-inline std::string row_text(bool hits, int aggro, const std::string& why, const std::string& buffs_off = "") {
-    if (!hits) return "the shelter needs the hit hook: combat.hits did not resolve on this build";
+inline std::string row_text(bool hits, int aggro, const std::string& why, const std::string& buffs_off = "",
+                            const std::string& off = "") {
+    if (!hits) return off.empty() ? "the shelter needs the hit hook: combat.hits did not resolve on this build" : "the shelter is off: " + off;
     std::string t = "hits: true; aggro: ";
     if (aggro > 0) t += "true";
     else if (aggro < 0) t += "decided once a server world runs";

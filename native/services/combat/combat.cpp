@@ -42,6 +42,7 @@
 #include "gate_binder.h"
 #include "damage_core.h"
 #include "hold_filter.h"
+#include "reflected_hit.h"
 #include "villager_guard.h"
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
@@ -118,6 +119,9 @@ void logf(int32_t level, const char* fmt, ...) {
 
 // ---- feature state ----
 bool g_health_ok = false, g_hits_ok = false, g_deaths_ok = false;
+// The HitCandidate's two transforms a damage request writes (reflected_hit.h), by name from the build's reflection at
+// on_ready (resolve_reflected). ok false: damage() refuses alone.
+DamageLayout DL;
 bool g_falls_ok = false, g_regen_ok = false, g_attr_ok = false;
 kiln::RawHook g_conclusion_hook, g_apply_hook;
 kiln::MidHook2 g_fall_check_hook, g_fall_store_hook, g_regen_hook, g_attr_hook;
@@ -148,6 +152,7 @@ std::vector<uint32_t> g_vg_bodies;        // tick: the villagers with a body the
 std::mutex g_vg_mu;                         // the backstop's skipped deaths, to put back to 1 in Pre
 std::vector<uint32_t> g_vg_skipped;         // g_vg_mu
 std::string g_vg_detail;                    // tick: why not armed / no backstop
+std::string g_vg_off;                       // why the guard is off (written before the game runs, read-only after)
 std::atomic<uint64_t> c_vg_drop_on{0}, c_vg_drop_by{0}, c_vg_clamped{0}, c_vg_floors{0}, c_vg_backstops{0};
 
 // ---- listener ----
@@ -160,9 +165,6 @@ std::atomic<bool> g_holding{false};
 // return is taken (both under this lock), or holding went off again right after Events.On had returned.
 std::mutex g_interest_mu;
 uint32_t g_widened = 0;
-static_assert(kHitTarget == HitOffsets::target && kHitRootTarget == HitOffsets::root_target &&
-              kHitSource == HitOffsets::source && kHitRootSource == HitOffsets::root_source &&
-              kHitImpact == HitOffsets::impact_id);
 HoldFilter g_hold_filter;  // g_mu: the entities the handlers watch (hold_filter, since 0.2.0-dev.27); off: hold every hit
 std::atomic<uint64_t> c_unheld{0};  // hits the filter let through without holding (logged with the filter)
 
@@ -272,6 +274,14 @@ T get(const uint8_t* p, int64_t off) {
     return v;
 }
 
+// The pending-hit push's default transform of a fresh record: identity rotation, unit scale, at the origin.
+WorldTransform identity_transform() {
+    WorldTransform t{};
+    t.rot.w = 1.0f;
+    t.scale[0] = t.scale[1] = t.scale[2] = 1.0f;
+    return t;
+}
+
 bool on_tick() { return g_api->on_tick_thread(); }
 uintptr_t world() { return g_world.load(std::memory_order_acquire); }
 const void* registry() { return g_registry.load(std::memory_order_acquire); }
@@ -336,7 +346,7 @@ KilnCombatEvent blank(uint32_t kind) {
 
 void fill_from_hit(KilnCombatEvent& ev, const uint8_t* r) {
     // the four entities the hold filter tests (hold_filter.h): a held hit's event names the watched entity
-    const HitEntities e = hit_entities(r);
+    const HitEntities e = hit_entities(r, H);
     ev.target = e.target;
     ev.part = e.part;
     ev.attacker = e.attacker;
@@ -346,7 +356,7 @@ void fill_from_hit(KilnCombatEvent& ev, const uint8_t* r) {
     ev.reaction = get<uint16_t>(r, HitOffsets::reaction);
     ev.attack_category = get<uint8_t>(r, HitOffsets::attack_category);
     ev.weapon_category = static_cast<uint8_t>(get<uint32_t>(r, HitOffsets::weapon_category));
-    ev.impact_id = get<uint32_t>(r, HitOffsets::impact_id);
+    ev.impact_id = get<uint32_t>(r, H.impact);
     ev.origin = (ev.impact_id & 0xFF000000u) == kKilnImpactTag ? KILN_ORIGIN_KILN : KILN_ORIGIN_GAME;
     ev.is_player = is_player_id(ev.target);
     const float* p = reinterpret_cast<const float*>(r + HitOffsets::position);
@@ -361,7 +371,7 @@ void fill_from_hit(KilnCombatEvent& ev, const uint8_t* r) {
 void finalize_kill(HitBuf& r) {
     // KILN_DAMAGE_KILL: the amount is the target's health right now (the conclusion owns Health writes).
     int32_t cur = 0, max = 0;
-    const uint32_t target = get<uint32_t>(r.b, HitOffsets::target);
+    const uint32_t target = get<uint32_t>(r.b, H.target);
     if (read_health(world(), registry(), target, &cur, &max) && cur > 0) at<int32_t>(r.b, H.health_change) = -cur;
 }
 
@@ -374,8 +384,8 @@ bool inject(void* sys, const HitBuf& r) {
 // The repeatable hits this kiln.combat holds or puts back in this conclusion (g_mu held): their impacts count as having hit.
 PendingImpacts pending_impacts() {
     PendingImpacts p;
-    for (const auto& h : g_held_new) p.add(h.rec.b, HitOffsets::ignore_consecutive);
-    for (const auto& h : g_release) p.add(h.rec.b, HitOffsets::ignore_consecutive);
+    for (const auto& h : g_held_new) p.add(h.rec.b, H, HitOffsets::ignore_consecutive);
+    for (const auto& h : g_release) p.add(h.rec.b, H, HitOffsets::ignore_consecutive);
     return p;
 }
 
@@ -397,14 +407,14 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
                 kinds.push_back(kind);
                 if (kind == 0) hits.push_back(data + i * H.size);
             }
-            const std::vector<bool> hold = g_hold_filter.hold(hits);
+            const std::vector<bool> hold = g_hold_filter.hold(hits, H);
             uint64_t kept = 0;
             size_t next_hit = 0;
             for (uint64_t i = 0; i < kinds.size(); ++i) {
                 uint8_t* rec = data + i * H.size;
                 if (kinds[i] == 0 && !hold[next_hit++]) {
                     c_unheld.fetch_add(1, std::memory_order_relaxed);
-                } else if (kinds[i] == 0 && consecutive_repeat(rec, HitOffsets::ignore_consecutive, [&](uint32_t imp, uint32_t e) {
+                } else if (kinds[i] == 0 && consecutive_repeat(rec, H, HitOffsets::ignore_consecutive, [&](uint32_t imp, uint32_t e) {
                                return already_hit(sys, imp, e) || pending.contains(imp, e);
                            })) {
                     // a repeat of an impact that already hit the target, or whose earlier hit on it is held or put back
@@ -417,7 +427,7 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
                 } else if (kinds[i] == 0) {  // entity hit: hold it for the listener
                     Held h{g_next_id++, step, 0, {}};
                     if (copy_bytes(h.rec.b, rec, static_cast<size_t>(H.size))) {
-                        const uint64_t key = hit_group(rec);
+                        const uint64_t key = hit_group(rec, H);
                         for (const auto& p : parts)
                             if (p.group == key) { std::memcpy(h.damage_parts, p.final_value, sizeof h.damage_parts); break; }
                         g_held_new.push_back(h);
@@ -461,20 +471,20 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
                 uint32_t t = 0, rt = 0, imp = 0;
                 uint8_t kind = 0xFF;
                 const uint8_t* rec = data + i * H.size;
-                if (!read_u8(rec + H.kind, &kind) || kind != 0 || !read_u32(rec + HitOffsets::target, &t) ||
-                    !read_u32(rec + HitOffsets::root_target, &rt) || !read_u32(rec + HitOffsets::impact_id, &imp))
+                if (!read_u8(rec + H.kind, &kind) || kind != 0 || !read_u32(rec + H.target, &t) ||
+                    !read_u32(rec + H.root_target, &rt) || !read_u32(rec + H.impact, &imp))
                     continue;
                 impacts[rt ? rt : t].insert(imp);
             }
         for (const auto& h : g_held_new) {  // this step's held hits come back next step, together with those below
             if (h.step != step) continue;
-            const uint32_t t = get<uint32_t>(h.rec.b, HitOffsets::target), rt = get<uint32_t>(h.rec.b, HitOffsets::root_target);
-            impacts[rt ? rt : t].insert(get<uint32_t>(h.rec.b, HitOffsets::impact_id));
+            const uint32_t t = get<uint32_t>(h.rec.b, H.target), rt = get<uint32_t>(h.rec.b, H.root_target);
+            impacts[rt ? rt : t].insert(get<uint32_t>(h.rec.b, H.impact));
         }
     }
     std::vector<Request> later;
     for (auto& q : g_requests) {
-        const uint32_t target = get<uint32_t>(q.rec.b, HitOffsets::target);
+        const uint32_t target = get<uint32_t>(q.rec.b, H.target);
         auto& set = impacts[target];
         if (set.size() >= kMaxImpactsPerTarget) {
             if (!q.deferred) c_deferred.fetch_add(1, std::memory_order_relaxed);
@@ -482,11 +492,11 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
             later.push_back(q);
             continue;
         }
-        set.insert(get<uint32_t>(q.rec.b, HitOffsets::impact_id));
+        set.insert(get<uint32_t>(q.rec.b, H.impact));
         if ((q.flags & KILN_DAMAGE_KILL)) finalize_kill(q.rec);
         const bool as_game = (q.flags & KILN_DAMAGE_AS_GAME_HIT) && g_holding.load();
-        if (as_game && !g_hold_filter.wants(q.rec.b)) c_unheld.fetch_add(1, std::memory_order_relaxed);
-        if (as_game && g_hold_filter.wants(q.rec.b)) {
+        if (as_game && !g_hold_filter.wants(q.rec.b, H)) c_unheld.fetch_add(1, std::memory_order_relaxed);
+        if (as_game && g_hold_filter.wants(q.rec.b, H)) {
             g_held_new.push_back(Held{g_next_id++, step, q.id, q.rec});
             c_held.fetch_add(1, std::memory_order_relaxed);
             auto s = g_req_state.find(q.id);
@@ -543,6 +553,7 @@ kc::damage::Landings damage_land(void* sys) {
     kc::damage::HitLayout layout;
     layout.size = H.size, layout.kind = H.kind, layout.flags = H.flags, layout.health_change = H.health_change;
     layout.ignore_consecutive = HitOffsets::ignore_consecutive;
+    static_cast<HitFields&>(layout) = H;  // the captured entity fields
     PendingImpacts pending;
     {
         std::lock_guard lock(g_mu);
@@ -569,7 +580,7 @@ std::atomic<uint64_t> c_root_denied{0};
 bool root_denied(const uint8_t* hit) {
     const KilnCreatureControlApi* cc = g_control.load(std::memory_order_acquire);
     uint32_t root = 0;
-    if (!cc || !read_u32(hit + HitOffsets::root_source, &root) || !root) return false;
+    if (!cc || !read_u32(hit + H.root_source, &root) || !root) return false;
     KilnSessionInfo s{};
     s.size = sizeof s;
     if (g_api->session(&s) != KILN_OK || !s.worlds[KILN_WORLD_SERVER]) return false;
@@ -606,13 +617,13 @@ bool pets_denied(const uint8_t* hit) {
     const KilnPetsApi* pets = g_pets.load(std::memory_order_acquire);
     if (!pets) return false;
     uint32_t root = 0, target = 0, source = 0;
-    if (!read_u32(hit + HitOffsets::root_source, &root) || !read_u32(hit + HitOffsets::target, &target)) return false;
+    if (!read_u32(hit + H.root_source, &root) || !read_u32(hit + H.target, &target)) return false;
     KilnSessionInfo s{};
     s.size = sizeof s;
     if (g_api->session(&s) != KILN_OK || !s.worlds[KILN_WORLD_SERVER]) return false;
     const uint64_t epoch = s.sessions[KILN_WORLD_SERVER];
     if (!pets->involved(epoch, root) && !pets->involved(epoch, target)) return false;
-    read_u32(hit + HitOffsets::source, &source);
+    read_u32(hit + H.source, &source);
     KilnPetHitQuery q{};
     q.size = sizeof q;
     q.world_epoch = epoch;
@@ -630,7 +641,9 @@ bool pets_denied(const uint8_t* hit) {
         q.reaction = static_cast<uint16_t>(word & 0xFFFFu);
         q.pushback = static_cast<uint8_t>((word >> 16) & 0xFFu);
     }
-    if (flags & kFlagForceInterrupt) q.reaction = q.reaction ? q.reaction : 1;
+    // a forced interrupt reacts; a build whose reflection lacks ForceInterrupt (HB 0) counts every hit as one: the pet's
+    // rule then sees the hit as harmful rather than missing an interrupt
+    if (!HB.force_interrupt || (flags & HB.force_interrupt)) q.reaction = q.reaction ? q.reaction : 1;
     if (read_u32(hit + HitOffsets::aggro, &aggro)) std::memcpy(&q.aggro, &aggro, sizeof q.aggro);
     int32_t cur = -1, max = -1;
     q.root_health = root && read_health(world(), registry(), root, &cur, &max) ? cur : -1;
@@ -649,7 +662,7 @@ void __fastcall hk_apply_hit(uint8_t* prop, void* handle, void* ctx, uint8_t* hi
         if (prop) *prop = 0;
         // a Kiln request (Combat.Damage) ends Dropped, as at the god-mode seam: the hit never happened
         uint32_t impact = 0;
-        if (read_u32(hit + HitOffsets::impact_id, &impact) && (impact & 0xFF000000u) == kKilnImpactTag) {
+        if (read_u32(hit + H.impact, &impact) && (impact & 0xFF000000u) == kKilnImpactTag) {
             std::lock_guard lock(g_mu);  // bookkeeping only: the original is not called on this path
             if (auto r = g_req_by_impact.find(impact); r != g_req_by_impact.end()) {
                 auto st = g_req_state.find(r->second);
@@ -665,9 +678,9 @@ void __fastcall hk_apply_hit(uint8_t* prop, void* handle, void* ctx, uint8_t* hi
     uint32_t target = 0, impact = 0, flags = 0;
     uint8_t kind = 0xFF;
     int32_t hc = 0;
-    const bool readable = read_u32(hit + HitOffsets::target, &target) && read_u8(hit + H.kind, &kind) &&
+    const bool readable = read_u32(hit + H.target, &target) && read_u8(hit + H.kind, &kind) &&
                           read_u32(hit + H.health_change, reinterpret_cast<uint32_t*>(&hc)) &&
-                          read_u32(hit + HitOffsets::impact_id, &impact) && read_u32(hit + H.flags, &flags);
+                          read_u32(hit + H.impact, &impact) && read_u32(hit + H.flags, &flags);
     if (!readable || kind != 0) {
         g_apply_hook.call<void>(prop, handle, ctx, hit);
         return;
@@ -696,7 +709,7 @@ void __fastcall hk_apply_hit(uint8_t* prop, void* handle, void* ctx, uint8_t* hi
     int32_t vg_before = 0;
     uint32_t vg_attacker = 0;
     if (g_vg_armed.load(std::memory_order_acquire) && hc <= 0) {
-        read_u32(hit + HitOffsets::root_source, &vg_attacker);
+        read_u32(hit + H.root_source, &vg_attacker);
         vf.target = target;
         vf.change = hc;
         vf.attacker_villager = vg_attacker && vg_attacker != target && villager_body(vg_attacker);
@@ -770,8 +783,8 @@ void __fastcall hk_apply_hit(uint8_t* prop, void* handle, void* ctx, uint8_t* hi
     std::lock_guard lock(g_mu);
     if (killing) {
         uint32_t attacker = 0, source = 0;
-        read_u32(hit + HitOffsets::root_source, &attacker);
-        read_u32(hit + HitOffsets::source, &source);
+        read_u32(hit + H.root_source, &attacker);
+        read_u32(hit + H.source, &source);
         g_kills[target] = Kill{attacker, source, g_step.load(), static_cast<uint8_t>(kiln ? KILN_ORIGIN_KILN : KILN_ORIGIN_GAME),
                                flags};
         g_dying[target] = g_step.load();
@@ -800,7 +813,7 @@ void __fastcall hk_apply_hit(uint8_t* prop, void* handle, void* ctx, uint8_t* hi
         ev.health_after = after;
         ev.health_max = max;
         ev.lethal = killing;
-        if (killing) ev.hit_flags |= kFlagKillingBlow;
+        if (killing) ev.hit_flags |= HB.killing_blow;  // 0 on a build without WasKillingBlow: `lethal` still says it
         ev.id = g_next_id++;
         g_damaged.push_back(ev);
     }
@@ -1282,8 +1295,8 @@ void on_pre_impl(const KilnTickInfo* tick) {
         std::unordered_map<uint64_t, size_t> by_key;
         for (size_t i = 0; i < held.size(); ++i) {
             const uint8_t* r = held[i].rec.b;
-            const uint32_t t = get<uint32_t>(r, HitOffsets::target), rt = get<uint32_t>(r, HitOffsets::root_target);
-            const uint64_t key = (static_cast<uint64_t>(rt ? rt : t) << 32) | get<uint32_t>(r, HitOffsets::impact_id);
+            const uint32_t t = get<uint32_t>(r, H.target), rt = get<uint32_t>(r, H.root_target);
+            const uint64_t key = (static_cast<uint64_t>(rt ? rt : t) << 32) | get<uint32_t>(r, H.impact);
             auto [it, fresh] = by_key.try_emplace(key, groups.size());
             if (fresh) groups.push_back(Group{i, {}, -1, -1, false});
             Group& g = groups[it->second];
@@ -1298,7 +1311,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
             // calls between its ticks): the game skips it in the step it was made, so it is neither reported nor put back
             // (put back a step late, after a zone's timer cleared the impact's hits, it would land unreported: kiln#174).
             void* sys = g_system.load();
-            if (consecutive_repeat(r, HitOffsets::ignore_consecutive, [sys](uint32_t imp, uint32_t e) { return already_hit(sys, imp, e); })) {
+            if (consecutive_repeat(r, H, HitOffsets::ignore_consecutive, [sys](uint32_t imp, uint32_t e) { return already_hit(sys, imp, e); })) {
                 g.repeat = true;
                 c_repeats.fetch_add(1, std::memory_order_relaxed);
                 continue;
@@ -1468,7 +1481,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
                 ev.attacker = k->second.attacker;
                 ev.source = k->second.source;
                 ev.origin = k->second.origin;
-                ev.hit_flags = k->second.flags | kFlagKillingBlow;
+                ev.hit_flags = k->second.flags | HB.killing_blow;
                 g_kills.erase(k);
             }
             int32_t cur = 0, max = 0;
@@ -2372,6 +2385,10 @@ KilnResult damage_impl(KilnOwner owner, const KilnDamageRequest* req, uint64_t* 
     if (!req || req->size < sizeof(KilnDamageRequest) || !req->target) return KILN_ERR_INVALID_ARGUMENT;
     if (!(req->flags & KILN_DAMAGE_KILL) && req->amount == 0) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_hits_ok || !world() || !registry() || !g_system.load()) return KILN_ERR_UNAVAILABLE;
+    // the record's transforms and the flag bits this request sets come from the build's reflection (on_ready): a build
+    // where one is missing refuses the request (the reason is in kiln.log), never a guessed layout
+    const bool heal = !(req->flags & KILN_DAMAGE_KILL) && req->amount < 0;
+    if (!damage_writable(DL, HB, heal, (req->flags & KILN_DAMAGE_FORCE_INTERRUPT) != 0)) return KILN_ERR_UNAVAILABLE;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     WorldTransform tt{};
     if (!transform(world(), req->target, &tt)) return KILN_ERR_NOT_FOUND;
@@ -2388,33 +2405,30 @@ KilnResult damage_impl(KilnOwner owner, const KilnDamageRequest* req, uint64_t* 
     q.owner = owner;
     q.flags = req->flags;
     uint8_t* r = q.rec.b;
-    // The engine's allocation defaults (pending-hit push): unit scales, identity rotations.
-    at<float>(r, 0x2C) = 1.0f;
-    at<float>(r, 0x30) = at<float>(r, 0x34) = at<float>(r, 0x38) = 1.0f;
-    at<float>(r, 0x12C) = 1.0f;
-    at<float>(r, 0x130) = at<float>(r, 0x134) = at<float>(r, 0x138) = 1.0f;
-    std::memcpy(r + HitOffsets::target_transform, &tt, sizeof tt);
+    std::memcpy(r + DL.target_transform, &tt, sizeof tt);
     const double tx = fixed_to_m(tt.pos[0]), ty = fixed_to_m(tt.pos[1]) + 1.0, tz = fixed_to_m(tt.pos[2]);
     float* pos = reinterpret_cast<float*>(r + HitOffsets::position);
     pos[0] = static_cast<float>(tx), pos[1] = static_cast<float>(ty), pos[2] = static_cast<float>(tz);
     float* nrm = reinterpret_cast<float*>(r + HitOffsets::normal);
     nrm[0] = 0, nrm[1] = 1, nrm[2] = 0;
-    WorldTransform at_t{};
+    // the attacker's transform, else the engine's allocation default (pending-hit push): identity rotation, unit scale
+    WorldTransform src = identity_transform(), at_t{};
     if (req->attacker && transform(world(), req->attacker, &at_t)) {
-        std::memcpy(r + HitOffsets::source_transform, &at_t, sizeof at_t);
+        src = at_t;
         double dx = tx - fixed_to_m(at_t.pos[0]), dz = tz - fixed_to_m(at_t.pos[2]);
         const double len = std::sqrt(dx * dx + dz * dz);
         float* dir = reinterpret_cast<float*>(r + HitOffsets::direction);
         if (len > 1e-3) dir[0] = static_cast<float>(dx / len), dir[2] = static_cast<float>(dz / len);
     }
-    at<uint32_t>(r, HitOffsets::root_source) = req->attacker;
-    at<uint32_t>(r, HitOffsets::target) = req->target;
-    at<uint32_t>(r, HitOffsets::root_target) = req->target;
-    at<uint32_t>(r, HitOffsets::source) = req->source ? req->source : req->attacker;
+    std::memcpy(r + DL.source_transform, &src, sizeof src);
+    at<uint32_t>(r, H.root_source) = req->attacker;
+    at<uint32_t>(r, H.target) = req->target;
+    at<uint32_t>(r, H.root_target) = req->target;
+    at<uint32_t>(r, H.source) = req->source ? req->source : req->attacker;
     at<uint32_t>(r, HitOffsets::permission_source) = req->attacker;
     uint32_t flags = 0;
-    if (req->flags & KILN_DAMAGE_FORCE_INTERRUPT) flags |= kFlagForceInterrupt;
-    if (!(req->flags & KILN_DAMAGE_KILL) && req->amount < 0) flags |= kFlagHealing;
+    if (req->flags & KILN_DAMAGE_FORCE_INTERRUPT) flags |= HB.force_interrupt;
+    if (heal) flags |= HB.healing;
     at<uint32_t>(r, H.flags) = flags;
     at<int32_t>(r, H.health_change) = (req->flags & KILN_DAMAGE_KILL) ? -1 : -req->amount;
     at<float>(r, HitOffsets::aggro) = req->aggro;
@@ -2434,7 +2448,7 @@ KilnResult damage_impl(KilnOwner owner, const KilnDamageRequest* req, uint64_t* 
     std::lock_guard lock(g_mu);
     q.id = g_next_id++;
     const uint32_t impact = kKilnImpactTag | (g_next_impact++ & 0xFFFFFF);
-    at<uint32_t>(r, HitOffsets::impact_id) = impact;
+    at<uint32_t>(r, H.impact) = impact;
     ReqState s{};
     s.st.size = sizeof s.st;
     s.st.state = KILN_HIT_QUEUED;
@@ -2762,7 +2776,7 @@ KilnResult KILN_CALL vg_status(KilnVillagerGuardStatus* out) {
     out->records = static_cast<uint32_t>(g_vg.size());
     out->dropped_on = c_vg_drop_on.load(), out->dropped_by = c_vg_drop_by.load(), out->clamped = c_vg_clamped.load();
     out->floors = c_vg_floors.load(), out->backstops = c_vg_backstops.load(), out->downed_lost = g_vg.lost();
-    const std::string detail = g_vg_on.load() ? (on_tick() ? g_vg_detail : std::string()) : "the hit hook or the health functions did not resolve on this build";
+    const std::string detail = g_vg_on.load() ? (on_tick() ? g_vg_detail : std::string()) : g_vg_off;
     std::snprintf(out->detail, sizeof out->detail, "%s", detail.c_str());
     return KILN_OK;
 }
@@ -2807,15 +2821,30 @@ void resolve() {
          E.actor_flags >= 0 ? " through the game's state test (override flag, on/off layers resolved)" : " raw bits (state test unresolved)");
     const bool singletons = g_api->size >= offsetof(KilnApi, singleton) + sizeof(void*) && g_api->singleton &&
                             g_api->server_world && feat("singletons");
-    g_health_ok = feat("combat.health") && E.attr_find && E.attr_add && E.get_component && singletons;
+    // the attribute layout the game's add-to-attribute reads (since 0.2.0-dev.32.14 captured: @combat/AttrAdd.layout,
+    // inputs of combat.health): positive disp8 operands of those reads
+    int64_t slot = -1, storage = -1, aflags = -1, count = -1;
+    const auto disp8_pos = [](int64_t v) { return v >= 0 && v < 0x80; };  // a positive disp8 (x86-64 encoding)
+    const bool attr_layout = cst("combat/attr.desc_slot", &slot) && cst("combat/attr.storage", &storage) &&
+                             cst("combat/attr.flags", &aflags) && cst("combat/attr.count", &count) && disp8_pos(slot) &&
+                             disp8_pos(storage) && disp8_pos(aflags) && disp8_pos(count);
+    g_health_ok = feat("combat.health") && E.attr_find && E.attr_add && E.get_component && singletons && attr_layout;
+    if (g_health_ok) {
+        E.attr_slot = slot, E.attr_storage = storage, E.attr_flags = aflags, E.attr_count = count;
+        E.attr_min = (std::max)({int64_t{sizeof(uint32_t)}, storage + int64_t{sizeof(uint16_t)}, aflags + 1, count + 1});
+    }
     int64_t size = 0, kind = 0, flags = 0, hc = 0;
+    HitFields ent;  // the entity ids (since 0.2.0-dev.32.14 captured: @combat/HitConclusion.entities, inputs of combat.hits)
     g_hits_ok = g_health_ok && feat("combat.hits") && E.alloc_hit && E.apply_hit && E.conclusion && E.get_transform &&
                 cst("combat/hits.pool", &E.hits_pool) && cst("combat/hits.count", &E.hits_count) &&
                 cst("combat/hit.size", &size) && cst("combat/hit.kind", &kind) && cst("combat/hit.flags", &flags) &&
-                cst("combat/hit.health_change", &hc) && E.hits_count == E.hits_pool + 8 &&
+                cst("combat/hit.health_change", &hc) && cst("combat/hit.target", &ent.target) &&
+                cst("combat/hit.root_target", &ent.root_target) && cst("combat/hit.source", &ent.source) &&
+                cst("combat/hit.root_source", &ent.root_source) && cst("combat/hit.impact", &ent.impact) &&
+                E.hits_count == E.hits_pool + 8 &&
                 // the fixed (uncaptured) fields sit between these; a different record means a different layout
-                size == 0x150 && kind == 0x144 && flags == 0x98 && hc == 0xBC;
-    if (g_hits_ok) H.size = size, H.kind = kind, H.flags = flags, H.health_change = hc;
+                size == 0x150 && kind == 0x144 && flags == 0x98 && hc == 0xBC && ent.fits(size);
+    if (g_hits_ok) H.size = size, H.kind = kind, H.flags = flags, H.health_change = hc, static_cast<HitFields&>(H) = ent;
     g_deaths_ok = feat("combat.deaths") && cst("combat/evq.first", &E.evq_first) &&
                   cst("combat/evq.blocks", &E.evq_blocks) && cst("combat/evq.count", &E.evq_count) &&
                   cst("combat/evq.next", &E.evq_next) && cst("combat/evq.block_shift", &E.evq_shift) &&
@@ -2875,7 +2904,65 @@ bool install_hooks() {
     return true;
 }
 
+// Row combat.villager_guard (kiln.content makes villager combat bodies only while it is on: its boot prepare reads it,
+// after every on_ready).
+void report_vg_row() {
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, std::strlen(KILN_CAPS_SERVICE)}, 1));
+    if (!caps || !caps->report) return;
+    static const char kRow[] = "combat.villager_guard";
+    const bool on = g_vg_on.load();
+    const std::string text = on ? "lethal hits on villagers with a combat body leave 1 health" : g_vg_off;
+    caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, on ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                 on ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{text.data(), text.size()});
+}
+
+// ============================================================================ reflected layouts (on_ready) =======
+// Since 0.2.0-dev.32.14: what kiln.combat writes or tests that the build's reflection (kiln.types) describes is read
+// here, once, before the game runs (on_ready precedes the game's entry point): Kiln's WorldTransform view, the two
+// transforms of a damage request's HitCandidate and the HitEventFlags bits it sets or reports. A name the build lacks
+// turns off only what needs it, with a kiln.log line; nothing falls back to a compiled value.
+
+void resolve_reflected() {
+    const KilnTypesApi* T = g_types_api;
+    std::string why;
+    E.transform_ok = check_transform_layout(T, &why);
+    if (!E.transform_ok) LOGW("transforms: off (%s): damage requests refuse and events carry no position", why.c_str());
+    HB = hit_bits(T);
+    if (!HB.killing_blow || !HB.healing || !HB.force_interrupt)
+        LOGW("hit flags: keen::ecs::HitEventFlags lacks %s%s%s on this build (kiln.types): damage requests that need one refuse; "
+             "events report lethal hits without the KillingBlow bit; a pet's rule counts every hit as an interrupt",
+             HB.killing_blow ? "" : "WasKillingBlow ", HB.healing ? "" : "WasHealing ", HB.force_interrupt ? "" : "ForceInterrupt");
+    // after combat.hits' own check (resolve()): without the feature sigdb's reason stands, and damage() refuses on it
+    if (g_hits_ok) {
+        why.clear();
+        DL = check_damage_layout(T, E.transform_ok, H.size, &why);
+        if (!DL.ok) LOGW("damage requests: off (%s)", why.c_str());
+    }
+    // a joined client's replicated health (the creatureState binder's replica reads): the build's NetworkHealth
+    why.clear();
+    const bool net_health = check_view(T, "keen::ecs::NetworkHealth", sizeof(cstate::NetworkHealth),
+                                       {{"health", offsetof(cstate::NetworkHealth, current), sizeof(uint32_t)},
+                                        {"healthMax", offsetof(cstate::NetworkHealth, max), sizeof(uint32_t)}},
+                                       &why);
+    kc::gatebind::set_network_health(net_health);
+    if (!net_health && kc::gatebind::registered())
+        LOGW("replicated health: off (%s): a joined client reads no creature's health through creatureState", why.c_str());
+    LOGI("reflected: WorldTransform %s; HitEventFlags KillingBlow 0x%x, Healing 0x%x, ForceInterrupt 0x%x; damage record "
+         "transforms %s (+0x%llx, +0x%llx)",
+         E.transform_ok ? "matches" : "DIFFERS", HB.killing_blow, HB.healing, HB.force_interrupt, DL.ok ? "on" : "OFF",
+         static_cast<unsigned long long>(DL.target_transform), static_cast<unsigned long long>(DL.source_transform));
+}
+
 void KILN_CALL on_ready(void*) {
+    // the factions the shelter's and the villager guard's rules compare (factions.h), by name from the build's reflection,
+    // before either reads them (since 0.2.0-dev.32.14); a missing name turns off the shelter (its on_ready) and the guard
+    kc::game_factions() = read_factions(kiln::game_enum::types(g_api));
+    if (g_vg_on.load() && !kc::game_factions().players_known()) {
+        g_vg_on.store(false);
+        g_vg_off = "the villager death guard cannot tell the players' side: " + factions_missing(kc::game_factions(), true);
+        LOGW("villager guard: off (%s): kiln.content makes no villager combat body", g_vg_off.c_str());
+        report_vg_row();
+    }
     kc::speed::on_ready();
     kc::hostility::on_ready();
     kc::shelter::on_ready();
@@ -2902,11 +2989,19 @@ void KILN_CALL on_ready(void*) {
     if (g_spawn_api && g_spawn_api->header.size < sizeof(KilnSpawnApi)) g_spawn_api = nullptr;
     g_types_api = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, std::strlen(KILN_TYPES_SERVICE)}, 1));
     if (g_types_api && g_types_api->header.size < offsetof(KilnTypesApi, type_enum) + sizeof(void*)) g_types_api = nullptr;
+    resolve_reflected();  // before the game runs: transforms, damage record transforms, hit flag bits
     g_assets_api = static_cast<const KilnAssetsApi*>(g_api->service(KilnStr{KILN_ASSETS_SERVICE, std::strlen(KILN_ASSETS_SERVICE)}, 1));
     if (g_assets_api && g_assets_api->header.size < offsetof(KilnAssetsApi, resource_list) + sizeof(void*)) g_assets_api = nullptr;
     LOGI("attributes: kiln.types %s, kiln.assets %s", g_types_api ? "found" : "MISSING", g_assets_api ? "found" : "MISSING");
     g_changes = kiln_component_changes_find(g_api);  // 07 S7: Kiln's own attribute writes are named in component watches
     if (!g_deaths_ok) return;
+    // the event's own layout, by name (since 0.2.0-dev.32.14), and a record that fits the queue's blocks (evq.block_shift
+    // is 8..16 here): without it no death is read
+    if (std::string why; !died_layout(g_types_api, (int64_t{1} << E.evq_shift) - 8, &E.died_rec, &E.died_entity, &why)) {
+        LOGW("%s: no death events", why.c_str());
+        g_deaths_ok = false;
+        return;
+    }
     g_world_api = static_cast<const KilnWorldApi*>(
         g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
     if (!g_world_api || g_world_api->header.size < sizeof(KilnWorldApi)) {
@@ -2967,14 +3062,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kc::hostility::boot(api, owner);  // kiln.combat.hostility (player against player): attaches only once a pair is hostile
     // the villager guard: on with the hit hook and the health functions; kiln.content makes no villager combat body without it
     g_vg_on.store(g_hits_ok && g_health_ok);
-    if (const auto* caps = static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, std::strlen(KILN_CAPS_SERVICE)}, 1)); caps && caps->report) {
-        static const char kRow[] = "combat.villager_guard";
-        const std::string text = g_vg_on.load() ? "lethal hits on villagers with a combat body leave 1 health"
-                                                : std::string("the villager death guard needs the hit hook and the health functions: ") +
-                                                      (!g_health_ok ? "combat.health" : "combat.hits") + " did not resolve on this build";
-        caps->report(owner, KilnStr{kRow, sizeof kRow - 1}, g_vg_on.load() ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
-                     g_vg_on.load() ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{text.data(), text.size()});
-    }
+    if (!g_vg_on.load())
+        g_vg_off = std::string("the villager death guard needs the hit hook and the health functions: ") +
+                   (!g_health_ok ? "combat.health" : "combat.hits") + " did not resolve on this build";
+    report_vg_row();  // again at on_ready when the build lacks a faction the guard compares (factions.h)
     api->register_service(owner, KilnStr{KILN_VILLAGER_GUARD_SERVICE, std::strlen(KILN_VILLAGER_GUARD_SERVICE)}, &kGuardTable);
     // the shelter (kiln.combat.shelter, row combat.shelter): the villager guard's civilian path for players, on the same hook
     kc::shelter::boot(api, owner, g_hits_ok);

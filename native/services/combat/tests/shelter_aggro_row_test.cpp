@@ -20,6 +20,7 @@
 #include "../../world/tests/ai_target_builds.h"
 
 namespace kc {
+HitOffsets H;  // the captured hit fields shelter.cpp's drops_hit reads (combat.cpp's resolve() sets them)
 void* component(uintptr_t, uint32_t, uint32_t, uint64_t*) { return nullptr; }  // no creature: the scan finds none
 bool read_u8(const void*, uint8_t*) { std::abort(); }
 bool read_u32(const void*, uint32_t*) { std::abort(); }
@@ -105,6 +106,9 @@ int main() {
             g_shelter = static_cast<const KilnCombatShelterApi*>(table);
         return KILN_OK;
     };
+    // keen::FactionType as all 7 builds reflect it (combat.cpp reads it by name before the shelter's Ready)
+    kc::Factions& f = kc::game_factions();
+    f.player = 7, f.automated_player = 8, f.player_ally = 11, f.environment = 0, f.hit_all = 1, f.hit_others = 9;
     kc::shelter::boot(&api, 1, true);
     kc::shelter::on_ready();
 
