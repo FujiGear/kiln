@@ -1,0 +1,56 @@
+# The README's live badges: how many Kiln mods are on Nexus Mods, and Kiln's own Nexus downloads.
+# tools/readme/nexus_stats.py asks Nexus's public API (no key) and writes shields.io endpoint files; this job puts them
+# on the branch readme-stats (one commit, replaced each time), which README.md's badges read. Nothing on main changes.
+# The README's mod tables are not touched here: run `python3 -I tools/readme/nexus_stats.py --write` and commit.
+name: README stats
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/readme/**"
+      - ".github/workflows/readme-stats.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readme-stats
+  cancel-in-progress: false
+
+jobs:
+  badges:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/readme
+          persist-credentials: false
+
+      - name: Ask Nexus Mods
+        run: python3 -I tools/readme/nexus_stats.py --badges "$RUNNER_TEMP/badges"
+
+      - name: Publish to readme-stats
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/badges"
+          remote="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git init -q -b readme-stats .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch -q --depth 1 "$remote" readme-stats 2>/dev/null; then
+            same=1
+            for f in *.json; do git show "FETCH_HEAD:$f" 2>/dev/null | cmp -s - "$f" || same=0; done
+            if [ "$same" = 1 ]; then echo "unchanged"; cat *.json; exit 0; fi
+          fi
+          printf 'shields.io endpoint files for README.md, written by .github/workflows/readme-stats.yml.\n' > README.md
+          git add -A
+          git commit -q -m "README badges from Nexus Mods"
+          git push -q --force "$remote" HEAD:readme-stats
+          cat *.json
