@@ -184,10 +184,13 @@ The client side of `Click` and `Log` in Caps (lane chat-click-native; code `nati
 "Clickable lines and the chat log").
 - **Clickable lines.** After each UI frame kiln.ui knows where the game laid out each Kiln line (tag2 = its id) in the HUD
   chat and the Social tab's chat. It checks those rectangles every frame (stacked in line order, starting inside the chat
-  field's span, a believable text height): a frame that breaks a rule has no clickable lines in that chat and the next
-  frame is checked again (a few `kiln.log` lines per game). Lines the game draws out of sight (scrolled out of its log, off
-  the screen, under the chat field) are normal: each is clickable only where it shows on the screen above the chat field.
-  Only a fault reading a rectangle turns clicks off for the rest of the game (one `kiln.log` line, Caps without `Click`).
+  field's span, a believable text height, no wider than the viewport): a frame that breaks a rule has no clickable lines
+  in that chat and the next frame is checked again (at most four refusal messages per chat per game). Lines the game draws
+  off the screen or under the chat field are normal: clickable rectangles are clipped to the screen, above the field and
+  within its horizontal span when known. A node taller than the viewport is not clickable. The log's own clip rectangle
+  is not available through the current sigdb bindings: a partly scrolled line's hidden part can still be hovered inside
+  these bounds. Guarded memory faults or a renderer-frame mismatch turn clicks off for the rest of the game (Caps without
+  `Click`); signature/capture checks and the renderer's caller check still protect against a different game layout.
   While the HUD chat's field has typing focus, or the Social tab shows its chat, resting the pointer on a Kiln line that
   has actions highlights it in the player's look, shows what a click does, and takes the mouse over that line only; a click goes to the line's actions
   (one runs, several open the action popup). Nowhere else does Kiln take the mouse. A line whose rectangle has no layout

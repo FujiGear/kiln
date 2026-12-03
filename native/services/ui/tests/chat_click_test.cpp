@@ -242,6 +242,27 @@ static void test_check() {
         Line ls[] = {L(900, 24)};
         CHECK(!check(ls, 1, kScreen, Field{true, Rect{40, 1000, 0, 36}}).ok);
     }
+    {   // a wrong node/layout can be finite, stacked, field-height and aligned, but impossibly wide. Clipping must not
+        // turn it into a screen-wide click target on every frame (including Social without a focused field).
+        for (int frame = 0; frame < 3; ++frame) {
+            Line hud[] = {L(900, 24, 0x80000001u, 40, 50000)};
+            CHECK(!check(hud, 1, kScreen, field_at(1000)).ok);
+            Line social[] = {L(100, 24, 0x80000001u, 40, 50000)};
+            CHECK(!check(social, 1, kScreen, Field{}).ok);
+        }
+    }
+    {   // an uninitialized/wrong Social node height must not become a full-height strip merely because it is the
+        // shortest (only) line, and hence passes the relative-height check without a focused field.
+        Line ls[] = {L(100, 1.0e30f, 0x80000001u)};
+        CHECK(check(ls, 1, kScreen, Field{}).ok);
+        CHECK(!ls[0].clickable);
+    }
+    {   // the field's horizontal span is a cheap bound too: a partially visible line must not take clicks to its right
+        Line ls[] = {L(900, 24, 0x80000001u, 40, 700)};
+        CHECK(check(ls, 1, kScreen, field_at(1000)).ok);
+        CHECK(ls[0].clickable && ls[0].shown.x + ls[0].shown.w == 640);
+        CHECK(!contains(ls[0].shown, 650, 910));
+    }
 }
 
 // Fake nodes: node -> its rectangle in UI units (ppu 2 below: pixels are twice the units).
@@ -275,8 +296,10 @@ static void test_frame_end() {
         CHECK(r.lines[1].id == 0x80000002u);
     }
     {   // chat closed: the game still draws the young lines (fading), nothing takes the mouse, nothing is checked
-        const FrameResult r = frame_end(c, nodes, m, Field{}, Field{}, true, true);
-        CHECK(r.hud.ok && r.surfaces == 0 && r.count == 0);
+        size_t reads = 0;
+        const auto counted = [&](uintptr_t node, float raw[4]) { ++reads; return nodes(node, raw); };
+        const FrameResult r = frame_end(c, counted, m, Field{}, Field{}, true, true);
+        CHECK(r.hud.ok && r.surfaces == 0 && r.count == 0 && reads == 0);
         Nodes broken = nodes;
         broken.rects[0x101] = Rect{20, NAN, 250, 12};
         CHECK(frame_end(c, broken, m, Field{}, Field{}, true, true).hud.ok);
@@ -292,6 +315,35 @@ static void test_frame_end() {
         CHECK(!bad.hud.ok && bad.count == 0 && bad.surfaces == 1u);  // the chat is still open: no lines this frame
         const FrameResult good = frame_end(c, nodes, m, hud_field, Field{}, true, true);
         CHECK(good.hud.ok && good.count == 2 && good.surfaces == 1u);
+    }
+    {   // stable bad geometry is refused on every frame, not normalized by clipping into the same wrong clicks
+        Nodes wrong = nodes;
+        wrong.rects[0x101].w = 50000;
+        for (int frame = 0; frame < 3; ++frame) {
+            const FrameResult bad = frame_end(c, wrong, m, hud_field, Field{}, true, true);
+            CHECK(!bad.hud.ok && bad.count == 0 && bad.surfaces == 1u);
+        }
+        CHECK(frame_end(c, nodes, m, hud_field, Field{}, true, true).count == 2);
+    }
+    {   // nonzero viewport origin, scaled UI units: clip in pixels, not again in UI/DPI units
+        Nodes scaled;
+        scaled.rects[0x500] = Rect{20, -4, 350, 12};  // pixels {50,12,700,24}, partly above viewport top 20
+        Collector one;
+        one.add(Seen{0x500, 0x80000001u, kHud, true});
+        const Metrics offset{10, 20, 1280, 720, 2};
+        const Field field{true, Rect{50, 600, 600, 36}};
+        const FrameResult r = frame_end(one, scaled, offset, field, Field{}, true, true);
+        CHECK(r.hud.ok && r.count == 1);
+        CHECK(r.lines[0].r.x == 50 && r.lines[0].r.y == 20 && r.lines[0].r.w == 600 && r.lines[0].r.h == 16);
+        CHECK(!contains(r.lines[0].r, 651, 25) && !contains(r.lines[0].r, 100, 19));
+        // Closing/changing world: the next collector contains no old nodes; reopening reads only the new frame's node.
+        one.clear();
+        size_t reads = 0;
+        const auto counted = [&](uintptr_t node, float raw[4]) { ++reads; return scaled(node, raw); };
+        CHECK(frame_end(one, counted, offset, Field{}, Field{}, true, true).count == 0 && reads == 0);
+        one.add(Seen{0x500, 0x80000002u, kHud, true});
+        const FrameResult reopened = frame_end(one, counted, offset, field, Field{}, true, true);
+        CHECK(reads == 1 && reopened.count == 1 && reopened.lines[0].id == 0x80000002u);
     }
     {   // a /help burst pushed the older Kiln line above the top of the screen: the frame is fine, that line is not published,
         // the other is, and a line half off the screen is published as far as it shows

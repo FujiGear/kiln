@@ -18,6 +18,7 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
     private static readonly object Link = new();
 
     private static UiNativeChatLineRects.LineRect[] _lines = [];
+    private static uint? _surfaces;
     private static UiNative.TableDrag* _drag;
     private static float _px, _py;
     private static bool _press;
@@ -43,6 +44,7 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         UiNative.DragOverride = _drag;
         UiNativeChatLines.Override = &Slot;
         _lines = [];
+        _surfaces = null;
         _press = false;
         Selectables.Clear();
         lock (Hovers) Hovers.Clear();
@@ -112,7 +114,7 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
             return UiNativeChatLines.Refused;
         var r = (UiNativeChatLineRects.Rects*)io->Data;
         r->Count = (uint)_lines.Length;
-        r->Surfaces = _lines.Aggregate(0u, (mask, line) => mask | (1u << ((int)line.Surface - 1)));
+        r->Surfaces = _surfaces ?? _lines.Aggregate(0u, (mask, line) => mask | (1u << ((int)line.Surface - 1)));
         r->Frame = 5;
         var dst = (UiNativeChatLineRects.LineRect*)r->Lines;
         for (var i = 0; i < _lines.Length; i++) dst[i] = _lines[i];
@@ -256,6 +258,48 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         EngineFrame(100, 810);
         EngineFrame(100, 700);  // the pointer left the line
         lock (Hovers) Assert.Equal(new uint[] { 3, 3, 2 }, Hovers);
+    }
+
+    [Fact]
+    public void Leaving_the_line_for_the_field_or_scrollbar_and_closing_chat_releases_the_mouse()
+    {
+        Deliver(One, ChatText.Of("[Teleport]").OnClick(ClickAction.Run("/tp home")));
+        _lines = [Line(800, One)];
+        EngineFrame(100, 810);
+        EngineFrame(100, 1005);  // native chat edit field, below the published log
+        EngineFrame(650, 810);  // game's scrollbar, outside the published text width
+        _lines = [];
+        EngineFrame(100, 810);  // chat closed/world left: no stale overlay at the old position
+        lock (Hovers) Assert.Equal(new uint[] { 1, 0, 0, 0 }, Hovers);
+        Assert.Empty(_clicks);
+
+        // Screen changes may update the crafting/inventory part between render frames, without losing chat's part.
+        _lines = [Line(800, One)];
+        EngineFrame(100, 810);
+        lock (Hovers) Hovers.Clear();
+        UiNative.PanelHover(2);
+        UiNative.PanelHover(0);
+        EngineFrame(100, 810);
+        _lines = [];
+        EngineFrame(100, 810);
+        lock (Hovers) Assert.Equal(new uint[] { 3, 1, 1, 0 }, Hovers);
+    }
+
+    [Fact]
+    public void A_skipped_native_frame_keeps_the_action_popup_but_a_closed_surface_dismisses_it()
+    {
+        ChatActionPopup.ChatOpen = ChatActionPopup.NativeChatOpen;
+        Deliver(Several, ChatText.Of("Copy").OnClick(ClickAction.Copy("x"))
+            .Append(ChatText.Of("Run").OnClick(ClickAction.Run("/home"))));
+        _lines = [Line(800, Several)];
+        Assert.True(ChatLineActions.Click(Several, 100, 810));
+        _lines = [];
+        _surfaces = 1;  // native frame_end refused geometry, but HUD is still open
+        Assert.True(ChatActionPopup.Live());
+        Assert.NotNull(ChatActionPopup.Rows);
+        _surfaces = 0;
+        Assert.False(ChatActionPopup.Live());
+        Assert.Null(ChatActionPopup.Rows);
     }
 
     [Fact]

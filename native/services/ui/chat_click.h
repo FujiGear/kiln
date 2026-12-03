@@ -15,17 +15,17 @@
 //  3. The checks, per chat (HUD, Social), over every line it drew this frame, oldest first (the game's draw order),
 //     each frame anew (nothing here turns a chat's clicks off for longer than the frame):
 //     - whether the rectangles describe this chat's lines at all: every rectangle a number with no negative size,
-//       stacked top to bottom without overlap, one text line (the shortest laid-out line) plausible next to the chat
-//       field's height, and, when the field is known, every line starting inside its horizontal span. A frame that
-//       breaks one takes no clicks in that chat (chat_click.cpp logs it, a few times per game); the next frame is
-//       checked again.
+//       no wider than the viewport, stacked top to bottom without overlap, one text line (the shortest laid-out line)
+//       plausible next to the chat field's height, and, when the field is known, every line starting inside its horizontal
+//       span. A frame that breaks one takes no clicks in that chat (chat_click.cpp logs it, a few times per game); the next
+//       frame is checked again.
 //     - where each line can be seen: the game draws lines that are not in its log's visible area (HudChatWindow draws a
 //       line whose container's previous rectangle meets the visible area, and every line with no layout yet whatever its
 //       place: 0xcf58bc-0xcf5919 on 27063612), so a burst of new lines (a /help page) or a scrolled log puts drawn lines
 //       above the log, off the screen, or below the chat field. Such a line is normal: it is clipped to the screen and to
-//       the space above the chat field, and a line with nothing left is not clickable.
+//       the space above and horizontally bounded by the chat field, and a line with nothing left is not clickable.
 //     A line that has no layout yet (zero size) or whose rectangle cannot be read is left out. A line taller than
-//     kMaxTextLines text lines is left out of the clickable set (a very long wrapped line).
+//     kMaxTextLines text lines or the viewport is left out of the clickable set (a very long wrapped line).
 //  4. Published: the visible part of each clickable Kiln line of the chats that take the mouse now (the HUD chat while its
 //     field has typing focus; the Social tab's chat while it draws lines), at most KILN_UI_CHAT_RECTS_MAX.
 //     Out of the log's visible area but on the screen, a line drawn in the frame a burst arrives is clickable for that
@@ -148,7 +148,7 @@ struct Line {
     bool kiln = false;
     bool laid_out = false;   // a non-empty rectangle
     bool clickable = false;  // set by check(): laid out, partly in sight and not taller than kMaxTextLines text lines
-    Rect shown;              // set by check(): the part of r on the screen and above the chat field (the clickable area)
+    Rect shown;              // set by check(): r clipped to the screen and the field's bounds (the clickable area)
 };
 
 struct Verdict {
@@ -175,6 +175,9 @@ inline Verdict check(Line* lines, size_t n, const Metrics& m, const Field& field
         if (l.r.w < 0 || l.r.h < 0) return fail("a line's rectangle has a negative size");
         l.laid_out = l.r.w > 0 && l.r.h > 0;
         if (!l.laid_out) continue;
+        // Position can be off-screen during scrolling or a burst; width cannot exceed the viewport. Keep this
+        // independent layout check before clipping, even for Social without a focused field.
+        if (l.r.w > m.vw + kEdgePx) return fail("a line is wider than the viewport");
         if (ref == 0 || l.r.h < ref) ref = l.r.h;
     }
     if (ref == 0) return Verdict{};  // nothing laid out yet
@@ -184,7 +187,10 @@ inline Verdict check(Line* lines, size_t n, const Metrics& m, const Field& field
             return fail("a text line's height does not match the chat field's");
     }
     const float slack = std::fmax(2.0f, 0.25f * ref);
-    // what the player can see: the screen, and above the chat field's top when it is known
+    // What the player can see: the screen, above the field and within its horizontal span when it is known.
+    // Allow the same small left-edge rounding/indent as the alignment check below, not a click target outside the chat.
+    const float left = field.known ? std::fmax(m.vx, field.r.x - std::fmax(kEdgePx, 0.5f * ref)) : m.vx;
+    const float right = field.known ? std::fmin(m.vx + m.vw, field.r.x + field.r.w) : m.vx + m.vw;
     const float bottom = field.known ? std::fmin(m.vy + m.vh, field.r.y) : m.vy + m.vh;
     const Line* prev = nullptr;
     for (size_t i = 0; i < n; ++i) {
@@ -193,8 +199,10 @@ inline Verdict check(Line* lines, size_t n, const Metrics& m, const Field& field
         if (prev && l.r.y < prev->r.y + prev->r.h - slack) return fail("the lines are not stacked in their order");
         if (field.known && (l.r.x < field.r.x - std::fmax(kEdgePx, 0.5f * ref) || l.r.x > field.r.x + field.r.w))
             return fail("a line starts outside the chat field's span");
-        l.shown = clip(l.r, m.vx, m.vy, m.vx + m.vw, bottom);
-        l.clickable = l.shown.w > 0 && l.shown.h > 0 && l.r.h <= kMaxTextLines * ref + slack;
+        l.shown = clip(l.r, left, m.vy, right, bottom);
+        // In an unfocused Social chat ref can itself be an uninitialized/wrong node's height. A clipped, taller-than-
+        // viewport line is never a target, even if all recorded heights share that value.
+        l.clickable = l.shown.w > 0 && l.shown.h > 0 && l.r.h <= std::fmin(kMaxTextLines * ref + slack, m.vh + kEdgePx);
         prev = &l;
     }
     return Verdict{};
