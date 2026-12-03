@@ -147,6 +147,7 @@ void capture(const safetyhook::Context& c) {
 void hk_altar_capture(safetyhook::Context& c) {
     if (!g_altar_placement.load(std::memory_order_acquire)) return;
     candidate = {};
+    if (!kiln_rules_bridge::any_altar_rules()) return;
     __try { capture(c); }
     __except (EXCEPTION_EXECUTE_HANDLER) { g_faults.fetch_add(1, std::memory_order_relaxed); }
 }
@@ -196,6 +197,7 @@ void hk_altar_final(safetyhook::Context& c) {
     if (!g_altar_placement.load(std::memory_order_acquire)) return;
     const auto e = candidate;
     candidate = {};
+    if (!e.flags && !reported.frame) return;
     __try { final(c, e); }
     __except (EXCEPTION_EXECUTE_HANDLER) { g_faults.fetch_add(1, std::memory_order_relaxed); }
 }
@@ -222,6 +224,7 @@ void removal(const safetyhook::Context& c) {
 }
 
 void hk_altar_removal(safetyhook::Context& c) {
+    if (!kiln_rules_bridge::any_altar_rules()) return;
     __try { removal(c); }
     __except (EXCEPTION_EXECUTE_HANDLER) { g_faults.fetch_add(1, std::memory_order_relaxed); }
 }
@@ -365,7 +368,7 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
         return cst(n, &offset) && offset == expected;
     };
     auto feature = [api](const char* n) { return api->feature(KilnStr{n, std::strlen(n)}); };
-    if (!types || !cst("tools/area.bases", &g_altar.zone_list) || g_altar.zone_list <= 0 ||
+    if (!types || !types->type_field || !cst("tools/area.bases", &g_altar.zone_list) || g_altar.zone_list <= 0 ||
         !is("tools/area.count", g_altar.zone_list + offsetof(List, count)) ||
         !is("tools/area.shape", offsetof(Base, shape)) || !is("tools/area.abandoned", offsetof(Base, abandoned)) ||
         !is("build/zone.stride", sizeof(Base)) || !is("build/zone.entity", offsetof(Base, entity))) return 0;
@@ -378,7 +381,7 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
         if (!t || types->type_info(t, &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT) return nullptr;
         for (uint32_t i = 0; i < info.field_count; ++i) {
             KilnTypeField f{};
-            if (types->type_field(t, i, &f) != KILN_OK || f.name.len != std::strlen(name) ||
+            if (types->type_field(t, i, &f) != KILN_OK || !f.name.ptr || !f.type || f.name.len != std::strlen(name) ||
                 std::memcmp(f.name.ptr, name, f.name.len)) continue;
             KilnTypeInfo member{};
             member.size = sizeof member;

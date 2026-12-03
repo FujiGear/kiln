@@ -80,10 +80,10 @@
     "rules/AltarRemovalInhibitor": {
       "comment": "The shared removal check's conditional branch on the inhibitor result. rdi -> Access, rsi -> candidate with its WorldPosition. Earlier checks, including the target in the world's playable area, already ran.",
       "find": [
-        { "pattern": "48 8B 8F {rules/altar.removal_zones:d32} 48 8D 56 40 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 97 {rules/altar.removal_zones:d32} 4C 8D 46 {rules/altar.removal_point:d8} 41 B1 FF 89 5C 24 20 48 8D 8C 24 {rules/altar.removal_result:d32} E8 ?? ?? ?? ?? 80 BC 24 {rules/altar.removal_result:d32} 00 0F 85 ?? ?? ?? ?? 4D 85 FF", "offset": 55 }
+        { "scope": { "symbol": "rules/AltarRemovalLayout", "size": 256 }, "pattern": "48 8B 8F {rules/altar.removal_zones:d32} 48 8D 56 40 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 97 {rules/altar.removal_zones:d32} 4C 8D 46 {rules/altar.removal_point:d8} 41 B1 FF 89 5C 24 20 48 8D 8C 24 {rules/altar.removal_result:d32} E8 ?? ?? ?? ?? 80 BC 24 {rules/altar.removal_result:d32} 00 0F 85 ?? ?? ?? ?? 4D 85 FF", "offset": 55 }
       ]
     },
-    "@rules/AltarRemovalLayout": {
+    "rules/AltarRemovalLayout": {
       "comment": "The same removal path checks the target handle and discriminant before sending the resolved target to a program lookup.",
       "find": [
         { "pattern": "48 8B 5E {rules/altar.removal_handle:d8} 48 85 DB 75 06 44 38 7E {rules/altar.removal_kind:d8} 74 06 44 38 7E {rules/altar.removal_kind:d8} 74 02 8B D8 48 8B 0F 8B D3 E8 ?? ?? ?? ?? 4C 8B 47 38" }
@@ -412,7 +412,7 @@
       "constants": ["storage.kind", "rules/altar.zones", "rules/altar.bounds", "rules/altar.bounds_end", "rules/altar.query_item", "rules/altar.helper_frame", "rules/altar.outer_locals", "tools/area.bases", "tools/area.count", "tools/area.shape", "tools/area.abandoned", "build/zone.entity", "build/zone.stride"]
     },
     "rules.active_altar_removal": {
-      "symbols": ["rules/CurrentEntityId", "items/JobStorage", "items/ItemRegistryFind", "rules/AltarRemovalInhibitor", "@rules/AltarRemovalLayout", "@rules/AltarRemovalTarget"],
+      "symbols": ["rules/CurrentEntityId", "items/JobStorage", "items/ItemRegistryFind", "rules/AltarRemovalInhibitor", "rules/AltarRemovalLayout", "@rules/AltarRemovalTarget"],
       "constants": ["storage.kind", "rules/altar.removal_zones", "rules/altar.removal_handle", "rules/altar.removal_kind", "rules/altar.removal_point", "rules/altar.removal_result", "rules/altar.removal_registry", "rules/altar.removal_item", "tools/area.bases", "tools/area.count", "tools/area.shape", "tools/area.abandoned", "build/zone.entity", "build/zone.stride"]
     },
     "rules.shroud": {

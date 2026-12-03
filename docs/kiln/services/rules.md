@@ -141,6 +141,8 @@ Rule sets combine the flags. An explicit `None` cancels the scoped flags, and an
 placement switch denies that scoped waiver. The matching `rules.json` limits also apply. `allowActiveAltarPlacement` and
 `allowIgnoreActiveAltarRemovalInhibitors` let a host disallow the two scoped rules independently. JSON presets can name a
 comma-separated set of flags, for example `"activeAltarPlacement": "RequireFullCoverage, BuildInWater"`.
+The same field in a `kiln:playerRules` data pack takes a list of names such as `["requireFullCoverage", "buildInWater"]`.
+An empty list is an explicit `None`.
 
 `IgnoreActiveAltarRemovalInhibitors` applies to the target position for eligible objects and hammer targets. The game
 still decides whether the player can perform the action and whether the item uses an altar slot. Both rules require their

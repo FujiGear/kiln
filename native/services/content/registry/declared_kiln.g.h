@@ -439,7 +439,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:playerRules",
   "declaredBy": "kiln",
   "typeName": "KilnPlayerRules",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "backend": "binder",
@@ -526,6 +526,31 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "type": "bool",
       "ops": "set",
       "doc": "Building in water.",
+      "joinedClient": "now"
+    },
+    "activeAltarPlacement": {
+      "type": "flags",
+      "values": [
+        "requireFullCoverage",
+        "ignoreNoBuildZones",
+        "buildInShroud",
+        "ignoreEnemiesNearby",
+        "ignoreTooFarAway",
+        "ignoreAreaOccupied",
+        "ignoreSurfaceAngle",
+        "ignoreTerrainMaterial",
+        "buildInWater",
+        "ignoreWaterSourceLimit",
+        "ignoreTameAnimalLimit"
+      ],
+      "ops": "set",
+      "doc": "Placement rules for an ordinary object or hammer shape in an active altar. An empty list declines all scoped placement flags.",
+      "joinedClient": "now"
+    },
+    "ignoreActiveAltarRemovalInhibitors": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Ignore removal inhibitors for an eligible target inside an active altar.",
       "joinedClient": "now"
     },
     "keepBuildsOutsideBases": {

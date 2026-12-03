@@ -115,6 +115,7 @@ std::atomic<uint32_t> g_flight_slots{0};
 std::atomic<uint32_t> g_noclip_slots{0};  // NoClip's exact live count, as character flight's
 std::atomic<uint32_t> g_noglider_slots{0};  // NO_GLIDER's and a fall_speed other than 1: exact live counts (falls.cpp)
 std::atomic<uint32_t> g_fall_slots{0};
+std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
 
 constexpr float kMaxGlideSink = 10.0f;
 constexpr float kMaxGlideAccel = 100.0f;
@@ -141,6 +142,8 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (r->size < offsetof(KilnRulesPlayer, player_near_distance) + sizeof(float)) out->player_near_distance = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, fall_speed) + sizeof(float)) out->fall_speed = 1.0f;
     if (r->size < offsetof(KilnRulesPlayer, active_altar_placement) + sizeof(uint32_t)) out->active_altar_placement = 0;
+    // Normalize before set_rules decides whether a non-player entity needs one of its limited extra slots.
+    out->active_altar_placement &= KILN_RULES_ALTAR_PLACEMENT_MASK;
     out->size = sizeof *out;
     return true;
 }
@@ -174,12 +177,18 @@ void store(Slot& s, const KilnRulesPlayer* r) {
     const bool now_noclip = (d.flags & KILN_RULES_NOCLIP) != 0;
     const bool was_noglider = (s.value.flags & KILN_RULES_NO_GLIDER) != 0;
     const bool now_noglider = (d.flags & KILN_RULES_NO_GLIDER) != 0;
+    const auto scoped = [](const KilnRulesPlayer& p) {
+        return p.active_altar_placement || (p.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL);
+    };
+    const bool was_altar = scoped(s.value), now_altar = scoped(d);
     const bool was_fall = s.value.fall_speed != 1.0f, now_fall = d.fall_speed != 1.0f;
     if (now_flight && !was_flight) g_flight_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_noclip && !was_noclip) g_noclip_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_noglider && !was_noglider) g_noglider_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_fall && !was_fall) g_fall_slots.fetch_add(1, std::memory_order_relaxed);
+    if (now_altar && !was_altar) g_altar_slots.fetch_add(1, std::memory_order_relaxed);
     s.value = d;
+    if (was_altar && !now_altar) g_altar_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_flight && !now_flight) g_flight_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_noclip && !now_noclip) g_noclip_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_noglider && !now_noglider) g_noglider_slots.fetch_sub(1, std::memory_order_relaxed);
@@ -1732,6 +1741,7 @@ int extra_slot(uint32_t entity) {
 bool any_no_glider() { return g_noglider_slots.load(std::memory_order_relaxed) != 0; }
 bool any_fall_speed() { return g_fall_slots.load(std::memory_order_relaxed) != 0; }
 #ifndef KILN_RULES_HOST_TEST
+bool any_altar_rules() { return g_altar_slots.load(std::memory_order_relaxed) != 0; }
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out) { return cursor_rules_of(cursor_ctx, out); }
 bool program_rules(void* program_ctx, KilnRulesPlayer* out) { return glide_rules(program_ctx, out); }
 bool actor_gliding(void* actor) { return fn.actor_state && fn.actor_state(actor, kHangGliding); }

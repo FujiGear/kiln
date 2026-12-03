@@ -25,6 +25,9 @@ KilnRulesPlayer rule{};
 bool throws = false;
 int lookups = 0;
 const uint8_t* removal_item = nullptr;
+bool kiln_rules_bridge::any_altar_rules() {
+    return rule.active_altar_placement || (rule.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL);
+}
 bool kiln_rules_bridge::cursor_rules(void* cctx, KilnRulesPlayer* out) {
     ++lookups;
     if (throws) throw 1;
@@ -438,6 +441,38 @@ int main() {
     final_regs.rsp = capture_regs.rbp + 0x160;
     g_altar_placement.store(true);
     const uint32_t safe = b.no_permission | b.missing_materials | (1u << 6) | (1u << 13) | (1u << 19) | (1u << 20);
+    // Enter through the actual callbacks with no published scopes. No native context or lookup is needed.
+    const int idle_lookups = lookups;
+    uint32_t idle_flags = 0;
+    capture_regs.rdi = final_regs.rbx = reinterpret_cast<uintptr_t>(&idle_flags);
+    uint8_t idle_inhibitor = 1;
+    safetyhook::Context idle_removal{};
+    idle_removal.rdi = capture_regs.rsi;
+    idle_removal.rsi = capture_regs.r13;
+    idle_removal.rsp = reinterpret_cast<uintptr_t>(&idle_inhibitor);
+    hk_altar_capture(capture_regs);
+    hk_altar_final(final_regs);
+    hk_altar_removal(idle_removal);
+    check(lookups == idle_lookups, "idle altar hooks skip entity resolution");
+    auto incomplete_types = *fake_types::types();
+    incomplete_types.type_field = nullptr;
+    auto reflection_api = api;
+    reflection_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+        const std::string_view key(name.ptr, name.len);
+        if (key == "tools/area.bases") *out = 16;
+        else if (key == "tools/area.count") *out = 16 + offsetof(List, count);
+        else if (key == "tools/area.shape") *out = offsetof(Base, shape);
+        else if (key == "tools/area.abandoned") *out = offsetof(Base, abandoned);
+        else if (key == "build/zone.stride") *out = sizeof(Base);
+        else if (key == "build/zone.entity") *out = offsetof(Base, entity);
+        else return KILN_ERR_NOT_FOUND;
+        return KILN_OK;
+    };
+    const std::vector<fake_types::Enum> item_types{{"keen::ItemInfo", {{"equipment", 0}}, 64, KILN_TYPE_STRUCT}};
+    fake_types::use(item_types);
+    check(install_altar(&reflection_api, 1, &incomplete_types, true, true) == 0,
+          "an enum-capable table with ItemInfo but no field reader leaves both features off");
+    fake_types::use(fake_types::kNew);
     rule.active_altar_placement = KILN_RULES_ALTAR_PLACEMENT_MASK;
     const uint32_t relax = altar::waived(rule.active_altar_placement, b);
     auto eval = [&](uint32_t* flags, altar::Bounds bounds, uint32_t verdict) {

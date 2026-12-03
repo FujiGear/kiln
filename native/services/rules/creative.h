@@ -22,6 +22,7 @@ int extra_slot(uint32_t entity);
 // The rules of the player a build cursor is about (cursor.cpp): its context's first qword is the ProgramContext; the
 // server world's per-entity rules, else the local player's (false: no rules, defaults).
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out);
+bool any_altar_rules();
 // The rules of a program's current entity (falls.cpp), looked up as the glider's are (rules.cpp glide_rules): the
 // server world's per-entity rules, else the local player's for the local player (false: no rules, defaults).
 bool program_rules(void* program_ctx, KilnRulesPlayer* out);

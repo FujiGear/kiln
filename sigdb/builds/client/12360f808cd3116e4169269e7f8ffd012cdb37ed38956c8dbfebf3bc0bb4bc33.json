@@ -1063,6 +1063,7 @@
     "rules/AltarPlacementCapture": "0x29dcc6",
     "rules/AltarPlacementFinal": "0x29ea38",
     "rules/AltarRemovalInhibitor": "0x291518",
+    "rules/AltarRemovalLayout": "0x291473",
     "rules/AmmoConsumed": "0x22783d",
     "rules/ApplyMaterials": "0x49bad0",
     "rules/BuffConsumed": "0x26554b",
@@ -6819,7 +6820,6 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@rules/AltarCursorMainLayout": "static",
-        "@rules/AltarRemovalLayout": "static",
         "@rules/AltarRemovalTarget": "static",
         "@rules/FlightGravity.actor": "static",
         "@rules/FlightMover.actor": "static",
@@ -6861,6 +6861,7 @@
         "rules/AltarPlacementCapture": "static",
         "rules/AltarPlacementFinal": "static",
         "rules/AltarRemovalInhibitor": "static",
+        "rules/AltarRemovalLayout": "static",
         "rules/AmmoConsumed": "static",
         "rules/ApplyMaterials": "static",
         "rules/BuffConsumed": "static",

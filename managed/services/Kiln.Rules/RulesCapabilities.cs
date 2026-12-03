@@ -37,8 +37,8 @@ internal static unsafe class RulesCaps
 
     private static void ReportAltarHook(uint hooks, uint bit, string id)
     {
-        if ((hooks & bit) == 0 && Capabilities.Is(id))
-            ServiceCaps.Report(id, CapabilityState.Unavailable, CapabilityReason.Faulted,
+        if (RulesNative.T != null && (hooks & bit) == 0)
+            ServiceCaps.LowerOff(id, CapabilityReason.Faulted,
                 "the native rules hook or its item layout is unavailable");
     }
 

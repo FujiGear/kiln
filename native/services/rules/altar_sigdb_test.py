@@ -81,9 +81,24 @@ def run(side, exe, scan):
     check(f"lea rdx, [rbp + {report_ctx:#x}]" in report_bytes and f"call {outer:#x}" in report_bytes and
           all(f"or dword ptr [rax + {off:#x}], 0x100" in report_bytes for off in (primary, secondary)),
           f"{side} authority merges reported occupancy only after checking placement")
+    # Verify the authority computes the two words that it later merges. Each call receives the same cursor
+    # and Access whose pointers the scoped report checks, with its own primary or secondary output word.
+    calls = []
+    for at in range(report_site - 560, report_site):
+        if image.img[at] != 0xE8 or at + 5 + int.from_bytes(image.img[at + 1:at + 5], "little", signed=True) != outer:
+            continue
+        start = image.img.rfind(bytes.fromhex("48 8B 8D"), at - 70, at)
+        if start >= 0:
+            calls.append(instructions(start, at + 5 - start))
+    check(len(calls) == 2 and calls[0][0] == calls[1][0] and
+          all(args[-1] == f"call {outer:#x}" and f"lea rdx, [rbp + {report_ctx:#x}]" in args and
+              f"add rcx, {off:#x}" in args for args, off in zip(calls, (primary, secondary))),
+          f"{side} both authority calls provide the observed Access and the matching output words")
     handle = constant("rules/altar.removal_handle")
     kind = constant("rules/altar.removal_kind")
-    validate = instructions(removal - 0xA5, 33)
+    removal_layout = symbol("rules/AltarRemovalLayout")
+    check(removal_layout < removal < removal_layout + 256, f"{side} removal target layout belongs to the matched path")
+    validate = instructions(removal_layout, 33)
     check(validate[0] == f"mov rbx, qword ptr [rsi + {handle:#x}]" and
           f"cmp byte ptr [rsi + {kind:#x}], r15b" in validate,
           f"{side} removal reads the same target handle and kind as the game's validation")
