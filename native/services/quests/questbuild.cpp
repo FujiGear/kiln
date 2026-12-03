@@ -226,7 +226,8 @@ struct EnumRow { uint32_t parts; const char* type; const char* name; uint8_t Lay
 
 // tests/quest_layout_types_test.py reads these five tables and proves every name on each supported build's static exe.
 const ConstRow kConstRows[] = {
-    {kAllParts, "quests/blob.count", &Layout::blob_count},
+    // every part with a BlobArray or BlobString; the dialogue events (flat records in the event queue) have none
+    {kAllParts & ~kPartEvents, "quests/blob.count", &Layout::blob_count},
 };
 const SizeRow kSizeRows[] = {
     {kQueryUsers, "keen::KnowledgeQueryData", &Layout::query_size},

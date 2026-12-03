@@ -46,7 +46,7 @@ bool has(const std::string& s, const std::string& part) { return s.find(part) !=
 void one_name_off() {
     struct Case { const char* drop; uint32_t off; const char* why; };
     const Case cases[] = {
-        {"quests/blob.count", kAll, "sigdb quests/blob.count is not resolved"},
+        {"quests/blob.count", kAll & ~kPartEvents, "sigdb quests/blob.count is not resolved"},  // events have no BlobArray
         {"keen::NpcResource.debugName", kPartNpcs, "keen::NpcResource.debugName is missing"},
         {"keen::KnowledgeType::Flags", kPartKnowledge | kPartLines, "keen::KnowledgeType::Flags is missing"},
         {"keen::CompareOperator::Equals", kQueryUsers, "keen::CompareOperator::Equals is missing"},
@@ -99,7 +99,7 @@ void shapes_off() {
     LayoutSource bad_blob = quest_fixture::source();
     bad_blob.constant = [](std::string_view, int64_t* v) { *v = 0x40; return true; };
     CHECK(!resolve_layout(bad_blob, &l));
-    CHECK(l.ok == 0);
+    CHECK(l.ok == kPartEvents);  // every part with a BlobArray is off; the dialogue events have none
     LayoutSource none;  // no kiln.types at all
     CHECK(!resolve_layout(none, &l));
     CHECK(l.ok == 0);
