@@ -58,6 +58,19 @@ per-entry control. These are **restart** fields: they are composed at the regist
 written into Kiln's served resource copy before world setup, and therefore visible to the game's join check and awards.
 A recorded recipe's automatic knowledge layer builds on that same copy; it does not discard these edits.
 
+**With another mod that writes skill points (since 0.2.0-dev.32.14).** A mod outside Kiln's registry can write the
+amounts at run time. Examples are a ShroudForge Lua mod such as UTL, under hosted ShroudForge, and a native DLL. Such a
+mod writes the game's own copy of the table. Kiln keeps the copy the game reads in step with it, and a data pack's
+explicit edit wins:
+- An amount your pack sets, through `knowledge.skillPoints` or a family control, stays your pack's value. kiln.log
+  says "keeps Kiln's value" with the resource and offset, once per amount.
+- Every amount your pack does not set follows the other mod. So a pack that only sets `skillPointsPerLevel` leaves the
+  roots and wells to the other mod.
+- An edit to the vanilla value sets nothing, because it is the value the game's copy has. Such an amount follows the
+  other mod.
+Before 32.14, the other mod's root and well amounts were lost as soon as Kiln served its own copy of the table, for
+example when any Kiln mod had a recipe record.
+
 For Shroud Roots **2**, Elixir Wells **4**, and level-ups **3** (the game defaults are 1/3/2):
 
 ```json

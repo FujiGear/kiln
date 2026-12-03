@@ -319,7 +319,11 @@ back. `reply` is kiln.world's `KilnMutationReply` (set `reply.size`): `KILN_ECS_
 scalar changed (nothing written), `STALE` another session (also one that began during the call), the resource moved or is
 not `resource_size` bytes now, `BUSY` the gate was busy (try at a later step), `NOT_WRITABLE` a key kiln.assets serves (an
 override or a mod's new resource: the game reads that copy, so change the mod's copy instead) or a `resource_size` over the
-profile's limit, `UNAVAILABLE` no exact profile, a joined client, no world, the gate or guard refused, or the scalar's page
+profile's limit. Since 0.2.0-dev.32.14 a key served by an override that keeps the game's layout
+(`KILN_ASSET_PUT_GAME_LAYOUT`, in "How it runs" below) is written in the served copy the game reads. `expected_full` is then `loaded_snapshot`'s served bytes. kiln.assets compares them and the scalar under
+its own lock, writes the scalar with one aligned store and records the write as usual. No engine gate is taken, because
+the memory is Kiln's. A scalar in a word a Kiln layer set, or past the game copy's size, stays `NOT_WRITABLE`. Further
+answers: `UNAVAILABLE` no exact profile, a joined client, no world, the gate or guard refused, or the scalar's page
 is not one Kiln makes writable (a private committed read-only or read-write page of the content worker's data).
 `UNCERTAIN` (the page protection could not be put back, the exchange faulted, or the resource changed during it) latches
 every later write of the process: those answer `UNCERTAIN` with `KILN_ECS_WRITE_WHY_TARGET_LATCHED` and attempt nothing. Not a transaction: one scalar per call. Every committed write
@@ -388,6 +392,47 @@ never drawn from the model at run time. So a mod that changes a model ships the 
   room). Overrides of a resource the game already uploaded (a UI texture, a streamed mesh) apply at the next load/
   eviction — so put visual overrides in assets.json.
 
+### Overrides that keep the game's layout (`KILN_ASSET_PUT_GAME_LAYOUT`, since 0.2.0-dev.32.14)
+An override swaps the bytes behind the game's handle: the game's systems read Kiln's copy from then on. The game's own copy
+stays loaded, and a writer that finds the resource through the resource service's own index still writes there: hosted
+ShroudForge's guarded write (a Lua mod's `game.assets` write in a ShroudForge pack), a native DLL. Before 0.2.0-dev.32.14
+such a write landed in a copy nothing read once Kiln served an override of the same resource. The player report (32.11):
+UTL set 10 skill points per level, per Flame Altar root and per well, and only the level value worked. kiln.knowledge
+serves its own copy of `GameKnowledgeResource` as soon as any Kiln mod has a knowledge record, so UTL's root and well
+values went to the game's copy and the game kept counting 1 and 3.
+
+A put with `KILN_ASSET_PUT_GAME_LAYOUT` (with `KILN_ASSET_PUT_OVERRIDE`) promises that the bytes keep the layout of the
+game's copy. Below the game copy's size, every byte the put did not change means what it means there, and whatever moved
+or is new lies past that size. Kiln's own layers are built that way: a copy of the bytes served before, values changed in
+place, moved lists and new data appended. These layers carry the bit: kiln.content's resource patches, restart registry
+fields and impact templates, kiln.knowledge's knowledge, journal and NPC tables and its templates (the shared build and
+each mod's boot pack), and kiln.skills' tree. kiln.assets then keeps the served copy in step with the game's copy:
+- **Words.** It compares the two in 8-byte words from the resource's start, up to the smaller of their sizes.
+- **Kiln's words.** A word is Kiln's when a layer changed it. The first served copy is compared with the game's copy
+  when it is put. Each later put of the key is compared with the copy served before it, since a layer is composed over
+  that copy. A layer that writes the game's current value claims nothing.
+- **Carrying.** A thread looks every 250 ms. It calls the game's lookup, makes a fault-guarded copy and calls the lookup
+  again. For every word that is not Kiln's and that changed in the game's copy since the last look, it writes the
+  changed bytes into the served copy with one aligned 8-byte store. A reader sees the old word or the new one.
+- **Kiln's edit wins.** A changed word that a Kiln layer set keeps Kiln's value. kiln.log says so once per word: the key,
+  the offset and "keeps Kiln's value". So a data pack's explicit `knowledge.skillPoints` edit still beats another mod's
+  write of the same amount. Every amount the data pack leaves alone follows the other mod.
+- **A reader can ask first.** kiln.players' 32-bit KnowledgePoints sum asks for its range before it adds
+  (`kiln.internal.assets` `carry_now`, Kiln-internal). So the game's join check sees an amount written just before it,
+  without waiting for the next pass.
+- **When it stops.** A game copy that moved (the game loaded it again) becomes the new base, and nothing is carried
+  from it. A game copy whose size changed ends carrying for the key. So does a live item of the key put without the bit,
+  for example a mod's own replacement in `assets.json`, `Assets.Override` or a Gate override: that copy is the mod's,
+  not the game's with edits. Carrying stays off for that key for the process, and kiln.log says "no longer kept in step"
+  with the key and the owner.
+- **Status.** `status` lists the carried keys in `"carried"`: the size, Kiln's words, the words carried and kept, the
+  passes and the moves. It lists the stopped keys with the reason in `"carriedOff"`. A pass that carried something is
+  logged as "carried N word(s)", at info level for a key's first 8 passes and at debug level after that.
+- **Not carried.** The layers' own bytes past the game copy's size. A table a layer moved past that size, such as
+  kiln.knowledge's rebuilt knowledge maps (the `unlockedSkillPoints` values) or kiln.skills' node array: the game reads
+  the moved copy, and a write to the old place in the game's copy changes nothing, as before. A new resource has no game
+  copy, so it is never carried. An older kiln.assets ignores the bit.
+
 ## Limits
 - **Client only** for anything drawn (icons, textures, meshes). The dedicated server verifies the resource/content
   plumbing but shows nothing visual, and has no `RenderModel` at all.
@@ -419,6 +464,10 @@ tools/lab/lab.sh new assets 26060 --save <savegame dir>
 tools/deploy-server.sh ~/srv/enshrouded/labs/assets --policy any --samples
 tools/lab/lab.sh start assets        # assets-test: 8 PASS, 0 FAIL (resources, blobs, overrides, dump)
 ```
+Overrides that keep the game's layout (0.2.0-dev.32.14): `test_carry` in `native/services/assets/tests/run.sh` (host, the
+real store and `carry.cpp` over the faked game: claims, carrying, Kiln's words, `carry_now`, scalar writes into the
+served copy, moved and unreadable copies, puts without the bit). Lab: `out/served-knowledge-writes/lab` of the dev.32 wave
+(UTL under hosted ShroudForge with a kiln.knowledge recipe record present).
 The catalog (0.2.0-dev.28): `native/services/assets/tests/run.sh` (host, no game: provenance, the served winner,
 `PASS assets.catalog-snapshot`); `managed/tests/Kiln.Api.Tests/BlobCatalogTests.cs` over the test kit's kiln.assets table
 (`managed/Kiln.TestKit/Fakes/Assets`; not in a `KilnHarness` yet: see the note there); in a lab, before the start,
