@@ -85,6 +85,7 @@
     "gamedata.buff_lookup": true,
     "gamedata.template_clones": true,
     "gameplay.altar_actions": true,
+    "gameplay.blueprint_material": true,
     "gameplay.build": true,
     "gameplay.container_ops": true,
     "gameplay.craft": true,
@@ -92,7 +93,6 @@
     "gameplay.discard": true,
     "gameplay.emit": true,
     "gameplay.entities": true,
-    "gameplay.hammer_material": true,
     "gameplay.intercept": true,
     "gameplay.kinds": true,
     "gameplay.queues": true,
@@ -1185,6 +1185,7 @@
     "gamedata/tarr.cap": "0x10",
     "gamedata/tarr.count": "0x8",
     "gamedata/tmpl.array": "0x280",
+    "gameplay/blueprint.material_id": "0x454",
     "gameplay/buffer.stride": "0x18",
     "gameplay/buffer.used": "0x10",
     "gameplay/craft.ctx_frame": "0x90",
@@ -1195,7 +1196,6 @@
     "gameplay/events.map.count": "0xe16e0c",
     "gameplay/events.map.keys": "0xe16de0",
     "gameplay/events.map.values": "0xe16df8",
-    "gameplay/hammer.material_id": "0x454",
     "gameplay/impact.arg_base": "0x10",
     "gameplay/impact.arg_offset": "0xe",
     "gameplay/impact.arg_stride": "0x18",
@@ -3357,10 +3357,10 @@
         "gameplay/PlaceBlueprintMaterial": "static"
       },
       "constants": {
-        "gameplay/hammer.material_id": "static"
+        "gameplay/blueprint.material_id": "static"
       },
       "features": {
-        "gameplay.hammer_material": "static"
+        "gameplay.blueprint_material": "static"
       }
     },
     "gameplay-protect": {

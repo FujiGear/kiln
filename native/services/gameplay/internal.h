@@ -180,6 +180,7 @@ void protect_pre();       // Pre, before discard_pre (a refused Destroy of anoth
 void protect_post();      // free snapshots no worker can read any more
 void protect_world_reset();
 KilnResult protect_register(KilnOwner owner);
+KilnResult hammer_register(KilnOwner owner);  // hammer.cpp: kiln.gameplay.hammer (since 0.2.0-dev.32.16)
 
 // ---- pending events (intercept.cpp) ----
 void intercept_pre();     // walk the pending buffers
