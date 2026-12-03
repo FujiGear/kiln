@@ -184,7 +184,7 @@ std::string structs_json();                        // the core's "structs" secti
 // The fingerprint of the code at a live address, from the exe file's bytes. False when the address is not code.
 bool fingerprint(uintptr_t live_addr, hooks::fp::Fingerprint* out);
 
-// ---- mid-link site contracts (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md "Mid-link site contracts") ----
+// ---- mid-link site contracts (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md "Mid-link site contracts") ----
 // A symbol a mid link uses may carry a contract: the registers, flags and stack slots the link reads and writes there,
 // each with the instruction texts measured around the site ("site" in its entry, or under a file's "sites" section;
 // services/hooks_fingerprint.h). At resolve each one is checked against the code around the site; a contract that does

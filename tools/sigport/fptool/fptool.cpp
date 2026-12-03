@@ -9,7 +9,7 @@
 //              "rvas": {"0x4d2": {...fingerprint...}},
 //              "sites": {"<symbol>": {"verdict": "match|mismatch|unknown|bad", "text": "...", "fingerprint": {...}}}}
 // A site's "constants" give the values of the sigdb constants its slots name (mid-link site contracts, since
-// 0.2.0-dev.32.14).
+// 0.2.0-dev.32.15).
 // Build: tools/sigport/fptool/build.sh (host compiler, the vendored Zydis).
 #include <cstdint>
 #include <cstdio>

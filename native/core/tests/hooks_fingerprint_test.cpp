@@ -117,7 +117,7 @@ __asm__(
     "  int3\n"
     ".att_syntax prefix\n");
 
-// Since 0.2.0-dev.32.14 (pr-s4): code around mid-link sites. st_fn .. st_fn_end is one function with an exception-table
+// Since 0.2.0-dev.32.15 (pr-s4): code around mid-link sites. st_fn .. st_fn_end is one function with an exception-table
 // entry (site_part below); st_leaf is a leaf function behind int3 padding, in no entry.
 __asm__(
     ".intel_syntax noprefix\n"
@@ -156,10 +156,99 @@ __asm__(
     "  int3\n"
     ".att_syntax prefix\n");
 
+// Since 0.2.0-dev.32.15: a function the compiler split into parts that follow one another (sc_fn .. sc_part, then
+// sc_part .. sc_end, the second chained to the first), with a branch that sets rdi and jumps past the site and an
+// early epilogue that sets r14 and pops rdi; sd_ the same, but the first part ends in bytes that do not decode on to the
+// site (10 bytes of `mov rax, imm64` from its last two); se_ jumps out of the code its reader has (another module's
+// hook, as the live code would show it).
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    ".p2align 4, 0xcc\n"
+    SNIPPET(sc_fn)
+    "  push rdi\n"
+    "  mov rdi, rcx\n"
+    "  mov r14, r8\n"
+    "  test rdx, rdx\n"
+    "  jne 1f\n"
+    "  mov rdi, rdx\n"
+    "  jmp 3f\n"
+    "1:\n"
+    "  test r9, r9\n"
+    "  jne 2f\n"
+    "  xor r14d, r14d\n"
+    "  pop rdi\n"
+    "  ret\n"
+    "2:\n"
+    SNIPPET(sc_part)
+    "  sub rsp, 0x20\n"
+    "  mov eax, dword ptr [rdi+8]\n"
+    SNIPPET(sc_site)
+    "  add eax, r14d\n"
+    "  add rsp, 0x20\n"
+    "3:\n"
+    "  pop rdi\n"
+    "  ret\n"
+    SNIPPET(sc_end)
+    "  int3\n"
+    ".p2align 4, 0xcc\n"
+    SNIPPET(sd_fn)
+    "  push rdi\n"
+    "  mov rdi, rcx\n"
+    "  pop rdi\n"
+    "  ret\n"
+    "  .byte 0x48, 0xb8\n"
+    SNIPPET(sd_part)
+    "  sub rsp, 0x20\n"
+    "  mov eax, dword ptr [rdi+8]\n"
+    SNIPPET(sd_site)
+    "  add eax, r14d\n"
+    "  add rsp, 0x20\n"
+    "  ret\n"
+    SNIPPET(sd_end)
+    "  int3\n"
+    ".p2align 4, 0xcc\n"
+    SNIPPET(se_fn)
+    "  mov rdi, rcx\n"
+    "  test rdx, rdx\n"
+    "  jne 1f\n"
+    SNIPPET(se_hook)
+    "  jmp st_fn\n"
+    "1:\n"
+    SNIPPET(se_site)
+    "  mov eax, edi\n"
+    "  ret\n"
+    SNIPPET(se_end)
+    "  int3\n"
+    ".p2align 4, 0xcc\n"
+    SNIPPET(sf_fn)
+    "  push rdi\n"
+    "  mov rdi, rcx\n"
+    "  test rdx, rdx\n"
+    "  jne 2f\n"
+    "1:\n"
+    "  pop rdi\n"
+    "  ret\n"
+    "2:\n"
+    "  test r8, r8\n"
+    "  je 3f\n"
+    "  mov rdi, r8\n"
+    "  jmp 1b\n"
+    "3:\n"
+    SNIPPET(sf_site)
+    "  mov eax, dword ptr [rdi]\n"
+    "  pop rdi\n"
+    "  ret\n"
+    SNIPPET(sf_end)
+    "  int3\n"
+    ".att_syntax prefix\n");
+
 extern "C" {
 extern const uint8_t fp_time[], fp_through[], fp_thunk[], fp_indirect[], fp_stack[], fp_idioms[], fp_call[],
     fp_branches[], fp_cmov[], fp_retf[], fp_loop[], fp_blind[], fp_tail[], fp_bad[], fp_end[];
 extern const uint8_t st_fn[], st_site[], st_jcc[], st_fn_end[], st_leaf[], st_leaf_site[], st_end[];
+extern const uint8_t sc_fn[], sc_part[], sc_site[], sc_end[], sd_fn[], sd_part[], sd_site[], sd_end[], se_fn[], se_hook[],
+    se_site[], se_end[], sf_fn[], sf_site[], sf_end[];
 }
 
 namespace {
@@ -520,7 +609,7 @@ void test_entry_of() {
 }
 
 
-// ---- since 0.2.0-dev.32.14 (pr-s4): mid-link site contracts (hooks_fingerprint.h compute_site, check_site) ----
+// ---- since 0.2.0-dev.32.15 (pr-s4): mid-link site contracts (hooks_fingerprint.h compute_site, check_site) ----
 uint64_t u(const uint8_t* p) { return reinterpret_cast<uint64_t>(p); }
 size_t site_bytes(void*, uint64_t addr, uint8_t* out, size_t n) {
     const uint64_t lo = u(st_fn), hi = u(st_end) + 1;
@@ -613,6 +702,74 @@ void test_site_pass() {
               "in no entry and no function start before it: unknown", lost.why);
         g_part_gap_begin = 0;
     }
+}
+
+// Since 0.2.0-dev.32.15: a function in parts that follow one another is walked from its first part; a definition that
+// cannot reach the site does not count; a jump out of the code is noted.
+struct Parts {
+    uint64_t fn, part, end;  // [fn, part) and [part, end): the second part chained to the first
+};
+Parts g_parts{};
+size_t parts_bytes(void*, uint64_t addr, uint8_t* out, size_t n) {
+    if (addr < g_parts.fn || addr >= g_parts.end + 1) return 0;
+    n = static_cast<size_t>(std::min<uint64_t>(n, g_parts.end + 1 - addr));
+    std::memcpy(out, reinterpret_cast<const void*>(addr), n);
+    return n;
+}
+bool parts_part(void*, uint64_t addr, uint64_t* begin, uint64_t* end) {
+    const Parts& p = g_parts;
+    if (addr >= p.fn && addr < p.part) return *begin = p.fn, *end = p.part, true;
+    if (addr >= p.part && addr < p.end) return *begin = p.part, *end = p.end, true;
+    *begin = addr < p.fn ? 0 : p.end, *end = addr < p.fn ? p.fn : UINT64_MAX;
+    return false;
+}
+bool parts_function(void*, uint64_t addr, uint64_t* primary, uint64_t* next) {
+    *next = UINT64_MAX;
+    if (addr < g_parts.fn || addr >= g_parts.end) return false;
+    *primary = g_parts.fn;
+    return true;
+}
+fp::SiteFingerprint parts_fp(const Parts& p, uint64_t at, const fp::Site& s, bool function = true) {
+    g_parts = p;
+    fp::Reader r;
+    r.bytes = &parts_bytes;
+    r.part = &parts_part;
+    r.function = function ? &parts_function : nullptr;
+    return fp::compute_site(r, at, s);
+}
+
+void test_site_parts() {
+    std::puts("-- mid-link sites: a function in parts, definitions that cannot reach the site, a jump out of the code");
+    const fp::Site c = site_of(R"({"reads":["rdi","r14","rax"]})");
+    const Parts sc{u(sc_fn), u(sc_part), u(sc_end)};
+    const fp::SiteFingerprint f = parts_fp(sc, u(sc_site), c);
+    check(f.ok && f.anchor == u(sc_fn) && f.exit == 0, "a site in a part chained right behind its function's first part: "
+                                                       "the walk starts at the first part", f.why);
+    check(f.reads == std::vector<std::string>{"mov rdi, rcx", "mov r14, r8", "mov eax, dword [rdi+0x8]"},
+          "what the first part sets is seen; a branch that sets rdi and jumps past the site, and an early epilogue that "
+          "sets r14 and pops rdi, do not count",
+          texts(f.reads));
+    const Parts sf{u(sf_fn), u(sf_end), u(sf_end)};
+    const fp::SiteFingerprint back = parts_fp(sf, u(sf_site), site_of(R"({"reads":["rdi"]})"));
+    check(back.ok && back.reads == std::vector<std::string>{"mov rdi, rcx"},
+          "a branch that sets rdi and jumps back to a shared epilogue (straight into ret) does not count either",
+          texts(back.reads) + back.why);
+    const fp::SiteFingerprint own = parts_fp(sc, u(sc_site), c, false);
+    check(own.ok && own.anchor == u(sc_part) && own.reads == std::vector<std::string>{"entry", "entry", "mov eax, dword [rdi+0x8]"},
+          "without the table's function answer: the site's own part only", texts(own.reads));
+    const Parts sd{u(sd_fn), u(sd_part), u(sd_end)};
+    const fp::SiteFingerprint d = parts_fp(sd, u(sd_site), c);
+    check(d.ok && d.anchor == u(sd_part) && d.reads == std::vector<std::string>{"entry", "entry", "mov eax, dword [rdi+0x8]"},
+          "the first part's code does not decode on to the site: walked again from the site's own part",
+          texts(d.reads) + d.why);
+    const Parts se{u(se_fn), u(se_end), u(se_end)};
+    const fp::SiteFingerprint e = parts_fp(se, u(se_site), site_of(R"({"reads":["rdi"]})"));
+    check(e.ok && e.exit == u(se_hook) && e.reads == std::vector<std::string>{"mov rdi, rcx"},
+          "a jump out of the code the reader has is noted (another module's hook in live code)", e.why);
+    check(fp::site_json(site_of(R"({"reads":["rdi"]})"), e).find(R"("exit":"0x)") != std::string::npos,
+          "the site's JSON names it");
+    const fp::SiteFingerprint clean = parts_fp(sc, u(sc_site), c);
+    check(clean.exit == 0 && fp::site_json(c, clean).find("exit") == std::string::npos, "no such jump: none noted");
 }
 
 void test_site_check() {
@@ -855,6 +1012,7 @@ int main(int argc, char** argv) {
     test_pdata();
     test_entry_of();
     test_site_pass();
+    test_site_parts();
     test_site_check();
     test_site_parse();
     if (vectors) test_vectors(vectors, false);

@@ -3064,7 +3064,7 @@ void test_entry_check() {
     A->revoke_owner(6);
 }
 
-// ---- since 0.2.0-dev.32.14 (pr-s4): mid-link site contracts. The host (boot.cpp: sigdb's site contracts) is asked
+// ---- since 0.2.0-dev.32.15 (pr-s4): mid-link site contracts. The host (boot.cpp: sigdb's site contracts) is asked
 // before a mid link on a target in the exe is written; a refusal is KILN_ERR_UNAVAILABLE with nothing written and its
 // reason for the thread. Entry links are never asked by it (the entry check is theirs).
 std::vector<uintptr_t> g_site_asked;

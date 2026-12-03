@@ -25,7 +25,7 @@ from pathlib import Path
 
 SECTIONS = ("symbols", "constants", "features")
 # Descriptors of typed links and the structs they name (dev.28), and the contracts of mid-link sites (since
-# 0.2.0-dev.32.14): composed and merged like the sections above, but they are not names a build record lists (a
+# 0.2.0-dev.32.15): composed and merged like the sections above, but they are not names a build record lists (a
 # symbol's descriptor is judged at load: the feature sig/<symbol>; a site contract holds the features of its symbol).
 DESCRIPTOR_SECTIONS = ("sigs", "structs", "sites")
 REPO_SYMBOLS = Path(__file__).resolve().parents[2] / "sigdb" / "symbols"

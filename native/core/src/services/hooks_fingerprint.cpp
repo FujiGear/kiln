@@ -1338,10 +1338,40 @@ SiteFingerprint compute_site(const Reader& reader, uint64_t site, const Site& c)
         const size_t n = reader.bytes(reader.ctx, a, buf, 15);
         return n && ZYAN_SUCCESS(ZydisDecoderDecodeFull(&dec, buf, n, &in, ops));
     };
+    // An unconditional jump out of the code the reader has (`jmp rel32` there, or `jmp qword [rip+0]` with its address
+    // behind it): no compiler writes one inside a function; another module's hook does. Noted for the reason (f.exit).
+    auto note_exit = [&](uint64_t at) {
+        if (f.exit || in.mnemonic != ZYDIS_MNEMONIC_JMP || !in.operand_count_visible) return;
+        uint64_t to = 0;
+        if (ops[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && ops[0].imm.is_relative) {
+            to = at + in.length + static_cast<uint64_t>(ops[0].imm.value.s);
+        } else if (ops[0].type == ZYDIS_OPERAND_TYPE_MEMORY && ops[0].mem.base == ZYDIS_REGISTER_RIP &&
+                   ops[0].mem.index == ZYDIS_REGISTER_NONE && ops[0].mem.disp.value == 0) {
+            uint8_t slot[8];
+            if (reader.bytes(reader.ctx, at + in.length, slot, 8) != 8) return;
+            std::memcpy(&to, slot, 8);
+        } else {
+            return;
+        }
+        uint8_t b = 0;
+        if (reader.bytes(reader.ctx, to, &b, 1) == 0) f.exit = at;
+    };
     // 1. the anchor
-    uint64_t begin = 0, end = 0, anchor = UINT64_MAX;
+    uint64_t begin = 0, end = 0, anchor = UINT64_MAX, own = UINT64_MAX;
     if (reader.part(reader.ctx, site, &begin, &end)) {
-        anchor = begin;
+        anchor = own = begin;
+        // A function the compiler split into parts that follow one another (chained entries, each beginning where the
+        // one before it ends, as shrink-wrapping makes them): the code runs on from the earlier parts into the site's,
+        // so the walk starts at the first of them and sees what they set (since 0.2.0-dev.32.15).
+        uint64_t primary = 0, next = 0;
+        if (reader.function && reader.function(reader.ctx, site, &primary, &next))
+            for (uint32_t k = 0; k < kSiteMaxParts && anchor > primary; ++k) {
+                uint64_t b = 0, e = 0, p = 0;
+                if (!reader.part(reader.ctx, anchor - 1, &b, &e) || e != anchor || !reader.function(reader.ctx, b, &p, &next) ||
+                    p != primary)
+                    break;
+                anchor = b;
+            }
     } else {
         for (uint64_t a = site & ~uint64_t{15}; a >= begin && site - a <= kSiteLeafReach; a -= 16) {
             uint8_t b = 0;
@@ -1357,25 +1387,66 @@ SiteFingerprint compute_site(const Reader& reader, uint64_t site, const Site& c)
                            "4 KiB before it",
                    f;
     }
-    f.anchor = anchor;
     // 2. on to the site; 3. the last definition of each read operand
-    std::vector<uint64_t> last(c.reads.size(), UINT64_MAX);
-    uint64_t a = anchor;
-    while (a < site) {
-        if (f.insns >= kSiteMaxInstructions)
-            return f.why = "the site is more than " + std::to_string(kSiteMaxInstructions) + " instructions into its code", f;
-        if (!decode(a)) return f.why = "the code " + hex(site - a) + " bytes before the site does not decode", f;
-        ++f.insns;
-        for (size_t i = 0; i < c.reads.size(); ++i)
-            if (defines(in, ops, c.reads[i])) last[i] = a;
-        a += in.length;
-    }
-    if (a != site)
-        return f.why = "the site is not on an instruction boundary: decoding its code from the start, an instruction runs "
-                       "across it",
-               f;
+    // A definition in a straight run of code (no branch in it) that ends in a ret, an int3 or ud2, or in a jump past the
+    // site or to code that runs straight into a ret (a shared epilogue) cannot reach the site: an epilogue's `pop rdi`,
+    // a branch that sets a register and leaves. It is taken back, and the one before it counts (since 0.2.0-dev.32.15).
+    std::vector<std::vector<uint64_t>> defs;
+    // Whether code from `t` runs straight (no branch) into a ret, int3 or ud2 without passing the site: a shared
+    // epilogue a branch jumps back to. Decodes into its own buffers.
+    auto leaves = [&](uint64_t t) -> bool {
+        ZydisDecodedInstruction ti{};
+        ZydisDecodedOperand tops[ZYDIS_MAX_OPERAND_COUNT];
+        uint8_t tb[16];
+        for (uint32_t k = 0; k < kSiteUseInstructions && t != site; ++k) {
+            const size_t n = reader.bytes(reader.ctx, t, tb, 15);
+            if (!n || !ZYAN_SUCCESS(ZydisDecoderDecodeFull(&dec, tb, n, &ti, tops))) return false;
+            const ZydisInstructionCategory cat = ti.meta.category;
+            if (cat == ZYDIS_CATEGORY_RET || ti.mnemonic == ZYDIS_MNEMONIC_INT3 || ti.mnemonic == ZYDIS_MNEMONIC_UD2) return true;
+            if (cat == ZYDIS_CATEGORY_COND_BR || cat == ZYDIS_CATEGORY_UNCOND_BR) return false;
+            t += ti.length;
+        }
+        return false;
+    };
+    auto walk = [&](uint64_t from) -> std::string {
+        defs.assign(c.reads.size(), {});
+        f.insns = 0;
+        uint64_t a = from, run = from;
+        while (a < site) {
+            if (f.insns >= kSiteMaxInstructions)
+                return "the site is more than " + std::to_string(kSiteMaxInstructions) + " instructions into its code";
+            if (!decode(a)) return "the code " + hex(site - a) + " bytes before the site does not decode";
+            ++f.insns;
+            note_exit(a);
+            for (size_t i = 0; i < c.reads.size(); ++i)
+                if (defines(in, ops, c.reads[i])) defs[i].push_back(a);
+            const ZydisInstructionCategory cat = in.meta.category;
+            bool past = false;
+            if (cat == ZYDIS_CATEGORY_UNCOND_BR && in.operand_count_visible && ops[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE &&
+                ops[0].imm.is_relative) {
+                const uint64_t to = a + in.length + static_cast<uint64_t>(ops[0].imm.value.s);
+                past = to > site || leaves(to);
+            }
+            if (cat == ZYDIS_CATEGORY_RET || past || in.mnemonic == ZYDIS_MNEMONIC_INT3 || in.mnemonic == ZYDIS_MNEMONIC_UD2) {
+                for (auto& d : defs)
+                    while (!d.empty() && d.back() >= run) d.pop_back();
+            }
+            a += in.length;
+            if (cat == ZYDIS_CATEGORY_RET || cat == ZYDIS_CATEGORY_COND_BR || cat == ZYDIS_CATEGORY_UNCOND_BR ||
+                in.mnemonic == ZYDIS_MNEMONIC_INT3 || in.mnemonic == ZYDIS_MNEMONIC_UD2)
+                run = a;
+        }
+        if (a != site)
+            return "the site is not on an instruction boundary: decoding its code from the start, an instruction runs across it";
+        return {};
+    };
+    std::string err = walk(anchor);
+    // the earlier parts do not decode on to the site: from the site's own part (a leaf function has no other start)
+    if (!err.empty() && own != UINT64_MAX && anchor != own) err = walk(anchor = own);
+    if (!err.empty()) return f.why = err, f;
+    f.anchor = anchor;
     for (size_t i = 0; i < c.reads.size(); ++i)
-        f.reads.push_back(last[i] == UINT64_MAX ? std::string("entry") : decode(last[i]) ? insn_text(in, ops, c) : "?");
+        f.reads.push_back(defs[i].empty() ? std::string("entry") : decode(defs[i].back()) ? insn_text(in, ops, c) : "?");
     // 4. the first use of each write operand
     for (const SiteOperand& o : c.writes) {
         std::string text = "none";
@@ -1386,6 +1457,7 @@ SiteFingerprint compute_site(const Reader& reader, uint64_t site, const Site& c)
                 text = "end: the code " + hex(p - site) + " bytes behind the site does not decode";
                 break;
             }
+            note_exit(p);
             const Access x = access(in, ops, o);
             if (x == Access::Read) {
                 text = "use: " + insn_text(in, ops, c);
@@ -1477,6 +1549,7 @@ std::string site_json(const Site& c, const SiteFingerprint& f) {
     j["result"] = f.ok ? "ok" : "unknown";
     if (!f.ok) j["why"] = f.why;
     j["insns"] = f.insns;
+    if (f.exit) j["exit"] = hex(f.exit);
     j["reads"] = json::object();
     j["writes"] = json::object();
     for (size_t i = 0; i < c.reads.size() && i < f.reads.size(); ++i) j["reads"][c.reads[i].name] = f.reads[i];

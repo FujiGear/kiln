@@ -723,7 +723,7 @@ static bool entry_check(KilnOwner owner, uintptr_t target, std::string* why) {
     return false;
 }
 
-// kiln.hooks' site rule (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md "Mid-link site contracts"), asked by the
+// kiln.hooks' site rule (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md "Mid-link site contracts"), asked by the
 // hooks engine before a mid link on a target in the exe is written. The link owner's own definitions decide, as for the
 // entry rule: Kiln's link (the core, owner 0, or one of Kiln's services) the core's site contracts, a mod's link those
 // of the fragments that owner loaded. A contract there that does not hold on this build (the registers, flags or stack

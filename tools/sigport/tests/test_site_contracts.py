@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Mid-link site contracts (since 0.2.0-dev.32.14; docs/kiln/sigport.md "Site contracts of mid links"): the pins rule of
+"""Mid-link site contracts (since 0.2.0-dev.32.15; docs/kiln/sigport.md "Site contracts of mid links"): the pins rule of
 sigdb_check.py on synthetic code, and the shape of every site block in the repo's definitions. Never reads a game exe.
 
     python3 -I -m unittest tools/sigport/tests/test_site_contracts.py
@@ -54,7 +54,7 @@ def run_rule(code_hex, pattern, block, consts=None, offset=0):
 
 class PinsRule(unittest.TestCase):
     def test_slot_displacement_wildcard_fails(self):
-        # mov rax, [rbp+0x5c8]: the camera's slot (rules/client.CameraInput before 0.2.0-dev.32.14)
+        # mov rax, [rbp+0x5c8]: the camera's slot (rules/client.CameraInput before 0.2.0-dev.32.15)
         found, bad, out = run_rule("48 8B 85 C8 05 00 00 C3", "48 8B 85 ?? ?? ?? ?? C3",
                                    {"reads": ["[rbp+{cam.obj}]"]}, {"cam.obj": 0x5C8})
         self.assertEqual([op for _v, op in found], ["[rbp+{cam.obj}]"])

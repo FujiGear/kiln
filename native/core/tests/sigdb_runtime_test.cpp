@@ -435,7 +435,7 @@ static void live_diff_accessors(const char* dir) {
 // Descriptors of typed links (dev.28): `sig` in a symbol's entry or under "sigs", checked against the function's code
 // as the exe file has it; "sig/<symbol>" is a feature. The test image's code: root = mov rax, imm64; call helper;
 // then "scoped" = mov eax, [rcx+0x1234]; ret.
-// Since 0.2.0-dev.32.14 (pr-s4): mid-link site contracts. Each one is checked against the code around its site when the
+// Since 0.2.0-dev.32.15 (pr-s4): mid-link site contracts. Each one is checked against the code around its site when the
 // definitions resolve; one that does not hold, cannot be decided or cannot be read holds every feature naming a symbol at
 // its address for the session (load_and_resolve, load_fragment), and kiln.hooks asks site_check before a mid link.
 static void site_contracts(const char* dir) {
@@ -560,6 +560,62 @@ static void site_contracts(const char* dir) {
     sigdb::g_core = sigdb::Resolver{};
     sigdb::g_core_loaded = false;
     std::filesystem::remove(file);
+}
+
+// Since 0.2.0-dev.32.15: on sigdb's live-code fallback the site pass reads the live code, so another module's hook in the
+// code before a site can fail its contract; the reason says the live code was read and names the hook. The file's code
+// (the default) does not see the hook at all.
+static void site_contracts_live(const char* dir) {
+    for (const bool live : {false, true}) {
+        Loaded x(false, 0x4000);
+        std::memcpy(x.live.data(), x.pe.file.data(), 0x400);
+        put<uint32_t>(x.live, 0x58 + 112 + 3 * 8, 0x2800);  // IMAGE_DIRECTORY_ENTRY_EXCEPTION
+        put<uint32_t>(x.live, 0x58 + 112 + 3 * 8 + 4, 12);
+        put<uint32_t>(x.live, 0x2800, TestPe::kFunc);
+        put<uint32_t>(x.live, 0x2804, TestPe::kFunc + 0x17);
+        put<uint32_t>(x.live, 0x2808, 0x2900);
+        x.live[0x2900] = 1;
+        const uintptr_t base = kiln::test_image.base, fn = base + TestPe::kFunc;
+        // another module's hook: the call at kFunc + 10 becomes a jump to relay-mod.dll
+        test_module_lo = base + 0x3800;
+        test_module_hi = base + 0x3900;
+        x.live[TestPe::kFunc + 10] = 0xE9;
+        const int32_t rel = static_cast<int32_t>(0x3800 - (TestPe::kFunc + 15));
+        std::memcpy(x.live.data() + TestPe::kFunc + 11, &rel, 4);
+        test_query = true;
+        test_mbi = {x.live.data(), x.live.size(), MEM_COMMIT, 4};
+        if (live) kiln::test_image.file = nullptr;
+        sigdb::init_code();
+        CHECK(sigdb::g_code.view.disk == !live, "site live: the %s code is read", live ? "live" : "file's");
+        const auto file = std::filesystem::path(dir) / "sites-live.json";
+        {
+            std::ofstream out(file);
+            out << R"({"format":1,"symbols":{"s/good":{"find":[{"pattern":"8B 81 34 12 00 00 C3"}],
+                      "site":{"reads":{"rax":["call rel"],"rcx":["call rel"]}}}},"features":{"f.good":{"symbols":["s/good"]}}})";
+        }
+        sigdb::Resolver r;
+        CHECK(r.load(file, ""), "site live: the definitions load");
+        r.resolve();
+        sigdb::SiteInfo info;
+        CHECK(r.site("s/good", &info) && info.address == fn + 15, "site live: the site resolves");
+        if (!live) {
+            CHECK(info.status == sigdb::SigStatus::Match, "site live: the file's code has no hook: the contract holds (got '%s')",
+                  info.text.c_str());
+        } else {
+            CHECK(info.status == sigdb::SigStatus::Mismatch &&
+                      info.text.find("this start reads the game's live code (the exe file could not be mapped)") != std::string::npos &&
+                      info.text.find("another module hooked that code at rva 0x101a (jmp to relay-mod.dll+0x0") != std::string::npos &&
+                      info.text.find("that hook, not the game build, may be what the contract sees") != std::string::npos,
+                  "site live: the contract fails on the hooked live code and the reason names the hook (got '%s')",
+                  info.text.c_str());
+            std::string why;
+            CHECK(r.site_failure(fn + 15, &why) && why.find("relay-mod.dll") != std::string::npos,
+                  "site live: the refusal's reason names it too");
+        }
+        std::filesystem::remove(file);
+        test_query = false;
+        test_module_lo = test_module_hi = 0;
+    }
 }
 
 static void sig_blocks(const char* dir) {
@@ -1160,6 +1216,7 @@ int main(int argc, char** argv) {
     live_diff_accessors(argv[1]);
     sig_blocks(argv[1]);
     site_contracts(argv[1]);
+    site_contracts_live(argv[1]);
     in_place_patch(argv[1]);
     hook_guard();
     diff_budget();

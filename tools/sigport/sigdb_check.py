@@ -14,7 +14,7 @@ A must-port name (tools/sigport/must_port.json) of the side that the definitions
 gets a line of its own, "FAIL  must-port <section> <name>: ...", with what Kiln falls back to without it ("WARN  ..."
 for a warn-level name).
 
-Mid-link site contracts (since 0.2.0-dev.32.14; docs/kiln/sigport.md "Site contracts of mid links"): every symbol with
+Mid-link site contracts (since 0.2.0-dev.32.15; docs/kiln/sigport.md "Site contracts of mid links"): every symbol with
 a site block ("site" in its entry or the file's "sites" section) gets a line. With --fptool the contract is compared with the code
 around the site by the core's own pass ("ok  site <name>: match: ..."); without it only the resolution is checked. The
 pins rule runs either way: a "??" in a strategy's pattern over the encoding of an operand the contract names (a register

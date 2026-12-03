@@ -50,7 +50,7 @@ struct SigDef {
     std::string fingerprint;   // the code's fingerprint as JSON ("" = none computed)
 };
 
-// A symbol's `site` block (mid-link site contracts, since 0.2.0-dev.32.14): the text as loaded, and after resolve() what
+// A symbol's `site` block (mid-link site contracts, since 0.2.0-dev.32.15): the text as loaded, and after resolve() what
 // the code around the site said about it.
 struct SiteDef {
     std::string text;           // the block, as JSON
@@ -512,6 +512,16 @@ bool site_part(void* ctx, uint64_t addr, uint64_t* begin, uint64_t* end) {
     if (*end != UINT64_MAX) *end += base;
     return in;
 }
+bool site_function(void* ctx, uint64_t addr, uint64_t* primary, uint64_t* next) {
+    const auto& p = *static_cast<const hooks::fp::Pdata*>(ctx);
+    const uint64_t base = image().base;
+    *next = UINT64_MAX;
+    if (addr < base) return false;
+    const bool in = hooks::fp::pdata_lookup(p, addr - base, primary, next);
+    if (in) *primary += base;
+    if (*next != UINT64_MAX) *next += base;
+    return in;
+}
 hooks::fp::SiteFingerprint site_fingerprint_of(uintptr_t live_addr, const hooks::fp::Site& site) {
     // the image's exception table, read for this check (cheap: the directory entry; nothing is copied)
     const ImageInfo& img = image();
@@ -521,6 +531,7 @@ hooks::fp::SiteFingerprint site_fingerprint_of(uintptr_t live_addr, const hooks:
     r.ctx = &p;
     r.bytes = &site_bytes;
     r.part = table ? &site_part : nullptr;
+    r.function = table ? &site_function : nullptr;
     return hooks::fp::compute_site(r, live_addr, site);
 }
 
@@ -666,7 +677,7 @@ public:
                 if (!add_sig(name, sig)) return false;
             }
         }
-        // Mid-link site contracts (since 0.2.0-dev.32.14): "sites" gives a symbol its contract outside its own entry (a
+        // Mid-link site contracts (since 0.2.0-dev.32.15): "sites" gives a symbol its contract outside its own entry (a
         // symbol another file defines).
         if (doc.contains("sites")) {
             for (auto& [name, site] : doc["sites"].items()) {
@@ -868,6 +879,17 @@ public:
                 default: def.status = SigStatus::Unknown; break;
             }
             if (!unchecked.empty()) def.note += "; not checked: " + unchecked + " (a constant did not resolve)";
+            // The live-code fallback (init_code): another module's hook in the code the pass walked changes what it
+            // sees, so the reason says so and names the hook the walk met (since 0.2.0-dev.32.15).
+            if (def.status != SigStatus::Match && !code().disk) {
+                def.note += "; this start reads the game's " + g_code.note;
+                if (f.exit)
+                    def.note += ", and another module hooked that code at rva " + hex(static_cast<int64_t>(f.exit - image().base)) +
+                                " (" + patched_by(static_cast<uintptr_t>(f.exit)) + "): that hook, not the game build, may be what the "
+                                "contract sees";
+                else
+                    def.note += ", so a hook or patch another module made there, not the game build, may be what the contract sees";
+            }
             if (def.status == SigStatus::Match) {
                 ++ok;
                 continue;

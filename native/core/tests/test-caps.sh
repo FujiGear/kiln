@@ -68,7 +68,7 @@ need(fn and all(x >= 0 for x in steps) and steps == sorted(steps) and
      "caps::features_changed(held.features)" in fn and "caps::fragment_rows(id)" in fn and fn.count("return false;") == 1,
      "entry_check refuses only a sigdb symbol that is no function start and holds the features of the link's owner's "
      "definitions (Kiln's for the core and its services, else the owner's fragments), with their rows following")
-# Since 0.2.0-dev.32.14 (pr-s4): mid-link site contracts. The hooks engine asks boot's site_check with the entry check;
+# Since 0.2.0-dev.32.15 (pr-s4): mid-link site contracts. The hooks engine asks boot's site_check with the entry check;
 # the owner's own definitions decide (Kiln's: the core's contracts; a mod's: its fragments'), and a refusal holds the
 # owner's features there with their rows following.
 sc = at("hooks::chain::set_site_check(&site_check);")

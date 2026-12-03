@@ -192,22 +192,29 @@ const char* entry_name(Entry e);  // "start" | "leaf" | "inside" | "part" | "bet
 // By RVA. `before` is the byte at rva - 1 in the exe file (-1 when unknown). *function (may be null) as above, else 0.
 Entry entry_of(const Pdata& p, uint64_t rva, int before, uint64_t* function);
 
-// ---- mid-link site contracts (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md "Mid-link site contracts") ----
+// ---- mid-link site contracts (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md "Mid-link site contracts") ----
 // A mid link runs inside a function and relies on what the game's code keeps in registers, flags and stack slots at
 // that place. A game update can leave the symbol's pattern matching while that changes (client 27054636 kept the input
 // message's step in r12d where the link read r14d; server 27054986 moved the lock payment's result from rsp+0x58 to
 // rsp+0x50). A site contract names what the link reads and writes there and, per operand, the instruction texts it was
 // measured with; sigdb checks it against the exe file's code when the definitions load and kiln.hooks refuses a mid
 // link on a site whose contract does not hold. The pass (the contract; tools/sigport/fptool runs this code):
-//   1. The anchor: the begin of the exception-table entry the site is in (its own part, chained or not). A site in no
-//      entry (a leaf function) anchors at the closest place at or before it, on a 16-byte boundary and at most 4 KiB
-//      back, that is where the entry before it ends or sits behind an int3 or ret byte. No table, or no such place:
-//      unknown.
-//   2. Instructions are decoded one after the other from the anchor; the decode must land on the site (else unknown:
-//      the site is not on an instruction boundary there). At most kSiteMaxInstructions.
+//   1. The anchor: the begin of the exception-table entry the site is in (its own part, chained or not). When that part
+//      is one of a function's parts that follow one another without a gap (chained entries of the same function, each
+//      beginning where the one before it ends, as the compiler's shrink-wrapping splits a function), the anchor is the
+//      first of those parts, so what the earlier parts set is seen (since 0.2.0-dev.32.15; at most kSiteMaxParts back).
+//      A site in no entry (a leaf function) anchors at the closest place at or before it, on a 16-byte boundary and at
+//      most 4 KiB back, that is where the entry before it ends or sits behind an int3 or ret byte. No table, or no such
+//      place: unknown.
+//   2. Instructions are decoded one after the other from the anchor; the decode must land on the site (else, from an
+//      earlier part, again from the site's own part; else unknown: the site is not on an instruction boundary there).
+//      At most kSiteMaxInstructions.
 //   3. A read operand's text is the last instruction before the site that writes the register (any width, hidden
 //      operands included; a call writes rax rcx rdx r8-r11 and xmm0-5), that writes the flags (CF PF AF ZF SF OF; a call
-//      too), or whose memory operand is the slot ([base + disp], no index; any access, lea included). None: "entry".
+//      too), or whose memory operand is the slot ([base + disp], no index; any access, lea included). One in a straight
+//      run of code that ends in a ret, an int3 or ud2, or in a `jmp rel` past the site or to code that runs straight
+//      into a ret without passing the site (an epilogue, a branch that leaves) does not count: it cannot reach the site
+//      (since 0.2.0-dev.32.15). None: "entry".
 //   4. A write operand's text is about the first instruction at or after the site that touches it, walking on (an
 //      unconditional `jmp rel` is followed, a conditional jump falls through, at most kSiteUseInstructions):
 //      "use: <text>" when it reads it (a call reads rcx rdx r8 r9 xmm0-3; ret reads rax, xmm0 and the callee-saved
@@ -220,6 +227,7 @@ Entry entry_of(const Pdata& p, uint64_t rva, int before, uint64_t* function);
 constexpr uint32_t kSiteMaxInstructions = 40000;
 constexpr uint32_t kSiteUseInstructions = 64;
 constexpr uint64_t kSiteLeafReach = 4096;
+constexpr uint32_t kSiteMaxParts = 64;
 
 enum class SiteKind : uint8_t { Reg, Flags, Slot };
 struct SiteOperand {
@@ -247,7 +255,7 @@ bool bind_site(Site* site, bool (*lookup)(void* ctx, const std::string& name, in
                std::string* missing);
 // Takes the slots bind_site could not bind out of the contract (their names, comma-separated, added to `names`); returns
 // how many. A slot named by a constant that did not resolve is not checked: the link that reads it reads it through the
-// same constant, so it is not installed without it (since 0.2.0-dev.32.14).
+// same constant, so it is not installed without it (since 0.2.0-dev.32.15).
 size_t drop_unbound(Site* site, std::string* names);
 
 struct SiteFingerprint {
@@ -255,12 +263,15 @@ struct SiteFingerprint {
     std::string why;
     uint64_t anchor = 0;
     uint32_t insns = 0;  // decoded from the anchor to the site
+    // The first unconditional jump out of the code the reader has, met on the walks (0 = none): another module's hook
+    // when the reader reads live code (sigdb's live-code fallback names it in the reason). Since 0.2.0-dev.32.15.
+    uint64_t exit = 0;
     std::vector<std::string> reads, writes;  // per operand, the contract's order
 };
 SiteFingerprint compute_site(const Reader& reader, uint64_t site, const Site& contract);
 // Whether a code text is one an accepted text names: equal, where every "?" of the accepted text stands for one number
 // ("0x" and hex digits): displacements and immediates move with the game's layouts; the instruction, its registers and
-// its operand sizes are what a contract holds (since 0.2.0-dev.32.14).
+// its operand sizes are what a contract holds (since 0.2.0-dev.32.15).
 bool site_text_matches(std::string_view accepted, std::string_view code);
 // Match: every operand's text is one the contract accepts. Mismatch: one is not (`text` names it, what the code has and
 // what the contract accepts). Unknown: the code could not be followed, or an operand has no accepted text. `text`

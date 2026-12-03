@@ -72,7 +72,7 @@ bool ready();
 // the check runs outside the registry mutex and may take other locks.
 using EntryCheck = bool (*)(KilnOwner owner, uintptr_t target, std::string* why);
 void set_entry_check(EntryCheck check);
-// Mid-link site contracts (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md): the host's check asked before a mid link
+// Mid-link site contracts (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md): the host's check asked before a mid link
 // on a target inside the exe is written, with the same refusal rules as the entry check. Production (boot.cpp): the
 // site contracts of the owner's own definitions (sigdb::site_check), which also hold its features of the symbol there.
 // Null (the default): no check.
