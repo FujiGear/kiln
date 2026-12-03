@@ -771,7 +771,7 @@ bool init() {
                                             "ui.tooltip.lines", "ui.tooltip.values", "ui.slots.click",
                                             "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons", "map.view",
                                             "map.view.clip", "ui.hud.lines", "ui.hud.banner", "ui.confirm",
-                                            "ui.entity_screens"};
+                                            "ui.entity_screens", "ui.game_hints", "ui.game_compass"};
     if (!env().layout_supported())
         for (uint32_t k = 0; k < kLists; ++k)
             if (row_of(k)) disable_kind(k, "private UI layout is not measured for this client image");
@@ -835,3 +835,7 @@ KILN_SERVICE(ui_entity_screens, KILN_UI_ENTITY_SCREENS_SERVICE, KILN_UI_ENTITY_S
 
 // Kiln.Blocks' notices in the game's HUD (0.2.0-dev.31.35): draw hooks go in at its first prepare.
 KILN_SERVICE(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln::uivalues::hudline_table(), &hudline_init);
+
+// Kiln.Ui's GameHints in the game's key-hint bar and the game compass's layout (0.2.0-dev.32.13): hooks go in at its first
+// prepare (Kiln.Ui calls it on the UI tick).
+KILN_SERVICE(ui_gamehud, KILN_UI_GAMEHUD_SERVICE, KILN_UI_GAMEHUD_VERSION, kiln::uivalues::gamehud_table(), &inventory_init);
