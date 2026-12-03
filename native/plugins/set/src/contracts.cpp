@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // From Shrouded Engine Tweaks 0.2.0 runtime/contracts.cpp, Copyright (c) 2026 Cacaida, MIT
 // (licenses/ShroudedEngineTweaks-LICENSE.txt). The catalog patterns, anchors, fields and notes are SET's reverse
-// engineering. Kiln also lists dedicated-server builds for combat_xp after a unique scan and a headless in-process probe
-// of its field/block/return rules on that build (docs/kiln/set.md "Lab tests": tests/lab/combat_xp_static.py, then
+// engineering. The game builds an entry was checked on are build record data (since 0.2.0-dev.32.14; before, link stamps
+// here): "qualified" set.combat_xp / set.hit in sigdb/builds/<side>/<exe sha256>.json (docs/kiln/set.md "Game builds").
+// Kiln qualifies combat_xp on its dedicated-server builds after a unique scan and a headless in-process probe of its
+// field/block/return rules on that build (docs/kiln/set.md "Lab tests": tests/lab/combat_xp_static.py, then
 // kiln-set-labprobe + setxplab); hit remains client-only without gameplay proof.
 // Kiln's changes: an entry names the typed return-change link Kiln has for it
 // (hk::AfterThunk), and anchors are compared with live memory through kiln.hooks (hk::matchAt).
@@ -68,28 +70,28 @@ std::string malformed(const contracts::Entry& e) {
     return {};
 }
 
-// Empty if b's pattern and anchors check out on this image; fn gets the function.
-std::string locate(uintptr_t base, const contracts::Build& b, uintptr_t& fn) {
+// Empty if e's pattern and anchors check out on this image; fn gets the function.
+std::string locate(uintptr_t base, const contracts::Entry& e, uintptr_t& fn) {
     std::string err;
-    fn = hk::findPattern(base, b.pattern, err);
+    fn = hk::findPattern(base, e.pattern, err);
     if (!fn) return "Pattern: " + err;
-    for (size_t i = 0; i < b.anchors.size(); ++i)
-        if (!hk::matchAt(base, fn + b.anchors[i].offset, b.anchors[i].bytes, err)) {
+    for (size_t i = 0; i < e.anchors.size(); ++i)
+        if (!hk::matchAt(base, fn + e.anchors[i].offset, e.anchors[i].bytes, err)) {
             fn = 0;
             return "Anchor " + std::to_string(i + 1) + (err.empty() ? std::string(" differs") : ": " + err);
         }
     return {};
 }
 
-contracts::Status checkEntry(uintptr_t base, uint32_t build, const contracts::Entry& e, bool anyBuild) {
-    contracts::Status s{e.name ? e.name : "", 0, malformed(e), 0, &e};
+contracts::Status checkEntry(uintptr_t base, const contracts::Qualified& qualified, const contracts::Entry& e, bool anyBuild) {
+    contracts::Status s{e.name ? e.name : "", 0, malformed(e), &e};
     if (!s.why.empty()) return s;
-    s.why = "Untested build";
-    for (auto b = e.builds.rbegin(); b != e.builds.rend(); ++b) {
-        if (!anyBuild && b->build != build) continue;
-        s.why = locate(base, *b, s.fn);
-        if (s.why.empty()) { s.contract = b->build; break; }
+    // this build's record qualifies the entry (no qualification, or no answer: off)
+    if (!anyBuild && !(e.qualified && *e.qualified && qualified && qualified(e.qualified))) {
+        s.why = "Untested build";
+        return s;
     }
+    s.why = locate(base, e, s.fn);
     return s;
 }
 
@@ -97,11 +99,10 @@ contracts::Status checkEntry(uintptr_t base, uint32_t build, const contracts::En
 
 // Each entry comes with the RE that verified it (docs/architecture.md, Interception rules).
 const std::vector<contracts::Entry>& contracts::catalog() {
-    // Pattern and anchors are the same on every listed build. Anchors: the two reads of argument 2, and the last ret.
-    // Server builds (Kiln's): 1793791038 = 26430253 (RVA 0x937270), 1796113531 = 27054986 (RVA 0x948570; the same
-    // code: only its three rip-relative constants moved, and they load the same 1.0, 0.5, 0.5; one direct caller, the
-    // same call site), 1796228137 = 27094742 (RVA 0x948b00; 27054986's code moved the same way,
-    // tests/lab/combat_xp_static.py).
+    // Pattern and anchors are the same on every qualified build. Anchors: the two reads of argument 2, and the last ret.
+    // Server builds (Kiln's records): 26430253 (RVA 0x937270), 27054986 (RVA 0x948570; the same code: only its three
+    // rip-relative constants moved, and they load the same 1.0, 0.5, 0.5; one direct caller, the same call site),
+    // 27094742 (RVA 0x948b00; 27054986's code moved the same way, tests/lab/combat_xp_static.py).
     static const char* xp = "4C 8B 54 24 28 0F 28 E2 4D 8B 42 20 4D 85 C0 75 03 33 C0 C3 80 7A 04 00 74 04 8B 02 EB 02 "
                             "8B C1 F3 0F 10 1D ?? ?? ?? ?? 0F 57 C9 F3 41 0F 10 90 A4 00 00 00";
     static const std::vector<Anchor> xpAnchors = {{0x14, "80 7A 04 00"}, {0x1A, "8B 02"}, {0xEC, "C3 CC"}};
@@ -117,8 +118,7 @@ const std::vector<contracts::Entry>& contracts::catalog() {
         // the function returns rax, but the caller keeps eax and stores it as a dword, so 64-bit values would wrap.
         {"combat_xp", {"u32", "skip", "f32", "u32", "skip"}, "u32", Args | Fields | Block | After,
          {{1, "level", 0, "u32", true}, {1, "isSet", 4, "bool", true}},
-         {{1792148057, xp, xpAnchors}, {1792507660, xp, xpAnchors}, {1793791052, xp, xpAnchors}, {1793791038, xp, xpAnchors},
-          {1796113531, xp, xpAnchors}, {1796228137, xp, xpAnchors}},
+         "qualified/set.combat_xp", xp, xpAnchors,
          "combat XP for one player and one kill: (player level, the victim's optional level, the victim's "
          "ExperienceSource.xpMod, players sharing, context). Leaf without calls, locks or writes. Its only caller (combat_experience_source) passes "
          "argument 2 as a slot in its own frame, rewritten before every call and not read after it. Block: nothing "
@@ -132,7 +132,7 @@ const std::vector<contracts::Entry>& contracts::catalog() {
           {3, "rootTargetId", 0xA0, "entity", true, true},
           {3, "sourceId", 0xA4, "entity", true, true},
           {3, "rootSourceId", 0x90, "entity", true, true}},
-         {{1792148057, hit, hitAnchors}, {1792507660, hit, hitAnchors}, {1793791052, hit, hitAnchors}},
+         "qualified/set.hit", hit, hitAnchors,
          "one hit landing: (out flag, the target's attributes, the impact context, the pending hit). Its only caller, "
          "impact_hit_conclusion, passes argument 4 as a copy in its own frame (lea r9, [rbp+240h] at all three call "
          "sites), laid out like a HitEvent. healthChange is read once, added to the target's health attribute and "
@@ -142,10 +142,10 @@ const std::vector<contracts::Entry>& contracts::catalog() {
     return entries;
 }
 
-std::vector<contracts::Status> contracts::check(uintptr_t base, uint32_t build, const std::vector<Entry>& entries,
+std::vector<contracts::Status> contracts::check(uintptr_t base, const Qualified& qualified, const std::vector<Entry>& entries,
                                                bool anyBuild) {
     std::vector<Status> out;
-    for (const auto& e : entries) out.push_back(checkEntry(base, build, e, anyBuild));
+    for (const auto& e : entries) out.push_back(checkEntry(base, qualified, e, anyBuild));
     return out;
 }
 

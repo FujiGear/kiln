@@ -28,6 +28,16 @@
         "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
       ]
     },
+    "set.combat_xp": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "27054986's body at 0x948b00; the gu-27094742 smoke lab logged combat_xp checked out, setxplab not rerun (3a0830bd)"
+    },
+    "set.game_build": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "combat_xp's body and call site are 27054986's at moved addresses; the gu-27094742 smoke lab loaded kiln-set (3a0830bd)"
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-12-03",

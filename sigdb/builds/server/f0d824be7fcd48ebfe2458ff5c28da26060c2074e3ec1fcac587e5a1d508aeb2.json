@@ -27,6 +27,16 @@
         "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
       ]
     },
+    "set.combat_xp": {
+      "level": "lab",
+      "date": "2026-12-01",
+      "evidence": "unique pattern at 0x937270, anchors match; setxplab 29 PASS 0 FAIL: field writes, blocking and the typed return link"
+    },
+    "set.game_build": {
+      "level": "lab",
+      "date": "2026-12-01",
+      "evidence": "setxplab 29 PASS 0 FAIL, settest 39 PASS 0 FAIL (docs/kiln/set.md Lab tests)"
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-11-22",

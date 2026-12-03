@@ -29,6 +29,16 @@
         "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
       ]
     },
+    "set.combat_xp": {
+      "level": "lab",
+      "date": "2026-12-01",
+      "evidence": "unique pattern at 0x948570, anchors match; setxplab 29 PASS 0 FAIL (ae109692)"
+    },
+    "set.game_build": {
+      "level": "lab",
+      "date": "2026-12-01",
+      "evidence": "setxplab 29 PASS 0 FAIL (docs/kiln/set.md Lab tests; ae109692)"
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-12-01",
