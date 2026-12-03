@@ -9,3 +9,85 @@ Kiln.SourceOrigin.Mod = 2 -> Kiln.SourceOrigin
 Kiln.SourceOrigin.Unknown = 0 -> Kiln.SourceOrigin
 static Kiln.Items.MoveMarksAvailable.get -> bool
 static Kiln.Items.SourceOriginsAvailable.get -> bool
+Kiln.ClientItems
+const Kiln.ClientItems.MaxQueuedMoves = 256 -> int
+const Kiln.ClientItems.MoveCapability = "items.client_moves" -> string!
+const Kiln.ClientItems.MoveGapMilliseconds = 100 -> int
+const Kiln.ClientItems.MoveQueueMilliseconds = 10000 -> int
+const Kiln.ClientItems.ReadCapability = "items.client_reads" -> string!
+static Kiln.ClientItems.ContainerName(Kiln.EntityId entity) -> string?
+static Kiln.ClientItems.FindInventories(Kiln.InventoryKinds kinds = Kiln.InventoryKinds.Containers) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
+static Kiln.ClientItems.Move(Kiln.SlotId from, Kiln.SlotId to, int count = 0) -> Kiln.ClientMoveResult!
+static Kiln.ClientItems.MoveAll(Kiln.EntityId chest) -> Kiln.ClientMoveResult!
+static Kiln.ClientItems.MovesAvailable.get -> bool
+static Kiln.ClientItems.Position(Kiln.EntityId entity) -> Kiln.WorldPosition?
+static Kiln.ClientItems.QuickStack(Kiln.EntityId chest) -> Kiln.ClientMoveResult!
+static Kiln.ClientItems.Read(Kiln.EntityId entity) -> Kiln.InventoryContents?
+static Kiln.ClientItems.ReadsAvailable.get -> bool
+static Kiln.ClientItems.Status.get -> Kiln.ClientItemsStatus?
+static Kiln.ClientItems.Transfer(Kiln.ClientTransfer transfer) -> Kiln.ClientMoveResult!
+Kiln.ClientItemsStatus
+Kiln.ClientItemsStatus.ClientItemsStatus() -> void
+Kiln.ClientItemsStatus.ClientItemsStatus(bool Reads, bool Moves, bool World, bool Hooked, int Queued, int TransferCommand, ulong Sent, string! Detail) -> void
+Kiln.ClientItemsStatus.Deconstruct(out bool Reads, out bool Moves, out bool World, out bool Hooked, out int Queued, out int TransferCommand, out ulong Sent, out string! Detail) -> void
+Kiln.ClientItemsStatus.Detail.get -> string!
+Kiln.ClientItemsStatus.Detail.init -> void
+Kiln.ClientItemsStatus.Equals(Kiln.ClientItemsStatus other) -> bool
+Kiln.ClientItemsStatus.Hooked.get -> bool
+Kiln.ClientItemsStatus.Hooked.init -> void
+Kiln.ClientItemsStatus.Moves.get -> bool
+Kiln.ClientItemsStatus.Moves.init -> void
+Kiln.ClientItemsStatus.Queued.get -> int
+Kiln.ClientItemsStatus.Queued.init -> void
+Kiln.ClientItemsStatus.Reads.get -> bool
+Kiln.ClientItemsStatus.Reads.init -> void
+Kiln.ClientItemsStatus.Sent.get -> ulong
+Kiln.ClientItemsStatus.Sent.init -> void
+Kiln.ClientItemsStatus.TransferCommand.get -> int
+Kiln.ClientItemsStatus.TransferCommand.init -> void
+Kiln.ClientItemsStatus.World.get -> bool
+Kiln.ClientItemsStatus.World.init -> void
+~override Kiln.ClientItemsStatus.Equals(object obj) -> bool
+override Kiln.ClientItemsStatus.GetHashCode() -> int
+~override Kiln.ClientItemsStatus.ToString() -> string
+static Kiln.ClientItemsStatus.operator !=(Kiln.ClientItemsStatus left, Kiln.ClientItemsStatus right) -> bool
+static Kiln.ClientItemsStatus.operator ==(Kiln.ClientItemsStatus left, Kiln.ClientItemsStatus right) -> bool
+Kiln.ClientMove
+Kiln.ClientMove.Cancel() -> bool
+Kiln.ClientMove.Id.get -> uint
+Kiln.ClientMove.IsFinal.get -> bool
+Kiln.ClientMove.Request.get -> Kiln.ClientTransfer
+Kiln.ClientMove.State.get -> Kiln.ClientMoveState
+Kiln.ClientMove.Step.get -> ulong
+override Kiln.ClientMove.ToString() -> string!
+Kiln.ClientMoveRefusal
+Kiln.ClientMoveRefusal.Busy = 1 -> Kiln.ClientMoveRefusal
+Kiln.ClientMoveRefusal.ModUnloaded = 3 -> Kiln.ClientMoveRefusal
+Kiln.ClientMoveRefusal.None = 0 -> Kiln.ClientMoveRefusal
+Kiln.ClientMoveRefusal.Rejected = 4 -> Kiln.ClientMoveRefusal
+Kiln.ClientMoveRefusal.Stale = 2 -> Kiln.ClientMoveRefusal
+Kiln.ClientMoveResult
+Kiln.ClientMoveResult.<Clone>$() -> Kiln.ClientMoveResult!
+Kiln.ClientMoveResult.ClientMoveResult(bool Ok, string? Reason, Kiln.ClientMoveRefusal Refusal, Kiln.ClientMove? Move) -> void
+Kiln.ClientMoveResult.Deconstruct(out bool Ok, out string? Reason, out Kiln.ClientMoveRefusal Refusal, out Kiln.ClientMove? Move) -> void
+Kiln.ClientMoveResult.Equals(Kiln.ClientMoveResult? other) -> bool
+Kiln.ClientMoveResult.Move.get -> Kiln.ClientMove?
+Kiln.ClientMoveResult.Move.init -> void
+Kiln.ClientMoveResult.Ok.get -> bool
+Kiln.ClientMoveResult.Ok.init -> void
+Kiln.ClientMoveResult.Reason.get -> string?
+Kiln.ClientMoveResult.Reason.init -> void
+Kiln.ClientMoveResult.Refusal.get -> Kiln.ClientMoveRefusal
+Kiln.ClientMoveResult.Refusal.init -> void
+override Kiln.ClientMoveResult.Equals(object? obj) -> bool
+override Kiln.ClientMoveResult.GetHashCode() -> int
+override Kiln.ClientMoveResult.ToString() -> string!
+static Kiln.ClientMoveResult.operator !=(Kiln.ClientMoveResult? left, Kiln.ClientMoveResult? right) -> bool
+static Kiln.ClientMoveResult.operator ==(Kiln.ClientMoveResult? left, Kiln.ClientMoveResult? right) -> bool
+Kiln.ClientMoveState
+Kiln.ClientMoveState.Cancelled = 3 -> Kiln.ClientMoveState
+Kiln.ClientMoveState.Dropped = 5 -> Kiln.ClientMoveState
+Kiln.ClientMoveState.Queued = 1 -> Kiln.ClientMoveState
+Kiln.ClientMoveState.Sent = 2 -> Kiln.ClientMoveState
+Kiln.ClientMoveState.TimedOut = 4 -> Kiln.ClientMoveState
+Kiln.ClientMoveState.Unknown = 0 -> Kiln.ClientMoveState

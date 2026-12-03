@@ -271,6 +271,17 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.gear_scale_by` @392 `0.2.33` — since 0.2.0-dev.32 (check header.size): gear_scale with the caller's owner (the Gate, lane G8): the scales...
 - kiln_items.h `KilnItemsApi.read_marked` @400 `upcoming` — since 0.2.0-dev.32.12 (check header.size: a table without it ends at 400): read() with the move mark of...
 
+## services/kiln_items_client.h — service `kiln.items.client`
+### KilnItemsClientApi — 72 bytes
+- kiln_items_client.h `KilnItemsClientApi.status` @8 `upcoming` — Any thread.
+- kiln_items_client.h `KilnItemsClientApi.read` @16 `upcoming` — The reads: the client world's thread.
+- kiln_items_client.h `KilnItemsClientApi.find_inventories` @24 `upcoming`
+- kiln_items_client.h `KilnItemsClientApi.container_name` @32 `upcoming` — KILN_OK: the name in buf (NUL-terminated, cut to capacity - 1), *out_len its full length.
+- kiln_items_client.h `KilnItemsClientApi.position` @40 `upcoming`
+- kiln_items_client.h `KilnItemsClientApi.submit` @48 `upcoming` — The moves: any thread; none waits for the game.
+- kiln_items_client.h `KilnItemsClientApi.move_status` @56 `upcoming` — A copy of one of the caller's moves; UNKNOWN for an id of another owner or one no longer kept.
+- kiln_items_client.h `KilnItemsClientApi.cancel` @64 `upcoming` — *cancelled 1 when the caller's move was still QUEUED (now CANCELLED); 0 otherwise (a SENT move cannot be...
+
 ## services/kiln_items_inventory_kinds.h — service `kiln.items.inventory_kinds`
 ### KilnItemsInventoryKindsApi — 16 bytes
 - kiln_items_inventory_kinds.h `KilnItemsInventoryKindsApi.find` @8 `0.2.17`
@@ -281,11 +292,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_layout.h `KilnItemsLayoutApiV1.apply` @16 `0.2.34` — Checks the request now (tick thread, Pre or Post: KILN_ERR_WRONG_THREAD otherwise) against the player's...
 
 ## services/kiln_items_received.h — service `kiln.items.received`
-### KilnItemsReceivedApi — 40 bytes
+### KilnItemsReceivedApi — 48 bytes
 - kiln_items_received.h `KilnItemsReceivedApi.listen` @8 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.end` @16 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.status` @24 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.listen_v2` @32 `0.2.39` — v2 (0.2.0-dev.32.11; check header.size): listen with KilnItemsReceivedV2 rows. record_size must be...
+- kiln_items_received.h `KilnItemsReceivedApi.listen_v3` @40 `upcoming` — v3 (0.2.0-dev.32.12; check header.size): listen with KilnItemsReceivedV3 rows (the source's origin)....
 
 ## services/kiln_items_storage.h — service `kiln.items.storage`
 ### KilnItemsStorageApi — 128 bytes
