@@ -820,6 +820,10 @@
           "members": 4
         },
         {
+          "name": "items.client_moves",
+          "members": 4
+        },
+        {
           "name": "items.costs.exact",
           "members": 3
         },
@@ -898,6 +902,10 @@
         {
           "name": "kiln.decisions",
           "members": 9
+        },
+        {
+          "name": "stations.read",
+          "members": 4
         }
       ],
       "samples": [
@@ -932,7 +940,28 @@
       "guides": [
         "docs/kiln/services/map.md"
       ],
-      "capabilities": [],
+      "capabilities": [
+        {
+          "name": "map.fog",
+          "members": 3
+        },
+        {
+          "name": "map.fog.reveal",
+          "members": 1
+        },
+        {
+          "name": "map.zoom",
+          "members": 1
+        },
+        {
+          "name": "markers.game_rows",
+          "members": 3
+        },
+        {
+          "name": "markers.game_rules",
+          "members": 2
+        }
+      ],
       "samples": [
         "MapActionsSample"
       ]
@@ -1228,7 +1257,7 @@
       "capabilities": [
         {
           "name": "kiln.knowledge",
-          "members": 38
+          "members": 39
         },
         {
           "name": "npcs.client_roster_read",
@@ -1244,6 +1273,18 @@
         },
         {
           "name": "queries.overlap_origins",
+          "members": 1
+        },
+        {
+          "name": "quests.catch_up",
+          "members": 1
+        },
+        {
+          "name": "quests.experience_guard",
+          "members": 1
+        },
+        {
+          "name": "quests.objects",
           "members": 1
         },
         {
