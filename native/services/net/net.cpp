@@ -46,6 +46,7 @@
 #include <string_view>
 #include <vector>
 
+#include "create_guard.h"
 #include "game.h"
 #include "health.h"
 #include "outbound.h"
@@ -85,6 +86,7 @@ kiln::RawHook g_machine_login;   // server role: Gameplay Ready (net/MachineLogi
 kiln::RawHook g_enqueue;         // server role: an entity queued for a player (net/ReplicationEnqueue)
 kiln::MidHook2 g_client_ready;       // client role: right before the game sends Gameplay Ready (net/ClientGameplayReady)
 kiln::MidHook2 g_create_guard;       // client role: the create path's use of its template lookup (net/CreateTemplateCall)
+kiln::MidHook2 g_create_miss;        // client role: the game's own branch for a template it lacks (net/CreateTemplateMiss)
 // The game's machine loops read channel 12 too and free what they find (no handler): Kiln reads it there instead
 // (session_io.h take_at_game_read, docs/re/network.md "The game's loops read channel 12 too").
 kiln::MidHook2 g_client_take;        // client role: ClientReceive's machine-loop read call (net/ClientMachineRead)
@@ -253,11 +255,9 @@ uintptr_t g_client_conn = 0;              // socket pointer identifying the curr
 size_t g_knocks = 0;                      // timed knocks sent on this connection
 bool g_knocked_ready = false;             // the knock that goes with Gameplay Ready was sent on this connection
 bool g_client_heard = false;              // a frame came from the server on this connection
-std::set<uint32_t> g_dropped;             // entities whose create was dropped on this connection
-std::map<std::array<uint8_t, 16>, uint64_t> g_missing;  // templates this game lacks, creates dropped for each
-std::atomic<bool> g_dropped_any{false};   // read on every create
-std::atomic<uint64_t> g_dropped_total{0};
+knet::CreateGuard g_guard;                // the creates of this connection Kiln or the game dropped, the templates this game lacks
 uintptr_t g_create_resume = 0;            // the create path's failure branch
+bool g_guid_in_xmm6 = false;              // client 26430625's reader: the create's GUID is in xmm6 at the call (no net/create.guid)
 std::vector<Frame> g_client_inbox;
 size_t g_client_inbox_bytes = 0;
 std::deque<std::vector<uint8_t>> g_client_outbox;
@@ -1232,9 +1232,7 @@ void client_set_up(bool up, uintptr_t conn) {
         g_knocks = 0;
         g_knocked_ready = false;
         g_client_heard = false;
-        g_dropped.clear();
-        g_missing.clear();
-        g_dropped_any.store(false, std::memory_order_relaxed);
+        g_guard.reset();
         g_client_events.push_back(KILN_NET_PEER_UP);
         logf(KILN_LOG_INFO, "net: connected to a server (channel socket %p)", reinterpret_cast<void*>(conn));
     }
@@ -1340,53 +1338,80 @@ std::string guid_text(const uint8_t g[16]) {
     return b;
 }
 
+// The create's template at the guard's hooks, where this build keeps it: the reader's frame (rbp + net/create.guid, readers
+// since client 27054636), or xmm6 at the call on client 26430625's reader (net/CreateTemplateMiss's first strategy pins
+// both: the load into xmm6 and nothing writing it before the call). Null where neither: the guard works without it, only
+// its log lines cannot name the template.
+const knet::TemplateGuid* create_guid(const safetyhook::Context& ctx, bool at_call, knet::TemplateGuid* out) {
+    if (L.create_guid >= 0) {
+        std::memcpy(out->data(), reinterpret_cast<const void*>(ctx.rbp + L.create_guid), out->size());
+        return out;
+    }
+    if (at_call && g_guid_in_xmm6) {
+        std::memcpy(out->data(), ctx.xmm6.u8, out->size());
+        return out;
+    }
+    return nullptr;
+}
+
+std::string guid_name(const knet::TemplateGuid* guid) {
+    return guid ? guid_text(guid->data()) : std::string("(unnamed on this build)");
+}
+
 // Diagnostics: the first entity of each Kiln-only template this game creates from the server, with the TemplateInfo it found (compare
 // kiln.content's "registered in the client world: TemplateInfo ..." line), once per template in this process: whether a
 // placed Kiln prop reached this client at all.
 std::set<std::array<uint8_t, 16>> g_kiln_created;
-void note_kiln_create(safetyhook::Context& ctx) {
+void note_kiln_create(const safetyhook::Context& ctx, const knet::TemplateGuid& guid) {
     const KilnAssetsApi* a = assets_api();
     if (!a) return;
     KilnAssetKey key{};
-    std::memcpy(key.guid, ctx.xmm6.u8, sizeof key.guid);
+    std::memcpy(key.guid, guid.data(), sizeof key.guid);
     key.type = kTemplateType;
     if (a->resource_is_new(&key) != 1) return;
-    std::array<uint8_t, 16> g{};
-    std::memcpy(g.data(), key.guid, g.size());
     std::lock_guard<std::mutex> lk(g_mu);
-    if (g_kiln_created.size() >= 4096 || !g_kiln_created.insert(g).second) return;
+    if (g_kiln_created.size() >= 4096 || !g_kiln_created.insert(guid).second) return;
     logf(KILN_LOG_INFO, "net: this game creates entity %u of the Kiln template %s (TemplateInfo %p; first of that template)",
          *reinterpret_cast<const uint32_t*>(ctx.rbp + L.create_entity), guid_text(key.guid).c_str(), reinterpret_cast<void*>(ctx.r14));
 }
 
-// The game's create path right before it uses its template lookup (0x961d07, the only call of 0x987910 a message can make
-// fail while the entity doesn't exist yet): r14 is the TemplateInfo, 0 on a miss, and the game doesn't test it. On every
-// entity create, so the usual case is one test, or two when something was dropped on this connection.
-// Dropping resumes at the branch the game takes when that call fails: it frees what the call's argument set up and
-// returns an empty result, and its caller then discards the message (0x9c70ee).
+void tell_missing(const knet::TemplateGuid* guid, uint32_t entity) {
+    logf(KILN_LOG_WARN, "net: this game has no template %s, which the server uses: its entities aren't created here (first: %u). A server mod you don't have adds it.",
+         guid_name(guid).c_str(), entity);
+}
+
+// The game's create path right before it uses its template lookup (net/CreateTemplateCall: C 0x961d07, C2 0x96848a), the
+// only call of it a message can make fail while the entity doesn't exist yet: r14 is the TemplateInfo. On client 26430625's
+// reader it is 0 on a miss, and the game doesn't test it; readers since 27054636 drop a miss on their own branch first
+// (hk_create_game_drop), so r14 is a template here. On every entity create, so the usual case is one test, or two when
+// something was dropped on this connection.
+// Dropping resumes at the branch the game takes when that call fails (@net.create_guard_shape): it frees what the call's
+// argument set up and returns an empty result, and its caller then discards the message (C 0x9c70ee).
 void hk_create_template(safetyhook::Context& ctx) {
-    const bool miss = ctx.r14 == 0;
-    if (!miss) note_kiln_create(ctx);
-    if (!miss && !g_dropped_any.load(std::memory_order_relaxed)) return;
+    const bool found = ctx.r14 != 0;
+    knet::TemplateGuid g{};
+    const knet::TemplateGuid* guid = create_guid(ctx, true, &g);
+    if (found && guid) note_kiln_create(ctx, *guid);
+    if (found && g_guard.quiet()) return;
     const uint32_t entity = *reinterpret_cast<const uint32_t*>(ctx.rbp + L.create_entity);
     const uint32_t parent = *reinterpret_cast<const uint32_t*>(ctx.rbp + L.create_parent);
-    if (!miss && parent == 0) return;
-    {
-        std::lock_guard<std::mutex> lk(g_mu);
-        if (miss) {
-            std::array<uint8_t, 16> guid{};
-            std::memcpy(guid.data(), ctx.xmm6.u8, guid.size());
-            if (++g_missing[guid] == 1)
-                logf(KILN_LOG_WARN, "net: this game has no template %s, which the server uses: its entities aren't created here (first: %u). A server mod you don't have adds it.",
-                     guid_text(guid.data()).c_str(), entity);
-        } else if (!g_dropped.count(parent)) {
-            return;  // a child of something this game has
-        }
-        g_dropped.insert(entity);
-    }
-    g_dropped_any.store(true, std::memory_order_relaxed);
-    g_dropped_total.fetch_add(1, std::memory_order_relaxed);
+    bool first = false;
+    if (!g_guard.at_call(found, entity, parent, guid, &first)) return;
+    if (first) tell_missing(guid, entity);
     ctx.rip = g_create_resume;
+}
+
+// Readers since client 27054636: the game's own branch for a create whose template it lacks (net/CreateTemplateMiss; C2
+// 0x968400). The game writes its line ("Could not find entity template ...") and returns an empty result by itself; Kiln
+// only reads here, to name the server mod's template once and to drop that create's children at the call, as on the
+// older reader. Rare: only creates of a template this game lacks come here.
+void hk_create_game_drop(safetyhook::Context& ctx) {
+    knet::TemplateGuid g{};
+    const knet::TemplateGuid* guid = create_guid(ctx, false, &g);
+    const uint32_t entity = *reinterpret_cast<const uint32_t*>(ctx.rbp + L.create_entity);
+    bool first = false;
+    g_guard.game_dropped(entity, guid, &first);
+    if (first) tell_missing(guid, entity);
 }
 
 using ClientReceiveFn = void(__fastcall*)(uintptr_t gc);
@@ -1738,7 +1763,7 @@ KilnResult KILN_CALL t_gate_info(KilnNetGateInfo* out) {
     out->kiln_templates = a ? static_cast<uint32_t>(a->resource_new_count(kTemplateType)) : 0;
     out->withheld_slots = g_withheld_slots.load(std::memory_order_relaxed);
     out->withheld_entities = g_withheld_total.load(std::memory_order_relaxed);
-    out->dropped_creates = g_dropped_total.load(std::memory_order_relaxed);
+    out->dropped_creates = g_guard.dropped_total();
     if (g_create_guard) out->caps |= KILN_NET_GATE_CAN_GUARD;
     if (g_can_disconnect) out->caps |= KILN_NET_GATE_CAN_DISCONNECT;
     for (uint32_t slot = 0; slot < 32; ++slot) {
@@ -1747,7 +1772,7 @@ KilnResult KILN_CALL t_gate_info(KilnNetGateInfo* out) {
     }
     std::lock_guard<std::mutex> lk(g_mu);
     out->held = static_cast<uint32_t>(g_held.size());
-    out->missing_templates = static_cast<uint32_t>(g_missing.size());
+    out->missing_templates = static_cast<uint32_t>(g_guard.missing_templates());
     return KILN_OK;
 }
 
@@ -2101,17 +2126,31 @@ bool resolve_session_fns() {
 }
 
 // The guard for a Kiln client (kiln_net.h). Fails soft: without it a client behaves as before, and says so.
+// Two reader shapes (sigdb net/CreateTemplateMiss): client 26430625's falls into the template call on a miss, where Kiln
+// drops it (miss == call); readers since 27054636 drop a miss on the game's own branch, where Kiln only learns of it, and
+// the call drops that create's children. Both hooks or none on those readers: the call alone would never see a miss.
 void init_create_guard() {
-    uintptr_t call = 0;
-    if (feat("net.client_guard") && sym("net/CreateTemplateCall", &call) && cst("net/create.entity", &L.create_entity) &&
-        cst("net/create.parent", &L.create_parent)) {
+    uintptr_t call = 0, miss = 0;
+    if (feat("net.client_guard") && sym("net/CreateTemplateCall", &call) && sym("net/CreateTemplateMiss", &miss) &&
+        cst("net/create.entity", &L.create_entity) && cst("net/create.parent", &L.create_parent)) {
+        if (!cst("net/create.guid", &L.create_guid)) L.create_guid = -1;  // only where the reader keeps it in its frame
+        g_guid_in_xmm6 = miss == call;
         g_create_resume = call + 0x11;  // after the call and its test, which the pattern fixes: the failure branch
-        g_create_guard.install(g_api, g_owner, call, &hk_create_template, "net/CreateTemplateCall");
+        if (miss == call || g_create_miss.install(g_api, g_owner, miss, &hk_create_game_drop, "net/CreateTemplateMiss")) {
+            if (!g_create_guard.install(g_api, g_owner, call, &hk_create_template, "net/CreateTemplateCall"))
+                g_create_miss.revoke();
+        } else {
+            logf(KILN_LOG_WARN, "net: the game's branch for a template it lacks could not be hooked (%s): no guard",
+                 g_create_miss.error() ? g_create_miss.error() : "?");
+        }
+        if (g_create_guard)
+            logf(KILN_LOG_INFO, "net: guard on the game's create path: %s", miss == call
+                     ? "a create of a template this game lacks is dropped, and its children"
+                     : "the game drops a create of a template it lacks, Kiln names it and drops its children");
     }
     if (g_create_guard) return;
-    // Client 27054636 (like server 27054986) tests the template itself and drops such a create on its own branch (sigdb
-    // net.create_game_drops): no crash, but nothing names the server mod; the guard's shape (sigdb net.client_guard) is
-    // the older reader's.
+    // A build the guard isn't ported to: one whose reader tests the template itself (sigdb net.create_game_drops) drops
+    // such a create on its own branch (no crash), but nothing names the server mod.
     if (feat("net.create_game_drops"))
         logf(KILN_LOG_INFO, "net: this game drops a create of a template it lacks by itself (its log: \"Could not find entity "
                             "template ...\"); Kiln's guard is not ported to this build: no line naming the server mod that adds it");

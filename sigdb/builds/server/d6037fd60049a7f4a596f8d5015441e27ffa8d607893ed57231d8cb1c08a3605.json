@@ -9,8 +9,8 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-12-01 (dev32; a coordinator-approved human mark): gu-final gate round 3 (Kiln f89bdd8, policy any) GREEN against a 26430253 baseline; then gu-recheck after gu-gems and gu-engine merged: Kiln 0.2.0-dev+20261201.028a1ad built from dev32/gu-27054986 (all 55 build stamps equal; bundled ShroudForge kiln.3075807 with this exe's profile), policy verified-only, the lab base save: the gate's 11 self-test mods GREEN with PASS/FAIL counts and masked FAIL lines identical to the 26430253 baseline (the lab world's usual: world 2, chat 2, items 2, gameplay 1, combat 1, spawn 1, content 1; registry proof 4 PASS; the first run missed settings-test's real-time daytime.speed window once, the second run was identical), the core resolved 923/924 symbols and 970/970 constants, SimStep hooked; gemforge-chest-test 52/0 and gems-forge-test 42/0 as on 26430253; kiln.engine selects enshrouded-server-27054986 and ShroudForge reads ecs::GameSettings and 97 Health entities through it; gems.craft, gems.payers, gems.sources, items.pide_options, gems.sockets, items.give_equip and content.level_guard available. Still off on this exe, each with a reason: tools.actions (add, remove) and tools.build_area (TerraformImpact's entry changed, the tools impact binding is not re-qualified); Gate ai.target writes and holds, CreatureRef.PreferTarget and the shelter's aggro clear (DynamicAggro is 0xaf0 bytes, kiln.world's ai.target codec checks 0xb20); kiln-set's SET catalog target combat_xp and Features().game_build (link time stamp 1796113531 is not in its tested builds); the markers catalog's map pair pending client 27054636; fishingDifficulty, removed by the game (setting and difficultyPresets row).",
   "declared": {
-    "symbols": 986,
-    "constants": 1023,
+    "symbols": 987,
+    "constants": 1024,
     "features": 254
   },
   "features": {
@@ -583,6 +583,7 @@
     "locks/LockPaid": "0xa6cf3",
     "net/CreateEntityReader": "0x6012f0",
     "net/CreateTemplateCall": "0x6014aa",
+    "net/CreateTemplateMiss": "0x601420",
     "net/MachineLogin": "0x7b93b0",
     "net/OnlineAllocPacket": "0x9dd300",
     "net/PacketPoolAlloc": "0x9dd390",
@@ -1394,6 +1395,7 @@
     "net/channel": "0xc",
     "net/channel.mode": "0x3",
     "net/create.entity": "0x3cc0",
+    "net/create.guid": "0x10",
     "net/create.parent": "0x3cd0",
     "net/gs.machine_count": "0x11",
     "net/gs.machines": "0x16a0",
@@ -3804,6 +3806,7 @@
         "@net.state_in_heap": "static",
         "net/CreateEntityReader": "static",
         "net/CreateTemplateCall": "static",
+        "net/CreateTemplateMiss": "static",
         "net/MachineLogin": "static",
         "net/OnlineAllocPacket": "static",
         "net/PacketPoolAlloc": "static",
@@ -3830,6 +3833,7 @@
         "net/channel": "static",
         "net/channel.mode": "static",
         "net/create.entity": "static",
+        "net/create.guid": "static",
         "net/create.parent": "static",
         "net/gs.machine_count": "static",
         "net/gs.machines": "static",

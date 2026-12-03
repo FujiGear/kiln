@@ -376,11 +376,22 @@ Marks: **[dump]** read from a crash dump, **[log]** real logs, **[dis]** read in
   `[ecs%c] Could not find entity template '%k' while processing a replication message. Are the game files corrupted?`
   and an empty result), so a missing template no longer reaches `net/CreateTemplateCall` (C2 `0x96848a`, r14 always a
   `TemplateInfo` there) and no longer crashes the client. The GUID moved from `xmm6` to the frame (`[rbp+0x10]`), the
-  entity and parent to `rbp+0x3cc0`, `rbp+0x3cd0`. The guard's shape is pinned by `@net.create_guard_shape` (the GUID in
-  `xmm6`, a miss falling into the call with r14 = 0): it fails on 27054636, so `net.client_guard` stays off there (kiln.log
-  says the game drops such creates itself; no line names the server mod) instead of reading `xmm6`. Porting it means a
-  hook on the game's miss branch to learn the dropped ids (children) and name the template. `markers.anchors.client`
-  reads only the frame there and resolves on both clients.
+  entity and parent to `rbp+0x3cc0`, `rbp+0x3cd0`. `markers.anchors.client` reads only the frame there and resolves on
+  both clients.
+- The guard on those readers (0.2.0-dev.32.14; clients 27054636, 27063612, 27093864, servers 27054986, 27094742 for
+  `lab_selftest`) **[dis]**: `net/CreateTemplateMiss` is the game's miss branch (C2 `0x968400`, reader + `0x130`; every
+  branch of the lookup that misses lands there: reader + `0xac`, `0xdd`, `0x15b`, `0x16b`, `0x173` and the loop's exit),
+  and a second mid hook there only reads: the entity from the frame and the GUID from `rbp + net/create.guid` (a capture
+  of the store `movdqa [rbp+0x10], xmm0`; the game's own line names the same `[rbp+0x10]`). It names the template once
+  per connection (`net: this game has no template ...`, as on 26430625) and records the id, so that the call
+  (`net/CreateTemplateCall`, reader + `0x1ba`) drops that create's children, resuming on the same failure branch (call +
+  `0x11`, unchanged; `xmm6` is saved before the call there, so that branch restores what it expects). Both hooks or
+  none. On 26430625's reader `net/CreateTemplateMiss` resolves at the call itself (the `xor r12d, r12d; mov r14, r12`
+  merge falls into it) and the guard works as before. `@net.create_guard_shape` now pins only what holds on both
+  readers (the call's result test, the failure branch's start); the per-shape facts moved to `net/CreateTemplateMiss`'s
+  two strategies. No branch lands inside 14 bytes of either hook site
+  (`tools/sigport/tests/test_net_client_guard.py`, all 7 builds). Not run in a game or a lab yet: a nettest guard lab on
+  server 27054986 or 27094742 would run it on the game's reader.
 
 | What follows a dropped create | What happens |
 |---|---|

@@ -8,8 +8,8 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1691,
-    "constants": 1680,
+    "symbols": 1692,
+    "constants": 1681,
     "features": 396
   },
   "features": {
@@ -203,7 +203,7 @@
     "models.cloth.readers": true,
     "mods.boot": true,
     "net.client": true,
-    "net.client_guard": false,
+    "net.client_guard": true,
     "net.client_ready": true,
     "net.client_take": true,
     "net.create_game_drops": true,
@@ -848,6 +848,7 @@
     "net/ClientReceive": "0x87b3f0",
     "net/CreateEntityReader": "0x968240",
     "net/CreateTemplateCall": "0x9683fa",
+    "net/CreateTemplateMiss": "0x968370",
     "net/MachineLogin": "0xe736b0",
     "net/ReplicationEnqueue": "0x9d38f0",
     "net/SendLoginResult": "0xe7a600",
@@ -2183,6 +2184,7 @@
     "net/channel.mode": "0x3",
     "net/client.server_sockets": "0x18",
     "net/create.entity": "0x3cc0",
+    "net/create.guid": "0x10",
     "net/create.parent": "0x3cd0",
     "net/gc.sockets": "0x180",
     "net/gs.machine_count": "0x11",
@@ -6167,7 +6169,7 @@
         "@net.client_read": "static",
         "@net.create_fields": "static",
         "@net.create_game_drops": "static",
-        "@net.create_guard_shape": "unresolved",
+        "@net.create_guard_shape": "static",
         "@net.machine_lookup": "static",
         "@net.machines": "static",
         "@net.player_state_map": "static",
@@ -6178,6 +6180,7 @@
         "net/ClientReceive": "static",
         "net/CreateEntityReader": "static",
         "net/CreateTemplateCall": "static",
+        "net/CreateTemplateMiss": "static",
         "net/MachineLogin": "static",
         "net/ReplicationEnqueue": "static",
         "net/SendLoginResult": "static",
@@ -6197,6 +6200,7 @@
         "net/channel.mode": "static",
         "net/client.server_sockets": "static",
         "net/create.entity": "static",
+        "net/create.guid": "static",
         "net/create.parent": "static",
         "net/gc.sockets": "static",
         "net/gs.machine_count": "static",
@@ -6217,7 +6221,7 @@
       },
       "features": {
         "net.client": "static",
-        "net.client_guard": "unresolved",
+        "net.client_guard": "static",
         "net.client_ready": "static",
         "net.client_take": "static",
         "net.create_game_drops": "static",
@@ -6227,10 +6231,6 @@
         "net.kick": "static",
         "net.players": "static",
         "net.withhold": "static"
-      },
-      "unresolved": {
-        "@net.create_guard_shape": "no match",
-        "net.client_guard": "needs @net.create_guard_shape"
       }
     },
     "npcai": {
