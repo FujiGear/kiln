@@ -27,6 +27,8 @@ pub mod game {
     pub const EMF_CHAIN: &str = "dinput8-chain.ini";
     pub const RECEIPT: &str = "kiln/.install.json";
     pub const BACKUPS: &str = "kiln/backups";
+    /// (0.2.0-dev.32.14) Kiln's core's save backups before a new game version's first start (`saves::new_build_dir`).
+    pub const NEW_BUILD_BACKUPS: &str = "kiln/backups/new-build";
     pub const STATE: &str = "kiln/state";
     pub const BOOT_JSON: &str = "kiln/state/boot.json";
     pub const MODS_JSON: &str = "kiln/state/mods.json";
