@@ -502,6 +502,11 @@ class ReleaseShText(unittest.TestCase):
         listed = [s for chunk in order for s in chunk.split()]
         self.assertEqual(listed, list(resume.NAMES))
 
+    def test_a_resume_that_reuses_nothing_starts_from_an_empty_build_folder(self):
+        wipe = self.at('if ((resume)) && ((${#reused[@]} == 0)); then\n  rm -rf -- "$KILN_OUT" && mkdir -p "$KILN_OUT"')
+        self.assertLess(self.at('resume_py plan --work'), wipe)
+        self.assertLess(wipe, self.at("if stage_run cook-tools; then"))
+
     def test_the_older_commit_is_never_named_the_way_the_publish_scripts_read_the_release_commit(self):
         line = next(l for l in self.text.splitlines() if "as built at" in l)
         self.assertNotIn("from commit", line)

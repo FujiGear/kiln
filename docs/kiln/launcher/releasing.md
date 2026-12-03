@@ -488,7 +488,9 @@ A stage cut off (it has `.started`: a signal, a crash) may have left a half-writ
 takes it for done, so its intermediate build folders go before it runs again: the cook tools' `$KILN_OUT/soundcook`; the
 runtime's whole `$KILN_OUT` (every later stage is built again anyway; the netcoredbg download is put back); the SDK's
 and the samples' `$KILN_OUT/dotnet`. A clean failure (`.failed`) leaves its build folders consistent: they stay, and
-the build goes on from them. Cargo, CMake and MSBuild then rebuild what changed. `--out` is this work folder's own
+the build goes on from them. Cargo, CMake and MSBuild then rebuild what changed. When the plan reuses nothing (another
+version, toolchain or option, an export made anew), `$KILN_OUT` starts empty as in a run without `--resume`, so no
+file of another build is taken. `--out` is this work folder's own
 (`<work>/stamps/out`), so `--resume` needs no `--force` for it; the folder stage empties it before it writes it.
 
 **A fix commit.** The usual case: the build stopped on something that needs a change in the repository. Commit it and

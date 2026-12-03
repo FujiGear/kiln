@@ -751,7 +751,13 @@ done <"$stamps/plan.tsv"
 # folders that an incremental build would take as done: those folders go, as in a new run. (A clean failure, through
 # die, leaves <stage>.failed and its build folders are consistent.) The runtime's are most of $KILN_OUT: every later stage
 # is built again too, and the stages before it keep their files outside $KILN_OUT.
-if ((resume)); then
+# Nothing to reuse (another version, toolchain or option; an export made anew): the build folder goes, as in a run
+# without --resume, so no file of another build is taken.
+if ((resume)) && ((${#reused[@]} == 0)); then
+  rm -rf -- "$KILN_OUT" && mkdir -p "$KILN_OUT"
+  seed "netcoredbg-$nc-win64.zip" "$KILN_OUT/vscode/netcoredbg/$nc/netcoredbg-win64.zip"
+  note "resume: no stage to reuse: the build folder $KILN_OUT starts empty, as in a new run"
+elif ((resume)); then
   while read -r st; do
     case $st in
       cook-tools) rm -rf -- "$KILN_OUT/soundcook" ;;
