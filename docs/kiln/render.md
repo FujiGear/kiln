@@ -283,7 +283,9 @@ if (_found is { State: OutlineState.Waiting, Reason: OutlineReason.NoModel }) Hu
 | `Pulse` | the colour breathes (1.2 s period, 40 % to 100 % brightness) |
 | `Priority` | among mods' outlines on the same entity: the highest wins; on a tie, the newest. When more than two colours are in use, the colours of the highest-priority outlines keep the two groups |
 | `Duration` | null (the default): until disposed. Otherwise above zero and at most `uint.MaxValue` ms (`ArgumentOutOfRangeException`) |
-| `ThroughWalls` | (0.2.0-dev.30.5, mod API 0.2.14) also seen through walls: Kiln draws its own screen-space silhouette on its UI layer every frame, a hull of a box about 1.2 m wide and high at the entity's position, projected with the camera world labels use, as an outline plus a soft fill in `Color`, breathing with `Pulse`, ending with the outline. Row `ui.world_outline.through_walls` (`Ui.World.ThroughWallsAvailable`); asking while it is off throws `KilnUnavailableException` with that row's reason. Only a `Shown` outline draws a silhouette; suppression and priority follow the normal outline |
+| `ThroughWalls` | (0.2.0-dev.30.5, mod API 0.2.14) also seen through walls: Kiln draws its own screen-space silhouette on its UI layer every frame, projected with the camera world labels use, as a soft halo, a soft fill and an edge in `Color`, breathing with `Pulse`, ending with the outline. Its shape is `Silhouette`'s. Row `ui.world_outline.through_walls` (`Ui.World.ThroughWallsAvailable`); asking while it is off throws `KilnUnavailableException` with that row's reason. Only a `Shown` outline draws a silhouette; suppression and priority follow the normal outline |
+| `Silhouette` | (since 0.2.0-dev.32.13) the through-walls silhouette's shape; no effect without `ThroughWalls`. `SilhouetteShape.Auto` (the default): the hull of the entity's own model, placed, turned and scaled as the game draws it, and the box while that shape is not known (being read, a model Kiln cannot read, or the row `ui.world_outline.mesh` off). `Box`: always the box, about 1.2 m wide and high at the entity's position (the look before 0.2.0-dev.32.13). `Mesh`: only the model's shape, nothing while it is not known; asking for it while `Ui.World.MeshSilhouettesAvailable` is false throws `KilnUnavailableException` with the row's reason |
+| `GlowIntensity` | (since 0.2.0-dev.32.13) how strongly the silhouette glows: its halo, fill and edge at this share of `Color`'s alpha. Above 0 and at most 1 (`ArgumentOutOfRangeException`), default 1. The game's highlight on the model is not changed |
 
 ### States
 `WorldOutline.State` and `Reason` ask kiln.render at each read. `Active` is `State != Ended`. `ColorShared`: a
@@ -298,6 +300,22 @@ third colour is in use and this one shows with the nearest other colour.
 
 A waiting outline takes over when the reason goes away (the winner ends, the model streams in, the cursor moves on).
 
+`WorldOutline.SilhouetteShown` (since 0.2.0-dev.32.13) is the through-walls silhouette the latest overlay frame drew:
+`Mesh`, `Box`, or null for none. `SilhouetteReason` says why it was not drawn as asked: `None` (it was), `NotThroughWalls`,
+`OutlineNotShown` (the outline waits, the game's highlight shows, or it ended), `ShapePending` (the model's shape is being
+read: a client step or a few frames; `Auto` shows the box meanwhile), `NoMeshShape` (Kiln cannot read this model's shape;
+`Auto` shows the box), `MeshUnavailable` (the row `ui.world_outline.mesh` is off; `Auto` shows the box) or `NotInView`
+(the camera or the position is not known, or the shape is behind the camera or off the screen).
+```csharp
+// Find-style: a found chest pulses gold, seen through walls in its own shape
+var found = Ui.World.Outline(chest, new OutlineOptions
+{
+    Pulse = true, Duration = TimeSpan.FromSeconds(30),
+    ThroughWalls = Ui.World.ThroughWallsAvailable,   // Silhouette = Auto: the chest's shape, the box until it is known
+    GlowIntensity = 0.8f,
+});
+```
+
 ### Limits
 - **Two colours at once.** Kiln uses two of the game's highlight groups, Group1 and Group2, and colours them itself.
   Each distinct (colour, pulse) pair in use takes one; a third pair shares the group whose colour is nearest
@@ -311,19 +329,31 @@ A waiting outline takes over when the reason goes away (the winner ends, the mod
 - **Through walls is Kiln's own silhouette.** The game draws its highlight with the model, so what stands in front of
   the entity hides it. `ThroughWalls` (0.2.0-dev.30.5) adds a screen-space silhouette instead: kiln.render v3 reads the
   entity's position (its RenderTransform, as world labels do) for that request at each client step (`outline_info`'s
-  position, `KILN_RENDER_OUTLINE_THROUGH_WALLS`), Kiln.Ui projects a box at it and draws the hull over everything. It is a
-  box, not the model's shape (a mesh-shaped silhouette needs a pass inside the game's renderer: not planned), and it shows
-  where the model is in view too, next to the game's highlight. Nothing is drawn while the camera or the position is not
-  known, or a corner is behind the camera. The silhouette follows the native outline's suppression and winner: only
+  position, `KILN_RENDER_OUTLINE_THROUGH_WALLS`), Kiln.Ui projects a box at it and draws the hull over everything. It
+  shows where the model is in view too, next to the game's highlight. Nothing is drawn while the camera or the position
+  is not known, or a point is behind the camera.
+- **The model's shape (since 0.2.0-dev.32.13).** For a shown through-walls outline, kiln.render v5 also reads the
+  entity's model instance as the renderer holds it, once per client step: its pose and its model (the in-memory
+  `keen::RenderModel`; sigdb feature `ui.world_outline.mesh` says where an instance keeps them, kiln.types gives every
+  layout by name). Kiln.Ui decodes the model's positions once per model from its render data (the first LOD, 21-bit
+  quantized positions; read from the game's content files on a worker, never on a frame), keeps its support points in 98
+  directions, and every frame places them with the pose and draws their hull: the outline of the model's convex shape,
+  turned and scaled as the game draws it. The managed cache retains at most 256 models, evicting completed,
+  least-recently used entries; one worker handles at most eight queued/active decodes, with a resident blob of at most
+  64 MiB. No file read, decode or worker join runs on a game/render thread. Failed reads can retry after five seconds.
+  Leaving a world or unloading the last through-walls user retires queued work without waiting; work already reading
+  cannot repopulate the retired cache. Native heads are also bounded to 256 targets; additional targets keep the box
+  in `Auto`. Concave parts (the space under an arch, between a table's legs) are filled. An unsupported position format
+  in any first-LOD mesh, an invalid/truncated vertex group or a mesh that cannot form a visible hull makes `Auto` keep
+  the old box, never a partial silhouette. Render data that is not resident has no mesh shape (`NoMeshShape`). A guarded
+  game-memory read fault switches only mesh silhouettes off (`ui.world_outline.mesh`, reason `faulted`); regular
+  outlines and their boxes keep working. The approach follows
+  GreeneyeDS' Quick Deposit and Find (MIT), whose "smooth silhouettes" draw the same hull ([CREDITS.md](../../CREDITS.md)).
+  Not yet seen in a running game client. The silhouette follows the native outline's suppression and winner: only
   `Shown` draws, never `Waiting` or `GameHighlight`. Turning outlines off hides it too. New requests are refused with
   the `ui.world_outline.through_walls` capability's reason when that row is unavailable; existing requests draw no
   silhouette until it returns. Expiry, despawn, leaving the world and mod unload retire the silhouette automatically,
   without the mod reading `State` or disposing an ended handle.
-- **Client check:** outline an entity behind a wall with `ThroughWalls = true`: its box silhouette should show. Turn
-  outlines off: it should disappear. With two requests on that entity, only the highest-priority/newest winner should
-  draw; remove the winner and the waiting request should take over. Let a short duration expire, despawn the entity,
-  or unload the mod: the silhouette should disappear without a state read. A missing through-walls capability should
-  refuse the request with its reason, while a normal outline can still be requested if its own capability is available.
 - **Many at once.** Kiln reads up to 64 entities' models per client step, so a batch of hundreds lights up over a few
   steps. A model that is remade (or hidden) is noticed at the next step; one that appears later (streamed in, shown
   again) is found within 16 steps.
@@ -345,6 +375,8 @@ Every function works on any thread.
 | `outline_remove(handle)` | ends one request |
 | `outline_clear(owner)` | ends every request of the owner; call it when your plugin unloads |
 | `outline_status(out)` | `KilnRenderOutlineStatus`: available, hooks in, the player's setting, counts, and `detail` (why it is off, in words) |
+| `outline_shape(handle, out, head, cap)` | (v5, since 0.2.0-dev.32.13; check `header.size >= offsetof(KilnRenderApi, outline_shape_status) + sizeof(void*)`) a shown `THROUGH_WALLS` request's model shape: `KilnRenderOutlineShape` `state` (`KILN_RENDER_SHAPE_OK`, `_NONE`, `_OFF`, `_UNREADABLE`), the client `step`, the instance's `position` (metres), `rotation` (x y z w) and `scale`, `model_key` (changes with the instance's model) and `head_bytes`. With `head` non-NULL it also copies the model head: the `keen::RenderModel` as the game holds it, through the end of its root, `meshes` and `lods` (read it with kiln.types); `KILN_ERR_BUFFER_TOO_SMALL` when `cap` is short. Call it with `head` NULL per frame and read the head again when `model_key` changes |
+| `outline_shape_status(out)` | `KilnRenderShapeStatus`: `available`, the shapes read at the latest step, heads copied, and `detail` (why shapes are off) |
 ```c
 const KilnRenderApi* r = api->service(S(KILN_RENDER_SERVICE), 1);
 if (r && r->header.size >= offsetof(KilnRenderApi, outline_status) + sizeof(void*)) {

@@ -1115,6 +1115,7 @@ internal static partial class KilnApis
         "P:Kiln.Ui.GameCompass.Available=ui.game_compass", // [CapabilityGuard("ui.game_compass")]
         "P:Kiln.Ui.GameHints.Available=ui.game_hints", // [CapabilityGuard("ui.game_hints")]
         "P:Kiln.Ui.ItemIconsAvailable=kiln.assets", // via Kiln.ResourceStore.HasTextureRgba
+        "P:Kiln.Ui.World.MeshSilhouettesAvailable=ui.world_outline.mesh", // Is("ui.world_outline.mesh")
         "P:Kiln.Ui.World.OutlinesAvailable=ui.world_outline", // Is("ui.world_outline")
         "P:Kiln.Ui.World.ThroughWallsAvailable=ui.world_outline.through_walls", // Is("ui.world_outline.through_walls")
         "P:Kiln.UiGameLook.Available=kiln.ui.theme", // via Kiln.ThemeNative.Available

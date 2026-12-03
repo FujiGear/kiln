@@ -29,6 +29,8 @@ KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRende
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL outline_shape(KilnHandle, KilnRenderOutlineShape*, void*, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus*) { return KILN_ERR_UNAVAILABLE; }
 }
 
 int main() {
@@ -92,7 +94,8 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
-    assert(kTable.header.size == 160 && kTable.header.version == 4 && kTable.text_styled);
+    assert(kTable.header.size == 176 && kTable.header.version == 5 && kTable.text_styled && kTable.outline_shape &&
+           kTable.outline_shape_status);
     assert(kTable.text_styled(1, 100, 200, "hi", 0, 0) == KILN_ERR_WRONG_THREAD);
     kui::drawing = true;
     auto* d = ImGui::GetBackgroundDrawList();

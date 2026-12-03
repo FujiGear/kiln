@@ -13,6 +13,9 @@
 //  ModelCache  which entities' model handles the client Pre reads again this step (kiln.world's verified reads are
 //          not free): new ones, stale ones, and each one once per kModelRefreshSteps steps, within a budget per step.
 //  palette the colour the renderer gets for one of Kiln's groups this frame (the render thread).
+//  shapes  (kiln.render v5, 0.2.0-dev.32.13) a through-walls request's model shape: read_shape copies the model instance's
+//          pose and its model head through a MemIo (outline.cpp's guarded reads, a fake in the host test) with the layout
+//          sigdb and kiln.types give for the build; the Book keeps the latest per entity and answers outline_shape.
 // No windows.h, no game memory.
 #pragma once
 #include <algorithm>
@@ -21,6 +24,7 @@
 #include <cstring>
 #include <deque>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <string_view>
 #include <unordered_map>
@@ -108,6 +112,7 @@ struct Target {
     KilnEntity entity = 0;
     uint32_t model = 0;  // keen::ecs::ModelComponent.modelHandle; 0 = none known
     uint8_t group = 0;
+    bool wall = false;   // a live THROUGH_WALLS request names the entity: the stage reads its shape (v5)
 };
 struct Plan {
     uint64_t generation = 0;
@@ -214,6 +219,144 @@ inline uint64_t apply(RendererIo& io, uintptr_t renderer, const Plan& plan, Appl
     return models.size();
 }
 
+// ---- mesh shapes of through-walls requests (kiln.render v5, 0.2.0-dev.32.13) ----
+inline constexpr uint32_t kMaxHead = 64 * 1024;  // Kiln's maximum model/pose allocation and instance/resource displacement
+inline constexpr uint32_t kMaxArray = 4096;
+inline constexpr size_t kMaxShapes = 256;  // native model heads retained; other targets keep the box
+
+// Where a model instance's shape is, per build. sigdb (feature ui.world_outline.mesh, read as GreeneyeDS' Quick Deposit
+// and Find reach it, MIT): the instance's resource, the resource's model (the in-memory keen::RenderModel) and the
+// instance's pose (a keen::WorldTransform). kiln.types by name: everything inside the model and the pose. 0 = unknown.
+struct ShapeLayout {
+    int64_t inst_resource = 0, res_model = 0, inst_pose = 0;  // sigdb outline/inst.resource, res.model, inst.pose
+    uint32_t model_size = 0;                                  // keen::RenderModel
+    uint64_t meshes = 0, lods = 0;                            // its BlobArray fields meshes and lods
+    uint32_t mesh_size = 0, lod_size = 0;                     // keen::RenderModelMesh, keen::RenderModelLod
+    uint32_t pose_size = 0;                                   // keen::WorldTransform
+    uint64_t pos[3] = {}, rot[4] = {}, scl[3] = {};           // in the pose: position.x/y/z (32.32 fixed metres),
+                                                              // orientation.x/y/z/w, scale.x/y/z (f32)
+    bool ok() const {
+        const auto fits = [](uint64_t at, uint64_t n, uint32_t size) { return at <= size && n <= size - at; };
+        if (inst_resource <= 0 || inst_resource > kMaxHead || res_model < 0 || res_model > kMaxHead ||
+            inst_pose < 0 || inst_pose > kMaxHead || !model_size || model_size > kMaxHead ||
+            !mesh_size || mesh_size > kMaxHead || !lod_size || lod_size > kMaxHead || !pose_size || pose_size > kMaxHead ||
+            !fits(meshes, sizeof(int32_t) + sizeof(uint32_t), model_size) ||
+            !fits(lods, sizeof(int32_t) + sizeof(uint32_t), model_size)) return false;
+        for (uint64_t at : pos) if (!fits(at, sizeof(int64_t), pose_size)) return false;
+        for (uint64_t at : rot) if (!fits(at, sizeof(float), pose_size)) return false;
+        for (uint64_t at : scl) if (!fits(at, sizeof(float), pose_size)) return false;
+        return true;
+    }
+};
+
+// Game memory as read_shape sees it: false when the bytes cannot be read (outline.cpp: a structured-exception guard).
+struct MemIo {
+    virtual ~MemIo() = default;
+    virtual bool read(uintptr_t at, void* out, size_t n) = 0;
+};
+
+// The length of a model's head (its root struct and its meshes and lods arrays) from the root's bytes; 0 when an array
+// is not inside the bounds Kiln reads. A BlobArray is {i32 offset from the field itself, u32 count}.
+inline uint32_t head_span(const uint8_t* root, const ShapeLayout& l) {
+    if (!root || !l.ok()) return 0;
+    uint64_t end = l.model_size;
+    auto array = [&](uint64_t field, uint32_t elem) {
+        int32_t rel = 0;
+        uint32_t count = 0;
+        std::memcpy(&rel, root + field, sizeof rel);
+        std::memcpy(&count, root + field + sizeof rel, sizeof count);
+        if (!count) return true;
+        if (rel <= 0 || count > kMaxArray) return false;
+        end = std::max<uint64_t>(end, field + static_cast<uint64_t>(rel) + uint64_t{count} * elem);
+        return true;
+    };
+    if (!array(l.meshes, l.mesh_size) || !array(l.lods, l.lod_size)) return 0;
+    return end <= kMaxHead ? static_cast<uint32_t>(end) : 0;
+}
+
+inline uint64_t fnv1a64(const uint8_t* p, size_t n) {
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
+    return h;
+}
+
+// One entity's shape at a client step.
+struct Shape {
+    uint32_t state = KILN_RENDER_SHAPE_NONE;
+    uint32_t step = 0;
+    double pos[3] = {};
+    float rot[4] = {0, 0, 0, 1};
+    float scale[3] = {1, 1, 1};
+    uint64_t key = 0;
+    std::shared_ptr<const std::vector<uint8_t>> head;
+};
+
+// The stage's memory per entity (the world's thread only): the model it copied last and that model's root bytes, so a
+// head is copied again only when the instance names another model or the model's root changed.
+struct HeadCache {
+    uintptr_t model = 0;
+    std::vector<uint8_t> root;
+    std::shared_ptr<const std::vector<uint8_t>> head;
+    uint64_t key = 0;
+};
+
+// Reads the shape of the model instance at 'inst' into 'out' (state OK or UNREADABLE). 'copied' is set when the head was
+// copied (not taken from 'cache').
+inline void read_shape(MemIo& io, const ShapeLayout& l, uintptr_t inst, HeadCache& cache, Shape& out,
+                       bool* copied = nullptr, bool* faulted = nullptr) {
+    if (copied) *copied = false;
+    if (faulted) *faulted = false;
+    out = {};
+    out.state = KILN_RENDER_SHAPE_UNREADABLE;
+    if (!l.ok()) { if (faulted) *faulted = true; return; }
+    const auto read = [&](uintptr_t base, uint64_t off, void* dst, size_t n) {
+        const bool valid = base && off <= UINTPTR_MAX - base && n <= UINTPTR_MAX - (base + off);
+        if (valid && io.read(base + static_cast<uintptr_t>(off), dst, n)) return true;
+        if (faulted) *faulted = true;
+        return false;
+    };
+    uintptr_t res = 0, model = 0;
+    if (!inst || !read(inst, l.inst_resource, &res, sizeof res) || !res ||
+        !read(res, l.res_model, &model, sizeof model) || !model) return;
+    std::vector<uint8_t> pose(l.pose_size);
+    if (!read(inst, l.inst_pose, pose.data(), pose.size())) return;
+    for (int k = 0; k < 3; ++k) {
+        int64_t fixed = 0;
+        std::memcpy(&fixed, pose.data() + l.pos[k], sizeof fixed);
+        out.pos[k] = static_cast<double>(fixed) * (1.0 / 4294967296.0);
+    }
+    for (int k = 0; k < 4; ++k) std::memcpy(&out.rot[k], pose.data() + l.rot[k], sizeof(float));
+    for (int k = 0; k < 3; ++k) std::memcpy(&out.scale[k], pose.data() + l.scl[k], sizeof(float));
+    // the bounds kiln.markers and the positions check (metres), a unit rotation and a plausible scale (as GreeneyeDS checks)
+    auto in = [](double v, double lo, double hi) { return v == v && v >= lo && v <= hi; };
+    if (!in(out.pos[0], -1000, 12000) || !in(out.pos[1], -1000, 5000) || !in(out.pos[2], -1000, 12000)) return;
+    double norm = 0;
+    for (float q : out.rot) {
+        if (!std::isfinite(q)) return;
+        norm += double(q) * q;
+    }
+    if (std::fabs(norm - 1) > 0.02) return;
+    for (float v : out.scale)
+        if (!std::isfinite(v) || std::fabs(v) > 20) return;
+    std::vector<uint8_t> root(l.model_size);
+    if (!read(model, 0, root.data(), root.size())) return;
+    if (!(cache.model == model && cache.head && cache.root == root)) {
+        const uint32_t span = head_span(root.data(), l);
+        if (!span) return;
+        auto head = std::make_shared<std::vector<uint8_t>>(span);
+        if (!read(model, 0, head->data(), head->size())) return;
+        if (std::memcmp(head->data(), root.data(), root.size()) != 0) return;  // it changed under the read: the next step
+        cache.model = model;
+        cache.root = std::move(root);
+        cache.key = fnv1a64(head->data(), head->size());
+        cache.head = std::move(head);
+        if (copied) *copied = true;
+    }
+    out.head = cache.head;
+    out.key = cache.key;
+    out.state = KILN_RENDER_SHAPE_OK;
+}
+
 // The requests. Every member takes the lock; plan() and the ends run on the main thread, the rest anywhere.
 class Book {
 public:
@@ -288,6 +431,48 @@ public:
     void keep_positions(const std::vector<KilnEntity>& wall) {
         std::lock_guard lk(mu_);
         std::erase_if(positions_, [&](const auto& kv) { return !std::binary_search(wall.begin(), wall.end(), kv.first); });
+    }
+
+    // ---- shapes of through-walls requests (v5, 0.2.0-dev.32.13) ----
+    // The shapes the stage read at its latest step (entity -> shape); entities it did not read have none.
+    void set_shapes(std::unordered_map<KilnEntity, Shape> shapes) {
+        std::lock_guard lk(mu_);
+        std::erase_if(shapes, [&](const auto& kv) {
+            return std::none_of(live_.begin(), live_.end(), [&](const Request& r) {
+                return r.entity == kv.first && (r.flags & KILN_RENDER_OUTLINE_THROUGH_WALLS);
+            });
+        });
+        shapes_ = std::move(shapes);
+    }
+    size_t shape_count() const {
+        std::lock_guard lk(mu_);
+        return shapes_.size();
+    }
+    // outline_shape: the request's shape; 'off' when mesh shapes are off on this build. head NULL: the record only.
+    KilnResult shape(KilnHandle h, KilnRenderOutlineShape* out, void* head, uint32_t cap, bool off) const {
+        std::lock_guard lk(mu_);
+        const Request* r = find_any(h);
+        if (!r) return KILN_ERR_NOT_FOUND;
+        if (!(r->flags & KILN_RENDER_OUTLINE_THROUGH_WALLS) || r->state != KILN_RENDER_OUTLINE_SHOWN) return KILN_OK;
+        if (off) {
+            out->state = KILN_RENDER_SHAPE_OFF;
+            return KILN_OK;
+        }
+        const auto it = shapes_.find(r->entity);
+        if (it == shapes_.end()) return KILN_OK;
+        const Shape& sh = it->second;
+        out->state = sh.state;
+        out->step = sh.step;
+        if (sh.state != KILN_RENDER_SHAPE_OK || !sh.head) return KILN_OK;
+        out->head_bytes = static_cast<uint32_t>(sh.head->size());
+        out->model_key = sh.key;
+        for (int k = 0; k < 3; ++k) out->position[k] = sh.pos[k];
+        for (int k = 0; k < 4; ++k) out->rotation[k] = sh.rot[k];
+        for (int k = 0; k < 3; ++k) out->scale[k] = sh.scale[k];
+        if (!head) return KILN_OK;
+        if (cap < sh.head->size()) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(head, sh.head->data(), sh.head->size());
+        return KILN_OK;
     }
 
     KilnResult remove(KilnHandle h) {
@@ -366,7 +551,11 @@ public:
             auto [it, fresh] = win.try_emplace(live_[i].entity, i);
             if (!fresh && better(live_[i], live_[it->second])) it->second = i;
         }
-        for (Request& r : live_) r.group = r.merged = 0;
+        std::unordered_set<KilnEntity> walls;  // entities a live THROUGH_WALLS request names (their shapes are read)
+        for (Request& r : live_) {
+            r.group = r.merged = 0;
+            if (r.flags & KILN_RENDER_OUTLINE_THROUGH_WALLS) walls.insert(r.entity);
+        }
         if (setting == kOff) {
             for (Request& r : live_) set_state(r, KILN_RENDER_OUTLINE_WAITING, KILN_RENDER_OUTLINE_SWITCHED_OFF);
             last_[0] = last_[1] = Slot{};
@@ -426,7 +615,7 @@ public:
             const auto m = models.find(e);
             const uint32_t model = m == models.end() ? 0 : m->second;
             p.index.emplace(e, p.targets.size());
-            p.targets.push_back({e, model, kGroups[pf->slot]});
+            p.targets.push_back({e, model, kGroups[pf->slot], walls.count(e) > 0});
             plan_entities_.push_back(e);
             if (!model) set_state(r, KILN_RENDER_OUTLINE_WAITING, KILN_RENDER_OUTLINE_NO_MODEL);
             else if (r.state != KILN_RENDER_OUTLINE_SHOWN && r.state != KILN_RENDER_OUTLINE_GAME)
@@ -512,6 +701,10 @@ private:
         r.reason = reason;
         r.group = r.merged = 0;
         live_.erase(live_.begin() + static_cast<ptrdiff_t>(i));
+        if ((r.flags & KILN_RENDER_OUTLINE_THROUGH_WALLS) &&
+            std::none_of(live_.begin(), live_.end(), [&](const Request& other) {
+                return other.entity == r.entity && (other.flags & KILN_RENDER_OUTLINE_THROUGH_WALLS);
+            })) shapes_.erase(r.entity);
         ended_.push_back(r);
         while (ended_.size() > kEndedKeep) ended_.pop_front();
     }
@@ -528,6 +721,7 @@ private:
         uint32_t step;
     };
     std::unordered_map<KilnEntity, Pos> positions_;  // through-walls requests' entities (0.2.0-dev.30.5)
+    std::unordered_map<KilnEntity, Shape> shapes_;   // their shapes at the stage's latest step (0.2.0-dev.32.13)
     std::vector<Request> live_;
     std::deque<Request> ended_;
     Slot last_[2];

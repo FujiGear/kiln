@@ -55,11 +55,30 @@ Kiln.GameHudResult.Ok.get -> bool
 Kiln.GameHudResult.Ok.init -> void
 Kiln.GameHudResult.Reason.get -> string!
 Kiln.GameHudResult.Reason.init -> void
+Kiln.OutlineOptions.GlowIntensity.get -> float
+Kiln.OutlineOptions.GlowIntensity.init -> void
+Kiln.OutlineOptions.Silhouette.get -> Kiln.SilhouetteShape
+Kiln.OutlineOptions.Silhouette.init -> void
+Kiln.SilhouetteReason
+Kiln.SilhouetteReason.MeshUnavailable = 5 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.NoMeshShape = 4 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.None = 0 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.NotInView = 6 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.NotThroughWalls = 1 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.OutlineNotShown = 2 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.ShapePending = 3 -> Kiln.SilhouetteReason
+Kiln.SilhouetteShape
+Kiln.SilhouetteShape.Auto = 0 -> Kiln.SilhouetteShape
+Kiln.SilhouetteShape.Box = 1 -> Kiln.SilhouetteShape
+Kiln.SilhouetteShape.Mesh = 2 -> Kiln.SilhouetteShape
 Kiln.Ui.GameCompass
 Kiln.Ui.GameHints
+Kiln.WorldOutline.SilhouetteReason.get -> Kiln.SilhouetteReason
+Kiln.WorldOutline.SilhouetteShown.get -> Kiln.SilhouetteShape?
 const Kiln.Ui.GameCompass.Capability = "ui.game_compass" -> string!
 const Kiln.Ui.GameHints.Capability = "ui.game_hints" -> string!
 const Kiln.Ui.GameHints.MaxShown = 8 -> int
+const Kiln.Ui.World.MeshSilhouetteCapability = "ui.world_outline.mesh" -> string!
 override Kiln.GameCompassPlace.GetHashCode() -> int
 override Kiln.GameHudResult.GetHashCode() -> int
 static Kiln.GameCompassPlace.operator !=(Kiln.GameCompassPlace left, Kiln.GameCompassPlace right) -> bool
@@ -77,6 +96,7 @@ static Kiln.Ui.GameHints.Clear() -> void
 static Kiln.Ui.GameHints.Remove(string! id) -> bool
 static Kiln.Ui.GameHints.Set(string! id, Kiln.GameHint! hint) -> Kiln.GameHudResult
 static Kiln.Ui.GameHints.UnavailableReason.get -> string!
+static Kiln.Ui.World.MeshSilhouettesAvailable.get -> bool
 ~override Kiln.GameCompassPlace.Equals(object obj) -> bool
 ~override Kiln.GameCompassPlace.ToString() -> string
 ~override Kiln.GameHudResult.Equals(object obj) -> bool

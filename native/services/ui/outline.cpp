@@ -14,6 +14,10 @@
 //  - the stage (the world's thread, inside dynamic_render_model, which holds the RenderScene): outline_core's apply with
 //    the game's Instance and SetGroups, once per client step (and, with mods first, again in each slice that holds an
 //    outlined entity).
+//  - (kiln.render v5, 0.2.0-dev.32.13) the shapes of through-walls requests: in the same stage, the model instance of each
+//    entity a THROUGH_WALLS request names (sigdb feature ui.world_outline.mesh: the instance's resource, its model and
+//    its pose, as GreeneyeDS' Quick Deposit and Find read them) with kiln.types' layouts of keen::RenderModel and
+//    keen::WorldTransform; outline_core.h read_shape. Kiln.Ui decodes and draws them (UiMeshSilhouette.cs).
 // RE: docs/re/client-render.md "Highlight groups (outlines)". The approach follows GreeneyeDS' Quick Deposit and Find
 // (MIT, CREDITS.md); Kiln adds nothing at a fixed offset: every address and offset comes from sigdb for this build.
 #include <windows.h>
@@ -29,6 +33,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "kiln_game_enum.hpp"  // kiln.types by name: the model's and the pose's layouts (shapes, v5)
 #include "kiln_hook.hpp"
 #include "outline_core.h"
 #include "safetyhook.hpp"  // safetyhook::Context: the palette hooks' register view
@@ -54,6 +59,21 @@ uintptr_t g_sites[4] = {};
 const char* const kSiteNames[4] = {"outline/Palette0.Group1", "outline/Palette0.Group2", "outline/Palette1.Group1",
                                    "outline/Palette1.Group2"};
 bool g_resolved = false;
+// mesh shapes (v5): sigdb's three constants (plugin main), kiln.types' layouts (at the first use, kiln.types loads later)
+kout::ShapeLayout g_shape_layout;
+bool g_shape_sigdb = false;
+std::atomic<int> g_shape_phase{0};  // 0 not resolved yet, 1 ready, 2 off (g_shape_detail says why)
+std::mutex g_shape_mu;              // resolving, g_shape_detail
+std::string g_shape_detail = "the game's model instances are not found on this build (feature ui.world_outline.mesh off)";
+struct Heads {
+    uint64_t session = 0;
+    std::unordered_map<KilnEntity, kout::HeadCache> entries;  // the world's thread only
+};
+// Main can retire the old world's/last owner's heads without touching a map in use by the stage.
+std::atomic<std::shared_ptr<Heads>> g_heads{std::make_shared<Heads>()};
+std::atomic<bool> g_shape_fault{false};
+bool g_was_live = false;  // main thread
+std::atomic<uint64_t> g_head_reads{0};
 
 // ---- state ----
 enum Phase : int { kIdle = 0, kHooking = 1, kReady = 2, kFailed = 3 };
@@ -163,6 +183,126 @@ bool seh_set(uintptr_t renderer, const Span* h, const Span* g) {
     }
 }
 
+bool seh_copy(uintptr_t at, void* out, size_t n) {
+    __try {
+        std::memcpy(out, reinterpret_cast<const void*>(at), n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Validate every page before dereferencing a sigdb-derived pointer. SEH still covers a mapping changing after the query.
+struct GameMem final : kout::MemIo {
+    bool read(uintptr_t at, void* out, size_t n) override {
+        if (!at || !n || n > kout::kMaxHead || n > UINTPTR_MAX - at) return false;
+        const uintptr_t end = at + n;
+        for (uintptr_t p = at; p < end;) {
+            MEMORY_BASIC_INFORMATION mbi{};
+            if (VirtualQuery(reinterpret_cast<const void*>(p), &mbi, sizeof mbi) != sizeof mbi ||
+                mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS))) return false;
+            const DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                                   PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+            if (!(mbi.Protect & readable)) return false;
+            const uintptr_t base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+            if (mbi.RegionSize > UINTPTR_MAX - base || base + mbi.RegionSize <= p) return false;
+            p = base + mbi.RegionSize;
+        }
+        return seh_copy(at, out, n);
+    }
+};
+
+// kiln.types' layouts for the shapes, once kiln.types is here (any thread). True when shapes can be read.
+bool shapes_ready() {
+    const int phase = g_shape_phase.load();
+    if (phase) return phase == 1;
+    std::lock_guard lk(g_shape_mu);
+    if (g_shape_phase.load()) return g_shape_phase.load() == 1;
+    if (!g_shape_sigdb) {
+        g_shape_phase.store(2);
+        return false;
+    }
+    const KilnTypesApi* t = kiln::game_enum::types(g_api);
+    if (!t) {  // kiln.types loads after some services: asked again at the next use
+        g_shape_detail = "kiln.types is not loaded (yet)";
+        return false;
+    }
+    using kiln::game_enum::field;
+    kout::ShapeLayout& l = g_shape_layout;
+    uint64_t off = 0, pos = 0, rot = 0, scl = 0;
+    uint32_t sz = 0;
+    const char* missing = nullptr;
+    auto need = [&](bool ok, const char* what) {
+        if (!ok && !missing) missing = what;
+    };
+    l.model_size = kiln::game_enum::type_size(t, "keen::RenderModel");
+    l.mesh_size = kiln::game_enum::type_size(t, "keen::RenderModelMesh");
+    l.lod_size = kiln::game_enum::type_size(t, "keen::RenderModelLod");
+    l.pose_size = kiln::game_enum::type_size(t, "keen::WorldTransform");
+    need(l.model_size && l.mesh_size && l.lod_size && l.pose_size, "keen::RenderModel, RenderModelMesh, RenderModelLod or WorldTransform");
+    need(field(t, "keen::RenderModel", "meshes", &l.meshes, &sz), "keen::RenderModel.meshes");
+    need(field(t, "keen::RenderModel", "lods", &l.lods, &sz), "keen::RenderModel.lods");
+    need(field(t, "keen::WorldTransform", "position", &pos, &sz), "keen::WorldTransform.position");
+    need(field(t, "keen::WorldTransform", "orientation", &rot, &sz), "keen::WorldTransform.orientation");
+    need(field(t, "keen::WorldTransform", "scale", &scl, &sz), "keen::WorldTransform.scale");
+    const char* const xyz[3] = {"x", "y", "z"};
+    const char* const xyzw[4] = {"x", "y", "z", "w"};
+    for (int k = 0; k < 3; ++k) {
+        need(field(t, "keen::WorldPosition", xyz[k], &off, &sz), "keen::WorldPosition.x/y/z");
+        l.pos[k] = pos <= kout::kMaxHead && off <= kout::kMaxHead ? pos + off : UINT64_MAX;
+        need(field(t, "keen::float3", xyz[k], &off, &sz), "keen::float3.x/y/z");
+        l.scl[k] = scl <= kout::kMaxHead && off <= kout::kMaxHead ? scl + off : UINT64_MAX;
+    }
+    for (int k = 0; k < 4; ++k) {
+        need(field(t, "keen::Quaternion", xyzw[k], &off, &sz), "keen::Quaternion.x/y/z/w");
+        l.rot[k] = rot <= kout::kMaxHead && off <= kout::kMaxHead ? rot + off : UINT64_MAX;
+    }
+    if (missing || !l.ok()) {
+        g_shape_detail = std::string("kiln.types has no usable ") + (missing ? missing : "model or pose layout") + " on this build";
+        logf(KILN_LOG_WARN, "render: mesh silhouettes are off: %s", g_shape_detail.c_str());
+        g_shape_phase.store(2);
+        return false;
+    }
+    g_shape_detail.clear();
+    g_shape_phase.store(1);
+    return true;
+}
+
+// The stage's shape reads (the world's thread, first slice of a step): every shown through-walls target's instance.
+void read_shapes(uintptr_t renderer, const kout::Plan& plan, const std::vector<uint8_t>& res, uint64_t step) {
+    if (g_shape_phase.load() != 1) return;
+    auto heads = g_heads.load();
+    if (heads->session != plan.session) {
+        heads->entries.clear();
+        heads->session = plan.session;
+    }
+    std::unordered_map<KilnEntity, kout::Shape> shapes;
+    GameMem mem;
+    for (size_t i = 0; i < plan.targets.size() && i < res.size(); ++i) {
+        const kout::Target& t = plan.targets[i];
+        if (!t.wall || res[i] != kout::kShown) continue;
+        uint8_t* inst = nullptr;
+        if (shapes.size() >= kout::kMaxShapes) break;
+        bool faulted = !seh_instance(renderer, t.model, &inst);
+        if (!faulted && !inst) continue;
+        kout::Shape sh;
+        bool copied = false;
+        if (!faulted) kout::read_shape(mem, g_shape_layout, reinterpret_cast<uintptr_t>(inst), heads->entries[t.entity], sh, &copied, &faulted);
+        if (faulted) {
+            g_shape_phase.store(2);  // outline_shape answers OFF immediately; main publishes the reason next Pre
+            g_shape_fault.store(true);
+            g_heads.store(std::make_shared<Heads>());
+            g_book.set_shapes({});
+            return;
+        }
+        if (copied) g_head_reads.fetch_add(1, std::memory_order_relaxed);
+        sh.step = static_cast<uint32_t>(step);
+        shapes.emplace(t.entity, std::move(sh));
+    }
+    std::erase_if(heads->entries, [&](const auto& kv) { return !shapes.count(kv.first); });
+    g_book.set_shapes(std::move(shapes));
+}
+
 struct GameIo final : kout::RendererIo {
     uintptr_t renderer;
     bool faulted = false;
@@ -247,6 +387,7 @@ void KILN_CALL stage(KilnGameSlice* slice, void*) {
     g_applied_count.store(static_cast<uint32_t>(g_applied.groups.size()));
     g_sets.fetch_add(sets, std::memory_order_relaxed);
     if (first) {
+        read_shapes(renderer, *plan, res, slice->step);  // v5: the shapes of the shown through-walls targets
         g_last_step.store(slice->step, std::memory_order_relaxed);
         g_steps.fetch_add(1, std::memory_order_relaxed);
         std::lock_guard lk(g_res_mu);
@@ -403,6 +544,8 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     const uint64_t session = g_world->game_world_session(KILN_WORLD_CLIENT);
     if (session != g_session) {
         if (g_session) g_book.end_all(KILN_RENDER_OUTLINE_WORLD);
+        g_book.set_shapes({});  // the old world's shapes (the stage reads the new world's)
+        g_heads.store(std::make_shared<Heads>());
         g_seen.clear();
         g_models.clear();
         g_unavailable_since = 0;
@@ -417,6 +560,13 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     if (g_pre % 60 == 0)  // a mod's owner that was revoked (the mod unloaded without clearing)
         for (KilnOwner o : g_book.owners())
             if (g_api->post_world(o, KILN_WORLD_CLIENT, &noop, nullptr) == KILN_ERR_REVOKED) g_book.end_owner(o, KILN_RENDER_OUTLINE_OWNER);
+    if (g_shape_fault.exchange(false)) {
+        const std::string why = "mesh silhouettes stopped after an invalid or faulting model-instance read";
+        { std::lock_guard lk(g_shape_mu); g_shape_detail = why; }
+        logf(KILN_LOG_WARN, "render: %s; normal outlines and their boxes remain on", why.c_str());
+        if (const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), 1)))
+            caps->report(g_owner, ks("ui.world_outline.mesh"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, KilnStr{why.data(), why.size()});
+    }
     if (g_stage_fault.exchange(false)) {
         fail("the game's renderer faulted under the stage (SetGroups, Instance or the RenderScene)");
         return;
@@ -438,6 +588,11 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         }
     }
     const bool live = g_book.live() > 0;
+    if (!live && g_was_live) {
+        g_heads.store(std::make_shared<Heads>());
+        g_book.set_shapes({});
+    }
+    g_was_live = live;
     if (live && g_phase.load() == kHooking) install_step();
     if (g_phase.load() == kFailed) return;
     std::unordered_map<KilnEntity, uint32_t> models;
@@ -510,6 +665,7 @@ void start() {
             fail("the client world's tick could not be subscribed");
             return;
         }
+        shapes_ready();  // kiln.types' layouts for through-walls shapes (v5); off with a reason when missing
         g_phase.store(kHooking);
         g_started.store(true);
         logf(KILN_LOG_INFO, "render: outlines: first request; hooks go in at the next client steps (kiln.json ui.outlines: %s)",
@@ -535,6 +691,10 @@ bool outline_init() {
     g_set_groups = reinterpret_cast<SetGroupsFn>(set);
     g_instance = reinterpret_cast<InstanceFn>(inst);
     g_resolved = true;
+    // v5 (0.2.0-dev.32.13): where an instance keeps its model and pose (GreeneyeDS' Quick Deposit and Find, MIT)
+    g_shape_sigdb = feat("ui.world_outline.mesh") && cst("outline/inst.resource", &g_shape_layout.inst_resource) &&
+                    cst("outline/res.model", &g_shape_layout.res_model) && cst("outline/inst.pose", &g_shape_layout.inst_pose);
+    if (!g_shape_sigdb) logf(KILN_LOG_INFO, "render: mesh silhouettes are off on this build (feature ui.world_outline.mesh)");
     return true;
 }
 
@@ -575,6 +735,33 @@ KilnResult KILN_CALL outline_remove(KilnHandle h) { return g_book.remove(h); }
 KilnResult KILN_CALL outline_clear(KilnOwner owner) {
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
     g_book.clear(owner);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL outline_shape(KilnHandle h, KilnRenderOutlineShape* out, void* head, uint32_t cap) {
+    if (!out || out->size < sizeof(KilnRenderOutlineShape)) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(out, 0, sizeof *out);
+    out->size = sizeof *out;
+    out->state = KILN_RENDER_SHAPE_NONE;
+    const bool off = !g_resolved || g_phase.load() == kFailed || !shapes_ready();
+    return g_book.shape(h, out, head, cap, off);
+}
+
+KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus* out) {
+    if (!out || out->size < sizeof(KilnRenderShapeStatus)) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(out, 0, sizeof *out);
+    out->size = sizeof *out;
+    std::string why;
+    if (!g_resolved) why = "the game's highlight is not found on this build (feature ui.world_outline off)";
+    else if (g_phase.load() == kFailed) why = "outlines failed (outline_status says why)";
+    else if (!shapes_ready()) {
+        std::lock_guard lk(g_shape_mu);
+        why = g_shape_detail.empty() ? "not ready" : g_shape_detail;
+    }
+    out->available = why.empty() ? 1 : 0;
+    out->shapes = static_cast<uint32_t>(g_book.shape_count());
+    out->reads = g_head_reads.load();
+    std::strncpy(out->detail, why.c_str(), sizeof out->detail - 1);
     return KILN_OK;
 }
 

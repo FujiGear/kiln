@@ -516,4 +516,6 @@ enum: None, NoScrollbar, NoScrollWithMouse, NoBackground, AlwaysVerticalScrollba
 - `Entity { get; } -> EntityId` — The outlined entity (in the client's world: the server's id of a replicated entity).
 - `Options { get; } -> OutlineOptions` — The options it was asked with.
 - `Reason { get; } -> OutlineReason` — Why it waits or ended (`OutlineReason.None` while shown).
+- `SilhouetteReason { get; } -> SilhouetteReason` `upcoming` — Why the silhouette was not drawn as `OutlineOptions.Silhouette` asks in the latest overlay frame...
+- `SilhouetteShown { get; } -> SilhouetteShape?` `upcoming` — The through-walls silhouette drawn in the latest overlay frame: `SilhouetteShape.Mesh` or `SilhouetteShape.Box`...
 - `State { get; } -> OutlineState` — Where it stands now (asked of kiln.render at each read); `OutlineState.Ended` after `WorldOutline.Dispose`.
