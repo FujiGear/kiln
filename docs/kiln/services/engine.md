@@ -37,11 +37,31 @@ dynamic: each call says why it refused.
 ## Profiles
 
 `sigdb/engine/<side>/<steam build>.json` are game-build profiles adapted from ShroudForge (MIT), copied verbatim
-(`sigdb/engine/README.md`). `tools/engine/generate.py` turns them into
-`native/services/engine/profiles.g.h` (committed; `--check` fails on drift). It applies the profile rules at build time, on
-that immutable data: eligibility (`select_resource_profile.cpp:5-13`), the resource layout
-(`parse_resource_layout.cpp`) and the engine layout (`configure_engine_layout.cpp`); a profile that breaks a rule fails the
-build. `tools/engine/test_generate.py` mutates the real profiles and expects the refusal for each rule. `tools/engine/validate.py <profile> <copy of the exe>` checks a profile against a read-only copy of its
+(`sigdb/engine/README.md`). **Since 0.2.0-dev.32.14**, the matching side's runtime component ships these files to
+`<game>/kiln/sigdb/engine/<side>/`. `kiln.engine` reads that catalog once at startup, before publishing its internal
+layout. It does not read profiles from the working directory, the other side, a mod folder, or a developer discovery
+cache. Adding a build is a JSON/data change, not a DLL change. There is **no compiled-profile fallback**.
+
+The loader validates schema versions 1/2, exact unsigned integers (no fractional, negative or overflowing offsets),
+identity, read/write provenance, resource and owner layouts, ECS/Scene/queue/spawn bounds, named-service contracts and
+reviewed call recipes. These are the rules of `tools/engine/generate.py` and ShroudForge's eligibility, resource-layout
+and engine-layout readers. Write profiles require explicit version-2 queue/spawn data, not legacy compiled defaults.
+Duplicate JSON keys, beta profiles, NUL-containing strings, unreadable files, malformed candidates and incomplete
+catalog scans hold the engine with a reason. Two exact matches are ambiguous, never first-match-wins. All dependent
+members stay unavailable; the rest of Kiln can continue. `engine.profile` and the other engine capability rows carry
+the reason, also written to `kiln.log`.
+
+Startup also checks the inexpensive static executable witnesses from `validate.py`: on-disk PE stamps, code RVAs at
+`.pdata` function starts in `.text`, the change tracker's guard bytes, registry extents in `.data`, and owner vtables in
+`.rdata` pointing into `.text`. These are read-only file checks, not engine calls. Whole-image string scans,
+disassembly-derived field proofs and named-service metadata proofs remain offline in `validate.py`; the existing
+per-call owner, tracker and named-service guards still apply. The catalog is bounded to 256 JSON files, 512 directory
+entries, 1 MiB per file, 16 MiB total, depth 32 and 65,536 parse events per file. A bound or failed check produces a
+readable hold, not a guessed layout.
+
+`tools/engine/generate.py` still makes `native/services/engine/profiles.g.h` as a **host-test oracle only** (committed;
+`--check` fails on drift). Production does not include it. It applies the same profile rules offline; a profile that
+breaks a rule fails the build. `tools/engine/test_generate.py` mutates the real profiles and expects the refusal for each rule. `tools/engine/validate.py <profile> <copy of the exe>` checks a profile against a read-only copy of its
 executable (never the installed game, never run): hash, PE stamps, file name, the change tracker's guard bytes at its RVA,
 every code RVA a `.pdata` function start, the thread registry in `.data`, vtables in `.rdata`, the thread names. For
 `ecsReadLayout` it reads each field out of the code that uses it, finding every function by its own code, never by an
@@ -93,8 +113,10 @@ copying the old offset. The Scene entry's UUID, state and ready state come from 
 the old exe by its code (it must show every Scene field of the old profile), the client's Scene from the load before each
 call to it, and `contextItemRegistryOffset` from the store of what the ItemRegistry service's factory returns; each is
 then mapped as consumers. The tuple rule ignores a function's own stack slots. Everything else stays the old profile's. The file is written byte for byte as ShroudForge writes
-its profiles, and the same file goes into the ShroudForge fork
-(`modules/game-runtime/profiles/enshrouded/<side>/`) for the bundled runtime. `tools/engine/test_port.py` reproduces
+its profiles. Since 0.2.0-dev.32.14, packaging also copies that canonical file into the bundled ShroudForge catalog
+(`kiln/plugins/shroudforge/profiles/enshrouded/<side>/`), which the adapter installs into SF's configured runtime
+catalog. No fork profile commit is needed. ShroudForge already discovers installed JSON profiles; Kiln neither adds
+another discovery engine nor trusts beta/developer discovery output as a normal profile. `tools/engine/test_port.py` reproduces
 every Kiln port from its source when `KILN_ENGINE_BINARIES`, `KILN_ENGINE_KFC_DIR` and `KILN_ENGINE_REBASE` are set.
 Server 27054986 was ported this way from 26430253 (2026-12-01): 26 build values changed, all checked by `validate.py`. Client 27054636 was ported from 26430625, and client 27063612 from 27054636, the same day; server hotfix 27094742 from 27054986 and client hotfix 27093864 from 27063612 on 2026-12-03 (`sigdb/engine/README.md` lists each file, its exe hash and its origin).
 
@@ -120,7 +142,7 @@ one instant, not a lock: writers re-validate under the Scene gate. `gate_stats` 
 
 `attribute_calculation_model` follows `publish_attribute_model` (`initialize_resource_access.cpp:30-38`):
 `"attribute-command-v1"` when the profile names it and `provenance.attributeCalculationEvidence` is a non-empty string,
-else `""` (the generator computes it; a non-string model or a missing `provenance` refuses the profile).
+else `""` (the runtime loader computes it; a non-string model or a missing `provenance` refuses the profile).
 
 ## The engine's write gate (kiln.internal.engine)
 

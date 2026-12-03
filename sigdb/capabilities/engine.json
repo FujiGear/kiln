@@ -37,7 +37,8 @@
       "inputs": {
         "engineProfile": [
           "ownerLayout",
-          "ecsReadLayout"
+          "ecsReadLayout",
+          "ecsWriteLayout"
         ],
         "capabilities": [
           "engine.profile",
@@ -48,10 +49,12 @@
         {
           "what": "the engine's thread-registry lock word taken Shared by CAS (current + 1) and released (InterlockedDecrement) around the dedicated server's view of the registered Scene (ecs_view, resolve_owners); a client's view takes no lock",
           "literals": [
-            "native/services/engine/profiles.g.h:1255 ecsWriteLayout registryLock (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
             "native/services/engine/memory_win.cpp:55 0x7fffffff (the shared-count bound of the lock word)"
           ],
-          "at": "native/services/engine/resolve.cpp:128-140"
+          "at": "native/services/engine/resolve.cpp:128-140",
+          "engineProfile": [
+            "ecsWriteLayout"
+          ]
         }
       ],
       "api": [
@@ -90,10 +93,12 @@
         {
           "what": "the Scene write gate: registry/Scene lock words, gated copies to engine memory, the engine's change tracker (kiln.internal.engine ecs_gate_*)",
           "literals": [
-            "native/services/engine/profiles.g.h:1255 ecsWriteLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
             "native/services/engine/memory_win.cpp:67 0x80000000 (the engine lock word's exclusive value)"
           ],
-          "at": "native/services/engine/gate.cpp:333-339"
+          "at": "native/services/engine/gate.cpp:333-339",
+          "engineProfile": [
+            "ecsWriteLayout"
+          ]
         }
       ],
       "api": [
@@ -144,10 +149,12 @@
       },
       "evidence": [
         "native/services/engine/engine.cpp:341-344",
-        "native/services/engine/engine.cpp:365"
+        "native/services/engine/engine.cpp:365",
+        "native/services/engine/profiles.cpp:1",
+        "native/services/engine/profile_image.cpp:1"
       ],
       "confidence": "checked",
-      "note": "Available when select() finds exactly one profile matching the exe's sha256, TimeDateStamp, SizeOfImage, name and KFC4 header. Reads only the image's identity."
+      "note": "Available when the bounded runtime JSON catalog contains exactly one normal profile matching sha256, TimeDateStamp, SizeOfImage, target and KFC4, and schema/layout plus cheap PE witnesses pass. Any failed or ambiguous check holds the engine with a readable reason. No compiled fallback; since 0.2.0-dev.32.14."
     },
     "kiln.engine": {
       "kind": "service",
@@ -205,39 +212,41 @@
         {
           "what": "the engine's thread-registry lock word (taken Shared by CAS) and the server Scene lock word (taken Exclusive by CAS to 0x80000000), at profile offsets from the image and the Scene owner (ecs_gate_acquire; released in gate_release)",
           "literals": [
-            "native/services/engine/profiles.g.h:1255 ecsWriteLayout registryLock/sceneLock (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
             "native/services/engine/memory_win.cpp:67 0x80000000 (the engine lock word's exclusive value)",
             "native/services/engine/memory_win.cpp:55 0x7fffffff (the shared-count bound of the lock word)"
           ],
-          "at": "native/services/engine/gate.cpp:269-277"
+          "at": "native/services/engine/gate.cpp:269-277",
+          "engineProfile": [
+            "ecsWriteLayout"
+          ]
         },
         {
           "what": "caller bytes copied to any engine address under a held gate (ecs_gate_write, bounded by the profile's maximumBytes)",
-          "literals": [
-            "native/services/engine/profiles.g.h:1255 ecsWriteLayout maximumBytes (exact-exe ShroudForge profile, sha256-matched; no automatic port)"
-          ],
-          "at": "native/services/engine/gate.cpp:333-339"
+          "at": "native/services/engine/gate.cpp:333-339",
+          "engineProfile": [
+            "ecsWriteLayout"
+          ]
         },
         {
           "what": "the engine's own ECS change tracker called for an entity/component (image + tracker RVA, guard bytes compared first; ecs_gate_track_change)",
           "literals": [
-            "native/services/engine/profiles.g.h:1255 ecsWriteLayout tracker/trackerBytes/trackingContext (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
             "native/services/engine/memory_win.cpp:91 tracker-call-shape (manager, context, entity, index, 0)"
           ],
-          "at": "native/services/engine/gate.cpp:342-351"
+          "at": "native/services/engine/gate.cpp:342-351",
+          "engineProfile": [
+            "ecsWriteLayout"
+          ]
         },
         {
           "what": "the thread-registry lock word taken Shared by the content worker's lifetime guard (owned mode, outside a gate)",
-          "literals": [
-            "native/services/engine/profiles.g.h:1255 resourceWriteLayout/resourceLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)"
-          ],
-          "at": "native/services/engine/resource_guard.cpp:126"
+          "at": "native/services/engine/resource_guard.cpp:126",
+          "engineProfile": [
+            "resourceLayout",
+            "resourceWriteLayout"
+          ]
         },
         {
           "what": "a reviewed engine function (profile call recipe) called inside the gate's hold (ecs_gate_invoke); the shipped profiles carry no recipe yet, so every Invoke is refused engine-call-recipe-unavailable",
-          "literals": [
-            "native/services/engine/profiles.g.h:1255 call recipes (exact-exe; none in the shipped profiles)"
-          ],
           "at": "native/services/engine/invoke.cpp:204"
         }
       ],
@@ -259,7 +268,7 @@
         "native/services/engine/invoke.cpp:204"
       ],
       "confidence": "checked",
-      "note": "Every value comes from the exact-exe profile (sigdb/engine/<side>/<build>.json, generated into profiles.g.h); without a sha256-matched profile layout() is NULL and every member refuses. The profile values are per-build data, but they are not sigdb/kiln.types names a port can prove, so they are listed as literals (blocking an automatic port). No hooks."
+      "note": "Every build value comes from the runtime JSON catalog (sigdb/engine/<side>/<build>.json), validated at load. Without one exact sha256/timestamp/size/target/KFC4 match and its cheap PE witnesses, layout() is NULL and every member refuses. These values are engineProfile data, not compiled literals; the remaining literals describe the unchanged lock/call ABI. No hooks."
     }
   }
 }

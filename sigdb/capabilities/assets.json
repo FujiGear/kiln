@@ -108,23 +108,23 @@
       "inputs": {
         "engineProfile": [
           "resourceLayout",
-          "ownerLayout"
+          "ownerLayout",
+          "ecsWriteLayout"
         ],
         "capabilities": [
           "kiln.internal.engine"
-        ],
-        "literals": [
-          "native/services/engine/profiles.g.h:1255 resourceLayout / ownerLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)"
         ]
       },
       "writes": [
         {
           "what": "on a dedicated server each owner view (kiln.internal.engine ecs_view, resolve_view) takes the engine's thread-registry lock word Shared (CAS increment, then decrement) for its traversal",
           "literals": [
-            "native/services/engine/profiles.g.h:1255 ecsWriteLayout registryLock (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
             "native/services/engine/memory_win.cpp:55 0x7fffffff (shared-count bound of the lock word)"
           ],
-          "at": "native/services/engine/resolve.cpp:130-140"
+          "at": "native/services/engine/resolve.cpp:130-140",
+          "engineProfile": [
+            "ecsWriteLayout"
+          ]
         }
       ],
       "api": [
@@ -162,10 +162,12 @@
       "writes": [
         {
           "what": "a scalar (1/2/4/8 B) compare-exchange at a caller's offset inside a resident resource of the server world, under the engine's write gate and the content-worker lifetime guard",
-          "literals": [
-            "native/services/engine/profiles.g.h:1255 resourceLayout / resourceWriteLayout / ecsWriteLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)"
-          ],
-          "at": "native/services/assets/loaded.cpp:487-560"
+          "at": "native/services/assets/loaded.cpp:487-560",
+          "engineProfile": [
+            "ecsWriteLayout",
+            "resourceLayout",
+            "resourceWriteLayout"
+          ]
         }
       ],
       "api": [

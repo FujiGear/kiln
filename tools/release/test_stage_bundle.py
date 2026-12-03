@@ -79,6 +79,7 @@ def run_stage(stage_sh, stage, scratch, extra=()):
         "printf 'MZ proxy' >\"$stage/core/dinput8.dll\"",
         "printf '{\"policy\": \"verified-only\"}\\n' >\"$stage/core/kiln/kiln.json\"",
         *markers,
+        *(['mkdir -p "$stage/shroudforge/kiln/plugins/shroudforge"'] if 'shroudforge' in extra else []),
         sigdb,
         runtime,
     ]) + "\n"
@@ -185,6 +186,16 @@ class StageBundle(unittest.TestCase):
         for side in SIDES:
             self.assertIn(side, self.manifest["components"]["core"]["sides"])
 
+    def test_engine_profiles_are_shipped_verbatim_per_side(self):
+        for side in SIDES:
+            inputs = sorted((REPO / 'sigdb' / 'engine' / side).glob('*.json'))
+            self.assertTrue(inputs)
+            for source in inputs:
+                name = f'kiln/sigdb/engine/{side}/{source.name}'
+                self.assertEqual(self.owners.get(name), [f'sigdb-{side}'], name)
+                staged = self.stage / f'sigdb-{side}' / name
+                self.assertEqual(staged.read_bytes(), source.read_bytes(), name)
+
     def test_b_common_regmap_in_core_only(self):
         got = {p: cs for p, cs in self.owners.items() if p.startswith("kiln/regmap/common/")}
         self.assertEqual(sorted(got), [f"kiln/regmap/common/{n}" for n in self.common])
@@ -236,6 +247,13 @@ class EveryComponent(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def test_sf_catalog_gets_the_same_engine_profiles_without_fork_edits(self):
+        for side in SIDES:
+            for source in sorted((REPO / 'sigdb' / 'engine' / side).glob('*.json')):
+                name = f'kiln/plugins/shroudforge/profiles/enshrouded/{side}/{source.name}'
+                self.assertEqual(self.owners.get(name), ['shroudforge'])
+                self.assertEqual((self.stage / 'shroudforge' / name).read_bytes(), source.read_bytes())
 
     def test_the_cut_knows_the_components(self):
         for c in ("admin", "emf", "samples", "eml", "shroudforge", "enshwick", "sfi"):

@@ -371,7 +371,17 @@ mkdir -p "$stage/core/kiln/regmap/common"
 install -m 644 "$repo"/regmap/common/*.json "$stage/core/kiln/regmap/common/"
 # the advanced registry views' alias table (regmap/README.md "views.json"): both sides, so core's too
 if [ -f "$repo/regmap/views.json" ]; then install -m 644 "$repo/regmap/views.json" "$stage/core/kiln/regmap/views.json"; fi
+# Exact engine profiles are runtime data, owned by the matching side's sigdb component.
+# The same canonical JSON overlays the SF runtime's catalog: a new build needs no fork commit or DLL rebuild.
 for side in server client; do
+  e=$stage/sigdb-$side/kiln/sigdb/engine/$side
+  mkdir -p "$e"
+  install -m 644 "$repo"/sigdb/engine/"$side"/*.json "$e/"
+  if [[ -d $stage/shroudforge/kiln/plugins/shroudforge ]]; then
+    e=$stage/shroudforge/kiln/plugins/shroudforge/profiles/enshrouded/$side
+    mkdir -p "$e"
+    install -m 644 "$repo"/sigdb/engine/"$side"/*.json "$e/"
+  fi
   r=$stage/sigdb-$side/kiln/regmap
   mkdir -p "$r/$side"
   cp "$repo"/regmap/$side/*.json "$r/$side/" 2>/dev/null || true

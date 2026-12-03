@@ -72,6 +72,9 @@ On a build with no lab gate, a row is on once the automatic port proves its inpu
 So `writes` must name every layout and enum a write depends on: a missing one is a write the port would let through
 unproven. A `literals` entry blocks the automatic path until the value moves to sigdb or kiln.types. A read's
 `inputs.literals` do not block it (the read reports wrong data on a build where the value moved).
+Since 0.2.0-dev.32.14, engine-profile-backed writes name their `engineProfile` sections as data rather than pretending
+those JSON values are compiled literals. They still require the new build's validated, exact-image runtime profile;
+moving the data neither qualifies a new build nor enables an automatic port by itself.
 
 ## Check
 
