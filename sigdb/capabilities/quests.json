@@ -605,6 +605,36 @@
       "confidence": "checked",
       "note": "the static world and player knowledge maps' id lists (GameKnowledgeResource), read"
     },
+    "quests.object_categories": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Quests",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "quests.objects",
+          "kiln.registry"
+        ],
+        "regmap": [
+          "knowledge"
+        ]
+      },
+      "api": [
+        "Knowledge.ObjectsIn",
+        "Knowledge.Categories",
+        "Knowledge.WhenCategorized",
+        "KnowledgeObjectInfo.Category"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Quests/KnowledgeCategories.cs:1-15",
+        "managed/services/Kiln.Quests/KnowledgeCategorySources.cs:1-8"
+      ],
+      "confidence": "checked",
+      "note": "the knowledge objects' categories, read from the game's data through the registry views, the knowledge registry and the world progress index (reads only)"
+    },
     "quests.catch_up": {
       "kind": "service-row",
       "sides": [
