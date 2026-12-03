@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "Mid-link site contracts of items (since 0.2.0-dev.32.14; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "comment": "Mid-link site contracts of items (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
   "sites": {
     "build/CursorStockRet": {
       "reads": {
@@ -15,15 +15,16 @@
           "mov ebp, eax"
         ],
         "rsi": [
-          "entry"
+          "mov rsi, rdx"
         ],
         "rdi": [
-          "entry",
-          "mov rdi, qword [rcx+?]"
+          "mov rdi, qword [rcx+?]",
+          "mov rdi, rcx"
         ]
       }
     },
     "gems/PaySlot": {
+      "comment": "Two code shapes, each with its own handler (gems.cpp install_route_hooks, by the call's target): on 26430253 and 26430625 the site calls gems/PayMaterial (on_pay), from 27054986 and 27054636 one helper's call of rules/InventoryPay (on_pay_lines), whose arguments are set otherwise (rcx = rsi, rdx a stack object, r9d = 1, a qword at rsp+0x20). The contract accepts each shape's texts.",
       "reads": {
         "rcx": [
           "lea rcx, [rsp+?]",
@@ -52,6 +53,7 @@
       }
     },
     "gems/PayUnslot": {
+      "comment": "Two code shapes, each with its own handler (gems.cpp install_route_hooks, by the call's target): on 26430253 and 26430625 the site calls gems/PayMaterial (on_pay), from 27054986 and 27054636 one helper's call of rules/InventoryPay (on_pay_lines), whose arguments are set otherwise (rcx = rsi, rdx a stack object, r9d = 1, a qword at rsp+0x20). The contract accepts each shape's texts.",
       "reads": {
         "rcx": [
           "lea rcx, [rsp+?]",
@@ -80,6 +82,7 @@
       }
     },
     "gems/PayUpgrade": {
+      "comment": "Two code shapes, each with its own handler (gems.cpp install_route_hooks, by the call's target): on 26430253 and 26430625 the site calls gems/PayMaterial (on_pay), from 27054986 and 27054636 one helper's call of rules/InventoryPay (on_pay_lines), whose arguments are set otherwise (rcx = rsi, rdx a stack object, r9d = 1, a qword at rsp+0x20). The contract accepts each shape's texts.",
       "reads": {
         "rcx": [
           "lea rcx, [rsp+?]",
@@ -134,10 +137,10 @@
     "items/ArmorSlotBase": {
       "reads": {
         "r14": [
-          "entry"
+          "mov r14, r9"
         ],
         "r15": [
-          "entry"
+          "mov r15, rcx"
         ],
         "[rsp+{items/ArmorSlot.pide}]": [
           "entry"
@@ -147,7 +150,7 @@
     "items/ArmorSlotEnd": {
       "reads": {
         "r15": [
-          "entry"
+          "mov r15, rcx"
         ]
       }
     },
@@ -157,7 +160,7 @@
           "movzx ebx, word [rbx+?]"
         ],
         "rdi": [
-          "entry"
+          "mov rdi, r8"
         ]
       },
       "writes": {
@@ -169,7 +172,7 @@
     "items/SortPut": {
       "reads": {
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "r15": [
           "xor r15d, r15d"
@@ -194,10 +197,10 @@
     "items/SortTxReady": {
       "reads": {
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "r14": [
-          "entry"
+          "mov r14, rdx"
         ]
       }
     },
@@ -226,7 +229,7 @@
           "mov rsi, rax"
         ],
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "[rsp+{locks/paid.result}]": [
           "lea rcx, [rsp+{locks/paid.result}]"
@@ -242,7 +245,7 @@
     "stations/AreaDepositStockRet": {
       "reads": {
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "[rbp+{stations/deposit.view}]": [
           "movdqu xmmword [rbp+{stations/deposit.view}], xmm0"

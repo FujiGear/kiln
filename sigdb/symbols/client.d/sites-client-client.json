@@ -1,12 +1,12 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "Mid-link site contracts of client-client (since 0.2.0-dev.32.14; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "comment": "Mid-link site contracts of client-client (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
   "sites": {
     "client/CrosshairObserved": {
       "reads": {
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ]
       }
     },
@@ -24,13 +24,13 @@
     "client/InputObserved": {
       "reads": {
         "rbp": [
-          "entry"
+          "mov rbp, rcx"
         ],
         "r14": [
-          "entry"
+          "mov r14, qword [rax]"
         ],
         "rbx": [
-          "entry"
+          "mov ebx, dword [rcx+?]"
         ]
       }
     }

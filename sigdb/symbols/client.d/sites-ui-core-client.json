@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "Mid-link site contracts of ui-core-client (since 0.2.0-dev.32.14; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "comment": "Mid-link site contracts of ui-core-client (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
   "sites": {
     "ui/ActionHint": {
       "reads": {
@@ -46,8 +46,7 @@
           "lea rcx, [rbp+?]"
         ],
         "rdi": [
-          "mov rdi, rcx",
-          "xor edi, edi"
+          "mov rdi, rcx"
         ]
       }
     },
@@ -121,7 +120,7 @@
     "ui/GemForgeEnd": {
       "reads": {
         "rdi": [
-          "entry"
+          "mov rdi, rax"
         ]
       }
     },
@@ -129,7 +128,7 @@
       "comment": "Accepted on 26430625 only: from 27054636 the found path no longer stores the item at rbp-0x18 before the join (the slot's last access is the function entry) and rbp-0x20 is written by a 4-byte store, so the handler's row and item would be the wrong memory. The contract holds ui.gemforge.sources there; that feature is already held on those builds (ui/GemForgeAffordSlot and ui/GemForgeAffordUpgrade do not resolve).",
       "reads": {
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "rdi": [
           "mov rdi, rax"
@@ -159,6 +158,7 @@
       }
     },
     "ui/HeldItemCapture": {
+      "comment": "rbx is the held stack's NetworkFuel or null, tested right at the site on every build: a call's result on 26430625 (mov rbx, rax), loaded through it from 27054636 (mov rbx, [rax]). The pide slot is stored from rdi on 26430625 and from rcx later (ui_values_update.cpp).",
       "reads": {
         "rbx": [
           "mov rbx, rax",
@@ -252,7 +252,7 @@
     "ui/SlotGeometry": {
       "reads": {
         "r15": [
-          "entry"
+          "mov r15, rcx"
         ],
         "rax": [
           "call rel"

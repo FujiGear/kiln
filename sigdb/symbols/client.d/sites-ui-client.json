@@ -1,12 +1,12 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "Mid-link site contracts of ui-client (since 0.2.0-dev.32.14; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "comment": "Mid-link site contracts of ui-client (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
   "sites": {
     "chatui/ChatOpenGate": {
       "reads": {
         "r15": [
-          "entry"
+          "mov r15, rdx"
         ]
       }
     },
@@ -58,7 +58,7 @@
     "chatui/MarkupCloseMiss": {
       "reads": {
         "rbp": [
-          "entry"
+          "mov rbp, rsp"
         ]
       }
     },
@@ -68,7 +68,7 @@
           "lea rax, [rip]"
         ],
         "rbp": [
-          "pop rbp"
+          "mov rbp, rsp"
         ],
         "rbx": [
           "xor ebx, ebx"
@@ -166,7 +166,7 @@
           "lea r14, [rbx+?]"
         ],
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "[rbp+{preview/frame.context.disp8:s8}]": [
           "mov rax, qword [rbp+{preview/frame.context.disp8}]"
@@ -176,24 +176,24 @@
     "preview/TeardownHook": {
       "reads": {
         "r14": [
-          "pop r14"
+          "mov r14, rcx"
         ]
       }
     },
     "render/client.CameraWritten": {
       "reads": {
         "r14": [
-          "entry"
+          "mov r14, qword [rax]"
         ],
         "rbp": [
-          "entry"
+          "mov rbp, rcx"
         ]
       }
     },
     "ui/SystemMenuColumnClosing": {
       "reads": {
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "[rbp+{ui/sysmenu.column:s8}]": [
           "lea rcx, [rbp+{ui/sysmenu.column}]"
@@ -203,7 +203,7 @@
     "ui/SystemMenuColumnOpened": {
       "reads": {
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "[rbp+{ui/sysmenu.column:s8}]": [
           "lea rcx, [rbp+{ui/sysmenu.column}]"

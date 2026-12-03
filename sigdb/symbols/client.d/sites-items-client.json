@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "Mid-link site contracts of items-client (since 0.2.0-dev.32.14; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "comment": "Mid-link site contracts of items-client (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
   "sites": {
     "build/client.MaterialRowsBody": {
       "reads": {
@@ -77,7 +77,7 @@
     "locks/client.UiLockCountRet": {
       "reads": {
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "rdi": [
           "mov rdi, qword [rsp+?]"
@@ -96,7 +96,7 @@
           "call rel"
         ],
         "rdi": [
-          "entry"
+          "mov rdi, qword [rdi+?]"
         ]
       },
       "writes": {
@@ -111,7 +111,7 @@
           "call rel"
         ],
         "rbx": [
-          "entry"
+          "mov rbx, qword [rbx+?]"
         ]
       },
       "writes": {

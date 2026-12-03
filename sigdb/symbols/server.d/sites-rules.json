@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "Mid-link site contracts of rules (since 0.2.0-dev.32.14; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "comment": "Mid-link site contracts of rules (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
   "sites": {
     "rules/CursorFlagsOccupied": {
       "reads": {
@@ -29,7 +29,7 @@
           "mov rax, qword [rbp+?]"
         ],
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "[rbp+{rules/cursor.cctx}]": [
           "lea rdx, [rbp+{rules/cursor.cctx}]"
@@ -39,7 +39,7 @@
     "rules/FallLimit": {
       "reads": {
         "rdi": [
-          "entry"
+          "mov rdi, rcx"
         ],
         "xmm6": [
           "movaps xmm6, xmm0"
@@ -57,7 +57,7 @@
     "rules/FlightGravity": {
       "reads": {
         "rdi": [
-          "entry"
+          "mov rdi, rcx"
         ],
         "xmm6": [
           "movss xmm6, dword [rdx+?]"
@@ -81,7 +81,7 @@
           "mov rdi, qword [rbp+?]"
         ],
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "[rbp+{rules/fly.entity}]": [
           "lea rdx, [rbp+{rules/fly.entity}]"
@@ -99,7 +99,7 @@
     "rules/GlideGravity": {
       "reads": {
         "rdi": [
-          "entry"
+          "mov rdi, rcx"
         ],
         "xmm6": [
           "movss xmm6, dword [rdx+?]"
@@ -117,7 +117,7 @@
     "rules/GlideStamina": {
       "reads": {
         "rdi": [
-          "entry"
+          "mov rdi, rcx"
         ],
         "xmm6": [
           "mulss xmm6, xmm7"
@@ -132,7 +132,7 @@
     "rules/GlideSteer": {
       "reads": {
         "rbp": [
-          "entry"
+          "lea rbp, [rsp-?]"
         ],
         "xmm2": [
           "mulss xmm2, xmm10"
@@ -180,7 +180,7 @@
           "call rel"
         ],
         "rsi": [
-          "entry"
+          "mov rsi, rcx"
         ],
         "[rbp+{rules/loco.dynloco:s8}]": [
           "mov r8, qword [rbp+{rules/loco.dynloco}]"
@@ -201,13 +201,13 @@
           "cmovnz ebx, edi"
         ],
         "r12": [
-          "entry"
+          "movzx r12d, word [rax+?]"
         ],
         "r13": [
-          "entry"
+          "movzx r13d, word [rax+?]"
         ],
         "r15": [
-          "entry"
+          "mov r15, rcx"
         ],
         "[rsp+{rules/fog.attr}]": [
           "mov rax, qword [rsp+{rules/fog.attr}]"
@@ -228,7 +228,7 @@
           "call rel"
         ],
         "r12": [
-          "entry"
+          "mov r12, rcx"
         ]
       },
       "writes": {
