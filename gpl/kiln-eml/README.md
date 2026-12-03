@@ -630,6 +630,20 @@ Each is marked `kiln-eml:` in the source.
     decoded and walked), written as format 2 of dialect `shroudforge` with `notApplied`; the startup cache's record is
     format 3 (a record of format 2 names a format-1 journal: it misses once). Tests: `sf_startup::journal_paths` (5),
     kiln-eml `m6_startup_journal` (the SF dialect's paths, a kiln-mode EML-dialect journal).
+46. `mod-loader-base` and `kiln-eml` use zip 9.4.2 instead of 4.2.0 (RUSTSEC-2026-0367/0368/0369/0429/0545/0548;
+    0.2.0-dev.32.16), with the features that read what zip 4.2.0's defaults (EML 0.2.0's) read: stored, deflate,
+    deflate64, bzip2, xz and zstd, and lzma (on in zip 4.2.0 too, but it could not decode 7-Zip's LZMA zips:
+    "stream/file format not recognized"; zip 9 reads them). Not aes-crypto (no password is ever given, so
+    password-protected entries were refused before too), ppmd or legacy-zip (zip 4.2.0 never read them).
+    `registry/fs.rs` `check_mod_zip`, called by discovery (`classify`) and by `FileSystem::new_zip`, decides before
+    anything is read, as zip 4.2.0 did when an entry was opened (zip 9 decompresses lazily): a NUL, backslash or colon
+    in a name, an absolute or `.`/`..` path, a symlink, a password, a method outside `READABLE`, more than 50,000
+    entries or 512 MiB declared uncompressed refuse the zip with a reason naming the entry. zip 9's `enclosed_name` is
+    not used: it also refuses, on Windows only, names Windows reserves on disk (`aux.lua`, `notes.`), which EML reads
+    from memory and never extracts. The zip 9 filename API's decoding errors propagate as mod I/O errors. Tests:
+    `zip_safety` (traversal, symlink, forged oversize, every method above from 7-Zip/Python-made zips, PPMd and password
+    refusals, an Explorer-shaped zip, reserved names) and discover's
+    `zip_classification_takes_every_method_eml_read_and_names_the_rest`. No change to Kiln's mod API.
 
 The plugin validates paths from each authorized root down (root included), leaving linked Steam/Wine layout
 ancestors alone; it also checks final resolved containment. Profile paths resolve against `<game>/kiln`.

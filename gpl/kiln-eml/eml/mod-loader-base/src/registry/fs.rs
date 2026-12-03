@@ -1,7 +1,7 @@
-use std::{collections::HashMap, fs::File, io::{BufReader, Error, ErrorKind, Read, Result}};
+use std::{collections::HashMap, fs::File, io::{BufReader, Error, ErrorKind, Read, Result, Seek}};
 
 use walkdir::WalkDir;
-use zip::ZipArchive;
+use zip::{CompressionMethod, ZipArchive};
 
 use crate::{alias::{Path, PathBuf}, log::debug};
 
@@ -369,6 +369,67 @@ impl DiskFileSystem {
 
 }
 
+/// kiln-eml: the compression methods EML 0.2.0 read mod zips with (zip 4.2.0's default features), and LZMA, which zip
+/// 4.2.0 had on but could not decode in 7-Zip's LZMA zips; turned on in Cargo.toml. Kiln's own list: zip 9's
+/// SUPPORTED_COMPRESSION_METHODS leaves out Lzma, which it reads. The zip_safety tests read a mod zipped with each.
+const READABLE: &[CompressionMethod] = &[
+    CompressionMethod::Stored,
+    CompressionMethod::Deflated,
+    CompressionMethod::Deflate64,
+    CompressionMethod::Bzip2,
+    CompressionMethod::Lzma,
+    CompressionMethod::Xz,
+    CompressionMethod::Zstd,
+];
+
+/// kiln-eml: why a mod zip cannot be loaded, or Ok, decided before anything in it is read. Discovery (kiln-eml's
+/// `classify`) and the loader (`FileSystem::new_zip`) both ask it, so a zip discovery lets through always opens.
+/// Entries are read in memory and never extracted, so a name is refused only when it could leave the mod's folder or
+/// be read as a different path on another platform (the Linux inspector and the Windows plugin must agree); names
+/// Windows keeps for devices or refuses on disk (`aux.lua`, `notes.`, `a?.txt`) are fine. An entry that would fail
+/// at its first read (a password, a method not in READABLE) is refused here, by name, as zip 4.2.0 did when the
+/// entry was opened. The 50,000-entry and 512 MiB (declared, uncompressed) limits bound memory: zip reads no entry
+/// past its declared size.
+pub fn check_mod_zip<R: Read + Seek>(archive: &mut ZipArchive<R>) -> std::result::Result<(), String> {
+    if archive.len() > 50000 {
+        return Err("zip exceeds 50000 entries".into());
+    }
+    let mut total = 0u64;
+    for i in 0..archive.len() {
+        // raw: no decryption or decompressor, but the entry's local header is read (a damaged one is refused here)
+        let file = archive.by_index_raw(i).map_err(|e| e.to_string())?;
+        let name = file.name().map_err(|e| e.to_string())?;
+        let why = if name.contains('\0') {
+            Some("a NUL character in its name")
+        } else if name.contains('\\') {
+            Some("a backslash in its path (zip paths use /)")
+        } else if name.contains(':') {
+            Some("a colon in its path (a drive or a Windows file stream)")
+        } else if std::path::Path::new(name.as_ref()).components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+            Some("an absolute path, or a . or .. part")
+        } else if file.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
+            Some("a symbolic link")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            return Err(format!("unsafe zip entry {name:?}: {why}"));
+        }
+        if file.encrypted() {
+            return Err(format!("zip entry {name:?} is password-protected: zip the mod again without a password"));
+        }
+        if !READABLE.contains(&file.compression()) {
+            return Err(format!("zip entry {name:?} uses {} compression, which Kiln cannot read: zip the mod again with \
+                Deflate (the usual setting)", file.compression()));
+        }
+        total = total.checked_add(file.size()).ok_or("zip size overflow")?;
+        if total > 512 * 1024 * 1024 {
+            return Err("zip exceeds 512 MiB uncompressed".into());
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 pub struct ZipFileSystem {
     root: PathBuf,
@@ -382,15 +443,17 @@ impl ZipFileSystem {
         let file = File::open(path)?;
         let mut archive = ZipArchive::new(BufReader::new(file))?;
 
+        // kiln-eml: refused as discovery refuses it, for callers that build an EML environment directly too.
+        check_mod_zip(&mut archive).map_err(Error::other)?;
         let mut node = TreeNode::new();
 
         for i in 0..archive.len() {
             let file = archive.by_index(i)?;
 
-            let path = file.name();
+            let path = file.name().map_err(Error::other)?;
             let is_file = file.is_file();
 
-            let components: Vec<&str> = Path::new(path)
+            let components: Vec<&str> = Path::new(path.as_ref())
                 .components()
                 .map(|c| c.as_str())
                 .filter(|s| !s.is_empty())
@@ -412,7 +475,7 @@ impl ZipFileSystem {
 
     fn files(&self) -> Vec<Result<PathBuf>> {
         self.archive.file_names()
-            .map(|name| Ok(PathBuf::from(name)))
+            .map(|name| name.map(|name| PathBuf::from(name.as_ref())).map_err(Error::other))
             .collect()
     }
 
