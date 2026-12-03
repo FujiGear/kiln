@@ -389,7 +389,7 @@ foreach (var o in Knowledge.Objects(KnowledgeObjectKind.Player))
 |---|---|---|
 | `Knowledge.ShareStatus` | any | `KnowledgeShareStatus`: `GrantWithoutExperience`, `Objects`, `CatchUps`, `ExperienceGuard` (which parts work), `WorldObjects`, `PlayerObjects`, `RunningCatchUps`, `QueueLimit` (2016 of the game's 2048), `GuardedIds`, counters, `Reason`; `QuestRewardGuard` (the guard covers quest rewards), `QuestExperienceWithheld` (the XP it kept from them); null without kiln.knowledge 0.2.0-dev.32.13 |
 | `scope.GrantWith(id, value, KnowledgeGrantOptions)` | any | `Grant(id, value)` with options. `SuppressExperience`: the XP entries the grant queued are taken out of the step's pending XP list right after the game's apply, before the game pays them (XP the player earns in the same step for anything else stays). `KilnUnavailableException` (`quests.grant_no_xp`) when that does not work here. `KnowledgeResult.ExperienceQueued` / `ExperienceDropped` say what happened (also filled for every other grant: `ExperienceQueued`) |
-| `Knowledge.Objects(World\|Player)` | tick | `KnowledgeObjectInfo {Id, Kind, Type, Flags, ExpectedFlags, ExperienceId, SkillPoints, CatalogName, DisplayName, DisplayNameSource, PaysExperience}`: every static object of that map in the game's order (empty before a world loads). `DisplayName`: the journal quest's, step's or NPC's text when the id is one of theirs, else from the catalog name or the id (derived) |
+| `Knowledge.Objects(World\|Player)` | tick | `KnowledgeObjectInfo {Id, Kind, Type, Flags, ExpectedFlags, ExperienceId, SkillPoints, CatalogName, DisplayName, DisplayNameSource, PaysExperience}`: every static object of that map in the game's order (empty before a world loads). `DisplayName`: the journal quest's, step's or NPC's text when the id is one of theirs, else from the catalog name or the id (derived). `Category`, `CategoryViaQuery`, `CategoryReason`: what it is for ([below](#what-each-object-is-for-since-020-dev3213)) |
 | `Knowledge.CatchUp(player, values, options?)` | any | raises the player to at least these values (`KnowledgeValue(Id, Value)`: Bool 1, a Counter's count, a Flags mask), 1 .. 65,536 ids. Returns a `KnowledgeCatchUp` (`Id`, `Player`, `Progress` any time, `Completion` on the tick thread, `Cancel()`) |
 | `KnowledgeCatchUpOptions` | | `SuppressExperience`; `StartNow` (do not wait for the character record); `GrantsPerStep` (0 = 256); `KeepQueueBelow` (a lower limit than `QueueLimit` for this one) |
 | `scope.WithholdExperience(ids)` | tick, a player scope | replaces this mod's guarded ids for the player (empty: none). The knowledge XP of those ids is taken out whenever they are set for that player. A quest's entry id among them also withholds that quest's reward (below). The ids end when the player leaves, the world stops or this mod unloads. `KilnUnavailableException` (`quests.experience_guard`) when the guard does not work here; (`quests.quest_reward_guard`) when an id is a quest's entry id and quest rewards cannot be withheld on this build (also for every id while the journal is not read yet) |
@@ -438,9 +438,89 @@ journal is not read yet), because their reward would still be paid; a reward lis
 - No knowledge id on `PlayerExperienceGainedEvent`: the game's XP event carries only the player, the amount and the
   source, and the knowledge path pays from a list of `{player, experienceGainId}` entries. Quest rewards get their
   `QuestEntryId` because Kiln sees the quest when it is paid (above).
-- `Knowledge.Objects` lists by map (world, player), not by meaning (lore, obelisks, shroud roots, dialogue): the game's
-  objects carry no such kind; a mod tells them apart by the journal (`Journal.Quests()` steps, `CatalogName`) and its own
-  lists.
+- The game's objects carry no meaning of their own (no kind, no shipped names): what an id is for comes from the data
+  that names it, [below](#what-each-object-is-for-since-020-dev3213).
+
+### What each object is for (since 0.2.0-dev.32.13)
+
+`KnowledgeObjectInfo.Category` says what the game's own data uses an id for, `Knowledge.ObjectsIn(kind, category)` lists
+the objects of one list in some categories, and `Knowledge.Categories` reports the coverage. Flags: one id can be several
+things (the Alchemist's "Shelter" option sets `88b160c1`, the visibility of "Alchemist Needs Shelter": `QuestStep |
+DialogueOutcome`). Server side (the registry views open there); read once per process on a background thread, a few seconds
+after the world loads. This is a process-wide snapshot of static source data, not saved world or player state. Switching
+worlds does not re-read it; a Partial or Off result is retained too. Restart after a game update or changes to the source
+registries/resources. `WhenCategorized`'s timeout ends only that caller's wait and returns the current report (which can
+still be Reading); it does not cancel or restart the shared read. There is no cancellation token, and completion does not
+marshal back to the tick thread. The worker gives up waiting for object lists after 30 minutes.
+
+```csharp
+using Kiln;
+
+var report = await Knowledge.WhenCategorized();            // starts the read; Ready, Partial (a source did not read) or Off
+Log.Info(report.ToString());                               // "Ready: world 5946 objects (QuestStep 496, ...), player ..."
+// back on the tick thread (Context.Scheduler.NextTick()):
+var lore = Knowledge.ObjectsIn(KnowledgeObjectKind.Player, KnowledgeCategory.Lore | KnowledgeCategory.JournalCollection);
+var steps = Knowledge.ObjectsIn(KnowledgeObjectKind.Player, KnowledgeCategory.QuestStep);
+foreach (var o in steps)
+    if ((o.CategoryViaQuery & KnowledgeCategory.QuestStep) != 0) Log.Info($"{o}: {o.CategoryReason}");   // "... via query <name>"
+var unknown = Knowledge.ObjectsIn(KnowledgeObjectKind.Player, KnowledgeCategory.Unknown);   // each with its reason
+```
+
+| Category | From (the game's data, read at load) |
+|---|---|
+| `QuestStep` | the journal (`journalRegistry` view): each quest step's visible, done and progress requirement: its knowledge id, or every id the named query reads (nested queries followed; runtime parts such as inventory or NPC state read no knowledge) |
+| `QuestReward` | the journal: each quest's own "rewarded" Bool (its entry id) |
+| `WorldQuestTwin` | a `QuestStep` or `QuestReward` id that is a world object with a player twin (`KnowledgeObjectFlags.Twin`) |
+| `DialogueLine` | the NPC dialogues (the `template` view's `npcDialog` components): each line's id, its "heard" knowledge (init lines and options are objects; farewell and transition lines are not) |
+| `DialogueOutcome` | the same lines' knowledge operations: the ids a line sets |
+| `ShroudRoot`, `ElixirWell` | the `knowledge` registry's `kind` of each skill-point reward (from the game's named queries) |
+| `Obelisk`, `Spire`, `FlameShrine` | the world progress index ([world-progress.md](world-progress.md)): the obelisk achievement queries, each spire's unlock, top and beacon, each shrine's discovery |
+| `Lore` | the journal's lore documents: each page's visible, done and progress requirements (tutorial pages and other collections are not counted) |
+| `JournalCollection` | the journal's collections (item sets): each entry's completion, its hints (their requirements lie deeper than a view reads, so Kiln reads them from the same resource through kiln.types' reflection, `ReflectedResources`, and checks their number against the view's), a set's unlock and completion, a set's reward |
+| `Achievement` | `gameKnowledge`'s achievements |
+| `Item`, `Recipe` | the object whose id is an item's (`itemInfo.itemId`) or a recipe's (`recipeRegistry`): the game makes one per item and per recipe |
+
+An id no source names is `Unknown`, and `CategoryReason` says so and which sources were read; a categorized id's reason
+names the first source (`quest 0x8755c335 step 1 visible`, `dialogue NPC_Workshop_Alchemist01 dialogOptions[3] sets
+it`, `... via query <name>`) and how many more there are. Nothing is guessed from an id's value or its type. A source that
+does not fully read makes the report `Partial` and is named with its reason. Ids already read from that source keep
+their categories; unread ids stay `Unknown` unless another source names them. If no source reads, the report is `Off`.
+
+| Member | Threads | Notes |
+|---|---|---|
+| `Knowledge.Categories` | any | `KnowledgeCategoryReport {State (Reading, Ready, Partial, Off), Reason, WorldObjects, PlayerObjects, World, Player (count per category; Unknown: none), Sources (KnowledgeCategorySource {Name, Read, Entries, Detail}), Seconds}`; the first ask starts the read |
+| `Knowledge.WhenCategorized(timeout?)` | any | completes when read or off (default timeout 10 minutes: a world can take that long to load) |
+| `Knowledge.ObjectsIn(kind, category)` | tick | `Objects(kind)` filtered: any of the flags; `Unknown`: the ones in none. `InvalidOperationException` while reading, `KilnUnavailableException` (`quests.object_categories`) when off |
+| `KnowledgeObjectInfo.Category`, `CategoryViaQuery`, `CategoryReason`, `Is(category)` | | on every object `Objects` lists (Unknown with the reason "not read yet" before the read) |
+
+**Coverage** (dedicated-server labs 2026-12-03, `quests-test`'s categories part; an object in several categories counts in
+each; every source read on both builds, 1.5 s each). An offline decode of the same builds' resources (journal, query db,
+dialogues, knowledge, items, recipes) gives the same categories for every object (spires and flame shrines not compared):
+
+| Category | 26430253 world | 26430253 player | 27054986 world | 27054986 player |
+|---|---:|---:|---:|---:|
+| objects | 5825 | 10744 | 5946 | 10895 |
+| `QuestStep` | 496 | 667 | 496 | 667 |
+| `QuestReward` | - | 188 | - | 188 |
+| `WorldQuestTwin` | 378 | 378 | 378 | 378 |
+| `DialogueLine` | 939 | 939 | 939 | 939 |
+| `DialogueOutcome` | 191 | 326 | 191 | 326 |
+| `ShroudRoot` | - | 60 | - | 60 |
+| `ElixirWell` | - | 18 | - | 18 |
+| `Obelisk` | - | 13 | - | 13 |
+| `Spire` | 24 | 31 | 24 | 31 |
+| `FlameShrine` | - | 68 | - | 68 |
+| `Lore` | 27 | 522 | 27 | 522 |
+| `JournalCollection` | 1045 | 1361 | 1055 | 1373 |
+| `Achievement` | - | 58 | - | 58 |
+| `Item` | 3976 | 4155 | 4094 | 4273 |
+| `Recipe` | - | 2542 | - | 2570 |
+| **Unknown** | 421 | 1371 | 424 | 1374 |
+
+`QuestStep` through a named query only (`CategoryViaQuery`): 319 world and 409 player objects on both builds. Of the 1371
+Unknown player objects on 26430253, 537 pay XP when set, 198 are read by named queries none of the sources above uses
+(some are both) and 695 are neither; no game data Kiln reads here says what they are for, so they stay Unknown (27054986:
+1374, 537, 198, 698).
 
 **Native.** Table members appended at +264 .. +312 (`share_status`, `object_count`, `object_at`, `catchup_start`,
 `catchup_status`, `catchup_cancel`, `experience_guard`; check `header.size`), request flag `KILN_KNOW_REQ_NO_EXPERIENCE`,

@@ -264,6 +264,7 @@ enum: Start, Stop
 - `static Available { get; } -> bool` — True when kiln.knowledge is loaded (see `Knowledge.Status` for its parts).
 - `static Catalog(KnowledgeCatalog catalog) -> IReadOnlyList<KnowledgeName>` — The catalog's names (NPC unlocks, journal quests, named queries).
 - `static CatchUp(EntityId player, IReadOnlyList<KnowledgeValue> values, KnowledgeCatchUpOptions? options = null) -> KnowledgeCatchUp` `upcoming` — Raises a player to at least these values, a bounded number of grants per step through the game's own apply (its...
+- `static Categories { get; } -> KnowledgeCategoryReport` `upcoming` — The categories' coverage: their state, the count per category of the world and the player objects, how many are...
 - `static FindNpc(string name) -> KnowledgeNpc?` — The NPC with this debug name ("NPC_Workshop_Bard01") or "npc:" name; null when there is none.
 - `static For(EntityId player) -> KnowledgeScope` — One player's knowledge (while they are on the server).
 - `static For(Player player) -> KnowledgeScope` — One player's knowledge, as `Knowledge.For`.
@@ -278,7 +279,8 @@ enum: Start, Stop
 - `static List(EntityId target) -> IReadOnlyList<KnowledgeState>` — Every set id of a target (tick thread).
 - `static NameOf(uint id, bool query = false) -> string?` — The catalog name of a knowledge id ("npc:....unlock", "quest:0x...") or of a query id ("query:..."); null when it...
 - `static Npcs { get; } -> IReadOnlyList<KnowledgeNpc>` — The game's NPC roster with the registry's unlock state (tick thread; empty before the catalog exists).
-- `static Objects(KnowledgeObjectKind kind) -> IReadOnlyList<KnowledgeObjectInfo>` `upcoming` — Every static knowledge object of one list, in the game's order, with its type and a display name.
+- `static Objects(KnowledgeObjectKind kind) -> IReadOnlyList<KnowledgeObjectInfo>` `upcoming` — Every static knowledge object of one list, in the game's order, with its type, a display name and what it is for...
+- `static ObjectsIn(KnowledgeObjectKind kind, KnowledgeCategory category) -> IReadOnlyList<KnowledgeObjectInfo>` `upcoming` — The static knowledge objects of one list (as `Knowledge.Objects`) that are in any of these categories...
 - `static Query(EntityId target, KnowledgeQuery query, KnowledgeMode mode = KnowledgeMode.Player) -> bool` — Evaluates a requirement with the game's evaluator (named queries, NPC / inventory / flame runtime queries included)...
 - `static Resolve(string name) -> KnowledgeName` — Resolves a name: "0x1234abcd" / decimal, "npc:\<debugName>[.unlock]", "quest:0x\<entryId>" (the quest's "rewarded"...
 - `static Revoke(EntityId player, string name, int flag = -1) -> Task<KnowledgeResult>` — Revokes `name` for a player, as `KnowledgeScope.Revoke`.
@@ -289,6 +291,7 @@ enum: Start, Stop
 - `static TryParseId(string s, out uint id) -> bool` — Parses a raw id: "0x1234abcd" or decimal.
 - `static TryQuery(EntityId target, KnowledgeQuery query, KnowledgeMode mode = KnowledgeMode.Player) -> bool?` — Evaluates a requirement; null when it cannot be (no player for a player query, unknown query, part off).
 - `static TryResolve(string name, out KnowledgeName result) -> bool` — Resolves a name like `Knowledge.Resolve`, without throwing: false for an unknown name or when the catalog is not...
+- `static WhenCategorized(TimeSpan? timeout = null) -> Task<KnowledgeCategoryReport>` `upcoming` — Completes when the categories are read (`KnowledgeCategoryState.Ready` or `KnowledgeCategoryState.Partial`) or...
 - `static World { get; } -> KnowledgeScope` — The world's (shared) knowledge.
 
 ## Knowledge.Security — The opt-in server checks (kiln/config/knowledge.json; both off by default).
@@ -328,6 +331,30 @@ enum: Npcs, Quests, Queries
 
 ## KnowledgeCatchUpState `upcoming` — Where a catch-up stands.
 enum: Waiting, Running, Done, Cancelled, PlayerLeft, Failed
+
+## KnowledgeCategory `upcoming` — What the game's own data uses a knowledge id for (`KnowledgeObjectInfo.Category`, `Knowledge.ObjectsIn`).
+enum: Unknown, QuestStep, QuestReward, WorldQuestTwin, DialogueLine, DialogueOutcome, ShroudRoot, ElixirWell, Obelisk, Lore, JournalCollection, Spire, FlameShrine, Achievement, Item, Recipe
+
+## KnowledgeCategoryReport `upcoming` — The coverage of the categories (`Knowledge.Categories`).
+- `KnowledgeCategoryReport(KnowledgeCategoryState State, string Reason, int WorldObjects, int PlayerObjects, IReadOnlyDictionary<KnowledgeCategory, int> World, IReadOnlyDictionary<KnowledgeCategory, int> Player, IReadOnlyList<KnowledgeCategorySource> Sources, double Seconds)`
+- `Player { get; init; } -> IReadOnlyDictionary<KnowledgeCategory, int>` — The same for the player objects.
+- `PlayerObjects { get; init; } -> int` — The player objects.
+- `Reason { get; init; } -> string` — Why it is `KnowledgeCategoryState.Off` or `KnowledgeCategoryState.Partial`, or what it waits for while reading; ""...
+- `Seconds { get; init; } -> double` — How long the read took.
+- `Sources { get; init; } -> IReadOnlyList<KnowledgeCategorySource>` — Each source and how it read.
+- `State { get; init; } -> KnowledgeCategoryState` — Where it stands.
+- `World { get; init; } -> IReadOnlyDictionary<KnowledgeCategory, int>` — Per category, how many world objects have it (an object of several counts in each); `KnowledgeCategory.Unknown`: the...
+- `WorldObjects { get; init; } -> int` — The world objects of the game's data.
+
+## KnowledgeCategorySource `upcoming` — One source of the categories and how it read.
+- `KnowledgeCategorySource(string Name, bool Read, int Entries, string Detail)`
+- `Detail { get; init; } -> string` — What it read, or why it did not.
+- `Entries { get; init; } -> int` — How many entries it gave (quests, pages, lines, rewards, ...).
+- `Name { get; init; } -> string` — The source: `journal quests`, `journal lore`, `journal collections`, `dialogue`, `journal hints`, `skill points`...
+- `Read { get; init; } -> bool` — True when it fully read.
+
+## KnowledgeCategoryState `upcoming` — Where the categories stand (`KnowledgeCategoryReport.State`).
+enum: Reading, Ready, Partial, Off
 
 ## KnowledgeChangedEvent — A knowledge value changed in the world map or a player's map: the game (a quest step, a dialogue line, a rescue, loot, a query trigger, ...) or a Kiln change...
 - `ByKiln { get; } -> bool` — True when a Kiln request caused the change (`KnowledgeChangedEvent.Request` is not 0).
@@ -397,45 +424,17 @@ enum: None, World, Player, Twin, Analytics, Experience, SkillPoints
 ## KnowledgeObjectInfo `upcoming` — One static knowledge object of a list (`Knowledge.Objects`).
 - `KnowledgeObjectInfo(uint Id, KnowledgeObjectKind Kind, KnowledgeType Type, KnowledgeObjectFlags Flags, uint ExpectedFlags, uint ExperienceId, int SkillPoints, string? CatalogName)`
 - `CatalogName { get; init; } -> string?` — Kiln's catalog name when it has one: `quest:0x..` (a journal quest's "rewarded" knowledge)...
+- `Category { get; init; } -> KnowledgeCategory` — What the game's data uses the id for (flags, `Knowledge.Categories`): the categories of every source that names it.
+- `CategoryReason { get; init; } -> string` — Where `KnowledgeObjectInfo.Category` comes from (the first source that names the id...
+- `CategoryViaQuery { get; init; } -> KnowledgeCategory` — The part of `KnowledgeObjectInfo.Category` the id has only because a named query reads it (a quest step whose...
 - `DisplayName { get; } -> string` — A name to show: the journal quest's, step's or NPC's own text when the id is one of theirs, else made from the...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `KnowledgeObjectInfo.DisplayName` came from.
 - `ExpectedFlags { get; init; } -> uint` — For a Flags object: the bits that exist.
 - `ExperienceId { get; init; } -> uint` — For a player object that pays XP: the game's experience value id; 0 for none.
 - `Flags { get; init; } -> KnowledgeObjectFlags` — What GameKnowledgeResource says about the id (world, player, twin, experience, skill points).
 - `Id { get; init; } -> uint` — The knowledge id.
+- `Is(KnowledgeCategory category) -> bool` — True when the id is in any of these categories; for `KnowledgeCategory.Unknown`: when it is in none.
 - `Kind { get; init; } -> KnowledgeObjectKind` — The list it is in.
 - `PaysExperience { get; } -> bool` — True when the player object pays XP when it is set.
 - `SkillPoints { get; init; } -> int` — For a player object that gives skill points: how many.
 - `Type { get; init; } -> KnowledgeType` — Its type in that list: Bool, Counter or Flags.
-
-## KnowledgeObjectKind `upcoming` — Which static list of the game's knowledge objects (`Knowledge.Objects`).
-enum: World, Player
-
-## KnowledgeOp — A change to the game's knowledge.
-enum: Grant, Revoke, Set
-
-## KnowledgeOperation — One knowledge operation (the game's KnowledgeUnlockOperation) and the player it is for.
-- `KnowledgeOperation()`
-- `KnowledgeOperation(uint Id, KnowledgeType Type, uint Value, EntityId Player)`
-- `Id { get; init; } -> uint` — The knowledge id.
-- `Player { get; init; } -> EntityId` — The player entity the operation is for.
-- `Type { get; init; } -> KnowledgeType` — The knowledge object's type.
-- `Value { get; init; } -> uint` — The operation's value, as the game stores it; what it means follows `Type`.
-
-## KnowledgeQuery — A requirement exactly as the game stores it (KnowledgeQueryData): a knowledge object compared to a value, or a named query (`KnowledgeQueryType.Extern`).
-- `KnowledgeQuery()`
-- `KnowledgeQuery(uint Id, KnowledgeQueryType Type, KnowledgeCompare Compare, uint CompareValue, bool PlayerOnly = false)`
-- `Compare { get; init; } -> KnowledgeCompare` — How the object's value is compared with `CompareValue`.
-- `CompareValue { get; init; } -> uint` — The value to compare with.
-- `Deconstruct(out uint Id, out KnowledgeQueryType Type, out KnowledgeCompare Compare, out uint CompareValue, out bool PlayerOnly) -> void`
-- `Equals(KnowledgeQuery other) -> bool`
-- `Id { get; init; } -> uint` — The knowledge id to compare, or the named query's id when `Type` is `KnowledgeQueryType.Extern`.
-- `IsEmpty { get; } -> bool` — True when `Id` is 0: there is no requirement.
-- `static IsSet(uint id) -> KnowledgeQuery` — "this Bool knowledge is set".
-- `static operator !=(KnowledgeQuery left, KnowledgeQuery right) -> bool`
-- `static operator ==(KnowledgeQuery left, KnowledgeQuery right) -> bool`
-- `PlayerOnly { get; init; } -> bool` — Read the player's own object even in shared progression (the game's `isExplicitPlayerKnowledgeQuery`).
-- `Type { get; init; } -> KnowledgeQueryType` — The kind of requirement.
-
-## KnowledgeQueryType — The kind of a requirement (the game's KnowledgeQueryDataType).
-enum: Extern, SimpleBool, SimpleCount, SimpleFlag

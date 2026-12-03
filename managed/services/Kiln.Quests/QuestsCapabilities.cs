@@ -3,7 +3,8 @@
 // start (QuestsStartup, the first service tick) and at its first use, and every 25 steps while kiln.knowledge is here
 // (a fault of the game's knowledge apply turns Set and Revoke off at run time). kiln.knowledge has only the core's row; the
 // world's progress lists (WorldProgress.PlacesReady, BossesReady) are built on demand from kiln.assets' data and say so
-// themselves: they are no capability (nothing throws for them) and get no row.
+// themselves: they are no capability (nothing throws for them) and get no row. The knowledge categories (Knowledge.ObjectsIn
+// throws without them) have a managed session row, quests.object_categories.
 namespace Kiln;
 
 internal static unsafe class QuestsCaps
@@ -73,6 +74,7 @@ internal static unsafe class QuestsCaps
         if (t == null)
         {
             ServiceCaps.LowerFeatures(Service, Features);
+            KnowledgeCategoryIndex.ReportRow();
             return;
         }
         // the table is published also when single hooks failed: each feature follows its switch in the status
@@ -101,6 +103,8 @@ internal static unsafe class QuestsCaps
             ServiceCaps.LowerOff("quests.objects", CapabilityReason.ServiceOlder, "this kiln.knowledge has no shared progression (update Kiln)");
             ServiceCaps.LowerOff("quests.quest_rewards", CapabilityReason.ServiceOlder, "this kiln.knowledge has no shared progression (update Kiln)");
         }
+        // the categories of the object lists (managed, session: pending until read, 0.2.0-dev.32.13)
+        KnowledgeCategoryIndex.ReportRow();
     }
 
     /// <summary>The exception a roster read throws when its row is off.</summary>

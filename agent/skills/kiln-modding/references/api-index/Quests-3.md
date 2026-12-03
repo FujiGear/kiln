@@ -1,5 +1,23 @@
 # Quests (Kiln.Quests): part 3 of 3
 
+## QuestHolder — Who owns a quest's state: a character on this world (the game's own key: account + CharacterId), or the world.
+- `QuestHolder()`
+- `QuestHolder(string Key, ulong Account, EntityId Entity)`
+- `Account { get; init; } -> ulong` — The Steam or account id (where the data was filed before characters); 0 for the world and for a session holder.
+- `Character { get; init; } -> CharacterKey` — The character whose book this is; none for the world, synthetic holders and builds without character ids.
+- `Entity { get; init; } -> EntityId` — The player's entity while in game; none when offline, for the world, and for synthetic holders.
+- `static explicit operator PlayerRef(QuestHolder holder) -> PlayerRef` — This holder as a `PlayerRef`.
+- `IsNone { get; } -> bool` — True for the default value (no key): no holder at all.
+- `IsWorld { get; } -> bool` — True for `QuestHolder.World`.
+- `Key { get; init; } -> string` — "world", "character:\<account>.\<id>", "player:\<account>" (a synthetic holder, an offline account, or a build...
+- `static Of(EntityId player) -> QuestHolder` — The holder of a player in game.
+- `static Of(Player p) -> QuestHolder` — The holder of a player in game: keyed by their character when the game gives one, else by their account, else by...
+- `static OfAccount(ulong account) -> QuestHolder` — A player known only by their account (offline): the character they last played in this world, or the account's book...
+- `static OfCharacter(CharacterKey character, ulong legacyAccount = 0) -> QuestHolder` — A character, online or not.
+- `static Parse(string who) -> QuestHolder` — "world", "synthetic:\<name>", or the name or entity number of a player in game.
+- `static Synthetic(string name) -> QuestHolder` — A holder without an entity for tests and tools: its state is saved like a player's, it has no position or inventory...
+- `static World { get; } -> QuestHolder` — The holder of the world's own state: what world-scope quests use.
+
 ## QuestJournalMode — Where a quest is shown (JSON `journal`).
 enum: Chat, Native
 

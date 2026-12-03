@@ -1,5 +1,37 @@
 # Quests (Kiln.Quests): part 2 of 3
 
+## KnowledgeObjectKind `upcoming` — Which static list of the game's knowledge objects (`Knowledge.Objects`).
+enum: World, Player
+
+## KnowledgeOp — A change to the game's knowledge.
+enum: Grant, Revoke, Set
+
+## KnowledgeOperation — One knowledge operation (the game's KnowledgeUnlockOperation) and the player it is for.
+- `KnowledgeOperation()`
+- `KnowledgeOperation(uint Id, KnowledgeType Type, uint Value, EntityId Player)`
+- `Id { get; init; } -> uint` — The knowledge id.
+- `Player { get; init; } -> EntityId` — The player entity the operation is for.
+- `Type { get; init; } -> KnowledgeType` — The knowledge object's type.
+- `Value { get; init; } -> uint` — The operation's value, as the game stores it; what it means follows `Type`.
+
+## KnowledgeQuery — A requirement exactly as the game stores it (KnowledgeQueryData): a knowledge object compared to a value, or a named query (`KnowledgeQueryType.Extern`).
+- `KnowledgeQuery()`
+- `KnowledgeQuery(uint Id, KnowledgeQueryType Type, KnowledgeCompare Compare, uint CompareValue, bool PlayerOnly = false)`
+- `Compare { get; init; } -> KnowledgeCompare` — How the object's value is compared with `CompareValue`.
+- `CompareValue { get; init; } -> uint` — The value to compare with.
+- `Deconstruct(out uint Id, out KnowledgeQueryType Type, out KnowledgeCompare Compare, out uint CompareValue, out bool PlayerOnly) -> void`
+- `Equals(KnowledgeQuery other) -> bool`
+- `Id { get; init; } -> uint` — The knowledge id to compare, or the named query's id when `Type` is `KnowledgeQueryType.Extern`.
+- `IsEmpty { get; } -> bool` — True when `Id` is 0: there is no requirement.
+- `static IsSet(uint id) -> KnowledgeQuery` — "this Bool knowledge is set".
+- `static operator !=(KnowledgeQuery left, KnowledgeQuery right) -> bool`
+- `static operator ==(KnowledgeQuery left, KnowledgeQuery right) -> bool`
+- `PlayerOnly { get; init; } -> bool` — Read the player's own object even in shared progression (the game's `isExplicitPlayerKnowledgeQuery`).
+- `Type { get; init; } -> KnowledgeQueryType` — The kind of requirement.
+
+## KnowledgeQueryType — The kind of a requirement (the game's KnowledgeQueryDataType).
+enum: Extern, SimpleBool, SimpleCount, SimpleFlag
+
 ## KnowledgeRequestEvent — A client asked the server for knowledge itself (the player input TriggerKnowledgeAction; the vanilla client does this for some tutorial and UI knowledge).
 - `Held { get; } -> bool` — The veto holds it: the decision of the handlers counts.
 - `Id { get; } -> uint` — The knowledge id the client asked for.
@@ -415,21 +447,3 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 
 ## QuestFailedEvent — A quest is about to fail.
 - `Reason { get; } -> string` — Why it fails (may be empty).
-
-## QuestHolder — Who owns a quest's state: a character on this world (the game's own key: account + CharacterId), or the world.
-- `QuestHolder()`
-- `QuestHolder(string Key, ulong Account, EntityId Entity)`
-- `Account { get; init; } -> ulong` — The Steam or account id (where the data was filed before characters); 0 for the world and for a session holder.
-- `Character { get; init; } -> CharacterKey` — The character whose book this is; none for the world, synthetic holders and builds without character ids.
-- `Entity { get; init; } -> EntityId` — The player's entity while in game; none when offline, for the world, and for synthetic holders.
-- `static explicit operator PlayerRef(QuestHolder holder) -> PlayerRef` — This holder as a `PlayerRef`.
-- `IsNone { get; } -> bool` — True for the default value (no key): no holder at all.
-- `IsWorld { get; } -> bool` — True for `QuestHolder.World`.
-- `Key { get; init; } -> string` — "world", "character:\<account>.\<id>", "player:\<account>" (a synthetic holder, an offline account, or a build...
-- `static Of(EntityId player) -> QuestHolder` — The holder of a player in game.
-- `static Of(Player p) -> QuestHolder` — The holder of a player in game: keyed by their character when the game gives one, else by their account, else by...
-- `static OfAccount(ulong account) -> QuestHolder` — A player known only by their account (offline): the character they last played in this world, or the account's book...
-- `static OfCharacter(CharacterKey character, ulong legacyAccount = 0) -> QuestHolder` — A character, online or not.
-- `static Parse(string who) -> QuestHolder` — "world", "synthetic:\<name>", or the name or entity number of a player in game.
-- `static Synthetic(string name) -> QuestHolder` — A holder without an entity for tests and tools: its state is saved like a player's, it has no position or inventory...
-- `static World { get; } -> QuestHolder` — The holder of the world's own state: what world-scope quests use.

@@ -46,6 +46,24 @@ public sealed record KnowledgeObjectInfo(uint Id, KnowledgeObjectKind Kind, Know
     /// <summary>True when the player object pays XP when it is set.</summary>
     public bool PaysExperience => (Flags & KnowledgeObjectFlags.Experience) != 0;
 
+    /// <summary>What the game's data uses the id for (flags, <see cref="Knowledge.Categories"/>): the categories of every source
+    /// that names it. <see cref="KnowledgeCategory.Unknown"/> when none does, or before the categories are read
+    /// (<see cref="CategoryReason"/> says which). Since 0.2.0-dev.32.13.</summary>
+    public KnowledgeCategory Category { get; init; }
+
+    /// <summary>The part of <see cref="Category"/> the id has only because a named query reads it (a quest step whose
+    /// requirement is a named query: every id the query reads). Since 0.2.0-dev.32.13.</summary>
+    public KnowledgeCategory CategoryViaQuery { get; init; }
+
+    /// <summary>Where <see cref="Category"/> comes from (the first source that names the id, <c>quest 0x8755c335 step 1
+    /// visible</c>, and how many more), or why it is Unknown. Never null. Since 0.2.0-dev.32.13.</summary>
+    public string CategoryReason { get; init; } = "the categories are not read yet (Knowledge.Categories or WhenCategorized starts the read)";
+
+    /// <summary>True when the id is in any of these categories; for <see cref="KnowledgeCategory.Unknown"/>: when it is in
+    /// none. Since 0.2.0-dev.32.13.</summary>
+    public bool Is(KnowledgeCategory category) =>
+        category == KnowledgeCategory.Unknown ? Category == KnowledgeCategory.Unknown : (Category & category) != 0;
+
     /// <summary>The id, its type and its name.</summary>
     public override string ToString() => $"0x{Id:x8} {Type} {DisplayName}";
 }
@@ -312,8 +330,9 @@ public static unsafe partial class Knowledge
         }
     }
 
-    /// <summary>Every static knowledge object of one list, in the game's order, with its type and a display name. Empty
-    /// before a world's knowledge is loaded. Tick thread (the names come from the catalog). Since 0.2.0-dev.32.13.</summary>
+    /// <summary>Every static knowledge object of one list, in the game's order, with its type, a display name and what it is
+    /// for (<see cref="KnowledgeObjectInfo.Category"/>, once <see cref="Categories"/> is read; <see cref="ObjectsIn"/> filters by
+    /// it). Empty before a world's knowledge is loaded. Tick thread (the names come from the catalog). Since 0.2.0-dev.32.13.</summary>
     /// <param name="kind">World or player objects.</param>
     /// <exception cref="KilnUnavailableException">The lists do not work on this build (capability <c>quests.objects</c>).</exception>
     [TickThreadOnly]
@@ -339,9 +358,10 @@ public static unsafe partial class Knowledge
             var shown = names.TryGetValue(n.Id, out var tag)
                 ? DisplayNames.OfTag(tag.Tag, tag.Debug, $"knowledge_{n.Id:x8}")
                 : DisplayNames.Pick(null, null, null, catalog, $"knowledge_{n.Id:x8}");
+            var (category, via, why) = KnowledgeCategoryIndex.For(n.Id);
             list.Add(new KnowledgeObjectInfo(n.Id, kind, (KnowledgeType)(world ? n.WorldType : n.PlayerType),
                 (KnowledgeObjectFlags)n.Flags, world ? n.WorldFlags : n.PlayerFlags, world ? 0 : n.ExperienceId,
-                world ? 0 : n.SkillPoints, catalog) { Shown = shown });
+                world ? 0 : n.SkillPoints, catalog) { Shown = shown, Category = category, CategoryViaQuery = via, CategoryReason = why });
         }
         return list;
     }

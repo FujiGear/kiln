@@ -45,6 +45,7 @@ internal static class WorldIndex
     private static readonly ConcurrentDictionary<Guid, TemplateData?> Templates = new();
     private static SceneInfo? _scene;
     private static volatile IWorldData? _data;
+    private static volatile IReadOnlyList<QueryRecord>? _queries;
 
     /// <summary>Tests: the route a test gives (null: chosen at the build's start, Choose).</summary>
     internal static IWorldData? Data { get; set; }
@@ -125,6 +126,10 @@ internal static class WorldIndex
         }
     }
 
+    /// <summary>The game's named knowledge queries the places were built from (null until read); the knowledge categories
+    /// look a requirement that is a named query up in them (KnowledgeCategories.cs).</summary>
+    public static IReadOnlyList<QueryRecord>? Queries => _queries;
+
     /// <summary>The places when built, without starting the build.</summary>
     public static WorldCatalog? PlacesIfBuilt => _places;
 
@@ -180,6 +185,7 @@ internal static class WorldIndex
             var data = _data = Choose();
             var sw = Stopwatch.StartNew();
             var queries = data.Queries();
+            _queries = queries;
             var scene = data.Scene() ?? throw new InvalidDataException("no world scene (keen::SceneEntityChunkResource) in the game's data");
             _scene = scene;
             var global = Chunk(scene.Global, all: false, want: null).Placements;

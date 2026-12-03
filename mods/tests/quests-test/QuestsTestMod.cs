@@ -24,6 +24,9 @@
 //     the experience guard (kf-quest-xp): a quest whose entry id is guarded is finished (its last step's knowledge
 //     granted) and pays no XP while the event reports it withheld; a second quest, not guarded, pays and its event
 //     carries its entry id.
+//  6. kiln/control/quests-test.categories (no player needed): the objects' categories (0.2.0-dev.32.13): the coverage per
+//     category and source, the journal's and the roster's ids in theirs, ObjectsIn against Objects; every categorized id
+//     written to <data>/categories.tsv (id, list, categories, via query, reason) for a comparison with the game's data.
 // Output: "quests-test: PASS <what>" / "FAIL <what>: <why>" lines in kiln/logs/kiln.log, then a summary.
 using Kiln;
 
@@ -117,6 +120,18 @@ public sealed class QuestsTestMod : Mod
                 {
                     if (t.Exception is { } e) Fail("questxp run", e.GetBaseException().ToString());
                     Note($"questxp done: {_pass} PASS, {_fail} FAIL");
+                    _running = false;
+                }, TaskContinuationOptions.ExecuteSynchronously);
+            }
+            var categories = Path.Combine(_control, "quests-test.categories");
+            if (File.Exists(categories))
+            {
+                TryDelete(categories);
+                _running = true;
+                _ = RunCategories().ContinueWith(t =>
+                {
+                    if (t.Exception is { } e) Fail("categories run", e.GetBaseException().ToString());
+                    Note($"categories done: {_pass} PASS, {_fail} FAIL");
                     _running = false;
                 }, TaskContinuationOptions.ExecuteSynchronously);
             }
@@ -603,6 +618,68 @@ public sealed class QuestsTestMod : Mod
         var after = Journal.State(p, quest);
         Check(after.Steps[0].Visible == (verb != "revoke"), $"live: the server's journal state follows (step 1 visible: {after.Steps[0].Visible})", after.ToString());
         Note($"live: state after: {after}; look at the journal in the client");
+    }
+
+    // ------------------------------------------------------------------------------------------- categories ---------
+    private async Task RunCategories()
+    {
+        var r = await Knowledge.WhenCategorized(TimeSpan.FromMinutes(5));
+        await Steps(1);   // back on the tick thread
+        Note($"categories: {r}");
+        foreach (var s in r.Sources) Note($"categories: source {s}");
+        Check(r.State == KnowledgeCategoryState.Ready, "categories: every source read", r.Reason);
+        Check(Capabilities.Is("quests.object_categories"), "categories: quests.object_categories is available");
+        foreach (var c in Enum.GetValues<KnowledgeCategory>())
+            if (c != KnowledgeCategory.Unknown)
+                Check(r.Player.GetValueOrDefault(c) + r.World.GetValueOrDefault(c) > 0, $"categories: {c} has objects ({r.Player.GetValueOrDefault(c)} player, {r.World.GetValueOrDefault(c)} world)");
+        Note($"categories: unknown: {r.World[KnowledgeCategory.Unknown]} of {r.WorldObjects} world, {r.Player[KnowledgeCategory.Unknown]} of {r.PlayerObjects} player objects");
+
+        var world = Knowledge.Objects(KnowledgeObjectKind.World);
+        var player = Knowledge.Objects(KnowledgeObjectKind.Player);
+        Check(player.Count(o => o.Category != KnowledgeCategory.Unknown) == r.PlayerObjects - r.Player[KnowledgeCategory.Unknown],
+            "categories: Objects carries the categories the report counts");
+        Check(world.Concat(player).All(o => !string.IsNullOrEmpty(o.CategoryReason)), "categories: every object has a category reason");
+        var lore = Knowledge.ObjectsIn(KnowledgeObjectKind.Player, KnowledgeCategory.Lore);
+        Check(lore.Count == r.Player[KnowledgeCategory.Lore] && lore.All(o => o.Is(KnowledgeCategory.Lore)), $"categories: ObjectsIn(Player, Lore) gives {lore.Count}");
+        var unknown = Knowledge.ObjectsIn(KnowledgeObjectKind.Player, KnowledgeCategory.Unknown);
+        Check(unknown.Count == r.Player[KnowledgeCategory.Unknown] && unknown.All(o => o.CategoryReason.StartsWith("no source", StringComparison.Ordinal)),
+            $"categories: ObjectsIn(Player, Unknown) gives {unknown.Count}, each with its reason", unknown.FirstOrDefault()?.CategoryReason ?? "");
+        Note($"categories: an unknown one: {unknown.FirstOrDefault()} ({unknown.FirstOrDefault()?.CategoryReason})");
+
+        // the journal's own ids (kiln.knowledge's catalog) are in theirs: each quest's rewarded mark, each step's knowledge
+        var byId = player.ToDictionary(o => o.Id);
+        int rewards = 0, steps = 0, stepOk = 0, viaQuery = 0;
+        foreach (var q in Journal.Quests())
+        {
+            if (byId.TryGetValue(q.EntryId, out var o) && o.Is(KnowledgeCategory.QuestReward)) rewards++;
+            foreach (var st in q.Steps)
+                foreach (var req in new[] { st.Visible, st.Done })
+                {
+                    if (req.IsEmpty) continue;
+                    if (req.Type != KnowledgeQueryType.Extern)
+                    {
+                        steps++;
+                        if (byId.TryGetValue(req.Id, out var so) ? so.Is(KnowledgeCategory.QuestStep) : world.Any(w => w.Id == req.Id && w.Is(KnowledgeCategory.QuestStep))) stepOk++;
+                    }
+                }
+        }
+        viaQuery = player.Count(o => (o.CategoryViaQuery & KnowledgeCategory.QuestStep) != 0);
+        Check(rewards == Journal.Quests().Count, $"categories: {rewards} of {Journal.Quests().Count} quests' rewarded marks are QuestReward");
+        Check(stepOk == steps, $"categories: {stepOk} of {steps} step requirements on knowledge are QuestStep");
+        Check(viaQuery > 0, $"categories: {viaQuery} player objects are quest steps through a named query");
+        // the Alchemist's "Shelter" option sets the visibility of "Alchemist Needs Shelter" (docs/re/quests.md 1.1)
+        if (byId.TryGetValue(0x88b160c1, out var shelter))
+            Check(shelter.Is(KnowledgeCategory.QuestStep) && shelter.Is(KnowledgeCategory.DialogueOutcome),
+                $"categories: 0x88b160c1 is a quest step and a dialogue outcome ({shelter.Category}: {shelter.CategoryReason})");
+        var npcs = Knowledge.Npcs.Count(n => n.Unlock.Type != KnowledgeQueryType.Extern && n.Unlock.Id != 0);
+        Note($"categories: {npcs} NPC unlocks; their categories: {string.Join(", ", Knowledge.Npcs.Where(n => n.Unlock.Id != 0).Take(4).Select(n => world.FirstOrDefault(w => w.Id == n.Unlock.Id)?.Category.ToString() ?? "-"))}");
+
+        // every categorized id, for the comparison with the game's data offline
+        var tsv = new System.Text.StringBuilder("id\tlist\tcategory\tviaQuery\treason\n");
+        foreach (var o in world.Concat(player))
+            tsv.Append($"{o.Id}\t{o.Kind}\t{(uint)o.Category}\t{(uint)o.CategoryViaQuery}\t{o.CategoryReason}\n");
+        File.WriteAllText(Path.Combine(Context.DataDirectory, "categories.tsv"), tsv.ToString());
+        Note($"categories: {world.Count + player.Count} objects written to categories.tsv");
     }
 
     // ------------------------------------------------------------------------------------------- shared progression -
