@@ -33,6 +33,7 @@
 #include "gates.h"
 #include "launch.h"
 #include "nlohmann/json.hpp"
+#include "packs.h"
 #include "profile.h"
 #include "progress_state.h"
 #include "save_backup.h"
@@ -397,6 +398,15 @@ void write_boot_json(const BootFacts& f) {
     for (const auto& w : foreign::waits())
         waits.push_back({{"module", w.module}, {"end", foreign::wait_end_name(w.end)}, {"ms", w.ms}, {"line", null_if_empty(w.line)}});
     doc["waitedFor"] = waits;
+    // the data-only build pack that stands in for this Kiln's data of the exe, if any (packs.h), and why the other
+    // installed packs are not used (since 0.2.0-dev.32.15; docs/kiln/build-packs.md)
+    {
+        const packs::Selection& pk = packs::active();
+        json skipped = json::array();
+        for (const auto& k : pk.skipped) skipped.push_back({{"id", k.folder}, {"reason", k.reason}});
+        doc["buildPack"] = {{"id", pk.active() ? json(pk.id) : json(nullptr)}, {"created", pk.active() ? json(pk.created) : json(nullptr)},
+                            {"reason", pk.reason}, {"skipped", skipped}};
+    }
     doc["boot"] = boot_svc::report();  // Mod.OnBoot's generation (kiln.boot): deferred or not, each mod's state, issues
     for (uint32_t k = 0; k < KILN_PROFILE_KINDS; ++k)
         if (profile::dropins(k)) doc["profile"]["dropins"].push_back(profile::kind_name(k));
@@ -872,6 +882,17 @@ void boot() {
     gates::configure(side, config().preview_all, config().preview);  // before early plugins or any service init
     // after apply_side: kiln.json's side section may switch .NET (clr) off or on, and the plan follows what applies
     progress_state::begin(kiln_build, side_name(side), f.started_ms, started_utc, start_plan());
+    // A data-only build pack for this exe (packs.h, docs/kiln/build-packs.md): chosen once, before the record is read;
+    // when one is chosen its record, definitions overlay, regmap record and engine profile stand in for this Kiln's.
+    packs::set_active(packs::select(paths().kiln, paths().sigdb / L"builds" / to_wide(side_name(side)) / to_wide(image().sha256 + ".json"),
+                                    side, image().sha256, kVersion, KILN_BUILD,
+                                    [&](const std::filesystem::path& file, std::string* why) {
+                                        return sigdb::check_overlay(paths().sigdb / to_wide(std::string(side_name(side)) + ".json"), file, why);
+                                    }));
+    set_build_pack(packs::active().dir);
+    if (packs::active().active()) KLOG_I("build pack: %s", packs::active().reason.c_str());
+    else if (!packs::active().skipped.empty()) KLOG_I("build pack: none (%s)", packs::active().reason.c_str());
+    for (const auto& k : packs::active().skipped) KLOG_I("build pack %s is not used: %s", k.folder.c_str(), k.reason.c_str());
     std::string note;
     const bool verified = build_verified(side, image().sha256, &note);
     f.verified = verified;
@@ -932,7 +953,11 @@ void boot() {
 
     progress_state::step("signatures");
     const auto definitions = paths().sigdb / to_wide(std::string(side_name(side)) + ".json");  // + <side>.d/*.json
-    const bool resolved = sigdb::load_and_resolve(definitions);
+    // the build pack's definitions over this Kiln's (when its manifest lists one; checked when the pack was chosen)
+    std::filesystem::path overlay;
+    if (packs::active().active() && std::filesystem::exists(packs::active().dir / L"sigdb" / L"overlay" / to_wide(std::string(side_name(side)) + ".json")))
+        overlay = packs::active().dir / L"sigdb" / L"overlay" / to_wide(std::string(side_name(side)) + ".json");
+    const bool resolved = sigdb::load_and_resolve(definitions, overlay);
     if (resolved) {
         gate_holds(holds, sigdb::set_holds(holds));  // before the report, the rows and every service
         sigdb::set_qualifications(qualifications);

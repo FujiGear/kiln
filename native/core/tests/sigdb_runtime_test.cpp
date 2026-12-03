@@ -1293,6 +1293,152 @@ static void mod_build_overrides(const std::filesystem::path& dir) {
 }
 
 // sigdb_runtime_test <scratch folder> [--client <enshrouded.exe>] [--sigdb <sigdb/symbols>]
+// A build pack's definitions overlay (sigdb.h load_overlay, docs/kiln/build-packs.md): its entries replace the loaded
+// ones by name (an appended strategy, a feature's new list), new names are added, "remove" drops names, an entry's own
+// descriptor goes with it; a file that is not an overlay, or one with a bad pattern, is refused as a whole.
+static void pack_overlay(const char* dir) {
+    Loaded x;
+    sigdb::init_code();
+    const auto defs = std::filesystem::path(dir) / "overlay-defs.json";
+    const auto over = std::filesystem::path(dir) / "overlay.json";
+    auto put = [](const std::filesystem::path& f, const char* text) { std::ofstream(f) << text; };
+    put(defs, R"({"format":1,"symbols":{
+          "root":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 FF FF FF FF"}],
+                  "sig":{"ret":"u32","args":[{"name":"self","type":"keen::Thing*"}],"invoke":"tick"}},
+          "@probe":{"find":[{"pattern":"8B 81 {field:d32} C3"},{"pattern":"77 77 77 77"}]},
+          "gone":{"find":[{"pattern":"8B 81"}]}},
+        "constants":{"limit":{"value":3}},
+        "features":{"f.root":{"symbols":["root"]},"f.field":{"symbols":["@probe"],"constants":["field"]},"f.gone":{"symbols":["gone"]}}})");
+    put(over, R"({"format":1,"overlay":1,"side":"server",
+        "symbols":{"root":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 FF FF FF FF"},
+                                   {"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 {helper:rel32}"}]},
+                   "fieldsite":{"find":[{"pattern":"8B 81 {field:d32} C3"}]}},
+        "constants":{"limit":{"value":4}},
+        "features":{"f.field":{"symbols":["fieldsite"],"constants":["field"]}},
+        "remove":{"symbols":["@probe","gone"],"features":["f.gone"]}})");
+    sigdb::Resolver base;
+    CHECK(base.load(defs, ""), "overlay: the release's definitions load");
+    base.resolve();
+    uintptr_t a = 0;
+    int64_t v = 0;
+    CHECK(!base.feature("f.root") && !base.feature("f.field") && base.feature("sig/root") == false,
+          "overlay: without it the new build's code is not found (the old strategy, the probe's second pattern)");
+    sigdb::Resolver r;
+    std::string why;
+    CHECK(r.load(defs, "") && r.load_overlay(over, &why), "overlay: loads over the definitions (%s)", why.c_str());
+    r.resolve();
+    CHECK(r.symbol("root", &a) && a == kiln::test_image.base + TestPe::kFunc && r.feature("f.root"),
+          "overlay: an appended strategy finds the symbol");
+    CHECK(r.symbol("fieldsite", &a) && r.constant("field", &v) && v == 0x1234 && r.feature("f.field"),
+          "overlay: a new symbol and a feature's new list");
+    CHECK(r.constant("limit", &v) && v == 4, "overlay: a constant replaced");
+    const auto names = r.feature_names();
+    CHECK(std::count(names.begin(), names.end(), "f.gone") == 0 && !r.symbol("gone", &a),
+          "overlay: removed names are gone");
+    sigdb::SigInfo info;
+    CHECK(!r.sig("root", &info) && std::count(names.begin(), names.end(), "sig/root") == 0,
+          "overlay: a symbol entry replaced without a descriptor drops the descriptor it carried");
+    // refusals: not an overlay, a bad pattern; the check without a resolver says the same
+    put(over, R"({"format":1,"symbols":{}})");
+    sigdb::Resolver n1;
+    CHECK(n1.load(defs, "") && !n1.load_overlay(over, &why) && why.find("overlay") != std::string::npos,
+          "overlay: a definitions file without \"overlay\": 1 is refused (%s)", why.c_str());
+    CHECK(!sigdb::check_overlay(defs, over, &why), "overlay: check_overlay refuses it too");
+    put(over, R"({"format":1,"overlay":1,"symbols":{"root":{"find":[{"pattern":"GG"}]}}})");
+    sigdb::Resolver n2;
+    CHECK(n2.load(defs, "") && !n2.load_overlay(over, &why) && why.find("root") != std::string::npos,
+          "overlay: a bad pattern refuses the whole overlay (%s)", why.c_str());
+    CHECK(!sigdb::check_overlay(defs, over, &why) && why.find("root") != std::string::npos, "overlay: check_overlay says why");
+    put(over, R"({"format":1,"overlay":1,"side":"server","sigs":{"root":{"args":[]}},"structs":{"P":{"size":8}}})");
+    CHECK(sigdb::check_overlay(defs, over, &why), "overlay: sigs and structs replace by name (%s)", why.c_str());
+    CHECK(!sigdb::check_overlay(std::filesystem::path(dir) / "no-defs.json", over, &why) && why.find("definitions") != std::string::npos,
+          "overlay: no overlay is checked without this Kiln's definitions (%s)", why.c_str());
+    // pr-q6's rules hold with a pack: a key given twice, or an exe listed twice, refuses the overlay
+    put(over, R"({"format":1,"overlay":1,"constants":{"limit":{"value":4},"limit":{"value":5}}})");
+    CHECK(!sigdb::check_overlay(defs, over, &why) && why.find("twice") != std::string::npos,
+          "overlay: a key given twice in one object refuses it (%s)", why.c_str());
+    const std::string exe(64, 'a'), other(64, 'b');
+    kiln::test_image.sha256 = exe;
+    const std::string twice = R"({"format":1,"overlay":1,"features":{"f.root":{"symbols":["root"],"qualification":{"builds":[)"
+                              R"({"exe_sha256":")" + other + R"("},{"exe_sha256":")" + other + R"("}]}}}})";
+    put(over, twice.c_str());
+    CHECK(!sigdb::check_overlay(defs, over, &why) && why.find("twice") != std::string::npos,
+          "overlay: a qualification that lists an exe twice refuses it (%s)", why.c_str());
+    // a definition's values measured on the running exe: an overlay never changes or drops them (a pack's record could
+    // then qualify the feature without the measurement)
+    const auto mdefs = std::filesystem::path(dir) / "measured-defs.json";
+    const std::string measured = R"({"format":1,"symbols":{"root":{"find":[{"pattern":"48 B8"}]}},"constants":{"limit":{"value":3}},)"
+                                 R"("features":{"f.m":{"symbols":["root"],"constants":["limit"],"qualification":{"builds":[)"
+                                 R"({"exe_sha256":")" + exe + R"(","constants":{"limit":3}},{"exe_sha256":")" + other + R"(","constants":{"limit":3}}]}}}})";
+    put(mdefs, measured.c_str());
+    const auto overlay_with = [&](const std::string& builds) {
+        put(over, (R"({"format":1,"overlay":1,"features":{"f.m":{"symbols":["root"],"constants":["limit"],"qualification":{"builds":[)" +
+                   builds + "]}}}}").c_str());
+    };
+    const std::string mine = R"({"exe_sha256":")" + exe + R"(","constants":{"limit":3}})";
+    const std::string mine4 = R"({"exe_sha256":")" + exe + R"(","constants":{"limit":4}})";
+    const std::string theirs4 = R"({"exe_sha256":")" + other + R"(","constants":{"limit":4}})";
+    overlay_with(mine4);
+    CHECK(!sigdb::check_overlay(mdefs, over, &why) && why.find("measured") != std::string::npos,
+          "overlay: a measured value of the running exe changed: refused (%s)", why.c_str());
+    overlay_with(theirs4);
+    CHECK(!sigdb::check_overlay(mdefs, over, &why), "overlay: the running exe's measured entry dropped: refused (%s)", why.c_str());
+    put(over, R"({"format":1,"overlay":1,"features":{"f.m":{"symbols":["root"]}}})");
+    CHECK(!sigdb::check_overlay(mdefs, over, &why), "overlay: the feature replaced without its qualification: refused");
+    put(over, R"({"format":1,"overlay":1,"remove":{"features":["f.m"]}})");
+    CHECK(!sigdb::check_overlay(mdefs, over, &why), "overlay: the measured feature removed: refused");
+    overlay_with(mine + "," + theirs4);
+    CHECK(sigdb::check_overlay(mdefs, over, &why), "overlay: another exe's entry may change; the running exe's kept (%s)", why.c_str());
+    kiln::test_image.sha256 = other;
+    overlay_with(mine4);
+    CHECK(!sigdb::check_overlay(mdefs, over, &why), "overlay: on the other exe its own measurement is the one kept");
+    kiln::test_image.sha256.clear();
+    // a feature the loaded definitions give twice (a .d file and the side file): the overlay's entry replaces both
+    const auto ddir = std::filesystem::path(dir) / "measured-defs.d";
+    std::filesystem::create_directories(ddir);
+    put(ddir / "x.json", R"({"format":1,"features":{"f.m":{"symbols":["nothing"]}}})");
+    put(over, R"({"format":1,"overlay":1,"features":{"f.m":{"symbols":["root"],"constants":["limit"]}}})");
+    sigdb::Resolver both;
+    CHECK(both.load(mdefs, "") && both.load(ddir / "x.json", "") && both.load_overlay(over, &why), "overlay: over a feature given twice (%s)", why.c_str());
+    both.resolve();
+    const auto fn = both.feature_names();
+    CHECK(std::count(fn.begin(), fn.end(), "f.m") == 1, "overlay: one definition of the feature is left, the overlay's");
+    std::filesystem::remove_all(ddir);
+    std::filesystem::remove(mdefs);
+    // mid-link site contracts with a pack: they replace by name like descriptors. A symbol entry replaced without "site"
+    // drops the contract it carried, one with "site" replaces it, a "sites" entry replaces one, remove.sites drops one.
+    // The release's contracts here are malformed (status bad); the overlay's are well formed on symbols the test image
+    // does not have (status unresolved), so the status says whose contract is in force.
+    const auto sdefs = std::filesystem::path(dir) / "site-defs.json";
+    put(sdefs, R"({"format":1,"symbols":{
+          "s/drop":{"find":[{"pattern":"77 77 77 77"}],"site":{"reads":["r14d"]}},
+          "s/inline":{"find":[{"pattern":"77 77 77 77"}],"site":{"reads":["r14d"]}},
+          "s/section":{"find":[{"pattern":"77 77 77 77"}]},
+          "s/gone":{"find":[{"pattern":"77 77 77 77"}]},
+          "s/kept":{"find":[{"pattern":"77 77 77 77"}]}},
+        "sites":{"s/section":{"reads":["r14d"]},"s/gone":{"reads":["r14d"]},"s/kept":{"reads":["r14d"]}}})");
+    put(over, R"({"format":1,"overlay":1,"symbols":{
+          "s/drop":{"find":[{"pattern":"76 76 76 76"}]},
+          "s/inline":{"find":[{"pattern":"76 76 76 76"}],"site":{"reads":{"rax":["entry"]}}},
+          "s/kept":{"find":[{"pattern":"76 76 76 76"}]}},
+        "sites":{"s/section":{"reads":{"rax":["entry"]}}},"remove":{"sites":["s/gone"]}})");
+    sigdb::Resolver sr;
+    CHECK(sr.load(sdefs, "") && sr.load_overlay(over, &why), "overlay: over site contracts (%s)", why.c_str());
+    sr.resolve();
+    sigdb::SiteInfo si;
+    CHECK(!sr.site("s/drop", &si), "overlay: a symbol entry replaced without \"site\" drops the contract it carried");
+    CHECK(sr.site("s/inline", &si) && si.status == sigdb::SigStatus::Unresolved,
+          "overlay: a symbol entry with \"site\" replaces its contract (status %d)", static_cast<int>(si.status));
+    CHECK(sr.site("s/section", &si) && si.status == sigdb::SigStatus::Unresolved,
+          "overlay: a \"sites\" entry replaces the contract (status %d)", static_cast<int>(si.status));
+    CHECK(!sr.site("s/gone", &si), "overlay: remove.sites drops a contract");
+    CHECK(sr.site("s/kept", &si) && si.status == sigdb::SigStatus::Bad,
+          "overlay: a contract from a \"sites\" section stays when only the symbol's entry is replaced");
+    std::filesystem::remove(sdefs);
+    std::filesystem::remove(defs);
+    std::filesystem::remove(over);
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return 2;
     views_and_holes();
@@ -1311,6 +1457,7 @@ int main(int argc, char** argv) {
     conflict_note_from_a_sampled_function();
     redirected_capture_on_file_scan(argv[1]);
     mod_build_overrides(argv[1]);
+    pack_overlay(argv[1]);
     std::filesystem::path sigdb_dir = std::filesystem::path(__FILE__).parent_path() / "../../../sigdb/symbols";
     for (int i = 2; i + 1 < argc; i += 2) {
         const std::string opt = argv[i];

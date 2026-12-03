@@ -609,22 +609,143 @@ public:
     // Reads one definitions file into this resolver. require_prefix (a fragment's "<id>/") rejects any name that is
     // not in that namespace. Appends, so the core can merge server.json + server.d/*.json.
     bool load(const std::filesystem::path& file, const std::string& require_prefix) {
+        json doc;
+        if (!read_doc(file, &doc)) return false;
+        return load_doc(doc, require_prefix, false);
+    }
+
+    // A build pack's definitions overlay (docs/kiln/build-packs.md, since 0.2.0-dev.32.15), after every file loaded:
+    // {"format": 1, "overlay": 1, ...} whose symbols, constants, features, sigs, sites and structs replace the loaded entries of
+    // the same name (a symbol entry with its own descriptor or without one), add new names, and whose "remove":
+    // {section: [names]} drops names. The same rules as load() for each entry; one bad entry refuses the whole overlay,
+    // and it is checked on a copy first, so a refused overlay leaves the loaded definitions as they were.
+    // The values a loaded definition measured on the running exe (its qualification's entry for image().sha256) stay as
+    // they are: an overlay that changes or drops one (or removes the feature) is refused, so a pack's record can never
+    // stand in for a measurement (pr-q6: a record never overrides a value the definition measured on the same exe). A
+    // key given twice anywhere in the overlay, or a feature whose qualification lists an exe twice, refuses it too.
+    bool load_overlay(const std::filesystem::path& file, std::string* why) {
+        load_error.clear();
+        json doc;
+        if (read_doc(file, &doc, true) && !(doc.contains("overlay") && doc["overlay"].is_number_integer() && doc["overlay"] == 1))
+            load_error = "not a definitions overlay (\"overlay\": 1)";
+        if (!load_error.empty()) {
+            if (why) *why = load_error;
+            return false;
+        }
+        Resolver trial(*this);
+        bool loaded = false;
+        try {
+            loaded = trial.load_doc(doc, "", true);
+        } catch (const std::exception& e) {
+            trial.load_error = std::string("unreadable entry: ") + e.what();
+        }
+        if (!loaded) {
+            load_error = trial.load_error;
+            if (why) *why = load_error;
+            return false;
+        }
+        const auto remove = doc.find("remove");
+        if (remove != doc.end() && !remove->is_object()) {
+            if (why) *why = "\"remove\" is not {section: [names]}";
+            return false;
+        }
+        if (remove != doc.end())
+            for (const auto& [section, names] : remove->items()) {
+                if (!names.is_array() || !std::all_of(names.begin(), names.end(), [](const json& n) { return n.is_string(); })) {
+                    if (why) *why = "remove." + section + " is not a list of names";
+                    return false;
+                }
+                for (const json& n : names) {
+                    const std::string name = n.get<std::string>();
+                    if (section == "symbols") {
+                        trial.defs_.erase(name);
+                        if (trial.inline_sigs_.erase(name)) trial.sigs_.erase(name);
+                        if (trial.inline_sites_.erase(name)) trial.sites_.erase(name);
+                    } else if (section == "constants") {
+                        trial.const_defs_.erase(name);
+                    } else if (section == "features") {
+                        std::erase_if(trial.features_, [&](const FeatureDef& f) { return f.name == name; });
+                    } else if (section == "sigs") {
+                        trial.sigs_.erase(name);
+                    } else if (section == "sites") {
+                        trial.sites_.erase(name), trial.inline_sites_.erase(name);
+                    } else if (section == "structs") {
+                        trial.structs_.erase(name);
+                    } else {
+                        if (why) *why = "remove." + section + " is no section of definitions";
+                        return false;
+                    }
+                }
+            }
+        std::set<std::string> touched;
+        if (doc.contains("features") && doc["features"].is_object())
+            for (const auto& [name, f] : doc["features"].items()) touched.insert(name);
+        if (remove != doc.end() && remove->contains("features"))
+            for (const json& n : (*remove)["features"]) touched.insert(n.get<std::string>());
+        for (const std::string& name : touched) {
+            const QualBuild* before = measured_on(features_, name, image().sha256);
+            if (!before) continue;
+            const QualBuild* after = measured_on(trial.features_, name, image().sha256);
+            auto sorted = [](std::vector<std::pair<std::string, int64_t>> v) { return std::sort(v.begin(), v.end()), v; };
+            if (!after || sorted(after->constants) != sorted(before->constants)) {
+                if (why) *why = "feature " + name + ": the overlay changes or drops the values its definition measured on this game build";
+                return false;
+            }
+        }
+        *this = std::move(trial);
+        return true;
+    }
+
+    // The qualification entry for exe of the last definition named `name` (the one resolve() and qualified() judge by).
+    static const QualBuild* measured_on(const std::vector<FeatureDef>& features, const std::string& name, const std::string& exe) {
+        const FeatureDef* def = nullptr;
+        for (const FeatureDef& f : features)
+            if (f.name == name) def = &f;
+        if (!def || !def->has_qualification || exe.empty()) return nullptr;
+        const QualBuild* listed = nullptr;
+        for (const QualBuild& q : def->qualification)
+            if (q.sha256 == exe) listed = &q;
+        return listed;
+    }
+
+    // unique_keys (an overlay): a key given twice in one object refuses the file (JSON keeps the last; a pack never
+    // relies on which)
+    bool read_doc(const std::filesystem::path& file, json* doc, bool unique_keys = false) {
         std::ifstream in(file);
         if (!in) {
             load_error = "cannot open " + to_utf8(file.wstring());
             return false;
         }
-        json doc;
+        std::vector<std::set<std::string>> keys;
+        std::string twice;
+        const json::parser_callback_t unique = [&](int, json::parse_event_t event, json& parsed) {
+            if (event == json::parse_event_t::object_start) keys.emplace_back();
+            else if (event == json::parse_event_t::object_end && !keys.empty()) keys.pop_back();
+            else if (event == json::parse_event_t::key && !keys.empty() && parsed.is_string() &&
+                     !keys.back().insert(parsed.get<std::string>()).second && twice.empty())
+                twice = parsed.get<std::string>();
+            return true;
+        };
         try {
-            doc = json::parse(in, nullptr, true, true);
+            *doc = unique_keys ? json::parse(in, unique, true, true) : json::parse(in, nullptr, true, true);
         } catch (const std::exception& e) {
             load_error = std::string("parse error: ") + e.what();
             return false;
         }
-        if (doc.value("format", 0) != 1) {
+        if (!twice.empty()) {
+            load_error = "the key \"" + twice + "\" is given twice in one object";
+            return false;
+        }
+        if (!doc->is_object() || !doc->contains("format") || !(*doc)["format"].is_number_integer() || (*doc)["format"] != 1) {
             load_error = "unsupported format";
             return false;
         }
+        return true;
+    }
+
+    // One definitions document. replace (an overlay): an entry replaces a loaded one of the same name instead of
+    // being an error.
+    bool load_doc(const json& doc, const std::string& require_prefix, bool replace) {
         auto check_prefix = [&](const std::string& name) -> bool {
             if (require_prefix.empty()) return true;
             const std::string bare = (!name.empty() && name[0] == '@') ? name.substr(1) : name;
@@ -632,17 +753,48 @@ public:
             load_error = "name '" + name + "' must start with '" + require_prefix + "'";
             return false;
         };
-        for (auto& [name, sym] : doc["symbols"].items()) {
+        const json no_entries = json::object();
+        const json& symbols = doc.contains("symbols") ? doc["symbols"] : no_entries;
+        if (!symbols.is_object()) {
+            load_error = "\"symbols\" is not an object";
+            return false;
+        }
+        for (auto& [name, sym] : symbols.items()) {
             if (!check_prefix(name)) return false;
+            if (!sym.is_object()) {
+                load_error = "symbol " + name + " is not an object";
+                return false;
+            }
             SymbolDef def;
             def.name = name;
             def.probe = !name.empty() && name[0] == '@';
-            if (sym.contains("sig") && !add_sig(name, sym["sig"])) return false;
-            if (sym.contains("site") && !add_site(name, sym["site"])) return false;
+            if (replace) {  // the overlay's entry replaces the loaded one whole: its descriptor and site contract too
+                defs_.erase(name);
+                if (inline_sigs_.erase(name)) sigs_.erase(name);
+                if (inline_sites_.erase(name)) sites_.erase(name);
+            }
+            if (sym.contains("sig")) {
+                if (replace) sigs_.erase(name);
+                if (!add_sig(name, sym["sig"])) return false;
+                inline_sigs_.insert(name);
+            }
+            if (sym.contains("site")) {
+                if (replace) sites_.erase(name);
+                if (!add_site(name, sym["site"])) return false;
+                inline_sites_.insert(name);
+            }
             // A name that only other patterns capture has no strategies of its own: its entry then holds just the
             // descriptor (or the site contract).
             if (!sym.contains("find") && (sym.contains("sig") || sym.contains("site"))) continue;
+            if (!sym.contains("find") || !sym["find"].is_array()) {
+                load_error = name + ": no \"find\" list";
+                return false;
+            }
             for (auto& f : sym["find"]) {
+                if (!f.is_object()) {
+                    load_error = name + ": a strategy is not an object";
+                    return false;
+                }
                 FindSpec spec;
                 spec.text = f.value("pattern", "");
                 spec.offset = f.value("offset", 0);
@@ -666,8 +818,13 @@ public:
             for (auto& [name, c] : doc["constants"].items()) {
                 if (!check_prefix(name)) return false;
                 ConstDef def;
+                if (!c.is_object() || (c.contains("value") && !c["value"].is_number_integer())) {
+                    load_error = "constant " + name + " is not an object with a whole-number value";
+                    return false;
+                }
                 if (c.contains("value")) def.fixed = c["value"].get<int64_t>();
                 def.min_votes = c.value("min_votes", 1);
+                if (replace) const_defs_.erase(name);
                 if (!const_defs_.emplace(name, def).second) {
                     load_error = "constant " + name + " is defined twice";
                     return false;
@@ -678,14 +835,17 @@ public:
         // symbol a descriptor outside its own entry (a symbol another file defines, or one only captures name).
         if (doc.contains("structs")) {
             std::string err;
-            if (!hooks::fp::parse_structs(doc["structs"].dump(), &structs_, &err)) {
+            hooks::fp::Structs parsed;
+            if (!hooks::fp::parse_structs(doc["structs"].dump(), replace ? &parsed : &structs_, &err)) {
                 load_error = err;
                 return false;
             }
+            for (auto& [n, d] : parsed) structs_.insert_or_assign(n, std::move(d));
         }
         if (doc.contains("sigs")) {
             for (auto& [name, sig] : doc["sigs"].items()) {
                 if (!check_prefix(name)) return false;
+                if (replace) sigs_.erase(name), inline_sigs_.erase(name);
                 if (!add_sig(name, sig)) return false;
             }
         }
@@ -694,6 +854,7 @@ public:
         if (doc.contains("sites")) {
             for (auto& [name, site] : doc["sites"].items()) {
                 if (!check_prefix(name)) return false;
+                if (replace) sites_.erase(name), inline_sites_.erase(name);
                 if (!add_site(name, site)) return false;
             }
         }
@@ -702,12 +863,32 @@ public:
                 if (!check_prefix(name)) return false;
                 FeatureDef def;
                 def.name = name;
+                const auto names_ok = [&](const char* key) {
+                    return !f.contains(key) || (f[key].is_array() && std::all_of(f[key].begin(), f[key].end(),
+                                                                                [](const json& n) { return n.is_string(); }));
+                };
+                if (!f.is_object() || !names_ok("symbols") || !names_ok("constants")) {
+                    load_error = "feature " + name + ": symbols and constants are not lists of names";
+                    return false;
+                }
                 if (f.contains("symbols")) def.symbols = f["symbols"].get<std::vector<std::string>>();
                 if (f.contains("constants")) def.constants = f["constants"].get<std::vector<std::string>>();
                 if (f.contains("qualification")) {
                     def.has_qualification = true;
                     def.qualification = parse_qualification(f["qualification"]);
+                    std::set<std::string> exes;
+                    for (const QualBuild& q : def.qualification)
+                        if (replace && !exes.insert(q.sha256).second) {
+                            load_error = "feature " + name + ": its qualification lists game build " + q.sha256.substr(0, 8) + " twice";
+                            return false;
+                        }
+                    if (replace && def.qualification.empty()) {
+                        load_error = "feature " + name + ": its qualification is not a list of measured builds";
+                        return false;
+                    }
                 }
+                // an overlay's entry replaces every loaded definition of the name (the last one is the one judged)
+                if (replace) std::erase_if(features_, [&](const FeatureDef& o) { return o.name == name; });
                 features_.push_back(std::move(def));
             }
         }
@@ -1508,6 +1689,8 @@ private:
     const Resolver* parent_;
     std::map<std::string, SigDef> sigs_;
     std::map<std::string, SiteDef> sites_;
+    std::set<std::string> inline_sigs_;  // sigs_ names whose descriptor came in the symbol's own entry
+    std::set<std::string> inline_sites_;  // sites_ names whose contract came in the symbol's own entry
     hooks::fp::Structs structs_;
     std::map<std::string, SymbolDef> defs_;
     std::set<std::string> release_names_;
@@ -1882,9 +2065,10 @@ json read_mod_overrides(const std::filesystem::path& definitions, const std::str
 
 }  // namespace
 
-bool load_and_resolve(const std::filesystem::path& definitions) {
-    if (!g_core.load(definitions, "")) {
-        KLOG_E("sigdb: %s", g_core.load_error.c_str());
+// definitions + <dir>/<stem>.d/*.json into r; false when the definitions file itself does not load.
+static bool load_definitions(Resolver& r, const std::filesystem::path& definitions, bool log_errors) {
+    if (!r.load(definitions, "")) {
+        if (log_errors) KLOG_E("sigdb: %s", r.load_error.c_str());
         return false;
     }
     // Per-service definition files: <dir>/<stem>.d/*.json, merged in name order. A duplicate name is an error in
@@ -1896,8 +2080,33 @@ bool load_and_resolve(const std::filesystem::path& definitions) {
         if (e.path().extension() == L".json") extra.push_back(e.path());
     std::sort(extra.begin(), extra.end());
     for (const auto& f : extra)
-        if (!g_core.load(f, ""))
-            KLOG_E("sigdb: %s: %s", to_utf8(f.filename().wstring()).c_str(), g_core.load_error.c_str());
+        if (!r.load(f, "") && log_errors)
+            KLOG_E("sigdb: %s: %s", to_utf8(f.filename().wstring()).c_str(), r.load_error.c_str());
+    return true;
+}
+
+bool check_overlay(const std::filesystem::path& definitions, const std::filesystem::path& file, std::string* why) {
+    Resolver probe;
+    if (!load_definitions(probe, definitions, false)) {
+        if (why) *why = "this Kiln's definitions do not load (" + probe.load_error + ")";
+        return false;
+    }
+    return probe.load_overlay(file, why);
+}
+
+bool load_and_resolve(const std::filesystem::path& definitions, const std::filesystem::path& overlay) {
+    if (!load_definitions(g_core, definitions, true)) return false;
+    // the active build pack's overlay over the release's definitions (packs.h): checked when the pack was chosen, so a
+    // refusal here means the file changed since; the definitions are then refused as a whole (fail closed: safe idle)
+    if (!overlay.empty()) {
+        std::string why;
+        if (!g_core.load_overlay(overlay, &why)) {
+            KLOG_E("sigdb: the build pack's definitions overlay %s does not load (%s): no definitions", to_utf8(overlay.wstring()).c_str(),
+                   why.c_str());
+            return false;
+        }
+        KLOG_I("sigdb: the build pack's definitions overlay %s is applied over this Kiln's definitions", to_utf8(overlay.wstring()).c_str());
+    }
 
     g_core.resolve();
     ++g_sig_revision;

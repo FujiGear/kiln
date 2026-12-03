@@ -551,7 +551,9 @@ Env make_env() {
     };
     const std::string side = e.side, exe = e.exe_sha256;
     e.regmap = [side, exe](map::RegMap* out, std::vector<std::string>* errs) {
-        const bool ok = map::load_dir(api_path(KILN_PATH_KILN) + "\\regmap", side, exe, out, errs);
+        // the active build pack's regmap record stands in when it ranks the same or better (regmap.h record_rank)
+        const std::string pack = api_path(KILN_PATH_PACK);
+        const bool ok = map::load_dir(api_path(KILN_PATH_KILN) + "\\regmap", side, exe, pack.empty() ? std::string() : pack + "\\regmap", out, errs);
         // review of G4: a Gate mod's data pack buffs and skills sections are lowered to the Kiln fields their members are one to
         // one on this map (the stage's registry_sections and each world's packs read the same); before it, they stay rules
         if (ok) {

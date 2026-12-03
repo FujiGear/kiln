@@ -20,6 +20,7 @@
 #include "image.h"
 #include "launch.h"
 #include "log.h"
+#include "packs.h"
 #include "profile.h"
 #include "progress.h"
 #include "progress_file.h"  // module_name
@@ -138,6 +139,10 @@ KilnResult KILN_CALL api_path(int32_t kind, char* buffer, size_t capacity, size_
         case KILN_PATH_CONTROL: p = &paths().control; break;
         case KILN_PATH_CONFIG: p = &paths().config; break;
         case KILN_PATH_STATE: p = &paths().state; break;
+        case KILN_PATH_PACK:
+            if (!packs::active().active()) return KILN_ERR_NOT_FOUND;
+            p = &packs::active().dir;
+            break;
         default: return KILN_ERR_INVALID_ARGUMENT;
     }
     const std::string s = to_utf8(p->wstring());

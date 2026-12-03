@@ -76,6 +76,11 @@ pub struct ServerStatus {
     /// Servers page says, with Stop and Keep running (adopt.rs). Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub still_running: Option<adopt::StillRunning>,
+    /// (since 0.2.0-dev.32.15) the build packs of the server's exe (docs/kiln/build-packs.md): the installed pack that
+    /// stands in for Kiln's data of it and what the last index read removed (`buildpacks::note`); None for none, and for
+    /// a remote server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack: Option<crate::buildpacks::PackNote>,
 }
 
 /// `<server>/kiln/mods/<id>/.kiln-source.json`: where a synced mod came from.

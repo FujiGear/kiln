@@ -22,6 +22,7 @@ import { hasKiln, runnerLabel, sk, useDeployDialog, useServer, useServerStatus, 
 import { kilnUpdateFor, shortKiln } from "./kilnUpdate";
 import { alwaysLocal, offerHere, webPanelLines, webPanelOf } from "./webPanel";
 import { useT } from "../../i18n";
+import { BuildPackNote } from "../../components/GameStart";
 import { webPanelMod } from "./webPanelMod";
 
 /** Windows (WebView2): a Steam install starts without Wine there. */
@@ -161,6 +162,8 @@ function Steady({ id }: { id: string }) {
       )}
       {/* remote and rented hosts send no boot, snapshot or exe check: an always-unknown panel would only say "start with Kiln" */}
       {!noKiln && status && !remote && s?.runner !== "rented" && <BuildFeatures key={id} view={partialMode(status.boot, status.capabilities, status.build)} />}
+      {/* (0.2.0-dev.32.15) a build pack stands in for Kiln's data of this server's game build, or Kiln withdrew one */}
+      {!noKiln && <BuildPackNote pack={status?.pack} />}
       {webPanel && <OpenWebPanel key={id} id={id} />}
       <dl className="k-sstats">
         <div className="k-sstat">

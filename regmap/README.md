@@ -226,6 +226,19 @@ entry with the reason, which names the field and the game build and ends "; this
 for this game build (server exe f0d824be) (no verified regmap record for it yet; a Kiln update is needed)"), so Kiln
 never writes a field it has not proven on that exact build; reads of the game's own values are not affected.
 
+**A record from a build pack** (since 0.2.0-dev.32.15, [docs/kiln/build-packs.md](../docs/kiln/build-packs.md)
+"Regmap records"). A build pack in use (`KILN_PATH_PACK`) may hold the record of the running exe. kiln.content
+compares it with the record in `kiln/regmap/<side>/`. Ranks, best first:
+
+1. a record proven in a lab on this server (`markedLocally`);
+2. `lab`, `mirror`, or no `provenBy`;
+3. `carry`;
+4. unverified, or made for other common rows.
+
+A pack's record ranks at most 2. It is used only when it ranks the same as or better than the local one, and above
+the last rank. Otherwise it is kept aside and the log says why. A pack record can never say `markedLocally`, and its
+`provenBy` must be `lab`, `mirror` or `carry`.
+
 A record is written by `kilnctl regproof` (and by `kilnctl update` / `kilnctl port` after the lab gate; docs/kiln/sigport.md
 "The registry proof"), never by hand. kilnctl runs `regmap_check.py --exe <the exe, read as data> --record --side <side>
 --game-build <b>` in a scratch copy of `regmap/` and `schema/` for the candidate, then the proof below, and marks the

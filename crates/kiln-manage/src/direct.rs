@@ -690,6 +690,11 @@ pub struct BuildCheck {
     /// runtime the launcher would install).
     pub from: String,
     pub policy: crate::config::BuildPolicy,
+    /// (since 0.2.0-dev.32.15) the build packs of this exe (docs/kiln/build-packs.md): the installed one that stands in
+    /// for Kiln's data of it (`known` is then its record's verified, `from` "pack") and what the last index read removed.
+    /// Left out when there is neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack: Option<crate::buildpacks::PackNote>,
 }
 
 /// The sentence for an unverified build in the support report; the launcher's i18n `gameStart.unknownBuild` says the
@@ -736,10 +741,19 @@ pub fn build_check(install: &GameInstall, bundle: impl FnOnce() -> Option<PathBu
         .map(|text| crate::config::build_policy(&text, side))
         .unwrap_or_default();
     if let Some(known) = known_in_game(&install.path, side, &sha) {
-        return Some(BuildCheck { sha256: sha, short, known, from: "game".into(), policy });
+        // the status runs every few seconds: the receipt is read only when there is a packs folder
+        let pack = install.path.join(crate::buildpacks::PACKS_DIR).is_dir().then(|| {
+            let kiln = crate::install::read_receipt(&install.path).ok().flatten().map(|r| r.runtime.version);
+            crate::buildpacks::note(&install.path, side, &sha, kiln.as_deref())
+        }).flatten();
+        if !known && pack.as_ref().is_some_and(|p| p.used.is_some()) {
+            let verified = pack.as_ref().is_some_and(|p| p.verified);
+            return Some(BuildCheck { sha256: sha, short, known: verified, from: "pack".into(), policy, pack });
+        }
+        return Some(BuildCheck { sha256: sha, short, known, from: "game".into(), policy, pack });
     }
     let known = bundle_known(&bundle()?, run_side, &sha)?;
-    Some(BuildCheck { sha256: sha, short, known, from: "bundle".into(), policy })
+    Some(BuildCheck { sha256: sha, short, known, from: "bundle".into(), policy, pack: None })
 }
 
 #[cfg(feature = "zip")]

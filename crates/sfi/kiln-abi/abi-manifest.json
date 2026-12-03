@@ -168,7 +168,7 @@
           "size": 24
         }
       },
-      "sha256": "452ecbe607beeb443f9eb6ba065bcd1d23f182b82b8c548ff2e4619c7f312f39"
+      "sha256": "f38e356463fe7893972926dd55cf5f11327c0c6b30a6ece2ad317d93a46066c3"
     },
     "native/core/abi/services/kiln_abilities.h": {
       "function_macros": [],
@@ -13210,7 +13210,7 @@
     ]
   },
   "outputs": {
-    "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
+    "src/bindings.rs": "3fe0fba7a8a906f56219d758365fff33d232e60dfd6a0b3e516fcad68feaaa59",
     "src/layout.rs": "41a7434b0b96da8d4ae865e34732e548276201a2426015a561cdd94481f5b998",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",

@@ -440,8 +440,24 @@ export interface BuildCheck {
   sha256: string;
   short: string;
   known: boolean;
-  from: "game" | "bundle";
+  /** "pack" (since 0.2.0-dev.32.15): an installed build pack stands in for Kiln's data of this exe; known is its record's verified */
+  from: "game" | "bundle" | "pack";
   policy?: BuildPolicy;
+  /** (since 0.2.0-dev.32.15) the build packs of this exe (docs/kiln/build-packs.md); left out when there is none */
+  pack?: PackNote;
+}
+/** Data-only build packs of a game's exe (kiln_manage::buildpacks::PackNote, since 0.2.0-dev.32.15). */
+export interface PackNote {
+  /** the installed pack that stands in for Kiln's data of this exe */
+  used?: string;
+  /** its manifest's created (UTC, RFC 3339) */
+  created?: string;
+  /** its build record says verified */
+  verified: boolean;
+  /** the packs Kiln withdrew that the last read of the index removed, with Kiln's reason (a pack made for another Kiln goes without a word) */
+  removed: { id: string; reason: string }[];
+  /** when the index was last read */
+  checked?: string;
 }
 export interface NewerKilnMod {
   id: string;
@@ -1394,6 +1410,8 @@ export interface ServerStatus {
   /** (0.2.0-dev.32.14) A server process runs from this folder that this launcher cannot plainly call its own run: the
    * Servers page says so with Stop and Keep running (`serverKeepRunning`). Absent otherwise. */
   stillRunning?: StillRunning | null;
+  /** (since 0.2.0-dev.32.15) the build packs of the server's exe; left out when there is none, and for a remote server */
+  pack?: PackNote;
 }
 /** kiln_manage::server::adopt::StillRunning. `why`: noRecord (no record names it: started outside this launcher, or by
  * an older one), otherProcess (the recorded run ended, another process runs), rights (it runs with rights this launcher
