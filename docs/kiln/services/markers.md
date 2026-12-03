@@ -214,9 +214,56 @@ Markers.Set(new MarkerSpec("chest4", new WorldPosition(7460.2, 975.6, 4736.3), "
   ([docs/re/map.md](../../re/map.md), "The pin colour"). The game's own markers and the player's pins keep their colours.
   Kiln calls and hooks nothing of the game's UI for it.
 
+## The player's map Remove (PlayerDeleted)
+Since 0.2.0-dev.32.16 (GitHub issue 163).
+
+```csharp
+Markers.Changed += e =>
+{
+    if (e.Cause != "PlayerDeleted" || e.Owner != Context.Info.Id) return;
+    // e.Kind is Removed, e.Id the marker, e.Recipient the player who removed it. Nothing re-adds it: the mod decides.
+    Log.Info($"{e.Id} removed on the map by player {e.Recipient}");
+};
+if (!Markers.MapDeleteAvailable) Log.Info(Markers.MapDeleteUnavailableReason);  // the map's Remove is not seen here
+```
+
+- **What the player sees.** The game's map offers **Remove** in its menu for a marker whose icon is a custom-pin type
+  (`icon_chest`, `icon_combat` and the other `icon_*` pins: the game's own rule, the same icons as
+  [Map colours](#map-colours)). On a Kiln marker it removes that marker from the map at once, and nothing else: the
+  player's own pins are not touched. Through 0.2.0-dev.32.15 the marker came back at the next step, and the game removed
+  the player's own pin in its first slot instead (when there was one): Kiln's rows carry no pin handle, so the game took 0.
+- **What the mod gets.** `Markers.Changed` raises a `Removed` change with `Cause` `"PlayerDeleted"` and `Recipient` the
+  player who removed it (on a client: the local player), at the next step. The marker is gone from the store: `Set` with
+  that id again is an `Added` change and shows it again. Kiln never re-adds it by itself; whether the mod sets it again,
+  remembers the delete or does nothing is the mod's choice.
+- **Server markers.** A player's Remove of a marker a server mod sent removes it for that player alone. The server mod
+  gets the `Removed` change (`Cause` `"PlayerDeleted"`, `Audience` the server's per-player layer, `Recipient` that
+  player), and the player's client mods get a `Removed` change of the received marker with the same cause. The server
+  keeps it hidden for that player, as `SuppressSent(player, key)` would (it counts against the same limits): a broadcast
+  `Send` of that key does not bring it back for them; `Send(player, ...)`, `Unsend(player, key)` (back to the broadcast
+  value) or `ClearSent(player)` does, as does the player leaving and joining again. The player is the one the server's
+  marker link belongs to, never a name in the message; a delete of a marker the player no longer has is ignored. When the
+  server is at its limits (128 sent markers for that mod, 1024 in all) it refuses the delete: the marker is shown again
+  and kiln.log says why.
+- **When it works.** `markers.map_delete` is on: on a game client whose `markers.map` is on, on a game build whose map
+  Remove Kiln has checked (sigdb feature `markers.map_delete`; client builds 26430625, 27054636, 27063612 and 27093864).
+  On a dedicated server it says whether the server takes its players' deletes (`markers.send`); a hosting client's row
+  is its own map's, and its server takes its players' deletes while `markers.send` is on.
+  Where it is off on a client the game's Remove runs as before (the marker comes back at the next step) and kiln.log says
+  once why. A received marker whose server's Kiln is older than 0.2.0-dev.32.16 stays on the map: the Remove does nothing
+  to it (kiln.log says so once), since that server would send it again.
+- **Not covered.** Other icon types get no Remove in the game's menu, so they cannot be removed this way. Removing a
+  marker by other means (a mod's own menu entry, `Kiln.Map`'s popup) is the mod's: `Remove` or `SuppressSent`.
+- How it works: kiln.markers reads the game's Remove where it takes the pin handle of the map entry it removes
+  ([docs/re/map.md](../../re/map.md), "The game's delete of a custom pin"). For an entry that is one of Kiln's rows it
+  queues nothing for the game (it continues on the game's own path for "no command"), takes the row off the map list and
+  removes the marker at the next client step; every other entry runs the game's code unchanged. A received marker's delete
+  goes to the server over Kiln's marker link (message MAP_DELETE, capability bit 32).
+
 ## Visibility events
 `Markers.Changed` reports every accepted change of a marker's value (Added, Updated, Removed, Cleared), at the next step
-of its world. `Markers.VisibilityChanged` reports what each marker gets on screen: per surface `Ready` or the reason it is
+of its world; its `Cause` says why (`Api`, `OwnerRetired`, `WorldStopped`, `PeerLeft`, `Snapshot`, `LinkStale`, and since
+0.2.0-dev.32.16 `PlayerDeleted`: [the player's map Remove](#the-players-map-remove-playerdeleted)). `Markers.VisibilityChanged` reports what each marker gets on screen: per surface `Ready` or the reason it is
 not shown (`MapCapacity`, `SurfaceBudget`, `CameraUnavailable`, `BehindCamera`, `OutOfRange`, `FollowMissing`,
 `AnchorEnded`, `SourceStale`, `InvalidPosition`, `CapabilityOff`, `WorldInactive`), once when a marker is first
 evaluated (`Initial`), then only when that changes, and a last time (`Removed`) when it goes. This is admission, not
@@ -295,6 +342,7 @@ nothing is drawn partly.
 | `markers.send` | server markers and the built-in receiver's link |
 | `markers.map_text` | the game's own map tooltip shows a marker's `Text` (`MarkerMapLabel.NativeTooltip`): `markers.map` and the game build's tooltip check (sigdb `markers.map_tooltip_text`); `WrongSide` on a dedicated server, which sends such markers through `markers.send` |
 | `markers.map_color` | a custom-pin map icon takes the nearest of the game's 8 pin colours to `Rgba` ([Map colours](#map-colours)): `markers.map` and the game build's pin colour check (sigdb `markers.map_pin_color`); never refuses (off: white pins); `WrongSide` on a dedicated server |
+| `markers.map_delete` | since 0.2.0-dev.32.16: the game's map Remove on a Kiln marker with a custom-pin icon removes it and raises `PlayerDeleted` ([above](#the-players-map-remove-playerdeleted)): on a client `markers.map` and the game build's Remove check (sigdb `markers.map_delete`); on a dedicated server, `markers.send` (its players' deletes of sent markers); guarded by `MapDeleteAvailable` / `MapDeleteUnavailableReason` |
 | `markers.game_rows` | since 0.2.0-dev.32.13: the game's own map rows with per-build visibility translation (`Kiln.Map`'s `MapGameMarkers`, [map.md](map.md#the-games-own-markers-mapgamemarkers)): `markers.client_map` and the step link; `WrongSide` on a dedicated server |
 | `markers.game_rules` | since 0.2.0-dev.32.13: nonempty `MapGameMarkers.SetRules`, guarded by `RulesAvailable` / `RulesUnavailableReason`; needs the shared `map.markers.refresh` bridge and atomic owner retirement, else Retype/Hide/Show refuse |
 | `markers.game_visibility` | since 0.2.0-dev.32.13: qualified per-build `Hidden`/`Hint`/`Visible`/`Completed` translation, never public ordinals written into game memory |
