@@ -1,6 +1,6 @@
 # Quests (Kiln.Quests): part 2 of 3
 
-## KnowledgeObjectKind `upcoming` — Which static list of the game's knowledge objects (`Knowledge.Objects`).
+## KnowledgeObjectKind `0.2.41` — Which static list of the game's knowledge objects (`Knowledge.Objects`).
 enum: World, Player
 
 ## KnowledgeOp — A change to the game's knowledge.
@@ -47,8 +47,8 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `After { get; init; } -> uint` — The target's value after the apply.
 - `Before { get; init; } -> uint` — The target's value before the apply.
 - `Changed { get; init; } -> bool` — True when the value changed.
-- `ExperienceDropped { get; init; } -> bool` `upcoming` — For a grant made with `KnowledgeGrantOptions.SuppressExperience`: true when its XP entries were taken out again...
-- `ExperienceQueued { get; init; } -> int` `upcoming` — For a grant: the XP entries the game queued for it (one per player whose player object with an experience value...
+- `ExperienceDropped { get; init; } -> bool` `0.2.41` — For a grant made with `KnowledgeGrantOptions.SuppressExperience`: true when its XP entries were taken out again...
+- `ExperienceQueued { get; init; } -> int` `0.2.41` — For a grant: the XP entries the game queued for it (one per player whose player object with an experience value...
 - `Id { get; init; } -> uint` — The knowledge id.
 - `Ok { get; init; } -> bool` — True when the game applied the request.
 - `Op { get; init; } -> KnowledgeOp` — The change that was asked for.
@@ -63,7 +63,7 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `Get(uint id) -> KnowledgeState?` — The id's state (tick thread); null when the id is not an object of this kind of target.
 - `Grant(string name, uint value = 1) -> Task<KnowledgeResult>` — Grants a name, as `KnowledgeScope.Grant`.
 - `Grant(uint id, uint value = 1) -> Task<KnowledgeResult>` — Grants through the game's own knowledge apply (XP, triggers, replication: the game's).
-- `GrantWith(uint id, uint value, KnowledgeGrantOptions options) -> Task<KnowledgeResult>` `upcoming` — A grant through the game's own apply, with options (`KnowledgeScope.Grant` is the same without them): with...
+- `GrantWith(uint id, uint value, KnowledgeGrantOptions options) -> Task<KnowledgeResult>` `0.2.41` — A grant through the game's own apply, with options (`KnowledgeScope.Grant` is the same without them): with...
 - `Has(string name) -> bool` — True when the name holds, as `KnowledgeScope.Has`; a query is evaluated (tick thread).
 - `Has(uint id) -> bool` — True when the id is set; for a name with a requirement (an NPC's unlock, a quest step, a named query) the...
 - `IsWorld { get; } -> bool` — True for the world's knowledge.
@@ -73,7 +73,7 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `Set(string name, uint value) -> Task<KnowledgeResult>` — Writes an exact value for a name, as `KnowledgeScope.Set` (tick thread).
 - `Set(uint id, uint value) -> Task<KnowledgeResult>` — Writes an exact value (a direct write: no XP, no query-trigger event).
 - `Target { get; } -> EntityId` — 0 = the world.
-- `WithholdExperience(IReadOnlyCollection<uint> ids) -> void` `upcoming` — The XP of these ids is withheld for this player during play: when one of them is set for the player (by their own...
+- `WithholdExperience(IReadOnlyCollection<uint> ids) -> void` `0.2.41` — The XP of these ids is withheld for this player during play: when one of them is set for the player (by their own...
 
 ## KnowledgeSecurity — The opt-in checks (`Security`).
 - `KnowledgeSecurity(bool VetoClientKnowledge = false, bool CheckDialogue = false, double DialogueRange = 12, bool LogClientKnowledge = true, int AllowedIds = 0)`
@@ -90,7 +90,7 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `LogClientKnowledge { get; set; } -> bool` — Log each distinct knowledge id a client sends, once per player and session (default on).
 - `VetoClientKnowledge { get; set; } -> bool` — Hold every knowledge operation a client sends (`TriggerKnowledgeAction`) and drop it unless its id is in...
 
-## KnowledgeShareStatus `upcoming` — What shared progression can do on this build (`Knowledge.ShareStatus`).
+## KnowledgeShareStatus `0.2.41` — What shared progression can do on this build (`Knowledge.ShareStatus`).
 - `KnowledgeShareStatus(bool GrantWithoutExperience, bool Objects, bool CatchUps, bool ExperienceGuard, int WorldObjects, int PlayerObjects, int RunningCatchUps, int QueueLimit, int GuardedIds, ulong ExperienceDropped, ulong ExperienceWithheld, ulong CatchUpGrants, string Reason)`
 - `CatchUpGrants { get; init; } -> ulong` — Grants catch-ups applied since the start.
 - `CatchUps { get; init; } -> bool` — Catch-ups work (`Knowledge.CatchUp`).
@@ -155,7 +155,7 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 ## KnowledgeType — The game's knowledge types.
 enum: Bool, Counter, Flags, None
 
-## KnowledgeValue `upcoming` — One id and the least value a catch-up raises it to (`Knowledge.CatchUp`): Bool 1, a Counter's count, a Flags mask.
+## KnowledgeValue `0.2.41` — One id and the least value a catch-up raises it to (`Knowledge.CatchUp`): Bool 1, a Counter's count, a Flags mask.
 - `KnowledgeValue()`
 - `KnowledgeValue(uint Id, uint Value)`
 - `Id { get; init; } -> uint` — The knowledge id (a player object).
