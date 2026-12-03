@@ -34,23 +34,32 @@ internal static unsafe class ChatSearchPanel
         ui.PushStyleRaw(UiStyle.Player);  // first: the sizes below are at the look's scale, as its text (Ui.Scale is the look's)
         try
         {
-            var (x, y, width, height) = ChatCompletionDisplayRules.PopupRect(
-                ui, input.X, input.Y, input.Width, input.Height, rows, extraHeaderHeight: 36f);
-            var rowHeight = 40f * ui.Scale;
+            var s = ui.Scale;
+            var hint = KilnText.T("chat.search.hint");
+            var query = KilnText.T("chat.search.query") + ": " + UiNative.ChatSearchQuery(input);
+            var (hintHeight, rowText) = ChatPopupMetrics.Measure(ui, hint);
+            var rowHeight = ChatCompletionDisplayRules.RowHeight(s, rowText);
+            var rowsHeight = ChatCompletionDisplayRules.RowsHeight(s, rowHeight, rows);
+            // two header lines: the hint and the query
+            var height = ChatCompletionDisplayRules.PopupHeight(
+                s, ChatCompletionDisplayRules.HeaderHeight(s, hintHeight, 2), rowsHeight);
+            var (x, y, width, _) = ChatCompletionDisplayRules.PopupRect(
+                ui, input.X, input.Y, input.Width, input.Height, height);
+            // The popup's own padding and spacing, as the completion list's (the look's padding clipped the rows).
+            using var pad = ui.PushVar(UiStyleVar.WindowPadding, ChatCompletionDisplayRules.PadX * s, ChatCompletionDisplayRules.PadY * s);
+            using var gap = ui.PushVar(UiStyleVar.ItemSpacing, 8f * s, ChatCompletionDisplayRules.Gap * s);
             ui.NextWindowPos(x, y, 1);
             ui.NextWindowSize(width, height, 1);
             if (ui.BeginWindowNoClose(KilnText.T("chat.search.title") + "###kiln.chat.search", flags))
             {
-                var top = ui.Cursor;
-                ui.SetCursor(top.X, top.Y + 8f * ui.Scale);
-                using (ui.FontSize(20))
+                using (ui.FontSize(ChatPopupMetrics.HintFont))
                 {
-                    ui.Text(KilnText.T("chat.search.hint"));
-                    ui.Text(KilnText.T("chat.search.query") + ": " + UiNative.ChatSearchQuery(input));
+                    ui.Text(hint);
+                    ui.Text(query);
                 }
-                if (ui.BeginChild("##kiln.chat.search.rows", 0, rows * rowHeight + 4f * ui.Scale))
+                if (ChatPopupMetrics.BeginRows(ui, "##kiln.chat.search.rows", rowsHeight))
                 {
-                    using (ui.FontSize(26))
+                    using (ui.FontSize(ChatPopupMetrics.RowFont))
                     {
                         if (count == 0)
                             ui.Text(KilnText.T("chat.search.none"));
