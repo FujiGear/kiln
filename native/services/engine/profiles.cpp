@@ -722,7 +722,8 @@ Selection ProfileCatalog::load(const std::filesystem::path& directory, const Ima
         leaves_.clear();
         strings_.clear();
         error_ = (error_.empty() ? "engine profile catalog: " : error_) + e.what();
-        return {image.headers ? KILN_ENGINE_UNKNOWN_BUILD : KILN_ENGINE_UNIDENTIFIED, nullptr, error_.c_str()};
+        return {static_cast<std::uint32_t>(image.headers ? KILN_ENGINE_UNKNOWN_BUILD : KILN_ENGINE_UNIDENTIFIED), nullptr,
+                error_.c_str()};
     }
 }
 Selection ProfileCatalog::load(const KilnApi* api, const ImageFacts& image) {
@@ -759,7 +760,8 @@ Selection ProfileCatalog::load(const KilnApi* api, const ImageFacts& image) {
         leaves_.clear();
         strings_.clear();
         error_ = std::string("engine profile catalog: ") + e.what();
-        return {image.headers ? KILN_ENGINE_UNKNOWN_BUILD : KILN_ENGINE_UNIDENTIFIED, nullptr, error_.c_str()};
+        return {static_cast<std::uint32_t>(image.headers ? KILN_ENGINE_UNKNOWN_BUILD : KILN_ENGINE_UNIDENTIFIED), nullptr,
+                error_.c_str()};
     }
 }
 } // namespace kiln::engine

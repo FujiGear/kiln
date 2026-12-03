@@ -265,6 +265,12 @@ int main(int argc, char** argv) {
         check(catalog.load(source / side, wrong).profile == nullptr, "KFC3 held");
     }
     const auto image = facts(generated::kProfiles[0]);
+    {
+        ProfileCatalog catalog;
+        const auto result = catalog.load(static_cast<const KilnApi*>(nullptr), image);
+        check(!result.profile && result.status == KILN_ENGINE_UNKNOWN_BUILD && std::strstr(result.why, "profile"),
+              "API-path refusal keeps the typed unknown-build status and reason");
+    }
     json valid;
     for (const auto& entry : fs::directory_iterator(source / "client")) {
         std::ifstream f(entry.path());
