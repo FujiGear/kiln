@@ -39,6 +39,12 @@
 #include "../src/services/ui_native_confirm.cpp"
 #include "../src/services/ui_native_entity_screens.cpp"
 
+// kiln.map v2 lives in ui_map.cpp (tested by test-ui-map.sh); this build leaves it out, so a retired owner's map
+// requests have nothing to end here.
+namespace kiln::uivalues {
+void map_owner_retired(KilnOwner) {}
+}  // namespace kiln::uivalues
+
 using namespace kiln::uivalues;
 
 static int g_fail = 0;
