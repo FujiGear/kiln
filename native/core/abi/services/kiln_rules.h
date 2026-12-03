@@ -24,6 +24,10 @@
  *    dismantling and undo give back by build_refund. Server world only (the authority).
  *  - mining: the damage a player's terraforming deals to each material (terrain and building blocks) is scaled by
  *    dig_damage. Server world only.
+ *  - tool tuning (since 0.2.0-dev.32.16): TerraformImpact gets a copy of its arguments with the radius scaled for the
+ *    acting player and the kind of edit (dig_radius and the pickaxe's damage, rake_radius, overgrowth_radius,
+ *    decay_radius); MINE_ANY asks the terrain damage function again with softer hardness where it refused a material.
+ *    Server world only.
  *  - Shroud: the Shroud timer's drain (fog_resistance_update): SHROUD_FREEZE skips the drain while in the Shroud and
  *    the Shroud's kill; shroud_floor holds the timer at a fraction of its max. Server world only (the HUD shows the
  *    server's replicated value).
@@ -106,6 +110,12 @@ enum {
                                                      marked written, so it replicates). An open glider stays open until it
                                                      ends as in the game. Server world and the client's prediction world */
     KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL = 0x200000u, /* removal inhibitors waived for eligible targets in active altar areas */
+    /* since 0.2.0-dev.32.16 */
+    KILN_RULES_MINE_ANY = 0x400000u,              /* the player's tools break any material (HOOK_MINE_ANY): where the terrain damage
+                                                     function refuses a material for its hardness (Unbreakable) or the tool
+                                                     deals it no damage, it is asked again with the next softer hardness
+                                                     categories (keen::HardnessCategory, by name), and the first damage the tool
+                                                     deals is used. Server world only */
 };
 
 /* KilnRulesPlayer.active_altar_placement: ordinary object and hammer placement within a single active altar. */
@@ -125,7 +135,7 @@ enum {
 };
 
 typedef struct KilnRulesPlayer {
-    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56-, 68- and 72-byte layouts are still accepted */
+    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56-, 68-, 72- and 76-byte layouts are still accepted */
     uint32_t flags;       /* KILN_RULES_* */
     float build_cost;     /* x what placing takes (1 = the game's; 0 = free: also clears "missing materials") */
     float build_refund;   /* x what dismantling and undo give back (1 = the game's) */
@@ -154,6 +164,16 @@ typedef struct KilnRulesPlayer {
      * client's prediction world (the same value on both, or the client is corrected every step) */
     float fall_speed;
     uint32_t active_altar_placement; /* KILN_RULES_ALTAR_* (size 76, defaults to 0 for older callers) */
+    /* since 0.2.0-dev.32.16 (size 92): x the radius of the player's terraforming (HOOK_TOOL_RADIUS), per kind of edit
+     * (keen::TerraformingType, by name): dig_radius for Remove (the pickaxe; its damage is scaled by dig_radius^3 too,
+     * so a hit digs the larger sphere about as deep), rake_radius for Flatten and FlattenHorizontal, overgrowth_radius
+     * for OvergrowthAdd and OvergrowthRemove, decay_radius for DecayAdd and DecayRemove. Add (placing terrain) and
+     * Kiln tool families' own strokes are never scaled. 1 = the game's; 0, a negative or non-finite value keeps 1; held
+     * to 0.25..4 natively. An older struct without the fields keeps 1. Server world only */
+    float dig_radius;
+    float rake_radius;
+    float overgrowth_radius;
+    float decay_radius;
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
 
@@ -196,6 +216,11 @@ enum {
     KILN_RULES_HOOK_NO_GLIDER = 0x400000u,       /* player_can_trigger_glider's answer (NO_GLIDER) */
     KILN_RULES_HOOK_FALL_SPEED = 0x800000u,      /* gravity_apply_velocity_actor's top falling speed, with the glider's gravity
                                                     hook (HOOK_GLIDE) for the falling gravity (fall_speed) */
+    /* since 0.2.0-dev.32.16 */
+    KILN_RULES_HOOK_TOOL_RADIUS = 0x4000000u,    /* TerraformImpact's arguments scaled for the acting player (dig_radius,
+                                                    rake_radius, overgrowth_radius, decay_radius) */
+    KILN_RULES_HOOK_MINE_ANY = 0x8000000u,       /* the terrain damage function asked again with softer hardness (MINE_ANY);
+                                                    only ever set with HOOK_DIG */
 };
 
 /* map_reveal modes (client) */
@@ -238,6 +263,11 @@ typedef struct KilnRulesStatus {
     uint64_t shroud_held;        /* Shroud-timer steps held or recovering instead of draining */
     uint64_t glide_changed;      /* glider steps changed (sink, stamina, boost) */
     uint64_t glide_steered;      /* since 0.2.0-dev.24 (was reserved, 0): glider pitch steps steered (GLIDE_STEER) */
+    /* since 0.2.0-dev.32.16 (size 280) */
+    uint64_t tools_scaled;       /* terraforming calls whose radius (and dig damage) a tool radius rule scaled */
+    uint64_t tools_skipped;      /* terraforming calls of a player with a tool radius rule left as the game's: their
+                                    arguments did not read as the Terraforming native's (a mod's program, another build) */
+    uint64_t mine_any;           /* materials MINE_ANY made breakable (a softer hardness answered) */
 } KilnRulesStatus;
 
 /* since 0.2.0-dev.27: NoClip as the hook sees it (noclip below) */
