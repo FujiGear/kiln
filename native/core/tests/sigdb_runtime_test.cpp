@@ -525,8 +525,11 @@ static void site_contracts(const char* dir) {
     uintptr_t a = 0;
     CHECK(sigdb::symbol("s/bad", &a) && a == fn + 10, "site: the symbol itself still resolves");
     std::string why;
-    CHECK(!sigdb::site_check(fn + 10, &why) && why == reason && sigdb::site_check(fn + 15, &why) && sigdb::site_check(base, &why),
-          "site: site_check refuses the failed site with the same reason and passes the others");
+    CHECK(!sigdb::site_check(fn + 10, &why, true, 0) && why == reason && sigdb::site_check(fn + 15, &why, true, 0) &&
+              sigdb::site_check(base, &why, true, 0),
+          "site: site_check refuses Kiln's link at the failed site with the same reason and passes the others");
+    CHECK(sigdb::site_check(fn + 10, &why, false, 77) && sigdb::site_check(fn + 10, &why, false, 0),
+          "site: a mod's link at a site Kiln's contract fails is the mod's (Kiln's measurement is Kiln's)");
     sigdb::SiteInfo info;
     CHECK(sigdb::site("s/good", &info) && info.status == sigdb::SigStatus::Match &&
               (sigdb::site_symbols() == std::vector<std::string>{"s/bad", "s/good", "s/missing", "s/odd", "s/slot", "s/unbound"}),
@@ -540,14 +543,17 @@ static void site_contracts(const char* dir) {
                    "features":{"m/f":{"symbols":["m/at"]}}})";
     }
     std::string err;
-    CHECK(sigdb::load_fragment("m", frag, {}, nullptr, &err), "site: a fragment with a contract loads (%s)", err.c_str());
+    CHECK(sigdb::load_fragment("m", frag, {}, nullptr, &err, 77), "site: a fragment with a contract loads (%s)", err.c_str());
     const auto rows = sigdb::fragment_features("m");
     CHECK(rows.size() == 1 && rows[0].name == "m/f" && !rows[0].ok && rows[0].held.find("m/at: the mid-link site contract") == 0,
           "site: the fragment's feature is held with the reason");
-    CHECK(sigdb::site_check(fn + 15, &why) && sigdb::feature("f.good") && sigdb::site("m/at", &info) &&
+    CHECK(sigdb::site_check(fn + 15, &why, true, 0) && sigdb::feature("f.good") && sigdb::site("m/at", &info) &&
               info.status == sigdb::SigStatus::Mismatch,
-          "site: a fragment's contract holds only the fragment's features: the core's feature and kiln.hooks' answer at "
-          "that address stay (a mod's measurement never takes Kiln's links away)");
+          "site: a fragment's contract holds only the fragment's features: the core's feature and Kiln's link at that "
+          "address stay (a mod's measurement never takes Kiln's links away)");
+    CHECK(!sigdb::site_check(fn + 15, &why, false, 77) && why.rfind("m/at: the mid-link site contract", 0) == 0 &&
+              sigdb::site_check(fn + 15, &why, false, 78),
+          "site: the owner that loaded the fragment is refused there; another mod is not");
     sigdb::unload_fragment("m");
     std::filesystem::remove(frag);
     sigdb::g_core = sigdb::Resolver{};

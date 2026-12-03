@@ -694,10 +694,13 @@ void gate_holds(const std::vector<BuildHold>& holds, const std::vector<BuildHold
 // starts"), asked by the hooks engine before an entry link (raw, structured, v1 or typed; never mid) on a target in the
 // exe is written. A sigdb symbol must be where a function starts by the exe's exception table (sigdb::function_start):
 // a pattern that a game update left matching inside a function, or that names such a place, would otherwise put a detour
-// where no call arrives with its arguments. Then the link is refused and every feature naming the symbol is held for the
-// session (sigdb::hold_at), its kiln.caps rows with it. Any other address is the caller's own (a mod's pattern, a pointer
-// it computed): mechanism, not policy, so it is written as asked, with one kiln.log line when it is no function start.
-static bool entry_check(uintptr_t target, std::string* why) {
+// where no call arrives with its arguments. Then the link is refused, and the features of the link owner's own
+// definitions that name the symbol are held for the session (sigdb::hold_at), their kiln.caps rows with them: Kiln's
+// when the owner is Kiln's (the core, owner 0, or one of Kiln's services), else the fragments that owner loaded. A mod's
+// link never holds Kiln's features (it may aim at a place Kiln uses otherwise, a mid site), nor Kiln's link a mod's.
+// Any other address is the caller's own (a mod's pattern, a pointer it computed): mechanism, not policy, so it is written
+// as asked, with one kiln.log line when it is no function start.
+static bool entry_check(KilnOwner owner, uintptr_t target, std::string* why) {
     std::string where;
     if (sigdb::function_start(target, &where)) return true;
     const std::string symbol = sigdb::symbol_name_at(target);
@@ -713,20 +716,24 @@ static bool entry_check(uintptr_t target, std::string* why) {
         return true;
     }
     *why = symbol + ": " + where + "; Kiln does not detour it there on this game build";
-    const sigdb::SessionHolds held = sigdb::hold_at(target, *why);
+    const bool kiln = owner == 0 || service_owner(owner);
+    const sigdb::SessionHolds held = sigdb::hold_at(target, *why, kiln, owner);
     if (!held.features.empty()) caps::features_changed(held.features);
     for (const std::string& id : held.fragments) caps::fragment_rows(id);
     return false;
 }
 
 // kiln.hooks' site rule (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md "Mid-link site contracts"), asked by the
-// hooks engine before a mid link on a target in the exe is written. A sigdb symbol there whose site contract does not
-// hold on this build (the registers, flags or stack slots its links rely on moved) refuses the link; every feature naming
-// a symbol there is held for the session (sigdb::hold_at; the resolve held them already, this catches a fragment loaded
-// later), its kiln.caps rows with it. No contract there: written as asked.
-static bool site_check(uintptr_t target, std::string* why) {
-    if (sigdb::site_check(target, why)) return true;
-    const sigdb::SessionHolds held = sigdb::hold_at(target, *why);
+// hooks engine before a mid link on a target in the exe is written. The link owner's own definitions decide, as for the
+// entry rule: Kiln's link (the core, owner 0, or one of Kiln's services) the core's site contracts, a mod's link those
+// of the fragments that owner loaded. A contract there that does not hold on this build (the registers, flags or stack
+// slots the links rely on moved) refuses the link, and the owner's features naming a symbol there are held for the
+// session (sigdb::hold_at; the resolve held them already), their kiln.caps rows with them. A mod's link is never
+// refused by Kiln's measurement, nor Kiln's by a mod's. No contract of the owner's there: written as asked.
+static bool site_check(KilnOwner owner, uintptr_t target, std::string* why) {
+    const bool kiln = owner == 0 || service_owner(owner);
+    if (sigdb::site_check(target, why, kiln, owner)) return true;
+    const sigdb::SessionHolds held = sigdb::hold_at(target, *why, kiln, owner);
     if (!held.features.empty()) caps::features_changed(held.features);
     for (const std::string& id : held.fragments) caps::fragment_rows(id);
     return false;

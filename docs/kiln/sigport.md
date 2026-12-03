@@ -203,8 +203,9 @@ python3 tools/sigport/build_record.py check                 # validates the hold
 ### Session holds (since 0.2.0-dev.32.14)
 The core holds a feature for the rest of a session when kiln.hooks refuses an entry detour on a symbol it needs because
 the symbol is not where a function starts by the exe's exception table ([services/hooks.md](services/hooks.md#entry-detours-land-where-a-function-starts-since-020-dev3214)):
-every feature of Kiln's definitions and of each loaded mod fragment that lists a symbol at that address, and
-`sig/<symbol>`. A session hold reads like a record hold (`sigdb::feature()`, `KilnApi.feature()` and
+the features of the refused link's own definitions that list a symbol at that address, and `sig/<symbol>`. Kiln's
+definitions when the link is Kiln's own (the core or one of Kiln's services), the fragments the mod loaded when it is
+a mod's; a mod's link never holds Kiln's features. A session hold reads like a record hold (`sigdb::feature()`, `KilnApi.feature()` and
 `Capabilities.Is` say off, the row is `unavailable` for `policy` with `game test pending: <reason> (held on this game
 build)`, `Capability.IsHeld` is true), with one kiln.log line `hold: feature <name> is off for this session:
 <reason>`. It never turns anything on, the record's holds stay as they are, and it lasts until the process ends (a

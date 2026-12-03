@@ -130,7 +130,7 @@ bool any_constant(std::string_view, int64_t*) { return false; }
 std::vector<uintptr_t> scan_code(const Pattern&, size_t) { return {}; }
 bool hole_value_at(const Pattern&, uintptr_t, std::string_view, int64_t*) { return false; }
 bool load_fragment(std::string_view, const std::filesystem::path&, const std::filesystem::path&, FragmentSummary*,
-                   std::string*) {
+                   std::string*, KilnOwner) {
     return false;
 }
 bool unload_fragment(std::string_view) { return false; }
@@ -930,7 +930,9 @@ void test_fingerprint_check() {
 // a function starts by the exe's exception table), nothing is written and typed_refusal says why.
 std::string g_typed_entry_why;
 uintptr_t g_typed_entry_refuse = 0;
-bool typed_entry_fake(uintptr_t target, std::string* why) {
+KilnOwner g_typed_entry_owner = 0;
+bool typed_entry_fake(KilnOwner owner, uintptr_t target, std::string* why) {
+    g_typed_entry_owner = owner;
     if (target != g_typed_entry_refuse) return true;
     *why = g_typed_entry_why;
     return false;
@@ -948,8 +950,8 @@ void test_entry_check() {
     const size_t links = chain::chain_of(t).size();
     KilnHandle h = 0;
     check(A->detour_typed(6, t, &o, &s, &churn_handler, nullptr, &h) == KILN_ERR_UNAVAILABLE && h == 0 &&
-              refusal() == g_typed_entry_why && chain::chain_of(t).size() == links,
-          "refused: unavailable, nothing written, typed_refusal gives the reason", refusal());
+              refusal() == g_typed_entry_why && chain::chain_of(t).size() == links && g_typed_entry_owner == 6,
+          "refused: unavailable, nothing written, typed_refusal gives the reason, the host was told the owner", refusal());
     check(A->detour_typed_checked(6, t, &o, &s, &churn_handler, nullptr, &h) == KILN_ERR_UNAVAILABLE && h == 0 &&
               refusal() == g_typed_entry_why,
           "detour_typed_checked too", refusal());

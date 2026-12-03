@@ -1252,7 +1252,7 @@ bool entry_allowed(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
     const EntryCheck check = (kind == Kind::Mid ? g_site_check : g_entry_check).load(std::memory_order_acquire);
     if (!check) return true;
     std::string why;
-    if (check(addr, &why)) return true;
+    if (check(owner, addr, &why)) return true;
     if (why.empty()) why = kind == Kind::Mid ? "the mid-link site contract does not hold" : "not where a function starts";
     entry_refusal_text() = why;
     static std::mutex m;

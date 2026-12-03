@@ -554,15 +554,21 @@ code. Kiln checks the address against the exe's exception table (`.pdata`) befor
   boundary, behind `int3` padding or a `ret`, or right where the entry before it ends. An address inside a function, at
   a later (chained) part of one, or between functions anywhere else is no function start. The bytes before the address
   are read from the exe file, so another engine's hook there does not change the answer. An exe with no exception
-  table fails closed: nothing in it is a function start.
+  table fails closed: nothing in it is a function start. The leaf case is a byte test: inside a function with an entry
+  nothing passes, but inside a leaf function a 16-byte boundary right behind a byte `0xCC` or `0xC3` (the end of
+  another instruction, or a branch target behind a `ret`) passes too. A definition that drifted would have to land on
+  exactly such a place to slip through.
 - **A sigdb symbol that is no function start is refused**, whoever asks (a mod that detours a place one of Kiln's or
   a fragment's definitions names gets the same answer as Kiln's own services). The call returns `KILN_ERR_UNAVAILABLE` and writes nothing
   (no jump, no stub, no link); `typed_refusal` gives the reason to a typed link's caller. kiln.log has one line per
   address: `hooks: raw hook "<label>" by <owner> on rva 0x... refused, nothing written: <symbol>: rva 0x... is 0x..
   bytes into the function at rva 0x..., not where a function starts (the exe's exception table); Kiln does not detour
-  it there on this game build`. Every feature that needs that symbol (Kiln's definitions and every loaded mod fragment
-  that lists a symbol at that address) and `sig/<symbol>` are then held for the rest of the session, with one line
-  each: `hold: feature <name> is off for this session: <reason>`. A held feature reads off everywhere
+  it there on this game build`. The features of the refused link's own definitions that need a symbol at that address
+  are then held for the rest of the session, with one line each: `hold: feature <name> is off for this session:
+  <reason>`. For a link of Kiln's own (the core or one of Kiln's services) that is Kiln's features and `sig/<symbol>`;
+  for a mod's link, the features and `sig/<symbol>` rows of the fragments that mod loaded (`Symbols.LoadShipped`,
+  `load_symbols`). A mod's link never holds Kiln's features (a mod may aim at a place Kiln uses another way, a mid
+  site), and Kiln's link never holds a mod's. A held feature reads off everywhere
   (`sigdb::feature()`, `KilnApi.feature()`, `Capabilities.Is`), its capability row is `unavailable` for `policy` with
   `game test pending: <reason> (held on this game build)`, and `Capability.IsHeld` is true, exactly as for a hold in
   the build record ([../sigport.md](../sigport.md#session-holds-since-020-dev3214)). The game runs as it is; the

@@ -61,17 +61,19 @@ bool held(std::string_view feature, std::string* reason);
 // (the safe side). The byte before `a` is the exe file's when its code is in use. Any thread, after load_and_resolve.
 bool function_start(uintptr_t live_addr, std::string* why);
 // Session holds (since 0.2.0-dev.32.14): kiln.hooks refused an entry detour at live address `a` (function_start said no
-// on a sigdb symbol). Every feature of the core definitions and of each loaded fragment that names a symbol resolved to
-// `a` (core or fragment), and "sig/<symbol>" of each described one, is held until the process ends, with `reason`: it
+// on a sigdb symbol). Only the refused link's own definitions are held: with `kiln` (Kiln's own link: the core's or a
+// Kiln service's) the core definitions, else the fragments `owner` loaded (load_fragment's owner: a mod's link), so a
+// mod's link never holds Kiln's features and Kiln's link never holds a mod's. Of those, every feature that names a
+// symbol resolved to `a`, and "sig/<symbol>" of each described one, is held until the process ends, with `reason`: it
 // answers false in feature() and any_feature(), held() gives the reason, failed_features() lists it once,
 // fragment_features() marks it, write_report's "held" names it. set_holds leaves these alone; a fragment loaded again is
-// a new resolve without them. kiln.log names each feature newly held once ("hold: feature <name> is off for this
-// session: <reason>"). Returns what it newly held, for kiln.caps' rows. Any thread.
+// a new resolve without them (and is its new owner's). kiln.log names each feature newly held once ("hold: feature
+// <name> is off for this session: <reason>"). Returns what it newly held, for kiln.caps' rows. Any thread.
 struct SessionHolds {
     std::vector<std::string> features;   // core features newly held
     std::vector<std::string> fragments;  // ids of the fragments with a feature newly held
 };
-SessionHolds hold_at(uintptr_t live_addr, const std::string& reason);
+SessionHolds hold_at(uintptr_t live_addr, const std::string& reason, bool kiln, KilnOwner owner);
 // The measured-build qualification of a core feature (since 0.2.0-dev.32.6): the game builds its code was measured on,
 // as data in its definition, each with the values its constants were measured at there:
 //   "qualification": {"side": ..., "level": "static", "builds": [{"exe_sha256": <hex>, "steam_build": N,
@@ -97,9 +99,10 @@ struct FragmentSummary {
 };
 // Loads `file` as fragment `id` (replacing an earlier one with that id), resolves it, writes `report` (JSON, same
 // shape as sigdb-report.json) when not empty. False with `error` when the file cannot be used at all (parse error,
-// a name without the "<id>/" prefix, ...); true otherwise, even when some symbols stay unresolved.
+// a name without the "<id>/" prefix, ...); true otherwise, even when some symbols stay unresolved. `owner` loaded it
+// (kiln.hooks load_symbols): the owner whose refused entry detours hold its features (hold_at).
 bool load_fragment(std::string_view id, const std::filesystem::path& file, const std::filesystem::path& report,
-                   FragmentSummary* summary, std::string* error);
+                   FragmentSummary* summary, std::string* error, KilnOwner owner);
 bool unload_fragment(std::string_view id);
 // The features of fragment `id` as capability rows (kiln.caps, caps::fragment_rows): "sig/<symbol>" for every symbol
 // the fragment describes, then its own features. `ok` as feature() answers; when off, `problem` is the first piece that
@@ -186,10 +189,10 @@ bool fingerprint(uintptr_t live_addr, hooks::fp::Fingerprint* out);
 // each with the instruction texts measured around the site ("site" in its entry, or under a file's "sites" section;
 // services/hooks_fingerprint.h). At resolve each one is checked against the code around the site; a contract that does
 // not hold (Mismatch), cannot be decided (Unknown: the code there cannot be followed, a slot's constant did not
-// resolve) or is malformed (Bad) holds features for the session: a core contract every feature naming a symbol at that
-// address (core and fragments, as hold_at; load_and_resolve applies them) and kiln.hooks refuses mid links there
-// (site_check); a fragment's contract only that fragment's features naming a symbol there (load_fragment): a mod's
-// measurement never takes Kiln's or another mod's links away. The symbol itself still resolves.
+// resolve) or is malformed (Bad) holds, for the session, the features of the same definitions that name a symbol at that
+// address (a core contract the core's features, applied by load_and_resolve; a fragment's contract that fragment's,
+// applied by load_fragment), and kiln.hooks refuses the mid links there of the same owner (site_check): Kiln's measurement
+// never takes a mod's links or features away, nor a mod's Kiln's. The symbol itself still resolves.
 struct SiteInfo {
     std::string symbol;
     SigStatus status = SigStatus::Unresolved;
@@ -199,8 +202,9 @@ struct SiteInfo {
 };
 bool site(std::string_view symbol, SiteInfo* out);  // core first, then the fragment named by the prefix
 std::vector<std::string> site_symbols();            // core symbols with a site contract
-// kiln.hooks' mid links in the exe: false (with `why`) when a core site contract at live address `a` does not hold.
-// True when it holds or none is there. Any thread, after load_and_resolve.
-bool site_check(uintptr_t live_addr, std::string* why);
+// kiln.hooks' mid links in the exe: false (with `why`) when a site contract at live address `a` of the link owner's own
+// definitions does not hold: with `kiln` (Kiln's own link) the core's, else those of the fragments `owner` loaded
+// (load_fragment's owner). True when they hold or none is there. Any thread, after load_and_resolve.
+bool site_check(uintptr_t live_addr, std::string* why, bool kiln, KilnOwner owner);
 
 }  // namespace kiln::sigdb
