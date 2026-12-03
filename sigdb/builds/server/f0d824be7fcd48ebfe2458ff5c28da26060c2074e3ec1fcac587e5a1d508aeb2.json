@@ -14,6 +14,11 @@
       "date": "2026-11-22",
       "evidence": "docs/re/terrain-tool-carve.md: TerrainCarveKernel, TerrainCarveDispatch and RemoveBuildingVoxels read as data on this exe, the guarded prologues and carve.report values checked (c04a209e)"
     },
+    "items.tool_wear_debit": {
+      "level": "lab",
+      "date": "2026-11-14",
+      "evidence": "lab dev28-16b-tool-durability-events: toolwear-test 12 PASS 0 FAIL, native rule owner included (docs/kiln/services/items.md Lab test)"
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-11-22",

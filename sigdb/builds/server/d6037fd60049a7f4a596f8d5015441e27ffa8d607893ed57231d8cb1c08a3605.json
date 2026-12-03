@@ -14,6 +14,11 @@
       "date": "2026-12-01",
       "evidence": "kernel and dispatch 26430253's code but for addresses, RemoveBuildingVoxels differs only in its operation's own offsets (never read), prologues byte-equal, report constants equal (29949d7f)"
     },
+    "items.tool_wear_debit": {
+      "level": "lab",
+      "date": "2026-12-01",
+      "evidence": "frames read again statically, then lab dev32-gurp-wear: toolwear-test 12 PASS 0 FAIL, native owner included (b4ea9e1f)"
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-12-01",

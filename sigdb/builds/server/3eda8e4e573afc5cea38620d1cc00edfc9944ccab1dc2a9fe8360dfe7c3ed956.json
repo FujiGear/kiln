@@ -13,6 +13,11 @@
       "date": "2026-12-03",
       "evidence": "kernel, dispatch and RemoveBuildingVoxels are 27054986's code (the first two moved), report constants equal; test-terrain-carve.sh server-27094742 (1e5c1f26)"
     },
+    "items.tool_wear_debit": {
+      "level": "lab",
+      "date": "2026-12-03",
+      "evidence": "ToolWearUpdate and ActorSpawnUpdate 27054986's code at the same addresses, then lab dev32-gu2709-wear: toolwear-test 12 PASS 0 FAIL (c860a80a)"
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-12-03",

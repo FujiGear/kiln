@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The approved builds of kiln.toolwear against the program catalog (sigdb/programs/<side>/<exe sha256>.json).
+"""The qualified builds of kiln.toolwear against the program catalog (sigdb/programs/<side>/<exe sha256>.json).
 
-wear.h approves a game build by its hash because the two debit sites read compiler-specific frames. This test keeps
-that list honest: every approved build has a catalog, and in it durability_loss and actor_spawn_entity declare what
-the hooks rely on:
+A game build's record qualifies items.tool_wear_debit (sigdb/builds/<side>/<sha>.json "qualified", since
+0.2.0-dev.32.14; before, a hash list in wear.h) because the two debit sites read compiler-specific frames. This test
+keeps those records honest: every qualified build has a catalog, and in it durability_loss and actor_spawn_entity
+declare what the hooks rely on:
   - durability_loss' iterator is ten slots (0x50 bytes): the context, four systems, ItemState and PlayerSkillsUi
     (other, read), Durability (other, write), HitEvent in, NotifyEvent out; so slot 5 is ItemState and slot 7 Durability;
   - actor_spawn_entity writes other entities' Durability and ItemState and reads the systems the debit needs;
@@ -13,7 +14,6 @@ the hooks rely on:
 Run: python3 native/services/items/tests/wear_catalog_test.py  (no game needed; exit code 0 = ok)
 """
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -23,19 +23,25 @@ SIDES = {0: "server", 1: "client"}
 
 
 def approved():
-    text = (ROOT / "native/services/items/wear.h").read_text()
-    return [(m[1], int(m[2])) for m in re.finditer(r'\{"([0-9a-f]{64})",\s*(\d),', text)]
+    """(sha256, side) of every build record that qualifies the debit."""
+    out = []
+    for side, name in SIDES.items():
+        for f in sorted((ROOT / "sigdb" / "builds" / name).glob("*.json")):
+            rec = json.loads(f.read_text())
+            if "items.tool_wear_debit" in (rec.get("qualified") or {}):
+                out.append((rec["sha256"], side))
+    return out
 
 
 def main():
     bad = []
     builds = approved()
     if len(builds) < 2:
-        bad.append(f"wear.h lists {len(builds)} approved build(s): the reader of this test no longer finds them")
+        bad.append(f"{len(builds)} build record(s) qualify items.tool_wear_debit: the reader of this test no longer finds them")
     for sha, side in builds:
         f = ROOT / "sigdb" / "programs" / SIDES[side] / f"{sha}.json"
         if not f.is_file():
-            bad.append(f"{SIDES[side]} {sha[:12]}: approved in wear.h, but no program catalog {f.relative_to(ROOT)}")
+            bad.append(f"{SIDES[side]} {sha[:12]}: its record qualifies the debit, but no program catalog {f.relative_to(ROOT)}")
             continue
         programs = {p["name"]: p for p in json.loads(f.read_text())["programs"]}
         for name, contract in CONTRACTS.items():
