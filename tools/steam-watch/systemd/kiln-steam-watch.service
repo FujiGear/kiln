@@ -1,0 +1,16 @@
+# One poll of Steam for new Enshrouded builds (tools/steam-watch/steam_watch.py): asks Steam anonymously, with a
+# private HOME, for the public build ids of the dedicated server (2278520) and the client (1203620); alerts in
+# /mnt/Dongus/kiln-wave/inbox/game-builds.log and #claude (KilnBot, no pings); fetches a new server build anonymously.
+# Started by kiln-steam-watch.timer. Install (does not enable):  python3 tools/steam-watch/steam_watch.py install
+[Unit]
+Description=Kiln Steam build watch (one poll; fetches a new Enshrouded server build)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/.local/lib/kiln-steam-watch/steam_watch.py poll
+# a server download is about 8 GB; steam_watch.py stops steamcmd itself after 3 h
+TimeoutStartSec=4h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+SyslogIdentifier=kiln-steam-watch
