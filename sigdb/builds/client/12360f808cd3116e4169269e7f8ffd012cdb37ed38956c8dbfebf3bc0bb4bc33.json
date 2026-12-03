@@ -8,8 +8,8 @@
   "verified": true,
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
+    "symbols": 1723,
+    "constants": 1768,
     "features": 403
   },
   "features": {
@@ -827,6 +827,8 @@
     "items/WriteOther": "0x9b92d0",
     "limits/AltarLimit": "0xeb77e0",
     "limits/AltarUiFill": "0x31d8c0",
+    "limits/AltarUiGrow": "0x2fbfa0",
+    "limits/AltarUiGrowTail": "0x3042f0",
     "limits/AltarUiNext": "0x31db1e",
     "limits/GiftRange": "0xeb77b0",
     "locks/InventoryItemCount": "0xeb3cb0",
@@ -2140,6 +2142,7 @@
     "items/world.program_stride": "0x1f30",
     "limits/altars.cap": "0x10",
     "limits/altars.table": "0x1b8",
+    "limits/ui.allocator": "0x20",
     "limits/ui.array": "0x44ede0",
     "limits/ui.capacity": "0x38",
     "limits/ui.count": "0x44ede8",
@@ -3417,11 +3420,17 @@
       "date": "2026-12-03",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@limits/AltarUiGrow.tail": "static",
+        "@limits/AltarUiGrowTail.allocator": "static",
+        "@limits/AltarUiInit": "static",
         "@limits/AltarUiNextStep": "static",
         "limits/AltarUiFill": "static",
+        "limits/AltarUiGrow": "static",
+        "limits/AltarUiGrowTail": "static",
         "limits/AltarUiNext": "static"
       },
       "constants": {
+        "limits/ui.allocator": "static",
         "limits/ui.array": "static",
         "limits/ui.capacity": "static",
         "limits/ui.count": "static",
