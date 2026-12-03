@@ -81,6 +81,8 @@ struct ClientRow {
     uint32_t source = KILN_MARKER_LOCAL;       // KILN_MARKER_LOCAL or KILN_MARKER_RECEIVED
     uint64_t publisher_generation = 0;
     uint64_t peer_generation = 0;              // received: the link's generation; 0 for local records
+    uint64_t remote_generation = 0;            // received: the server's publisher generation; 0 for local records
+    uint64_t wire_id = 0;                      // received: the link's wire id; 0 for local records
     std::string ns, key;
     Record rec;                                // rec.text lives in the arena (process lifetime)
     uint32_t source_reason = KILN_MARKER_READY; // received: the sender's FOLLOW_MISSING, ANCHOR_ENDED or BAD_POSITION,
@@ -133,6 +135,11 @@ public:
     KilnResult set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMarkerResult* result);
     KilnResult remove_local(KilnOwner owner, KilnStr key, KilnMarkerResult* result);
     KilnResult clear_local(KilnOwner owner, KilnMarkerResult* result);
+    // The player removed a local record with the game's own map Remove (GitHub issue 163): it goes as remove_local would
+    // take it, with one REMOVED note (audience LOCAL, cause PLAYER_DELETED, recipient `player`, the local player or 0).
+    // Not counted against the change limits (no API call made it). False (nothing changes) when that publisher
+    // generation is no longer bound, there is no client world, or the key is gone already.
+    bool player_delete_local(uint64_t publisher_generation, std::string_view key, uint32_t player);
 
     // ---- worlds: STARTED takes the next epoch; STOPPING sets it to 0 first, then clears that world's records ----
     void world_started(uint32_t kind);
@@ -163,6 +170,11 @@ public:
     void received_pose(std::string_view ns, uint64_t remote_generation, std::string_view key, double x, double y, double z, uint32_t source_reason);
     // Every received record goes: one CLEARED per nonempty namespace.
     void received_clear(uint32_t cause);
+    // The player removed a received record with the game's own map Remove (GitHub issue 163): it goes from this client's
+    // view with one REMOVED note (audience RECEIVED, cause PLAYER_DELETED, recipient `player`). False (nothing changes)
+    // when the view is another link's, or that record is gone or another wire id now.
+    bool received_player_delete(uint64_t peer_generation, std::string_view ns, uint64_t remote_generation, std::string_view key,
+                                uint64_t wire_id, uint32_t player);
     uint32_t received_count() const;
     // Received records left out because their new text was over a budget (all links, ever): for logs and tests.
     uint64_t received_text_skips() const;

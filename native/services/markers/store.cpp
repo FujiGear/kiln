@@ -318,6 +318,22 @@ KilnResult Store::remove_local(KilnOwner owner, KilnStr key, KilnMarkerResult* r
     return accepted(r, 1);
 }
 
+bool Store::player_delete_local(uint64_t publisher_generation, std::string_view key, uint32_t player) {
+    std::lock_guard g(mu_);
+    if (!epochs_[KILN_WORLD_CLIENT].load()) return false;
+    auto o = by_generation_.find(publisher_generation);
+    Binding* b = o == by_generation_.end() ? nullptr : bound(o->second);
+    if (!b || b->generation != publisher_generation) return false;
+    auto it = b->local.find(key);
+    if (it == b->local.end()) return false;
+    unfollow(it->second);
+    b->local.erase(it);
+    --local_total_;
+    enqueue_note(kRoleClient, ledger_[b->ledger].ns, b->generation, KILN_MARKER_REMOVED, KILN_MARKER_LOCAL, player, 0, key, 1,
+                 KILN_MARKER_PLAYER_DELETED);
+    return true;
+}
+
 KilnResult Store::clear_local(KilnOwner owner, KilnMarkerResult* r) {
     if (!result_ok(r)) return KILN_ERR_INVALID_ARGUMENT;
     reset(r);
@@ -399,6 +415,8 @@ void Store::snapshot_client(std::vector<ClientRow>* out) const {
         row.source = KILN_MARKER_RECEIVED;
         row.publisher_generation = rr.virtual_generation;
         row.peer_generation = received_link_;
+        row.remote_generation = std::get<1>(k);
+        row.wire_id = rr.wire_id;
         row.ns = std::get<0>(k);
         row.key = std::get<2>(k);
         row.rec = rr.rec;
@@ -680,6 +698,19 @@ void Store::clear_received(uint32_t cause) {
 void Store::received_clear(uint32_t cause) {
     std::lock_guard g(mu_);
     clear_received(cause);
+}
+
+bool Store::received_player_delete(uint64_t peer_generation, std::string_view ns, uint64_t remote_generation, std::string_view key,
+                                   uint64_t wire_id, uint32_t player) {
+    std::lock_guard g(mu_);
+    if (!peer_generation || peer_generation != received_link_) return false;
+    auto it = received_.find(RKey{std::string(ns), remote_generation, std::string(key)});
+    if (it == received_.end() || it->second.wire_id != wire_id) return false;
+    enqueue_note(kRoleClient, ns, it->second.virtual_generation, KILN_MARKER_REMOVED, KILN_MARKER_RECEIVED, player, peer_generation, key, 1,
+                 KILN_MARKER_PLAYER_DELETED);
+    received_.erase(it);
+    received_total_ = static_cast<uint32_t>(received_.size());
+    return true;
 }
 
 uint64_t Store::received_text_skips() const {

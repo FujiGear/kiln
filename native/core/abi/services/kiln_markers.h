@@ -47,9 +47,22 @@
  * (the game's map tooltip shows a NATIVE_TOOLTIP marker's text: markers.map and the game build's tooltip check, sigdb
  * markers.map_tooltip_text; WRONG_SIDE on a dedicated server), "markers.map_color" (a custom-pin map icon takes the
  * nearest of the game's 8 pin colours to rgba: markers.map and the game build's pin colour check, sigdb
- * markers.map_pin_color; never refuses, map pins stay white while it is off; WRONG_SIDE on a dedicated server). A
- * spec that asks for a surface whose row is off is KILN_ERR_UNAVAILABLE naming that row; nothing is drawn partly. send
- * takes NATIVE_TOOLTIP: each player whose client cannot show it is refused for that spec (REQUIRES_CLIENT).
+ * markers.map_pin_color; never refuses, map pins stay white while it is off; WRONG_SIDE on a dedicated server),
+ * "markers.map_delete" (since 0.2.0-dev.32.16: the game's own Remove of a custom-pin map marker is seen on a Kiln row:
+ * markers.map and the game build's Remove check, sigdb markers.map_delete; on a dedicated server it says whether the
+ * server takes its players' deletes over the marker link). A spec that asks for a surface whose row is off is
+ * KILN_ERR_UNAVAILABLE naming that row; nothing is drawn partly. send takes NATIVE_TOOLTIP: each player whose client
+ * cannot show it is refused for that spec (REQUIRES_CLIENT).
+ *
+ * Player deletes (since 0.2.0-dev.32.16, GitHub issue 163). A map marker whose icon is a custom-pin type offers the
+ * game's Remove in the map's context menu. With markers.map_delete on, Remove on a Kiln marker removes that marker and
+ * nothing else (the game's own pin removal is not run): a local record goes from the local store (one REMOVED, audience
+ * LOCAL, cause PLAYER_DELETED, recipient the local player); a received one goes from that client (REMOVED, RECEIVED,
+ * PLAYER_DELETED) and the server is told over the marker link, which suppresses it for that player alone, as
+ * suppress_sent does, and notes REMOVED, SERVER_TARGET, recipient the player, cause PLAYER_DELETED, for the publisher.
+ * Nothing re-adds it: set_local again adds the local record again; send to that player (or unsend / clear_sent of that
+ * player's layer) shows a sent one again; a broadcast send alone does not. With the row off nothing is seen, and the
+ * game's Remove runs as before.
  */
 #ifndef KILN_MARKERS_H
 #define KILN_MARKERS_H
@@ -94,6 +107,7 @@ enum {
     KILN_MARKER_PEER_LEFT = 3,     /* a recipient or the server link went */
     KILN_MARKER_SNAPSHOT = 4,      /* a received snapshot replaced the view */
     KILN_MARKER_LINK_STALE = 5,    /* the link's lease ran out */
+    KILN_MARKER_PLAYER_DELETED = 6, /* the player removed it with the game's own map Remove (since 0.2.0-dev.32.16) */
 };
 
 /* KilnMarkerVisibility.reason[] per surface (MAP, COMPASS, WORLD) */
@@ -188,7 +202,8 @@ typedef struct KilnMarkerChange {
     uint32_t size;      /* sizeof(KilnMarkerChange) of the service */
     uint32_t kind;      /* KILN_MARKER_ADDED, ... */
     uint32_t audience;  /* KILN_MARKER_LOCAL, ... */
-    uint32_t recipient; /* the player a target-layer change is for; 0 otherwise */
+    uint32_t recipient; /* the player a target-layer change is for (PLAYER_DELETED: the player who removed it, also
+                           on a client: the local player); 0 otherwise */
     uint64_t world_epoch, peer_generation, publisher_generation, sequence;
     uint32_t affected;  /* records: 1, or the count a CLEARED summary stands for */
     uint32_t cause;     /* KILN_MARKER_API, ... */

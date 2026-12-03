@@ -6,11 +6,12 @@
 // are admitted per surface (select.h), their visibility events are made (visibility.h) and the admitted map rows are
 // appended to the game's map list (map_list.h), and written again after every client SimStep (issue 159). Rows:
 // markers.map, markers.map_text (here: a NativeTooltip row's text in its map entry, issue 160), markers.map_color (a
-// row's pin colour in its map entry, issue 162), markers.compass, markers.world and markers.nameplates (the drawn
-// surfaces).
+// row's pin colour in its map entry, issue 162), markers.map_delete (the game's own map Remove on a Kiln row, issue
+// 163), markers.compass, markers.world and markers.nameplates (the drawn surfaces).
 //
-// Threads: everything here runs on the client world's thread (its Post, its lifecycle, the link after its SimStep), except
-// the frame callback of the drawn surfaces, which only reads an immutable snapshot.
+// Threads: everything here runs on the client world's thread (its Post, its lifecycle, the link after its SimStep, the
+// mid at the map's Remove, which acts only there), except the frame callback of the drawn surfaces, which only reads an
+// immutable snapshot, and the replicate's hidden-test mid (one atomic load).
 #include <windows.h>
 
 #include <atomic>
@@ -28,6 +29,7 @@
 #include <vector>
 
 #include "kiln_hook.hpp"
+#include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_map.h"
 #include "services/kiln_render.h"
@@ -72,6 +74,23 @@ uint64_t g_ui_epoch = 0;          // the client world epoch g_ui belongs to
 uintptr_t g_ui = 0;               // that world's G38UiPlayData
 Appended g_appended;
 MapKeep g_keep;                   // the rows the last client Post wrote, written again after each client SimStep
+// The player's deletes (issue 163): which record each kept row is, and which the list's Kiln rows are now (the last
+// append's or rewrite's, in the list's order). Only with markers.map_delete on; the client world's thread.
+struct RowRef {
+    uint32_t source = KILN_MARKER_LOCAL;
+    uint64_t publisher_generation = 0, remote_generation = 0, wire_id = 0;
+    std::string ns, key;
+    bool same(const RowRef& o) const {
+        return source == o.source && publisher_generation == o.publisher_generation && remote_generation == o.remote_generation &&
+               wire_id == o.wire_id && ns == o.ns && key == o.key;
+    }
+};
+using RowRefs = std::shared_ptr<const std::vector<RowRef>>;
+RowRefs g_keep_refs;              // parallel to g_keep.rows
+RowRefs g_list_refs;              // the rows the list ends with now (g_appended's), in order
+std::vector<RowRef> g_deletes;    // removed by the player since the last client Post
+std::atomic<bool> g_delete_on{false};  // markers.map_delete now (the mid reads it)
+void update_delete_row(bool map_on);
 // the tooltip text (issue 160): markers.map_tooltip_text resolved and the entry's text view is the measured one
 bool g_text_guards = false;
 std::string g_text_off = "needs the native map list's guards (markers.client_map)";
@@ -215,9 +234,9 @@ void update_map_row() {
     }
     // the text and the colour need the map: they go off before the map does and on after it
     const bool map_on = state == KILN_CAP_AVAILABLE;
-    if (!map_on) update_text_row(false), update_color_row(false);
+    if (!map_on) update_text_row(false), update_color_row(false), update_delete_row(false);
     g.sw->map.store(map_on);
-    if (map_on) update_text_row(true), update_color_row(true);
+    if (map_on) update_text_row(true), update_color_row(true), update_delete_row(true);
     if (state == g_map_reported && text == g_map_reported_text) return;
     g_map_reported = state;
     g_map_reported_text = text;
@@ -389,6 +408,18 @@ void post_map(uint64_t epoch, const std::vector<uint32_t>& order) {
     if (!guarded_append(&c)) return latch_map("writing the native map list faulted");
     if (c.state != ListState::Ok) return latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
     g_keep.set(epoch, g_maprows.data(), static_cast<uint32_t>(g_maprows.size()));
+    // issue 163: which record each row is, for the game's Remove on one of them
+    g_keep_refs = nullptr;
+    if (g_delete_on.load() && !g_keep.rows.empty()) {
+        auto refs = std::make_shared<std::vector<RowRef>>();
+        refs->reserve(order.size());
+        for (uint32_t i : order) {
+            const ClientRow& r = g_rows[i];
+            refs->push_back(RowRef{r.source, r.publisher_generation, r.remote_generation, r.wire_id, r.ns, r.key});
+        }
+        g_keep_refs = std::move(refs);
+    }
+    g_list_refs = g_keep_refs;
 }
 
 // ---- the end of every client step (GitHub issue 159) ------------------------------------------------------------------
@@ -456,6 +487,7 @@ void step_end(uintptr_t storage, bool ticked) {
     RewriteCall c{ui, epoch, 0, ListState::Ok};
     if (!guarded_rewrite(&c)) return latch_map("writing the native map list faulted");
     if (c.state != ListState::Ok) return latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
+    g_list_refs = g_keep_refs;  // issue 163: the list ends with the kept rows again (a player's delete left out)
 }
 
 // SimStep(Storage*, bool ticked): the rest of the chain (the core's Pre, the game's step, the core's Post), then step_end.
@@ -891,6 +923,158 @@ void post_frame(const std::vector<uint32_t>& world, const std::vector<uint32_t>&
     set_lease(any);
 }
 
+// ---- the game's Remove on a Kiln row (GitHub issue 163) ----------------------------------------------------------------
+// The map's context menu offers the game's own Remove for a marker whose type is a custom-pin type, Kiln's rows of such a
+// type too. On Remove the map's input handler reads the picked entry's custom-pin handle (markers/MapDeleteRead: mov ebx,
+// [r14 + markers/entry.custom_handle]) and queues the UI command that removes that registry pin. A Kiln row's handle is 0
+// (encode_entry zeroes the entry), so without this the game removed the player's own pin in slot 0, and the Kiln marker
+// came back at the next step. The mid there (feature markers.map_delete, qualified per build) tells a Kiln row apart by
+// its place in the list (appended_row_of: one of the rows the list ends with, as written) on the client world's thread,
+// does the site's load itself and continues at the push's own null branch (site + 17 + markers/delete.skip: no command
+// queued, the menu sound plays); the row leaves the kept rows at once, and the record goes at the next client Post
+// (surfaces_apply_deletes): a local one from the store, a received one through the link. Any other entry runs the
+// game's code unchanged. docs/re/map.md, "The game's delete of a custom pin".
+
+constexpr char kMapDelete[] = "markers.map_delete";
+// kiln-game-value: not a game value: the end of the push's null je inside markers/MapDeleteRead's literal pattern bytes
+// (mov ebx, [r14 + d32]: 7, call rel32: 5, test rax, rax: 3, je rel8: 2); the je's displacement is sigdb's markers/delete.skip
+constexpr uintptr_t kDeleteJeEnd = 17;
+// kiln-game-value: not a game value: Kiln's own bound on the player's deletes waiting for one client Post
+constexpr size_t kDeleteQueue = 64;
+kiln::MidHook2 g_delete_hook;
+bool g_delete_guards = false;     // markers.map_delete qualified for this build, its handle inside the entry, the mid in
+std::string g_delete_off = "needs the native map list's guards (markers.client_map)";
+uint32_t g_delete_reason = KILN_CAP_REASON_SYMBOL_MISSING;
+uintptr_t g_delete_to = 0;
+uint32_t g_custom_handle = 0;
+int g_delete_reported = -1;       // markers.map_delete's last reported state, -1 none
+std::string g_delete_reported_text;
+std::atomic<bool> g_delete_thread_warned{false};
+bool g_delete_link_warned = false;
+const KilnClientApi* g_client = nullptr;
+
+// markers.map_delete now: the guards, the mid and markers.map.
+void update_delete_row(bool map_on) {
+    const TextRow t = map_delete_row(map_on, g_delete_guards, g_delete_reason, g_delete_off.c_str());
+    g_delete_on = t.state == KILN_CAP_AVAILABLE;
+    if (static_cast<int>(t.state) == g_delete_reported && g_delete_reported_text == t.text) return;
+    g_delete_reported = static_cast<int>(t.state);
+    g_delete_reported_text = t.text;
+    report(kMapDelete, t.state, t.reason, t.text);
+}
+
+struct RowOfCall {
+    uint8_t* ui;
+    const uint8_t* entry;
+    int64_t index;
+    uint32_t handle;
+};
+
+// Which of the list's Kiln rows the picked entry is, and its handle (the site's own load), under a fault guard.
+bool guarded_row_of(RowOfCall* c) {
+    __try {
+        uint64_t count = 0, room = 0;
+        if (read_list(c->ui, g_layout, &count, &room) != ListState::Ok) return true;  // not ours to tell apart
+        c->index = appended_row_of(c->ui, g_layout, g_appended, count, c->entry);
+        if (c->index >= 0) c->handle = *reinterpret_cast<const uint32_t*>(c->entry + g_custom_handle);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The picked entry is a Kiln row: true (and its handle), after the row left the kept rows and its record was queued. A
+// received row whose server does not take deletes stays (true as well: the game's removal of the player's slot-0 pin
+// is never run for a Kiln row).
+bool take_delete(uintptr_t entry, uint32_t* handle) {
+    if (g_map_latched || !g_ui || !g_list_refs) return false;
+    RowOfCall c{reinterpret_cast<uint8_t*>(g_ui), reinterpret_cast<const uint8_t*>(entry), -1, 0};
+    if (!guarded_row_of(&c) || c.index < 0 || static_cast<size_t>(c.index) >= g_list_refs->size()) return false;
+    *handle = c.handle;
+    const RowRef& ref = (*g_list_refs)[static_cast<size_t>(c.index)];
+    if (ref.source != KILN_MARKER_LOCAL && !link_takes_deletes()) {
+        if (!g_delete_link_warned) {
+            g_delete_link_warned = true;
+            logf(KILN_LOG_WARN, "markers: the player removed a server's marker ('%s' of '%s') on the map, but the server does not "
+                                "take player deletes (an older Kiln, or the link is not up): it stays", ref.key.c_str(), ref.ns.c_str());
+        }
+        return true;
+    }
+    if (!g_keep_refs) return true;
+    const auto& keep = *g_keep_refs;
+    const auto it = std::find_if(keep.begin(), keep.end(), [&](const RowRef& k) { return k.same(ref); });
+    if (it == keep.end()) return true;  // removed already (a second Remove before the next step)
+    const uint32_t j = static_cast<uint32_t>(it - keep.begin());
+    if (j >= g_keep.rows.size()) return true;
+    if (g_deletes.size() >= kDeleteQueue) return true;  // pathological: it stays this time
+    g_deletes.push_back(ref);
+    g_keep.erase(j);
+    auto rest = std::make_shared<std::vector<RowRef>>(keep);
+    rest->erase(rest->begin() + j);
+    g_keep_refs = std::move(rest);
+    return true;
+}
+
+// The mid at the map's Remove (the game's UI frame).
+void on_map_delete(KilnRegisters& r) {
+    if (!g_delete_on.load(std::memory_order_relaxed)) return;
+    if (g.api->on_world_thread && !g.api->on_world_thread(KILN_WORLD_CLIENT)) {
+        if (!g_delete_thread_warned.exchange(true))
+            logf(KILN_LOG_WARN, "markers: the game's map Remove ran off the client world's thread: a Kiln marker is not told apart "
+                                "there, and the game's Remove runs as before (markers.map_delete)");
+        return;
+    }
+    try {
+        uint32_t handle = 0;
+        if (!take_delete(r.r14, &handle)) return;
+        r.rbx = handle;       // the site's own load (a 32-bit mov zero-extends)
+        r.rip = g_delete_to;  // the push's null branch: nothing queued, the menu sound plays
+    } catch (...) {           // never into the game; the game's code runs
+    }
+}
+
+// surfaces_ready, after map_setup: the site, its constants and the mid (a game client with the map list's guards).
+void delete_setup() {
+    g_client = static_cast<const KilnClientApi*>(g.api->service(str(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
+    if (g_client && g_client->header.size < offsetof(KilnClientApi, state) + sizeof g_client->state) g_client = nullptr;
+    if (!g_map_guards) return;  // the default text: needs markers.client_map
+    uintptr_t site = 0;
+    int64_t handle = 0, skip = 0;
+    std::string why;
+    const bool feature = g.api->feature(str("qualified/markers.map_delete"));
+    if (!feature) {
+        why = "the game's map Remove is not measured on this game build (markers.map_delete): its Remove on a Kiln marker "
+              "is not seen";
+    } else if (g.api->symbol(str("markers/MapDeleteRead"), &site) != KILN_OK || !site ||
+               !constant("markers/entry.custom_handle", &handle) || handle < 0 ||
+               handle + 4 > static_cast<int64_t>(g_layout.entry_size) || !constant("markers/delete.skip", &skip) || skip <= 0 ||
+               skip >= 0x80) {
+        why = "markers.map_delete's site or constants did not resolve to the measured layout";
+    }
+    if (!why.empty()) {
+        g_delete_off = why;
+        logf(KILN_LOG_WARN, "markers: %s", why.c_str());
+        return;
+    }
+    g_custom_handle = static_cast<uint32_t>(handle);
+    g_delete_to = site + kDeleteJeEnd + static_cast<uintptr_t>(skip);
+    if (!g_delete_hook.install(g.api, g.owner, site, &on_map_delete, "markers/MapDeleteRead")) {
+        g_delete_off = std::string("the mid at the game's map Remove could not be installed: ") + g_delete_hook.error();
+        g_delete_reason = KILN_CAP_REASON_FAULTED;
+        logf(KILN_LOG_WARN, "markers: %s", g_delete_off.c_str());
+        return;
+    }
+    g_delete_guards = true;
+    logf(KILN_LOG_INFO, "markers: the game's map Remove on a Kiln marker removes that marker and tells its owner (markers.map_delete)");
+}
+
+KilnEntity local_player() {
+    if (!g_client) return 0;
+    KilnClientState st{};
+    st.size = sizeof st;
+    return g_client->state(&st) == KILN_OK && (st.flags & KILN_CLIENT_LOCAL_PLAYER) ? st.local_player : 0;
+}
+
 }  // namespace
 
 void surfaces_ready() {
@@ -906,6 +1090,7 @@ void surfaces_ready() {
     map_setup();
     text_setup();
     color_setup();
+    delete_setup();
     update_map_row();
     game_setup(steps_setup());
     drawn_setup();
@@ -932,6 +1117,9 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
         g.store->world_epoch(KILN_WORLD_CLIENT, &epoch);
         g_vis.clear(epoch, notes);
         g_keep.clear();
+        g_keep_refs = nullptr;
+        g_list_refs = nullptr;
+        g_deletes.clear();  // the records went with the world
         g_appended = Appended{};
         g_ui = 0;
         g_ui_epoch = 0;
@@ -947,6 +1135,7 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
 void surfaces_client_post(std::vector<Note>* notes) {
     if (g.side != KILN_SIDE_CLIENT) return;
     g_keep.begin_post();  // post_map keeps what it writes at this Post
+    g_keep_refs = nullptr;
     uint64_t epoch = 0;
     g.store->world_epoch(KILN_WORLD_CLIENT, &epoch);
     update_map_row();
@@ -989,6 +1178,21 @@ void surfaces_client_post(std::vector<Note>* notes) {
     post_map(epoch, order[kSurfMap]);
     post_hits(order[kSurfMap]);
     post_frame(order[kSurfWorld], order[kSurfCompass]);
+}
+
+// The player's map Removes since the last client Post (the client world's thread, at the start of its Post).
+void surfaces_apply_deletes() {
+    if (g.side != KILN_SIDE_CLIENT || g_deletes.empty()) return;
+    std::vector<RowRef> list;
+    list.swap(g_deletes);
+    const uint32_t player = local_player();
+    for (const RowRef& d : list) {
+        const bool local = d.source == KILN_MARKER_LOCAL;
+        const bool ok = local ? g.store->player_delete_local(d.publisher_generation, d.key, player)
+                              : link_player_delete(d.ns, d.remote_generation, d.key, d.wire_id, player);
+        logf(KILN_LOG_INFO, "markers: the player removed %s marker '%s' of '%s' on the map%s", local ? "the local" : "a server's",
+             d.key.c_str(), d.ns.c_str(), ok ? "" : " (it had changed or gone already, or the link went: nothing to tell)");
+    }
 }
 
 // ---- kiln.markers.map v2's table (markers.cpp) ----

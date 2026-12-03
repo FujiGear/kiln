@@ -11,7 +11,10 @@ namespace MarkersSample;
 ///  - Ctrl+Shift+M drops a pin where your character stands (compass and a world label, no map icon: no catalog needed);
 ///  - Ctrl+Alt+M puts a label over your own character that follows it (<see cref="Markers.SetNameplate"/>; the same as
 ///    <see cref="Markers.CaptureAnchorAsync"/> and a spec with <c>Follow</c>).
-/// Visibility changes are written to the log, so you can see why a marker is not shown.
+/// Visibility changes are written to the log, so you can see why a marker is not shown. The file's <c>chest_pin</c> has a
+/// custom-pin icon (<c>icon_chest</c>), so the map's own Remove works on it: the sample only logs the
+/// <c>PlayerDeleted</c> change (<see cref="Markers.MapDeleteAvailable"/>); what to do about it is the mod's choice, and
+/// nothing sets it again until the next world.
 /// </summary>
 public sealed class MarkersSampleMod : Mod
 {
@@ -28,6 +31,14 @@ public sealed class MarkersSampleMod : Mod
         Markers.CatalogChanged += e => Log.Info($"markers-sample: icon catalog ready={e.Ready} ({e.Count} icons) {e.Reason}");
         Markers.VisibilityChanged += e =>
             Log.Info($"markers-sample: {e.Id}: {e.After} of {e.Requested} (map {e.Map}, compass {e.Compass}, world {e.World})");
+        // The player used the map's Remove on one of this mod's markers: it is gone, and stays gone until Set again.
+        Markers.Changed += e =>
+        {
+            if (e.Cause == "PlayerDeleted" && e.Owner == Context.Info.Id)
+                Log.Info($"markers-sample: {e.Id} was removed on the map by player {e.Recipient}");
+        };
+        if (!Markers.MapDeleteAvailable)
+            Log.Info($"markers-sample: the map's Remove is not seen here: {Markers.MapDeleteUnavailableReason}");
         Client.Tick += OnTick;
         KeyBindings.Register("markers-sample.pin", "Ctrl+Shift+M", DropPin, "Drop a marker where your character stands");
         KeyBindings.Register("markers-sample.nameplate", "Ctrl+Alt+M", () => _ = Nameplate(), "A label over your character that follows it");

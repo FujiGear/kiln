@@ -828,3 +828,57 @@ Drawing into the map's own layer under its icons (its canvas sub-layers), a mini
 texture budget at closer zooms (`RaiseMapTextureBudget`), the pan clamp (Worst Map's pattern matches client 26430625
 only), the terrain-draw skip, the explored map's colour and alpha (its two mid sites were found on the three builds but
 need a colour API first), and the game's other marker lists (labels, special markers).
+
+## 12. The game's delete of a custom pin (0.2.0-dev.32.16, GitHub issue 163; clients 26430625, 27054636, 27063612, 27093864, static only)
+
+C `5d9ef2f1…` / `9dc2f50d…` / `20f1d447…` / `12360f80…`, RVAs in that order. Capstone and kiln-fptool over each exe read
+as a file; nothing of it was run. Kiln's use: kiln.markers' Remove read (`native/services/markers/surfaces.cpp`,
+`sigdb/symbols/client.d/markers-map-delete.json`, feature `markers.map_delete`), Kiln.Markers' `PlayerDeleted` cause.
+Proofs: `native/services/markers/tests/map_delete_sigdb_test.py` (17 checks per exe).
+
+### The Remove **[dis]**
+- **The menu.** The entries builder (section 8) adds input action 0x4b (26430625; 0x4e on the three later builds) for a
+  target whose marker type is a custom-pin type (`MapMarkerType.isCustomMarkerType`, `+0x19`): the game's "edit or
+  remove". Kiln's map rows with an `icon_*` type are such targets: the menu offers Remove for them as for the player's
+  own pins. The context target (`+0x542e8`) is the map entry the click picked: the first entry at that exact position in
+  the normal list, the custom list, the special list or the label list.
+- **The action.** The map input handler `0xc2fb40` / `0xc3cb30` / `0xc3cac0` / `0xc3d0c0` keeps the context target in
+  `r14` (`mov r14, qword [rdx+0x542e8]`) and, for Remove, at the site `0xc301cd` / `0xc3d20d` / `0xc3d19d` / `0xc3d79d`:
+  `mov ebx, [r14+0x84]` (the entry's **custom-pin handle**, `markers/entry.custom_handle`), `call` the UI command push
+  (`0xb106a0` / `0xb16ac0` / `0xb16a30` / `0xb16f80`; it writes command id 0x43, 0x47 on the later builds),
+  `test rax, rax; je` over the fill when the queue had no room, `mov [rax+0x20], ebx; mov byte [rax+0x28], 0` (remove,
+  not create); then the menu sound (`0xc301e5` / `0xc3d225` / `0xc3d1b5` / `0xc3d7b5`, the `je`'s target). The code
+  there sets `rcx` and `rax` before it reads them. Nothing in the handler branches into the site's 7 bytes.
+- **The command.** The UI command handler calls `pins/Remove(registry, [cmd+0x20])` on the branch where `[cmd+0x28]` is
+  0 (`0x85d1e7` / `0x863637` / `0x8635f7` / `0x8636f7`); that is `pins/Remove`'s only caller on each build
+  (`0xeb0370` / `0xed01c0` / `0xed0ca0` / `0xed1330`, section 7's personal pins). So the map's Remove removes a registry
+  pin by the handle in the entry, nothing else.
+- **The handle.** `custom_map_markers_ui` (`0x3087f0` on 26430625; `@markers/CustomPins.handle`) marks a player pin's
+  entry present and writes its registry handle (the node's `+0xa8`) into the entry's `+0x84`. Kiln's rows are the
+  game's entry layout with every field Kiln does not write zero (`encode_entry`), so their handle is 0: **through
+  0.2.0-dev.32.15 the game's Remove on a Kiln row queued the removal of the player's pin in slot 0** (when slot 0 held
+  one; `pins/Remove` logs and returns for an empty slot), and the Kiln row came back at the next step.
+
+### What Kiln does with it
+- A mid at the site (`markers/MapDeleteRead`, a 7-byte `mov`). The pattern starts at the menu's action-list scan before
+  it and captures the handle offset (2 votes with the copier's write: they must agree) and the `je`'s displacement
+  (`markers/delete.skip`, 7); the feature is qualified per SHA with both values. The site contract (`"site"`,
+  [sigport.md](../kiln/sigport.md)) is `r14` read from `mov r14, qword [rdx+?]` and `rbx` killed by the site's own
+  `mov ebx, dword [r14+?]` on every build.
+- The handler answers only on the client world's thread and only for its own rows: the entry `r14` points at is one of
+  the rows Kiln appended at the list's tail this step (the same position check as the tooltip's, section 7, "The list in
+  a frame", plus a byte-equal compare of the row). For such a row it does the `mov` itself and continues at the `je`'s
+  target (the push's own "no room" path): no command is queued, no pin is touched. The row leaves Kiln's kept list at
+  once (it is not written again at the step's end), and the marker is removed at the next client Post with
+  `KILN_MARKER_PLAYER_DELETED`. A received marker's delete is sent to the server over the marker link (MAP_DELETE,
+  capability bit 32); with a server that does not take it, the `mov` and the jump still run (the player's pin in slot 0
+  stays safe) but the marker stays.
+- Every other entry (the player's pins, the game's markers) runs the game's code unchanged. With the feature off, the
+  mid is not installed and the game's Remove runs as before.
+
+### Not proven without a game client
+That the input handler runs on the client world's thread (the UI thread is the game's main thread, which also steps the
+client world: [game-ui.md](game-ui.md) **[rt]**; Kiln lets the game's code run elsewhere, and says so once);
+that the menu's Remove on a Kiln row reaches the site with the row as the context target (the click picks the first
+entry at that exact position: a player's pin exactly under a Kiln marker would be the target instead); that slot 0's
+pin was really removed by the old path in a running game (static reading of the command and `pins/Remove`).

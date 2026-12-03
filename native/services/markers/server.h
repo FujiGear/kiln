@@ -14,6 +14,9 @@
 //     retry; ACK bad baseline: full snapshot. HEARTBEAT every 2 s with the last transaction's sequence.
 //   3 bad messages in 10 s: suspended (only a HELLO is read) until a new valid handshake.
 //   peer_down / another client world epoch: the connection's P layers go (one CLEARED per publisher scope).
+//   MAP_DELETE (since 0.2.0-dev.32.16, accepted with the map): the link's player removed a record of its view with the
+//     game's own map Remove; it becomes a P-layer suppression for that connection (as suppress_sent's) and the publisher
+//     gets REMOVED, SERVER_TARGET, the player, cause PLAYER_DELETED. A refusal (a limit) sends it again (a new wire id).
 // Wire ids are never reused in a server epoch; a record's revision rises with every change of the effective value sent to
 // that link (also when an override's removal reveals the broadcast again); positions alone do not raise it.
 //
@@ -192,6 +195,7 @@ private:
     void on_catalog(Link& l, const wire::Catalog& m, uint64_t now);
     void on_ack(Link& l, const wire::Ack& m, uint64_t now);
     void on_resync(Link& l, const wire::Resync& m, uint64_t now);
+    void on_map_delete(Link& l, const wire::MapDelete& m, uint64_t now);
     void decide_catalog(Link& l);
     uint32_t accepted_mask(const Link& l) const;
     void welcome(Link& l);

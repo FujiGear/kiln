@@ -251,6 +251,7 @@
     "markers.client_map_steps": true,
     "markers.game_hidden": true,
     "markers.game_visibility": true,
+    "markers.map_delete": true,
     "markers.map_pin_color": true,
     "markers.map_tooltip_text": true,
     "markers.personal_pins": true,
@@ -884,6 +885,7 @@
     "locks/client.UiLockCountRet": "0x2bc483",
     "map/FogTexelScale": "0x13d6edc",
     "markers/Clear": "0x304470",
+    "markers/MapDeleteRead": "0xc301cd",
     "markers/MapIconDraw": "0xd7a4c0",
     "markers/MapName": "0xd3d350",
     "markers/PlayerText": "0xd28af0",
@@ -2274,7 +2276,9 @@
     "map/view.zoom_index": "0x258",
     "map/view.zoom_mode": "0x250",
     "map/view.zoom_time": "0x8",
+    "markers/delete.skip": "0x7",
     "markers/entry.color": "0x80",
+    "markers/entry.custom_handle": "0x84",
     "markers/entry.label": "0x50",
     "markers/entry.label_hash": "0x60",
     "markers/entry.label_len": "0x58",
@@ -6562,6 +6566,22 @@
       "features": {
         "map.view": "static",
         "map.view.clip": "static"
+      }
+    },
+    "markers-map-delete": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@markers/CustomPins.handle": "static",
+        "markers/MapDeleteRead": "static"
+      },
+      "constants": {
+        "markers/delete.skip": "static",
+        "markers/entry.custom_handle": "static"
+      },
+      "features": {
+        "markers.map_delete": "static"
       }
     },
     "net": {

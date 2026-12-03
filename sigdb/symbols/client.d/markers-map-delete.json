@@ -1,0 +1,97 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.markers' player deletes (GitHub issue 163; docs/re/map.md \"The game's delete of a custom pin\"; clients 26430625, 27054636, 27063612, 27093864). markers.map_delete: where the map screen's Remove action reads the pin it deletes. The map's context menu offers Remove (action 0x4b on 26430625, 0x4e on the later builds) for a target whose marker type is a custom-pin type (MapMarkerType.isCustomMarkerType, +0x19); the target is the map entry the right click picked (the screen keeps its pointer; the first entry of the normal, custom, special and label lists at that exact position). On Remove the map input handler (26430625 0xc2fb40) reads the entry's custom-pin handle (markers/entry.custom_handle, +0x84: the player's pin registry handle, which custom_map_markers_ui writes from the registry node, @markers/CustomPins.handle) and queues the UI command that removes that registry pin (pins/Remove); then it plays the menu sound. A Kiln map row is the game's entry layout with every field Kiln does not write zero, so its handle is 0 and the game's Remove queued the removal of the player's pin in slot 0. kiln.markers' mid at markers/MapDeleteRead (the handle's load, 7 bytes, nothing branches into it) answers for its own rows only: it does the load itself and continues at the sound (site + 17 + markers/delete.skip, the push's own null branch), so no removal is queued, and reports the delete to the marker's owner. Another row runs the game's code unchanged. The feature off keeps markers.map_delete off: the game's Remove runs as before. Checked by native/services/markers/tests/map_delete_sigdb_test.py.",
+  "symbols": {
+    "markers/MapDeleteRead": {
+      "comment": "the Remove action's read of the target entry's custom-pin handle (26430625 0xc301cd, 27054636 0xc3d20d, 27063612 0xc3d19d, 27093864 0xc3d79d): mov ebx, [r14 + custom_handle]; call the UI command push; test rax, rax; je skip (to the menu sound); mov [rax + 0x20], ebx; mov byte [rax + 0x28], 0 (remove, not create). The pattern starts at the menu's action-list scan before it.",
+      "find": [
+        {
+          "pattern": "80 38 ?? 75 03 0A 48 19 48 83 C0 ?? 48 83 EA 01 75 EE 84 C9 74 ?? 48 8B 0D ?? ?? ?? ?? 41 8B 9E {markers/entry.custom_handle:d32} E8 ?? ?? ?? ?? 48 85 C0 74 {markers/delete.skip:d8} 89 58 20 C6 40 28 00",
+          "offset": 29
+        }
+      ],
+      "site": {
+        "comment": "mid-link site contract (docs/kiln/sigport.md \"Site contracts of mid links\", since 0.2.0-dev.32.15), measured with kiln-fptool on the four clients (the same texts on each): the handler reads r14 (the map screen's context target, the entry the Remove is for) and, for a Kiln row only, writes rbx (the handle the site's own mov loads) and moves rip to the push's null branch; on the game's path the site's mov overwrites rbx.",
+        "reads": {
+          "r14": [
+            "mov r14, qword [rdx+?]"
+          ]
+        },
+        "writes": {
+          "rbx": [
+            "kill: mov ebx, dword [r14+?]"
+          ]
+        }
+      }
+    },
+    "@markers/CustomPins.handle": {
+      "comment": "custom_map_markers_ui (26430625 0x3087f0) marks a player pin's entry present and writes its registry handle (node +0xa8) into the entry",
+      "find": [
+        {
+          "pattern": "8B 83 A8 00 00 00 45 38 B8 ?? ?? ?? ?? 75 08 41 C6 80 ?? ?? ?? ?? 01 41 89 80 {markers/entry.custom_handle:d32} 4C 8D 4B 20"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "markers/entry.custom_handle": {
+      "min_votes": 2,
+      "comment": "a map entry's custom-pin handle (u32, the player's pin registry handle): read by the map's Remove, written by the custom-pin copier"
+    },
+    "markers/delete.skip": {
+      "comment": "the displacement of the je over the remove command's fill when the UI command push returned none (7: mov [rax + 0x20], ebx 3 bytes, mov byte [rax + 0x28], 0 4 bytes)"
+    }
+  },
+  "features": {
+    "markers.map_delete": {
+      "symbols": [
+        "markers/MapDeleteRead",
+        "@markers/CustomPins.handle"
+      ],
+      "constants": [
+        "markers/entry.custom_handle",
+        "markers/delete.skip"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "markers/entry.custom_handle": 132,
+              "markers/delete.skip": 7
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "markers/entry.custom_handle": 132,
+              "markers/delete.skip": 7
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "markers/entry.custom_handle": 132,
+              "markers/delete.skip": 7
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "markers/entry.custom_handle": 132,
+              "markers/delete.skip": 7
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.markers' mid at the map's Remove (surfaces.cpp) requires one of these client SHAs and their measured values (constants, decimal); map_delete_sigdb_test.py checks the site, its branch and the command it skips on each build."
+      }
+    }
+  }
+}

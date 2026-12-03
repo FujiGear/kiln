@@ -258,6 +258,7 @@ void recheck_catalog() {
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { kmk::pins_pre(); }
 
 void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
+    kmk::surfaces_apply_deletes();  // the player's map Removes of Kiln rows since the last Post (issue 163)
     kmk::pins_post();  // sampled reads and the queued pin events after the game's update
     recheck_catalog();
     kmk::anchors_post(KILN_WORLD_CLIENT);

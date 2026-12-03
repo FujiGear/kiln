@@ -329,6 +329,39 @@
       "confidence": "guess",
       "note": "a row's pin colour in its map entry (markers.map_pin_color)"
     },
+    "markers.map_delete": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "markers.map"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "markers/MapDeleteRead",
+          "mode": "steer",
+          "at": "native/services/markers/surfaces.cpp:1061"
+        }
+      ],
+      "api": [
+        "Markers.MapDeleteAvailable",
+        "Markers.MapDeleteUnavailableReason",
+        "MarkerChangedEvent.Cause"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/markers-map-delete.json:1-5",
+        "native/services/markers/surfaces.cpp:1019-1035",
+        "native/services/markers/link.cpp:107-116",
+        "native/services/markers/tests/map_delete_sigdb_test.py:1-20"
+      ],
+      "confidence": "checked",
+      "note": "GitHub issue 163. On a client: a mid at the map's Remove read of the target entry's custom-pin handle (markers/MapDeleteRead), active for Kiln's own appended rows only: it does the site's load itself and continues on the UI command push's own null branch, so no pin removal is queued, and the row leaves Kiln's kept list (no write of game memory beyond the list rows markers.map already writes). Every other entry runs the game's code unchanged; qualified per client SHA with the handle offset and the branch displacement. kiln.markers also reports the row on a dedicated server, where it says whether the server takes its players' deletes over the marker link (markers.send, link.cpp); nothing of the game is read for it there."
+    },
     "markers.map_pin_color": {
       "kind": "sigdb-feature",
       "sides": [

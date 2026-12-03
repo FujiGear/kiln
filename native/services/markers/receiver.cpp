@@ -14,6 +14,7 @@ namespace kmk {
 
 namespace {
 const wire::Token kZero{};
+constexpr size_t kDeletedIds = 64;  // the player's deletes waiting for the server's remove (Kiln's own bound)
 
 bool in_world(double x, double y, double z) {
     return std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && x >= -1000 && x <= 12000 && z >= -1000 && z <= 12000 && y >= -1000 &&
@@ -35,12 +36,35 @@ void Receiver::log(int level, const char* fmt, ...) {
 }
 
 uint32_t Receiver::local_caps() const {
-    uint32_t c = wire::kCapFollowPoses;  // the receiver keeps poses; the surfaces draw them
+    // the receiver keeps poses (the surfaces draw them) and sends the player's deletes when the server takes them
+    uint32_t c = wire::kCapFollowPoses | wire::kCapMapDelete;
     if (sw_.compass.load()) c |= wire::kCapCompass;
     if (sw_.world.load()) c |= wire::kCapWorld;
     if (sw_.map.load() && catalog_.get() && catalog_.map_verified()) c |= wire::kCapMap;
     if (sw_.map_text.load()) c |= wire::kCapMapText;
     return c;
+}
+
+bool Receiver::takes_deletes() const {
+    std::lock_guard g(mu_);
+    return phase_ == Phase::Linked && (accepted_ & wire::kCapMapDelete);
+}
+
+bool Receiver::player_delete(const std::string& ns, uint64_t remote_generation, const std::string& key, uint64_t wire_id, uint32_t player) {
+    std::lock_guard g(mu_);
+    if (phase_ != Phase::Linked || !(accepted_ & wire::kCapMapDelete) || deleted_.size() >= kDeletedIds) return false;
+    auto v = view_.find(wire_id);
+    if (v == view_.end() || v->second.ns != ns || v->second.gen != remote_generation || v->second.key != key) return false;
+    if (!store_.received_player_delete(link_.generation, ns, remote_generation, key, wire_id, player)) return false;
+    view_.erase(v);
+    deleted_.insert(wire_id);
+    wire::MapDelete m;
+    m.ns = ns;
+    m.publisher_generation = remote_generation;
+    m.key = key;
+    m.wire_id = wire_id;
+    enqueue(wire::kMapDelete, wire::encode_map_delete(header(applied_), m));
+    return true;
 }
 
 wire::Header Receiver::header(uint64_t seq) const {
@@ -79,6 +103,7 @@ void Receiver::note_text_skips() {
 void Receiver::reset_link(uint32_t cause, bool new_nonce) {
     if (store_.received_count()) store_.received_clear(cause);
     view_.clear();
+    deleted_.clear();
     applied_ = 0;
     staging_ = Staging{};
     server_epoch_ = {};
@@ -379,9 +404,12 @@ void Receiver::advance_staging(uint64_t now) {
             ack(seq, wire::kAckUnsupported, why);  // the prior view stays
             return;
         }
+    // a row the player removed stays out until the server's remove (its MAP_DELETE is on the way); one the snapshot no
+    // longer has is done
     std::vector<ReceivedRecord> ups;
     ups.reserve(rows.size());
-    for (const wire::Record* r : rows) ups.push_back(to_store(*r));
+    for (const wire::Record* r : rows)
+        if (!deleted_.count(r->wire_id)) ups.push_back(to_store(*r));
     std::string why;
     if (!store_.received_apply(link_.generation, ups, {}, true, KILN_MARKER_SNAPSHOT, &why)) {
         staging_ = Staging{};
@@ -390,7 +418,15 @@ void Receiver::advance_staging(uint64_t now) {
     }
     note_text_skips();
     view_.clear();
-    for (const wire::Record* r : rows) view_[r->wire_id] = VRow{r->ns, r->publisher_generation, r->key, r->revision, r->followed != 0, r->source_reason, *r};
+    std::set<uint64_t> still;
+    for (const wire::Record* r : rows) {
+        if (deleted_.count(r->wire_id)) {
+            still.insert(r->wire_id);
+            continue;
+        }
+        view_[r->wire_id] = VRow{r->ns, r->publisher_generation, r->key, r->revision, r->followed != 0, r->source_reason, *r};
+    }
+    deleted_.swap(still);
     applied_ = seq;
     staging_ = Staging{};
     ack(seq, wire::kAckAccepted, {});
@@ -412,8 +448,10 @@ Receiver::Done Receiver::on_delta(const wire::Header& h, std::vector<wire::Delta
     for (const auto& [id, v] : view) by_key[{v.ns, v.gen, v.key}] = id;
     std::vector<ReceivedRecord> ups;
     std::vector<std::tuple<std::string, uint64_t, std::string>> removes;
+    std::vector<uint64_t> confirmed;  // the server's removes of rows the player removed
     for (const wire::DeltaOp& op : ops) {
         if (op.op == wire::kRemove) {
+            if (deleted_.count(op.remove_id)) confirmed.push_back(op.remove_id);
             auto it = view.find(op.remove_id);
             if (it == view.end()) continue;  // unknown removes are harmless
             const auto k = std::make_tuple(it->second.ns, it->second.gen, it->second.key);
@@ -429,6 +467,7 @@ Receiver::Done Receiver::on_delta(const wire::Header& h, std::vector<wire::Delta
             ack(h.sequence, wire::kAckBadBaseline, why);
             return Done::Ok;
         }
+        if (deleted_.count(r.wire_id)) continue;  // the player removed it: the server's remove is on the way
         if (const char* why = unsupported(r)) {
             ack(h.sequence, wire::kAckUnsupported, why);
             return Done::Ok;
@@ -463,6 +502,7 @@ Receiver::Done Receiver::on_delta(const wire::Header& h, std::vector<wire::Delta
     }
     note_text_skips();
     view_ = std::move(view);
+    for (uint64_t id : confirmed) deleted_.erase(id);
     applied_ = h.sequence;
     ack(applied_, wire::kAckAccepted, {});
     return Done::Ok;
@@ -479,6 +519,7 @@ Receiver::Done Receiver::on_pose(const wire::Header& h, const std::vector<wire::
     }
     if (pose_rows_ + poses.size() > 128 && pose_rows_) return Done::Defer;  // 128 pose rows a step
     for (const wire::Pose& q : poses) {
+        if (deleted_.count(q.wire_id)) continue;  // the player removed it: no resync for its last poses
         auto it = view_.find(q.wire_id);
         const bool reason_ok = q.source_reason == KILN_MARKER_READY || q.source_reason == KILN_MARKER_FOLLOW_MISSING ||
                                q.source_reason == KILN_MARKER_ANCHOR_ENDED || q.source_reason == KILN_MARKER_BAD_POSITION;
@@ -490,6 +531,7 @@ Receiver::Done Receiver::on_pose(const wire::Header& h, const std::vector<wire::
     }
     pose_rows_ += static_cast<uint32_t>(poses.size());
     for (const wire::Pose& q : poses) {
+        if (deleted_.count(q.wire_id)) continue;
         VRow& v = view_[q.wire_id];
         if (v.reason == KILN_MARKER_ANCHOR_ENDED) continue;  // a pose cannot bring an ended anchor back (a new revision can)
         v.reason = q.source_reason;

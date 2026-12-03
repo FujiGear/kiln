@@ -99,6 +99,9 @@ struct MapKeep {
     // (tick.cpp), so a ticked step without one means the Post is gone (the core removes a tick subscriber that faults):
     // the kept rows are dropped, as nothing would move or remove them any more. Returns whether rows are kept.
     bool end_step(bool ticked);
+    // The player removed kept row i with the game's own map Remove (GitHub issue 163): it is not written again from the
+    // next step's end on (the rows after it move up one, as the next Post would write them). False when i is no row.
+    bool erase(uint32_t i);
 };
 
 // The end of a client SimStep: the kept rows again through append_rows when they are this epoch's (the same guards and
@@ -106,6 +109,14 @@ struct MapKeep {
 // step's Post wrote them, or the step's clear did not run) are written over in place, never twice. Returns the rows
 // written; nothing kept for this epoch writes nothing and leaves *state Ok.
 uint32_t rewrite_kept(uint8_t* ui, const MapLayout& l, const MapKeep& keep, uint64_t epoch, Appended* last, ListState* state);
+
+// ---- the game's Remove on a Kiln row (GitHub issue 163) ----------------------------------------------------------------
+// The map's context menu offers the game's own Remove for a custom-pin icon type, also on a Kiln row; the game then reads
+// the pin handle of the entry the right click picked (a pointer into the list's inline storage). Which of the last
+// append's rows that entry is: its index in [0, last.n), when the list still ends with exactly those rows (tail_is_ours:
+// `count` is the list's count, and the bytes are the ones written) and `entry` is the start of one of them; else -1
+// (a game row, another list, a row the game wrote over since). The same guards as tail_is_ours (under its caller's SEH).
+int64_t appended_row_of(const uint8_t* ui, const MapLayout& l, const Appended& last, uint64_t count, const uint8_t* entry);
 
 // ---- the tooltip text (GitHub issue 160) ------------------------------------------------------------------------------
 // The game's hash of a text view (client 0x316830, 0x308970, 0x11b0fb0): a wrapping 64-bit FNV-1a over each byte
@@ -127,6 +138,10 @@ struct TextRow {
     const char* text;
 };
 TextRow map_text_row(bool map_on, bool text_guards, uint32_t guard_reason, const char* guard_text);
+// markers.map_delete on a game client (GitHub issue 163): on exactly when markers.map is on and the Remove site's guards
+// hold (markers.map_delete qualified for this build, its constants the measured ones, the mid in). Off with the guards'
+// reason and words, else naming markers.map. `guard_text` must outlive the result.
+TextRow map_delete_row(bool map_on, bool guards, uint32_t guard_reason, const char* guard_text);
 
 // ---- the pin colour (GitHub issue 162) --------------------------------------------------------------------------------
 // The game's 8 custom-marker colours (FbUiBundle menu.map.customMarkers.colors, client 26430625, data build 1287369), in

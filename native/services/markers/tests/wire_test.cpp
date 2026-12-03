@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.markers wire v1 (dossier chapter 04 §4.4): byte-exact golden frames for each of the eleven messages and for a
+// kiln.markers wire v1 (dossier chapter 04 §4.4): byte-exact golden frames for each of the twelve messages and for a
 // RECORD, written out field by field from the chapter's table (not from the encoder), the round trips, and the strict
 // reads: short and long bodies, counts and lengths over their limits, text that is not strict UTF-8 or has a control
 // character, and the meaning checks of a record.
@@ -209,10 +209,24 @@ void golden_frames() {
     CHECK(check_header(rh));
     CHECK_EQ(b10.size(), kHeaderBytes);
 
+    // 11 MAP_DELETE (since 0.2.0-dev.32.16): str16 namespace, u64 publisher generation, str16 key, u64 wire id
+    MapDelete d;
+    d.ns = "mod";
+    d.publisher_generation = 7;
+    d.key = "k1";
+    d.wire_id = 5;
+    const auto b11 = encode_map_delete(h, d);
+    CHECK_HEX(b11, std::string(kHead) + " 0300 6d6f64 0700000000000000 0200 6b31 0500000000000000");
+    MapDelete rd;
+    CHECK(decode_map_delete(b11.data(), b11.size(), &rh, &rd, &why) && rd.ns == "mod" && rd.publisher_generation == 7 &&
+          rd.key == "k1" && rd.wire_id == 5);
+
     // directions
-    for (uint32_t m : {kHello, kCatalog, kAck, kResync}) CHECK(to_server(m) && !to_client(m));
+    for (uint32_t m : {kHello, kCatalog, kAck, kResync, kMapDelete}) CHECK(to_server(m) && !to_client(m));
     for (uint32_t m : {kWelcome, kSnapBegin, kSnapChunk, kSnapEnd, kDelta, kPose, kHeartbeat}) CHECK(to_client(m) && !to_server(m));
-    CHECK(!to_client(11) && !to_server(11));
+    CHECK_EQ(kMessages, 12u);
+    CHECK(!to_client(12) && !to_server(12));
+    CHECK_EQ(static_cast<uint32_t>(kCapMapDelete), 32u);
     kmk_test::end("wire.golden_frames");
 }
 
@@ -289,6 +303,12 @@ void transport_padding() {
     rs.reason = kResyncGap;
     padded(encode_resync(h, rs), [&](const uint8_t* p, size_t n) { Resync x; return decode_resync(p, n, &rh, &x, &why); });
     padded(encode_heartbeat(h), [&](const uint8_t* p, size_t n) { return decode_heartbeat(p, n, &rh, &why); });
+    MapDelete md;
+    md.ns = "mod";
+    md.publisher_generation = 7;
+    md.key = "k1";
+    md.wire_id = 5;
+    padded(encode_map_delete(h, md), [&](const uint8_t* p, size_t n) { MapDelete x; return decode_map_delete(p, n, &rh, &x, &why); });
     kmk_test::end("wire.transport_padding");
 }
 
@@ -306,6 +326,33 @@ void strict_reads() {
     b = encode_heartbeat(h);
     CHECK(!decode_heartbeat(cut(b, -1).data(), b.size() - 1, &rh, &why));
     CHECK(!decode_heartbeat(cut(b, 1).data(), b.size() + 1, &rh, &why));
+    {   // MAP_DELETE: short, long, no namespace, no key, wire id 0, a namespace over 64 bytes
+        MapDelete d, x;
+        d.ns = "mod";
+        d.publisher_generation = 1;
+        d.key = "k";
+        d.wire_id = 2;
+        b = encode_map_delete(h, d);
+        CHECK(decode_map_delete(b.data(), b.size(), &rh, &x, &why));
+        CHECK(!decode_map_delete(cut(b, -1).data(), b.size() - 1, &rh, &x, &why));
+        CHECK(!decode_map_delete(cut(b, 1).data(), b.size() + 1, &rh, &x, &why));
+        MapDelete e = d;
+        e.ns.clear();
+        b = encode_map_delete(h, e);
+        CHECK(!decode_map_delete(b.data(), b.size(), &rh, &x, &why));
+        e = d;
+        e.key.clear();
+        b = encode_map_delete(h, e);
+        CHECK(!decode_map_delete(b.data(), b.size(), &rh, &x, &why));
+        e = d;
+        e.wire_id = 0;
+        b = encode_map_delete(h, e);
+        CHECK(!decode_map_delete(b.data(), b.size(), &rh, &x, &why) && std::string(why) == "MAP_DELETE's wire id is 0");
+        e = d;
+        e.ns = std::string(65, 'a');
+        b = encode_map_delete(h, e);
+        CHECK(!decode_map_delete(b.data(), b.size(), &rh, &x, &why));
+    }
     b = encode_snap_chunk(h, 1, 0, {record()});
     SnapChunk sc;
     CHECK(!decode_snap_chunk(cut(b, -1).data(), b.size() - 1, &rh, &sc, &why));

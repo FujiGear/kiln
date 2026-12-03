@@ -1063,6 +1063,90 @@ void map_color_row_follows_the_map_and_its_guards() {
     kmk_test::end("issue 162: markers.map_color is on exactly when markers.map is on and markers.map_pin_color resolved");
 }
 
+// ---- issue 163: the game's Remove on a Kiln row -------------------------------------------------------------------------
+// The map's Remove reads the picked entry's custom-pin handle (+0x84) and queues the removal of that registry pin. A Kiln
+// row's handle is 0 (the whole entry zeroed), so the game removed the player's pin in slot 0. Kiln's mid tells its own
+// rows apart by their place: one of the rows the list ends with, as written (docs/re/map.md, "The game's delete of a
+// custom pin").
+
+void remove_tells_kiln_rows_apart() {
+    kmk_test::begin();
+    Frames w;
+    w.step(true);
+    CHECK(w.read(w.rows));
+    const uint64_t count = w.f.count();
+    // Kiln's two rows: indexes 0 and 1, in the Post's order; the handle the site reads from them is 0
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, count, w.f.entry(w.game)), int64_t{0});
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, count, w.f.entry(w.game + 1)), int64_t{1});
+    uint32_t handle = 0xffffffffu;
+    std::memcpy(&handle, w.f.entry(w.game) + 0x84, 4);
+    CHECK_EQ(handle, 0u);
+    // a game row, the slot after ours, a pointer into a row, another list: not ours (the game's code runs)
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, count, w.f.entry(0)), int64_t{-1});
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, count, w.f.entry(w.game - 1)), int64_t{-1});
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, count, w.f.entry(w.game + 2)), int64_t{-1});
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, count, w.f.entry(w.game) + 0x84), int64_t{-1});
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, count, w.f.ui() + 0x396a28 + 0x28), int64_t{-1});
+    // the list no longer ends with exactly our rows: the game's clear and refill ran (no rewrite yet), a game row was
+    // appended after ours, or our bytes were written over
+    w.programs();
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, w.f.count(), w.f.entry(w.game)), int64_t{-1});
+    CHECK_EQ(rewrite_kept(w.f.ui(), w.f.l, w.keep, w.epoch, &w.last, &w.st), 2u);
+    w.f.set_header(w.game + 3, 1024);
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, w.f.count(), w.f.entry(w.game)), int64_t{-1});
+    w.f.set_header(w.game + 2, 1024);
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, w.f.count(), w.f.entry(w.game + 1)), int64_t{1});
+    w.f.entry(w.game + 1)[0x40] ^= 1;
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, w.f.count(), w.f.entry(w.game + 1)), int64_t{-1});
+    // nothing appended yet: nothing is ours
+    Appended none;
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, none, w.f.count(), w.f.entry(w.game)), int64_t{-1});
+    kmk_test::end("issue 163: the map's Remove target is a Kiln row only when it starts one of the rows the list ends with, as written");
+}
+
+void removed_row_is_not_written_again() {
+    kmk_test::begin();
+    Frames w;
+    w.step(true);
+    CHECK(w.read(w.rows));
+    // the player removes Kiln's first row in the UI frame: from the next step's end on only the second is written
+    CHECK(w.keep.erase(0));
+    CHECK(!w.keep.erase(5));
+    CHECK_EQ(w.step(false), 1u);
+    CHECK(w.read({w.rows[1]}));
+    CHECK_EQ(appended_row_of(w.f.ui(), w.f.l, w.last, w.f.count(), w.f.entry(w.game)), int64_t{0});
+    w.step(false);
+    CHECK(w.read({w.rows[1]}));
+    // and the last one: nothing is kept, nothing written, until a Post keeps rows again
+    CHECK(w.keep.erase(0));
+    CHECK(w.keep.rows.empty() && w.keep.epoch == 0);
+    CHECK_EQ(w.step(false), 0u);
+    CHECK(w.read({}));
+    // the next Post writes what the store holds then (the record went, so not the removed one; here: the second again)
+    w.post_rows = {w.rows[1]};
+    w.step(true);
+    CHECK(w.read({w.rows[1]}));
+    // a Set again: the Post writes it again
+    w.post_rows = w.rows;
+    w.step(true);
+    CHECK(w.read(w.rows));
+    kmk_test::end("issue 163: a removed row leaves the kept rows at once and is not written again; the next Post writes what the store holds");
+}
+
+void map_delete_row_follows_the_map_and_its_guards() {
+    kmk_test::begin();
+    const char* why = "the game's map Remove is not measured on this game build (markers.map_delete): its Remove on a Kiln marker is not seen";
+    TextRow t = map_delete_row(true, true, KILN_CAP_REASON_SYMBOL_MISSING, why);
+    CHECK(t.state == KILN_CAP_AVAILABLE && t.reason == KILN_CAP_REASON_NONE && std::string(t.text).empty());
+    t = map_delete_row(true, false, KILN_CAP_REASON_SYMBOL_MISSING, why);
+    CHECK(t.state == KILN_CAP_UNAVAILABLE && t.reason == KILN_CAP_REASON_SYMBOL_MISSING && std::string(t.text) == why);
+    t = map_delete_row(true, false, KILN_CAP_REASON_FAULTED, "the mid could not be installed");
+    CHECK(t.state == KILN_CAP_UNAVAILABLE && t.reason == KILN_CAP_REASON_FAULTED);
+    t = map_delete_row(false, true, KILN_CAP_REASON_SYMBOL_MISSING, why);
+    CHECK(t.state == KILN_CAP_UNAVAILABLE && t.reason == KILN_CAP_REASON_SERVICE_MISSING && std::strstr(t.text, "markers.map") != nullptr);
+    kmk_test::end("issue 163: markers.map_delete is on exactly when markers.map is on and the Remove site's guards hold");
+}
+
 }  // namespace
 
 int main() {
@@ -1089,5 +1173,8 @@ int main() {
     pin_colour_in_the_entry();
     pin_colours_over_the_games_refill();
     map_color_row_follows_the_map_and_its_guards();
+    remove_tells_kiln_rows_apart();
+    removed_row_is_not_written_again();
+    map_delete_row_follows_the_map_and_its_guards();
     return kmk_test::finish("surfaces_test");
 }
