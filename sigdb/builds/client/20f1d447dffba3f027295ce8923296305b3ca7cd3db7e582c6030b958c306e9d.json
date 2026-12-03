@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1646,
-    "constants": 1587,
-    "features": 379
+    "symbols": 1649,
+    "constants": 1589,
+    "features": 382
   },
   "features": {
     "abilities.attributes": true,
@@ -259,6 +259,7 @@
     "rules.cursor_occupied": true,
     "rules.cursor_reported": true,
     "rules.dig": true,
+    "rules.fall_speed": true,
     "rules.flight": true,
     "rules.fly": true,
     "rules.glide": true,
@@ -267,6 +268,7 @@
     "rules.glide_view": true,
     "rules.healthbar_guard": true,
     "rules.map_reveal": true,
+    "rules.no_glider": true,
     "rules.noclip": true,
     "rules.player_compass": true,
     "rules.player_nameplate": true,
@@ -375,6 +377,7 @@
     "ui.world_outline": true,
     "upscale.swap": true,
     "vfx.guard": true,
+    "vfx.move": true,
     "vfx.play": true,
     "weather.sample": true,
     "world.component_bits": true,
@@ -1032,6 +1035,7 @@
     "rules/CursorFlagsOccupied": "0x29e8db",
     "rules/CursorFlagsStored": "0x29e783",
     "rules/CursorReported": "0x29b3d4",
+    "rules/FallLimit": "0x2a5e04",
     "rules/FlightGravity": "0x2a5d2f",
     "rules/FlightMover": "0x436250",
     "rules/FlyGate": "0x2e06ee",
@@ -1041,6 +1045,7 @@
     "rules/GlideSteerEntityId": "0x9c6090",
     "rules/GlideSteerInput": "0x271846",
     "rules/GlideStep": "0x437ba0",
+    "rules/GliderAllowed": "0x2de825",
     "rules/InputStickRead": "0x2e46b9",
     "rules/InventoryPay": "0x3fdcc0",
     "rules/LocoNextState": "0x42aac0",
@@ -1456,6 +1461,7 @@
     "vfx/RenderCreateVfx": "0xf4e70",
     "vfx/Resolve": "0x1a25b0",
     "vfx/SetParameter": "0x1a7100",
+    "vfx/SetTransform": "0x1a7460",
     "weather/SampleAt": "0xab0b50",
     "world/CurrentEntityId": "0x9c6090",
     "world/FinalizePrograms": "0xa2c270",
@@ -2475,6 +2481,7 @@
     "rules/glider.roll_speed": "0x4dc",
     "rules/glider.yaw_speed": "0x4d4",
     "rules/grav.actor": "0xaf",
+    "rules/grav.velocity": "0xcf",
     "rules/input.attack_dir": "0x5b5",
     "rules/input.camera_rot": "0x40",
     "rules/input.mask": "0x3b0",
@@ -2491,6 +2498,7 @@
     "rules/rot.ctx": "0x1670",
     "rules/rot.move_z": "0x194",
     "rules/rot.player_input": "0x10",
+    "rules/velocity.y": "0x4",
     "rules/xform.rotation": "0x18",
     "saves/autosave.hi": "0x6",
     "saves/autosave.lo": "0xfc23ac00",
@@ -6552,6 +6560,7 @@
         "rules/CursorFlagsOccupied": "static",
         "rules/CursorFlagsStored": "static",
         "rules/CursorReported": "static",
+        "rules/FallLimit": "static",
         "rules/FlightGravity": "static",
         "rules/FlightMover": "static",
         "rules/FlyGate": "static",
@@ -6561,6 +6570,7 @@
         "rules/GlideSteerEntityId": "static",
         "rules/GlideSteerInput": "static",
         "rules/GlideStep": "static",
+        "rules/GliderAllowed": "static",
         "rules/InputStickRead": "static",
         "rules/InventoryPay": "static",
         "rules/LocoNextState": "static",
@@ -6641,6 +6651,7 @@
         "rules/glider.roll_speed": "static",
         "rules/glider.yaw_speed": "static",
         "rules/grav.actor": "static",
+        "rules/grav.velocity": "static",
         "rules/input.attack_dir": "static",
         "rules/input.camera_rot": "static",
         "rules/input.mask": "static",
@@ -6657,6 +6668,7 @@
         "rules/rot.ctx": "static",
         "rules/rot.move_z": "static",
         "rules/rot.player_input": "static",
+        "rules/velocity.y": "static",
         "rules/xform.rotation": "static"
       },
       "features": {
@@ -6670,6 +6682,7 @@
         "rules.cursor_occupied": "static",
         "rules.cursor_reported": "static",
         "rules.dig": "static",
+        "rules.fall_speed": "static",
         "rules.flight": "static",
         "rules.fly": "static",
         "rules.glide": "static",
@@ -6678,6 +6691,7 @@
         "rules.glide_view": "static",
         "rules.healthbar_guard": "static",
         "rules.map_reveal": "static",
+        "rules.no_glider": "static",
         "rules.noclip": "static",
         "rules.player_compass": "static",
         "rules.player_nameplate": "static",
@@ -7782,7 +7796,8 @@
         "vfx/HolderCreateVfx": "static",
         "vfx/RenderCreateVfx": "static",
         "vfx/Resolve": "static",
-        "vfx/SetParameter": "static"
+        "vfx/SetParameter": "static",
+        "vfx/SetTransform": "static"
       },
       "constants": {
         "vfx/fx.end_time": "static",
@@ -7810,6 +7825,7 @@
       },
       "features": {
         "vfx.guard": "static",
+        "vfx.move": "static",
         "vfx.play": "static"
       }
     },
