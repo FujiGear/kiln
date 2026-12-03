@@ -115,6 +115,10 @@ class RepoSiteBlocks(unittest.TestCase):
                 doc = merged(ROOT / f"sigdb/symbols/{side}.json")
             self.assertNotIn("site", dup.getvalue(), dup.getvalue())
             blocks, twice = sigdb_check.site_blocks(doc)
+            # a constant is declared, or captured by a hole of some pattern
+            known = set(doc.get("constants", {})) | {
+                h.group(1) for d in doc["symbols"].values() if isinstance(d, dict) for f in d.get("find", [])
+                for h in sigdb_check.HOLE.finditer(f.get("pattern", ""))}
             self.assertEqual(twice, [], f"{side}: a symbol with two site blocks")
             for name, block in blocks.items():
                 where = f"{side}: {name}"
@@ -126,7 +130,7 @@ class RepoSiteBlocks(unittest.TestCase):
                     m = sigdb_check.SITE_OPERAND.fullmatch(op)
                     self.assertTrue(op in REGS or (m and m.group(1) in sigdb_check.GPRS), f"{where}: {op!r}")
                     if m and m.group(4):
-                        self.assertIn(m.group(4), doc.get("constants", {}), f"{where}: {op}: no such constant")
+                        self.assertIn(m.group(4), known, f"{where}: {op}: no such constant")
                 for sec in ("reads", "writes"):
                     for op, texts in block.get(sec, {}).items():
                         self.assertTrue(isinstance(texts, list) and texts and all(isinstance(t, str) and t for t in texts),

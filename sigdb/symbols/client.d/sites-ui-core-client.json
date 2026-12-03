@@ -1,0 +1,263 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Mid-link site contracts of ui-core-client (since 0.2.0-dev.32.14; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "ui/ActionHint": {
+      "reads": {
+        "rcx": [
+          "entry"
+        ]
+      }
+    },
+    "ui/ActionHintCopied": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rax-?]",
+          "lea rbp, [rsp-?]"
+        ],
+        "[rbp+{ui/hint.copy}]": [
+          "lea rcx, [rbp+{ui/hint.copy}]"
+        ]
+      }
+    },
+    "ui/ActionHints": {
+      "reads": {
+        "rcx": [
+          "entry"
+        ]
+      },
+      "writes": {
+        "rcx": [
+          "use: mov r12, rcx"
+        ]
+      }
+    },
+    "ui/DetailAfterStats": {
+      "reads": {
+        "r15": [
+          "mov r15, rax"
+        ]
+      }
+    },
+    "ui/DetailBarDraw": {
+      "reads": {
+        "rcx": [
+          "lea rcx, [rbp+?]"
+        ],
+        "rdi": [
+          "mov rdi, rcx",
+          "xor edi, edi"
+        ]
+      }
+    },
+    "ui/DetailContentEnd": {
+      "reads": {
+        "r15": [
+          "mov r15, rax"
+        ]
+      }
+    },
+    "ui/EntityNpcGate": {
+      "reads": {
+        "r15": [
+          "mov r15, qword [r15+?]"
+        ],
+        "rcx": [
+          "add rcx, ?"
+        ]
+      }
+    },
+    "ui/EntityScreenMerge": {
+      "reads": {
+        "rsi": [
+          "mov rsi, qword [rbp+?]"
+        ]
+      }
+    },
+    "ui/GemForgeAffordSlot": {
+      "reads": {
+        "r10": [
+          "mov r10d, eax"
+        ],
+        "r13": [
+          "mov r13, rcx"
+        ],
+        "rsi": [
+          "add esi, dword [r9+rdx*8+?]"
+        ]
+      },
+      "writes": {
+        "rsi": [
+          "use: cmp esi, r15d"
+        ]
+      }
+    },
+    "ui/GemForgeAffordUpgrade": {
+      "reads": {
+        "r10": [
+          "mov r10d, eax"
+        ],
+        "r13": [
+          "mov r13, rcx"
+        ],
+        "rsi": [
+          "add esi, dword [r9+rdx*8+?]"
+        ]
+      },
+      "writes": {
+        "rsi": [
+          "use: cmp esi, r15d"
+        ]
+      }
+    },
+    "ui/GemForgeCarrierMask": {
+      "reads": {
+        "[rsp+{ui/gemforge.carrierMask}]": [
+          "mov dword [rsp+{ui/gemforge.carrierMask}], ?"
+        ]
+      }
+    },
+    "ui/GemForgeEnd": {
+      "reads": {
+        "rdi": [
+          "entry"
+        ]
+      }
+    },
+    "ui/GemForgeSelectResolve": {
+      "comment": "Accepted on 26430625 only: from 27054636 the found path no longer stores the item at rbp-0x18 before the join (the slot's last access is the function entry) and rbp-0x20 is written by a 4-byte store, so the handler's row and item would be the wrong memory. The contract holds ui.gemforge.sources there; that feature is already held on those builds (ui/GemForgeAffordSlot and ui/GemForgeAffordUpgrade do not resolve).",
+      "reads": {
+        "rbp": [
+          "entry"
+        ],
+        "rdi": [
+          "mov rdi, rax"
+        ],
+        "[rbp-0x18]": [
+          "mov ecx, dword [rbp-?]"
+        ]
+      },
+      "writes": {
+        "rcx": [
+          "use: call rel"
+        ],
+        "[rbp-0x20]": [
+          "kill: movaps xmmword [rbp-?], xmm0"
+        ]
+      },
+      "wildcards": {
+        "[rbp-0x20]": "the pattern's 0F 29 45 ?? leaves the row slot's disp8 open; the contract names the exact slot (rbp-0x20) and the core checks the code's next store to that slot behind the site at resolve, so a moved row holds the feature",
+        "[rbp-0x18]": "the pattern's 8B 4D ?? leaves the item slot's disp8 open; the contract names the exact slot (rbp-0x18) and the core checks the code's last access to that slot before the site at resolve, so a moved item holds the feature"
+      }
+    },
+    "ui/GemForgeWeaponsMask": {
+      "reads": {
+        "[rsp+{ui/gemforge.weaponsMask}]": [
+          "mov dword [rsp+{ui/gemforge.weaponsMask}], ?"
+        ]
+      }
+    },
+    "ui/HeldItemCapture": {
+      "reads": {
+        "rbx": [
+          "mov rbx, rax",
+          "mov rbx, qword [rax]"
+        ],
+        "rsi": [
+          "mov rsi, qword [rbp+?]"
+        ],
+        "[rsp+{ui/held.pide_stack}]": [
+          "mov qword [rsp+{ui/held.pide_stack}], rdi",
+          "mov qword [rsp+{ui/held.pide_stack}], rcx"
+        ]
+      }
+    },
+    "ui/HudMenuCloseTest": {
+      "reads": {
+        "rbx": [
+          "or bl, al"
+        ]
+      },
+      "writes": {
+        "rbx": [
+          "use: test bl, bl"
+        ]
+      }
+    },
+    "ui/HudMenuTabRead": {
+      "reads": {
+        "rcx": [
+          "cmovnz rcx, rax"
+        ]
+      }
+    },
+    "ui/LootLogXpDrawCall": {
+      "reads": {
+        "rcx": [
+          "mov rcx, r15"
+        ]
+      }
+    },
+    "ui/LootLogXpUpdateCall": {
+      "reads": {
+        "rcx": [
+          "mov rcx, r15"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "kill: call rel"
+        ]
+      }
+    },
+    "ui/MapCenteringOpen": {
+      "reads": {
+        "[rsp+{map/centering.scope}]": [
+          "lea rcx, [rsp+{map/centering.scope}]"
+        ]
+      }
+    },
+    "ui/MapHoverRead": {
+      "reads": {
+        "rcx": [
+          "entry"
+        ]
+      }
+    },
+    "ui/NativeTextLineBody": {
+      "reads": {
+        "rbx": [
+          "mov rbx, rdx"
+        ]
+      }
+    },
+    "ui/PlayerUiPlayCapture": {
+      "reads": {
+        "rsi": [
+          "mov rsi, qword [rbp+?]"
+        ]
+      }
+    },
+    "ui/SlotBarDraw": {
+      "reads": {
+        "rcx": [
+          "lea rcx, [rbp+?]"
+        ],
+        "rbx": [
+          "mov rbx, qword [r15]"
+        ]
+      }
+    },
+    "ui/SlotGeometry": {
+      "reads": {
+        "r15": [
+          "entry"
+        ],
+        "rax": [
+          "call rel"
+        ]
+      }
+    }
+  }
+}
