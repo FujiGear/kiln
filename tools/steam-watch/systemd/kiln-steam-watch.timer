@@ -1,0 +1,17 @@
+# Polls Steam every 2.5 minutes while the user's systemd instance runs. Written, not enabled; after review:
+#   python3 tools/steam-watch/steam_watch.py install
+#   systemctl --user daemon-reload && systemctl --user enable --now kiln-steam-watch.timer
+# A poll that is still fetching delays the next one (the service is a oneshot; it never runs twice at once).
+[Unit]
+Description=Poll Steam for new Enshrouded builds every 2.5 minutes
+
+[Timer]
+OnActiveSec=30s
+# Re-arm after completion as well as short polls: an activation-based timer can stall after a long download.
+OnUnitInactiveSec=150s
+AccuracySec=10s
+RandomizedDelaySec=15s
+Unit=kiln-steam-watch.service
+
+[Install]
+WantedBy=timers.target
