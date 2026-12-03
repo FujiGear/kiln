@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1657,
-    "constants": 1592,
-    "features": 383
+    "symbols": 1670,
+    "constants": 1613,
+    "features": 387
   },
   "features": {
     "abilities.attributes": true,
@@ -234,6 +234,7 @@
     "players.skills": true,
     "queries.path": true,
     "queries.voxel_ray": true,
+    "queries.water": true,
     "quests.changes": true,
     "quests.client_input": true,
     "quests.dialogue": true,
@@ -386,6 +387,9 @@
     "world.dead_check": true,
     "world.entities": true,
     "world.find": true,
+    "world.keep_area.cells": true,
+    "world.keep_area.creatures": true,
+    "world.keep_area.relevance": true,
     "world.lifecycle": true,
     "world.names": true,
     "world.names.events": true,
@@ -947,6 +951,8 @@
     "queries/ResetPathQueryResults": "0x960470",
     "queries/VoxelCellRead": "0x9c4e30",
     "queries/VoxelRay": "0xa0f770",
+    "queries/WaterInside": "0x1134820",
+    "queries/WaterServerUpdate": "0xe5cab0",
     "quests/BlockStore": "0x121b310",
     "quests/ChangeListAppend": "0x121a360",
     "quests/DialogLineFound": "0x462d58",
@@ -1444,6 +1450,9 @@
     "vfx/SetTransform": "0x1a50b0",
     "weather/SampleAt": "0xaaa4d0",
     "world/CurrentEntityId": "0x9bf9e0",
+    "world/DespawnCheck": "0x332610",
+    "world/DespawnGather": "0x9df5f0",
+    "world/DespawnGatherReturn": "0x332680",
     "world/FinalizePrograms": "0xa25c50",
     "world/GetComponentByType": "0x9b2bf0",
     "world/IterBegin": "0x9c7b80",
@@ -1451,6 +1460,7 @@
     "world/JobCmdBuf": "0x9bd3e0",
     "world/JobStorage": "0x9bfb80",
     "world/MarkWritten": "0x9d3150",
+    "world/ObserverList": "0x9c9780",
     "world/QueuePush": "0x95e410",
     "world/ReadOther": "0x9b2b50",
     "world/RegisterAllPrograms": "0x4acf80",
@@ -1459,6 +1469,7 @@
     "world/ResolveEvents": "0x98a300",
     "world/ResolveSingletons": "0x98a660",
     "world/RunInitPrograms": "0x9acf40",
+    "world/SceneCellUnload": "0x995310",
     "world/SliceTaskFn": "0x9eebb0",
     "world/StepPrograms": "0x9ade50"
   },
@@ -2314,6 +2325,7 @@
     "queries/ray_grid.shift": "0x10",
     "queries/ray_grid.vertical_count": "0x18",
     "queries/realm.stride": "0x3870",
+    "queries/water.server_sim": "0x1a8",
     "quests/block.bits": "0x8",
     "quests/block.cap": "0x10",
     "quests/block.changes": "0x58",
@@ -2955,6 +2967,8 @@
     "world.singletons": "0x7462d0",
     "world.storage": "0xe179c0",
     "world/actor.state": "0xbf8",
+    "world/cell.index": "0x30",
+    "world/cell_grid.columns": "0x10",
     "world/cmdbuf.queue": "0x10",
     "world/ctx.index": "0x8",
     "world/desc.flags": "0x180",
@@ -2965,6 +2979,13 @@
     "world/entry.flags": "0x20",
     "world/entry.id": "0x8",
     "world/entry.interval": "0x24",
+    "world/gather_entry.id_from_end": "0xc0",
+    "world/gather_entry.stride": "0x40",
+    "world/gather_entry.transform_from_end": "0xc8",
+    "world/gather_list.capacity": "0x10",
+    "world/gather_list.count": "0x8",
+    "world/hot.count": "0x10",
+    "world/hot.stride": "0xc",
     "world/job.cmdbuf": "0x8",
     "world/job.entity_count": "0x838",
     "world/job.entity_list": "0x830",
@@ -3003,16 +3024,27 @@
     "world/registry.singletons.keys": "0x7459f8",
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
+    "world/scene_cell.size": "0x100",
+    "world/send_state.factor": "0x125844",
+    "world/send_state.player": "0x4",
+    "world/send_state.stride": "0x125850",
+    "world/send_states.count": "0x10",
+    "world/send_states.data": "0x8",
     "world/singletons.count": "0x400",
     "world/slice.end": "0x2c",
     "world/slice.entry": "0x10",
     "world/slice.first": "0x28",
     "world/slice.group": "0x20",
     "world/slice.layout": "0x18",
+    "world/storage.cell_grid": "0x7bc028",
     "world/storage.entities": "0x148",
     "world/storage.entities.cap": "0x158",
     "world/storage.entities.values": "0x188",
+    "world/storage.hot_set": "0x7ddc18",
+    "world/storage.hot_x": "0x7ddc10",
+    "world/storage.hot_z": "0x7ddc14",
     "world/storage.players_mask": "0x7ddc0a",
+    "world/storage.send_states": "0x7bc2c8",
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
@@ -6440,6 +6472,21 @@
         "players.skills": "static"
       }
     },
+    "queries-water": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "queries/WaterInside": "static",
+        "queries/WaterServerUpdate": "static"
+      },
+      "constants": {
+        "queries/water.server_sim": "static"
+      },
+      "features": {
+        "queries.water": "static"
+      }
+    },
     "quests": {
       "level": "static",
       "date": "2026-11-11",
@@ -8021,6 +8068,51 @@
         "world.read_other": "lab",
         "world.teleport": "lab",
         "world.write": "lab"
+      }
+    },
+    "world-area": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@world/DespawnGather.entry": "static",
+        "@world/DespawnGather.list": "static",
+        "@world/ObserverList.hot": "static",
+        "@world/ObserverList.send": "static",
+        "@world/SceneCellColumns": "static",
+        "@world/SceneCellUnload.cell": "static",
+        "world/DespawnCheck": "static",
+        "world/DespawnGather": "static",
+        "world/DespawnGatherReturn": "static",
+        "world/ObserverList": "static",
+        "world/SceneCellUnload": "static"
+      },
+      "constants": {
+        "world/cell.index": "static",
+        "world/cell_grid.columns": "static",
+        "world/gather_entry.id_from_end": "static",
+        "world/gather_entry.stride": "static",
+        "world/gather_entry.transform_from_end": "static",
+        "world/gather_list.capacity": "static",
+        "world/gather_list.count": "static",
+        "world/hot.count": "static",
+        "world/hot.stride": "static",
+        "world/scene_cell.size": "static",
+        "world/send_state.factor": "static",
+        "world/send_state.player": "static",
+        "world/send_state.stride": "static",
+        "world/send_states.count": "static",
+        "world/send_states.data": "static",
+        "world/storage.cell_grid": "static",
+        "world/storage.hot_set": "static",
+        "world/storage.hot_x": "static",
+        "world/storage.hot_z": "static",
+        "world/storage.send_states": "static"
+      },
+      "features": {
+        "world.keep_area.cells": "static",
+        "world.keep_area.creatures": "static",
+        "world.keep_area.relevance": "static"
       }
     }
   }

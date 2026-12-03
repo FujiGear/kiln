@@ -1,0 +1,140 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.world.area (World.KeepAreaLoaded, since 0.2.0-dev.32.13): the server keeps a far area loaded, its creatures alive and, for one player, relevant. The three sites and their layouts are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT; src/portal_travel.cpp ObserversHook, GatherHook, UnloadHook): his patterns, unchanged, plus captures of the offsets his code uses, cut from the same functions. ObserverList(block, storage, simd) lists each player's observer points once a server step; it reads a player's second streaming point (hot point: x, z in whole metres and a set byte, one per player slot, storage + hot_x/hot_z/hot_set, cleared by the game each step) and each player's send factor (storage + send_states -> {data, count}: one state per player, its player index byte, an in-use byte at +0 and the factor that scales the 100 / 200 m send radius). DespawnGather(list, query) lists the player positions the creature despawn check (DespawnCheck, its call returns at DespawnGatherReturn) compares spawned creatures with: a list {data, count, capacity} of entries {u32 id, the entity's CurrentTransform} of gather_entry.stride bytes. SceneCellUnload(storage, cell) unloads one scene cell (index at cell + cell.index into the grid at storage + cell_grid, cell_grid.columns cells a row, scene_cell.size metres a cell); it returns false when it did nothing. Every pattern matches the dedicated server and the game client once (server 26430253 and 27054986, client 26430625, 27054636 and 27063612), so the client uses this file unchanged. docs/re/world.md 'Keeping a far area'.",
+  "symbols": {
+    "world/ObserverList": {
+      "comment": "Town Portals 2.0.4 ObserversHook's site (portal_travel.cpp 1704): void* (void* block, storage, u8 simd); the storage is the world's (storage + storage.kind's byte 0 = the server world).",
+      "find": [
+        { "pattern": "48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18 4C 89 60 20 41 55 41 56 41 57 48 81 EC 60 01 00 00 4C 8B 2A 45 0F B6 E0" }
+      ]
+    },
+    "@world/ObserverList.hot": {
+      "comment": "a player's hot point read into its observer entry: lea rdx,[rcx+rcx*2] then [rdi+rdx*4+...] (12 bytes a slot: x, z, the set byte)",
+      "find": [
+        { "scope": { "symbol": "world/ObserverList", "size": 1280 }, "pattern": "48 8D 14 49 46 89 5C 10 04 42 89 74 10 08 42 89 5C 10 0C 80 BC 97 {world/storage.hot_set:d32} 00 74 ?? 44 8B 84 97 {world/storage.hot_x:d32} 46 89 44 10 10 8B 94 97 {world/storage.hot_z:d32}" }
+      ]
+    },
+    "@world/ObserverList.send": {
+      "comment": "the player index (its byte - 1) checked against the hot point count, then its send state found by index and its factor read",
+      "find": [
+        { "scope": { "symbol": "world/ObserverList", "size": 1280 }, "pattern": "41 FE C9 41 80 F9 {world/hot.count:d8} 0F 83 ?? ?? ?? ?? 48 8B 87 {world/storage.send_states:d32} 48 85 C0 0F 84 ?? ?? ?? ?? 4C 8B C1 48 8B 48 {world/send_states.count:d8} 48 85 C9 0F 84 ?? ?? ?? ?? 48 8B 40 {world/send_states.data:d8} ?? ?? ?? ?? ?? ?? ?? 44 38 48 {world/send_state.player:d8} 74 ?? 49 FF C0 48 05 {world/send_state.stride:d32} 4C 3B C1 72 ?? E9 ?? ?? ?? ?? 80 38 00 F3 0F 10 88 {world/send_state.factor:d32}" }
+      ]
+    },
+    "world/DespawnCheck": {
+      "comment": "the creature despawn check (conditional_despawn), Town Portals 2.0.4's pattern (portal_travel.cpp 1711)",
+      "find": [
+        { "pattern": "40 55 41 56 48 8D AC 24 B8 FB FF FF 48 81 EC 48 05 00 00" }
+      ]
+    },
+    "world/DespawnGatherReturn": {
+      "comment": "the return address of DespawnCheck's call that gathers the player positions (a list of 16 inline entries, then the call; Town Portals checks the same call at +0x6b and returns at +0x70). The call goes through a two-move thunk that jumps to DespawnGather, so DespawnGather's caller is this address.",
+      "find": [
+        { "scope": { "symbol": "world/DespawnCheck", "size": 256 }, "pattern": "48 C7 45 A8 10 00 00 00 E8 ?? ?? ?? ?? 41 B8 50 00 00 00", "offset": 13 }
+      ]
+    },
+    "world/DespawnGather": {
+      "comment": "the player-position gatherer, Town Portals 2.0.4's pattern (portal_travel.cpp 1712): u8 (list*, query*)",
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 48 8B 02 4C 8D 92 88 01 00 00" }
+      ]
+    },
+    "@world/DespawnGather.list": {
+      "comment": "room check before growing the list: count + n against capacity",
+      "find": [
+        { "scope": { "symbol": "world/DespawnGather", "size": 256 }, "pattern": "48 8B 51 {world/gather_list.count:d8} 48 03 D6 48 3B 51 {world/gather_list.capacity:d8} 77" }
+      ]
+    },
+    "@world/DespawnGather.entry": {
+      "comment": "one entry written: r9 advanced by the stride first, then the id at (int8)id_from_end and the CurrentTransform copy at (int8)transform_from_end from that end",
+      "find": [
+        { "scope": { "symbol": "world/DespawnGather", "size": 512 }, "pattern": "4D 8D 49 {world/gather_entry.stride:d8} 48 8B 4A ?? 8B 42 ?? 44 0F B7 84 69 ?? ?? ?? ?? 4C 0F AF C0 0F B7 84 69 ?? ?? ?? ?? 4C 03 C0 8B 42 ?? 4C 03 42 ?? 41 89 41 {world/gather_entry.id_from_end:d8} 41 0F 10 00 41 0F 11 41 {world/gather_entry.transform_from_end:d8}" }
+      ]
+    },
+    "world/SceneCellUnload": {
+      "comment": "a scene cell's unload, Town Portals 2.0.4's pattern (portal_travel.cpp 1723): bool (storage, cell); false when it did nothing",
+      "find": [
+        { "pattern": "48 89 5C 24 10 56 48 83 EC 30 80 7A 01 00" }
+      ]
+    },
+    "@world/SceneCellUnload.cell": {
+      "comment": "the cell's index and the grid it indexes",
+      "find": [
+        { "scope": { "symbol": "world/SceneCellUnload", "size": 128 }, "pattern": "44 8B 42 {world/cell.index:d8} 48 8B 86 {world/storage.cell_grid:d32} 41 8B C8 48 C1 E9 06" }
+      ]
+    },
+    "@world/SceneCellColumns": {
+      "comment": "a cell's column and row: its index divided by the grid's columns (div dword [grid + columns])",
+      "find": [
+        { "pattern": "49 8B 8E {world/storage.cell_grid:d32} 4D 8D 8D ?? ?? ?? ?? 41 8B 47 {world/cell.index:d8} 33 D2 F7 71 {world/cell_grid.columns:d8}" }
+      ]
+    }
+  },
+  "constants": {
+    "world/storage.hot_x": { "min_votes": 1 },
+    "world/storage.hot_z": { "min_votes": 1 },
+    "world/storage.hot_set": { "min_votes": 1 },
+    "world/hot.count": { "min_votes": 1 },
+    "world/hot.stride": { "value": 12, "comment": "lea rdx,[rcx+rcx*2] and the *4 scale in @world/ObserverList.hot's own bytes" },
+    "world/storage.send_states": { "min_votes": 1 },
+    "world/send_states.count": { "min_votes": 1 },
+    "world/send_states.data": { "min_votes": 1 },
+    "world/send_state.player": { "min_votes": 1 },
+    "world/send_state.stride": { "min_votes": 1 },
+    "world/send_state.factor": { "min_votes": 1 },
+    "world/gather_list.count": { "min_votes": 1 },
+    "world/gather_list.capacity": { "min_votes": 1 },
+    "world/gather_entry.stride": { "min_votes": 1 },
+    "world/gather_entry.id_from_end": { "min_votes": 1 },
+    "world/gather_entry.transform_from_end": { "min_votes": 1 },
+    "world/storage.cell_grid": { "min_votes": 2 },
+    "world/cell.index": { "min_votes": 2 },
+    "world/cell_grid.columns": { "min_votes": 1 },
+    "world/scene_cell.size": { "value": 256, "comment": "metres a scene cell (Town Portals 2.0.4, portal_travel.cpp CellRect: index % columns * 256, index / columns * 256)" }
+  },
+  "features": {
+    "world.keep_area.relevance": {
+      "symbols": [
+        "world/ObserverList"
+      ],
+      "constants": [
+        "world/storage.hot_x",
+        "world/storage.hot_z",
+        "world/storage.hot_set",
+        "world/hot.count",
+        "world/hot.stride",
+        "world/storage.send_states",
+        "world/send_states.count",
+        "world/send_states.data",
+        "world/send_state.player",
+        "world/send_state.stride",
+        "world/send_state.factor"
+      ]
+    },
+    "world.keep_area.creatures": {
+      "symbols": [
+        "world/DespawnCheck",
+        "world/DespawnGatherReturn",
+        "world/DespawnGather"
+      ],
+      "constants": [
+        "world/gather_list.count",
+        "world/gather_list.capacity",
+        "world/gather_entry.stride",
+        "world/gather_entry.id_from_end",
+        "world/gather_entry.transform_from_end"
+      ]
+    },
+    "world.keep_area.cells": {
+      "symbols": [
+        "world/SceneCellUnload"
+      ],
+      "constants": [
+        "world/storage.cell_grid",
+        "world/cell.index",
+        "world/cell_grid.columns",
+        "world/scene_cell.size"
+      ]
+    }
+  }
+}
