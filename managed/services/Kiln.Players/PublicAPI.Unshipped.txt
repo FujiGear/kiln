@@ -1,12 +1,1 @@
 #nullable enable
-Kiln.PlayerExperienceGainedEvent
-Kiln.PlayerExperienceGainedEvent.Amount.get -> uint
-Kiln.PlayerExperienceGainedEvent.Entity.get -> Kiln.EntityId
-Kiln.PlayerExperienceGainedEvent.Player.get -> Kiln.Player?
-Kiln.PlayerExperienceGainedEvent.QuestEntryId.get -> uint
-Kiln.PlayerExperienceGainedEvent.Source.get -> Kiln.ExperienceSource
-Kiln.PlayerExperienceGainedEvent.Step.get -> ulong
-Kiln.PlayerExperienceGainedEvent.Withheld.get -> bool
-Kiln.ProgressionStatus.ExperienceGains.get -> bool
-Kiln.ProgressionStatus.ExperienceGains.init -> void
-override Kiln.PlayerExperienceGainedEvent.ToString() -> string!

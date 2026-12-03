@@ -113,6 +113,58 @@ Kiln.MapEntryState.Reason.get -> string?
 Kiln.MapEntryState.Reason.init -> void
 Kiln.MapEntryState.Visible.get -> bool
 Kiln.MapEntryState.Visible.init -> void
+Kiln.MapFog
+Kiln.MapFogGrid
+Kiln.MapFogGrid.<Clone>$() -> Kiln.MapFogGrid!
+Kiln.MapFogGrid.CenterOf(int column, int row) -> Kiln.WorldPosition
+Kiln.MapFogGrid.Contains(int column, int row) -> bool
+Kiln.MapFogGrid.Deconstruct(out ulong Session, out double TexelMetres, out double WorldDepth, out int Width, out int Height, out int TileTexels) -> void
+Kiln.MapFogGrid.Equals(Kiln.MapFogGrid? other) -> bool
+Kiln.MapFogGrid.Height.get -> int
+Kiln.MapFogGrid.Height.init -> void
+Kiln.MapFogGrid.MapFogGrid(ulong Session, double TexelMetres, double WorldDepth, int Width, int Height, int TileTexels) -> void
+Kiln.MapFogGrid.Session.get -> ulong
+Kiln.MapFogGrid.Session.init -> void
+Kiln.MapFogGrid.TexelMetres.get -> double
+Kiln.MapFogGrid.TexelMetres.init -> void
+Kiln.MapFogGrid.TexelOf(Kiln.WorldPosition position) -> (int Column, int Row)
+Kiln.MapFogGrid.TileTexels.get -> int
+Kiln.MapFogGrid.TileTexels.init -> void
+Kiln.MapFogGrid.Width.get -> int
+Kiln.MapFogGrid.Width.init -> void
+Kiln.MapFogGrid.WorldDepth.get -> double
+Kiln.MapFogGrid.WorldDepth.init -> void
+Kiln.MapFogMask
+Kiln.MapFogMask.Column.get -> int
+Kiln.MapFogMask.ExploredFraction(byte threshold = 64) -> double
+Kiln.MapFogMask.Grid.get -> Kiln.MapFogGrid!
+Kiln.MapFogMask.Height.get -> int
+Kiln.MapFogMask.IsExplored(Kiln.WorldPosition position, byte threshold = 64) -> bool
+Kiln.MapFogMask.Row.get -> int
+Kiln.MapFogMask.Texels.get -> System.ReadOnlySpan<byte>
+Kiln.MapFogMask.ValueAt(Kiln.WorldPosition position) -> byte
+Kiln.MapFogMask.Width.get -> int
+Kiln.MapFogMask.this[int column, int row].get -> byte
+Kiln.MapFogRefusal
+Kiln.MapFogRefusal.None = 0 -> Kiln.MapFogRefusal
+Kiln.MapFogRefusal.NotInWorld = 2 -> Kiln.MapFogRefusal
+Kiln.MapFogRefusal.NotOnClient = 5 -> Kiln.MapFogRefusal
+Kiln.MapFogRefusal.NotSeen = 4 -> Kiln.MapFogRefusal
+Kiln.MapFogRefusal.QueueFull = 7 -> Kiln.MapFogRefusal
+Kiln.MapFogRefusal.StaleSession = 3 -> Kiln.MapFogRefusal
+Kiln.MapFogRefusal.Unavailable = 1 -> Kiln.MapFogRefusal
+Kiln.MapFogRefusal.WrongThread = 6 -> Kiln.MapFogRefusal
+Kiln.MapFogRevealResult
+Kiln.MapFogRevealResult.<Clone>$() -> Kiln.MapFogRevealResult!
+Kiln.MapFogRevealResult.Deconstruct(out Kiln.MapFogRefusal Refusal, out string! Message) -> void
+Kiln.MapFogRevealResult.Equals(Kiln.MapFogRevealResult? other) -> bool
+Kiln.MapFogRevealResult.MapFogRevealResult(Kiln.MapFogRefusal Refusal, string! Message) -> void
+Kiln.MapFogRevealResult.Message.get -> string!
+Kiln.MapFogRevealResult.Message.init -> void
+Kiln.MapFogRevealResult.Ok.get -> bool
+Kiln.MapFogRevealResult.Reason.get -> string?
+Kiln.MapFogRevealResult.Refusal.get -> Kiln.MapFogRefusal
+Kiln.MapFogRevealResult.Refusal.init -> void
 Kiln.MapGameMarker
 Kiln.MapGameMarker.<Clone>$() -> Kiln.MapGameMarker!
 Kiln.MapGameMarker.DisplayName.get -> string!
@@ -123,6 +175,48 @@ Kiln.MapGameMarker.Icon.get -> Kiln.MarkerIcon
 Kiln.MapGameMarker.MarkerId.get -> uint
 Kiln.MapGameMarker.NameTag.get -> uint
 Kiln.MapGameMarker.Position.get -> Kiln.WorldPosition
+Kiln.MapGameMarkerAction
+Kiln.MapGameMarkerAction.Hide = 1 -> Kiln.MapGameMarkerAction
+Kiln.MapGameMarkerAction.Retype = 3 -> Kiln.MapGameMarkerAction
+Kiln.MapGameMarkerAction.Show = 2 -> Kiln.MapGameMarkerAction
+Kiln.MapGameMarkerRow
+Kiln.MapGameMarkerRow.<Clone>$() -> Kiln.MapGameMarkerRow!
+Kiln.MapGameMarkerRow.Deconstruct(out Kiln.MarkerIcon Type, out Kiln.MarkerIcon ShownAs, out Kiln.MapGameMarkerVisibility Visibility, out Kiln.WorldPosition Position, out uint LocaId) -> void
+Kiln.MapGameMarkerRow.DisplayName.get -> string!
+Kiln.MapGameMarkerRow.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.MapGameMarkerRow.Equals(Kiln.MapGameMarkerRow? other) -> bool
+Kiln.MapGameMarkerRow.LocaId.get -> uint
+Kiln.MapGameMarkerRow.LocaId.init -> void
+Kiln.MapGameMarkerRow.MapGameMarkerRow(Kiln.MarkerIcon Type, Kiln.MarkerIcon ShownAs, Kiln.MapGameMarkerVisibility Visibility, Kiln.WorldPosition Position, uint LocaId) -> void
+Kiln.MapGameMarkerRow.Position.get -> Kiln.WorldPosition
+Kiln.MapGameMarkerRow.Position.init -> void
+Kiln.MapGameMarkerRow.Removed.get -> bool
+Kiln.MapGameMarkerRow.Removed.init -> void
+Kiln.MapGameMarkerRow.Retyped.get -> bool
+Kiln.MapGameMarkerRow.Retyped.init -> void
+Kiln.MapGameMarkerRow.ShownAs.get -> Kiln.MarkerIcon
+Kiln.MapGameMarkerRow.ShownAs.init -> void
+Kiln.MapGameMarkerRow.ShownByRule.get -> bool
+Kiln.MapGameMarkerRow.ShownByRule.init -> void
+Kiln.MapGameMarkerRow.Type.get -> Kiln.MarkerIcon
+Kiln.MapGameMarkerRow.Type.init -> void
+Kiln.MapGameMarkerRow.TypeDisplayName.get -> string!
+Kiln.MapGameMarkerRow.Visibility.get -> Kiln.MapGameMarkerVisibility
+Kiln.MapGameMarkerRow.Visibility.init -> void
+Kiln.MapGameMarkerRule
+Kiln.MapGameMarkerRule.<Clone>$() -> Kiln.MapGameMarkerRule!
+Kiln.MapGameMarkerRule.Action.get -> Kiln.MapGameMarkerAction
+Kiln.MapGameMarkerRule.DrawAs.get -> Kiln.MarkerIcon
+Kiln.MapGameMarkerRule.Equals(Kiln.MapGameMarkerRule? other) -> bool
+Kiln.MapGameMarkerRule.ShowAs.get -> Kiln.MapGameMarkerVisibility
+Kiln.MapGameMarkerRule.Type.get -> Kiln.MarkerIcon
+Kiln.MapGameMarkerRule.TypeDisplayName.get -> string!
+Kiln.MapGameMarkerVisibility
+Kiln.MapGameMarkerVisibility.Completed = 3 -> Kiln.MapGameMarkerVisibility
+Kiln.MapGameMarkerVisibility.Hidden = 0 -> Kiln.MapGameMarkerVisibility
+Kiln.MapGameMarkerVisibility.Hint = 1 -> Kiln.MapGameMarkerVisibility
+Kiln.MapGameMarkerVisibility.Visible = 2 -> Kiln.MapGameMarkerVisibility
+Kiln.MapGameMarkers
 Kiln.MapGameMenu
 Kiln.MapGameMenuBinding
 Kiln.MapGameMenuBinding.Dispose() -> void
@@ -307,8 +401,15 @@ Kiln.MapView.Zoom.get -> double
 [KILNX001]static Kiln.MapActionsLab.Submit(Kiln.EntityId player, string! mod, string! action, Kiln.WorldPosition at, Kiln.MapMarkerRef? marker = null, string? argument = null) -> System.Threading.Tasks.Task<Kiln.MapActionResult!>!
 abstract Kiln.MapPermission.<Clone>$() -> Kiln.MapPermission!
 abstract Kiln.MapPermission.Check(Kiln.MapActionRequest! request) -> string?
+const Kiln.Map.MaxZoomSteps = 32 -> int
 const Kiln.MapActions.MaxActionsPerMod = 64 -> int
 const Kiln.MapActions.MaxArgumentBytes = 512 -> int
+const Kiln.MapFog.MaxRangeScale = 64 -> float
+const Kiln.MapFog.MaxReadSide = 4096 -> int
+const Kiln.MapFog.MaxRevealRadius = 512 -> double
+const Kiln.MapFog.MinRangeScale = 0.0625 -> float
+const Kiln.MapFogMask.ExploredThreshold = 64 -> byte
+const Kiln.MapGameMarkers.MaxRules = 256 -> int
 const Kiln.MapMenu.MaxEntries = 128 -> int
 const Kiln.MapMenu.MaxEntriesPerMod = 32 -> int
 const Kiln.MapMenu.MaxRegistrationsPerMod = 64 -> int
@@ -325,9 +426,21 @@ override Kiln.MapControlResult.Equals(object? obj) -> bool
 override Kiln.MapControlResult.GetHashCode() -> int
 override Kiln.MapControlResult.ToString() -> string!
 override Kiln.MapEntryState.GetHashCode() -> int
+override Kiln.MapFogGrid.Equals(object? obj) -> bool
+override Kiln.MapFogGrid.GetHashCode() -> int
+override Kiln.MapFogGrid.ToString() -> string!
+override Kiln.MapFogRevealResult.Equals(object? obj) -> bool
+override Kiln.MapFogRevealResult.GetHashCode() -> int
+override Kiln.MapFogRevealResult.ToString() -> string!
 override Kiln.MapGameMarker.Equals(object? obj) -> bool
 override Kiln.MapGameMarker.GetHashCode() -> int
 override Kiln.MapGameMarker.ToString() -> string!
+override Kiln.MapGameMarkerRow.Equals(object? obj) -> bool
+override Kiln.MapGameMarkerRow.GetHashCode() -> int
+override Kiln.MapGameMarkerRow.ToString() -> string!
+override Kiln.MapGameMarkerRule.Equals(object? obj) -> bool
+override Kiln.MapGameMarkerRule.GetHashCode() -> int
+override Kiln.MapGameMarkerRule.ToString() -> string!
 override Kiln.MapMarkerRef.Equals(object? obj) -> bool
 override Kiln.MapMarkerRef.GetHashCode() -> int
 override Kiln.MapMarkerRef.ToString() -> string!
@@ -353,6 +466,7 @@ override Kiln.MapView.GetHashCode() -> int
 override Kiln.MapView.ToString() -> string!
 static Kiln.Map.Available.get -> bool
 static Kiln.Map.CanControl(Kiln.MapOperation operation) -> bool
+static Kiln.Map.CanSetZoomSteps.get -> bool
 static Kiln.Map.CenterOn(Kiln.WorldPosition position, int? zoomStep = null, Kiln.MapScreen screen = default(Kiln.MapScreen)) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.Clicked -> System.Action<Kiln.MapClick!>?
 static Kiln.Map.Close() -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
@@ -362,6 +476,7 @@ static Kiln.Map.GameMarkersAvailable.get -> bool
 static Kiln.Map.GameMarkersUnavailableReason.get -> string!
 static Kiln.Map.IsOpen.get -> bool
 static Kiln.Map.Open(Kiln.MapScreenKind kind = Kiln.MapScreenKind.Standalone) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
+static Kiln.Map.SetZoomSteps(params float[]! scales) -> System.IDisposable!
 static Kiln.Map.State.get -> Kiln.MapState!
 static Kiln.Map.SwitchTab(Kiln.MapMenuTab tab, Kiln.MapScreen screen = default(Kiln.MapScreen)) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.View.get -> Kiln.MapView?
@@ -384,8 +499,38 @@ static Kiln.MapEntryState.Hidden.get -> Kiln.MapEntryState
 static Kiln.MapEntryState.Shown.get -> Kiln.MapEntryState
 static Kiln.MapEntryState.operator !=(Kiln.MapEntryState left, Kiln.MapEntryState right) -> bool
 static Kiln.MapEntryState.operator ==(Kiln.MapEntryState left, Kiln.MapEntryState right) -> bool
+static Kiln.MapFog.CanRead.get -> bool
+static Kiln.MapFog.CanReveal.get -> bool
+static Kiln.MapFog.DiscoveryRangeScale.get -> float
+static Kiln.MapFog.Grid.get -> Kiln.MapFogGrid?
+static Kiln.MapFog.Read() -> Kiln.MapFogMask?
+static Kiln.MapFog.Read(Kiln.WorldPosition center, double radius) -> Kiln.MapFogMask?
+static Kiln.MapFog.Read(int column, int row, int width, int height) -> Kiln.MapFogMask?
+static Kiln.MapFog.Reveal(Kiln.WorldPosition center, double radius) -> System.Threading.Tasks.Task<Kiln.MapFogRevealResult!>!
+static Kiln.MapFog.ScaleDiscoveryRange(float scale) -> System.IDisposable!
+static Kiln.MapFog.UnavailableReason.get -> string!
+static Kiln.MapFogGrid.operator !=(Kiln.MapFogGrid? left, Kiln.MapFogGrid? right) -> bool
+static Kiln.MapFogGrid.operator ==(Kiln.MapFogGrid? left, Kiln.MapFogGrid? right) -> bool
+static Kiln.MapFogRevealResult.operator !=(Kiln.MapFogRevealResult? left, Kiln.MapFogRevealResult? right) -> bool
+static Kiln.MapFogRevealResult.operator ==(Kiln.MapFogRevealResult? left, Kiln.MapFogRevealResult? right) -> bool
 static Kiln.MapGameMarker.operator !=(Kiln.MapGameMarker? left, Kiln.MapGameMarker? right) -> bool
 static Kiln.MapGameMarker.operator ==(Kiln.MapGameMarker? left, Kiln.MapGameMarker? right) -> bool
+static Kiln.MapGameMarkerRow.operator !=(Kiln.MapGameMarkerRow? left, Kiln.MapGameMarkerRow? right) -> bool
+static Kiln.MapGameMarkerRow.operator ==(Kiln.MapGameMarkerRow? left, Kiln.MapGameMarkerRow? right) -> bool
+static Kiln.MapGameMarkerRule.Hide(Kiln.MarkerIcon type) -> Kiln.MapGameMarkerRule!
+static Kiln.MapGameMarkerRule.Retype(Kiln.MarkerIcon type, Kiln.MarkerIcon drawAs) -> Kiln.MapGameMarkerRule!
+static Kiln.MapGameMarkerRule.Show(Kiln.MarkerIcon type, Kiln.MapGameMarkerVisibility showAs = Kiln.MapGameMarkerVisibility.Hint) -> Kiln.MapGameMarkerRule!
+static Kiln.MapGameMarkerRule.operator !=(Kiln.MapGameMarkerRule? left, Kiln.MapGameMarkerRule? right) -> bool
+static Kiln.MapGameMarkerRule.operator ==(Kiln.MapGameMarkerRule? left, Kiln.MapGameMarkerRule? right) -> bool
+static Kiln.MapGameMarkers.Available.get -> bool
+static Kiln.MapGameMarkers.CanShowHidden.get -> bool
+static Kiln.MapGameMarkers.ClearRules() -> void
+static Kiln.MapGameMarkers.Current.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapGameMarkerRow!>!
+static Kiln.MapGameMarkers.RulesAvailable.get -> bool
+static Kiln.MapGameMarkers.RulesUnavailableReason.get -> string!
+static Kiln.MapGameMarkers.SetRules(System.Collections.Generic.IEnumerable<Kiln.MapGameMarkerRule!>! rules) -> System.IDisposable!
+static Kiln.MapGameMarkers.SetRules(params Kiln.MapGameMarkerRule![]! rules) -> System.IDisposable!
+static Kiln.MapGameMarkers.UnavailableReason.get -> string!
 static Kiln.MapGameMenu.Opening -> System.Action<Kiln.MapGameMenuOpening!>?
 static Kiln.MapGameMenu.Rebind(Kiln.MapTrigger! trigger) -> Kiln.MapGameMenuBinding!
 static Kiln.MapGameMenu.SetBy.get -> string?
