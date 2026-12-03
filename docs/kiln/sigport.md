@@ -792,6 +792,20 @@ check. The negative tests in
 `station_layout_runtime_test.sh` checks reader-local refusals, independent groups and that disabled features query no
 layout constants. The all-build value and existing-feature parity proof is separate from these negative cases.
 
+Since 0.2.0-dev.32.15 kiln.knowledge's quest builders (`native/services/quests/questbuild.cpp`) read every layout they
+write by name: five tables (constants, sizes, fields with the width Kiln reads, base classes, enum values) resolved
+through kiln.types once all services are loaded, plus `quests/blob.count`, the `BlobArray` count's offset captured
+from the game's `StaticWorldFind` / `StaticPlayerFind` (`@quests/StaticFind.blob`, two strategies). The capture is
+no feature's input: a row that does not resolve turns off only the parts that use it, with the row named, and
+`quests.knowledge` stays on. Without the capture that is every part with a `BlobArray` or `BlobString` (knowledge,
+journal, NPC roster, template, dialogue line, knowledge query; kiln.knowledge's object lists), not the dialogue events
+(flat records). The Mother Flame's two captures (`@players/AttrFind.result`, `@players/AttrInfo.slot`)
+are inputs of `quests.flame` alone, the feature of their only reader (flame.cpp). `native/services/quests/tests/
+quest_layout_types_test.py --exe <static-copy> ...` parses the same tables, resolves each row on each exe as
+`kiln_game_enum.hpp` does, checks every build gives one value equal to the host tests' fixture
+(`tests/quest_layout_fixture.h`) and the replaced literal, and that each lost capture holds exactly its features
+(the blob capture none, a flame capture `quests.flame` and nothing else).
+
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
 services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game; tests, cook tools, the C ABI headers
