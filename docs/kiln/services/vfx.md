@@ -44,7 +44,7 @@ Vfx.Preload(Boom);                                                              
 - **Entity ids.** On a joined client, ids aren't proven to match the server's. `PlayOn` sends id and position, and the client attaches only if its entity of that id
   stands within 10 m of the position, otherwise plays at the position.
 
-## Attachment slot mapping (since 0.2.0-dev.32.14)
+## Attachment slot mapping (since 0.2.0-dev.32.15)
 
 `Slot` values and the relay's slot byte are stable Kiln identifiers. Before client playback, all 36 slots
 (`Root` through `Generic19`) are looked up by name in the running game's `keen::AttachmentSlot` through `kiln.types`.

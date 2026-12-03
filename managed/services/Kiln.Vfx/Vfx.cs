@@ -93,7 +93,7 @@ public readonly record struct VfxHandle(uint Value)
 
 /// <summary>The game's attachment slots (keen::AttachmentSlot). A body that has no bone for a slot plays the effect nowhere.
 /// The game maps each slot to a joint of the body's skeleton through its animation graph, so which joint a slot is differs per body.
-/// Numbers are stable Kiln identifiers; since 0.2.0-dev.32.14 the game value is resolved by name before client playback.</summary>
+/// Numbers are stable Kiln identifiers; since 0.2.0-dev.32.15 the game value is resolved by name before client playback.</summary>
 // kiln-game-value: not a game value: stable Kiln slot/relay ids; VfxSlots resolves AttachmentSlot by name before native play
 public enum Slot : byte
 {

@@ -1038,7 +1038,7 @@
         "native/services/world/transform_layout.h:20-100"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.32.14 the transform fields are read by name through kiln.types, including their scalar kinds, widths and enclosing component bounds. Missing transform fields refuse only teleport/transform operations that read them; position reads and scale writes remain independent. The existing bounded byte codecs refuse fields outside their capacity. Trailing Teleport fields remain sigdb constants."
+      "note": "Since 0.2.0-dev.32.15 the transform fields are read by name through kiln.types, including their scalar kinds, widths and enclosing component bounds. Missing transform fields refuse only teleport/transform operations that read them; position reads and scale writes remain independent. The existing bounded byte codecs refuse fields outside their capacity. Trailing Teleport fields remain sigdb constants."
     },
     "world.tracked_writes": {
       "kind": "managed-row",

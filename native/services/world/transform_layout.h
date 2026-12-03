@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder frame (reflected transform byte access for kiln.world and its frame binder)
-// Since 0.2.0-dev.32.14: transform fields come from kiln.types by name, without historical-offset fallbacks.
+// Since 0.2.0-dev.32.15: transform fields come from kiln.types by name, without historical-offset fallbacks.
 #pragma once
 #include <algorithm>
 #include <cstdint>

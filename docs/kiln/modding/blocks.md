@@ -3,7 +3,7 @@
 Say what you mean: a spell, a status, what happens when something is hit. Kiln chooses which game resources to start from, derives the ids, writes the
 Impact programs and works out what players' games need. There are no GUIDs to write and no `base` to name.
 
-Since 0.2.0-dev.32.14, generated programs that use an attachment transform resolve its slot name through the running
+Since 0.2.0-dev.32.15, generated programs that use an attachment transform resolve its slot name through the running
 build's reflection when content is ready. If the build cannot name the slot, that program is not registered and the
 block's error names the missing attachment; no old slot number is substituted.
 

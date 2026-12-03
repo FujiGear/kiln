@@ -133,7 +133,7 @@ right above the build number: Kiln's mark, then **Kiln &lt;version&gt; - &lt;N&g
 
 ### Which screen is open
 
-Since 0.2.0-dev.32.14, all 54 HUD screen names (`Invalid` through `YcPlayground`) are read through the running game's
+Since 0.2.0-dev.32.15, all 54 HUD screen names (`Invalid` through `YcPlayground`) are read through the running game's
 `keen::HudScreenType` reflection. Their `HudScreen` values are stable Kiln identifiers, not numbers to send to game
 memory. If a screen cannot be named unambiguously, `Ui.Screens.Current` returns `GameScreen.None`, and its value-change
 identity is not published, and `Ui.Inventory` draws no slot marks on it. The log explains the missing mapping once per session; menus outside play do not need the

@@ -21,7 +21,7 @@ Fails soft: a missing piece turns off only what needs it (logged once at boot: `
 
 ## Transform layout on game updates
 
-Since **0.2.0-dev.32.14**, native transform reads, frame position/scale fields and teleport payload transforms read
+Since **0.2.0-dev.32.15**, native transform reads, frame position/scale fields and teleport payload transforms read
 `CurrentTransform.transform`, `Teleport.targetTransform` and their position/orientation/scale fields by name from
 `kiln.types`. There is no historical-offset fallback. The scalar kinds, widths, vector lanes and component bounds
 must fit the existing bounded byte codecs; an incompatible field refuses the operations that need it and logs why.

@@ -98,7 +98,7 @@ public enum GameUiState : byte
 }
 
 /// <summary>keen::HudScreenType (reflected enum of client 26404966): the screen open in game.</summary>
-/// <remarks>The names follow the game; numbers are stable Kiln ids, mapped by reflected name since 0.2.0-dev.32.14. Kiln reads the screens named in <see cref="ScreenKind"/> and <see cref="GameScreen.Target"/>; for the others the description here only says what the name says.</remarks>
+/// <remarks>The names follow the game; numbers are stable Kiln ids, mapped by reflected name since 0.2.0-dev.32.15. Kiln reads the screens named in <see cref="ScreenKind"/> and <see cref="GameScreen.Target"/>; for the others the description here only says what the name says.</remarks>
 // kiln-game-value: not a game value: stable Kiln screen ids; HudScreenNames maps all native reads by reflected name
 public enum HudScreen : byte
 {
