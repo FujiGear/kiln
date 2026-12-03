@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
     "symbols": 1731,
-    "constants": 1777,
+    "constants": 1778,
     "features": 404
   },
   "features": {
@@ -3025,6 +3025,7 @@
     "ui/entity_chest.target": "0x2c50",
     "ui/entity_factory.base_valid": "0x844",
     "ui/entity_factory.row": "0x2cc0",
+    "ui/entity_nav.capacity": "0x10",
     "ui/entity_nav.count": "0x8",
     "ui/entity_nav.mark_a": "0x38",
     "ui/entity_nav.mark_b": "0x39",
@@ -8110,6 +8111,7 @@
         "ui/EntityNavTabs": "static"
       },
       "constants": {
+        "ui/entity_nav.capacity": "static",
         "ui/entity_nav.count": "static",
         "ui/entity_nav.mark_a": "static",
         "ui/entity_nav.mark_b": "static",
