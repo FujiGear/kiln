@@ -283,11 +283,14 @@ def cases(client, server):
             mine = {f: set(v[0]) | set(v[1]) | set(v[2]) for f, v in FEATURES.items()}
             for name, definition in self.tree.doc["features"].items():
                 used = set(definition.get("symbols", [])) | set(definition.get("constants", []))
+                # the game screen rows (0.2.0-dev.32.15) find their altar stat-list sites inside ui/EntityAltarUi: that
+                # function is their scope, they patch none of the altar feature's bytes
+                shared = {"ui/EntityAltarUi"} if name.startswith("ui.screen_rows.") else set()
                 for feature, names in mine.items():
                     # view_item adds only a qualification to the client view's call anchor
                     if name != feature and not (name == "ui.entity_screens.view_item" and feature == "ui.entity_screens.view"):
                         with self.subTest(feature=name, of=feature):
-                            self.assertFalse(used & names)
+                            self.assertFalse((used & names) - shared)
             server = Tree(ROOT / "sigdb" / "symbols" / "server.json")
             for feature in FEATURES:
                 self.assertNotIn(feature, server.doc["features"])
