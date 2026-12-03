@@ -2146,7 +2146,8 @@ mod tests {
     /// (native/core/src/save_backup.h; its format is schema/fixtures/save-backup, which the core's host test checks its
     /// own output against): the client's Backups list has it, with the build, whatever its game id; a restore puts the
     /// save and Kiln's world records back with the launcher's own code; the launcher's pruning never deletes it (the core
-    /// keeps its own); Delete removes it; the core's markers and anything else in that folder are no backup.
+    /// keeps its own); Delete removes it; the core's markers and anything else in that folder are no backup (a crash's
+    /// `.<id>.partial`, a folder not named as its id); a restore waits for no core backup (the folder's .lock: Busy).
     #[test]
     fn the_cores_new_build_backup_is_listed_restored_and_never_pruned_here() {
         let root = std::env::temp_dir().join(format!("kiln-new-build-client-{}", std::process::id()));
@@ -2164,6 +2165,9 @@ mod tests {
         std::fs::create_dir_all(set.join("builds")).unwrap();
         std::fs::write(set.join("builds").join(format!("{}.json", "1a".repeat(32))), b"{\"format\":1}").unwrap();
         std::fs::create_dir_all(set.join("notes")).unwrap();
+        // a crash's copy before its rename (manifest and all) and a folder not named as its backup: no backup of the list
+        copy_tree(&fixture, &set.join(format!(".{id}.partial")));
+        copy_tree(&fixture, &set.join("renamed"));
         let remote = root.join("steam/userdata/12345/1203620/remote");
         std::fs::create_dir_all(&remote).unwrap();
         std::fs::write(remote.join("world0.ksd"), b"the world, saved without its mods").unwrap();
@@ -2186,6 +2190,12 @@ mod tests {
         assert!(all.iter().any(|b| b.id == id), "the launcher never prunes the core's backup");
         assert_eq!(all.iter().filter(|b| b.new_build.is_none()).count(), KEEP);
 
+        // the core backing up this game's saves (it holds the folder's .lock): refused, nothing replaced
+        {
+            let _core = crate::state::lock_file(&set.join(".lock"), std::time::Duration::ZERO, &|| false, "core").unwrap();
+            assert_eq!(restore_to(&dirs, &install, &saves, id).unwrap_err().code, ErrorCode::Busy);
+            assert_eq!(std::fs::read(remote.join("world0.ksd")).unwrap(), b"the world, saved without its mods");
+        }
         // the restore: the save and Kiln's world records back, what it replaced in the launcher's own set
         restore_to(&dirs, &install, &saves, id).unwrap();
         assert_eq!(std::fs::read(remote.join("world0.ksd")).unwrap(), b"world0");
