@@ -2730,6 +2730,17 @@
         "none": "Aucune pour l'instant : chaque changement en garde une.",
         "putBack": "Remettre"
       }
+    },
+    "still": {
+      "title": "Un serveur tourne encore depuis ce dossier",
+      "noRecord": "Ce launcher ne l'a pas démarré : il a été démarré depuis Steam, à la main ou par un launcher plus ancien. Arrêtez-le, ou laissez-le tourner comme ce serveur.",
+      "otherProcess": "Le serveur démarré par ce launcher s'est arrêté, et un autre processus serveur tourne maintenant depuis ce dossier. Arrêtez-le, ou laissez-le tourner comme ce serveur.",
+      "rights": "Il tourne avec des droits que ce launcher n'a pas (il a été démarré quand le launcher tournait en administrateur), donc Windows ne laisse pas le launcher le fermer. Arrêter demande à Kiln sur le serveur de sauvegarder et de l'arrêter.",
+      "hidden": "Il tourne avec des droits que ce launcher n'a pas, donc Windows ne laisse pas le launcher l'examiner. Arrêtez-le, ou laissez-le tourner comme ce serveur.",
+      "process": "Processus {pid}.",
+      "processStarted": "Processus {pid}, démarré {time}.",
+      "keep": "Laisser tourner",
+      "keepFailed": "Impossible de le laisser tourner"
     }
   },
   "play": {

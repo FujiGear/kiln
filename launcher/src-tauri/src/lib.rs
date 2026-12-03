@@ -220,6 +220,7 @@ pub fn run() {
             commands::server::server_status,
             commands::server::server_start,
             commands::server::server_stop,
+            commands::server::server_keep_running,
             commands::server::server_restart,
             commands::server::server_update,
             commands::server::server_deploy,
@@ -474,6 +475,8 @@ pub fn run() {
                 webproc::leaving();
                 peers::leaving();
                 watch::leaving();
+                // the servers it started keep running: their run records for the next launcher (adopt.rs)
+                supervise::leaving();
                 // the notifications still waiting for a click: their PowerShell / notify-send end with the launcher
                 notify::leaving();
                 commands::admin::close_web_panel_tunnels();

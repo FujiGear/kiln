@@ -2730,6 +2730,17 @@
         "none": "Noch keine: Jede Änderung legt eine an.",
         "putBack": "Zurücklegen"
       }
+    },
+    "still": {
+      "title": "Aus diesem Ordner läuft noch ein Server",
+      "noRecord": "Dieser Launcher hat ihn nicht gestartet: Er wurde über Steam, von Hand oder von einem älteren Launcher gestartet. Stoppe ihn oder lass ihn als diesen Server weiterlaufen.",
+      "otherProcess": "Der Server, den dieser Launcher gestartet hat, ist beendet, und aus diesem Ordner läuft jetzt ein anderer Serverprozess. Stoppe ihn oder lass ihn als diesen Server weiterlaufen.",
+      "rights": "Er läuft mit Rechten, die dieser Launcher nicht hat (er wurde gestartet, als der Launcher als Administrator lief), daher lässt Windows den Launcher ihn nicht beenden. Stoppen bittet Kiln auf dem Server, zu speichern und ihn zu stoppen.",
+      "hidden": "Er läuft mit Rechten, die dieser Launcher nicht hat, daher lässt Windows den Launcher nicht hineinsehen. Stoppe ihn oder lass ihn als diesen Server weiterlaufen.",
+      "process": "Prozess {pid}.",
+      "processStarted": "Prozess {pid}, gestartet {time}.",
+      "keep": "Weiterlaufen lassen",
+      "keepFailed": "Konnte ihn nicht weiterlaufen lassen"
     }
   },
   "play": {

@@ -17,6 +17,7 @@ import { flowPhase, runFlow, useServerFlow } from "./serverActions";
 import { flowWord } from "./serverListCells";
 import { kilnFlow, restartFlow, startFlow, stepStart, stepStop, stopServer } from "./serverFlows";
 import { ServerActivity } from "./ServerActivity";
+import { StillRunningNotice } from "./StillRunningNotice";
 import RentedServer from "./RentedServer";
 import { rich, t, useT } from "../../i18n";
 
@@ -51,6 +52,7 @@ function ServerFrame({ id, live }: { id: string; live: boolean }) {
     <div className="k-page k-page-fill k-server">
       <ServerTop id={id} />
       <ServerHead id={id} live={live} />
+      <StillRunningNotice id={id} />
       {/* plain links with the state worked out here: a NavLink drops aria-current on a section's other pages (its own
           link is not the page then), and the section tab must keep it there */}
       <nav className="k-stabs" aria-label={t("servers.head.navLabel")}>

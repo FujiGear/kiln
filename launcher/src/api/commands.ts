@@ -1368,6 +1368,18 @@ export interface ServerStatus {
   installed?: string | null;
   boot: BootJson | null;
   endpoint: AdminEndpoint | null;
+  /** (0.2.0-dev.32.14) A server process runs from this folder that this launcher cannot plainly call its own run: the
+   * Servers page says so with Stop and Keep running (`serverKeepRunning`). Absent otherwise. */
+  stillRunning?: StillRunning | null;
+}
+/** kiln_manage::server::adopt::StillRunning. `why`: noRecord (no record names it: started outside this launcher, or by
+ * an older one), otherProcess (the recorded run ended, another process runs), rights (it runs with rights this launcher
+ * does not have: Windows, started by a launcher run as administrator), hidden (this user may not look into it). */
+export interface StillRunning {
+  pid: number;
+  /** when the process started (RFC 3339), when known */
+  started: string | null;
+  why: "noRecord" | "otherProcess" | "rights" | "hidden" | string;
 }
 export interface ServerSettings {
   path: string;
@@ -2520,6 +2532,8 @@ export const serverStatus = (serverId: ServerId) => call<ServerStatus>("server_s
 export const serverStart = (serverId: ServerId) => call<TaskId>("server_start", { serverId });
 /** Task result: ServerStatus. */
 export const serverStop = (serverId: ServerId) => call<TaskId>("server_stop", { serverId });
+/** Keep running: the process `pid` the notice showed (`ServerStatus.stillRunning`) is this server's run from now on. */
+export const serverKeepRunning = (serverId: ServerId, pid: number) => call<ServerStatus>("server_keep_running", { serverId, pid });
 /** Task result: ServerStatus. */
 export const serverRestart = (serverId: ServerId) => call<TaskId>("server_restart", { serverId });
 /** Task result: string | null (the new build id). */
@@ -2804,7 +2818,7 @@ export const COMMANDS = [
   "editor_game_running", "editor_backup_file", "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups",
   "editor_storage_read", "editor_return_storage",
   "server_list", "server_get", "server_create", "server_import", "server_remove", "server_status", "server_start", "server_stop",
-  "server_restart", "server_update", "server_deploy", "server_settings_get", "server_settings_set", "server_mods",
+  "server_keep_running", "server_restart", "server_update", "server_deploy", "server_settings_get", "server_settings_set", "server_mods",
   "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mod_enable", "rented_test", "rented_add", "rented_update", "rented_get", "rented_secret", "rented_trust", "rented_status", "rented_plan", "rented_kiln_plan", "rented_drop_plan", "rented_apply", "rented_discard", "rented_backups", "server_backups", "server_backup_create", "server_backup_restore", "server_query",
   "server_modpack_status", "server_modpack_build", "server_modpack_publish",
   "admin_connect", "admin_open_web_panel", "admin_close_web_panel", "admin_web_panels", "admin_web_panel_settings", "admin_web_panel_settings_set", "admin_disconnect", "admin_sessions", "admin_call", "admin_subscribe", "admin_unsubscribe",
