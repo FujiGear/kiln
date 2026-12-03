@@ -106,7 +106,8 @@ CAPTURED = {
             "ui/EntityCheckSequence": 0xEABB30},
     S2SHA: {"ui/EntityCheckIterEntity": 0x65F480, "ui/EntityCheckDaytimeRange": 0x95B2E0,
             "ui/EntityCheckDaytimeDay": 0x95B320, "ui/EntityCheckDaytimeNight": 0x95D310,
-            "ui/EntityCheckSequence": 0x943AB0},    S3SHA: {"ui/EntityCheckIterEntity": 0x65F620, "ui/EntityCheckDaytimeRange": 0x95B870,
+            "ui/EntityCheckSequence": 0x943AB0},
+    S3SHA: {"ui/EntityCheckIterEntity": 0x65F620, "ui/EntityCheckDaytimeRange": 0x95B870,
             "ui/EntityCheckDaytimeDay": 0x95B8B0, "ui/EntityCheckDaytimeNight": 0x95D8A0,
             "ui/EntityCheckSequence": 0x944040},
 }
