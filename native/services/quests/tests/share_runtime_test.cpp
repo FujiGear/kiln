@@ -427,6 +427,87 @@ void guard_after_faults() {
     }
     g_quest_state = 0;
 }
+// kf-api-fixes: list_states gives each set id's type from the build's static objects (as info() reads it) and its "new"
+// markers; an id the target's objects do not have, or whose objects did not read, is KILN_KNOW_NONE with the reason.
+struct ListBlock { uint64_t capacity = 8; uintptr_t values = 0, bits = 0, keys = 0; uint8_t valid = 1; };
+struct ListReg { ListBlock* blocks; uint64_t count = 1; uint8_t single = 0; ListBlock world; };
+struct StaticObject { uint32_t id; uint8_t type; };
+static const StaticObject kPlayerObjects[] = {{0x10, KILN_KNOW_BOOL}, {0x11, KILN_KNOW_COUNTER}, {0x12, KILN_KNOW_FLAGS}};
+static const StaticObject kWorldObjects[] = {{0x20, KILN_KNOW_COUNTER}};
+const uint8_t* find_in(const StaticObject* objects, size_t n, uint32_t id) {
+    if (id == 0x14) throw 1;  // the static map faults (a structured exception on Windows)
+    for (size_t i = 0; i < n; ++i)
+        if (objects[i].id == id) return reinterpret_cast<const uint8_t*>(&objects[i]);
+    return nullptr;
+}
+void list_states_types() {
+    Block unused;
+    Registry unused_reg;
+    setup(unused, unused_reg);
+    ListBlock player;
+    ListReg reg{&player, 1, 0, {}};
+    // the player's map: 0x10..0x14 set (0x11 with a "new" marker), 0x15 present with 0 (revoked: not listed)
+    uint64_t bits = 0b111111, values[8] = {1, 7 | (0x2ull << 32), 0b101, 1, 1, 0};
+    uint32_t keys[8] = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15};
+    player.values = reinterpret_cast<uintptr_t>(values);
+    player.bits = reinterpret_cast<uintptr_t>(&bits);
+    player.keys = reinterpret_cast<uintptr_t>(keys);
+    uint64_t wbits = 0b1, wvalues[8] = {3};
+    uint32_t wkeys[8] = {0x20};
+    reg.world.values = reinterpret_cast<uintptr_t>(wvalues);
+    reg.world.bits = reinterpret_cast<uintptr_t>(&wbits);
+    reg.world.keys = reinterpret_cast<uintptr_t>(wkeys);
+    L.single = offsetof(ListReg, single);
+    L.blocks = offsetof(ListReg, blocks);
+    L.world_map = offsetof(ListReg, world);
+    L.block_valid = offsetof(ListBlock, valid);
+    L.block_cap = offsetof(ListBlock, capacity);
+    L.block_values = offsetof(ListBlock, values);
+    L.block_bits = offsetof(ListBlock, bits);
+    L.block_keys = offsetof(ListBlock, keys);
+    L.stride = sizeof(ListBlock);
+    L.static_type = offsetof(StaticObject, type);
+    L.data_player_map = 0;
+    F.player_find = [](const void*, uint32_t id) { return find_in(kPlayerObjects, 3, id); };
+    F.world_find = [](const void*, uint32_t id) { return find_in(kWorldObjects, 1, id); };
+    g_w.reg = reinterpret_cast<uintptr_t>(&reg);
+    g_reg_any = reinterpret_cast<uintptr_t>(&reg);
+    g_res_any = reinterpret_cast<uintptr_t>(&reg);
+    CHECK(kTable.header.size >= offsetof(KilnKnowledgeApi, list_states) + sizeof(void*) && kTable.list_states == &t_list_states);
+    KilnKnowledgeListState out[8] = {};
+    uint32_t n = 0;
+    CHECK(t_list_states(1, out, 8, &n) == KILN_OK && n == 5);
+    CHECK(out[0].id == 0x10 && out[0].value == 1 && out[0].type == KILN_KNOW_BOOL && out[0].type_reason == KILN_KNOW_TYPE_READ);
+    CHECK(out[1].id == 0x11 && out[1].value == 7 && out[1].type == KILN_KNOW_COUNTER && out[1].new_mask == 0x2);
+    CHECK(out[2].id == 0x12 && out[2].value == 0b101 && out[2].type == KILN_KNOW_FLAGS && out[2].new_mask == 0);
+    CHECK(out[3].id == 0x13 && out[3].type == KILN_KNOW_NONE && out[3].type_reason == KILN_KNOW_TYPE_NO_OBJECT);
+    CHECK(out[4].id == 0x14 && out[4].type == KILN_KNOW_NONE && out[4].type_reason == KILN_KNOW_TYPE_UNREAD);
+    // the same count as list(), and BUFFER_TOO_SMALL with the first cap written when more are set
+    KilnKnowledgeEntry plain[8] = {};
+    uint32_t m = 0;
+    CHECK(t_list(1, plain, 8, &m) == KILN_OK && m == n && plain[1].id == 0x11 && plain[1].value == 7);
+    KilnKnowledgeListState two[2] = {};
+    CHECK(t_list_states(1, two, 2, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 5 && two[1].type == KILN_KNOW_COUNTER);
+    CHECK(t_list_states(1, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 5);
+    // the world's map reads the world's objects
+    CHECK(t_list_states(0, out, 8, &n) == KILN_OK && n == 1 && out[0].id == 0x20 && out[0].value == 3 &&
+          out[0].type == KILN_KNOW_COUNTER && out[0].type_reason == KILN_KNOW_TYPE_READ);
+    // no static objects to read (the world's resource is not found yet): every type unread, the values still listed
+    g_res_any = 0;
+    CHECK(t_list_states(1, out, 8, &n) == KILN_OK && n == 5 && out[0].type == KILN_KNOW_NONE &&
+          out[0].type_reason == KILN_KNOW_TYPE_UNREAD && out[0].value == 1);
+    // a player who is not in game, the wrong thread, bad arguments
+    player.valid = 0;
+    CHECK(t_list_states(1, out, 8, &n) == KILN_ERR_UNAVAILABLE);
+    player.valid = 1;
+    CHECK(t_list_states(1, nullptr, 8, &n) == KILN_ERR_INVALID_ARGUMENT && t_list_states(1, out, 8, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    api.on_tick_thread = [] { return false; };
+    CHECK(t_list_states(1, out, 8, &n) == KILN_ERR_WRONG_THREAD);
+    api.on_tick_thread = [] { return true; };
+    F.world_find = nullptr;
+    g_w.reg = 0;
+    world_reset();
+}
 int main() {
     xp_bounds_and_refusal();
     owner_cleanup();
@@ -435,6 +516,7 @@ int main() {
     admission_world_lifetime();
     quest_rewards_guarded();
     guard_after_faults();
+    list_states_types();
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

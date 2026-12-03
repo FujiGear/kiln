@@ -187,6 +187,9 @@ Kiln.KnowledgeShareStatus.RunningCatchUps.get -> int
 Kiln.KnowledgeShareStatus.RunningCatchUps.init -> void
 Kiln.KnowledgeShareStatus.WorldObjects.get -> int
 Kiln.KnowledgeShareStatus.WorldObjects.init -> void
+Kiln.KnowledgeState.TypeReason.get -> string!
+Kiln.KnowledgeState.TypeReason.init -> void
+Kiln.KnowledgeType.Unknown = 254 -> Kiln.KnowledgeType
 Kiln.KnowledgeValue
 Kiln.KnowledgeValue.Deconstruct(out uint Id, out uint Value) -> void
 Kiln.KnowledgeValue.Equals(Kiln.KnowledgeValue other) -> bool

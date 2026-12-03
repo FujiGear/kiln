@@ -382,6 +382,26 @@ uint32_t object_flags(const uint8_t* o) {
     uint32_t f = 0;
     return o && rd(reinterpret_cast<uintptr_t>(o) + L.static_flags, &f) ? f : 0;
 }
+// list_states (kf-api-fixes): the type of target's static object of id (the world's for target 0, else the player's, as
+// world_object / player_object find it), and why it is not known: no such object of that target in this build, or the
+// static objects (or the type) did not read.
+uint8_t listed_type(KilnEntity target, uint32_t id, uint8_t* why) {
+    *why = KILN_KNOW_TYPE_UNREAD;
+    const uintptr_t res = g_res_any.load(std::memory_order_acquire);
+    const StaticFindFn find = target ? F.player_find : F.world_find;
+    if (!res || !find) return KILN_KNOW_NONE;
+    bool fault = false;
+    const uint8_t* o = g_find(find, reinterpret_cast<const void*>(target ? res + L.data_player_map : res), id, &fault);
+    if (fault) return KILN_KNOW_NONE;
+    if (!o) {
+        *why = KILN_KNOW_TYPE_NO_OBJECT;
+        return KILN_KNOW_NONE;
+    }
+    uint8_t t = KILN_KNOW_NONE;
+    if (!rd(reinterpret_cast<uintptr_t>(o) + L.static_type, &t) || t == KILN_KNOW_NONE) return KILN_KNOW_NONE;
+    *why = KILN_KNOW_TYPE_READ;
+    return t;
+}
 
 KilnResult fill_info(uint32_t id, KilnKnowledgeInfo* out) {
     KilnKnowledgeInfo i{};
@@ -1966,8 +1986,10 @@ KilnResult KILN_CALL t_get(KilnEntity target, uint32_t id, KilnKnowledgeState* o
     return KILN_OK;
 }
 
-KilnResult KILN_CALL t_list(KilnEntity target, KilnKnowledgeEntry* out, uint32_t cap, uint32_t* count) {
-    if (!count || (cap && !out)) return KILN_ERR_INVALID_ARGUMENT;
+// list and list_states: every set id of target's map; put(i, id, state) writes out[i] for the first cap of them.
+template <class Put>
+KilnResult list_map(KilnEntity target, bool out_null, uint32_t cap, uint32_t* count, Put&& put) {
+    if (!count || (cap && out_null)) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_know_ok || !g_world_ok || !g_w.reg) return KILN_ERR_UNAVAILABLE;
     MapView m = map_of(g_w.reg, target);
@@ -1975,12 +1997,31 @@ KilnResult KILN_CALL t_list(KilnEntity target, KilnKnowledgeEntry* out, uint32_t
     uint32_t n = 0;
     if (!map_each(m.base, [&](uint32_t id, uint64_t st) {
             if (!static_cast<uint32_t>(st)) return;
-            if (n < cap) out[n] = KilnKnowledgeEntry{id, static_cast<uint32_t>(st)};
+            if (n < cap) put(n, id, st);
             ++n;
         }))
         return KILN_ERR_INTERNAL;
     *count = n;
     return n > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+KilnResult KILN_CALL t_list(KilnEntity target, KilnKnowledgeEntry* out, uint32_t cap, uint32_t* count) {
+    return list_map(target, !out, cap, count, [&](uint32_t i, uint32_t id, uint64_t st) {
+        out[i] = KilnKnowledgeEntry{id, static_cast<uint32_t>(st)};
+    });
+}
+
+// since 0.2.0-dev.32.14 (kf-api-fixes): list() with each id's type (the same source as info() and get()) and "new"
+// markers. Before it a list's types were not there at all, and Kiln.Quests gave every listed state type None.
+KilnResult KILN_CALL t_list_states(KilnEntity target, KilnKnowledgeListState* out, uint32_t cap, uint32_t* count) {
+    return list_map(target, !out, cap, count, [&](uint32_t i, uint32_t id, uint64_t st) {
+        KilnKnowledgeListState e{};
+        e.id = id;
+        e.value = static_cast<uint32_t>(st);
+        e.new_mask = static_cast<uint8_t>(st >> 32);
+        e.type = listed_type(target, id, &e.type_reason);
+        out[i] = e;
+    });
 }
 
 KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnKnowledgeRequest* req, uint64_t* out_request) {
@@ -2510,15 +2551,19 @@ const KilnKnowledgeApi kTable = {
     &roster_world, &roster_budget, &npc_unlock_at,  // since 0.2.0-dev.29
     &t_share_status, &t_object_count, &t_object_at, &t_catchup_start, &t_catchup_status, &t_catchup_cancel,
     &t_experience_guard,  // since 0.2.0-dev.32.13
+    &t_list_states,       // since 0.2.0-dev.32.14
 };
 static_assert(offsetof(KilnKnowledgeApi, flame_result) == 232 && offsetof(KilnKnowledgeApi, roster_world) == 240 &&
                   offsetof(KilnKnowledgeApi, roster_budget) == 248 && offsetof(KilnKnowledgeApi, npc_unlock_at) == 256,
               "kiln.knowledge appends roster_world, roster_budget, npc_unlock_at at 240 (0.2.0-dev.29)");
-static_assert(sizeof(KilnKnowledgeApi) == 320 && offsetof(KilnKnowledgeApi, share_status) == 264 &&
+static_assert(sizeof(KilnKnowledgeApi) >= 320 && offsetof(KilnKnowledgeApi, share_status) == 264 &&
                   offsetof(KilnKnowledgeApi, object_count) == 272 && offsetof(KilnKnowledgeApi, object_at) == 280 &&
                   offsetof(KilnKnowledgeApi, catchup_start) == 288 && offsetof(KilnKnowledgeApi, catchup_status) == 296 &&
                   offsetof(KilnKnowledgeApi, catchup_cancel) == 304 && offsetof(KilnKnowledgeApi, experience_guard) == 312,
               "kiln.knowledge appends shared progression at 264 (0.2.0-dev.32.13)");
+static_assert(sizeof(KilnKnowledgeApi) == 328 && offsetof(KilnKnowledgeApi, list_states) == 320 &&
+                  sizeof(KilnKnowledgeListState) == 12 && offsetof(KilnKnowledgeListState, new_mask) == 10,
+              "kiln.knowledge appends list_states at 320 (0.2.0-dev.32.14)");
 static_assert(sizeof(KilnNpcUnlockReply) == 40 && offsetof(KilnNpcUnlockReply, revision) == 32, "KilnNpcUnlockReply layout");
 
 // ------------------------------------------------------------------------------------------- setup ------------

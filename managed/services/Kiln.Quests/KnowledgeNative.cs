@@ -269,6 +269,32 @@ internal static unsafe class KnowledgeNative
         t != null && sizeof(CatchUpRequest) == 32 && sizeof(CatchUpStatus) == 200 && sizeof(ShareStatus) == 224 &&
         t->Header.Size >= (uint)sizeof(ShareTable) ? (ShareTable*)t : null;
 
+    // list_states (appended in 0.2.0-dev.32.14, kf-api-fixes; kiln_knowledge.h KilnKnowledgeListState, 12 bytes): list()'s
+    // id and value with the object's type and the "new" markers.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ListState
+    {
+        public uint Id, Value;
+        public byte Type, TypeReason, NewMask, Reserved;
+    }
+
+    /// <summary>KilnKnowledgeListState.type_reason: the type was read, the build has no object of that target with the id,
+    /// or the static objects did not read.</summary>
+    internal const byte TypeRead = 0, TypeNoObject = 1, TypeUnread = 2;
+
+    /// <summary>The table with list_states appended in 0.2.0-dev.32.14 (at 320). Null from <see cref="Lists"/> on an older
+    /// kiln.knowledge.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ListTable
+    {
+        public ShareTable V3213;
+        public delegate* unmanaged[Cdecl]<uint, ListState*, uint, uint*, int> ListStates;
+    }
+
+    /// <summary>list_states, or null when kiln.knowledge is missing or older than 0.2.0-dev.32.14.</summary>
+    internal static ListTable* Lists(Table* t) =>
+        sizeof(ListState) == 12 && Share(t) != null && t->Header.Size >= (uint)sizeof(ListTable) ? (ListTable*)t : null;
+
     internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5,
         Internal = 7;
 

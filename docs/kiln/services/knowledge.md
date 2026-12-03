@@ -116,7 +116,7 @@ foreach (var q in Journal.States(player.Entity)) if (q.Started) Log.Info(q.ToStr
 | `Knowledge.World`, `Knowledge.For(player)` | any | `KnowledgeScope` of the world map / a player's map |
 | `scope.Get(id\|name)` | tick | `KnowledgeState {Target, Id, Value, Type, Present, NewMask, Step}`; null when the id is not an object of that kind of target; `NotSupportedException` when the player is not in game |
 | `scope.Has(id\|name)` | tick | value != 0; a name with a requirement (NPC unlock, quest step, `query:`) is evaluated with the game's evaluator |
-| `scope.List()` | tick | every set id of the map |
+| `scope.List()` | tick | every set id of the map, as `KnowledgeState`s with each object's `Type` (Bool, Counter, Flags: the same per-build objects `Knowledge.Info` and `Knowledge.Objects` read) and `NewMask`. Since 0.2.0-dev.32.14 (before, every listed `Type` was `None`): an id whose type cannot be read (the map holds an id this build has no object of that target for, or the objects did not read) is `KnowledgeType.Unknown` with `TypeReason` saying why, never `None`; `NotSupportedException` when the player is not in game |
 | `scope.Grant(id\|name, value = 1)` | any (names: tick) | the game's apply: Bool set, Counter + value, Flags flag number `value`. Player grant of a twin also sets the world object (game rule). XP: the game's |
 | `scope.Revoke(id\|name, flag = -1)` | any (names: tick) | value 0 (Flags: one flag, -1 all). Direct write; clients erase it; not saved. That id only: what the game already did because of it stays (see "Lab") |
 | `scope.Set(id\|name, value)` | any (names: tick) | exact value, direct write (no XP, no trigger event). The state keeps the save's mark, so the game's journal does not notify for it: docs/re/quests.md "Notifications" |
@@ -177,7 +177,7 @@ uint8_t holds; KilnKnowledgeQuery q = n.query; K->query(player, &q, KILN_KNOW_MO
 |---|---|---|
 | `status` | any | `KilnKnowledgeStatus` (296 B) |
 | `info(id)` | any | `KilnKnowledgeInfo`; NOT_FOUND: unknown id |
-| `get(target, id)`, `list(target, out, cap, &count)` | tick | NOT_FOUND: not an object of that target; UNAVAILABLE: no world / player not loaded |
+| `get(target, id)`, `list(target, out, cap, &count)` | tick | NOT_FOUND: not an object of that target; UNAVAILABLE: no world / player not loaded. `list` gives `KilnKnowledgeEntry {id, value}` only |
 | `submit(owner, &request, &id)`, `grant`, `revoke`, `result(id)` | any | `KilnKnowledgeRequest {op GRANT/REVOKE/SET, target, id, value, callback}`; the callback runs on the tick thread (Post of the apply step); the last 256 results are kept |
 | `query(target, &q, mode, &out)` | tick | the game's evaluator; INVALID_ARGUMENT: a player query for the world |
 | `resolve(name)`, `name_of(id, kind)`, `catalog_count/at`, `journal_quest/step`, `npc` | tick | catalog. `npc`'s `unlocked` is 0xff (unknown) for every entry of an unsupported roster (more entries than this side's maximum, 64 or 128: the game's value then holds two entries per bit), with an error line and `status.reason` "unsupported roster: …"; a collection that reads more than 4,096 entries is damaged: not listed (NOT_FOUND as for an empty roster), with an error line and `status.reason` "the NPC roster is damaged …" |
@@ -186,6 +186,7 @@ uint8_t holds; KilnKnowledgeQuery q = n.query; K->query(player, &q, KILN_KNOW_MO
 | `settings`, `configure`, `allow(ids, n)` | any | security settings (configure lasts until the file changes) |
 | `roster_world(kind, &gen, &readiness)` (+240), `roster_budget(kind, gen, &info)` (+248), `npc_unlock_at(kind, gen, id, &reply)` (+256) | any | appended in 0.2.0-dev.29 (table 264 B; check `header.size`): the roster's snapshots per world, kind 0 server / 2 client, a token = the core session's counter of that kind; `KilnCapacityInfo`, `KilnNpcUnlockReply` (40 B), readiness `KILN_NPC_UNKNOWN_ID` (7). See [npcs.md](npcs.md#the-rosters-size-since-020-dev29) |
 | `share_status`, `object_count/at(kind, …)`, `catchup_start/status/cancel`, `experience_guard(owner, player, ids, n)` (+264 .. +312) | any (`experience_guard`: tick) | appended in 0.2.0-dev.32.13 (table 320 B): [shared progression](#shared-progression-since-020-dev3213); `KILN_KNOW_REQ_NO_EXPERIENCE` on a grant request; `KilnKnowledgeResult.experience`, `experience_dropped` |
+| `list_states(target, out, cap, &count)` (+320) | tick | appended in 0.2.0-dev.32.14 (table 328 B; check `header.size`): `list` with each id's type and "new" markers, `KilnKnowledgeListState {id, value, type, type_reason, new_mask}` (12 B). `type` comes from the target's static object, as `info` reads it; `KILN_KNOW_NONE` with `type_reason` `KILN_KNOW_TYPE_NO_OBJECT` (no object of that target with that id in this build) or `KILN_KNOW_TYPE_UNREAD` (the objects did not read). Same count, BUFFER_TOO_SMALL and UNAVAILABLE as `list` |
 
 ## Security (opt-in; `kiln/config/knowledge.json`)
 ```jsonc

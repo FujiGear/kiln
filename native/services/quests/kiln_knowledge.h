@@ -33,9 +33,9 @@
  *
  * Threads: status, info, submit, result, events, last_seq, held_ops, decide, listen, settings, configure, roster_world,
  * roster_budget, npc_unlock_at: any thread.
- * get, list, query, resolve, name_of, catalog_*, journal_*, npc: the tick thread (KILN_ERR_WRONG_THREAD elsewhere);
- * they read game memory the knowledge program writes during the step. Results and events are produced in Post (tick
- * thread) of the step in which the game applied the change.
+ * get, list, list_states, query, resolve, name_of, catalog_*, journal_*, npc: the tick thread (KILN_ERR_WRONG_THREAD
+ * elsewhere); they read game memory the knowledge program writes during the step. Results and events are produced in
+ * Post (tick thread) of the step in which the game applied the change.
  * Fail soft: on an unknown build the missing parts answer KILN_ERR_UNAVAILABLE (status says which). */
 #ifndef KILN_KNOWLEDGE_H
 #define KILN_KNOWLEDGE_H
@@ -97,6 +97,25 @@ typedef struct KilnKnowledgeEntry {
     uint32_t id;
     uint32_t value;
 } KilnKnowledgeEntry;
+
+/* KilnKnowledgeListState.type_reason (since 0.2.0-dev.32.14): why type is or is not known. */
+enum {
+    KILN_KNOW_TYPE_READ = 0,      /* type is the target's static object's */
+    KILN_KNOW_TYPE_NO_OBJECT = 1, /* the map holds an id this build defines no object of that target for (type NONE) */
+    KILN_KNOW_TYPE_UNREAD = 2,    /* the build's static objects (or the object's type) did not read (type NONE) */
+};
+
+/* One set id of list_states (since 0.2.0-dev.32.14): list()'s id and value with the type of its object and the game's
+ * "new" markers, so a list needs no info() per id. The type comes from the same per-build source as info(), get() and
+ * object_at(): the target's static object in GameKnowledgeResource (the world's for target 0, else the player's). */
+typedef struct KilnKnowledgeListState {
+    uint32_t id;
+    uint32_t value;      /* Bool 1, Counter n, Flags mask (never 0: only set ids are listed) */
+    uint8_t type;        /* KILN_KNOW_BOOL/COUNTER/FLAGS; KILN_KNOW_NONE when it is not known (type_reason says why) */
+    uint8_t type_reason; /* KILN_KNOW_TYPE_* */
+    uint8_t new_mask;    /* the game's "new" markers (state bits 32..39) */
+    uint8_t reserved;
+} KilnKnowledgeListState; /* 12 bytes */
 
 /* ---------------------------------------------------------------------------------------------- requests ------ */
 
@@ -565,7 +584,8 @@ typedef struct KilnKnowledgeApi {
      * KILN_ERR_UNAVAILABLE: no world, or the player's map is not loaded. Tick thread. */
     KilnResult(KILN_CALL* get)(KilnEntity target, uint32_t id, KilnKnowledgeState* out);
     /* Every id with a non-zero value in target's map; *count = how many there are (BUFFER_TOO_SMALL when more than
-     * cap; the first cap are written). Tick thread. */
+     * cap; the first cap are written). Id and value only: list_states (since 0.2.0-dev.32.14) adds each id's type.
+     * Tick thread. */
     KilnResult(KILN_CALL* list)(KilnEntity target, KilnKnowledgeEntry* out, uint32_t cap, uint32_t* count);
 
     /* Queues a change; *out_request = its id. Checked now: the id must be an object of the target's kind (world / player
@@ -688,7 +708,15 @@ typedef struct KilnKnowledgeApi {
     KilnResult(KILN_CALL* catchup_cancel)(uint64_t id);                                                           /* +304 */
     KilnResult(KILN_CALL* experience_guard)(KilnOwner owner, KilnEntity player, const uint32_t* ids,
                                             uint32_t count);                                                      /* +312 */
-} KilnKnowledgeApi; /* 320 bytes since 0.2.0-dev.32.13 (264 since 0.2.0-dev.29, 240 before) */
+
+    /* Appended in 0.2.0-dev.32.14 (check header.size covers it before calling it): list() with each id's type and "new"
+     * markers (KilnKnowledgeListState). The same ids, count and results as list(): *count = how many are set
+     * (BUFFER_TOO_SMALL when more than cap; the first cap are written; cap 0 with out null counts them); UNAVAILABLE: no
+     * world, or the player's map is not loaded. An id whose type is not known is still listed, with type NONE and
+     * type_reason saying why. Tick thread. */
+    KilnResult(KILN_CALL* list_states)(KilnEntity target, KilnKnowledgeListState* out, uint32_t cap,
+                                       uint32_t* count);                                                          /* +320 */
+} KilnKnowledgeApi; /* 328 bytes since 0.2.0-dev.32.14 (320 since 0.2.0-dev.32.13, 264 since 0.2.0-dev.29, 240 before) */
 
 #ifdef __cplusplus
 }
