@@ -6,7 +6,8 @@
 // text of 1 to 4096 UTF-8 bytes, well-formed UTF-16 (no lone surrogate), no control characters but tab, line feed and
 // carriage return. A refusal is a result, never an exception (a null text is a bad argument: ArgumentNullException); the
 // log line says why once per reason and never quotes the text. Any thread: the clipboard is opened and closed inside the
-// call, on the calling thread, with no window of Kiln's or the game's. Capability client.clipboard (Kiln.Blocks reports it
+// call, on the calling thread, using the foreground game window as the Win32 clipboard owner (no new window).
+// Capability client.clipboard (Kiln.Blocks reports it
 // with client.open_url).
 using System.Text;
 

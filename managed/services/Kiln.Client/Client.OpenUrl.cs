@@ -245,42 +245,68 @@ internal static class UrlOpener
 /// <summary>Text onto the system clipboard (Windows and Wine: CF_UNICODETEXT), for the dialogs' Copy.</summary>
 internal static unsafe class ClipboardText
 {
-    public static bool Set(string text)
+    // The platform seam keeps ownership/failure tests off the runner's real clipboard.
+    internal class Platform
     {
-        if (!OperatingSystem.IsWindows()) return false;
+        internal virtual nint Owner()
+        {
+            var w = GetForegroundWindow();
+            GetWindowThreadProcessId(w, out var pid);
+            return pid == (uint)Environment.ProcessId ? w : 0;
+        }
+        internal virtual bool Open(nint owner) => OpenClipboard(owner);
+        internal virtual bool Close() => CloseClipboard();
+        internal virtual bool Empty() => EmptyClipboard();
+        internal virtual nint Allocate(nuint bytes) => GlobalAlloc(0x0002 /* GMEM_MOVEABLE */, bytes);
+        internal virtual nint Lock(nint h) => GlobalLock(h);
+        internal virtual bool Unlock(nint h) => GlobalUnlock(h);
+        internal virtual nint Free(nint h) => GlobalFree(h);
+        internal virtual nint Put(nint h) => SetClipboardData(13 /* CF_UNICODETEXT */, h);
+    }
+
+    public static bool Set(string text) => OperatingSystem.IsWindows() && SetWithPlatform(text, new Platform());
+
+    internal static bool SetWithPlatform(string text, Platform api)
+    {
         try
         {
-            if (!OpenClipboard(0)) return false;
+            // EmptyClipboard after OpenClipboard(NULL) leaves a NULL owner: SetClipboardData then fails. Win32
+            // permits this HWND to belong to another thread; no delayed rendering or thread-owned window is used.
+            var owner = api.Owner();
+            if (owner == 0) return false;
+            var bytes = ((nuint)text.Length + 1) * 2;
+            var h = api.Allocate(bytes);
+            if (h == 0) return false;
             try
             {
-                EmptyClipboard();
-                var bytes = (nuint)((text.Length + 1) * 2);
-                var h = GlobalAlloc(0x0002 /* GMEM_MOVEABLE */, bytes);
-                if (h == 0) return false;
-                var p = GlobalLock(h);
-                if (p == 0)
+                var p = api.Lock(h);
+                if (p == 0) return false;
+                try
                 {
-                    GlobalFree(h);
-                    return false;
+                    fixed (char* s = text) Buffer.MemoryCopy(s, (void*)p, (long)bytes, text.Length * 2);
+                    ((char*)p)[text.Length] = '\0';
                 }
-                fixed (char* s = text) Buffer.MemoryCopy(s, (void*)p, (long)bytes, text.Length * 2);
-                ((char*)p)[text.Length] = '\0';
-                GlobalUnlock(h);
-                if (SetClipboardData(13 /* CF_UNICODETEXT */, h) == 0)
+                finally { api.Unlock(h); }
+                // Prepare the allocation before emptying: allocation/lock failures must not erase the old clipboard.
+                if (!api.Open(owner)) return false;
+                try
                 {
-                    GlobalFree(h);
-                    return false;
+                    if (!api.Empty() || api.Put(h) == 0) return false;
+                    h = 0;  // only a successful SetClipboardData transfers ownership to Windows
+                    return true;
                 }
-                return true;
+                finally { api.Close(); }
             }
             finally
             {
-                CloseClipboard();
+                if (h != 0) api.Free(h);
             }
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return false; }
     }
 
+    [DllImport("user32")] private static extern nint GetForegroundWindow();
+    [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
     [DllImport("user32")] private static extern bool OpenClipboard(nint owner);
     [DllImport("user32")] private static extern bool CloseClipboard();
     [DllImport("user32")] private static extern bool EmptyClipboard();

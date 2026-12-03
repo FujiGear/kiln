@@ -292,8 +292,11 @@ if (copied == ClipboardResult.Copied) Hud.Toast("Position copied", ToastKind.Inf
 - `ClipboardResult`: `Copied`; `Refused` (text that breaks the rules, or the game has no focus: a warn-once log line says
   why, never the text); `Busy` (another program holds the clipboard open: try again a moment later); `Unavailable` (a
   dedicated server, or no clipboard Kiln can write: `Client.ClipboardAvailable` is false).
-- The call opens and closes the clipboard itself on the calling thread and returns at once; it needs no window, no
-  overlay and no game memory. Reading the clipboard is not offered. Capability `client.clipboard`.
+- The call opens and closes the clipboard itself on the calling thread and returns at once. It associates the open
+  clipboard with the foreground game window (Win32 permits that window to belong to another thread); it creates no
+  window and needs no overlay or game-memory reads. It prepares the terminated UTF-16 allocation before emptying the
+  clipboard, frees it on failure, and transfers ownership only on a successful system write. Reading the clipboard is
+  not offered. Capability `client.clipboard`.
 
 ### Game input (`GameInput`, since 0.2.0-dev.31.30, mod API 0.2.28)
 The local player's game actions after the game resolved its own input (bindings, controllers, menus), read from any thread, pressed or released for one input step in an `OnSample` handler, or repeated with `Repeat`. In-core service `kiln.client.game_input` v1 (`abi/services/kiln_client_game_input.h`); it shares kiln.client's observation of the local input writer with building input. Reference: [services/client-game-input.md](services/client-game-input.md); guide: [modding/game-input.md](modding/game-input.md).
