@@ -69,7 +69,7 @@ def main(argv=None):
     ap.add_argument("--exe", action="append", required=True, help="SIDE:PATH of an exe the pack is for (read as data)")
     ap.add_argument("--head", default="HEAD", help="the tree whose core loads the pack (a git ref)")
     ap.add_argument("--repo", default=str(bp.REPO))
-    ap.add_argument("--kiln", default="0.2.0-dev.32.14", help="the pack's Kiln range (min = max)")
+    ap.add_argument("--kiln", default="0.2.0-dev.32.15", help="the pack's Kiln range (min = max)")
     ap.add_argument("--created", default=None)
     ap.add_argument("--out", help="write the pack and its entry here")
     ap.add_argument("--json", help="write the comparison here")

@@ -16,7 +16,7 @@ A pack is a zip of JSON files and nothing else:
                                               of the compiled Kiln.Game variants; carried, read by no runtime yet
 
     python3 -I tools/packs/buildpack.py build --exe server:<sha256> --exe client:<sha256> --base <git ref> \
-        --kiln-min 0.2.0-dev.32.14 --kiln-max 0.2.0-dev.32.14 --out <dir> [--ref <git ref>] [--created <RFC 3339>]
+        --kiln-min 0.2.0-dev.32.15 --kiln-max 0.2.0-dev.32.15 --out <dir> [--ref <git ref>] [--created <RFC 3339>]
     python3 -I tools/packs/buildpack.py validate <pack.zip> [--entry <entry.json>] [--kiln <version>]
     python3 -I tools/packs/buildpack.py index add <index.json> <entry.json>...
     python3 -I tools/packs/buildpack.py index withdraw <index.json> <id> --reason "<why, for players>"

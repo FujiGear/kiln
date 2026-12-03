@@ -12,8 +12,10 @@
 # 1. Checks the folder: buildpack.py index check --packs (every listed, not withdrawn pack validates against its entry).
 # 2. Uploads the pack zips that are not on the host yet (a pack id is never reused, so an existing file is never
 #    replaced; rsync --ignore-existing), and nothing is ever deleted there (a withdrawn pack stays listed as withdrawn).
-# 3. Uploads index.json through a temporary name and a rename, so the index never names a pack that is not there yet.
-# 4. Reads the index back over https and compares its sha256 with the local one; then each new pack's.
+# 3. Reads every zip back over https as the launcher does (no redirect followed) and stops before the index when one is
+#    not the local file (a reused id that --ignore-existing kept, a cache, a redirect).
+# 4. Uploads index.json through a temporary name and a rename, so the index never names a pack that is not there yet, and
+#    reads it back the same way.
 # Integrity is TLS plus the sha256 in the index (owner 12-01): there is no signature. A withdrawal is
 # `buildpack.py index withdraw` and this script again: launchers and kilnctl remove the pack at their next index fetch.
 # The old-release move to R2 (frostdev.io/ops/kiln-move-old-to-r2.sh) touches release version folders only, never
@@ -52,15 +54,22 @@ r ssh "$host" mkdir -p "$remote/downloads/packs"
 if ((${#zips[@]})); then
   (cd "$dir" && r rsync -a --ignore-existing --chmod=F644 "${zips[@]}" "$host:$remote/downloads/packs/")
 fi
+# what a launcher reads at a URL: https, no redirect followed (-L left out on purpose), a failure for any status but 2xx
+readback() { curl -fsS --proto '=https' --connect-timeout 15 --max-time "$2" "$1" | sha256sum | cut -d' ' -f1; }
+if ((dry)); then
+  for z in "${zips[@]}"; do echo "would check: $url/$z reads back as $dir/$z"; done
+else
+  for z in "${zips[@]}"; do
+    w=$(sha256sum "$dir/$z" | cut -d' ' -f1)
+    g=$(readback "$url/$z" 120 || true)
+    [[ $g == "$w" ]] || { echo "$url/$z does not read back as the local file: the index was not published" >&2; exit 1; }
+    echo "  $z ok"
+  done
+fi
 r rsync -a --chmod=F644 "$dir/index.json" "$host:$remote/downloads/packs/.index.json.new"
 r ssh "$host" mv -f "$remote/downloads/packs/.index.json.new" "$remote/downloads/packs/index.json"
 ((dry)) && { echo "dry run: nothing was sent"; exit 0; }
 want=$(sha256sum "$dir/index.json" | cut -d' ' -f1)
-got=$(curl -fLsS --connect-timeout 15 --max-time 60 "$url/index.json" | sha256sum | cut -d' ' -f1)
+got=$(readback "$url/index.json" 60 || true)
 [[ $got == "$want" ]] || { echo "WARNING: $url/index.json does not read back as the local index (a cache, or the upload failed)" >&2; exit 1; }
 echo "$url/index.json is live ($want)"
-for z in "${zips[@]}"; do
-  w=$(sha256sum "$dir/$z" | cut -d' ' -f1)
-  g=$(curl -fLsS --connect-timeout 15 --max-time 120 "$url/$z" | sha256sum | cut -d' ' -f1)
-  [[ $g == "$w" ]] && echo "  $z ok" || echo "WARNING: $url/$z does not read back as the local file" >&2
-done
