@@ -214,8 +214,8 @@ typedef void(KILN_CALL* KilnMapDoneFn)(const KilnMapResult* result, void* user);
 typedef struct KilnMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMapApi), KILN_MAP_VERSION } */
     /* The view of the last completed UI frame (out->size set first). KILN_OK also when the map is closed (flags 0).
-     * Writes min(out->size, sizeof(KilnMapView)) bytes and that size into out->size (a larger caller struct keeps its
-     * tail); KILN_MAP_VIEW_HOVER only when the hover fields fit (0.2.0-dev.32.12).
+     * Writes sizeof(KilnMapView) bytes when out->size is at least that, else v1's KILN_MAP_VIEW_V1_SIZE without
+     * KILN_MAP_VIEW_HOVER (0.2.0-dev.32.12), and that size into out->size (a larger caller struct keeps its tail).
      * KILN_ERR_INVALID_ARGUMENT: out null or out->size below KILN_MAP_VIEW_V1_SIZE. KILN_ERR_UNAVAILABLE: a server, feature map.view off,
      * the layout is not the measured one, or the hooks could not be installed (kiln.log says why). The first call (of
      * view, state or request) checks the sites and patches nothing; the hooks go in on kiln.ui's next post-frame UI
