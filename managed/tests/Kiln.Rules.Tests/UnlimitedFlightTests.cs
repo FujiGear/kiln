@@ -365,8 +365,8 @@ public static unsafe class UnlimitedFlightScenario
         private static int Send(uint peer, byte* frame, uint length)
         {
             // The real channel codec frames rules; inspect its body rather than inventing another wire path.
-            // 8 + 68: the rules message since 0.2.0-dev.32.2 (the three view distances appended)
-            if (length == 76 && frame[3] == 4) _sentFlags = *(uint*)(frame + 8);
+            // 8 + 72: the rules message since 0.2.0-dev.32.12 (the three view distances, then the fall speed appended)
+            if (length == 80 && frame[3] == 4) _sentFlags = *(uint*)(frame + 8);
             return 0;
         }
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

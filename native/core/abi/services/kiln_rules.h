@@ -100,10 +100,15 @@ enum {
     KILN_RULES_IGNORE_SURFACE_ANGLE = 0x20000u,   /* cursor: InvalidSurfaceNormal (10, "surface angle not suitable") cleared */
     KILN_RULES_IGNORE_TERRAIN_MATERIAL = 0x40000u, /* cursor: InvalidCursorVoxelMaterial (11, "terrain material unsuited") cleared */
     KILN_RULES_IGNORE_WATER = 0x80000u,           /* cursor: CursorInsideWater (17, "cannot be placed in water") cleared */
+    /* since 0.2.0-dev.32.12 */
+    KILN_RULES_NO_GLIDER = 0x100000u,             /* the glider cannot be opened (HOOK_NO_GLIDER: player_can_trigger_glider's
+                                                     answer is "no"; the game itself clears PlayerState's CanTriggerGlider,
+                                                     marked written, so it replicates). An open glider stays open until it
+                                                     ends as in the game. Server world and the client's prediction world */
 };
 
 typedef struct KilnRulesPlayer {
-    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-byte layout are still accepted */
+    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56- and 68-byte layouts are still accepted */
     uint32_t flags;       /* KILN_RULES_* */
     float build_cost;     /* x what placing takes (1 = the game's; 0 = free: also clears "missing materials") */
     float build_refund;   /* x what dismantling and undo give back (1 = the game's) */
@@ -126,6 +131,11 @@ typedef struct KilnRulesPlayer {
     float player_compass_distance;   /* horizontal distance; the hook supplies its square */
     float player_nameplate_distance; /* three-axis distance; the game squares it */
     float player_near_distance;      /* three-axis distance; both near-flag paths use its square */
+    /* since 0.2.0-dev.32.12 (size 72): x how fast the character falls outside a glide (HOOK_FALL_SPEED): the gravity the
+     * game picks while falling (the velocity not rising) and the top falling speed it holds the velocity to. 1 = the
+     * game's; 0 = no falling; held to 0..10 natively. An older struct without the field keeps 1. Server world and the
+     * client's prediction world (the same value on both, or the client is corrected every step) */
+    float fall_speed;
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
 
@@ -161,6 +171,11 @@ enum {
     KILN_RULES_HOOK_PLAYER_NAMEPLATE = 0x80000u, /* client: local viewer's player-nameplate cutoff (not its fade) */
     KILN_RULES_HOOK_PLAYER_NEAR = 0x100000u,     /* client: near flag, primary player-row path */
     KILN_RULES_HOOK_PLAYER_NEAR_EXTRA = 0x200000u, /* client: near flag, additional player-row path; independent hook */
+    /* since 0.2.0-dev.32.12: available on this build and side; the hook itself goes in on the tick after the first
+     * world on which a rule set carries the rule (until then the game's code is untouched) */
+    KILN_RULES_HOOK_NO_GLIDER = 0x400000u,       /* player_can_trigger_glider's answer (NO_GLIDER) */
+    KILN_RULES_HOOK_FALL_SPEED = 0x800000u,      /* gravity_apply_velocity_actor's top falling speed, with the glider's gravity
+                                                    hook (HOOK_GLIDE) for the falling gravity (fall_speed) */
 };
 
 /* map_reveal modes (client) */

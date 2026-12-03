@@ -22,6 +22,7 @@ internal static class PlayerRulesRegistry
         "ignoreBasePermissions", "ignoreTooFarAway", "ignoreAreaOccupied", "ignoreSurfaceAngle", "ignoreTerrainMaterial", "buildInWater",
         "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
         "noFallDamage", "minHealth", "minStamina", "minMana", "freezeShroudTimer", "minShroudTime", "unlimitedGliding", "glideSink", "noClip",
+        "noGlider", "fallSpeed",  // since 0.2.0-dev.32.12
         "playerCompassDistance", "playerNameplateDistance", "playerNearDistance",
     ];
     private static readonly object Gate = new();

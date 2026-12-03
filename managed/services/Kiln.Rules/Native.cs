@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Mirror of native/core/abi/services/kiln_rules.h (kiln.rules v1, the 68-byte player struct). Blittable only; the native side static_asserts the sizes.
+// Mirror of native/core/abi/services/kiln_rules.h (kiln.rules v1, the 72-byte player struct). Blittable only; the native side static_asserts the sizes.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -17,6 +17,7 @@ internal static unsafe class RulesNative
     // since 0.2.0-dev.32.2: more build-cursor refusals (EMBER #12)
     public const uint IgnoreTooFar = 0x8000, IgnoreOccupied = 0x10000, IgnoreSurfaceAngle = 0x20000, IgnoreTerrainMaterial = 0x40000,
         IgnoreWater = 0x80000;
+    public const uint NoGlider = 0x100000;  // since 0.2.0-dev.32.12. kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
@@ -24,6 +25,7 @@ internal static unsafe class RulesNative
         HookGlideSteer = 0x2000, HookNoClip = 0x4000,
         HookCursorOccupied = 0x10000, HookCursorReported = 0x20000,
         HookPlayerCompass = 0x40000, HookPlayerNameplate = 0x80000, HookPlayerNear = 0x100000, HookPlayerNearExtra = 0x200000;  // since 0.2.0-dev.32.2
+    public const uint HookNoGlider = 0x400000, HookFallSpeed = 0x800000;  // since 0.2.0-dev.32.12. kiln-game-value: not a game value: Kiln's own C ABI status bits (kiln_rules.h)
 
     // map_reveal modes
     public const uint MapDefault = 0, MapRadius = 1, MapWhole = 2;
@@ -65,6 +67,7 @@ internal static unsafe class RulesNative
         public float PlayerCompassDistance;  // since 0.2.0-dev.32.2; metres, 0 = vanilla
         public float PlayerNameplateDistance;
         public float PlayerNearDistance;
+        public float FallSpeed;  // since 0.2.0-dev.32.12; x the game's fall, 1 = the game's
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -168,7 +171,7 @@ internal static unsafe class RulesNative
         ShroudFloor = p.ShroudFloor, GlideSink = p.GlideSink, GlideThrust = p.GlideThrust, GlideMaxSpeed = p.GlideMaxSpeed,
         GlideLift = p.GlideLift, GlideCoast = p.GlideCoast, GlideClimb = p.GlideClimb, GlideSteerLimit = p.GlideSteerLimit,
         PlayerCompassDistance = p.PlayerCompassDistance ?? 0, PlayerNameplateDistance = p.PlayerNameplateDistance ?? 0,
-        PlayerNearDistance = p.PlayerNearDistance ?? 0,
+        PlayerNearDistance = p.PlayerNearDistance ?? 0, FallSpeed = p.FallSpeed,
     };
 
     public static string Text(byte* p, int max)
@@ -183,7 +186,8 @@ internal static unsafe class RulesNative
 internal readonly record struct RulesNativePart(uint Flags, float BuildCost, float BuildRefund, float DigDamage,
     float ShroudFloor = 0f, float GlideSink = 1f, float GlideThrust = 0f, float GlideMaxSpeed = 0f, float GlideLift = 0f,
     float GlideCoast = 0f, float GlideClimb = 0f, float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0,
-    float? PlayerCompassDistance = null, float? PlayerNameplateDistance = null, float? PlayerNearDistance = null)
+    float? PlayerCompassDistance = null, float? PlayerNameplateDistance = null, float? PlayerNearDistance = null,
+    float FallSpeed = 1f)
 {
     public static readonly RulesNativePart Default = new(0, 1f, 1f, 1f);
     public bool IsDefault => this == Default;
@@ -212,15 +216,26 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     /// while the server's character does not).</summary>
     public RulesNativePart WithoutNoClip => this with { Flags = Flags & ~RulesNative.NoClip };
 
-    /// <summary>Rules the player's game predicts (the glide, character flight, NoClip): held back from a game without
-    /// Kiln's rules channel, which would fight the server every step.</summary>
-    public bool HasPredicted => HasGlide || (Flags & (FlightFlags | RulesNative.NoClip)) != 0;
+    /// <summary>Changes how fast the character falls (which the player's game predicts). Since 0.2.0-dev.32.12.</summary>
+    public bool HasFallSpeed => FallSpeed != 1f;
 
-    public RulesNativePart WithoutPredicted => WithoutGlide with { Flags = Flags & ~(GlideFlags | FlightFlags | RulesNative.NoClip) };
+    /// <summary>Without the fall speed: for a game that has not confirmed its fall-speed hook (its prediction would fall
+    /// at the game's speed while the server's character does not).</summary>
+    public RulesNativePart WithoutFallSpeed => this with { FallSpeed = 1f };
+
+    /// <summary>Rules the player's game predicts (the glide, character flight, NoClip, the fall speed): held back from a
+    /// game without Kiln's rules channel, which would fight the server every step. NoGlider is not among them: the
+    /// server's answer stands for every game (one without the hook predicts the glider opening and is corrected).</summary>
+    public bool HasPredicted => HasGlide || HasFallSpeed || (Flags & (FlightFlags | RulesNative.NoClip)) != 0;
+
+    public RulesNativePart WithoutPredicted => WithoutGlide with
+    {
+        Flags = Flags & ~(GlideFlags | FlightFlags | RulesNative.NoClip), FallSpeed = 1f,
+    };
 
     // The generated record formatter would recursively format the computed WithoutGlide property.
     public override string ToString() =>
         $"flags 0x{Flags:x}, build cost x{BuildCost}, refund x{BuildRefund}, dig x{DigDamage}, Shroud floor {ShroudFloor}, " +
         $"glide sink x{GlideSink}, thrust {GlideThrust}, max speed {GlideMaxSpeed}, lift {GlideLift}, coast {GlideCoast}, climb {GlideClimb}, " +
-        $"steer limit {GlideSteerLimit}";
+        $"steer limit {GlideSteerLimit}, fall speed x{FallSpeed}";
 }

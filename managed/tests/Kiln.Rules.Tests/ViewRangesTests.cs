@@ -130,8 +130,8 @@ public class ViewRangesTests
     {
         var e = Combine(new PlayerRules { PlayerCompassDistance = 500, PlayerNameplateDistance = 120, PlayerNearDistance = 80 });
         var n = RulesNative.Of(e.Native);
-        Assert.Equal(68, Marshal.SizeOf<RulesNative.Player>());
-        Assert.Equal(68u, n.Size);
+        Assert.Equal(72, Marshal.SizeOf<RulesNative.Player>());  // + the fall speed (0.2.0-dev.32.12)
+        Assert.Equal(72u, n.Size);
         Assert.Equal(56, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.PlayerCompassDistance)));
         Assert.Equal(60, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.PlayerNameplateDistance)));
         Assert.Equal(64, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.PlayerNearDistance)));

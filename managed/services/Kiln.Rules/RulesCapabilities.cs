@@ -17,6 +17,7 @@ internal static unsafe class RulesCaps
         "rules.fly", "rules.glide", "rules.glide_steer", "rules.glide_stick", "rules.glide_view", "rules.noclip",
         "rules.shroud", "rules.storage", "rules.zone",
         "rules.player_compass", "rules.player_nameplate", "rules.player_near", "rules.player_near_extra",
+        "rules.no_glider", "rules.fall_speed",  // since 0.2.0-dev.32.12
     ];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);

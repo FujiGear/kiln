@@ -234,6 +234,65 @@ def check_glide_steer(side, image, doc, symbols, constants, baseline):
             only_steer_off([(image.text_va + len(image.text) - size, image.img[sat:sat + size])], "an ambiguous " + name)
 
 
+def disp(v):
+    return str(v) if v < 10 else hex(v)  # capstone's text of a displacement
+
+
+def check_falls(side, image, doc, symbols, constants, baseline):
+    # NoGlider and FallSpeed (falls.cpp; docs/re/rules.md 7.2 and 7.3): two mid hooks at join points of
+    # player_can_trigger_glider and gravity_apply_velocity_actor. Each feature is optional: a changed pattern turns only it
+    # off, and every other feature stays as it was.
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    for feature in ("rules.no_glider", "rules.fall_speed"):
+        check(baseline.get(feature) is True, side + " " + feature + " resolves")
+
+    site = symbols["rules/GliderAllowed"]["rva"]
+    code = list(decoder.disasm(image.img[site - 2:site + 0x18], site - 2))
+    check(code[0].mnemonic == "xor" and code[0].op_str == "cl, cl" and code[1].address == site,
+          f"{side} the glider check's 'no' path (xor cl, cl) runs into the hook site ({site:#x})")
+    text = [(i.mnemonic, i.op_str) for i in code[1:]]
+    check(("shr", "eax, 6") in text and ("and", "al, 1") in text and ("cmp", "al, cl") in text,
+          side + " at the site cl (the answer) is compared with PlayerState's CanTriggerGlider bit, so cl is read after the hook")
+    joins = [a for a in range(site - 0x100, site - 1)
+             if (image.img[a] == 0xEB or 0x70 <= image.img[a] <= 0x7F) and a + 2 + int.from_bytes(image.img[a + 1:a + 2], "little", signed=True) == site
+             or image.img[a] == 0xE9 and a + 5 + int.from_bytes(image.img[a + 1:a + 5], "little", signed=True) == site]
+    check(bool(joins), side + " the site is a join: a branch from the 'yes' path lands on it")
+
+    gravity, limit = symbols["rules/GlideGravity"]["rva"], symbols["rules/FallLimit"]["rva"]
+    check(0 < limit - gravity < 0x200, f"{side} the top-speed site follows the gravity site in the same program ({gravity:#x}, {limit:#x})")
+    between = list(decoder.disasm(image.img[gravity:limit + 0x10], gravity))
+    check(any(i.address == limit for i in between), side + " the top-speed site is an instruction boundary from the gravity site")
+    check(all(not i.op_str.startswith("rbp") for i in between if i.address < limit),
+          side + " nothing writes rbp between the two sites: the Actor and Velocity slots are the same frame's")
+    velocity = constants["rules/grav.velocity"]["value"]
+    actor = constants["rules/grav.actor"]["value"]
+    check(constants["rules/grav.velocity"]["ok"] and constants["rules/velocity.y"]["ok"] and velocity >= 0x80 and actor >= 0x80,
+          side + " the frame slots are below rbp (int8 displacements)")
+    at = next(i for i in between if i.address == limit)
+    rest = [i for i in between if i.address >= limit]
+    check(at.mnemonic == "mov" and at.op_str == f"rax, qword ptr [rbp - {disp(0x100 - velocity)}]",
+          f"{side} at the site rax takes the Velocity from rbp - {0x100 - velocity:#x}")
+    check(("xorps", "xmm6, xmm9") in [(i.mnemonic, i.op_str) for i in rest] and
+          ("maxss", f"xmm6, dword ptr [rax + {disp(constants['rules/velocity.y']['value'])}]") in [(i.mnemonic, i.op_str) for i in rest],
+          side + " after the site xmm6 (the top falling speed, positive) is negated and holds the velocity's y")
+    feed = [i for i in between if i.address < limit and i.op_str.startswith("xmm6")]
+    check(feed and feed[-1].mnemonic == "movaps", side + " the last write of xmm6 before the site is the top speed the game read")
+    check(any(i.op_str == f"rcx, qword ptr [rbp - {disp(0x100 - actor)}]" for i in between if i.address < limit),
+          side + " the top speed is read for the Actor at the grav.actor slot")
+
+    def only_off(feature, edits, why):
+        _, _, features = Resolver(changed(image, edits), doc).run()
+        check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
+              side + " " + why + " turns only " + feature + " off")
+
+    for name, feature in (("rules/GliderAllowed", "rules.no_glider"), ("rules/FallLimit", "rules.fall_speed")):
+        spec = doc["symbols"][name]["find"][0]
+        sat, _ = matches(image, symbols, spec)
+        only_off(feature, [(sat, b"\x90")], "a missing " + name)
+        size = parse(spec["pattern"])[2]
+        only_off(feature, [(image.text_va + len(image.text) - size, image.img[sat:sat + size])], "an ambiguous " + name)
+
+
 def check_storage(side, image, doc, symbols, constants):
     # Storage's dependencies are isolated so a failed optional hook cannot suppress building/crafting elsewhere.
     name = "rules/UpgradeStoragePaid"
@@ -747,7 +806,8 @@ def run(side, path):
     symbols, constants, features = Resolver(image, tree.doc).run()
     rules = {name: ok for name, ok in features.items() if name.startswith("rules.")}
     required = {"rules." + name for name in ("fly", "zone", "cursor", "cursor_occupied", "cursor_reported", "shroud", "glide",
-                                             "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip")}
+                                             "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip",
+                                             "no_glider", "fall_speed")}
     if side == "client":
         required |= {"rules.healthbar_guard", "rules.camera_check", "rules.player_compass", "rules.player_nameplate",
                      "rules.player_near", "rules.player_near_extra"}
@@ -768,6 +828,7 @@ def run(side, path):
     check_cursor_failures(side, image, tree.doc, symbols, features)
     check_glide_stick(side, image, tree.doc, symbols, constants, features)
     check_glide_steer(side, image, tree.doc, symbols, constants, features)
+    check_falls(side, image, tree.doc, symbols, constants, features)
     check_view_ranges(side, path, image)
     if side == "client":
         check_guard_failures(image, tree.doc, symbols, constants)

@@ -115,6 +115,7 @@ public static unsafe class Rules
             CharacterFlight = (s.Hooks & RulesNative.HookFlight) != 0,
             GlideSteer = (s.Hooks & RulesNative.HookGlideSteer) != 0, GlideSteered = s.GlideSteered,
             NoClip = (s.Hooks & RulesNative.HookNoClip) != 0,
+            NoGlider = (s.Hooks & RulesNative.HookNoGlider) != 0, FallSpeed = (s.Hooks & RulesNative.HookFallSpeed) != 0,
             MapReveal = (s.Hooks & RulesNative.HookMap) != 0,
             CraftButtons = (s.Hooks & RulesNative.HookCraftUi) != 0,
             CraftsFree = RulesCrafting.Counters.Crafts, ConsumablesKept = RulesCrafting.Counters.Kept,
@@ -270,6 +271,16 @@ public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool M
 
     /// <summary>NoClip's hook on the character's collision step (NoClip; only ever on with <see cref="CharacterFlight"/>).</summary>
     public bool NoClip { get; init; }
+
+    /// <summary>The glider's eligibility check (<see cref="PlayerRules.NoGlider"/>; player_can_trigger_glider) is
+    /// available on this build. Its hook goes in the tick after the first world on which a rule set asks for it (a
+    /// failure then turns this false). Since 0.2.0-dev.32.12.</summary>
+    public bool NoGlider { get; init; }
+
+    /// <summary>The fall's gravity and top speed (<see cref="PlayerRules.FallSpeed"/>; gravity_apply_velocity_actor, with
+    /// <see cref="Gliding"/>'s gravity hook) are available on this build; placed as <see cref="NoGlider"/>'s. Since
+    /// 0.2.0-dev.32.12.</summary>
+    public bool FallSpeed { get; init; }
 
     /// <summary>Game client: the fog of war's discover call (the creative menu's map reveal).</summary>
     public bool MapReveal { get; init; }

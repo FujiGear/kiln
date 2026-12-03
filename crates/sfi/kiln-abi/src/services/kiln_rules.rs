@@ -19,12 +19,14 @@ pub const KILN_RULES_HOOK_CURSOR: i32 = 2;
 pub const KILN_RULES_HOOK_CURSOR_OCCUPIED: i32 = 65536;
 pub const KILN_RULES_HOOK_CURSOR_REPORTED: i32 = 131072;
 pub const KILN_RULES_HOOK_DIG: i32 = 8;
+pub const KILN_RULES_HOOK_FALL_SPEED: i32 = 8388608;
 pub const KILN_RULES_HOOK_FLIGHT: i32 = 4096;
 pub const KILN_RULES_HOOK_FLY: i32 = 1;
 pub const KILN_RULES_HOOK_GLIDE: i32 = 64;
 pub const KILN_RULES_HOOK_GLIDE_STEER: i32 = 8192;
 pub const KILN_RULES_HOOK_MAP: i32 = 128;
 pub const KILN_RULES_HOOK_NOCLIP: i32 = 16384;
+pub const KILN_RULES_HOOK_NO_GLIDER: i32 = 4194304;
 pub const KILN_RULES_HOOK_PAYMENT: i32 = 32768;
 pub const KILN_RULES_HOOK_PLAYER_COMPASS: i32 = 262144;
 pub const KILN_RULES_HOOK_PLAYER_NAMEPLATE: i32 = 524288;
@@ -46,6 +48,7 @@ pub const KILN_RULES_MAP_DEFAULT: i32 = 0;
 pub const KILN_RULES_MAP_RADIUS: i32 = 1;
 pub const KILN_RULES_MAP_WHOLE: i32 = 2;
 pub const KILN_RULES_NOCLIP: i32 = 16384;
+pub const KILN_RULES_NO_GLIDER: i32 = 1048576;
 pub const KILN_RULES_PLAYER_V1_SIZE: u32 = 24;
 pub const KILN_RULES_SERVICE: &[u8] = b"kiln.rules\0";
 pub const KILN_RULES_SHROUD_FREEZE: i32 = 64;
@@ -71,6 +74,7 @@ pub struct KilnRulesPlayer {
     pub player_compass_distance: f32,
     pub player_nameplate_distance: f32,
     pub player_near_distance: f32,
+    pub fall_speed: f32,
 }
 
 #[repr(C)]

@@ -84,6 +84,8 @@ Every member is optional (null: no opinion).
 | `GlideSink` | multiplier | how fast the glider sinks (0 = holds altitude unless it points down) | server + client |
 | `GlideBoost` | `GlideBoostRule` | gliding like a plane: S pitches up, W pitches down (the mouse stays free), climbing trades speed for height and diving height for speed, holding sprint pushes along the path: `Thrust` (m/s², 15), `MaxSpeed` (m/s, 35), `Lift` (m/s² up, 0), `Coast` (m/s² of slow-down after letting go, 8), `Climb` (the highest climb rate, m/s, 15; 0 never climbs). With `GlideSteer` in effect: no path, sprint speeds the glider up along its nose ("Gliding") | server + client |
 | `GlideSteer` | `GlideSteerRule` | the glider's own nose follows the movement keys: S raises it (up to `MaxClimbAngle` degrees above level, 85; 0 = level at most), a centred stick holds the pitch, W dives as in the game. Only for a player whose game confirms it steers too; others glide as before | server + client |
+| `NoGlider` | switch | the glider cannot be opened: the game's own "may the glider open" check answers no each step (one already open ends as in the game). The server's answer holds for every game; a game with Kiln's hook also keeps it closed on the player's screen (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
+| `FallSpeed` | multiplier | how fast the character falls outside a glide: the falling gravity and the top falling speed both scaled (0.5 floats down at half speed, 0 does not fall, at most 10); a jump still rises as before. Only for a player whose game confirmed the hook (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `Water` | `WaterRule` | the player's water containers refilled: `WaterRule.KeepFull(items)`, `WaterRule.Rate(chargesPerSecond, items)`; no items = every container | server |
 | `CharacterFlight` | `Off`, `Unlimited`, `BuildingArea` | the character itself flies (see "Character flight"); only when the server's rules.json allows it | server + client |
 | `NoClip` | switch | the character flies through terrain, blocks and props (see "NoClip"); only when the server's rules.json allows it, and only for a player whose game confirmed the hook | server + client |
@@ -533,6 +535,7 @@ upgrade (Creative Mode runs), character flight (Creative Mode runs)`.
 | "Near a building zone" (the hammer's altar hint, the cursor, the fly gate) | the server's hook; the player's game gets the result through the game's own replicated cursor |
 | The fly-mode gate | the server's hook **and** the player's game (its prediction runs the same decision) |
 | Gliding (stamina, sink, boost, steering) | the server's hooks **and** the player's game: the glide is predicted, and the same rules on both sides give the same motion |
+| `NoGlider`, `FallSpeed` (since 0.2.0-dev.32.12) | the server's hooks **and** the player's game (both programs run in its prediction); `FallSpeed` only once that game confirmed its hook, `NoGlider` for everyone |
 | The build cursor | the server's hook **and** the player's game (its cursor tells the player what is allowed and starts the action) |
 
 The server sends each player's game its rules over `kiln:rules` (not required: a client without it joins as before).
@@ -664,6 +667,44 @@ kiln.log: `kiln-rules.dll] glider steering: actor_rotation's pitch step at rva 0
 Channel versions must match exactly: a v2 or v3 peer still joins, but receives no v4 rules messages and gets no server-side
 predicted movement changes. Character flight also waits for that connection to confirm its flight hooks are available;
 a missing client pattern or local Creative Mode withdraws flight without disabling the other rules.
+
+## No glider, fall speed
+Since 0.2.0-dev.32.12 (`native/services/rules/falls.cpp`, the math in `fall_math.h`; docs/re/rules.md 7.2 and 7.3).
+Two more rules on the character's movement, as `PlayerRules` members, `kiln:playerRules` fields (`noGlider`,
+`fallSpeed`) for presets and data packs, and `noGlider` as the Gate's `playerState` field `rules.noGlider`:
+
+- **`NoGlider`**: the game decides every step, in a program that runs in the server's world and in the player's own
+  prediction, whether the player may open the glider (a glider equipped, nothing below to stand on), and keeps the answer
+  in the player's replicated state. Kiln's hook (sigdb `rules/GliderAllowed`, feature `rules.no_glider`) makes that answer
+  "no" for a player whose rules say so; the game's own code then clears the bit the game's way, so it replicates. Nothing
+  else is written. A glider that is already open is left alone and ends as in the game (landing, a hit, water, letting
+  go); with the rule gone the next step's answer is the game's again. The server's answer stands for every player's game:
+  a game without the hook predicts the glider opening and is put back by the server, a game with it (Kiln with this
+  hook) keeps it closed on the player's screen too. So `NoGlider` is not held back for any player.
+- **`FallSpeed`**: the game's gravity step for an actor (`gravity_apply_velocity_actor`) picks a falling gravity while
+  the velocity is not rising (the player's locomotion value), adds it, and then holds the velocity to minus a top
+  falling speed. Kiln scales both by the factor for a player who is not gliding (the glider's sink stays `GlideSink`'s):
+  the shape of the game's fall, slower or faster; a rising character (a jump) keeps the game's gravity, so jumps are as
+  high as before. 0 stops falling altogether (the character hangs where it walked off a ledge until the rule ends or it
+  jumps), at most 10. Two hooks: the falling gravity at the glider's gravity site (`rules/GlideGravity`, so it needs
+  `rules.glide`) and the top speed at `rules/FallLimit` (feature `rules.fall_speed`; constants `rules/grav.velocity`,
+  `rules/velocity.y`). Fall damage is still the game's, by height (`NoFallDamage` turns it off). The fall is predicted
+  by the player's game, so a player gets `FallSpeed` only once their game confirmed its fall-speed hook (kiln:rules
+  message 2, the `KILN_RULES_HOOK_FALL_SPEED` bit); until then the server holds it back for that player, who falls at the
+  game's speed on both sides (no correction every step). A hosting game is both sides in one process.
+
+Both hooks go in late, as glider steering's: on the tick after the first world on which a rule set carries the rule;
+until then the game's code is untouched (other loaders patch these programs' iterator calls; Kiln's sites are elsewhere
+in them). Each is one site per build, resolved on every pinned client and server build. A build without a site denies
+the rule (`EffectiveRules.Denied`: `noGliderUnavailable`, `fallSpeedUnavailable`) and `Rules.Status().NoGlider` /
+`.FallSpeed` are false; a hook that fails when placed turns its rule off with a reason in the status detail. kiln.log:
+`no glider: rules/GliderAllowed at rva 0x… hooked (a rule set asked for it)`, `no glider: first step a player's glider was
+kept closed`, and the same for `fall speed`. The rules channel appends the fall speed to the rules message (an older
+client ignores it; an older server's message ends before it: the game's fall); the channel version stays 4.
+
+The game's own values (every player's falling gravity and top falling speed, one per player template) are movement-registry
+material; these rules scale whatever the template holds, per player, in areas and over time (an arena with slow falls, a
+protected town with no gliders).
 
 ## Character flight
 `PlayerRules.CharacterFlight` (`Off`, `Unlimited`, `BuildingArea`; JSON `"characterFlight": "Unlimited"`) lets the

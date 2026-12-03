@@ -158,7 +158,7 @@ public sealed class ViewRangesWireTests
             SkillCost = 0.5f, SkillDiscount = 7, PlayerCompassDistance = 500, PlayerNameplateDistance = 120, PlayerNearDistance = 80,
         };
         var body = Body(sent);
-        Assert.Equal(68, body.Length);
+        Assert.Equal(72, body.Length);  // + the fall speed (0.2.0-dev.32.12)
         Assert.Equal(500f, BitConverter.ToSingle(body, 56));
         Assert.Equal(120f, BitConverter.ToSingle(body, 60));
         Assert.Equal(80f, BitConverter.ToSingle(body, 64));

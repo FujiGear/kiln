@@ -444,6 +444,36 @@ F (the nose) while sprint is held, limits the slow-down above the game's speed b
 while boosting; `glide_sink` 0 no longer holds the altitude. The rules reach both worlds only together: Kiln.Rules
 strips `GLIDE_STEER` for a player whose game has not confirmed the hook (kiln:rules message 2).
 
+### 7.2 May the glider open: `player_can_trigger_glider` **[dis] [cap]**
+Since 0.2.0-dev.32.12 (`native/services/rules/falls.cpp`, `rules/GliderAllowed`). An each-program over the player's
+`PlayerState` with no host-only bit (the server world and a client's prediction run it), one function per build
+(server 27054986 around `0xc9290`, client 27063612 around `0x2de730`): `rbx` = the ProgramContext (it goes to the
+iterator's `next` at the loop's foot, `mov rcx,rbx`). Per player it asks whether the player has a glider at hand (a call
+on the iterator's slots, then the equipment slot query with selector 0x16; any non-zero answer is "yes") and puts the
+answer in `cl` (`mov cl,1` / `xor cl,cl`, both reaching `mov rdx,[rsp+0x78]`). It then compares `cl` with
+`PlayerState`'s CanTriggerGlider bit (bit 6 of the dword at +0x34); when they differ it marks the component written
+(the program's written-mark call) and flips the bit (`xor dword ptr [rdx+0x34],0x40`). The bit replicates, and the
+glide's own start reads it. Kiln's mid hook at the `mov rdx` (offset 2 into the pattern, which reaches past the bit test
+to the loop's `mov rcx,rbx; call next` to pin `rbx`) clears `cl` for an entity whose rules carry `NO_GLIDER`: the game's
+own code then clears the bit and marks it written. Sites: client 26430625 `0x2db935`, 27054636 / 27063612 `0x2de825`,
+server 26430253 `0xc78d5`, 27054986 `0xc93a5`. Greeneye's Embervale (MIT) redirects this function's calls at +0x2a and
++0x160 for the same end; Kiln's site is not one of them. **[dis]** Not seen at runtime: a client prediction keeping the
+glider closed (no client run in this lane).
+
+### 7.3 The fall: `gravity_apply_velocity_actor`'s falling gravity and top speed **[dis] [cap]**
+Since 0.2.0-dev.32.12 (`rules/FallLimit`, and `rules/GlideGravity`'s site for the gravity). The same function as 7's
+gravity (rdi = the ProgramContext, the Actor at `[rbp + (int8)grav.actor]`, the Velocity at `[rbp + (int8)grav.velocity]`,
+`-0x31` on every pinned build, its y at +4). It picks the gravity: `Gravity`+0xc, or for a player `PlayerLocomotion`
++0x3c while the velocity's y is above the threshold in xmm8 (rising), else +0x40 (falling); `rules/GlideGravity` is right
+after that choice (xmm6). After adding gravity x dt it calls a reader for the top falling speed (xmm0 -> xmm6, positive),
+marks Velocity written, negates xmm6 (`xorps xmm6,xmm9`) and holds `velocity.y = max(-top, velocity.y)`. Kiln's
+`rules/FallLimit` mid hook sits at the `mov rax,[rbp+grav.velocity]` before the negation (offset 46): xmm6 is the
+positive top speed. `FallSpeed` scales the falling gravity (velocity.y not above 0) at the first site and the top speed at
+the second, for an actor that is not HangGliding. Sites: client 26430625 `0x2a3724`, 27054636 / 27063612 `0x2a5e04`,
+server 26430253 `0xa0ff4`, 27054986 `0xa2384`. Embervale (MIT) patches this function's iterator calls at +0x31 and
++0x25e; Kiln's sites are elsewhere. **[dis]** The rising threshold (xmm8) was not read: Kiln treats "not above 0" as
+falling. Not seen at runtime: a client prediction falling slowly.
+
 ## 8. The character's collision step (NoClip) **[refl] [dis] [cap]**
 
 How a character moves in one step, as the program catalog and the disassembly of both exes show it (the per-entity
@@ -612,6 +642,8 @@ client's two guards (docs/re/client.md):
 | `rules/GlideGravity` (offset 133; `rules/grav.actor` 0xaf) | `0xa0f13` | `0x2a3643` | `rules.glide` |
 | `@rules/Input.stick` (`rules/input.stick` 0x2c0, the second capture beside `@rules/Loco.input`; the write to `ActorInput.desiredLocalMoveInput` 0x18c / 0x194 is literal) | `0xcd6c1` | `0x2e1721` | `rules.glide_stick` (optional: without it the plane takes the camera's pitch) |
 | `@rules/Input.camera` (`rules/input.camera_rot` 0x40, `rules/input.attack_dir` 0x5ad fixed; `QuatRotate` captured again) | `0xd2cde` | `0x2e6d3e` | `rules.glide_view` (optional: without it the plane takes F's pitch) |
+| `rules/GliderAllowed` (offset 2; 7.2) | `0xc93a5` | `0x2de825` | `rules.no_glider` (since 0.2.0-dev.32.12) |
+| `rules/FallLimit` (offset 46; `rules/grav.velocity` 0xcf = -0x31, `rules/velocity.y` 4; 7.3) | `0xa2384` | `0x2a5e04` | `rules.fall_speed` (+ `rules/GlideGravity`, `rules/ActorStateTest`; since 0.2.0-dev.32.12) |
 | `rules/GlideStamina` (offset 88) | `0xdcfda` | `0x2f103a` | `rules.glide` |
 | `rules/GlideSteerInput` (`rules/rot.actor_input` 0xd8 = -0x28, `rules/rot.move_z` 0x194, `rules/rot.player_input` 0x10, `rules/input.stick_mode` 0x2c8, `rules/glider.yaw_speed` 0x4d0, `rules/glider.pitch_speed` 0x4d4) | `0x815a6` | `0x26f4a6` | `rules.glide_steer` (optional: without it no steering, GlideSteer is denied) |
 | `rules/GlideSteer` (offset 83, scoped to `rules/GlideSteerInput`; `rules/glider.pitch_speed` again, 2 votes; `rules/glider.roll_speed` 0x4d8) | `0x818f1` | `0x26f7f1` | `rules.glide_steer` |

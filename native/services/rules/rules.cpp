@@ -60,12 +60,14 @@
 #include "services/kiln_world.h"
 #endif
 
+#include "fall_math.h"
 #include "glide_math.h"
 #include "glide_steer_math.h"
 #include "material_scaling.h"
 
-static_assert(sizeof(KilnRulesPlayer) == 68 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
-              offsetof(KilnRulesPlayer, player_nameplate_distance) == 60 && offsetof(KilnRulesPlayer, player_near_distance) == 64);
+static_assert(sizeof(KilnRulesPlayer) == 72 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
+              offsetof(KilnRulesPlayer, player_nameplate_distance) == 60 && offsetof(KilnRulesPlayer, player_near_distance) == 64 &&
+              offsetof(KilnRulesPlayer, fall_speed) == 68);
 static_assert(sizeof(KilnRulesStatus) == 256 && offsetof(KilnRulesStatus, detail) == 64 &&
               offsetof(KilnRulesStatus, zone_forced) == 224);
 
@@ -90,7 +92,7 @@ void logf(int level, const char* fmt, ...) {
 // ============================================================================================= rules ===========
 
 constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                   0.0f, 0.0f, 0.0f};
+                                   0.0f, 0.0f, 0.0f, 1.0f};
 
 // Copy a whole rule set under the lock, then release it before touching game memory. A tick-thread update must not
 // publish a new boost flag alongside the previous speed/sink values to a prediction or program thread.
@@ -111,6 +113,8 @@ std::atomic<uint32_t> g_extra_hint[kExtra]{};
 std::atomic<uint32_t> g_flags_seen{0};
 std::atomic<uint32_t> g_flight_slots{0};
 std::atomic<uint32_t> g_noclip_slots{0};  // NoClip's exact live count, as character flight's
+std::atomic<uint32_t> g_noglider_slots{0};  // NO_GLIDER's and a fall_speed other than 1: exact live counts (falls.cpp)
+std::atomic<uint32_t> g_fall_slots{0};
 
 constexpr float kMaxGlideSink = 10.0f;
 constexpr float kMaxGlideAccel = 100.0f;
@@ -121,7 +125,7 @@ bool is_default(const KilnRulesPlayer& r) {
     return r.flags == 0 && r.build_cost == 1.0f && r.build_refund == 1.0f && r.dig_damage == 1.0f && r.shroud_floor == 0.0f &&
            r.glide_sink == 1.0f && (r.player_compass_distance == 0.0f || r.player_compass_distance == 200.0f) &&
            (r.player_nameplate_distance == 0.0f || r.player_nameplate_distance == 70.0f) &&
-           (r.player_near_distance == 0.0f || r.player_near_distance == 50.0f);
+           (r.player_near_distance == 0.0f || r.player_near_distance == 50.0f) && r.fall_speed == 1.0f;
 }
 
 // A caller's struct, any accepted size, as the current one (the fields an older caller does not know keep defaults).
@@ -134,6 +138,7 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (r->size < offsetof(KilnRulesPlayer, player_compass_distance) + sizeof(float)) out->player_compass_distance = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, player_nameplate_distance) + sizeof(float)) out->player_nameplate_distance = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, player_near_distance) + sizeof(float)) out->player_near_distance = 0.0f;
+    if (r->size < offsetof(KilnRulesPlayer, fall_speed) + sizeof(float)) out->fall_speed = 1.0f;
     out->size = sizeof *out;
     return true;
 }
@@ -157,17 +162,25 @@ void store(Slot& s, const KilnRulesPlayer* r) {
     d.player_compass_distance = clean(d.player_compass_distance, 0.0f);
     d.player_nameplate_distance = clean(d.player_nameplate_distance, 0.0f);
     d.player_near_distance = clean(d.player_near_distance, 0.0f);
+    d.fall_speed = kiln_fall::clean(d.fall_speed);
     g_flags_seen.fetch_or(d.flags, std::memory_order_relaxed);
     std::lock_guard lock(s.mu);
     const bool was_flight = (s.value.flags & KILN_RULES_CHARACTER_FLIGHT) != 0;
     const bool now_flight = (d.flags & KILN_RULES_CHARACTER_FLIGHT) != 0;
     const bool was_noclip = (s.value.flags & KILN_RULES_NOCLIP) != 0;
     const bool now_noclip = (d.flags & KILN_RULES_NOCLIP) != 0;
+    const bool was_noglider = (s.value.flags & KILN_RULES_NO_GLIDER) != 0;
+    const bool now_noglider = (d.flags & KILN_RULES_NO_GLIDER) != 0;
+    const bool was_fall = s.value.fall_speed != 1.0f, now_fall = d.fall_speed != 1.0f;
     if (now_flight && !was_flight) g_flight_slots.fetch_add(1, std::memory_order_relaxed);
     if (now_noclip && !was_noclip) g_noclip_slots.fetch_add(1, std::memory_order_relaxed);
+    if (now_noglider && !was_noglider) g_noglider_slots.fetch_add(1, std::memory_order_relaxed);
+    if (now_fall && !was_fall) g_fall_slots.fetch_add(1, std::memory_order_relaxed);
     s.value = d;
     if (was_flight && !now_flight) g_flight_slots.fetch_sub(1, std::memory_order_relaxed);
     if (was_noclip && !now_noclip) g_noclip_slots.fetch_sub(1, std::memory_order_relaxed);
+    if (was_noglider && !now_noglider) g_noglider_slots.fetch_sub(1, std::memory_order_relaxed);
+    if (was_fall && !now_fall) g_fall_slots.fetch_sub(1, std::memory_order_relaxed);
 }
 
 bool load(const Slot& s, KilnRulesPlayer* out) {
@@ -571,7 +584,11 @@ void __fastcall hk_glide(uint8_t* it) {
 // of gravity, so "x sink" is x sink^2 gravity.
 void grav_body(safetyhook::Context& c) {
     void* actor = *reinterpret_cast<void**>(c.rbp + static_cast<int8_t>(L.grav_actor));
-    if (!actor || !fn.actor_state(actor, kHangGliding)) return;
+    if (!actor) return;
+    if (!fn.actor_state(actor, kHangGliding)) {  // not gliding: FallSpeed's falling gravity (falls.cpp; off until asked)
+        kiln_rules_falls::gravity(c);
+        return;
+    }
     KilnRulesPlayer s;
     if (!glide_rules(reinterpret_cast<void*>(c.rdi), &s)) return;
     const float m = s.glide_sink;
@@ -1231,6 +1248,14 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
         g_detail = g_detail == "every hook installed" ? "off on this build: glider steering (hook failed)"
                                                       : g_detail + ", glider steering (hook failed)";
     }
+    if (const uint32_t failed = kiln_rules_falls::tick()) {
+        g_hooks &= ~failed;
+        const char* what = failed == KILN_RULES_HOOK_NO_GLIDER ? "no glider (hook failed)"
+                           : failed == KILN_RULES_HOOK_FALL_SPEED ? "fall speed (hook failed)"
+                                                                  : "no glider, fall speed (hooks failed)";
+        std::lock_guard lock(g_detail_mu);
+        g_detail = g_detail == "every hook installed" ? std::string("off on this build: ") + what : g_detail + ", " + what;
+    }
     kiln_rules_flight::refresh();
     kiln_rules_noclip::tick();
     resolve_build_programs();
@@ -1260,6 +1285,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event == KILN_WORLD_STARTED) {
         arm_payments();
         kiln_rules_steer::world_started();
+        kiln_rules_falls::world_started();
     }
     if (ev->kind == KILN_WORLD_CLIENT && (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING))
         kiln_rules_creative::reset_map();
@@ -1387,7 +1413,7 @@ void fill_status(KilnRulesStatus* out) {
     out->costs_scaled = S.costs.load();
     out->refunds_scaled = S.refunds.load();
     out->digs_scaled = S.digs.load();
-    out->faults = S.faults.load() + kiln_rules_steer::faults() + kiln_rules_cursor::faults();
+    out->faults = S.faults.load() + kiln_rules_steer::faults() + kiln_rules_cursor::faults() + kiln_rules_falls::faults();
     out->zone_forced = S.zone.load();
     out->shroud_held = S.shroud.load();
     out->glide_changed = S.glide.load();
@@ -1545,6 +1571,13 @@ void install() {
         g_hooks |= kiln_rules_steer::install(g_api, g_owner, steer_off);
         if (!steer_off.empty()) note(steer_off.c_str());
     }
+    // since 0.2.0-dev.32.12: NoGlider (player_can_trigger_glider's answer) and FallSpeed (the falling gravity at the glider's
+    // gravity hook, the top falling speed), each placed late when a rule set first carries it (falls.cpp)
+    {
+        std::string falls_off;
+        g_hooks |= kiln_rules_falls::install(g_api, g_owner, (g_hooks & KILN_RULES_HOOK_GLIDE) != 0, falls_off);
+        if (!falls_off.empty()) note(falls_off.c_str());
+    }
     {
         std::string view_off;
         g_hooks |= kiln_rules_view_ranges::install(g_api, g_owner, view_off);  // rejects dedicated servers itself
@@ -1557,10 +1590,12 @@ void install() {
     if (g_api->side() == KILN_SIDE_CLIENT) install_client_guards();
     auto on = [](uint32_t bit) { return (g_hooks & bit) ? "on" : "OFF"; };
     LOGI("hooks: flight %s, building zone %s, placement %s (collider %s, reported %s), costs %s, mining %s, Shroud timer %s, "
-         "gliding %s, glider steering %s, player compass %s, nameplate %s, near %s/%s (creative hooks: at the first world)",
+         "gliding %s, glider steering %s, no glider %s, fall speed %s, player compass %s, nameplate %s, near %s/%s (creative "
+         "hooks: at the first world)",
          on(KILN_RULES_HOOK_FLY), on(KILN_RULES_HOOK_ZONE), on(KILN_RULES_HOOK_CURSOR), on(KILN_RULES_HOOK_CURSOR_OCCUPIED),
          on(KILN_RULES_HOOK_CURSOR_REPORTED), on(KILN_RULES_HOOK_COSTS), on(KILN_RULES_HOOK_DIG), on(KILN_RULES_HOOK_SHROUD),
-         on(KILN_RULES_HOOK_GLIDE), on(KILN_RULES_HOOK_GLIDE_STEER), on(KILN_RULES_HOOK_PLAYER_COMPASS),
+         on(KILN_RULES_HOOK_GLIDE), on(KILN_RULES_HOOK_GLIDE_STEER), on(KILN_RULES_HOOK_NO_GLIDER), on(KILN_RULES_HOOK_FALL_SPEED),
+         on(KILN_RULES_HOOK_PLAYER_COMPASS),
          on(KILN_RULES_HOOK_PLAYER_NAMEPLATE), on(KILN_RULES_HOOK_PLAYER_NEAR), on(KILN_RULES_HOOK_PLAYER_NEAR_EXTRA));
 }
 
@@ -1685,7 +1720,11 @@ int extra_slot(uint32_t entity) {
         if (g_extra_hint[i].load(std::memory_order_relaxed) == entity) return i;
     return -1;
 }
+bool any_no_glider() { return g_noglider_slots.load(std::memory_order_relaxed) != 0; }
+bool any_fall_speed() { return g_fall_slots.load(std::memory_order_relaxed) != 0; }
 #ifndef KILN_RULES_HOST_TEST
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out) { return cursor_rules_of(cursor_ctx, out); }
+bool program_rules(void* program_ctx, KilnRulesPlayer* out) { return glide_rules(program_ctx, out); }
+bool actor_gliding(void* actor) { return fn.actor_state && fn.actor_state(actor, kHangGliding); }
 #endif
 }  // namespace kiln_rules_bridge

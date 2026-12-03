@@ -17,7 +17,8 @@ bool same(const KilnRulesPlayer& a, const KilnRulesPlayer& b) { return std::memc
 }
 
 int main() {
-    check(sizeof(KilnRulesPlayer) == 68, "player rules ABI appends three view distances after the 56-byte layout");
+    check(sizeof(KilnRulesPlayer) == 72 && offsetof(KilnRulesPlayer, fall_speed) == 68,
+          "player rules ABI appends the fall speed after the 68-byte layout (0.2.0-dev.32.12)");
     KilnRulesPlayer input = kDefault, out;
     input.size = 24;
     input.glide_sink = 0;
@@ -33,6 +34,35 @@ int main() {
           "56-byte ABI input keeps the steering limit (the former reserved field)");
     input.size = 23;
     check(!read_in(&input, &out), "undersized ABI input refused");
+    {  // since 0.2.0-dev.32.12: fall_speed (72 bytes); an older caller keeps the game's fall (1), not 0
+        KilnRulesPlayer older = kDefault;
+        older.fall_speed = 0;
+        older.size = 68;
+        check(read_in(&older, &out) && out.fall_speed == 1 && out.size == sizeof out, "68-byte ABI input keeps the game's fall speed");
+        older.size = 24;
+        check(read_in(&older, &out) && out.fall_speed == 1, "v1 ABI input keeps the game's fall speed");
+        older.size = 72;
+        older.fall_speed = 0.5f;
+        check(read_in(&older, &out) && out.fall_speed == 0.5f, "72-byte ABI input carries the fall speed");
+        check(is_default(kDefault) && kDefault.fall_speed == 1, "the default rules fall at the game's speed");
+        auto f = kDefault;
+        f.fall_speed = 0.5f;
+        check(!is_default(f), "a fall speed other than 1 is a rule (the snapshot is not the defaults)");
+        f.flags = KILN_RULES_NO_GLIDER;
+        f.fall_speed = 1;
+        check(!is_default(f), "NoGlider alone is a rule");
+        const float given[] = {NAN, INFINITY, -1.0f, 0.0f, 0.25f, 50.0f};
+        const float kept[] = {1.0f, 1.0f, 1.0f, 0.0f, 0.25f, 10.0f};
+        bool all = true;
+        for (int i = 0; i < 6; ++i) {
+            f.fall_speed = given[i];
+            store(g_local, &f);
+            load(g_local, &out);
+            all = all && out.fall_speed == kept[i];
+        }
+        check(all, "the fall speed is held natively: not finite or negative = the game's (1), at most 10, 0 = no falling");
+        store(g_local, nullptr);
+    }
     input = kDefault;
     input.flags = KILN_RULES_GLIDE_BOOST;
     input.glide_sink = NAN;

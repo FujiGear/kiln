@@ -145,6 +145,18 @@
         { "pattern": "48 8B 4D {rules/grav.actor:d8} 33 D2 E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B 45 ?? 80 78 50 00 74 ?? 80 78 49 00 74 ?? 0F 2F 78 34 0F 87 ?? ?? ?? ?? 48 8B 45 ?? 48 8B 55 ?? F3 0F 10 70 0C 48 85 D2 74 ?? 48 8B 4D ?? 48 85 C9 74 ?? 0F B6 45 ?? 4C 8B 4D ?? 4C 8B 45 ?? 48 8B 55 ?? 88 44 24 28 0F B7 45 ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 55 ?? 48 8B 45 ?? F3 0F 10 40 04 41 0F 2F C0 76 07 F3 0F 10 72 3C EB 05 F3 0F 10 72 40 48 8D 55 ?? 48 8B CF E8", "offset": 133 }
       ]
     },
+    "rules/GliderAllowed": {
+      "comment": "player_can_trigger_glider (each-program over PlayerState, no host-only bit: the server world and a client's prediction run it; server 0xc93a3, client 0x2de823 on 27054986/27063612): cl = the step's answer (1 = the glider may open: an item in the glider slot) right before it is compared with PlayerState's CanTriggerGlider bit (bit 6 of the dword at +0x34) and, when they differ, PlayerState is marked written and the bit flipped. At mov rdx,[rsp+..] after xor cl,cl (offset 2; both answers reach it); the iterator call after it pins rbx = the ProgramContext. docs/re/rules.md 7.2",
+      "find": [
+        { "pattern": "32 C9 48 8B 54 24 ?? 8B 42 ?? C1 E8 06 24 01 3A C1 74 ?? 48 8B 8C 24 ?? ?? ?? ?? 48 85 C9 74 ?? 0F B6 84 24 ?? ?? ?? ?? 4C 8B 8C 24 ?? ?? ?? ?? 4C 8B 84 24 ?? ?? ?? ?? 48 8B 94 24 ?? ?? ?? ?? 88 44 24 28 0F B7 84 24 ?? ?? ?? ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 54 24 ?? 83 72 ?? 40 41 B8 ?? ?? ?? ?? 48 8D 54 24 ?? 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 85", "offset": 2 }
+      ]
+    },
+    "rules/FallLimit": {
+      "comment": "gravity_apply_velocity_actor after gravity is applied: xmm6 = the top falling speed (positive, from PlayerLocomotion) right before it is negated (xorps xmm6,xmm9) and the Velocity's y is held to at least minus it (maxss; stored back). At mov rax,[rbp + grav.velocity] (offset 46); rdi = ProgramContext, the Actor at [rbp + (int8)grav.actor] as at rules/GlideGravity (same frame). Server 0xa2356, client 0x2a5dd6 (+46) on 27054986/27063612. docs/re/rules.md 7.3",
+      "find": [
+        { "pattern": "0F 28 F0 48 85 C9 74 ?? 0F B6 45 ?? 4C 8B 4D ?? 4C 8B 45 ?? 48 8B 55 ?? 88 44 24 28 0F B7 45 ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 4D ?? 48 8B 45 {rules/grav.velocity:d8} 41 0F 57 F1 F3 0F 5F 70 {rules/velocity.y:d8}", "offset": 46 }
+      ]
+    },
     "rules/GlideStamina": {
       "comment": "stamina_depletion_glider: this step's drain in xmm6 just before it is added to StaminaDepletion (mov rax,[rbp-0x78]; addss xmm6,[rax]); rdi = ProgramContext",
       "find": [
@@ -307,6 +319,8 @@
     "rules/input.mask": { "min_votes": 1 },
     "rules/input.trigger": { "min_votes": 1 },
     "rules/grav.actor": { "min_votes": 1 },
+    "rules/grav.velocity": { "min_votes": 1 },
+    "rules/velocity.y": { "min_votes": 1 },
     "rules/loco.actor": { "min_votes": 1 },
     "rules/loco.dynloco": { "min_votes": 1 },
     "rules/loco.state": { "min_votes": 2 },
@@ -374,6 +388,13 @@
       "symbols": ["rules/GlideSteerInput", "rules/GlideSteer", "@rules/GlideSteer.ctx", "rules/GlideSteerEntityId", "rules/CurrentEntityId"],
       "constants": ["rules/glider.yaw_speed", "rules/glider.pitch_speed", "rules/glider.roll_speed", "rules/rot.actor_input",
                     "rules/rot.player_input", "rules/rot.move_z", "rules/input.stick_mode", "rules/rot.ctx"]
+    },
+    "rules.no_glider": {
+      "symbols": ["rules/GliderAllowed", "rules/CurrentEntityId"]
+    },
+    "rules.fall_speed": {
+      "symbols": ["rules/FallLimit", "rules/GlideGravity", "rules/ActorStateTest", "rules/CurrentEntityId"],
+      "constants": ["rules/grav.actor", "rules/grav.velocity", "rules/velocity.y"]
     },
     "rules.costs": {
       "symbols": ["rules/ApplyMaterials"],

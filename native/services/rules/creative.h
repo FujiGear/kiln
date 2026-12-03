@@ -5,6 +5,7 @@
 #include <string>
 
 #include "kiln_api.h"
+#include "safetyhook.hpp"  // safetyhook::Context (falls.cpp's gravity)
 #include "services/kiln_rules.h"
 
 // rules.cpp gives creative.cpp the rule snapshots and its log.
@@ -21,6 +22,13 @@ int extra_slot(uint32_t entity);
 // The rules of the player a build cursor is about (cursor.cpp): its context's first qword is the ProgramContext; the
 // server world's per-entity rules, else the local player's (false: no rules, defaults).
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out);
+// The rules of a program's current entity (falls.cpp), looked up as the glider's are (rules.cpp glide_rules): the
+// server world's per-entity rules, else the local player's for the local player (false: no rules, defaults).
+bool program_rules(void* program_ctx, KilnRulesPlayer* out);
+bool actor_gliding(void* actor);  // the Actor is gliding (its HangGliding state; falls.cpp leaves gliders to GlideSink)
+// Exact live counts, lock-free: some snapshot carries KILN_RULES_NO_GLIDER / a fall_speed other than 1 now.
+bool any_no_glider();
+bool any_fall_speed();
 }  // namespace kiln_rules_bridge
 
 namespace kiln_rules_creative {
@@ -104,3 +112,22 @@ bool steers(const KilnRulesPlayer& r, const uint8_t* player_input);
 uint64_t steered();
 uint64_t faults();
 }  // namespace kiln_rules_steer
+
+namespace kiln_rules_falls {
+// NoGlider's and FallSpeed's mid hooks (falls.cpp; features rules.no_glider, rules.fall_speed; docs/re/rules.md 7.2,
+// 7.3). Called at boot after the gliding hooks (`glide`: they are in; the falling gravity rides on the glider's gravity
+// hook, so FallSpeed needs them); resolves and checks everything, places nothing. Returns the KILN_RULES_HOOK_NO_GLIDER /
+// KILN_RULES_HOOK_FALL_SPEED bits that are available; `off` says why one is not.
+uint32_t install(const KilnApi* api, KilnOwner owner, bool glide, std::string& off);
+void world_started();  // the first world started (on_world)
+// On the tick thread (on_pre): places each hook once, after the first world, when some snapshot carries its rule.
+// Returns the bits whose placing failed now (that rule stays off).
+uint32_t tick();
+bool active(uint32_t hook_bit);  // that hook is placed
+// The falling gravity (rules.cpp's gravity hook, for an Actor that is not gliding, inside its guard): xmm6 = the
+// gravity the game picked, rdi = the ProgramContext.
+void gravity(safetyhook::Context& c);
+uint64_t blocked();  // steps a glider was kept closed
+uint64_t falls();    // steps a top falling speed was scaled
+uint64_t faults();
+}  // namespace kiln_rules_falls
