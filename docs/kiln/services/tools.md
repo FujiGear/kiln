@@ -97,6 +97,13 @@ supplies. An unavailable producer returns `false`; Kiln does not invent counts o
 | `tools.brush_families` | A checked call-site adapter changes only the current tool frame's owned brush-query GUIDs and writes the held family's rows into that call's fresh output. Its text ends with the picker trace ("Reading the brush picker trace"). | Missing exact frame/query/held-tool context, checked-hook refusal or wrong side. |
 | `tools.identity` | The explicit-item root identity adapter is qualified. | Missing root helper, wrong side or hooks disabled. |
 
+Which game builds: the presentation hooks (lookup, picker, preview, brush families, identity) install only on a verified
+build with hooks on whose build record qualifies `tools.presentation` (a server installs only the lookup); the terrain
+carve's removal filter needs `build.filtered_terrain` the same way ([terrain-tool-carving.md](terrain-tool-carving.md)).
+Both are the records' `qualified` entries ([sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build),
+since 0.2.0-dev.32.15; before, exe hash lists in `presentation.cpp` and `terrain_carve.cpp`): today client 26430625 and
+servers 26430253, 27054986 and 27094742. A new build is a record entry after the static read, no code change.
+
 The native client-Post observer copies the actual main-hand/action selection into an owned scalar snapshot tagged by
 actor, owner, generation, session and step. A missing, changed or older-than-one-step sample does not admit a tool.
 Admission also checks the current selector call's resolved held item with guarded reads: a switch to a vanilla item

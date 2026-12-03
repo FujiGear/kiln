@@ -186,6 +186,24 @@ Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/
   `Ui.GameCompass.TryPlace(frame, position, out place)` inside a `RenderFrameEvent` handler. Kiln's own compass strip is
   Kiln.Markers, a different thing.
 
+## Rows on the game's own screens (dev.32.15+)
+Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/game-screen-rows.md`; sample `AltarRows`.
+- **Ask the screen first.** `Ui.GameScreenRows.Support(HudScreen.FlameAltar)` (never null) says `Available` (with
+  `UnavailableReason`), `ValueRows`, `NextValues`, `ActionRows`, `Tooltips`, `ValuePlaces`, `ActionPlaces`, `MaxRows` and its
+  `Capability` (`ui.screen_rows.<screen>`); `Ui.GameScreenRows.Screens` lists every screen Kiln knows rows for on this build
+  (today `FlameAltar` and `AltarUpgrade`). Screens are sigdb data: there is no per-screen API.
+- **Value row:** `Ui.GameScreenRows.Set(id, new GameScreenRow(HudScreen.FlameAltar, label) { Value = s => "40 m", Next = s => "50 m", Place = GameScreenRowPlace.Before, Order = 0, When = s => ... })`.
+  The game draws it in the screen's stat list like its own block; `Next` (optional) after the game's upgrade arrow. `Value`,
+  `Next` and `When` run as your mod on the UI thread every UI frame while the screen shows; one that throws takes the row off.
+- **Action row:** `new GameScreenRow(HudScreen.FlameAltar, "Do it") { OnPress = s => ... }`: one of the game's menu entries
+  on that screen; `OnPress` runs as your mod on the UI thread after the frame it was pressed. No value on an action row.
+  The game knows entries by place: a press in the frame a row comes or moves is dropped, and a row going from before the
+  game's entries can pass that frame's press to the entry moving up. Prefer `Place = After` and no flickering `When` on actions.
+  `AltarUpgrade` takes action rows after its Upgrade button only (`ActionPlaces` is `After`; `Place = Before` is refused there).
+- `Set` returns `GameHudResult` (`Ok`, `Reason`) and never throws for a refusal (unknown or unavailable screen, a kind, place,
+  next value or tooltip the screen lacks, value plus action, a label empty or over 128 UTF-8 bytes, a ninth row of a kind).
+  `Remove(id)`, `Clear()`, unload removes all. Rows show one frame after their screen opens. Native: `kiln.ui.screenrows` v1.
+
 ## The game's inventory slots, item detail and outlines (dev.30+)
 Kiln.Ui, client only. Everything here happens in one player's game: the server and other players see nothing unless your mod
 sends a message (`Network`). A click is a wish, never authority: send the item's id to your server half and check there. Page

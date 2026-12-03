@@ -926,7 +926,7 @@ void test_fingerprint_check() {
     check(chain::chain_of(t).empty() && p_hot(1, 0.0) == 4, "after the revoke the function is itself again");
 }
 
-// Since 0.2.0-dev.32.14 (pr-q3): a typed link is an entry link. When the host's entry check refuses its target (not where
+// Since 0.2.0-dev.32.15 (pr-q3): a typed link is an entry link. When the host's entry check refuses its target (not where
 // a function starts by the exe's exception table), nothing is written and typed_refusal says why.
 std::string g_typed_entry_why;
 uintptr_t g_typed_entry_refuse = 0;

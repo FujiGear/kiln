@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Argument/finite-value boundaries of the portable serializer. Full synthetic and local-game roundtrips are
 // tools/kfc/tests/test_bodypack.py, using the same bodypack.cpp under ASan/UBSan in the package's host check.
+#include "quest_layout_fixture.h"
 #include "bodypack.h"
 
 #include <array>
@@ -11,6 +12,7 @@ using namespace kiln::qb;
 static int checks = 0, failed = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failed; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
 int main() {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them
     BodySpec good;
     parse_guid("3cfc8711-f659-5b14-873d-430c16e9c536", &good.model);
     parse_guid("3c61aa14-09ef-590f-a662-c95fd33f0a36", &good.graph);

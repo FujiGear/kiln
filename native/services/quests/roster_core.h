@@ -67,6 +67,9 @@ struct Result16 {
     uint32_t zero;
     uint64_t payload;
 };
+// Pinned per build by sigdb: @quests/NpcPages.fields matches the evaluator's own store of the error status at +0 and the
+// payload at +8 (C6 07 .. 4C 89 77 08) inside quests/NpcEvalUnlocks, or feature quests.npc_pages is off and nothing hooks.
+// kiln-game-value: sigdb @quests/NpcPages.fields
 static_assert(sizeof(Result16) == 16 && offsetof(Result16, payload) == 8, "the game's 16-byte result");
 
 // The evaluator's span: the registry's NpcResource array.
@@ -74,6 +77,9 @@ struct Span {
     uintptr_t ptr;
     uint64_t count;
 };
+// Pinned per build by sigdb: quests/NpcEvalUnlocks' pattern matches its own reads of the span, the count at +8 and the
+// pointer at +0 (49 8B 49 08 49 8B 29), or feature quests.npc_pages is off and nothing hooks.
+// kiln-game-value: sigdb quests/NpcEvalUnlocks
 static_assert(sizeof(Span) == 16, "the game's span");
 
 struct PageOutcome {

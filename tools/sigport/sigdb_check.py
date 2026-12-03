@@ -5,7 +5,7 @@
 Resolves sigdb/symbols/<side>.json against an executable on disk and prints symbols, constants and features, so a
 definition change can be checked against several game builds before it ships. When a symbol has several strategies,
 every one that matches must name the same address (Resolver.disagreeing; the core has the same rule since
-0.2.0-dev.32.14, Resolver::check_agreement).
+0.2.0-dev.32.15, Resolver::check_agreement).
 
     python3 tools/sigport/sigdb_check.py sigdb/symbols/server.json <enshrouded_server.exe> [--json out.json]
     python3 tools/sigport/sigdb_check.py sigdb/symbols/client.json <enshrouded.exe> [--json out.json]
@@ -13,6 +13,14 @@ every one that matches must name the same address (Resolver.disagreeing; the cor
 A must-port name (tools/sigport/must_port.json) of the side that the definitions declare and the exe does not resolve
 gets a line of its own, "FAIL  must-port <section> <name>: ...", with what Kiln falls back to without it ("WARN  ..."
 for a warn-level name).
+
+Mid-link site contracts (since 0.2.0-dev.32.15; docs/kiln/sigport.md "Site contracts of mid links"): every symbol with
+a site block ("site" in its entry or the file's "sites" section) gets a line. With --fptool the contract is compared with the code
+around the site by the core's own pass ("ok  site <name>: match: ..."); without it only the resolution is checked. The
+pins rule runs either way: a "??" in a strategy's pattern over the encoding of an operand the contract names (a register
+in an instruction's prefix/opcode/ModRM/SIB bytes, a [register+offset] slot's displacement) fails the check,
+"FAIL  pin <name>: ...". A typed hole is a capture, not a wildcard (the service checks what it captured). A site block's
+"wildcards" ({"<operand>": "<why it is safe>"}) accepts the rule's findings for an operand: "ok  pin <name>: ... (why)".
 """
 import argparse
 import json
@@ -129,7 +137,7 @@ class Resolver:
     def disagreeing(self, name, defn, rva):
         """The resolve takes the first strategy that matches once; here every strategy of a resolved symbol that
         matches once must name the symbol's address, else the symbol fails (the core: Resolver::check_agreement, since
-        0.2.0-dev.32.14, with these words). A later strategy is the one in use when the first cannot match (another engine's hook on the function's
+        0.2.0-dev.32.15, with these words). A later strategy is the one in use when the first cannot match (another engine's hook on the function's
         first bytes while the core scans live code), so a stale offset in it would show only there, as a hook in the
         wrong place: a pattern anchored in a function's body keeps matching when a game update changes the length of
         the code before it. run() asks this last, when every symbol and capture is settled: a scoped strategy is then
@@ -240,7 +248,9 @@ def main():
     # the descriptor and leaves the name to its captures. Move such descriptors to "sigs" so the resolver sees none.
     for name in [n for n, d in doc.get("symbols", {}).items() if isinstance(d, dict) and "sig" in d and "find" not in d]:
         doc.setdefault("sigs", {})[name] = doc["symbols"].pop(name)["sig"]
-    syms, consts, feats = Resolver(Image(a.exe), doc).run()
+    img = Image(a.exe)
+    res = Resolver(img, doc)
+    syms, consts, feats = res.run()
     bad = 0
     for n, r in syms.items():
         if r["ok"]:
@@ -269,8 +279,11 @@ def main():
                   f"{e['why']}")
     sigs, sig_bad = check_sigs(doc, syms, a.exe, a.fptool)
     bad += sig_bad
+    sites, site_bad = check_sites(doc, res, syms, consts, a.exe, a.fptool)
+    bad += site_bad
     if a.json:
-        Path(a.json).write_text(json.dumps({"symbols": syms, "constants": consts, "features": feats, "sigs": sigs}, indent=2))
+        Path(a.json).write_text(json.dumps({"symbols": syms, "constants": consts, "features": feats, "sigs": sigs,
+                                            "sites": sites}, indent=2))
     return 1 if bad else 0
 
 
@@ -327,6 +340,241 @@ def check_sigs(doc, syms, exe, fptool):
         fpr = r.get("fingerprint", {})
         print(f"  {'ok' if ok else 'FAIL'}  sig {name}: {r['verdict']}: {r.get('text', '')}"
               + (f"  [passes {','.join(fpr.get('passes', []))}; ret {fpr.get('ret')}; {fpr.get('insns')} insns]" if fpr else ""))
+    return results, bad
+
+
+SITE_OPERAND = re.compile(r"\[(r[a-z0-9]+)([+-])(?:0x([0-9a-fA-F]+)|\{([^{}\[\]: ]+)(?::s(8|32))?\})\]")
+GPRS = ("rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15")
+
+
+def site_blocks(doc):
+    """symbol -> its site block: "site" in the symbol's entry, or the file's "sites" section. A name in both is an
+    error."""
+    out, twice = {}, []
+    for name, d in doc.get("symbols", {}).items():
+        if isinstance(d, dict) and "site" in d:
+            out[name] = d["site"]
+    for name, site in doc.get("sites", {}).items():
+        if name in out:
+            twice.append(name)
+        out[name] = site
+    return out, twice
+
+
+def site_operands(block):
+    """Every operand a site block names: reads, writes and pins, in order, once each."""
+    out = []
+    for key in ("reads", "writes", "pins"):
+        sec = block.get(key, {})
+        for name in (sec if isinstance(sec, list) else list(sec)):
+            if name not in out:
+                out.append(name)
+    return out
+
+
+def site_constants(block):
+    return sorted({m.group(4) for op in site_operands(block) for m in [SITE_OPERAND.fullmatch(op)] if m and m.group(4)})
+
+
+class Pdata:
+    """The exe's exception table: rva -> the begin of the entry that holds it (the site pass's anchor, like the core's
+    hooks::fp::pdata_part)."""
+
+    def __init__(self, img):
+        import bisect
+        self.bisect = bisect
+        va, size = img.sections.get(".pdata", (0, 0))
+        rows = [struct.unpack_from("<III", img.img, va + i) for i in range(0, size - 11, 12)]
+        self.rows = sorted((b, e) for b, e, _u in rows if b and e > b)
+        self.begins = [b for b, _e in self.rows]
+
+    def begin(self, rva):
+        i = self.bisect.bisect_right(self.begins, rva) - 1
+        if i >= 0 and self.rows[i][0] <= rva < self.rows[i][1]:
+            return self.rows[i][0]
+        return None
+
+
+def _md():
+    import capstone
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+    md.detail = True
+    return md
+
+
+def _reg64(md, reg):
+    """capstone register id -> its 64-bit GPR name or xmmN (ymm/zmm count as their xmm), else None."""
+    if not reg:
+        return None
+    n = md.reg_name(reg)
+    for g in GPRS:
+        if n == g:
+            return g
+    alias = {"eax": "rax", "ax": "rax", "al": "rax", "ah": "rax", "ecx": "rcx", "cx": "rcx", "cl": "rcx", "ch": "rcx",
+             "edx": "rdx", "dx": "rdx", "dl": "rdx", "dh": "rdx", "ebx": "rbx", "bx": "rbx", "bl": "rbx", "bh": "rbx",
+             "esp": "rsp", "sp": "rsp", "spl": "rsp", "ebp": "rbp", "bp": "rbp", "bpl": "rbp", "esi": "rsi",
+             "si": "rsi", "sil": "rsi", "edi": "rdi", "di": "rdi", "dil": "rdi"}
+    if n in alias:
+        return alias[n]
+    m = re.fullmatch(r"(r(?:8|9|1[0-5]))[dwb]?", n)
+    if m:
+        return m.group(1)
+    m = re.fullmatch(r"[xyz]mm(\d+)", n)
+    if m and int(m.group(1)) < 16:
+        return f"xmm{m.group(1)}"
+    return None
+
+
+def pin_violations(img, pdata, res, name, block, consts, with_operand=False):
+    """The pins rule for one site block on this exe: for every strategy of the symbol whose pattern matches once, the
+    instructions inside the match that use a pinned operand (every operand of the block: reads, writes, pins) must have
+    no "??" over that operand's encoding. -> [text]"""
+    import capstone
+    from capstone import x86 as X
+    pins = {}
+    for op in site_operands(block):
+        if op == "flags":
+            continue
+        m = SITE_OPERAND.fullmatch(op)
+        if m:
+            if m.group(4):
+                c = consts.get(m.group(4), {})
+                if not c.get("ok"):
+                    continue
+                disp = c["value"]
+                bits = int(m.group(5) or 0)
+                if bits:
+                    disp &= (1 << bits) - 1
+                    disp -= (1 << bits) if disp >> (bits - 1) else 0
+            else:
+                disp = int(m.group(3), 16)
+            pins[op] = ("slot", m.group(1), -disp if m.group(2) == "-" else disp, m.group(4))
+        else:
+            pins[op] = ("reg", op, None, None)
+    defn = res.doc["symbols"].get(name)
+    if not pins or not isinstance(defn, dict):
+        return []
+    md = _md()
+    out = []
+    for i, f in enumerate(defn.get("find", [])):
+        lo, hi = res.text_lo, res.text_hi
+        if "scope" in f:
+            scope = res.symbols.get(f["scope"]["symbol"], {})
+            if not scope.get("ok"):
+                continue
+            lo = scope["rva"]
+            hi = min(res.text_hi, lo + f["scope"]["size"])
+        rx, holes, length = parse(f["pattern"])
+        hits = res.scan(rx, lo, hi)
+        if len(hits) != 1:
+            continue
+        at = hits[0]
+        # what each pattern byte is: a literal, "??" or a typed hole (its name)
+        kinds = []
+        for tok in re.findall(r"\{[^}]+\}|\?\?|\?|[0-9A-Fa-f]{2}", f["pattern"]):
+            h = HOLE.fullmatch(tok)
+            if h:
+                kinds.extend([("hole", h.group(1))] * WIDTH[h.group(2)])
+            elif tok.startswith("?"):
+                kinds.append(("wild", None))
+            else:
+                kinds.append(("lit", None))
+        anchor = pdata.begin(at)
+        if anchor is None or at - anchor > 0x10000:
+            anchor = at
+        a, end = anchor, at + length
+        while a < end:
+            ins = next(md.disasm(bytes(img.img[a:a + 16]), a, 1), None)
+            if ins is None:
+                break
+            if a >= at and a + ins.size <= end and ins.mnemonic != "nop":  # a multi-byte nop's operands are padding
+                disp_off = ins.disp_offset or 0
+                imm_off = ins.imm_offset or 0
+                head = disp_off or imm_off or ins.size            # prefixes, REX, opcode, ModRM, SIB
+                disp_end = (imm_off or ins.size) if disp_off else 0
+                used = {}
+                for o in ins.operands:
+                    if o.type == X.X86_OP_REG:
+                        r = _reg64(md, o.reg)
+                        if r:
+                            used.setdefault(("reg", r), []).append("reg")
+                    elif o.type == X.X86_OP_MEM:
+                        b, ix = _reg64(md, o.mem.base), _reg64(md, o.mem.index)
+                        for r in (b, ix):
+                            if r:
+                                used.setdefault(("reg", r), []).append("mem")
+                        if b and not ix:
+                            used.setdefault(("slot", b, o.mem.disp), []).append("slot")
+                for op, (kind, reg, disp, _const) in pins.items():
+                    if kind == "reg" and ("reg", reg) in used:
+                        idx = range(0, head)
+                    elif kind == "slot" and ("slot", reg, disp) in used:
+                        idx = list(range(0, head)) + list(range(disp_off, disp_end))
+                    else:
+                        continue
+                    bad = []
+                    for k in idx:
+                        pk = a - at + k
+                        # "??" only: a typed hole is a capture, the service gets the value and checks what it relies on
+                        if pk < len(kinds) and kinds[pk][0] == "wild":
+                            bad.append(k)
+                    if bad:
+                        text = f"{ins.mnemonic} {ins.op_str}".strip()
+                        v = (f"{name}.find[{i}] has a wildcard over {op} in `{text}` (rva {a:#x}, pattern bytes "
+                             f"{', '.join(str(a - at + k) for k in bad)})")
+                        out.append((v, op) if with_operand else v)
+            a += ins.size
+    return out
+
+
+def check_sites(doc, res, syms, consts, exe, fptool):
+    """Prints one line per site contract and one per pins-rule failure. Without --fptool only the symbol's resolution
+    is checked; with it the contract is compared with the code around the site by the core's own pass. Returns
+    (results, number of failures)."""
+    blocks, twice = site_blocks(doc)
+    bad = len(twice)
+    for name in twice:
+        print(f"FAIL  site {name}: two site blocks")
+    results = {}
+    if not blocks:
+        return results, bad
+    pdata = Pdata(res.img)
+    request = {"sites": {}}
+    for name, block in blocks.items():
+        r = syms.get(name)
+        if not r or not r.get("ok") or "rva" not in r:
+            results[name] = {"verdict": "unresolved"}
+            print(f"  --  site {name}: the symbol is not resolved on this exe (counted above)")
+            continue
+        accepted = block.get("wildcards", {}) if isinstance(block.get("wildcards"), dict) else {}
+        for v, op in pin_violations(res.img, pdata, res, name, block, consts, with_operand=True):
+            if op in accepted:
+                print(f"  ok  pin {v} (accepted: {accepted[op]})")
+                continue
+            print(f"FAIL  pin {v}")
+            results.setdefault(name, {}).setdefault("pins", []).append(v)
+            bad += 1
+        values = {c: consts[c]["value"] for c in site_constants(block) if consts.get(c, {}).get("ok")}
+        request["sites"][name] = {"rva": r["rva"], "site": block, "constants": values}
+    if not fptool:
+        for name in request["sites"]:
+            results.setdefault(name, {})["verdict"] = "not checked"
+            print(f"  --  site {name}: resolved; not compared with the code (no --fptool)")
+        return results, bad
+    import subprocess
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+        json.dump(request, f)
+        f.flush()
+        done = subprocess.run([fptool, exe, f.name], capture_output=True, text=True)
+    if done.returncode != 0:
+        print(f"FAIL  kiln-fptool: {done.stderr.strip()}")
+        return results, bad + 1
+    for name, r in json.loads(done.stdout).get("sites", {}).items():
+        results.setdefault(name, {}).update(r)
+        ok = r["verdict"] == "match"
+        bad += not ok
+        print(f"  {'ok' if ok else 'FAIL'}  site {name}: {r['verdict']}: {r.get('text', '')}")
     return results, bad
 
 

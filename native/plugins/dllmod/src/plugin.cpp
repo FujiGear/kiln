@@ -566,10 +566,12 @@ void KILN_CALL on_ready(void*) {
         write_status();
         return;
     }
-    g_bind = binding_for(bi.exe_sha256);
+    // the binding this exe's build record selects (package.h; "qualified": "dllmod.binding")
+    g_bind = binding_for([](const std::string& f) { return H.api->feature && H.api->feature(KilnStr{f.data(), f.size()}); });
     if (!g_bind) {
         const std::string why = "mods for Enshrouded ModLoader are made for client build 26430625 (enshrouded.exe 5d9ef2f1), "
-                                "and this game is " + g_build + ": Kiln starts none of them on it";
+                                "and the build record of this game (" + g_build + ") qualifies Kiln's binding for none: Kiln "
+                                "starts none of them on it";
         mark_waiting("skipped", why);
         set_status("unsupported", why);
         if (any) H.logf(KILN_LOG_WARN, "%s", why.c_str());

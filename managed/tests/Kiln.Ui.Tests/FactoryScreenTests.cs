@@ -23,10 +23,17 @@ public sealed class FactoryScreenTests : IDisposable
     private static IDisposable AddPanel(CraftingPanelOptions options) =>
         (IDisposable)Crafting.GetMethod("AddPanel", Any)!.Invoke(null, [(UiText)"test", (Action<UiDraw, CraftingScreen>)((_, _) => { }), options])!;
 
-    public FactoryScreenTests() => UiNative.ScreenTargetOverride = () => 12205;
+    private readonly IKilnBackend _previous = Backend.Current;
+
+    public FactoryScreenTests()
+    {
+        Backend.Current = new FakeUi.HudReflectionBackend(_previous, FakeUi.FakeHudTypes.Default);
+        UiNative.ScreenTargetOverride = () => 12205;
+    }
 
     public void Dispose()
     {
+        Backend.Current = _previous;
         UiNative.ScreenTargetOverride = null;
         ScreenChanged(GameScreen.None, GameScreen.None);
     }

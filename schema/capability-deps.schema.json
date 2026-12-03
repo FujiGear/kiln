@@ -248,6 +248,14 @@
                 },
                 "description": "\"<file>:<line> <value>\": a game offset, size, enum number or build list compiled into Kiln, with no per-build source."
               },
+              "engineProfile": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Runtime engine-profile sections the write depends on, validated for the exact executable; since 0.2.0-dev.32.15."
+              },
               "at": {
                 "$ref": "#/$defs/fileLine"
               }

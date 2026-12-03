@@ -1208,6 +1208,27 @@ class Records(unittest.TestCase):
             self.assertEqual(len(problems), 1, problems)
             self.assertIn("provenBy", problems[0])
 
+    def test_carry_records_enable_only_known_read_only_rows(self):
+        t = Tree()
+        self.addCleanup(t.close)
+        t = self.tree_with_record(regmapDigest=rc.common_digest(t.root), provenBy="carry", rows={"things.size": "unproven"})
+        self.assertEqual(rc.record_problems(t.root), [])
+        recpath = t.root / "regmap" / "server" / f"{'ab' * 32}.json"
+        rec = json.loads(recpath.read_text())
+        for row in ("things.size", "missing.field"):
+            rec["rows"] = {row: "ok"}
+            recpath.write_text(json.dumps(rec))
+            problems = rc.record_problems(t.root)
+            self.assertTrue(any("static carry cannot prove" in p for p in problems), problems)
+        common = t.root / "regmap" / "common" / "things.json"
+        mapping = json.loads(common.read_text())
+        mapping["rows"]["size"]["backend"] = "none"
+        common.write_text(json.dumps(mapping))
+        rec["rows"] = {"things.size": "ok"}
+        rec["regmapDigest"] = rc.common_digest(t.root)
+        recpath.write_text(json.dumps(rec))
+        self.assertEqual(rc.record_problems(t.root), [])
+
     def test_an_unverified_record_enables_nothing_and_passes(self):
         t = self.tree_with_record(verified=False, regmapDigest="00" * 32)
         self.assertEqual(rc.record_problems(t.root), [])

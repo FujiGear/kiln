@@ -1,0 +1,249 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Mid-link site contracts of ui-core-client (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "ui/ActionHint": {
+      "reads": {
+        "rcx": [
+          "entry"
+        ]
+      }
+    },
+    "ui/ActionHintCopied": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rax-?]",
+          "lea rbp, [rsp-?]"
+        ],
+        "[rbp+{ui/hint.copy}]": [
+          "lea rcx, [rbp+{ui/hint.copy}]"
+        ]
+      }
+    },
+    "ui/ActionHints": {
+      "reads": {
+        "rcx": [
+          "entry"
+        ]
+      },
+      "writes": {
+        "rcx": [
+          "use: mov r12, rcx"
+        ]
+      }
+    },
+    "ui/DetailAfterStats": {
+      "reads": {
+        "r15": [
+          "mov r15, rax"
+        ]
+      }
+    },
+    "ui/DetailBarDraw": {
+      "reads": {
+        "rcx": [
+          "lea rcx, [rbp+?]"
+        ],
+        "rdi": [
+          "mov rdi, rcx"
+        ]
+      }
+    },
+    "ui/DetailContentEnd": {
+      "reads": {
+        "r15": [
+          "mov r15, rax"
+        ]
+      }
+    },
+    "ui/EntityNpcGate": {
+      "reads": {
+        "r15": [
+          "mov r15, qword [r15+?]"
+        ],
+        "rcx": [
+          "add rcx, ?"
+        ]
+      }
+    },
+    "ui/EntityScreenMerge": {
+      "reads": {
+        "rsi": [
+          "mov rsi, qword [rbp+?]"
+        ]
+      }
+    },
+    "ui/GemForgeAffordSlot": {
+      "comment": "Two shapes (one strategy each). Client 26430625 (find[0]): on_price reads r13, r10d (the material) and esi (the count) and writes esi; since client 27054636 (find[1], 0.2.0-dev.32.14) on_price_counted reads r13 and eax (the UiAvailableCount call's return) and writes eax. A contract names the same operands on every build, so it measures r13, the state both shapes read (set at the function's entry, outside the patterns); r10, rsi and rax are pins instead: each strategy keeps them in literal bytes (find[0]: cmp [r9+rdx*8+8], r10d; add esi, [r9+rdx*8+0x10]; then cmp esi, r15d; find[1]: mov ecx, eax; call UiAvailableCount; then cmp eax, r15d), and kiln.ui_values tells the shapes apart by the call in the exe file before the site",
+      "reads": {
+        "r13": [
+          "mov r13, rcx"
+        ]
+      },
+      "pins": [
+        "r10",
+        "rsi",
+        "rax"
+      ]
+    },
+    "ui/GemForgeAffordUpgrade": {
+      "comment": "Two shapes (one strategy each). Client 26430625 (find[0]): on_price reads r13, r10d (the material) and esi (the count) and writes esi; since client 27054636 (find[1], 0.2.0-dev.32.14) on_price_counted reads r13 and eax (the UiAvailableCount call's return) and writes eax. A contract names the same operands on every build, so it measures r13, the state both shapes read (set at the function's entry, outside the patterns); r10, rsi and rax are pins instead: each strategy keeps them in literal bytes (find[0]: cmp [r9+rdx*8+8], r10d; add esi, [r9+rdx*8+0x10]; then cmp esi, r15d; find[1]: mov ecx, eax; call UiAvailableCount; then cmp eax, r15d), and kiln.ui_values tells the shapes apart by the call in the exe file before the site",
+      "reads": {
+        "r13": [
+          "mov r13, rcx"
+        ]
+      },
+      "pins": [
+        "r10",
+        "rsi",
+        "rax"
+      ]
+    },
+    "ui/GemForgeCarrierMask": {
+      "reads": {
+        "[rsp+{ui/gemforge.carrierMask}]": [
+          "mov dword [rsp+{ui/gemforge.carrierMask}], ?"
+        ]
+      }
+    },
+    "ui/GemForgeEnd": {
+      "reads": {
+        "rdi": [
+          "mov rdi, rax"
+        ]
+      }
+    },
+    "ui/GemForgeSelectResolve": {
+      "comment": "The selected view is the captured slot ui/gemforge.selectedView (rbp-0x20 on client 26430625, rbp-0x10 since 27054636): the found path's first 16-byte store there (movaps) holds the view's item (ui/view.item 0x8 on every build), which on_resolve reads; the slot's next access behind the site in code order is a 16-byte store as well. Since 0.2.0-dev.32.14 (gcx-gemforge) the feature is on on clients 27054636, 27063612 and 27093864, so the contract holds on all four clients.",
+      "reads": {
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "rdi": [
+          "mov rdi, rax"
+        ],
+        "[rbp+{ui/gemforge.selectedView:s8}]": [
+          "movaps xmmword [rbp+{ui/gemforge.selectedView}], xmm0"
+        ]
+      },
+      "writes": {
+        "rcx": [
+          "use: call rel"
+        ],
+        "[rbp+{ui/gemforge.selectedView:s8}]": [
+          "kill: movaps xmmword [rbp+{ui/gemforge.selectedView}], xmm0"
+        ]
+      }
+    },
+    "ui/GemForgeWeaponsMask": {
+      "reads": {
+        "[rsp+{ui/gemforge.weaponsMask}]": [
+          "mov dword [rsp+{ui/gemforge.weaponsMask}], ?"
+        ]
+      }
+    },
+    "ui/HeldItemCapture": {
+      "comment": "rbx is the held stack's NetworkFuel or null, tested right at the site on every build: a call's result on 26430625 (mov rbx, rax), loaded through it from 27054636 (mov rbx, [rax]). The pide slot is stored from rdi on 26430625 and from rcx later (ui_values_update.cpp).",
+      "reads": {
+        "rbx": [
+          "mov rbx, rax",
+          "mov rbx, qword [rax]"
+        ],
+        "rsi": [
+          "mov rsi, qword [rbp+?]"
+        ],
+        "[rsp+{ui/held.pide_stack}]": [
+          "mov qword [rsp+{ui/held.pide_stack}], rdi",
+          "mov qword [rsp+{ui/held.pide_stack}], rcx"
+        ]
+      }
+    },
+    "ui/HudMenuCloseTest": {
+      "reads": {
+        "rbx": [
+          "or bl, al"
+        ]
+      },
+      "writes": {
+        "rbx": [
+          "use: test bl, bl"
+        ]
+      }
+    },
+    "ui/HudMenuTabRead": {
+      "reads": {
+        "rcx": [
+          "cmovnz rcx, rax"
+        ]
+      }
+    },
+    "ui/LootLogXpDrawCall": {
+      "reads": {
+        "rcx": [
+          "mov rcx, r15"
+        ]
+      }
+    },
+    "ui/LootLogXpUpdateCall": {
+      "reads": {
+        "rcx": [
+          "mov rcx, r15"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "kill: call rel"
+        ]
+      }
+    },
+    "ui/MapCenteringOpen": {
+      "reads": {
+        "[rsp+{map/centering.scope}]": [
+          "lea rcx, [rsp+{map/centering.scope}]"
+        ]
+      }
+    },
+    "ui/MapHoverRead": {
+      "reads": {
+        "rcx": [
+          "entry"
+        ]
+      }
+    },
+    "ui/NativeTextLineBody": {
+      "reads": {
+        "rbx": [
+          "mov rbx, rdx"
+        ]
+      }
+    },
+    "ui/PlayerUiPlayCapture": {
+      "reads": {
+        "rsi": [
+          "mov rsi, qword [rbp+?]"
+        ]
+      }
+    },
+    "ui/SlotBarDraw": {
+      "reads": {
+        "rcx": [
+          "lea rcx, [rbp+?]"
+        ],
+        "rbx": [
+          "mov rbx, qword [r15]"
+        ]
+      }
+    },
+    "ui/SlotGeometry": {
+      "reads": {
+        "r15": [
+          "mov r15, rcx"
+        ],
+        "rax": [
+          "call rel"
+        ]
+      }
+    }
+  }
+}

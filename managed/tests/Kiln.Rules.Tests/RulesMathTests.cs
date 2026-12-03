@@ -16,6 +16,9 @@ public class RulesMathTests
     private const string CreativeNote =
         "// Steered glider off: \"glideSteer\": null, or delete its block (the glide is then the plane path); for every player: " +
         "\"allowGlideSteer\": false in rules.json.\n";
+    private const string AltarRemovalNote =
+        "// Active altar pickup/dismantle off: \"ignoreActiveAltarRemovalInhibitors\": false, or delete it; for every player: " +
+        "\"allowIgnoreActiveAltarRemovalInhibitors\": false in rules.json.\n";
     private const string Dev14Preset = PresetHeader + """
         {
           "flyAnywhere": true,
@@ -220,7 +223,7 @@ public class RulesMathTests
         var n = e.Native;
         Assert.Equal(RulesNative.FlyAnywhere | RulesNative.BuildOutsideBases | RulesNative.IgnoreNoBuildZones | RulesNative.IgnoreEnemies |
                      RulesNative.IgnoreShroud | RulesNative.ShroudFreeze | RulesNative.GlideUnlimited | RulesNative.GlideBoost |
-                     RulesNative.GlideSteer, n.Flags);
+                     RulesNative.GlideSteer | RulesNative.IgnoreActiveAltarRemoval, n.Flags);
         Assert.Equal(85f, n.GlideSteerLimit);  // since dev.24 the glider's own nose is steered, up to 85 degrees
         Assert.Equal(0f, n.BuildCost);
         Assert.Equal(0f, n.GlideSink);
@@ -352,11 +355,12 @@ public class RulesMathTests
             var earlier = PlayerRules.Creative with
             {
                 FreezeShroudTimer = null, UnlimitedGliding = null, GlideSink = null, GlideBoost = null, GlideSteer = null,
+                IgnoreActiveAltarRemovalInhibitors = null,
             };
             File.WriteAllText(file, Dev14Preset);
             var got = RulesPresets.Get("creative");
             Assert.Equal(PlayerRules.Creative, got);
-            Assert.Equal(0x21dfu, Combine(got!).Native.Flags);  // + GLIDE_STEER since dev.24
+            Assert.Equal(0x21dfu | RulesNative.IgnoreActiveAltarRemoval, Combine(got!).Native.Flags);  // + altar removal since dev.32.15
             // the file is this version's now, and stays the owner's once edited
             Assert.Equal(PlayerRules.Creative, PlayerRules.FromJson(File.ReadAllText(file)));
             File.WriteAllText(file, (earlier with { DigDamage = 10 }).ToJson());
@@ -425,7 +429,7 @@ public class RulesMathTests
             Assert.Equal(edited, File.ReadAllText(file));
             File.Delete(file);
             var created = RulesPresets.WriteDefault("creative", PlayerRules.Creative, file);
-            Assert.Equal(PresetHeader + CreativeNote + PlayerRules.Creative.ToJson().Replace("\r\n", "\n") + "\n", created);  // LF on every OS
+            Assert.Equal(PresetHeader + CreativeNote + AltarRemovalNote + PlayerRules.Creative.ToJson().Replace("\r\n", "\n") + "\n", created);  // LF on every OS
             Assert.Equal(created, File.ReadAllText(file));
         }
         finally

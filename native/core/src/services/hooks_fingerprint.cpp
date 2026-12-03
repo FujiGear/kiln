@@ -3,6 +3,7 @@
 #include "hooks_fingerprint.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -939,6 +940,621 @@ Entry entry_of(const Pdata& p, uint64_t rva, int before, uint64_t* function) {
     }
     if (aligned && (before == 0xCC || before == 0xC3)) return Entry::Leaf;
     return Entry::Between;
+}
+
+
+bool pdata_part(const Pdata& p, uint64_t rva, uint64_t* begin, uint64_t* end) {
+    *begin = 0;
+    *end = UINT64_MAX;
+    if (!p.table || !p.count) return false;
+    size_t lo = 0, hi = p.count;
+    while (lo < hi) {
+        const size_t mid = (lo + hi) / 2;
+        if (rd32(p.table + mid * 12) > rva) hi = mid;
+        else lo = mid + 1;
+    }
+    if (lo < p.count) *end = rd32(p.table + lo * 12);
+    if (lo == 0) return false;
+    const uint8_t* e = p.table + (lo - 1) * 12;
+    // kiln-game-value: not a game value: the PE format's RUNTIME_FUNCTION (BeginAddress, EndAddress)
+    const uint32_t b = rd32(e), x = rd32(e + 4);
+    if (rva < x) {
+        *begin = b;
+        *end = x;
+        return true;
+    }
+    *begin = x;
+    return false;
+}
+
+// ---- mid-link site contracts (hooks_fingerprint.h) ----
+namespace {
+
+const char* const kGprNames[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
+                                   "r8",  "r9",  "r10", "r11", "r12", "r13", "r14", "r15"};
+constexpr int kXmm = 16;  // site register numbers: 0-15 general registers, kXmm + n = xmm n
+constexpr int kRcx = 1, kRdx = 2, kRbx = 3, kRbp = 5, kRsi = 6, kRdi = 7, kR8 = 8, kR9 = 9;
+constexpr ZydisAccessedFlagsMask kStatusFlags = ZYDIS_CPUFLAG_CF | ZYDIS_CPUFLAG_PF | ZYDIS_CPUFLAG_AF |
+                                                ZYDIS_CPUFLAG_ZF | ZYDIS_CPUFLAG_SF | ZYDIS_CPUFLAG_OF;
+
+// A register's site number (any width; ymm/zmm count as their xmm), or -1.
+int site_reg(ZydisRegister r) {
+    if (r >= ZYDIS_REGISTER_XMM0 && r <= ZYDIS_REGISTER_XMM15) return kXmm + (r - ZYDIS_REGISTER_XMM0);
+    if (r >= ZYDIS_REGISTER_YMM0 && r <= ZYDIS_REGISTER_YMM15) return kXmm + (r - ZYDIS_REGISTER_YMM0);
+    if (r >= ZYDIS_REGISTER_ZMM0 && r <= ZYDIS_REGISTER_ZMM15) return kXmm + (r - ZYDIS_REGISTER_ZMM0);
+    return gpr_index(r);
+}
+// Win64: what a call leaves undefined (rax rcx rdx r8-r11, xmm0-5), what it takes (rcx rdx r8 r9, xmm0-3) and what a
+// function keeps for its caller (rbx rbp rsi rdi r12-r15, xmm6-15; rsp).
+bool call_writes(int r) { return (r >= 0 && r < 16 && (kVolatile & (1u << r))) || (r >= kXmm && r < kXmm + 6); }
+bool call_reads(int r) { return r == kRcx || r == kRdx || r == kR8 || r == kR9 || (r >= kXmm && r < kXmm + 4); }
+bool ret_reads(int r) {
+    return r == 0 || r == kXmm || r == kRbx || r == kRsp || r == kRbp || r == kRsi || r == kRdi || (r >= 12 && r < 16) ||
+           (r >= kXmm + 6 && r < kXmm + 16);
+}
+
+std::string signed_hex(int64_t v) {
+    return v < 0 ? "-" + hex(static_cast<uint64_t>(0) - static_cast<uint64_t>(v)) : "+" + hex(static_cast<uint64_t>(v));
+}
+
+bool parse_operand(const std::string& name, SiteOperand* out, std::string* error) {
+    *out = SiteOperand{};
+    out->name = name;
+    if (name == "flags") {
+        out->kind = SiteKind::Flags;
+        return true;
+    }
+    auto gpr = [](std::string_view n) {
+        for (int i = 0; i < 16; ++i)
+            if (n == kGprNames[i]) return i;
+        return -1;
+    };
+    if (const int g = gpr(name); g >= 0) {
+        out->reg = g;
+        return true;
+    }
+    if (name.size() > 3 && name.compare(0, 3, "xmm") == 0) {
+        const std::string n = name.substr(3);
+        if (n.size() <= 2 && std::all_of(n.begin(), n.end(), [](char ch) { return ch >= '0' && ch <= '9'; }) &&
+            (n.size() == 1 || n[0] != '0')) {
+            const int x = std::stoi(n);
+            if (x < 16) {
+                out->reg = kXmm + x;
+                return true;
+            }
+        }
+    }
+    // [base+0x58], [base-0x10], [base+{constant}]
+    if (name.size() > 4 && name.front() == '[' && name.back() == ']') {
+        const std::string in = name.substr(1, name.size() - 2);
+        const size_t sign = in.find_first_of("+-");
+        if (sign != std::string::npos) {
+            const int base = gpr(std::string_view(in).substr(0, sign));
+            const std::string rest = in.substr(sign + 1);
+            if (base >= 0 && in[sign] == '+' && rest.size() > 2 && rest.front() == '{' && rest.back() == '}') {
+                out->kind = SiteKind::Slot;
+                out->reg = base;
+                out->constant = rest.substr(1, rest.size() - 2);
+                out->bound = false;
+                for (const auto& [suffix, bits] : {std::pair<std::string_view, int>{":s8", 8}, {":s32", 32}})
+                    if (out->constant.size() > suffix.size() &&
+                        out->constant.compare(out->constant.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                        out->constant.resize(out->constant.size() - suffix.size());
+                        out->sign_bits = bits;
+                        break;
+                    }
+                if (out->constant.find_first_of("{}[]: ") == std::string::npos) return true;
+            } else if (base >= 0 && rest.size() > 2 && rest.compare(0, 2, "0x") == 0 && rest.size() <= 10 &&
+                       std::all_of(rest.begin() + 2, rest.end(), [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)); })) {
+                out->kind = SiteKind::Slot;
+                out->reg = base;
+                const int64_t v = static_cast<int64_t>(std::stoull(rest.substr(2), nullptr, 16));
+                out->disp = in[sign] == '-' ? -v : v;
+                return true;
+            }
+        }
+    }
+    *error = "\"" + name + "\" is no operand a site contract knows (rax..r15, xmm0..xmm15, flags, [<register>+0x<offset>], "
+             "[<register>-0x<offset>], [<register>+{<sigdb constant>}], [<register>+{<sigdb constant>:s8|s32}])";
+    return false;
+}
+
+using sjson = nlohmann::ordered_json;
+
+bool parse_section(const sjson& v, const char* key, bool texts, std::vector<SiteOperand>* out, std::string* error) {
+    auto add = [&](const std::string& name, const sjson* accepted) -> bool {
+        SiteOperand op;
+        if (!parse_operand(name, &op, error)) return false;
+        for (const SiteOperand& o : *out)
+            if (o.name == name) return *error = std::string(key) + " lists " + name + " twice", false;
+        if (accepted) {
+            if (accepted->is_string()) {
+                op.accepted.push_back(accepted->get<std::string>());
+            } else if (accepted->is_array()) {
+                for (const sjson& t : *accepted) {
+                    if (!t.is_string()) return *error = std::string(key) + "." + name + ": texts are strings", false;
+                    op.accepted.push_back(t.get<std::string>());
+                }
+            } else {
+                return *error = std::string(key) + "." + name + ": a text or a list of texts", false;
+            }
+        }
+        out->push_back(std::move(op));
+        return true;
+    };
+    if (v.is_array()) {
+        for (const sjson& n : v)
+            if (!n.is_string() || !add(n.get<std::string>(), nullptr))
+                return error->empty() ? (*error = std::string(key) + ": operand names are strings", false) : false;
+        return true;
+    }
+    if (texts && v.is_object()) {
+        for (auto& [n, t] : v.items())
+            if (!add(n, &t)) return false;
+        return true;
+    }
+    *error = std::string(key) + (texts ? " is an object {operand: [texts]} or a list of operands" : " is a list of operands");
+    return false;
+}
+
+// The instruction as the contract writes it (hooks_fingerprint.h, step 5).
+std::string insn_text(const ZydisDecodedInstruction& in, const ZydisDecodedOperand* ops, const Site& c) {
+    std::string s;
+    if (in.attributes & ZYDIS_ATTRIB_HAS_LOCK) s += "lock ";
+    if (in.attributes & ZYDIS_ATTRIB_HAS_REP) s += "rep ";
+    if (in.attributes & ZYDIS_ATTRIB_HAS_REPE) s += "repe ";
+    if (in.attributes & ZYDIS_ATTRIB_HAS_REPNE) s += "repne ";
+    const char* m = ZydisMnemonicGetString(in.mnemonic);
+    s += m ? m : "?";
+    auto slot_name = [&](int base, int64_t disp) -> const SiteOperand* {
+        for (const auto* list : {&c.reads, &c.writes, &c.pins})
+            for (const SiteOperand& o : *list)
+                if (o.kind == SiteKind::Slot && !o.constant.empty() && o.bound && o.reg == base && o.disp == disp) return &o;
+        return nullptr;
+    };
+    for (uint8_t i = 0; i < in.operand_count_visible; ++i) {
+        const ZydisDecodedOperand& op = ops[i];
+        s += i ? ", " : " ";
+        switch (op.type) {
+            case ZYDIS_OPERAND_TYPE_REGISTER: {
+                const char* r = ZydisRegisterGetString(op.reg.value);
+                s += r ? r : "?";
+                break;
+            }
+            case ZYDIS_OPERAND_TYPE_MEMORY: {
+                if (in.mnemonic != ZYDIS_MNEMONIC_LEA) {
+                    switch (op.size) {
+                        case 8: s += "byte "; break;
+                        case 16: s += "word "; break;
+                        case 32: s += "dword "; break;
+                        case 64: s += "qword "; break;
+                        case 80: s += "tbyte "; break;
+                        case 128: s += "xmmword "; break;
+                        case 256: s += "ymmword "; break;
+                        case 512: s += "zmmword "; break;
+                        default: s += "m" + std::to_string(op.size) + " "; break;
+                    }
+                }
+                if (op.mem.segment == ZYDIS_REGISTER_FS) s += "fs:";
+                if (op.mem.segment == ZYDIS_REGISTER_GS) s += "gs:";
+                s += "[";
+                if (op.mem.base == ZYDIS_REGISTER_RIP) {
+                    s += "rip]";
+                    break;
+                }
+                bool any = false;
+                if (op.mem.base != ZYDIS_REGISTER_NONE) {
+                    s += ZydisRegisterGetString(op.mem.base);
+                    any = true;
+                }
+                if (op.mem.index != ZYDIS_REGISTER_NONE) {
+                    s += std::string(any ? "+" : "") + ZydisRegisterGetString(op.mem.index) + "*" + std::to_string(op.mem.scale);
+                    any = true;
+                }
+                if (op.mem.disp.has_displacement && (op.mem.disp.value != 0 || !any)) {
+                    const SiteOperand* named =
+                        op.mem.index == ZYDIS_REGISTER_NONE ? slot_name(gpr_index(op.mem.base), op.mem.disp.value) : nullptr;
+                    if (named) s += "+{" + named->constant + "}";
+                    else if (any) s += signed_hex(op.mem.disp.value);
+                    else s += hex(static_cast<uint64_t>(op.mem.disp.value));
+                }
+                s += "]";
+                break;
+            }
+            case ZYDIS_OPERAND_TYPE_IMMEDIATE: {
+                if (op.imm.is_relative) {
+                    s += "rel";
+                } else if (op.size >= 64 && in.raw.imm[0].size == 64) {
+                    s += "imm64";  // an absolute address would differ with the load address
+                } else {
+                    uint64_t v = op.imm.value.u;
+                    if (op.size > 0 && op.size < 64) v &= (uint64_t{1} << op.size) - 1;
+                    s += hex(v);
+                }
+                break;
+            }
+            case ZYDIS_OPERAND_TYPE_POINTER: s += "ptr"; break;
+            default: s += "?"; break;
+        }
+    }
+    return s;
+}
+
+bool slot_operand(const ZydisDecodedOperand& op, const SiteOperand& o) {
+    return op.type == ZYDIS_OPERAND_TYPE_MEMORY && op.mem.index == ZYDIS_REGISTER_NONE && op.mem.base != ZYDIS_REGISTER_RIP &&
+           gpr_index(op.mem.base) == o.reg && (op.mem.disp.has_displacement ? op.mem.disp.value : 0) == o.disp;
+}
+
+enum class Access : uint8_t { None, Read, Write };
+
+// How one instruction touches an operand (registers: every operand, hidden ones too; slots: the visible memory
+// operands; flags: the instruction's flag table), with the Win64 call and ret rules of the pass.
+Access access(const ZydisDecodedInstruction& in, const ZydisDecodedOperand* ops, const SiteOperand& o) {
+    const bool call = in.mnemonic == ZYDIS_MNEMONIC_CALL, ret = in.mnemonic == ZYDIS_MNEMONIC_RET;
+    if (o.kind == SiteKind::Flags) {
+        const ZydisAccessedFlags* f = in.cpu_flags;
+        if (f && (f->tested & kStatusFlags)) return Access::Read;
+        if (call || (f && ((f->modified | f->set_0 | f->set_1 | f->undefined) & kStatusFlags))) return Access::Write;
+        return Access::None;
+    }
+    bool read = false, write = false;
+    for (uint8_t i = 0; i < in.operand_count; ++i) {
+        const ZydisDecodedOperand& op = ops[i];
+        if (o.kind == SiteKind::Slot) {
+            if (i >= in.operand_count_visible || !slot_operand(op, o)) continue;
+            if (in.mnemonic == ZYDIS_MNEMONIC_LEA || (op.actions & ZYDIS_OPERAND_ACTION_MASK_READ)) read = true;
+            if (op.actions & ZYDIS_OPERAND_ACTION_MASK_WRITE) write = true;
+            continue;
+        }
+        if (op.type == ZYDIS_OPERAND_TYPE_REGISTER && site_reg(op.reg.value) == o.reg) {
+            if (op.actions & ZYDIS_OPERAND_ACTION_MASK_READ) read = true;
+            if (op.actions & ZYDIS_OPERAND_ACTION_MASK_WRITE) write = true;
+        } else if (op.type == ZYDIS_OPERAND_TYPE_MEMORY &&
+                   (gpr_index(op.mem.base) == o.reg || gpr_index(op.mem.index) == o.reg)) {
+            read = true;
+        }
+    }
+    if (o.kind == SiteKind::Reg) {
+        if (call && call_reads(o.reg)) read = true;
+        if (call && call_writes(o.reg)) write = true;
+        if (ret && ret_reads(o.reg)) read = true;
+    }
+    return read ? Access::Read : write ? Access::Write : Access::None;
+}
+
+// A read operand's definition (step 3): the instruction writes the register (a call: the volatile ones) or the status
+// flags (a call too), or references the slot at all.
+bool defines(const ZydisDecodedInstruction& in, const ZydisDecodedOperand* ops, const SiteOperand& o) {
+    const bool call = in.mnemonic == ZYDIS_MNEMONIC_CALL;
+    if (o.kind == SiteKind::Flags) {
+        const ZydisAccessedFlags* f = in.cpu_flags;
+        return call || (f && ((f->modified | f->set_0 | f->set_1 | f->undefined) & kStatusFlags));
+    }
+    if (o.kind == SiteKind::Slot) {
+        for (uint8_t i = 0; i < in.operand_count_visible; ++i)
+            if (slot_operand(ops[i], o)) return true;
+        return false;
+    }
+    if (call && call_writes(o.reg)) return true;
+    for (uint8_t i = 0; i < in.operand_count; ++i)
+        if (ops[i].type == ZYDIS_OPERAND_TYPE_REGISTER && site_reg(ops[i].reg.value) == o.reg &&
+            (ops[i].actions & ZYDIS_OPERAND_ACTION_MASK_WRITE))
+            return true;
+    return false;
+}
+
+}  // namespace
+
+bool parse_site(std::string_view json_text, Site* out, std::string* error) {
+    *out = Site{};
+    std::string err;
+    sjson v;
+    try {
+        v = sjson::parse(json_text);
+    } catch (const std::exception& e) {
+        if (error) *error = std::string("not JSON: ") + e.what();
+        return false;
+    }
+    if (!v.is_object()) {
+        if (error) *error = "a site block is an object";
+        return false;
+    }
+    for (auto& [k, x] : v.items()) {
+        bool ok = true;
+        if (k == "reads") ok = parse_section(x, "reads", true, &out->reads, &err);
+        else if (k == "writes") ok = parse_section(x, "writes", true, &out->writes, &err);
+        else if (k == "pins") ok = parse_section(x, "pins", false, &out->pins, &err);
+        else if (k == "wildcards") {  // sigdb_check's pins rule: operands a pattern may wildcard, each with its proof
+            ok = x.is_object();
+            if (ok)
+                for (auto& [op, why] : x.items()) {
+                    SiteOperand o;
+                    if (!parse_operand(op, &o, &err)) {
+                        if (error) *error = "wildcards: " + err;
+                        return false;
+                    }
+                    if (!why.is_string() || why.get<std::string>().empty()) ok = false;
+                }
+            if (!ok) err = "wildcards is an object of operand: why its wildcard is safe";
+        } else if (k != "comment")
+            ok = (err = "\"" + k + "\" is not part of a site block (reads, writes, pins, wildcards, comment)", false);
+        if (!ok) {
+            if (error) *error = err;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool bind_site(Site* site, bool (*lookup)(void* ctx, const std::string& name, int64_t* value), void* ctx,
+               std::string* missing) {
+    bool all = true;
+    for (auto* list : {&site->reads, &site->writes, &site->pins})
+        for (SiteOperand& o : *list) {
+            if (o.kind != SiteKind::Slot || o.constant.empty()) continue;
+            int64_t v = 0;
+            if (!lookup || !lookup(ctx, o.constant, &v)) {
+                if (missing && all) *missing = o.constant;
+                all = false;
+                continue;
+            }
+            if (o.sign_bits == 8) v = static_cast<int8_t>(static_cast<uint8_t>(v));
+            if (o.sign_bits == 32) v = static_cast<int32_t>(static_cast<uint32_t>(v));
+            o.disp = v;
+            o.bound = true;
+        }
+    return all;
+}
+
+size_t drop_unbound(Site* site, std::string* names) {
+    size_t n = 0;
+    for (auto* list : {&site->reads, &site->writes, &site->pins})
+        for (auto it = list->begin(); it != list->end();) {
+            if (it->bound) {
+                ++it;
+                continue;
+            }
+            if (names) *names += (names->empty() ? "" : ", ") + it->name;
+            it = list->erase(it);
+            ++n;
+        }
+    return n;
+}
+
+SiteFingerprint compute_site(const Reader& reader, uint64_t site, const Site& c) {
+    SiteFingerprint f;
+    if (!reader.bytes) return f.why = "no code reader", f;
+    for (auto* list : {&c.reads, &c.writes})
+        for (const SiteOperand& o : *list)
+            if (!o.bound) return f.why = "constant " + o.constant + " has no value", f;
+    if (!reader.part)
+        return f.why = "the exe has no exception table, so Kiln cannot tell where the code around the site starts", f;
+    ZydisDecoder dec{};
+    if (!ZYAN_SUCCESS(ZydisDecoderInit(&dec, kMode, ZYDIS_STACK_WIDTH_64))) return f.why = "decoder", f;
+    ZydisDecodedInstruction in{};
+    ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
+    uint8_t buf[16];
+    auto decode = [&](uint64_t a) -> bool {
+        const size_t n = reader.bytes(reader.ctx, a, buf, 15);
+        return n && ZYAN_SUCCESS(ZydisDecoderDecodeFull(&dec, buf, n, &in, ops));
+    };
+    // An unconditional jump out of the code the reader has (`jmp rel32` there, or `jmp qword [rip+0]` with its address
+    // behind it): no compiler writes one inside a function; another module's hook does. Noted for the reason (f.exit).
+    auto note_exit = [&](uint64_t at) {
+        if (f.exit || in.mnemonic != ZYDIS_MNEMONIC_JMP || !in.operand_count_visible) return;
+        uint64_t to = 0;
+        if (ops[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && ops[0].imm.is_relative) {
+            to = at + in.length + static_cast<uint64_t>(ops[0].imm.value.s);
+        } else if (ops[0].type == ZYDIS_OPERAND_TYPE_MEMORY && ops[0].mem.base == ZYDIS_REGISTER_RIP &&
+                   ops[0].mem.index == ZYDIS_REGISTER_NONE && ops[0].mem.disp.value == 0) {
+            uint8_t slot[8];
+            if (reader.bytes(reader.ctx, at + in.length, slot, 8) != 8) return;
+            std::memcpy(&to, slot, 8);
+        } else {
+            return;
+        }
+        uint8_t b = 0;
+        if (reader.bytes(reader.ctx, to, &b, 1) == 0) f.exit = at;
+    };
+    // 1. the anchor
+    uint64_t begin = 0, end = 0, anchor = UINT64_MAX, own = UINT64_MAX;
+    if (reader.part(reader.ctx, site, &begin, &end)) {
+        anchor = own = begin;
+        // A function the compiler split into parts that follow one another (chained entries, each beginning where the
+        // one before it ends, as shrink-wrapping makes them): the code runs on from the earlier parts into the site's,
+        // so the walk starts at the first of them and sees what they set (since 0.2.0-dev.32.15).
+        uint64_t primary = 0, next = 0;
+        if (reader.function && reader.function(reader.ctx, site, &primary, &next))
+            for (uint32_t k = 0; k < kSiteMaxParts && anchor > primary; ++k) {
+                uint64_t b = 0, e = 0, p = 0;
+                if (!reader.part(reader.ctx, anchor - 1, &b, &e) || e != anchor || !reader.function(reader.ctx, b, &p, &next) ||
+                    p != primary)
+                    break;
+                anchor = b;
+            }
+    } else {
+        for (uint64_t a = site & ~uint64_t{15}; a >= begin && site - a <= kSiteLeafReach; a -= 16) {
+            uint8_t b = 0;
+            // kiln-game-value: not a game value: int3 and ret, the bytes a function without unwind data starts behind
+            if (a == begin || (a > 0 && reader.bytes(reader.ctx, a - 1, &b, 1) == 1 && (b == 0xCC || b == 0xC3))) {
+                anchor = a;
+                break;
+            }
+            if (a < 16) break;
+        }
+        if (anchor == UINT64_MAX)
+            return f.why = "the site is in no function of the exe's exception table and no function start was found in the "
+                           "4 KiB before it",
+                   f;
+    }
+    // 2. on to the site; 3. the last definition of each read operand
+    // A definition in a straight run of code (no branch in it) that ends in a ret, an int3 or ud2, or in a jump past the
+    // site or to code that runs straight into a ret (a shared epilogue) cannot reach the site: an epilogue's `pop rdi`,
+    // a branch that sets a register and leaves. It is taken back, and the one before it counts (since 0.2.0-dev.32.15).
+    std::vector<std::vector<uint64_t>> defs;
+    // Whether code from `t` runs straight (no branch) into a ret, int3 or ud2 without passing the site: a shared
+    // epilogue a branch jumps back to. Decodes into its own buffers.
+    auto leaves = [&](uint64_t t) -> bool {
+        ZydisDecodedInstruction ti{};
+        ZydisDecodedOperand tops[ZYDIS_MAX_OPERAND_COUNT];
+        uint8_t tb[16];
+        for (uint32_t k = 0; k < kSiteUseInstructions && t != site; ++k) {
+            const size_t n = reader.bytes(reader.ctx, t, tb, 15);
+            if (!n || !ZYAN_SUCCESS(ZydisDecoderDecodeFull(&dec, tb, n, &ti, tops))) return false;
+            const ZydisInstructionCategory cat = ti.meta.category;
+            if (cat == ZYDIS_CATEGORY_RET || ti.mnemonic == ZYDIS_MNEMONIC_INT3 || ti.mnemonic == ZYDIS_MNEMONIC_UD2) return true;
+            if (cat == ZYDIS_CATEGORY_COND_BR || cat == ZYDIS_CATEGORY_UNCOND_BR) return false;
+            t += ti.length;
+        }
+        return false;
+    };
+    auto walk = [&](uint64_t from) -> std::string {
+        defs.assign(c.reads.size(), {});
+        f.insns = 0;
+        uint64_t a = from, run = from;
+        while (a < site) {
+            if (f.insns >= kSiteMaxInstructions)
+                return "the site is more than " + std::to_string(kSiteMaxInstructions) + " instructions into its code";
+            if (!decode(a)) return "the code " + hex(site - a) + " bytes before the site does not decode";
+            ++f.insns;
+            note_exit(a);
+            for (size_t i = 0; i < c.reads.size(); ++i)
+                if (defines(in, ops, c.reads[i])) defs[i].push_back(a);
+            const ZydisInstructionCategory cat = in.meta.category;
+            bool past = false;
+            if (cat == ZYDIS_CATEGORY_UNCOND_BR && in.operand_count_visible && ops[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE &&
+                ops[0].imm.is_relative) {
+                const uint64_t to = a + in.length + static_cast<uint64_t>(ops[0].imm.value.s);
+                past = to > site || leaves(to);
+            }
+            if (cat == ZYDIS_CATEGORY_RET || past || in.mnemonic == ZYDIS_MNEMONIC_INT3 || in.mnemonic == ZYDIS_MNEMONIC_UD2) {
+                for (auto& d : defs)
+                    while (!d.empty() && d.back() >= run) d.pop_back();
+            }
+            a += in.length;
+            if (cat == ZYDIS_CATEGORY_RET || cat == ZYDIS_CATEGORY_COND_BR || cat == ZYDIS_CATEGORY_UNCOND_BR ||
+                in.mnemonic == ZYDIS_MNEMONIC_INT3 || in.mnemonic == ZYDIS_MNEMONIC_UD2)
+                run = a;
+        }
+        if (a != site)
+            return "the site is not on an instruction boundary: decoding its code from the start, an instruction runs across it";
+        return {};
+    };
+    std::string err = walk(anchor);
+    // the earlier parts do not decode on to the site: from the site's own part (a leaf function has no other start)
+    if (!err.empty() && own != UINT64_MAX && anchor != own) err = walk(anchor = own);
+    if (!err.empty()) return f.why = err, f;
+    f.anchor = anchor;
+    for (size_t i = 0; i < c.reads.size(); ++i)
+        f.reads.push_back(defs[i].empty() ? std::string("entry") : decode(defs[i].back()) ? insn_text(in, ops, c) : "?");
+    // 4. the first use of each write operand
+    for (const SiteOperand& o : c.writes) {
+        std::string text = "none";
+        uint64_t p = site;
+        std::set<uint64_t> seen;
+        for (uint32_t k = 0; k < kSiteUseInstructions; ++k) {
+            if (!decode(p)) {
+                text = "end: the code " + hex(p - site) + " bytes behind the site does not decode";
+                break;
+            }
+            note_exit(p);
+            const Access x = access(in, ops, o);
+            if (x == Access::Read) {
+                text = "use: " + insn_text(in, ops, c);
+                break;
+            }
+            if (x == Access::Write) {
+                text = "kill: " + insn_text(in, ops, c);
+                break;
+            }
+            const ZydisMnemonic m = in.mnemonic;
+            if (m == ZYDIS_MNEMONIC_RET || m == ZYDIS_MNEMONIC_INT3 || m == ZYDIS_MNEMONIC_UD2 || m == ZYDIS_MNEMONIC_HLT ||
+                (m == ZYDIS_MNEMONIC_JMP && !(in.operand_count_visible && ops[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE &&
+                                              ops[0].imm.is_relative))) {
+                text = "end: " + insn_text(in, ops, c);
+                break;
+            }
+            if (m == ZYDIS_MNEMONIC_JMP) {
+                p = p + in.length + static_cast<uint64_t>(ops[0].imm.value.s);
+                if (!seen.insert(p).second) break;
+                continue;
+            }
+            p += in.length;
+        }
+        f.writes.push_back(std::move(text));
+    }
+    f.ok = true;
+    return f;
+}
+
+bool site_text_matches(std::string_view accepted, std::string_view code) {
+    size_t a = 0, b = 0;
+    while (a < accepted.size() && b < code.size()) {
+        if (accepted[a] == '?') {  // one number of the code: 0x and its hex digits
+            if (code.compare(b, 2, "0x") != 0 || b + 2 >= code.size() || !std::isxdigit(static_cast<unsigned char>(code[b + 2])))
+                return false;
+            b += 2;
+            while (b < code.size() && std::isxdigit(static_cast<unsigned char>(code[b]))) ++b;
+            ++a;
+            continue;
+        }
+        if (accepted[a] != code[b]) return false;
+        ++a, ++b;
+    }
+    return a == accepted.size() && b == code.size();
+}
+
+Verdict check_site(const Site& c, const SiteFingerprint& f, std::string* text) {
+    std::string t;
+    if (!f.ok) {
+        if (text) *text = f.why;
+        return Verdict::Unknown;
+    }
+    std::string undeclared, names;
+    auto judge = [&](const std::vector<SiteOperand>& ops, const std::vector<std::string>& got, bool read) -> bool {
+        for (size_t i = 0; i < ops.size() && i < got.size(); ++i) {
+            const SiteOperand& o = ops[i];
+            names += (names.empty() ? "" : ", ") + o.name + (read ? " (read)" : " (written)");
+            if (o.accepted.empty()) {
+                if (undeclared.empty()) undeclared = o.name + " has no accepted text yet; the code has `" + got[i] + "`";
+                continue;
+            }
+            if (std::any_of(o.accepted.begin(), o.accepted.end(),
+                            [&](const std::string& a) { return site_text_matches(a, got[i]); }))
+                continue;
+            std::string want;
+            for (const std::string& a : o.accepted) want += (want.empty() ? "`" : " or `") + a + "`";
+            const std::string has = !read                ? "the code behind the site has `" + got[i] + "`"
+                                    : got[i] == "entry" ? std::string("nothing before the site in its code sets it")
+                                                        : "the code before the site sets it with `" + got[i] + "`";
+            t = o.name + (read ? " (read by the link): " : " (written by the link): ") + has + ", the contract accepts " + want;
+            return false;
+        }
+        return true;
+    };
+    if (!judge(c.reads, f.reads, true) || !judge(c.writes, f.writes, false)) {
+        if (text) *text = t;
+        return Verdict::Mismatch;
+    }
+    if (!undeclared.empty()) {
+        if (text) *text = undeclared;
+        return Verdict::Unknown;
+    }
+    if (text) *text = names.empty() ? "no operands" : names + ": as measured";
+    return Verdict::Match;
+}
+
+std::string site_json(const Site& c, const SiteFingerprint& f) {
+    json j;
+    j["result"] = f.ok ? "ok" : "unknown";
+    if (!f.ok) j["why"] = f.why;
+    j["insns"] = f.insns;
+    if (f.exit) j["exit"] = hex(f.exit);
+    j["reads"] = json::object();
+    j["writes"] = json::object();
+    for (size_t i = 0; i < c.reads.size() && i < f.reads.size(); ++i) j["reads"][c.reads[i].name] = f.reads[i];
+    for (size_t i = 0; i < c.writes.size() && i < f.writes.size(); ++i) j["writes"][c.writes[i].name] = f.writes[i];
+    return j.dump();
 }
 
 }  // namespace kiln::hooks::fp

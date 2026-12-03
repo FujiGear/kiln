@@ -4,7 +4,7 @@
 // that undoes a mod's resource changes. Included inside lua_runtime_test.cpp's main: L, one, two, root, logs, entry.
 {
  // ---- Features() ----
- rt::setGameBuild(1793791052);
+ rt::setGameBuild(1793791052, true);  // its build record qualifies set.game_build (plugin.cpp asks the core)
  must(L,two,R"lua(
  local f=Features()
  assert(f.game_build.compatible and f.game_build.available and f.game_build.reason=='' and f.game_build.label=='Game Build 1793791052')
@@ -27,13 +27,11 @@
  gInWorld=false;
  must(L,two,"local e=Features().events;assert(e.compatible and not e.available and e.reason=='Not in a world you host')");
  gInWorld=true;
- rt::setGameBuild(5);
+ rt::setGameBuild(5);  // no record qualifies it
  must(L,two,"local b=Features().game_build;assert(not b.compatible and b.reason:find('Not tested') and GetGameBuild()==5)");
- rt::setGameBuild(1793791038);must(L,two,"assert(Features().game_build.compatible)");  // the dedicated server builds Kiln's lab runs
- rt::setGameBuild(1796113531);must(L,two,"local b=Features().game_build;assert(b.compatible and b.available and b.reason=='')");
- rt::setGameBuild(1796228137);must(L,two,"local b=Features().game_build;assert(b.compatible and b.available and b.reason=='')");
- rt::setGameBuild(1796113532);must(L,two,"assert(not Features().game_build.compatible)");
- rt::setGameBuild(1793791052);
+ rt::setGameBuild(1796113531, true);must(L,two,"local b=Features().game_build;assert(b.compatible and b.available and b.reason=='')");
+ rt::setGameBuild(1796113531, false);must(L,two,"assert(not Features().game_build.compatible and GetGameBuild()==1796113531)");  // the same stamp, no record
+ rt::setGameBuild(1793791052, true);
  must(L,two,"assert(GetVersion()=='0.2.0')");
 
  // ---- key names (SET 0.2.0's table) ----
@@ -222,7 +220,7 @@
 
  // ---- Hooks.rule on catalog targets ----
  const auto& cat=contracts::catalog();
- contracts::setChecked({{"combat_xp",0,"Untested build",0,&cat[0]},{"hit",0x910000,"",1793791052,&cat[1]}});
+ contracts::setChecked({{"combat_xp",0,"Untested build",&cat[0]},{"hit",0x910000,"",&cat[1]}});
  kset::hooktest::on_stack=[](uintptr_t,size_t){return true;};
  logs.clear();
  must(L,one,R"lua(
@@ -251,7 +249,7 @@
   must(L,one,"Hooks.param(hid,'k',0.25)");assert(land()==-5);
   rules::setPlayer(43);assert(land()==-5);
   // The same target checked out for combat_xp: fields on argument 2, a block with a live param, and a return change.
-  contracts::setChecked({{"combat_xp",0x920000,"",1793791052,&cat[0]},{"hit",0x910000,"",1793791052,&cat[1]}});
+  contracts::setChecked({{"combat_xp",0x920000,"",&cat[0]},{"hit",0x910000,"",&cat[1]}});
   must(L,one,"tid=Hooks.rule{name='tougher foes',target='combat_xp',when={{arg=2,field='isSet',eq=true}},set={{arg=2,field='level',add=5}}}");
   struct{uint32_t level;bool isSet;} victim{10,true};
   auto xp=[&](uint64_t players){KilnRegisters r{};r.rcx=20;r.rdx=reinterpret_cast<uintptr_t>(&victim);r.r9=players;fire(0x920000,r);return r;};

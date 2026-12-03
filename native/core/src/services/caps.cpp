@@ -1240,7 +1240,7 @@ void holds_changed() {
     }
 }
 
-// Since 0.2.0-dev.32.14: sigdb held these core features for the session (sigdb::hold_at: kiln.hooks refused an entry
+// Since 0.2.0-dev.32.15: sigdb held these core features for the session (sigdb::hold_at: kiln.hooks refused an entry
 // detour on a symbol they name). Their rows follow (feature_verdict reads the hold). Before core_rows there are no rows
 // yet, and core_rows reads the holds when it builds them. Any thread.
 void features_changed(const std::vector<std::string>& names) {

@@ -15,8 +15,9 @@
 # Env: SOURCE_DATE_EPOCH, KILN_GIT, KILN_RELEASE_BUILD (release.sh's), RELEASE_WORK (release.sh's $work: the path maps),
 # XWIN_ROOT (default ~/.cache/cargo-xwin/xwin), KILN_REMOTE_HOST (default kiln-win1); win1's slots as remote-win1.sh.
 # KILN_NATIVE_TEST_SUITE: unset = the DLL build above; items = tests/run.sh's Windows runs, items-received = its focused
-# received hook test, hooks = kiln.hooks' registry tests (hooks_v2_test in its four modes and hooks_typed_test, the runs
-# native/core/tests/test-hooks-v2.sh and test-hooks-typed.sh make under Wine; 10 minutes each), apis = full managed
+# received hook test, hooks = kiln.hooks' registry tests (hooks_v2_test in its four modes, hooks_typed_test, hooks_gate_test and
+# sf_host_chain_test, the runs native/core/tests/test-hooks-v2.sh, test-hooks-typed.sh, test-hooks-gate.sh and
+# native/plugins/shroudforge/tests/test-host-chain.sh make under Wine; 10 minutes each), apis = full managed
 # build + gen-apis --check, apis-generate = regenerate (returned under RWORK/generated/). Test/generator modes do not
 # return DLLs; successful runs are marked by RWORK/ok.
 set -euo pipefail
@@ -57,7 +58,7 @@ case "$test_suite" in
     [[ ${#targets[@]} -gt 0 && ${targets[0]} == items-move-test ]] || { say "cannot read items test targets"; exit 2; }
     ;;
   items-received) targets=(items-move-test) ;;
-  hooks) targets=(hooks_v2_test hooks_typed_test) ;;
+  hooks) targets=(hooks_v2_test hooks_typed_test hooks_gate_test sf_host_chain_test) ;;
   apis|apis-generate) targets=() ;;
   '')
     targets=(kiln-core kiln-proxy kiln-native-hello)
@@ -142,12 +143,13 @@ if (\$rc -ne 0) { Get-Content "\$J\build.log" | Select-String -Pattern 'error|FA
 \$b = "\$J\out\cmake\bin"
 if ('$(esc "$test_suite")' -eq 'hooks') {
     \$failed = 0
-    \$runs = @('hooks_v2_test.exe normal', 'hooks_v2_test.exe tls64', 'hooks_v2_test.exe slots', 'hooks_v2_test.exe targets', 'hooks_typed_test.exe')
+    \$runs = @('hooksv2/hooks_v2_test.exe normal', 'hooksv2/hooks_v2_test.exe tls64', 'hooksv2/hooks_v2_test.exe slots', 'hooksv2/hooks_v2_test.exe targets', 'hooksv2/hooks_typed_test.exe', 'hooksv2/hooks_gate_test.exe', 'sfhost/sf_host_chain_test.exe')
     foreach (\$run in \$runs) {
         "== \$run (Windows native)"
         \$parts = \$run.Split(' ')
         \$log = "\$J\" + (\$run -replace '[^A-Za-z0-9_]', '-')
-        \$sp = @{ FilePath = "\$b\hooksv2\\\$(\$parts[0])"; WorkingDirectory = "\$b\hooksv2"; NoNewWindow = \$true; PassThru = \$true; RedirectStandardOutput = "\$log.txt"; RedirectStandardError = "\$log-err.txt" }
+        \$dir, \$exe = \$parts[0].Split('/')
+        \$sp = @{ FilePath = "\$b\\\$dir\\\$exe"; WorkingDirectory = "\$b\\\$dir"; NoNewWindow = \$true; PassThru = \$true; RedirectStandardOutput = "\$log.txt"; RedirectStandardError = "\$log-err.txt" }
         if (\$parts.Count -gt 1) { \$sp.ArgumentList = @(\$parts | Select-Object -Skip 1) }
         \$p = \$null
         \$p = Start-Process @sp

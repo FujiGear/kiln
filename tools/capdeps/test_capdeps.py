@@ -314,6 +314,14 @@ class Classes(Fixture):
         self.manifest["items.read"].update(confidence="checked", evidence=[])
         self.assertError('confidence "checked" needs evidence')
 
+    def test_checked_write_can_name_runtime_engine_profile_data(self):
+        self.manifest['items.write']['writes'] = [{'what': 'gate', 'engineProfile': ['ecsWriteLayout']}]
+        self.assertEqual(self.run_check(), 0, self.out)
+
+    def test_write_engine_profile_sections_are_checked(self):
+        self.manifest['items.write']['writes'] = [{'what': 'gate', 'engineProfile': ['notAProfileSection']}]
+        self.assertError('engine profile section notAProfileSection')
+
     def test_literals_cite_a_line(self):
         w = self.manifest["items.write"]["writes"][0]
         w["literals"] = ["native/services/items/items.cpp:2 kSize = 0xb20"]

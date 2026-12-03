@@ -82,7 +82,8 @@ internal static unsafe class CountingRender
         public bool HasFeature(string name) => false;
         public void Log(ulong owner, LogLevel level, string text) { }
         public nint Service(string name, uint minVersion) =>
-            name == "kiln.render" ? (nint)Table : name == "kiln.ui" && FakeUiTable.Table != null ? (nint)FakeUiTable.Table : 0;
+            name == "kiln.render" ? (nint)Table : name == "kiln.ui" && FakeUiTable.Table != null ? (nint)FakeUiTable.Table :
+            name == "kiln.types" ? FakeHudTypes.DefaultTable : 0;
         public ulong OwnerCreate(string id) => 99;
     }
 }
@@ -268,6 +269,14 @@ public sealed unsafe class WorldOverMenusTests : IDisposable
         _screen = new UiNative.Screen { UiState = (byte)GameUiState.Play, HudScreen = (byte)HudScreen.Map, Frame = 7 };
         Assert.True(Ui.Screens.TryRead(out var s));
         Assert.Equal(ScreenKind.Map, s.Kind);
+        var previous = Backend.Current;
+        try
+        {
+            Backend.Current = new HudReflectionBackend(previous, null);
+            Assert.False(Ui.Screens.TryRead(out s));  // the native read alone cannot prove a managed screen name
+            Assert.Equal(GameScreen.None, s);
+        }
+        finally { Backend.Current = previous; }
         _screenRc = 3;  // kiln.ui could not read it: not known
         Assert.False(Ui.Screens.TryRead(out s));
         Assert.Equal(GameScreen.None, s);

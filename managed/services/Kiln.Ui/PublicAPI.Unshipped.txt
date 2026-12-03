@@ -56,3 +56,55 @@ static Kiln.ToolInputWheel.operator !=(Kiln.ToolInputWheel left, Kiln.ToolInputW
 static Kiln.ToolInputWheel.operator ==(Kiln.ToolInputWheel left, Kiln.ToolInputWheel right) -> bool
 ~override Kiln.ToolInputWheel.Equals(object obj) -> bool
 ~override Kiln.ToolInputWheel.ToString() -> string
+Kiln.GameScreenRow
+Kiln.GameScreenRow.DisplayName.get -> string!
+Kiln.GameScreenRow.GameScreenRow(Kiln.HudScreen screen, Kiln.UiText! label) -> void
+Kiln.GameScreenRow.Kind.get -> Kiln.GameScreenRowKind
+Kiln.GameScreenRow.Label.get -> Kiln.UiText!
+Kiln.GameScreenRow.Next.get -> System.Func<Kiln.GameScreen, string?>?
+Kiln.GameScreenRow.Next.init -> void
+Kiln.GameScreenRow.OnPress.get -> System.Action<Kiln.GameScreen>?
+Kiln.GameScreenRow.OnPress.init -> void
+Kiln.GameScreenRow.Order.get -> int
+Kiln.GameScreenRow.Order.init -> void
+Kiln.GameScreenRow.Place.get -> Kiln.GameScreenRowPlace
+Kiln.GameScreenRow.Place.init -> void
+Kiln.GameScreenRow.Screen.get -> Kiln.HudScreen
+Kiln.GameScreenRow.Tooltip.get -> Kiln.UiText?
+Kiln.GameScreenRow.Tooltip.init -> void
+Kiln.GameScreenRow.Value.get -> System.Func<Kiln.GameScreen, string?>?
+Kiln.GameScreenRow.Value.init -> void
+Kiln.GameScreenRow.When.get -> System.Func<Kiln.GameScreen, bool>?
+Kiln.GameScreenRow.When.init -> void
+Kiln.GameScreenRowKind
+Kiln.GameScreenRowKind.Action = 1 -> Kiln.GameScreenRowKind
+Kiln.GameScreenRowKind.Value = 0 -> Kiln.GameScreenRowKind
+Kiln.GameScreenRowPlace
+Kiln.GameScreenRowPlace.After = 0 -> Kiln.GameScreenRowPlace
+Kiln.GameScreenRowPlace.Before = 1 -> Kiln.GameScreenRowPlace
+Kiln.GameScreenRowSupport
+Kiln.GameScreenRowSupport.ActionPlaces.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameScreenRowPlace>!
+Kiln.GameScreenRowSupport.ActionRows.get -> bool
+Kiln.GameScreenRowSupport.Available.get -> bool
+Kiln.GameScreenRowSupport.Capability.get -> string!
+Kiln.GameScreenRowSupport.DisplayName.get -> string!
+Kiln.GameScreenRowSupport.MaxRows.get -> int
+Kiln.GameScreenRowSupport.NextValues.get -> bool
+Kiln.GameScreenRowSupport.Screen.get -> Kiln.HudScreen
+Kiln.GameScreenRowSupport.Tooltips.get -> bool
+Kiln.GameScreenRowSupport.UnavailableReason.get -> string!
+Kiln.GameScreenRowSupport.ValuePlaces.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameScreenRowPlace>!
+Kiln.GameScreenRowSupport.ValueRows.get -> bool
+Kiln.Ui.GameScreenRows
+const Kiln.Ui.GameScreenRows.CapabilityPrefix = "ui.screen_rows." -> string!
+const Kiln.Ui.GameScreenRows.MaxRows = 8 -> int
+const Kiln.Ui.GameScreenRows.MaxTextBytes = 128 -> int
+static Kiln.Ui.GameScreenRows.Available.get -> bool
+static Kiln.Ui.GameScreenRows.CapabilityOf(Kiln.HudScreen screen) -> string!
+static Kiln.Ui.GameScreenRows.Clear() -> void
+static Kiln.Ui.GameScreenRows.IsAvailable(Kiln.HudScreen screen) -> bool
+static Kiln.Ui.GameScreenRows.Remove(string! id) -> bool
+static Kiln.Ui.GameScreenRows.Screens.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameScreenRowSupport!>!
+static Kiln.Ui.GameScreenRows.Set(string! id, Kiln.GameScreenRow! row) -> Kiln.GameHudResult
+static Kiln.Ui.GameScreenRows.Support(Kiln.HudScreen screen) -> Kiln.GameScreenRowSupport!
+static Kiln.Ui.GameScreenRows.UnavailableReason.get -> string!

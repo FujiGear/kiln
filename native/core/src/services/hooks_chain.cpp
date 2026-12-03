@@ -1238,21 +1238,22 @@ void note_slot_use() {
 //    place: no recursion, no second run. If the old and new links are otherwise equal, the old one is simply kept
 //    (revived in place).
 std::atomic<EntryCheck> g_entry_check{nullptr};
+std::atomic<EntryCheck> g_site_check{nullptr};
 std::string& entry_refusal_text() {
     static thread_local std::string text;
     return text;
 }
 
-// The host's entry check (set_entry_check) on an entry link inside the exe. False: refused, nothing may be written;
-// the reason is the thread's and is logged once per address.
+// The host's entry check (set_entry_check) on an entry link inside the exe, and its site check (set_site_check) on a
+// mid link there. False: refused, nothing may be written; the reason is the thread's and is logged once per address.
 bool entry_allowed(Kind kind, KilnOwner owner, uintptr_t addr, const Order& order) {
     State& s = S();
-    if (kind == Kind::Mid || addr < s.env.image_lo || addr >= s.env.image_hi) return true;
-    const EntryCheck check = g_entry_check.load(std::memory_order_acquire);
+    if (addr < s.env.image_lo || addr >= s.env.image_hi) return true;
+    const EntryCheck check = (kind == Kind::Mid ? g_site_check : g_entry_check).load(std::memory_order_acquire);
     if (!check) return true;
     std::string why;
     if (check(owner, addr, &why)) return true;
-    if (why.empty()) why = "not where a function starts";
+    if (why.empty()) why = kind == Kind::Mid ? "the mid-link site contract does not hold" : "not where a function starts";
     entry_refusal_text() = why;
     static std::mutex m;
     static std::set<uintptr_t> logged;
@@ -1511,6 +1512,7 @@ bool init(const Env& env) {
 bool ready() { return S().ready; }
 
 void set_entry_check(EntryCheck check) { g_entry_check.store(check, std::memory_order_release); }
+void set_site_check(EntryCheck check) { g_site_check.store(check, std::memory_order_release); }
 const std::string& entry_refusal() { return entry_refusal_text(); }
 
 void timing_snapshot(timing::Snapshot& out) {

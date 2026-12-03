@@ -16,7 +16,7 @@ namespace DocSnippets.docs_ui_26
     {
         public async Task Run()
         {
-#line 1568 "docs/kiln/ui.md"
+#line 1576 "docs/kiln/ui.md"
 if (!ToolInput.Available) return;
 var session = ToolInput.Begin(new ToolInputOptions
 {
@@ -49,7 +49,7 @@ namespace DocSnippets.docs_ui_30
     {
         public async Task Run()
         {
-#line 2464 "docs/kiln/ui.md"
+#line 2472 "docs/kiln/ui.md"
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 try
 {
@@ -81,7 +81,7 @@ namespace DocSnippets.docs_ui_31
     {
         public async Task Run()
         {
-#line 2529 "docs/kiln/ui.md"
+#line 2537 "docs/kiln/ui.md"
 try
 {
     var result = await Ui.OpenEntityScreen(villager, EntityScreenKind.NpcCrafting);
