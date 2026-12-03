@@ -601,6 +601,7 @@ void dispatch_after_step(EmfWorld* w, uint8_t kind) {
     terrain_after_step(w, kind); // break results queued by this step, before mod on_tick callbacks
     orders_after_step(w, kind);  // v39/v40: orders and moves walked on, move callbacks, before on_tick
     events_after_step(w, kind);
+    players_after_step(w, kind);     // v28: after the relays handed the step's deaths and hits
     components_after_step(w, kind);  // v23/v25: answers of change_component, offer upkeep
     windows_after_step(w, kind);     // v24: window events
     level_after_step(w, kind);       // v22: the XP curve cache
@@ -629,6 +630,8 @@ const EmfApi* api_table() {
         fill_net(&g_table);         // v27
         fill_v40(&g_table);         // v28-v48 (spawn_facing is filled by fill_game)
         fill_hits(&g_table);        // v31 on_hit (api_hits.cpp)
+        fill_players(&g_table);     // v28 on_player (api_players.cpp)
+        fill_text(&g_table);        // v29 item_name, game_language (api_text.cpp)
         fill_orders(&g_table);      // v39 enemy orders, v40 move orders (api_orders.cpp)
         fill_markers(&g_table);     // v33 markers, v47 bars (api_markers.cpp, kiln.markers)
         fill_buffs(&g_table);       // v32 buffs (api_buffs.cpp)

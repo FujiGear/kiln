@@ -23,9 +23,11 @@
 // speaker), world_to_screen (kiln.render's camera, below), on_hit (api_hits.cpp, fill_hits; since 0.2.0-dev.30.3),
 // and since 0.2.0-dev.31.13: the seven v32 buff functions (api_buffs.cpp, fill_buffs), v35 player_view (api_view.cpp,
 // fill_view), the six v33 marker functions (api_markers.cpp, fill_markers) and the six v39/v40 order functions
-// (api_orders.cpp, fill_orders). fog_at, map_markers and the canvases answer "not yet" from api_view.cpp.
+// (api_orders.cpp, fill_orders). fog_at, map_markers and the canvases answer "not yet" from api_view.cpp. Since
+// 0.2.0-dev.32.17: v28 on_player (api_players.cpp, fill_players) and v29 item_name and game_language (api_text.cpp,
+// fill_text).
 //
-// Not carried yet (25 functions; v35's fog_at, map_markers and canvases among them, in api_view.cpp): each answers as
+// Not carried yet (22 functions; v35's fog_at, map_markers and canvases among them, in api_view.cpp): each answers as
 // EMF's own core answers where a feature is off on a game build, so a mod meets a state it already has to handle: the
 // documented failure value, out buffers cleared, `why` filled where the request has one, a request whose `size` is too
 // small refused as EMF refuses it, and no callback ever called.
@@ -57,25 +59,7 @@ void say_why(char (&why)[N], const char* text = kNotYet) {
     std::snprintf(why, N, "%s", text);
 }
 
-// ---------------------------------------------------------------------------------------------- v28 -------------
-bool api_on_player(EmfPlayerCallback, void*) {
-    KEMF_NOT_YET("on_player");
-    return false;
-}
-
-// ---------------------------------------------------------------------------------------------- v29 -------------
-uint32_t api_item_name(EmfWorld*, uint32_t, uint32_t, char* buf, uint32_t size) {
-    KEMF_NOT_YET("item_name");
-    clear(buf, size);
-    return 0;  // "0 when there is none: use the debug name then"
-}
-
-uint32_t api_game_language(char* code_out, uint32_t size) {
-    KEMF_NOT_YET("game_language");
-    clear(code_out, size);
-    return 0;  // "0 on the dedicated server or before the game's text is known"
-}
-
+// v28 on_player: api_players.cpp; v29 item_name and game_language: api_text.cpp (since 0.2.0-dev.32.17)
 // ---------------------------------------------------------------------------------------------- v30 -------------
 bool api_player_character_name(EmfWorld*, uint32_t, char* buf, uint32_t size) {
     KEMF_NOT_YET("player_character_name");
@@ -237,11 +221,10 @@ uint32_t api_villager_moving(EmfWorld*, uint32_t) {
 }  // namespace
 
 // chat_tell_ex and chat_broadcast_ex are filled by fill_game (api_game.cpp), on_hit by fill_hits (api_hits.cpp), the
-// six marker functions by fill_markers (api_markers.cpp).
+// six marker functions by fill_markers (api_markers.cpp), on_player by fill_players (api_players.cpp), item_name and
+// game_language by fill_text (api_text.cpp).
 void fill_v40(EmfApi* t) {
-    t->on_player = &api_on_player;
-    t->item_name = &api_item_name;
-    t->game_language = &api_game_language;
+    // on_player, item_name, game_language: fill_players and fill_text, called after this
     t->player_character_name = &api_player_character_name;
     // on_hit: fill_hits (api_hits.cpp), called after this
     t->on_hit_before = &api_on_hit_before;

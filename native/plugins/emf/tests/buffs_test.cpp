@@ -660,6 +660,9 @@ static void test_server() {
         if (!slots[i] && i != offsetof(EmfApi, chat_tell_ex) / sizeof(void*) &&
             i != offsetof(EmfApi, chat_broadcast_ex) / sizeof(void*) && i != offsetof(EmfApi, on_hit) / sizeof(void*) &&
             i != offsetof(EmfApi, spawn_facing) / sizeof(void*) &&
+            // fill_players and fill_text (tests/players_test.cpp, tests/text_test.cpp; since 0.2.0-dev.32.17) fill these
+            i != offsetof(EmfApi, on_player) / sizeof(void*) && i != offsetof(EmfApi, item_name) / sizeof(void*) &&
+            i != offsetof(EmfApi, game_language) / sizeof(void*) &&
             // fill_markers (tests/markers_test.cpp) and fill_orders (tests/orders_test.cpp) fill these, not linked here
             !(i >= offsetof(EmfApi, marker_set) / sizeof(void*) && i <= offsetof(EmfApi, marker_types) / sizeof(void*)) &&
             i != offsetof(EmfApi, marker_send) / sizeof(void*) && i != offsetof(EmfApi, marker_unsend) / sizeof(void*) &&

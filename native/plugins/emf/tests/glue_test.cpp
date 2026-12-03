@@ -918,7 +918,8 @@ static void test_v40(KilnApi &api) {
         CHECK(good == 8 && render_lookups == 1);
     }
     // the two chat functions come from fill_game (api_game.cpp, not built into this test), on_hit from fill_hits
-    // (api_hits.cpp: tests/hits_test.cpp); since 0.2.0-dev.31.13 the v32 buffs from fill_buffs (api_buffs.cpp) and the
+    // (api_hits.cpp: tests/hits_test.cpp); since 0.2.0-dev.32.17 on_player from fill_players (api_players.cpp:
+    // tests/players_test.cpp), item_name and game_language from fill_text (api_text.cpp: tests/text_test.cpp); since 0.2.0-dev.31.13 the v32 buffs from fill_buffs (api_buffs.cpp) and the
     // five v35 slots from fill_view (api_view.cpp; both tests/buffs_test.cpp), the six marker functions from
     // fill_markers (api_markers.cpp: tests/markers_test.cpp) and the six v39/v40 order slots from fill_orders
     // (api_orders.cpp: tests/orders_test.cpp)
@@ -937,6 +938,8 @@ static void test_v40(KilnApi &api) {
         }
         if (!slots[i] && i != offsetof(EmfApi, chat_tell_ex) / sizeof(void *) &&
             i != offsetof(EmfApi, chat_broadcast_ex) / sizeof(void *) && i != offsetof(EmfApi, on_hit) / sizeof(void *) &&
+            i != offsetof(EmfApi, on_player) / sizeof(void *) && i != offsetof(EmfApi, item_name) / sizeof(void *) &&
+            i != offsetof(EmfApi, game_language) / sizeof(void *) &&
             !(i >= offsetof(EmfApi, enemy_order) / sizeof(void *) && i <= offsetof(EmfApi, enemy_moving) / sizeof(void *)) &&
             std::find(std::begin(markers), std::end(markers), i * sizeof(void *)) == std::end(markers))
             ++empty;
@@ -944,19 +947,13 @@ static void test_v40(KilnApi &api) {
     CHECK(n - first == 54 && empty == 1 && !t.spawn_facing);  // spawn_facing is filled by fill_spawn, not fill_v40
     CHECK(elsewhere == 12);
     CHECK(!t.chat_tell_ex && !t.chat_broadcast_ex && !t.net_peer && !t.on_hit);
+    CHECK(!t.on_player && !t.item_name && !t.game_language);
     CHECK(!t.enemy_order && !t.enemy_order_cancel && !t.enemy_target && !t.enemy_move && !t.enemy_move_cancel && !t.enemy_moving);
 
     auto *w = reinterpret_cast<EmfWorld *>(worlds[0]);
     const int before = unsupported_calls, refused_before = refusals;
     char buf[16];
     auto dirty = [&] { std::memset(buf, 'x', sizeof buf); };
-    CHECK(!t.on_player([](EmfWorld *, const EmfPlayerEvent *, void *) { ++v40_callbacks; }, nullptr));
-    dirty();
-    CHECK(t.item_name(w, 1, 0, buf, sizeof buf) == 0 && buf[0] == 0);
-    CHECK(t.item_name(w, 1, 0, nullptr, 0) == 0);
-    dirty();
-    CHECK(t.game_language(buf, sizeof buf) == 0 && buf[0] == 0);
-    CHECK(t.game_language(nullptr, 0) == 0);
     dirty();
     CHECK(!t.player_character_name(w, 1, buf, sizeof buf) && buf[0] == 0);
     CHECK(!t.on_hit_before([](EmfWorld *, EmfHit *, void *) { ++v40_callbacks; }, nullptr));
@@ -984,7 +981,7 @@ static void test_v40(KilnApi &api) {
     rb.refunded = 77;
     CHECK(!t.remove_building(w, &rb) && rb.refunded == 0 && std::string(rb.why) == "not available on Kiln yet");
     const int counted = unsupported_calls - before;
-    CHECK(counted >= 18);  // every function of this file that is not carried reported itself at least once
+    CHECK(counted >= 14);  // every function of this file that is not carried reported itself at least once
     rb = {};
     rb.size = sizeof rb - 1;
     rb.refunded = 77;

@@ -380,6 +380,15 @@ bool events_relay_registered(const char* name);
 void hits_on_ready(bool any_mod_loaded);
 void hits_after_ready();
 void fill_hits(EmfApi* t);  // after fill_v40: on_hit (on_hit_before and the hit rules stay in api_v40.cpp)
+// v28 on_player (api_players.cpp, players_model.*; since 0.2.0-dev.32.17): fill_players after fill_v40; players_on_ready
+// before events_on_ready (the EntityDiedEvent and HitEvent relays), players_after_ready right after it
+void fill_players(EmfApi* t);
+void players_on_ready(bool any_mod_loaded);
+void players_after_ready();
+void players_world_loaded();                         // poll_saves: kiln.saves' LOADED (the server world's Pre)
+void players_after_step(EmfWorld* w, uint8_t kind);  // the server world's: the roster read, the step's events
+// v29 item_name and game_language (api_text.cpp, text_model.h; since 0.2.0-dev.32.17): after fill_v40
+void fill_text(EmfApi* t);
 // v32 buffs (api_buffs.cpp, since 0.2.0-dev.31.13): kiln.playerstate reads, kiln.abilities programs for giving and
 // removing, the players' buff events; v35 player_view (api_view.cpp). Both after fill_v40.
 void fill_buffs(EmfApi* t);

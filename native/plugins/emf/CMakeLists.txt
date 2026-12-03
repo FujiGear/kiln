@@ -29,6 +29,9 @@ kiln_plugin(emf
     src/api_markers.cpp
     src/api_hits.cpp
     src/hits_model.cpp
+    src/api_players.cpp
+    src/players_model.cpp
+    src/api_text.cpp
     src/api_buffs.cpp
     src/api_view.cpp
     src/buffs_model.cpp
@@ -106,6 +109,18 @@ add_executable(emf-markers-test tests/markers_test.cpp src/api_markers.cpp)
 target_include_directories(emf-markers-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players")
 set_target_properties(emf-markers-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
+
+# v28 on_player and v29 item_name / game_language (0.2.0-dev.32.17): the production adapters (api_players.cpp through the
+# production event relay, api_text.cpp) with fake kiln.players, kiln.caps, kiln.types, kiln.content and kiln.ui; headless
+# native Windows tests (also tests/run.sh on Linux).
+add_executable(emf-players-test tests/players_test.cpp src/api_players.cpp src/players_model.cpp src/api_events.cpp)
+target_include_directories(emf-players-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players")
+set_target_properties(emf-players-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
+add_executable(emf-text-test tests/text_test.cpp src/api_text.cpp)
+target_include_directories(emf-text-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players")
+set_target_properties(emf-text-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
 
 # Headless actual plugin/Lua boot fixture: a fake core and no game engine.
 add_executable(emf-bundled-lua-test tests/bundled_lua_wine.cpp)
