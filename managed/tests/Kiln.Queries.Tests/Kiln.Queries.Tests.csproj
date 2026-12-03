@@ -16,6 +16,9 @@
   <ItemGroup>
     <ProjectReference Include="../../services/Kiln.Queries/Kiln.Queries.csproj" />
     <ProjectReference Include="../../services/Kiln.World/Kiln.World.csproj" />
+    <ProjectReference Include="../../services/Kiln.Spawn/Kiln.Spawn.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
+    <!-- kiln.types in the kit (the door tests find ServerToggleState and BlockWater by name) -->
+    <ProjectReference Include="../../Kiln.Game/Kiln.Game.csproj" />
   </ItemGroup>
 </Project>

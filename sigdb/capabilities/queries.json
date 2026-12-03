@@ -68,8 +68,8 @@
         "Queries.GroundBelow"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:37",
-        "managed/services/Kiln.Queries/Queries.cs:38-42",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:41",
+        "managed/services/Kiln.Queries/Queries.cs:39-43",
         "native/services/queries/queries.cpp:93"
       ],
       "confidence": "checked",
@@ -97,12 +97,53 @@
         "NpcPerception"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:38",
-        "managed/services/Kiln.Queries/Queries.cs:52-59",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:42",
+        "managed/services/Kiln.Queries/Queries.cs:57-89",
         "managed/services/Kiln.Blocks/Npc/NpcPerception.cs:61"
       ],
       "confidence": "checked",
       "note": "A voxel ray between two entities' positions read through kiln.world; read only."
+    },
+    "queries.doors": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Queries",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "kiln.types"
+        ],
+        "features": [
+          "world.entities",
+          "world.find"
+        ],
+        "layouts": [
+          "keen::ecs::ToggleState.state",
+          "keen::ecs::BlockWater.isDoor",
+          "keen::ecs::BlockWater.customColliderOffset",
+          "keen::ecs::BlockWater.customColliderSize",
+          "keen::ecs::PathGridInteraction.interactionObjectType"
+        ],
+        "enums": [
+          "keen::ecs::PathGridInteractionObjectType.Door"
+        ]
+      },
+      "api": [
+        "Doors.State",
+        "VoxelSightOptions.SeeDoors"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:45-50",
+        "managed/services/Kiln.Queries/Doors.cs:124-137",
+        "managed/services/Kiln.Queries/Doors.cs:160-180",
+        "managed/services/Kiln.Queries/DoorSight.cs:62-122",
+        "managed/services/Kiln.Queries/Queries.cs:78-89"
+      ],
+      "confidence": "checked",
+      "note": "The game's doors through kiln.world by component name (DirectionalInteraction, BlockWater with isDoor, PathGridInteraction of type Door) and their ServerToggleState.state, every field and the enum value found by name in kiln.types per build; read only. Only the toggle field is required: a missing BlockWater or PathGridInteraction piece takes away its own door kind or the door's shape. kiln.build's grid cell sizes the water box (optional: without it shapes are unknown). kiln.spawn supplies template DisplayNames only when available; otherwise the name is derived, and door state remains available. Discovery and placement have Kiln work budgets: a partial index returns DoorIndexUnavailable, never clear."
     },
     "queries.overlap_origins": {
       "kind": "managed-row",
@@ -126,7 +167,7 @@
         "Queries.EntitiesInBox"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:40",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:44",
         "native/services/queries/queries.cpp:292-316",
         "native/services/queries/queries.cpp:401-404"
       ],
@@ -257,7 +298,7 @@
         "Queries.CanReach"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs:39",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs:43",
         "managed/services/Kiln.Queries/Paths.cs:50-61",
         "native/services/queries/path.cpp:57-60"
       ],

@@ -1,1 +1,33 @@
 #nullable enable
+Kiln.DoorOpenState
+Kiln.DoorOpenState.Closed = 1 -> Kiln.DoorOpenState
+Kiln.DoorOpenState.Open = 2 -> Kiln.DoorOpenState
+Kiln.DoorOpenState.Unknown = 0 -> Kiln.DoorOpenState
+Kiln.DoorStateResult
+Kiln.DoorStateResult.<Clone>$() -> Kiln.DoorStateResult!
+Kiln.DoorStateResult.Deconstruct(out Kiln.EntityId Door, out Kiln.DoorOpenState State, out string? Reason) -> void
+Kiln.DoorStateResult.DisplayName.get -> string!
+Kiln.DoorStateResult.DisplayName.init -> void
+Kiln.DoorStateResult.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.DoorStateResult.DisplayNameSource.init -> void
+Kiln.DoorStateResult.Door.get -> Kiln.EntityId
+Kiln.DoorStateResult.Door.init -> void
+Kiln.DoorStateResult.DoorStateResult(Kiln.EntityId Door, Kiln.DoorOpenState State, string? Reason) -> void
+Kiln.DoorStateResult.Equals(Kiln.DoorStateResult? other) -> bool
+Kiln.DoorStateResult.IsOpen.get -> bool
+Kiln.DoorStateResult.Ok.get -> bool
+Kiln.DoorStateResult.Reason.get -> string?
+Kiln.DoorStateResult.Reason.init -> void
+Kiln.DoorStateResult.State.get -> Kiln.DoorOpenState
+Kiln.DoorStateResult.State.init -> void
+Kiln.Doors
+Kiln.VoxelSightOptions.SeeDoors.get -> bool
+Kiln.VoxelSightOptions.SeeDoors.init -> void
+Kiln.VoxelSightResult.Door.get -> Kiln.DoorStateResult?
+Kiln.VoxelSightResult.Door.init -> void
+override Kiln.DoorStateResult.Equals(object? obj) -> bool
+override Kiln.DoorStateResult.GetHashCode() -> int
+override Kiln.DoorStateResult.ToString() -> string!
+static Kiln.DoorStateResult.operator !=(Kiln.DoorStateResult? left, Kiln.DoorStateResult? right) -> bool
+static Kiln.DoorStateResult.operator ==(Kiln.DoorStateResult? left, Kiln.DoorStateResult? right) -> bool
+static Kiln.Doors.State(Kiln.EntityId door) -> Kiln.DoorStateResult!

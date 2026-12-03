@@ -8,6 +8,8 @@ client has no direct access, so talk to your mod's server half.
 Page `docs/kiln/services/queries.md`; wiki [world edits](https://frostdev.io/kiln/wiki/world-edits).
 - `Queries.RaycastVoxels(from, to)`, `GroundBelow(from, maxDown)`, `VoxelLineOfSight`, entities whose origin is in a
   sphere or a box. An answer is a hit, a miss or unknown (terrain not loaded). Voxel rays do not see props or creatures.
+  Doors (dev.32.12+): `VoxelLineOfSight(a, b, new VoxelSightOptions { SeeDoors = true })` also counts doors by their
+  state (closed hides, `sight.Door` names it; a door Kiln cannot read is `Ok = false`, never visible); `Doors.State(e)`.
   All mods share 64 rays and 500 µs of ray time a step; past that `BudgetExceeded` (ask next step).
 - `await Queries.FindPath(request)` (the game's own path search, at most 200 m), `CanReach`. The answer comes some steps
   later. Nothing moves: a brain walks the points with `MoveTo`, which alone walks straight.

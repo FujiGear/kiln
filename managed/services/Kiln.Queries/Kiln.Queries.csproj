@@ -11,6 +11,8 @@
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <ProjectReference Include="../Kiln.World/Kiln.World.csproj" Private="false" />
+    <!-- a door's DisplayName: its template's name (Spawn.Inspect) -->
+    <ProjectReference Include="../Kiln.Spawn/Kiln.Spawn.csproj" Private="false" />
     <InternalsVisibleTo Include="Kiln.Queries.Tests" />
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
     <!-- the brain's perception shares the ray's number rules (RayNumbers) -->
