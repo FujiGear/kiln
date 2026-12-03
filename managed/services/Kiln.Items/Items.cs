@@ -201,6 +201,14 @@ public static unsafe partial class Items
         }
         if (rc == ItemsNative.NotFound) return null;
         if (rc != ItemsNative.Ok && rc != ItemsNative.BufferTooSmall) throw Failure("Items.Read", rc);
+        return Contents(entity, info, slots, Math.Min(n, (uint)cap), marks);
+    }
+
+    // A read's answer as InventoryContents (Read, and ClientItems.Read with no marks: the client world's items have no
+    // instance stamps, so their Ref stays None).
+    internal static InventoryContents Contents(EntityId entity, ItemsNative.Inventory info, ItemsNative.Slot* slots, uint n,
+        ulong* marks)
+    {
         var invs = new List<(EntityId, InventoryCategory)>((int)info.InventoryCount);
         for (var i = 0; i < info.InventoryCount && i < 32; i++)
             invs.Add((new EntityId(info.Inventories[i]), (InventoryCategory)info.Categories[i]));
@@ -212,8 +220,8 @@ public static unsafe partial class Items
                 s.Rarity <= 4 ? (ItemRarity)s.Rarity : null, (InventoryCategory)s.Category, s.Link,
                 (s.Flags & 0x04) != 0, (s.Flags & 0x01) != 0, (s.Flags & 0x02) != 0, s.State)
             {
-                Ref = s.Count == 0 ? ItemInstanceRef.None : ItemRefs.Of(s.Pide, s.Item, s.Reserved),
-                MoveMark = i < cap ? marks[i] : 0,
+                Ref = s.Count == 0 || marks == null ? ItemInstanceRef.None : ItemRefs.Of(s.Pide, s.Item, s.Reserved),
+                MoveMark = marks != null ? marks[i] : 0,
             });
         }
         return new InventoryContents(entity, info.Initialized != 0, info.SetupFlags, info.GenericSlots,

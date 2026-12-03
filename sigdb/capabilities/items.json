@@ -4466,6 +4466,186 @@
           "at": "native/services/items/received.cpp:343"
         }
       ]
+    },
+    "items.client_moves": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.types",
+          "kiln.client"
+        ],
+        "layouts": [
+          "keen::ecs::TransferItemToInventoryEvent@size",
+          "keen::ecs::TransferItemToInventoryEvent.playerEntityId",
+          "keen::ecs::TransferItemToInventoryEvent.targetInventoryId",
+          "keen::ecs::TransferItemToInventoryEvent.targetSlotId",
+          "keen::ecs::TransferItemToInventoryEvent.sourceInventoryId",
+          "keen::ecs::TransferItemToInventoryEvent.sourceSlotId",
+          "keen::ecs::TransferItemToInventoryEvent.type",
+          "keen::ecs::TransferItemToInventoryEvent.flags",
+          "keen::ecs::TransferItemToInventoryEvent.amount"
+        ],
+        "enums": [
+          "keen::InventoryActionType.One",
+          "keen::InventoryActionType.Half",
+          "keen::InventoryActionType.All",
+          "keen::InventoryActionType.CustomAmount",
+          "keen::InventoryActionType.Destroy",
+          "keen::ecs::TransferItemToInventoryFlag.RefillStacks",
+          "keen::ecs::TransferItemToInventoryFlag.MoveAllStacks",
+          "keen::ecs::TransferItemToInventoryFlag.ToActionbar",
+          "keen::ecs::TransferItemToInventoryFlag.ToBackpack",
+          "keen::ecs::TransferItemToInventoryFlag.Gifting"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "clientitems/UiCommandLoop",
+          "mode": "steer",
+          "at": "native/services/items/client_items.cpp:278"
+        }
+      ],
+      "writes": [
+        {
+          "what": "at most one queued move per paced frame: a zeroed 64-byte UI command (the transfer command id, the entities, the slots, the action type, the amount, the flag) handed to the game client's UiDispatch from inside the UI command loop, exactly where the game's own inventory windows hand theirs; the game posts the transfer event, sends it in the player's input, and the server runs or refuses it",
+          "via": [
+            "clientitems/UiCommandLoop",
+            "clientitems/UiHostCommand",
+            "clientitems/UiDispatch",
+            "clientitems/UiTransferCase"
+          ],
+          "constants": [
+            "clientitems/app.client_host",
+            "clientitems/host.client",
+            "clientitems/client.world",
+            "clientitems/command.last",
+            "clientitems/command.index_table",
+            "clientitems/command.case_table",
+            "clientitems/event.size",
+            "clientitems/event.player",
+            "clientitems/event.target",
+            "clientitems/event.target_slot",
+            "clientitems/event.source",
+            "clientitems/event.source_slot",
+            "clientitems/event.type",
+            "clientitems/event.flags",
+            "clientitems/event.amount",
+            "clientitems/cmd.target",
+            "clientitems/cmd.target_slot",
+            "clientitems/cmd.source",
+            "clientitems/cmd.source_slot",
+            "clientitems/cmd.type",
+            "clientitems/cmd.amount",
+            "clientitems/cmd.flag_index",
+            "clientitems/cmd.flag_on"
+          ],
+          "layouts": [
+            "keen::ecs::TransferItemToInventoryEvent@size",
+            "keen::ecs::TransferItemToInventoryEvent.playerEntityId",
+            "keen::ecs::TransferItemToInventoryEvent.targetInventoryId",
+            "keen::ecs::TransferItemToInventoryEvent.targetSlotId",
+            "keen::ecs::TransferItemToInventoryEvent.sourceInventoryId",
+            "keen::ecs::TransferItemToInventoryEvent.sourceSlotId",
+            "keen::ecs::TransferItemToInventoryEvent.type",
+            "keen::ecs::TransferItemToInventoryEvent.flags",
+            "keen::ecs::TransferItemToInventoryEvent.amount"
+          ],
+          "enums": [
+            "keen::InventoryActionType.One",
+            "keen::InventoryActionType.Half",
+            "keen::InventoryActionType.All",
+            "keen::InventoryActionType.CustomAmount",
+            "keen::InventoryActionType.Destroy",
+            "keen::ecs::TransferItemToInventoryFlag.RefillStacks",
+            "keen::ecs::TransferItemToInventoryFlag.MoveAllStacks",
+            "keen::ecs::TransferItemToInventoryFlag.ToActionbar",
+            "keen::ecs::TransferItemToInventoryFlag.ToBackpack",
+            "keen::ecs::TransferItemToInventoryFlag.Gifting"
+          ],
+          "literals": [
+            "native/services/items/client_items_logic.h:20 kBuffer 64 (Kiln's own zeroed command buffer; layout_ok keeps every captured field inside it)"
+          ],
+          "at": "native/services/items/client_items.cpp:290-335"
+        }
+      ],
+      "api": [
+        "Kiln.ClientItems.Move",
+        "Kiln.ClientItems.QuickStack",
+        "Kiln.ClientItems.MoveAll",
+        "Kiln.ClientItems.Transfer",
+        "Kiln.ClientItems.MovesAvailable",
+        "Kiln.ClientMove"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/client-item-moves.json:1",
+        "native/services/items/client_items.cpp:238-288",
+        "native/services/items/client_items.cpp:290-340",
+        "native/services/items/client_items_logic.h:83-102",
+        "managed/services/Kiln.Items/ClientItems.cs:376"
+      ],
+      "confidence": "checked",
+      "note": "Credit: GreeneyeDS (MIT, enshrouded-quick-deposit, find-enshrouded) found the path. Static: sigdb resolves on 26430625, 27054636, 27063612; the captured event offsets equal the build's reflection; the transfer command id comes from UiDispatch's jump tables (0x2c, 0x30, 0x30). The event layout and the enums are checked by name at the first move; a missing amount or flag value refuses only that move. Not run in a game yet."
+    },
+    "items.client_reads": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "items.read"
+        ],
+        "capabilities": [
+          "items.scan",
+          "kiln.world"
+        ]
+      },
+      "api": [
+        "Kiln.ClientItems.Read",
+        "Kiln.ClientItems.FindInventories",
+        "Kiln.ClientItems.ContainerName",
+        "Kiln.ClientItems.Position",
+        "Kiln.ClientItems.ReadsAvailable"
+      ],
+      "evidence": [
+        "native/services/items/client_items.cpp:384-395",
+        "native/services/items/client_items.cpp:550-563",
+        "managed/services/Kiln.Items/ClientItems.cs:138"
+      ],
+      "confidence": "checked",
+      "note": "kiln.items' inventory readers on the client world, on its own thread; FindInventories needs items.scan, ContainerName the client world's CustomPlayerStringsSystem singleton (looked up by name; null without it), Position the shared CurrentTransform reader. Unavailable (wrong side) on a dedicated server."
+    },
+    "kiln.items.client": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "items.client_reads"
+        ]
+      },
+      "api": [
+        "Kiln.ClientItems"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_items_client.h:142",
+        "native/services/items/client_items.cpp:569-584",
+        "managed/services/Kiln.Items/ClientItems.cs:76"
+      ],
+      "confidence": "checked",
+      "note": "Registered on both sides (a dedicated server's table answers unavailable). submit checks items.client_moves in code and refuses while it is off, so that row carries the moves' class; the table carries the reads'."
     }
   }
 }

@@ -49,6 +49,7 @@ internal static class ServiceNames
         "kiln.hooks",
         "kiln.item_costs",
         "kiln.items",
+        "kiln.items.client",
         "kiln.items.inventory_kinds",
         "kiln.items.layout",
         "kiln.items.received",

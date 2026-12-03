@@ -72,6 +72,17 @@ dev.21+: a native `transfer_listen` handler (kiln.items) also runs on a dry-run 
 `KILN_TRANSFER_DRY_RUN` in `ev->flags`. Keep and cancel as usual; count, log and change nothing outside the transfer.
 Wiki: [inventory](https://frostdev.io/kiln/wiki/inventory).
 
+dev.32.13+ **from a joined client** (`ClientItems`, any server, also a vanilla one): reads of the client world's own copy on
+the game's main thread (a client tick): `ClientItems.Read(entity)`, `FindInventories(kinds)`, `ContainerName(entity)`,
+`Position(entity)`; check `ClientItems.ReadsAvailable` (capability `items.client_reads`). Moves of the local player sent the
+way the game's inventory windows send them, so the server checks and runs them as the player's own (any thread):
+`ClientItems.Move(fromSlot, toSlot, count)`, `QuickStack(chest)`, `MoveAll(chest)`, `Transfer(ClientTransfer)` (the
+game's own fields, one flag at most). They return at once with a `ClientMoveResult` (`Ok` = queued, not moved;
+`Refusal` `Busy` / `Stale` / `ModUnloaded` / `Rejected`); `ClientMove.State` ends `Sent` (the game took it; read again to
+see what the server did), `Cancelled`, `TimedOut` or `Dropped`. One move per 100 ms, all mods together. Check
+`ClientItems.MovesAvailable` (capability `items.client_moves`). Not seen in a game yet. Guide:
+`docs/kiln/services/items.md` (From a joined client).
+
 dev.27+ **equip:** `await Items.Equip(player, fromSlot, EquipmentSlot.Ring1)` puts an item from the backpack on (no slot:
 the item's own), `await Items.Unequip(player, slot)` takes one off into a free backpack slot. The game's own equip runs
 on the server with all its checks; `EquipResult` says what moved where or why not. `EquipOptions.DryRun` asks without

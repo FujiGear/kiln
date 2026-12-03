@@ -4968,6 +4968,68 @@
       },
       "sha256": "53cf0687e7991b78136bf7c6cc2a8969d9caa1ff561cdc27a4b0e6dc0ce70a20"
     },
+    "native/core/abi/services/kiln_items_client.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnItemsClientApi": {
+          "align": 8,
+          "fields": {
+            "cancel": 64,
+            "container_name": 32,
+            "find_inventories": 24,
+            "header": 0,
+            "move_status": 56,
+            "position": 40,
+            "read": 16,
+            "status": 8,
+            "submit": 48
+          },
+          "size": 72
+        },
+        "KilnItemsClientMove": {
+          "align": 8,
+          "fields": {
+            "amount": 4,
+            "count": 32,
+            "flag": 36,
+            "size": 0,
+            "source": 24,
+            "source_slot": 8,
+            "target": 28,
+            "target_slot": 16
+          },
+          "size": 40
+        },
+        "KilnItemsClientMoveStatus": {
+          "align": 8,
+          "fields": {
+            "age_ms": 8,
+            "move": 24,
+            "size": 0,
+            "state": 4,
+            "step": 16
+          },
+          "size": 64
+        },
+        "KilnItemsClientStatus": {
+          "align": 8,
+          "fields": {
+            "command": 12,
+            "detail": 24,
+            "hooked": 7,
+            "moves": 5,
+            "queued": 8,
+            "reads": 4,
+            "sent": 16,
+            "size": 0,
+            "world": 6
+          },
+          "size": 184
+        }
+      },
+      "sha256": "c0efb9e3559117e0c225b791e5e0a0b6660cfb805f4c95d5f1e6f8e771e44fe6"
+    },
     "native/core/abi/services/kiln_items_inventory_kinds.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -12743,7 +12805,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "3caf769fa6b494ed8b6d9d97bfe842a74e7648a64d31dea153622cded838b85b",
+    "src/layout.rs": "b61cf82135b46962d41eed7ac950639e54ec82990b15d1fd5992c93052d44475",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12784,6 +12846,7 @@
     "src/services/kiln_hooks.rs": "e753bb3c895c620ba747dfd33fe44b666ad763d160f356cbc9ea696e2cb3634d",
     "src/services/kiln_item_costs.rs": "03ee279dcc3e9f4d9ac01b84bc12943d37cfa7bdbf2c0a8b03b20e780582e43e",
     "src/services/kiln_items.rs": "f9f8316baa458bc4520ee4ef1ce79b03ec439759a0ad70566569ee206a4e303f",
+    "src/services/kiln_items_client.rs": "5ac1c794caf36aa4081da1baf20e8ec35aa61a73e617b2e8936cbf9acfe5def1",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",
     "src/services/kiln_items_received.rs": "2d57facb685d3feb91705189e27cfbeb9bbe7b506432be9b4a3c12bcde3fd413",
@@ -12859,7 +12922,7 @@
     "src/services/kiln_world.rs": "320641b9898417e32464aa8cb2e2941a654cf0677c6627c766dcf17af93d259d",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "ea91052b588ae08f2750bd3ab4789a5fe948537c1535565f0469a711efbaa4bb"
+    "src/services/mod.rs": "bea0eb98299bfe51d7137cf2fcbf6fbd124e28b4eb3813c40816652a672e34cc"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

@@ -38,6 +38,7 @@
 #include "scale.h"
 #include "gems.h"
 #include "stations.h"
+#include "client_items.h"
 #include "basestock.h"
 #include "dyes.h"
 #include "history.h"
@@ -2519,6 +2520,7 @@ void resolve() {
     stations_resolve();  // kiln.stations: bases, stations, the game's fill (after the transaction symbols)
     basestock_resolve();  // 0.2.0-dev.32.3: the live crafting-stock overlay (kiln.internal.basestock)
     client_stations_resolve();  // kiln.stations.client (0.2.0-dev.31.13): the client world's station cache
+    client_items_resolve();     // kiln.items.client (0.2.0-dev.32.13): client-world reads, the local player's moves
     dyes_resolve();      // registered sources in the tinting screen and Tint's own transaction
     gear_resolve();      // v8: gear writes (after the tracked writes and the item instances)
     scale_resolve(g_api, g_owner);  // v8 (P7): power and armour scales (hooks only at the first scale)
@@ -2536,6 +2538,7 @@ void KILN_CALL on_ready(void*) {
     gems_register(w && w->header.size >= sizeof(KilnWorldApi) ? w : nullptr);  // gem wave G3: kiln_items_gems
     stations_register(w && w->header.size >= sizeof(KilnWorldApi) ? w : nullptr);  // kiln.stations: kiln_items_stations
     client_stations_register();  // kiln.stations.client: its copy after each client-world step
+    client_items_register();     // kiln.items.client: queued moves end with their client world
     basestock_register();        // the live crafting-stock overlay in a client world too (a hosting player's)
     dyes_register();
     gear_register(w && w->header.size >= sizeof(KilnWorldApi) ? w : nullptr);      // v8: kiln_items_gear
@@ -2618,6 +2621,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     gems_publish(api, owner);       // kiln.gemcraft: published also where gems.craft is off (status says why)
     stations_publish(api, owner);   // kiln.stations: published also where its features are off (status says why)
     client_stations_publish(api, owner);  // kiln.stations.client: also where it is off (status says why)
+    client_items_publish(api, owner);     // kiln.items.client (0.2.0-dev.32.13): also where it is off (status says why)
     basestock_publish(api, owner);        // kiln.internal.basestock (0.2.0-dev.32.3): also where the overlay is off
     gear_publish_internal(api, owner);    // kiln.internal.items (live-balance 4c): durability follows the balance rows
     // kiln.items.inventory_kinds (0.2.0-dev.31): its find answers as find_inventories does where reads are off

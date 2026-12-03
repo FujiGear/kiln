@@ -705,6 +705,91 @@ PASS E: a move out of the player into another container: no event for the player
 Not seen there: the game's walk-over pickup of a loose item (`Spawn.Item` at the bot's feet; the game did not collect it
 within 250 steps: a bot only moves when moved), crafting output and trades into a player, a hosted world.
 
+## From a joined client (since 0.2.0-dev.32.13)
+`Items` reads and moves the **server's** inventories, so it needs Kiln on the server. `ClientItems` is for a mod that runs
+on a **player's game client**: a player who joined someone else's world, on any server (with Kiln or without it), or a
+hosting player's own client. It reads the inventories the server sent this client, and it sends the local player's item
+moves the way the game's own inventory and chest windows send them. The server checks and runs each move as the player's
+own drag, split or quick stack, and changes nothing it refuses. Kiln never writes a client inventory and never goes around
+the server. Native: `kiln.items.client` v1 (`native/core/abi/services/kiln_items_client.h`, in kiln-items.dll).
+
+Credit: GreeneyeDS's mods [Quick Deposit](https://github.com/Greeneye0/enshrouded-quick-deposit) and
+[Find](https://github.com/Greeneye0/find-enshrouded) (MIT) found the game's client request path, its command and its
+layout. Kiln used them as a reference: it reads every value per game build (sigdb `client.d/client-item-moves.json`,
+kiln.types by name) instead of compiling them in. Their licence is in [licenses/QuickDeposit-Find-LICENSE.txt](../../../licenses/QuickDeposit-Find-LICENSE.txt) (shipped in THIRD-PARTY-NOTICES.txt) and [CREDITS.md](../../../CREDITS.md).
+
+```csharp
+// On a client tick (the game's main thread)
+if (ClientItems.ReadsAvailable && ClientItems.MovesAvailable && Client.HasLocalPlayer)
+{
+    foreach (var chest in ClientItems.FindInventories(InventoryKinds.Containers))
+    {
+        var at = ClientItems.Position(chest);                 // where it is, for "near me"
+        var name = ClientItems.ContainerName(chest);          // a player's Rename, or null
+        if (at is { } p && Near(p) && ClientItems.Read(chest) is { UsedSlots: > 0 })
+        {
+            var r = ClientItems.QuickStack(chest);            // the game's quick stack into it (the R key held)
+            if (!r.Ok) Log.Info($"not sent: {r.Reason}");
+        }
+    }
+}
+```
+
+**Reads** (`[ClientMainThread]`, capability `items.client_reads`). The client world's own copy: the chests, players and NPCs
+near the player as the game replicates them, as fresh as its last update (typically within a second of a change on the
+server).
+- `ClientItems.Read(entity)`: the inventory as `InventoryContents` (as `Items.Read`), or null (no such entity here, no
+  inventory, no client world). Its slot ids are the ones `Move` takes. `Ref` is always `ItemInstanceRef.None` and
+  `MoveMark` 0: item instances and move marks are the server's.
+- `ClientItems.FindInventories(kinds)`: the entities with an initialized inventory (containers by default; players, NPCs,
+  non-empty). Players' storages are not in a client world: `PlayerStorage` alone gives an empty list. Empty without a
+  client world.
+- `ClientItems.ContainerName(entity)`: a renamed container's name from the client world's `CustomPlayerStringsSystem`, or
+  null (no name, or a client world without that table).
+- `ClientItems.Position(entity)`: the entity's position in the client world, or null.
+- Off on a dedicated server (`WrongSide`), and on a game build where kiln.items' reads (`items.read`) did not resolve;
+  `FindInventories` also needs `items.scan`. Other threads: `InvalidOperationException`.
+
+**Moves** (any thread, capability `items.client_moves`). Each call queues one request of the local player and returns at
+once: `ClientMoveResult` (`Ok` = queued, never "moved"; otherwise `Reason` and `Refusal`).
+- `ClientItems.Move(from, to, count = 0)`: one stack from slot to slot (a drag; `count` 1 to 65535 is a split).
+- `ClientItems.QuickStack(chest)`: the game's quick stack from the local player into the chest (the server picks the stacks
+  the chest already holds).
+- `ClientItems.MoveAll(chest)`: the game's move all from the local player into the chest.
+- `ClientItems.Transfer(ClientTransfer)`: any request with the game's own fields, the same `ClientTransfer` that
+  `Items.Transfers.ParseAction` reads on the server. At most one of `RefillStacks`, `MoveAllStacks` and `Gifting` (the
+  game's command carries one flag; two: `ArgumentException`). `Destroy` and `Gifting` are the game's own and are passed as
+  they are; what the server does with them was not looked at.
+- **Pacing:** one move per `ClientItems.MoveGapMilliseconds` (100 ms, Quick Deposit's pace) and per two client steps,
+  all mods together, so 40 moves take about four seconds. The game's input carries one transfer at a time.
+- **Follow a move:** `ClientMove.State` is `Queued`, then one of `Sent` (the game took the command; the server decides),
+  `Cancelled` (`ClientMove.Cancel()` while queued, or the mod unloaded), `TimedOut` (still queued after 10 s: no frame
+  ran, a loading screen) or `Dropped` (the client world stopped, the session changed, the local player went away, or the
+  game's path faulted). Nothing comes back from the server for one move: read the inventories again to see what happened.
+- **Refusals:** `Busy` (`MaxQueuedMoves`, 256, are queued), `Stale` (no client world or local player: the main menu, a
+  loading screen), `ModUnloaded`, `Rejected` (a field outside its rule, or an amount or flag this game build does not
+  name). `KilnUnavailableException` when `items.client_moves` is off: a dedicated server, an older Kiln, a game build whose
+  request path sigdb or the build's reflection does not confirm, or after a fault.
+- **How it works:** at the first move Kiln checks the game's `TransferItemToInventoryEvent` layout and its action and flag
+  values by name against the build's reflection, and hooks the game client's UI command loop (`clientitems/UiCommandLoop`).
+  At the start of a frame it builds at most one queued move into the UI command the inventory windows build (the
+  transfer command id is read from the dispatcher's jump tables on each build: 0x2c on 26430625, 0x30 on 27054636 and
+  27063612) and hands it to the game's UI dispatcher, which posts the event; the game's input writer sends it as the
+  player's input. If the game client's world is not Kiln's client world, or a call faults, moves turn off until the game
+  restarts (`ClientItems.Status.Detail` says why).
+- C: `status`, `read`, `find_inventories`, `container_name`, `position`, `submit(owner, expected_session, move, id)`,
+  `move_status`, `cancel`. `KilnItemsClientMove` (40 bytes): `amount` (`KILN_ITEMS_CLIENT_AMOUNT_*`: ONE, HALF, ALL, COUNT,
+  DESTROY), `source_slot`/`target_slot` (KilnSlotId), `source`/`target` (entities), `count` (with AMOUNT_COUNT only),
+  `flag` (`KILN_ITEMS_CLIENT_FLAG_*`: NONE, REFILL_STACKS, MOVE_ALL_STACKS, TO_ACTIONBAR, TO_BACKPACK, GIFTING). The C
+  flags ToActionbar and ToBackpack have no C# shape (`ClientTransfer` has no field for them).
+- Tests: `native/services/items/tests/client_items_test.cpp` (the command's layout check, the command id from the jump
+  tables, the move's rules, the command a move becomes, the queue, the pacing, cancel, expiry, owners),
+  `Kiln.Items.Tests/ClientItemsTests.cs` (the mirrors, what each shape sends, the refusals),
+  `tools/sigport/tests/test_client_item_moves.py` (sigdb against the three client builds and their reflection).
+- **Not seen in a game yet.** Everything above is checked statically (sigdb resolves on 26430625, 27054636 and 27063612;
+  the captured event offsets equal each build's reflection; the command ids come from the jump tables) and offline. No
+  move has been sent from a real client, and no client-world read, name or position has been seen in a game.
+
 ## Renaming a container (v9, since 0.2.0-dev.30.3)
 `Items.SetContainerName(entity, name)` renames a chest or other container the way a player's Rename button does: on the
 server, through the game's own rename, so the name replicates to every player, is in the next save, and shows in the
