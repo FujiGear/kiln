@@ -597,7 +597,9 @@ each with the instruction texts the known game builds have around it. The format
 [../sigport.md](../sigport.md#site-contracts-of-mid-links-since-020-dev3214).
 
 - **What is measured.** From the start of the site's exception-table entry, Kiln decodes the function in code order up
-  to the site (from the exe file's bytes, so another engine's hook does not change it). For an operand the handler
+  to the site, from the same bytes the patterns matched (the exe file's, so another engine's hook does not change
+  it; only in sigdb's [live-code fallback](../sigport.md#which-bytes-the-core-matches-the-exe-file-not-the-live-code)
+  could a foreign jump inside the walked code change a text and hold a feature). For an operand the handler
   reads, the text is the last instruction before the site that sets it (`entry` when none does); for one it writes,
   the first instruction after the site that uses it (`use: ...`) or overwrites it (`kill: ...`). The contract accepts a
   list of texts per operand; a `?` in an accepted text stands for one number (`mov rdi, qword [rcx+?]`), so offsets may
