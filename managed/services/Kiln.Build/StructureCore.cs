@@ -108,6 +108,7 @@ internal static class StructureRules
             foreach (var p in doc.RootElement.EnumerateObject())
             {
                 if (p.Name.StartsWith('@')) continue;  // the content sync's @fields
+                if (p.Name == "comment" && p.Value.ValueKind == JsonValueKind.String) continue;  // a note, as in other sections
                 if (!seen.Add(p.Name))
                 {
                     result.Errors.Add($"structure '{p.Name}': declared twice in this section");

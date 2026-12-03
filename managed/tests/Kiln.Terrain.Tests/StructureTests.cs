@@ -144,6 +144,9 @@ public sealed class StructureTests : IDisposable
     {
         Assert.Contains("an object", Assert.Single(Parse("[1]").Errors), StringComparison.Ordinal);
         Assert.Single(Parse("{ nope").Errors);
+        var noted = Parse("""{ "comment": "the camp's huts", "@fields": 1, "camp": { "place": "command" } }""");
+        Assert.Equal("pack-mod:camp", Assert.Single(noted.Rules).Id);
+        Assert.Empty(noted.Errors);
     }
 
     [Fact]
