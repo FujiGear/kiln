@@ -53,6 +53,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=addres
   "$here/test_carry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" \
   -o "$out/test_carry" -pthread
 ASAN_OPTIONS=detect_leaks=0 "$out/test_carry"
+# the same under ThreadSanitizer: the poller's passes, carry_now, reads, puts and the thread-end cleanup share one lock
+g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=thread \
+  -I"$here/platform" -I"$here" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+  "$here/test_carry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" \
+  -o "$out/test_carry_tsan" -pthread
+TSAN_OPTIONS=halt_on_error=1 "$out/test_carry_tsan"
 
 # The asset registry (registry.cpp over the same store and fakes, DESIGN 6.1): ids, layers with their owners, the served one,
 # conflicts, references, registry.json's "assets" member.

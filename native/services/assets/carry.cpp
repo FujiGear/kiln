@@ -31,12 +31,15 @@
 // - an item of the key put without the flag ends carrying for the key for the process (logged).
 //
 // Who composed what (a carry between a layer's read and its put): resource_data / resource_read of a carried copy opens a read
-// for the calling thread (store.cpp carry_note_read): the read's revision, the copy it read. Every later store into a served
-// copy that a read is open on is journaled (word, old value, revision). A put of the key from that thread is compared word by
-// word with what that read could have seen: the copy then (its bytes now, and the old values the journal holds since). A word
-// equal to it is the layer's unedited word: it claims nothing, keeps the claim it had, and takes the value served now (what
-// a carry put there since). Only words the layer changed are claimed. A put with no read open on its thread (a layer composing
-// from a copy it kept, or reading on another thread) is compared with the copy served at the put.
+// for the calling thread (store.cpp carry_note_read), one per thread and key: the copy it read and its baseline, the copy's
+// carried scalar words as they were then (only those words are ever stored into a served copy; a baseline is shared by the
+// reads of a copy until the next store into it). A put of the key from that thread takes the read (carry_put_begin) and is
+// compared with it word by word: a word equal to the baseline (or to the copy's value now: a carry between the read and the
+// layer's use of a live pointer) is the layer's unedited word: it claims nothing, keeps the claim it had, and takes the value
+// served now. Only words the layer changed are claimed. A put with no read open on its thread (a layer composing from a copy
+// it kept, or on another thread) is compared with the copy served at the put. Reads go when their thread puts the key, reads it
+// again or ends, or the key's carrying ends; over 1024 reads or 64 MiB of baselines the oldest is lost, and its thread's next
+// put of that key without a read since is refused before anything is published (never compared with the wrong copy).
 //
 // Lifetime: every game read is under a lease. A stopping server or client world, and the process's exit, park carrying: the
 // park waits for the leases in flight (at most 250 ms) and no new one is given until a world starts again (assets.cpp
@@ -45,7 +48,9 @@
 //
 // Cost: at most 4 MiB of scalar bytes per resource and 8 MiB over all of them (a resource past either is not carried, logged);
 // a pass reads at most 1 MiB of the game's copies, in chunks of at most 64 KiB, round robin over the keys; the lock is held for
-// one chunk's merge at a time, so carry_now (one range, its own chunks) never waits behind a whole pass.
+// one chunk's merge at a time, so carry_now (one range, its own chunks) never waits behind a whole pass. A key whose game copy
+// could not be read when it was first served reads its base from the same budget (at most half of it while other keys have
+// chunks), a part per pass, kept in the key until the whole base is read.
 // Lock order: store.cpp's g_mu, then g_carry_mu; g_life_mu is a leaf. No game call is made under g_carry_mu.
 #include <algorithm>
 #include <atomic>
@@ -72,8 +77,9 @@ constexpr size_t kMaxKeyScalar = size_t{4} << 20;     // scalar bytes one resour
 constexpr size_t kMaxTotalScalar = size_t{8} << 20;   // scalar bytes all carried resources may carry together
 constexpr size_t kChunk = size_t{64} << 10;           // one guarded read and one hold of the carry lock
 constexpr size_t kScanBudget = size_t{1} << 20;       // bytes of the game's copies one pass reads
-constexpr size_t kMaxReads = 64;                      // open reads (the oldest is closed first)
-constexpr size_t kMaxJournal = size_t{1} << 16;       // journaled stores per served copy while reads are open on it
+constexpr size_t kMaxReads = 1024;                    // open reads (one per thread and key; over it the oldest is lost)
+constexpr size_t kMaxBaselines = size_t{64} << 20;    // bytes of the open reads' baselines (over it the oldest read is lost)
+constexpr unsigned kLoggedLost = 8;                   // rounds of lost reads logged, later ones only counted
 constexpr size_t kMaxNodes = size_t{4} << 20;         // nodes of one type walk
 constexpr unsigned kMaxDepth = 64;
 constexpr unsigned kLoggedPasses = 8;  // carrying passes of a key logged at info level, later ones at debug level
@@ -185,6 +191,22 @@ struct Map {
     std::string from;
 };
 
+// A read's baseline: the carried scalar words of the copy as the read saw them (word index, whole word), in word order. Only
+// those words are ever stored into a served copy (carries, resyncs, scalar writes: carried scalar bytes only), so every other
+// word of the copy still holds what the read saw. Shared by the reads of one copy between two stores into it.
+size_t g_baseline_bytes = 0;  // under g_carry_mu (every Snap is made and released under it)
+struct Snap {
+    const uint8_t* copy = nullptr;
+    uint64_t stores = 0;  // the copy's store count when it was taken
+    std::vector<uint32_t> words;
+    std::vector<uint64_t> values;
+    size_t bytes = 0;
+    Snap() = default;
+    Snap(const Snap&) = delete;
+    Snap& operator=(const Snap&) = delete;
+    ~Snap() { g_baseline_bytes -= bytes; }
+};
+
 struct Carry {
     uint32_t handle = 0;
     uint8_t* served = nullptr;  // keep_alloc'd (never freed, writable): the served copy now
@@ -209,6 +231,13 @@ struct Carry {
     std::string layout;                  // where the map came from
     uint64_t carried = 0, kept = 0, passes = 0;
     unsigned logged_passes = 0, logged_kept = 0;
+    uint64_t stores = 0;                 // stores into the served copy (a baseline taken before a store is not shared after it)
+    std::weak_ptr<const Snap> snap;      // the served copy's last baseline (shared by reads until the next store)
+    // no base yet (the game's copy could not be read at serve): the base read a chunk per pass, charged to the pass budget
+    std::vector<uint8_t> pending;        // the game's copy read so far, from its start
+    size_t pending_n = 0;                // the bytes the base takes: whole words below both sizes
+    const uint8_t* pending_at = nullptr; // the game's copy it is read from
+    size_t pending_size = 0;             // that copy's size
 };
 
 std::mutex g_carry_mu;
@@ -223,52 +252,99 @@ std::unordered_map<Key, std::string, KeyHash> g_carry_off;  // keys whose carryi
 std::unordered_map<Key, std::vector<std::pair<size_t, size_t>>, KeyHash> g_declared;  // declared scalar ranges
 size_t g_total_scalar = 0;
 
-// The reads layers compose over, and the stores into the copies they read since.
+// The reads layers compose over: one per thread and key, with its baseline. Kept until that thread puts the key, reads it again
+// or ends, or the key's carrying ends. Over kMaxReads or kMaxBaselines the oldest read is lost: its thread's next put of the
+// key without a read since is refused (carry_put_begin), never compared with a copy it was not composed over.
 struct OpenRead {
     std::thread::id thread;
     Key key;
-    const uint8_t* copy;
-    size_t size;
-    uint64_t rev;  // g_revision when it was opened: journaled stores after it are newer
+    const uint8_t* copy = nullptr;
+    size_t size = 0;
+    uint64_t rev = 0;  // g_revision when it was opened (the oldest is lost first)
+    std::shared_ptr<const Snap> snap;
 };
 std::vector<OpenRead> g_reads;
-struct Change {
-    uint64_t rev;
-    size_t word;
-    uint64_t old;
+size_t g_max_reads = kMaxReads, g_max_baselines = kMaxBaselines;  // (host tests lower them: carry_test_caps)
+std::vector<std::pair<std::thread::id, Key>> g_lost;  // reads lost to the caps: their thread's next put of the key is refused
+uint64_t g_lost_count = 0;
+unsigned g_lost_rounds = 0;
+struct Taken {  // the putting thread's read, taken by carry_put_begin for its put (carry_served_locked uses it up)
+    bool active = false;
+    Key key;
+    OpenRead read;
 };
-std::unordered_map<const uint8_t*, std::vector<Change>> g_journal;
+thread_local Taken t_taken;
+void thread_end();
+struct ThreadEnd {  // a thread that read a carried copy: its reads and lost marks go when it ends (nobody can use them)
+    bool armed = false;
+    ThreadEnd() = default;
+    ThreadEnd(const ThreadEnd&) = delete;
+    ThreadEnd& operator=(const ThreadEnd&) = delete;
+    ~ThreadEnd() {
+        if (armed) thread_end();
+    }
+};
+thread_local ThreadEnd t_thread_end;
 
-void trim_locked(const uint8_t* copy) {  // keep only the stores some open read of `copy` has not seen
-    const auto j = g_journal.find(copy);
-    if (j == g_journal.end()) return;
-    uint64_t low = UINT64_MAX;
-    for (const OpenRead& r : g_reads)
-        if (r.copy == copy) low = std::min(low, r.rev);
-    if (low == UINT64_MAX) return void(g_journal.erase(j));
-    auto& v = j->second;
-    v.erase(std::remove_if(v.begin(), v.end(), [&](const Change& c) { return c.rev <= low; }), v.end());
+// The served copy's baseline now (one shared while nothing was stored into it since).
+std::shared_ptr<const Snap> snap_locked(Carry& c) {
+    if (auto s = c.snap.lock(); s && s->copy == c.served && s->stores == c.stores) return s;
+    auto s = std::make_shared<Snap>();
+    s->copy = c.served;
+    s->stores = c.stores;
+    size_t n = 0;
+    for (const uint8_t m : c.scalar) n += m != 0;
+    s->words.reserve(n);
+    s->values.reserve(n);
+    for (size_t w = 0; w < c.scalar.size(); ++w)
+        if (c.scalar[w]) s->words.push_back(static_cast<uint32_t>(w)), s->values.push_back(load_word(c.served + w * kWord));
+    s->bytes = sizeof(Snap) + n * (sizeof(uint32_t) + sizeof(uint64_t));
+    g_baseline_bytes += s->bytes;
+    c.snap = s;
+    return s;
+}
+// The map of the served copy grew (its base was taken, or ranges were declared): the open reads of that copy get the new words
+// in their baselines, as they are now (no store reaches a word before it is carried, so the reads saw these values).
+void extend_reads_locked(const Key& k, Carry& c) {
+    c.snap.reset();
+    std::unordered_map<const Snap*, std::shared_ptr<const Snap>> done;
+    auto extend = [&](OpenRead& r) {
+        if (r.copy != c.served || !r.snap) return;
+        auto [it, fresh] = done.try_emplace(r.snap.get());
+        if (fresh) {
+            const Snap& o = *r.snap;
+            auto s = std::make_shared<Snap>();
+            s->copy = o.copy;
+            s->stores = o.stores;
+            size_t i = 0;
+            for (size_t w = 0; w < c.scalar.size(); ++w) {
+                while (i < o.words.size() && o.words[i] < w) s->words.push_back(o.words[i]), s->values.push_back(o.values[i]), ++i;
+                if (i < o.words.size() && o.words[i] == w) s->words.push_back(o.words[i]), s->values.push_back(o.values[i]), ++i;
+                else if (c.scalar[w]) s->words.push_back(static_cast<uint32_t>(w)), s->values.push_back(load_word(c.served + w * kWord));
+            }
+            for (; i < o.words.size(); ++i) s->words.push_back(o.words[i]), s->values.push_back(o.values[i]);
+            s->bytes = sizeof(Snap) + s->words.size() * (sizeof(uint32_t) + sizeof(uint64_t));
+            g_baseline_bytes += s->bytes;
+            it->second = std::move(s);
+        }
+        r.snap = it->second;
+    };
+    for (OpenRead& r : g_reads)
+        if (r.key == k) extend(r);
+    if (t_taken.active && t_taken.key == k) extend(t_taken.read);
 }
 void close_reads_locked(const Key& k) {
-    std::vector<const uint8_t*> copies;
-    for (const OpenRead& r : g_reads)
-        if (r.key == k) copies.push_back(r.copy);
     g_reads.erase(std::remove_if(g_reads.begin(), g_reads.end(), [&](const OpenRead& r) { return r.key == k; }), g_reads.end());
-    for (const uint8_t* p : copies) trim_locked(p);
+    g_lost.erase(std::remove_if(g_lost.begin(), g_lost.end(), [&](const auto& l) { return l.second == k; }), g_lost.end());
 }
-// A store into `copy` at `word` (it held `old`), at revision rev: journaled when a read of the copy is open from before it.
-void journal_locked(const uint8_t* copy, size_t word, uint64_t old, uint64_t rev) {
-    bool open = false;
-    for (const OpenRead& r : g_reads)
-        if (r.copy == copy && r.rev < rev) open = true;
-    if (!open) return;
-    std::vector<Change>& j = g_journal[copy];
-    if (j.size() >= kMaxJournal) {  // reads open that long compare with the copy at their put
-        g_reads.erase(std::remove_if(g_reads.begin(), g_reads.end(), [&](const OpenRead& r) { return r.copy == copy; }), g_reads.end());
-        g_journal.erase(copy);
-        return;
+void thread_end() {  // (t_taken is left alone: it may be gone already, and it holds nothing between puts)
+    try {
+        std::lock_guard lock(g_carry_mu);
+        const std::thread::id me = std::this_thread::get_id();
+        g_reads.erase(std::remove_if(g_reads.begin(), g_reads.end(), [&](const OpenRead& r) { return r.thread == me; }), g_reads.end());
+        g_lost.erase(std::remove_if(g_lost.begin(), g_lost.end(), [&](const auto& l) { return l.first == me; }), g_lost.end());
+    } catch (...) {
     }
-    j.push_back({rev, word, old});
 }
 
 // ---- the game's copy -----------------------------------------------------------------------------------------------------
@@ -515,6 +591,8 @@ std::string based_line(const Key& k, const Carry& c) {
 
 // The base of a key from a copy of the game's copy (under g_carry_mu): the words the served copy changed from it are Kiln's.
 void set_base_locked(Carry& c, const DataSpan& at, std::vector<uint8_t>&& whole, Map&& game_map) {
+    c.pending = {};
+    c.pending_n = 0, c.pending_at = nullptr, c.pending_size = 0;
     c.game = at.data;
     c.game_size = static_cast<size_t>(at.size);
     c.seen = std::move(whole);  // whole words below both sizes
@@ -577,13 +655,14 @@ bool apply_map_locked(const Key& k, Carry& c, const Map& served_map) {
     c.scalar_bytes = bytes;
     c.chunk_rev.assign(chunks_of(c.span), 0);
     c.epoch = ++g_revision;
+    extend_reads_locked(k, c);
     return true;
 }
 
 // One pass over [lo, hi) of a key's span (whole words, one chunk, under g_carry_mu): `now` holds the game's bytes [lo, hi) of
-// the copy the base was read from; rev: this merge's revision. Returns the words carried; *layout_at: a blob header of the
+// the copy the base was read from. Returns the words carried; *layout_at: a blob header of the
 // game's copy changed there (the caller ends carrying).
-size_t merge_locked(const Key& k, Carry& c, size_t lo, size_t hi, const uint8_t* now, uint64_t rev, std::vector<Line>* lines,
+size_t merge_locked(const Key& k, Carry& c, size_t lo, size_t hi, const uint8_t* now, std::vector<Line>* lines,
                     size_t* layout_at) {
     ++c.passes;
     size_t carried = 0;
@@ -620,12 +699,12 @@ size_t merge_locked(const Key& k, Carry& c, size_t lo, size_t hi, const uint8_t*
             std::memcpy(&gv, g, kWord);
             const uint64_t old = load_word(c.served + a);
             store_word(c.served + a, (old & ~m) | (gv & m));
-            journal_locked(c.served, w, old, rev);
             ++carried;
         }
         std::memcpy(s, g, kWord);
     }
     if (carried) {
+        ++c.stores;
         c.carried += carried;
         const bool info = c.logged_passes < kLoggedPasses;
         char line[384];
@@ -684,7 +763,7 @@ size_t carry_range(const Key& k, uint32_t handle, size_t lo, size_t hi) {
         if (c.epoch != epoch || c.chunk_rev[ci] != rev || read.data != c.game || static_cast<size_t>(read.size) != c.game_size) return 0;
         const uint64_t now_rev = ++g_revision;
         size_t layout_at = SIZE_MAX;
-        carried = merge_locked(k, c, lo, hi, buf, now_rev, &lines, &layout_at);
+        carried = merge_locked(k, c, lo, hi, buf, &lines, &layout_at);
         if (layout_at != SIZE_MAX) stop_locked(k, "the game's copy changed its layout (a blob header at " + hex(layout_at) + ")", true);
         else c.chunk_rev[ci] = now_rev;
     }
@@ -692,39 +771,70 @@ size_t carry_range(const Key& k, uint32_t handle, size_t lo, size_t hi) {
     return carried;
 }
 
-// A key with no base (its game copy could not be read at serve): the base and both maps from the game's copy now.
-void take_base(const Key& k, uint32_t handle) {
+// A key with no base (its game copy could not be read at serve): the next part of its base, at most `allowance` bytes of the
+// game's copy in chunks of at most kChunk, kept in the key between passes; the last part takes the base and both maps. A game
+// copy that moved or changed its size starts the base again. Returns the bytes of the game's copy it read (the pass's budget).
+size_t base_step(const Key& k, uint32_t handle, size_t allowance) {
     FlushLines flush;
     Lease lease;
-    if (!lease) return;
+    if (!lease || allowance < kWord) return 0;
     DataSpan at{};
-    if (!read_game(handle, 0, 0, nullptr, &at)) return;
-    uint64_t epoch = 0;
+    if (!read_game(handle, 0, 0, nullptr, &at)) return 0;
+    size_t lo = 0, hi = 0;
+    {
+        std::lock_guard lock(g_carry_mu);
+        const auto it = g_carry.find(k);
+        if (it == g_carry.end() || it->second.handle != handle || it->second.game) return 0;
+        Carry& c = it->second;
+        if (at.size > kMaxSpan) return stop_locked(k, "the game's copy is over 64 MiB (" + std::to_string(at.size) + " bytes)", false), 0;
+        const size_t n = std::min(static_cast<size_t>(at.size), c.served_size) / kWord * kWord;
+        if (c.pending_at != at.data || c.pending_size != static_cast<size_t>(at.size) || c.pending_n != n) {
+            c.pending.clear();
+            c.pending.reserve(n);
+            c.pending_n = n, c.pending_at = at.data, c.pending_size = static_cast<size_t>(at.size);
+        }
+        lo = c.pending.size();
+        hi = std::min(n, lo + allowance / kWord * kWord);
+    }
+    std::vector<uint8_t> part(hi - lo);
+    for (size_t a = lo; a < hi; a += kChunk) {
+        DataSpan read{};
+        const size_t end = std::min(hi, a + kChunk);
+        if (!read_game(handle, a, end, part.data() + (a - lo), &read) || read.data != at.data || read.size != at.size) return end - lo;
+    }
+    std::vector<uint8_t> whole;
     const uint8_t* served = nullptr;
     size_t served_size = 0;
     {
         std::lock_guard lock(g_carry_mu);
         const auto it = g_carry.find(k);
-        if (it == g_carry.end() || it->second.handle != handle || it->second.game) return;
-        if (at.size > kMaxSpan) return stop_locked(k, "the game's copy is over 64 MiB (" + std::to_string(at.size) + " bytes)", false);
-        epoch = it->second.epoch, served = it->second.served, served_size = it->second.served_size;
+        if (it == g_carry.end() || it->second.handle != handle || it->second.game) return hi - lo;
+        Carry& c = it->second;
+        if (c.pending_at != at.data || c.pending.size() != lo) return hi - lo;  // started again meanwhile
+        c.pending.insert(c.pending.end(), part.begin(), part.end());
+        if (c.pending.size() < c.pending_n) return hi - lo;
+        whole = std::move(c.pending);
+        c.pending = {};
+        served = c.served, served_size = c.served_size;
     }
-    const size_t n = std::min(static_cast<size_t>(at.size), served_size) / kWord * kWord;
-    std::vector<uint8_t> base(n);
-    DataSpan read{};
-    if (!read_game(handle, 0, n, base.data(), &read) || read.data != at.data || read.size != at.size) return;
-    Map game_map = type_map(k.type, base.data(), n, n);
-    const Map served_map = type_map(k.type, served, served_size, n);
+    // the whole base: both maps outside the lock (served copies are never freed), then the base if nothing changed meanwhile
+    Map game_map = type_map(k.type, whole.data(), whole.size(), whole.size());
+    const Map served_map = type_map(k.type, served, served_size, whole.size());
     std::vector<Line> lines;
     {
         std::lock_guard lock(g_carry_mu);
         const auto it = g_carry.find(k);
-        if (it == g_carry.end() || it->second.handle != handle || it->second.game || it->second.epoch != epoch) return;
+        if (it == g_carry.end() || it->second.handle != handle || it->second.game) return hi - lo;
         Carry& c = it->second;
-        set_base_locked(c, read, std::move(base), std::move(game_map));
+        if (c.served != served || c.served_size != served_size) {  // another copy served meanwhile: its map at the next pass
+            if (c.pending_at == at.data && c.pending.empty()) c.pending = std::move(whole);
+            return hi - lo;
+        }
+        set_base_locked(c, at, std::move(whole), std::move(game_map));
         if (apply_map_locked(k, c, served_map)) lines.push_back({KILN_LOG_INFO, based_line(k, c)});
     }
     flush_lines(lines);
+    return hi - lo;
 }
 
 #ifndef KILN_ASSETS_CATALOG_TEST
@@ -807,29 +917,70 @@ void carry_lifecycle(const KilnApi* api, KilnOwner owner) {
              "(asked before each read)");
 }
 
-void carry_note_read(const uint8_t* copy) {
-    if (!g_any_served.load(std::memory_order_acquire)) return;  // nothing carried: no lock on a plain read
+bool carry_note_read(const uint8_t* copy, void* out, size_t n) {
+    if (!g_any_served.load(std::memory_order_acquire)) return false;  // nothing carried: no lock on a plain read
+    FlushLines flush;
     std::lock_guard lock(g_carry_mu);
     const auto at = g_by_served.find(copy);
-    if (at == g_by_served.end()) return;
+    if (at == g_by_served.end()) return false;
     const auto it = g_carry.find(at->second);
-    if (it == g_carry.end()) return;
+    if (it == g_carry.end()) return false;
+    const Key& k = at->second;
+    Carry& c = it->second;
     const std::thread::id me = std::this_thread::get_id();
-    for (OpenRead& r : g_reads)
-        if (r.thread == me && r.key == at->second) {
-            const uint8_t* was = r.copy;
-            r.copy = copy, r.size = it->second.served_size, r.rev = g_revision;
-            trim_locked(was);
-            if (was != copy) trim_locked(copy);
-            return;
-        }
-    if (g_reads.size() >= kMaxReads) {
-        const auto oldest = std::min_element(g_reads.begin(), g_reads.end(), [](const OpenRead& a, const OpenRead& b) { return a.rev < b.rev; });
-        const uint8_t* was = oldest->copy;
+    t_thread_end.armed = true;  // this thread's reads go when it ends
+    g_lost.erase(std::remove_if(g_lost.begin(), g_lost.end(), [&](const auto& l) { return l.first == me && l.second == k; }), g_lost.end());
+    OpenRead r{me, k, copy, c.served_size, ++g_revision, snap_locked(c)};
+    if (out) std::memcpy(out, copy, std::min(n, c.served_size));  // resource_read: the bytes exactly as the baseline has them
+    const auto mine = std::find_if(g_reads.begin(), g_reads.end(), [&](const OpenRead& x) { return x.thread == me && x.key == k; });
+    if (mine != g_reads.end()) *mine = std::move(r);
+    else g_reads.push_back(std::move(r));
+    // over a cap: the oldest reads are lost (their threads' next puts of their keys without a read since are refused)
+    std::string names;
+    size_t lost_now = 0;
+    while (!g_reads.empty() && (g_reads.size() > g_max_reads || g_baseline_bytes > g_max_baselines)) {
+        const auto oldest = std::min_element(g_reads.begin(), g_reads.end(), [](const OpenRead& x, const OpenRead& y) { return x.rev < y.rev; });
+        const std::pair<std::thread::id, Key> lost{oldest->thread, oldest->key};
+        if (std::find(g_lost.begin(), g_lost.end(), lost) == g_lost.end()) g_lost.push_back(lost);
+        if (lost_now++ < 8) names += (names.empty() ? "" : ", ") + key_str(lost.second);
+        ++g_lost_count;
         g_reads.erase(oldest);
-        trim_locked(was);
     }
-    g_reads.push_back({me, at->second, copy, it->second.served_size, g_revision});
+    if (lost_now && g_lost_rounds++ < kLoggedLost)
+        t_lines.push_back({KILN_LOG_WARN, "assets: " + std::to_string(lost_now) + " read(s) of served copies no longer kept (at most " +
+                                              std::to_string(g_max_reads) + " reads and " + std::to_string(g_max_baselines) +
+                                              " bytes of baselines): resource " + names + (lost_now > 8 ? ", ..." : "") +
+                                              "; the reading thread's next put of such a resource is refused unless it reads it again" +
+                                              (g_lost_rounds == kLoggedLost ? " (later ones are only counted in status)" : "")});
+    return out != nullptr;
+}
+
+bool carry_put_begin(const Key& key) {
+    if (!g_any_served.load(std::memory_order_acquire)) return true;  // nothing carried: no read to take, none lost
+    std::lock_guard lock(g_carry_mu);
+    const std::thread::id me = std::this_thread::get_id();
+    t_taken.active = false;
+    t_taken.read = OpenRead{};
+    const auto mine = std::find_if(g_reads.begin(), g_reads.end(), [&](const OpenRead& x) { return x.thread == me && x.key == key; });
+    if (mine != g_reads.end()) {
+        t_taken.read = std::move(*mine);
+        t_taken.key = key;
+        t_taken.active = true;
+        g_reads.erase(mine);
+        return true;
+    }
+    const auto lost = std::find(g_lost.begin(), g_lost.end(), std::pair<std::thread::id, Key>{me, key});
+    if (lost == g_lost.end()) return true;
+    g_lost.erase(lost);  // refused once: the caller reads the served copy again before it puts again
+    return false;
+}
+
+void carry_put_end() {
+    if (!t_taken.active) return;  // the put used it (or there was none)
+    std::lock_guard lock(g_carry_mu);
+    if (t_taken.active && g_carry.count(t_taken.key)) g_reads.push_back(std::move(t_taken.read));  // not used: the read stands
+    t_taken.active = false;
+    t_taken.read = OpenRead{};
 }
 
 void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served, size_t size, uint64_t registration, const char* off_why) {
@@ -888,7 +1039,6 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
             c.epoch = ++g_revision;
             g_by_served[now] = key;
             served_changed_locked();
-            close_reads_locked(key);
             if (at.data && !base.empty() && served_map.scalar.size() == words_of(base.size())) {
                 set_base_locked(c, at, std::move(base), std::move(game_map));
                 if (!apply_map_locked(key, c, served_map)) return;
@@ -909,36 +1059,28 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
             size_t claimed = 0, took = 0;
             std::vector<size_t> resync;  // words to bring in step with the game's copy once the map is known
             if (newer) {
-                // The read `now` was composed over: this thread's open read of the key, else the copy served now.
-                // Another thread's unrelated read cannot identify this layer's baseline: matching it could erase an
-                // explicit edit. Cross-thread compositions use the documented fallback, not guessed provenance.
-                struct Base {
-                    const uint8_t* copy;
-                    size_t size;
-                    std::unordered_multimap<size_t, uint64_t> since;  // stores into the copy after the read: old values
-                };
-                const std::thread::id me = std::this_thread::get_id();
-                std::vector<Base> bases;
-                const uint8_t* mine = nullptr;
-                for (const OpenRead& x : g_reads) {
-                    if (x.key != key || x.thread != me) continue;
-                    Base b{x.copy, x.size, {}};
-                    if (const auto j = g_journal.find(x.copy); j != g_journal.end())
-                        for (const Change& ch : j->second)
-                            if (ch.rev > x.rev) b.since.emplace(ch.word, ch.old);
-                    bases.push_back(std::move(b));
-                    mine = x.copy;
-                }
-                if (bases.empty()) bases.push_back({old, old_size, {}});
-                const bool same = std::all_of(bases.begin(), bases.end(), [&](const Base& b) { return b.copy == old; });
+                // What `now` was composed over: the read this thread took for its put (carry_put_begin), else the copy served
+                // now. Another thread's read cannot tell this layer's baseline (matching it could take an explicit edit for an
+                // unedited word): a composition from another thread, or from a copy kept since, is compared with the copy
+                // served now (assets.md). A word as the read saw it (its baseline value, or the copy's value now: a carry
+                // between the read and the layer's use of a live pointer) is the layer's unedited word; only what the layer
+                // changed is its claim.
+                const OpenRead* mine = t_taken.active && t_taken.key == key ? &t_taken.read : nullptr;
+                const uint8_t* base = mine ? mine->copy : old;
+                const size_t base_size = mine ? mine->size : old_size;
+                const Snap* snap = mine ? mine->snap.get() : nullptr;
+                const bool same = base == old;
+                size_t si = 0;
                 for (size_t w = 0; w < c.claimed.size(); ++w) {
                     const size_t a = w * kWord;
                     const uint64_t nv = plain_word(now + a);
                     bool unedited = false;
-                    for (const Base& b : bases) {
-                        if (unedited || a + kWord > b.size) continue;
-                        unedited = nv == load_word(b.copy + a);
-                        for (auto [i, e] = b.since.equal_range(w); !unedited && i != e; ++i) unedited = i->second == nv;
+                    if (a + kWord <= base_size) {
+                        unedited = nv == load_word(base + a);
+                        if (snap) {
+                            while (si < snap->words.size() && snap->words[si] < w) ++si;
+                            if (!unedited && si < snap->words.size() && snap->words[si] == w) unedited = nv == snap->values[si];
+                        }
                     }
                     if (unedited) {
                         // the layer left the word as it read it: no claim of its own, and the value served now (a carry since)
@@ -955,9 +1097,8 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
                     }
                 }
                 if (mine) {  // this thread's read is used up by its put
-                    g_reads.erase(std::remove_if(g_reads.begin(), g_reads.end(), [&](const OpenRead& x) { return x.key == key && x.thread == me; }),
-                                  g_reads.end());
-                    trim_locked(mine);
+                    t_taken.active = false;
+                    t_taken.read = OpenRead{};
                 }
             } else {
                 // an older item served again (the newer one was taken off): its unclaimed words from the game's copy
@@ -973,7 +1114,6 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
             served_changed_locked();
             if (!apply_map_locked(key, c, served_map)) return;
             size_t synced = 0;
-            const uint64_t rev = ++g_revision;
             for (const size_t w : resync) {
                 const size_t a = w * kWord;
                 if (!c.scalar[w]) continue;
@@ -981,9 +1121,9 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
                 const uint64_t cur = load_word(now + a), want = (cur & ~m) | (plain_word(c.seen.data() + a) & m);
                 if (cur == want) continue;
                 store_word(now + a, want);
-                journal_locked(now, w, cur, rev);
                 ++synced;
             }
+            if (synced) ++c.stores;
             if (claimed || took || synced)
                 lines.push_back({KILN_LOG_INFO, "assets: resource " + key_str(key) + ": " +
                                                     (newer ? std::to_string(claimed) + " more word(s) set by a later Kiln layer; " +
@@ -1022,19 +1162,35 @@ size_t carry_poll() {
         size_t lo, hi;
     };
     std::vector<std::pair<Key, uint32_t>> unbased;
+    bool any_chunks = false;
+    {
+        std::lock_guard lock(g_carry_mu);
+        for (const Key& k : g_order) {
+            const Carry& c = g_carry.at(k);
+            if (!c.game) unbased.emplace_back(k, c.handle);
+            else any_chunks = any_chunks || !c.chunks.empty();
+        }
+    }
+    // Bases still to read first, from the same budget: at most half of it while based keys have chunks to look at.
+    size_t budget = kScanBudget;
+    size_t for_bases = any_chunks ? kScanBudget / 2 : kScanBudget;
+    for (const auto& [k, h] : unbased) {
+        if (for_bases < kWord) break;
+        const size_t used = std::min(base_step(k, h, for_bases), for_bases);
+        for_bases -= used, budget -= used;
+    }
     std::vector<Item> plan;
     {
         std::lock_guard lock(g_carry_mu);
         size_t total = 0;
         for (const Key& k : g_order) {
             const Carry& c = g_carry.at(k);
-            if (!c.game) unbased.emplace_back(k, c.handle);
-            else total += c.chunks.size();
+            if (c.game) total += c.chunks.size();
         }
-        // round robin from where the last pass stopped, at most kScanBudget bytes
+        // round robin from where the last pass stopped, at most the budget left
         const size_t n = g_order.size();
         if (g_cursor_key >= n) g_cursor_key = 0, g_cursor_chunk = 0;
-        size_t budget = kScanBudget, planned = 0;
+        size_t planned = 0;
         while (planned < total && budget) {
             const Carry& c = g_carry.at(g_order[g_cursor_key]);
             if (!c.game || g_cursor_chunk >= c.chunks.size()) {
@@ -1049,7 +1205,6 @@ size_t carry_poll() {
             ++planned;
         }
     }
-    for (const auto& [k, h] : unbased) take_base(k, h);
     size_t carried = 0;
     for (const Item& i : plan) carried += carry_range(i.k, i.handle, i.lo, i.hi);
     return carried;
@@ -1114,12 +1269,20 @@ CarryWrite carry_exchange(const Key& key, const void* expected_full, size_t size
     const uint64_t now = load_scalar(p, width);
     if (observed) *observed = now;
     if (size != c.served_size || std::memcmp(expected_full, c.served, size) != 0 || now != expected) return CarryWrite::conflict;
-    const uint64_t old = load_word(c.served + w * kWord), rev = ++g_revision;
+    const uint64_t rev = ++g_revision;
     store_scalar(p, width, desired);
-    journal_locked(c.served, w, old, rev);
+    ++c.stores;
     c.chunk_rev[offset / kChunk] = rev;
     return CarryWrite::written;
 }
+
+#ifdef KILN_ASSETS_CATALOG_TEST
+void carry_test_caps(size_t reads, size_t baseline_bytes) {
+    std::lock_guard lock(g_carry_mu);
+    g_max_reads = reads ? reads : kMaxReads;
+    g_max_baselines = baseline_bytes ? baseline_bytes : kMaxBaselines;
+}
+#endif
 
 std::string carry_status_json() {
     std::lock_guard lock(g_carry_mu);
@@ -1144,13 +1307,13 @@ std::string carry_status_json() {
         first = false;
     }
     const int gate = g_gate.load(std::memory_order_acquire);
-    char b[256];
+    char b[384];
     std::snprintf(b, sizeof b,
                   "],\"carryState\":{\"paused\":%s,\"worldStops\":\"%s\",\"scalarBytes\":%zu,\"scalarBytesMax\":%zu,\"passBytes\":%zu,"
-                  "\"openReads\":%zu}",
+                  "\"openReads\":%zu,\"baselineBytes\":%zu,\"baselineBytesMax\":%zu,\"lostReads\":%llu}",
                   g_parked_now.load(std::memory_order_acquire) ? "true" : "false",
                   gate == kGateEvents ? "events" : gate == kGateSession ? "session" : "none", g_total_scalar, kMaxTotalScalar, kScanBudget,
-                  g_reads.size());
+                  g_reads.size(), g_baseline_bytes, g_max_baselines, static_cast<unsigned long long>(g_lost_count));
     return out + b;
 }
 

@@ -420,10 +420,13 @@ each mod's boot pack), and kiln.skills' tree. kiln.assets then keeps the served 
   declares the knowledge rewards' amounts (`kiln.internal.assets` `carry_scalars`, Kiln-internal).
 - **Kiln's words.** A word is Kiln's when a layer changed it. The first served copy is compared with the game's copy
   when it is put. A later put is compared with the copy its layer composed from: the served copy that thread read through
-  `resource_data` or `resource_read` before the put (kiln.assets opens a read with its revision, and journals every later
-  store into that copy while the read is open), else the copy served at the put. A word the put left as its baseline had
-  it is not an edit: it keeps the claim it had and takes the value served now, so a carry between the layer's read and
-  its put stays. Only words the layer changed are claimed; a word edited to the last sampled game word releases its
+  `resource_data` or `resource_read` before the put, else the copy served at the put. Each such read keeps a baseline:
+  the copy's carried scalar words as the read saw them (12 bytes per word; only those words are ever stored into a served
+  copy, so every other word still holds what the read saw). Reads of one copy between two stores into it share one
+  baseline. A word the put left as its baseline had it (or as the copy holds it now: a carry between the read and the
+  layer's use of the `resource_data` pointer) is not an edit: it keeps the claim it had and takes the value served now, so
+  a carry between the layer's read and its put stays, however many words it changed. `resource_read` copies the bytes
+  under the same lock as the baseline, so they are exactly the baseline. Only words the layer changed are claimed; a word edited to the last sampled game word releases its
   claim. Kiln's layers read and put on one thread (kiln.content's resource patches and restart registry fields,
   kiln.knowledge's boot packs, impact templates); kiln.skills composes from the game's own tree and puts the result, so
   its put is compared with the copy served at the put. Taking a later copy off restores the claims of the copy served
@@ -440,7 +443,10 @@ each mod's boot pack), and kiln.skills' tree. kiln.assets then keeps the served 
   one chunk's merge at a time, so it never waits behind a whole pass.
 - **Cost.** At most 4 MiB of scalar bytes per resource and 8 MiB over all carried resources: a resource past either is
   not carried, and kiln.log says so with the sizes. A pass reads at most 1 MiB of the game's copies, in chunks of at most
-  64 KiB, round robin over the keys; the next pass goes on where the last one stopped. A copy over 64 MiB is refused.
+  64 KiB, round robin over the keys; the next pass goes on where the last one stopped. A resource whose game copy could
+  not be read when it was first served reads its base from the same budget (at most half of it while other resources
+  have chunks to look at), a part per pass, kept until the whole base is read; a game copy that moves or changes size
+  meanwhile starts it again. A copy over 64 MiB is refused.
 - **Lifetime.** Every read of the game's copy holds a lease. A stopping server or client world and the process's exit
   (kiln.assets' unload) park carrying: no new read lease is issued until a world starts again. The park waits at most
   250 ms for in-flight reads; a timeout logs a warning but does not cancel or pin those reads. Without world events
@@ -465,18 +471,20 @@ each mod's boot pack), and kiln.skills' tree. kiln.assets then keeps the served 
 yet. Only independent numeric values are carried, never a pointer, offset or count, so no reader follows a half-carried
 structure. A layer that composes on one thread and puts on another, or from a copy it kept across a carry, is compared
 with the copy served at the put: a carried value it copied unchanged is then still taken as its own if a carry changed
-that word between. A different thread's unrelated read is never guessed to be the putting thread's baseline.
+that word between. A different thread's unrelated read is never guessed to be the putting thread's baseline. A layer that
+reads with `resource_data` and uses the pointer while a word is carried twice can still take the middle value for an
+edit; `resource_read` has no such window.
 
-Read tracking also has bounds: at most 64 open reads and 65,536 journaled stores per copy. An evicted read falls back
-to comparison with the copy served at put time. Journal exhaustion can therefore reinstate the false-claim race even
-for a same-thread composition; that remains a release blocker, not a cross-thread-only limitation. A safe fix must
-retain the composition baseline or reject an expired composition before publishing it, not silently discard its history.
+Open reads are bounded without dropping history silently. There is one read per thread and resource; it goes when that
+thread puts the resource, reads it again or ends, or the resource stops being carried. Past 1,024 open reads or 64 MiB of
+baselines, the oldest reads are lost (logged, counted in `carryState.lostReads`). That thread's next put of the resource
+without a read since is refused before anything is published: `resource_put` answers `KILN_ERR_UNAVAILABLE` and kiln.log
+names the resource; the layer reads the resource again and puts again. Status shows `openReads`, `baselineBytes` and
+`baselineBytesMax`.
 
-The 1 MiB pass budget currently covers planned chunks of resources that already have a base. If a resource was unreadable
-when first served, a later pass establishes its base with a whole-copy read (up to 64 MiB), outside that budget. This also
-remains a release blocker for the stated per-pass bound. The game-copy read is fault-guarded and its address and size are
-checked before and after. A lease is a drain counter, not an engine allocation pin; the bounded stop wait alone does not
-prove the original allocation stays resident after a timeout.
+The game-copy read is fault-guarded and its address and size are checked before and after. A lease is a drain counter,
+not an engine allocation pin; the bounded stop wait alone does not prove the original allocation stays resident after a
+timeout.
 
 ## Limits
 - **Client only** for anything drawn (icons, textures, meshes). The dedicated server verifies the resource/content

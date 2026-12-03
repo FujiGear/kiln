@@ -440,8 +440,15 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
 // store.cpp, under g_mu: `key` is not served as an override of a game resource any more (removed, or a new resource).
 void carry_forget_locked(const Key& key);
 // store.cpp's resource_data / resource_read, before the caller sees the bytes: the calling thread reads `copy` (a no-op unless
-// it is a carried served copy). That thread's next put of the key is compared with what this read could see.
-void carry_note_read(const uint8_t* copy);
+// it is a carried served copy): its read of the key with a baseline. With `out` (resource_read), the first n bytes are copied
+// there under the same lock, exactly as the baseline has them; true when they were (else the caller copies).
+bool carry_note_read(const uint8_t* copy, void* out = nullptr, size_t n = 0);
+// store.cpp's resource_put of a KILN_ASSET_PUT_GAME_LAYOUT override, under g_mu before anything is added: takes this thread's
+// read of `key` for the put (carry_served_locked compares with it). False: this thread's read of the key was lost to the caps
+// and it has not read the key again: the put is refused (nothing published; the caller reads the key again and puts again).
+// carry_put_end after the put, on every way out: a read the put did not use stands again.
+bool carry_put_begin(const Key& key);
+void carry_put_end();
 // Whether `key` is carried now, and every key carried now (store.cpp syncs them after every rebuild).
 bool carry_tracked(const Key& key);
 std::vector<Key> carry_keys();
@@ -469,7 +476,10 @@ enum class CarryWrite {
 CarryWrite carry_exchange(const Key& key, const void* expected_full, size_t size, size_t offset, uint32_t width,
                           uint64_t expected, uint64_t desired, uint64_t* observed, uint64_t (*session_now)(void*), void* user,
                           uint64_t expected_session);
-std::string carry_status_json();  // "carried":[...],"carriedOff":[...],"carryState":{...} for status
+std::string carry_status_json();
+#ifdef KILN_ASSETS_CATALOG_TEST
+void carry_test_caps(size_t reads, size_t baseline_bytes);  // host tests: lower caps of the open reads (0: the default)
+#endif  // "carried":[...],"carriedOff":[...],"carryState":{...} for status
 
 // Called before installing the resource hooks; path is the original KFC metadata (a .bak when present).
 void vfx_preflight_start(const std::wstring& path, uint32_t capacity);

@@ -643,7 +643,7 @@
           "size": 336
         }
       },
-      "sha256": "557dab5e2e59546ed97a7769cfeadd1867be1407b6566ed13c983450e6f5e7a9"
+      "sha256": "3d359a327bcfb5ca2d6c032188607ac93345b36eacdc9afcc46eff35035df88e"
     },
     "native/core/abi/services/kiln_assets_vfx.h": {
       "function_macros": [],

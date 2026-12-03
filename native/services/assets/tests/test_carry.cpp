@@ -566,6 +566,126 @@ int main() {
     remove(content, tiny_budget);
     remove(content, full_budget);
 
+
+    // 15. Re-review limits (the reviewer's reproducers, as written): a base read later is charged to the pass budget; a read's
+    //     baseline is kept whatever number of words a carry changes before the put.
+    std::puts("-- 15: a base read later, and baselines of any size");
+    {  // (a block of its own: the reviewer's script adds the same lines again before the end)
+        // An initially unreadable resource is based by carry_poll, outside its steady-state scan budget.
+        const Key pending_limit = key("ee000001-1111-2222-3333-444444444444", kCarryType);
+        g_game[pending_limit] = {350, std::string(size_t{2} << 20, 'A')};
+        g_fake_copy_faults = true;
+        put(content, pending_limit, game_bytes(pending_limit), layout);
+        g_fake_copy_faults = false;
+        g_fake_copied = 0;
+        carry_poll();
+        check(g_fake_copied <= (size_t{1} << 20), "a pass establishing a delayed base also respects the 1 MiB budget (" + std::to_string(g_fake_copied) + ")");
+        remove(content, pending_limit);
+
+        // A single valid resource can change more words in one pass than kMaxJournal retains.
+        const Key journal_limit = key("ee000002-1111-2222-3333-444444444444", kCarryType);
+        g_game[journal_limit] = {351, std::string(size_t{65537} * 8, 'A')};
+        put(content, journal_limit, game_bytes(journal_limit), layout);
+        std::string journal_composition = served(journal_limit);
+        journal_composition[17] = 'K';
+        for (size_t i = 0; i < game_bytes(journal_limit).size(); i += 8) game_bytes(journal_limit)[i] = 'B';
+        carry_poll();
+        put(quests, journal_limit, journal_composition, layout);
+        game_bytes(journal_limit)[8] = 'C';
+        carry_poll();
+        check(served(journal_limit)[8] == 'C' && served(journal_limit)[17] == 'K',
+              "journal exhaustion cannot reinstate the read-compose-put false claim");
+        remove(quests, journal_limit);
+        remove(content, journal_limit);
+    }
+
+    // A base read over passes: it completes, the read taken before it is extended, and a stale composition claims nothing.
+    const Key late = key("ee000003-1111-2222-3333-444444444444", kCarryType);
+    g_game[late] = {352, std::string(size_t{3} << 19, 'A')};  // 1.5 MiB: two passes
+    g_fake_copy_faults = true;
+    put(content, late, game_bytes(late), layout);
+    g_fake_copy_faults = false;
+    g_fake_copied = 0;
+    carry_poll();
+    check(g_fake_copied <= (size_t{1} << 20) && carry_status_json().find("\"based\":false") != std::string::npos,
+          "a 1.5 MiB base: the first pass reads part of it (" + std::to_string(g_fake_copied) + " bytes)");
+    g_fake_copied = 0;
+    carry_poll();
+    check(g_fake_copied <= (size_t{1} << 20) && carry_status_json().find("\"based\":false") == std::string::npos,
+          "the next pass reads the rest and takes the base (" + std::to_string(g_fake_copied) + " bytes)");
+    game_bytes(late)[8] = 'B';
+    for (int i = 0; i < 4; ++i) carry_poll();
+    check(served(late)[8] == 'B', "the based key is carried");
+    remove(content, late);
+    g_game.erase(late);
+
+    // A read taken before a base, put after it (word 1 carried meanwhile): not a claim.
+    const Key late2 = key("ee000004-1111-2222-3333-444444444444", kCarryType);
+    g_game[late2] = {353, std::string(64, 'A')};
+    g_fake_copy_faults = true;
+    put(content, late2, game_bytes(late2), layout);
+    g_fake_copy_faults = false;
+    std::string late2_layer = served(late2);
+    late2_layer[24] = 'K';
+    carry_poll();  // the base
+    game_bytes(late2)[8] = 'B';
+    carry_poll();  // carried into the copy read (not read again here: a thread's next read of a key replaces its baseline)
+    put(quests, late2, late2_layer, layout);
+    check(served(late2)[8] == 'B' && served(late2)[24] == 'K', "a read taken before the base: its stale word takes the carried value");
+    game_bytes(late2)[8] = 'C';
+    carry_poll();
+    check(served(late2)[8] == 'C' && served(late2)[24] == 'K', "and claims nothing (it follows the game's copy); the edit is Kiln's");
+    remove(quests, late2);
+    remove(content, late2);
+    g_game.erase(late2);
+
+    // 16. Reads kept: one per thread and key, gone when the thread ends; over a cap the oldest is lost and its put refused.
+    std::puts("-- 16: open reads and their caps");
+    const Key r1 = key("ee000005-1111-2222-3333-444444444444", kCarryType), r2 = key("ee000006-1111-2222-3333-444444444444", kCarryType),
+              r3 = key("ee000007-1111-2222-3333-444444444444", kCarryType);
+    g_game[r1] = {354, std::string(32, 'A')};
+    g_game[r2] = {355, std::string(32, 'A')};
+    g_game[r3] = {356, std::string(32, 'A')};
+    put(content, r1, game_bytes(r1), layout);
+    put(content, r2, game_bytes(r2), layout);
+    put(content, r3, game_bytes(r3), layout);
+    auto open_reads = [] {
+        const std::string st = carry_status_json();
+        const size_t at = st.find("\"openReads\":");
+        return at == std::string::npos ? size_t{0} : static_cast<size_t>(std::strtoull(st.c_str() + at + 12, nullptr, 10));
+    };
+    const size_t reads_before = open_reads();
+    std::thread([&] {
+        (void)served(r1);
+        (void)served(r2);
+    }).join();
+    check(open_reads() == reads_before, "a thread's reads go when it ends (" + std::to_string(open_reads()) + " open, " +
+                                            std::to_string(reads_before) + " before)");
+    const std::string r1_before = served(r1);  // this thread's read of r1
+    std::string r1_layer = r1_before;
+    r1_layer[16] = 'K';
+    carry_test_caps(1, 0);
+    mark = g_log.size();
+    (void)served(r2);  // over a cap of one read: every older read is lost, r1's too
+    carry_test_caps(0, 0);
+    check(logged(mark, "no longer kept", "read(s) of served copies"), "over the cap the oldest reads are lost (logged)");
+    mark = g_log.size();
+    check(put(quests, r1, r1_layer, layout) == KILN_ERR_UNAVAILABLE && logged(mark, "refused", "ee000005") && served(r1) == r1_before,
+          "a put composed over a lost read is refused, nothing published (logged)");
+    check(put(quests, r1, r1_layer, layout) == KILN_OK && served(r1)[16] == 'K', "refused once: after a read the put goes through");
+    remove(quests, r1);
+    carry_test_caps(0, 1);  // a baseline cap below one baseline: every read is lost at once
+    (void)served(r2);
+    carry_test_caps(0, 0);
+    std::string r2_layer = game_bytes(r2);
+    r2_layer[8] = 'K';
+    check(put(quests, r2, r2_layer, layout) == KILN_ERR_UNAVAILABLE, "over the baseline bytes cap: the same");
+    check(carry_status_json().find("\"lostReads\":0") == std::string::npos, "status counts the lost reads");
+    remove(content, r1);
+    remove(content, r2);
+    remove(content, r3);
+    g_game.erase(r1), g_game.erase(r2), g_game.erase(r3);
+
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

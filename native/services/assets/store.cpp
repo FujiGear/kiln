@@ -808,6 +808,23 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
             return KILN_ERR_UNAVAILABLE;
         }
     }
+    // KILN_ASSET_PUT_GAME_LAYOUT: the put is compared with this thread's read of the key (carry.cpp); a read lost to the caps
+    // refuses it before anything is added, so a composition is never compared with a copy it was not made from
+    struct PutEnd {
+        bool on = false;
+        ~PutEnd() {
+            if (on) carry_put_end();
+        }
+    } put_end;
+    if ((flags & KILN_ASSET_PUT_GAME_LAYOUT) && (flags & KILN_ASSET_PUT_OVERRIDE)) {
+        put_end.on = true;
+        if (!carry_put_begin(k)) {
+            LOGW("assets: owner %llu resource %s refused: its layer was composed over a read of the served copy that kiln.assets "
+                 "no longer keeps (too many reads open); read the resource again and put it again",
+                 static_cast<unsigned long long>(owner), key_str(k).c_str());
+            return KILN_ERR_UNAVAILABLE;
+        }
+    }
     KilnResult r = put_resource_locked(owner, k, data, len, flags, gen, mod);
     if (r != KILN_OK) return r;
     if (flags & KILN_ASSET_PUT_PIN) g_pinned.emplace(k, owner);
@@ -877,8 +894,8 @@ KilnResult op_resource_read(const KilnAssetKey* key, void* buffer, size_t cap, s
             if (const Served* sv = v->key(k)) {
                 if (out_len) *out_len = sv->size;
                 if (cap < sv->size) return KILN_ERR_BUFFER_TOO_SMALL;
-                carry_note_read(sv->data);  // a copy kept in step: this thread's next put of the key is compared with this read
-                std::memcpy(buffer, sv->data, sv->size);
+                // a copy kept in step: this thread's next put of the key is compared with this read (copied with its baseline)
+                if (!carry_note_read(sv->data, buffer, sv->size)) std::memcpy(buffer, sv->data, sv->size);
                 return KILN_OK;
             }
     }

@@ -111,7 +111,10 @@ enum {
  *   serve claims what differs from the game's copy. A later put claims only the words its layer changed from the copy it
  *   composed from: the served copy it read on the same thread (resource_data / resource_read) before the put, else the
  *   copy served at the put. A word the put left as that copy had it claims nothing and takes the value served now (a
- *   carry between the read and the put stays); a word edited back to the game's value is released. Only complete 8-byte
+ *   carry between the read and the put stays); a word edited back to the game's value is released. kiln.assets keeps
+ *   one read per thread and key (until that thread puts the key, reads it again or ends); past 1024 open reads or 64 MiB
+ *   of their baselines the oldest are dropped, and such a thread's next put of the key without a read since answers
+ *   KILN_ERR_UNAVAILABLE with nothing published (read the key again and put again). Only complete 8-byte
  *   words below both sizes are carried; a partial trailing word is left alone. Bytes past the game copy's size are the
  *   layers' own and are never carried into. A game copy that moved (loaded again), changed handle or changed size ends
  *   carrying for the key, as does a game copy over 64 MiB, a resource with over 4 MiB of scalar bytes, or one that would
