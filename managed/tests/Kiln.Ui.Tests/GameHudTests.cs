@@ -3,6 +3,7 @@
 // kiln-core (its label cut at a character, the modifiers of each half), and where a bearing sits on the game's compass.
 // kiln-core's half (the binding record, the bar) is native/core/tests/ui_gamehud_test.cpp.
 #pragma warning disable KILNX033 // UiScaleInfo: Kiln's own experimental surface
+using System.Reflection;
 using Xunit;
 
 namespace Kiln.GameHudTests;
@@ -81,5 +82,79 @@ public sealed unsafe class GameHudTests
         Assert.Equal("Compass mark", new GameCompassMark(new WorldPosition(1, 2, 3)).DisplayName);
         Assert.Equal("Home", new GameCompassMark(new WorldPosition(1, 2, 3)) { Label = "Home" }.DisplayName);
         Assert.Equal("Sort", new GameHint("Sort").DisplayName);
+    }
+}
+
+[Collection("bus")]
+public sealed unsafe class GameHudLifetimeTests
+{
+    private sealed class RetiringBackend(ModContext mod) : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name)
+        {
+            if (name != "ui.game_hints") return false;
+            mod.Retire();  // unload after Set's first alive check, before its cleanup watch is installed
+            return true;
+        }
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => 0;
+        public ulong OwnerCreate(string id) => 1;
+    }
+
+    [Fact]
+    public void AnUnloadDuringRegistrationCannotLeaveAHintBehind()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("hint-unload", "Hint test", "1.0.0", Path.GetTempPath()),
+            0, Path.GetTempPath());
+        var tableField = typeof(GameHudNative).GetField("_t", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previousTable = tableField.GetValue(null);
+        var previousBackend = Backend.Current;
+        GameHudNative.Table table = default;  // this test never calls the table: only its presence is needed
+        try
+        {
+            tableField.SetValue(null, Pointer.Box(&table, typeof(GameHudNative.Table*)));
+            Backend.Current = new RetiringBackend(mod);
+            Assert.Throws<InvalidOperationException>(() => GameHintsRuntime.Set(mod, "late",
+                new GameHint("Late") { Key = new KeyChord('G', KeyMods.None) }));
+        }
+        finally
+        {
+            GameHintsRuntime.RemoveOwnedBy(mod);
+            mod.Retire();
+            Backend.Current = previousBackend;
+            tableField.SetValue(null, previousTable);
+        }
+    }
+
+    [Fact]
+    public void CompassDrawingSurvivesTheFirstModsUnload()
+    {
+        var runtime = typeof(GameCompassRuntime);
+        var subscribed = runtime.GetField("_subscribed", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previous = subscribed.GetValue(null);
+        var mod = HostAccess.CreateContext(new ModInfo("compass-first", "Compass test", "1.0.0", Path.GetTempPath()),
+            0, Path.GetTempPath());
+        var outer = HostAccess.Current;
+        EventSubscription? drawing = null;
+        try
+        {
+            subscribed.SetValue(null, 0);
+            HostAccess.Current = mod;
+            runtime.GetMethod("Subscribe", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);
+            drawing = Assert.Single(Events.Subscriptions, s => s.Name == "GameCompassRuntime.Draw");
+            HostAccess.Current = outer;
+            mod.Retire();
+            Assert.True(drawing.Active, "Kiln's shared compass renderer must outlive the mod that first asked for it");
+            Assert.Equal("kiln", drawing.Owner);
+        }
+        finally
+        {
+            HostAccess.Current = outer;
+            mod.Retire();
+            drawing?.Dispose();
+            subscribed.SetValue(null, previous);
+        }
     }
 }

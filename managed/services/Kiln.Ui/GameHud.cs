@@ -352,6 +352,7 @@ internal static unsafe class GameHintsRuntime
         UiModCalls.Watch(mod);  // unload takes its entries away (UiEngine.Retire -> RemoveOwnedBy)
         lock (Lock)
         {
+            UiModCalls.RequireAlive(mod);  // Watch may have already run retirement; serialize this check with removal
             var at = Entries.FindIndex(e => ReferenceEquals(e.Mod, mod) && e.Id == id);
             var entry = new Entry(mod, id, hint, at >= 0 ? Entries[at].Seq : ++_seq);
             if (at >= 0) Entries[at] = entry;
@@ -498,6 +499,7 @@ internal static unsafe class GameCompassRuntime
         UiModCalls.Watch(mod);  // unload takes its marks away (UiEngine.Retire -> RemoveOwnedBy)
         lock (Lock)
         {
+            UiModCalls.RequireAlive(mod);  // retirement either ran already or removes this mark after the lock
             var at = Array.FindIndex(_marks, m => ReferenceEquals(m.Mod, mod) && m.Id == id);
             if (at < 0 && _marks.Count(m => ReferenceEquals(m.Mod, mod)) >= MaxPerMod)
                 return GameHudResult.No($"the mod has {MaxPerMod} marks already");
@@ -530,11 +532,15 @@ internal static unsafe class GameCompassRuntime
     private static void Subscribe()
     {
         if (Interlocked.Exchange(ref _subscribed, 1) != 0) return;
+        // This draws every mod's marks: it belongs to Kiln, not the first mod that called Set.
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
         try { Events.On<RenderFrameEvent>(Draw); }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException)
         {
             UiEngine.Log(LogLevel.Info, $"Ui.GameCompass: no marks on this side: {e.Message}");
         }
+        finally { ModContext.CurrentMod = outer; }
     }
 
     private static bool Layout(out (float Y, float UnitsPerRadian, float HalfSpan) layout)
