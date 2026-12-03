@@ -1271,18 +1271,20 @@ string label = Content.TextIn(0xbe5b2600, null) ?? "…";
 Asked for by the GreeneyeDS ports (Find sorts and filters a base's chests by category and rarity, in the player's
 language). The game's own word for an item category ("Consumables", "Verbrauchsgüter") and for a rarity ("Legendary",
 "Legendär"), in the player's language or any language the game ships. The member paths come from GreeneyeDS'
-find-enshrouded (MIT).
+find-enshrouded (MIT, Copyright (c) 2026 Greeneye0; the same copyright and permission notice is kept in
+[`licenses/GreeneyeLoader-LICENSE.txt`](../../../licenses/GreeneyeLoader-LICENSE.txt)).
 
 | Member | What |
 |---|---|
 | `GameLabel Content.CategoryLabel(ItemCategory category, string? language = null)` | the word the game's crafting menus give the category |
 | `GameLabel Content.RarityLabel(ItemRarity rarity, string? language = null)` | the word the game's tooltips give the rarity |
-| `GameLabel(DisplayName, DisplayNameSource, LocaId, Language, Reason)` | `DisplayName` is never null or empty and has no markup; `ToString()` is `DisplayName` |
+| `GameLabel(DisplayName, DisplayNameSource, LocaId, Language, Reason)` | `DisplayName` is never null or blank (constructor and init reject it); Content removes the game's markup; `ToString()` is `DisplayName` |
 | `const string Content.ItemLabelsCapability` | `"content.item_labels"` |
 
-- **Never waits, any thread.** The first call starts reading the game's UI configuration and that language's texts in the
-  background. Until both are read the answer is Kiln's English word (`DisplayNameSource.Derived`, `Reason` "... being
-  read"). Ask again on a later frame. A failed read is tried again after 5 s, then twice as long each time, at most 5 minutes.
+- **Never waits, any thread.** The first call starts reading the game's UI configuration in the background. Once its tag is
+  known, a later call starts that language's texts if needed. Until both are read the answer is Kiln's English word
+  (`DisplayNameSource.Derived`, `Reason` "... being read"). Ask again on a later frame. A failed read is tried again after
+  5 s, then twice as long each time, at most 5 minutes.
 - **Languages** as `Content.TextIn`: a key the game ships (`"de-de"`, `"de"` works), null for the player's game language.
   `LocaId` gives the same word in another language through `Content.TextIn(label.LocaId, language)`.
 - **Where from.** The game client's UI configuration `keen::FbUiBundle`, member `locatags`. The categories come from

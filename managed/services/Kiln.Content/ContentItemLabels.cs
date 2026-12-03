@@ -12,7 +12,8 @@
 // the running build (crafting sits at +0xb1b0 on client 26430625 and +0xb610 on 27054636 / 27063612), nothing is compiled in.
 // Which UI member names a category is Kiln's translation (CategoryFields): a category the game's UI has no word for (Instrument,
 // FishingRod, AnimalFood, WeaponGem, ColorPalette) gets Kiln's English word with a reason, never another category's text. The
-// member paths were found in GreeneyeDS' find-enshrouded (MIT, Copyright (c) GreeneyeDS), strings.cpp / find.cpp.
+// member paths were found in GreeneyeDS' find-enshrouded (MIT, Copyright (c) 2026 Greeneye0), strings.cpp / find.cpp.
+// The copyright and permission notice is kept in licenses/GreeneyeLoader-LICENSE.txt (the same MIT notice).
 //
 // A dedicated server's reflection has an empty FbUiBundle and its data no texts: there every label is Kiln's word with the
 // reason. Nothing here waits: the first question starts the read in the background and is answered with Kiln's word meanwhile.
@@ -38,6 +39,22 @@ namespace Kiln;
 /// texts still being read, a category the game's UI has no word for, a language the game does not ship.</param>
 public sealed record GameLabel(string DisplayName, DisplayNameSource DisplayNameSource, uint LocaId, string Language, string Reason)
 {
+    private readonly string _displayName = RequireName(DisplayName);
+
+    /// <summary>The word for players, never null, empty or whitespace. An empty name is refused on construction or init.</summary>
+    /// <exception cref="ArgumentException">The name is null, empty or whitespace.</exception>
+    public string DisplayName
+    {
+        get => _displayName;
+        init => _displayName = RequireName(value);
+    }
+
+    private static string RequireName(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(DisplayName));
+        return name;
+    }
+
     /// <summary>The <see cref="DisplayName"/>.</summary>
     public override string ToString() => DisplayName;
 }
@@ -87,9 +104,9 @@ internal static class ItemLabelData
     /// <summary>A member of a reflected type: its type's name and its offset in the type, or null when the type has no such member.</summary>
     internal delegate (string Type, int Offset)? FieldLookup(string type, string field);
 
-    /// <summary>The offset of each path below <paramref name="root"/> whose last member is a 16-byte reference (a LocaTag GUID), by
-    /// the reflection <paramref name="field"/> and <paramref name="sizeOf"/> give; a path the reflection lacks, or whose leaf is not
-    /// 16 bytes (a type that changed in a game update), is left out, never read as something else.</summary>
+    /// <summary>The offset of each path below <paramref name="root"/> whose last member is a 16-byte UiLocaTagReference, by
+    /// the reflection <paramref name="field"/> and <paramref name="sizeOf"/> give. Each member must fit its parent type: a missing
+    /// path, a changed leaf type or an invalid nested layout is left out, never read as something else.</summary>
     public static Dictionary<string, int> Layout(string root, IEnumerable<string> paths, FieldLookup field, Func<string, int> sizeOf)
     {
         var rootSize = sizeOf(root);
@@ -102,10 +119,13 @@ internal static class ItemLabelData
             foreach (var name in path.Split('.'))
             {
                 if (field(type, name) is not { } f || f.Offset < 0) { ok = false; break; }
+                var size = sizeOf(f.Type);
+                if (size <= 0 || (long)f.Offset + size > sizeOf(type)) { ok = false; break; }
                 at += f.Offset;
                 type = f.Type;
             }
-            if (ok && sizeOf(type) == 16 && at >= 0 && at + 16 <= rootSize) map[path] = (int)at;
+            // kiln-game-value: not a game value: System.Guid's 16-byte representation, not a game enum or build-specific layout.
+            if (ok && type == "keen::UiLocaTagReference" && sizeOf(type) == 16 && at >= 0 && at + 16 <= rootSize) map[path] = (int)at;
         }
         return map;
     }
@@ -261,7 +281,8 @@ public static partial class Content
     /// The game's own word for an item category, as its crafting menus name the group ("Consumables", "Verbrauchsgüter"), in
     /// <paramref name="language"/>: a key the game ships (<see cref="TextLanguages"/>; <c>"de"</c> works too), null for the player's
     /// game language. Never null and never waits: while the game's UI configuration or that language's texts are read (the first
-    /// call starts both in the background), on a dedicated server, and for a category the game's UI has no word for
+    /// call starts the configuration read; a later call starts the language read once its tag is known), on a dedicated server,
+    /// and for a category the game's UI has no word for
     /// (<see cref="ItemCategory.Instrument"/>, <see cref="ItemCategory.FishingRod"/>, <see cref="ItemCategory.AnimalFood"/>,
     /// <see cref="ItemCategory.WeaponGem"/>, <see cref="ItemCategory.ColorPalette"/>) it is Kiln's English word, with
     /// <see cref="GameLabel.DisplayNameSource"/> <see cref="DisplayNameSource.Derived"/> and the <see cref="GameLabel.Reason"/>: show

@@ -43,7 +43,11 @@ public sealed class ItemLabelsTests : IDisposable
     private static int Size(string type) => type switch
     {
         "keen::FbUiBundle" => 83600,
-        "keen::UiLocaTagReference" => 16,
+        "keen::FbUiLocaLinks" => 83000,
+        "keen::FbUiLocaCrafting" => 0x400,
+        "keen::FbUiLocaCraftingCategories" => 0x200,
+        "keen::FbUiLocaRpgTerms" => 0x2000,
+        "keen::UiLocaTagReference" or "keen::UnrelatedReference" => 16,
         "keen::uint32" => 4,
         _ => 1,
     };
@@ -71,6 +75,33 @@ public sealed class ItemLabelsTests : IDisposable
         Assert.True(changed.ContainsKey("locatags.crafting.categories.consumables"));
         // a dedicated server's empty FbUiBundle: nothing
         Assert.Empty(ItemLabelData.Layout(ItemLabelData.Bundle, ItemLabelData.Paths, (_, _) => null, _ => 1));
+    }
+
+    [Fact]
+    public void A_layout_change_never_reads_an_unrelated_reference_or_a_siblings_bytes()
+    {
+        var unrelated = ItemLabelData.Layout(ItemLabelData.Bundle, ItemLabelData.Paths,
+            Reflection(0xb610, "keen::UnrelatedReference"), Size);
+        Assert.False(unrelated.ContainsKey("locatags.rpgTerms.rarityLegendary"));
+        Assert.True(unrelated.ContainsKey("locatags.crafting.categories.consumables"));
+
+        // Still inside the root, but past the end of the nested categories struct: these are a sibling's bytes.
+        var nested = ItemLabelData.Layout(ItemLabelData.Bundle, ItemLabelData.Paths,
+            Reflection(0xb610), type => type == "keen::FbUiLocaCraftingCategories" ? 0xa0 : Size(type));
+        Assert.False(nested.ContainsKey("locatags.crafting.categories.consumables"));
+        Assert.True(nested.ContainsKey("locatags.crafting.categories.weapons"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \t")]
+    public void A_label_rejects_an_empty_display_name_in_its_constructor_and_with_expression(string? name)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => new GameLabel(name!, DisplayNameSource.Derived, 0, "en-us", "missing"));
+        var valid = new GameLabel("Tools", DisplayNameSource.Derived, 0, "en-us", "missing");
+        Assert.ThrowsAny<ArgumentException>(() => valid with { DisplayName = name! });
+        Assert.Equal("Tools", valid.ToString());
     }
 
     [Fact]
@@ -142,6 +173,63 @@ public sealed class ItemLabelsTests : IDisposable
         Assert.Equal("Legendär", Content.RarityLabel(ItemRarity.Legendary).ToString());
         // the tag id gives the word in any language through the texts API
         Assert.Equal("Consumables", Content.TextIn(de.LocaId, "en-us"));
+    }
+
+    [Fact]
+    public async Task Parallel_callers_share_one_background_read_and_follow_language_changes()
+    {
+        var texts = Texts();
+        ItemLabelData.UseForTests(Read());
+        await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => Task.Run(() =>
+            Content.CategoryLabel(ItemCategory.Consumables))));
+        Assert.Equal("Verbrauchsgüter", Settled(() => Content.CategoryLabel(ItemCategory.Consumables)).DisplayName);
+        Assert.Equal(1, texts.Reads);
+        GameLanguageSource.Override = () => "en-us";
+        Assert.Equal("Consumables", Settled(() => Content.CategoryLabel(ItemCategory.Consumables)).DisplayName);
+        Assert.Equal(2, texts.Reads);
+        GameLanguageSource.Override = () => "de-de";
+        Assert.Equal("Verbrauchsgüter", Content.CategoryLabel(ItemCategory.Consumables).DisplayName);
+        Assert.Equal(2, texts.Reads); // both language tables are cached separately
+    }
+
+    [Fact]
+    public async Task A_throwing_background_read_is_shared_and_backed_off_instead_of_faulting_or_spinning()
+    {
+        Texts();
+        ItemLabelData.UseForTests(null);
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var reads = 0;
+        Func<(Dictionary<string, uint>?, string)> read = () =>
+        {
+            Interlocked.Increment(ref reads);
+            started.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test reader was not released");
+            throw new InvalidOperationException("test resource is not ready");
+        };
+        typeof(ItemLabelData).GetField("_testSource", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .SetValue(null, read);
+        try
+        {
+            Assert.Null(ItemLabelData.TryGet().Tags);
+            Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+            await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => Task.Run(() => Assert.Null(ItemLabelData.TryGet().Tags))));
+            Assert.Equal(1, reads);
+        }
+        finally
+        {
+            release.Set();
+            ItemLabelData.WaitForTests(); // a faulted worker would escape here
+        }
+        for (var i = 0; i < 32; i++)
+        {
+            var label = Content.CategoryLabel(ItemCategory.Consumables);
+            Assert.Equal(DisplayNameSource.Derived, label.DisplayNameSource);
+            Assert.Contains("test resource is not ready", label.Reason);
+        }
+        Assert.Equal(1, reads);
+        Assert.Equal([5_000L, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000],
+            Enumerable.Range(1, 8).Select(n => RetryDelay.Of(n, 5_000, 300_000)));
     }
 
     [Fact]

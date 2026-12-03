@@ -101,6 +101,7 @@
       "inputs": {
         "capabilities": [
           "kiln.types",
+          "assets.resources",
           "content.game_texts"
         ]
       },
