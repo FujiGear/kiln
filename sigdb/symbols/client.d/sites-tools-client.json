@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Mid-link site contracts of tools-client (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "tools/BrushQueryFrame": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "rcx": [
+          "lea rcx, [rbp+?]"
+        ],
+        "rdx": [
+          "lea rdx, [rbp+?]"
+        ],
+        "r8": [
+          "lea r8, [rsp+?]"
+        ],
+        "r9": [
+          "lea r9, [rsp+?]"
+        ]
+      }
+    },
+    "tools/MaterialSelectorBody": {
+      "reads": {
+        "rcx": [
+          "entry"
+        ],
+        "rdx": [
+          "entry"
+        ],
+        "r8": [
+          "entry"
+        ]
+      }
+    },
+    "tools/MaterialSelectorDone": {
+      "reads": {
+        "rsi": [
+          "mov rsi, rcx"
+        ]
+      }
+    }
+  }
+}

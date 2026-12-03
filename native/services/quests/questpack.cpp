@@ -307,30 +307,14 @@ struct Ctx {
         err(where + ": unknown knowledge \"" + s + "\" (declare it in \"knowledge\", or use 0x… or npc:<debugName>.unlock)");
         return false;
     }
+    // The unlock knowledge of the game's NPC with that debugName (questbuild.cpp, the build's NpcCollection layout by
+    // name; off: no NPC name resolves).
     bool npc_unlock(const std::string& debug_name, uint32_t* out) const {
         const uint8_t* b = nullptr;
         size_t n = 0;
         Guid g;
         parse_guid(kGuidNpcs, &g);
-        if (!game.read(g, kTypeNpcs, &b, &n)) return false;
-        int32_t rel;
-        uint32_t cnt;
-        std::memcpy(&rel, b, 4);
-        std::memcpy(&cnt, b + 4, 4);
-        for (uint32_t i = 0; i < cnt; ++i) {
-            const uint8_t* e = b + rel + uint64_t{i} * 136;
-            int32_t srel;
-            uint32_t slen;
-            std::memcpy(&srel, e + 0x80, 4);
-            std::memcpy(&slen, e + 0x84, 4);
-            if (slen && debug_name == std::string(reinterpret_cast<const char*>(e + 0x80 + srel), slen)) {
-                uint32_t id;
-                std::memcpy(&id, e + 0x10, 4);
-                *out = id;
-                return id != 0;
-            }
-        }
-        return false;
+        return game.read(g, kTypeNpcs, &b, &n) && npc_unlock_by_name(b, n, debug_name, out);
     }
 };
 

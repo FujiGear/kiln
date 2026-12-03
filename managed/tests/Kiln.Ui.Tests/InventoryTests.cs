@@ -92,6 +92,7 @@ internal static unsafe class FakeInventory
             UiInventoryNative.Service => withTable ? (nint)Table : 0,
             UiValuesNative.Service => (nint)FakeUiValues.Table,
             "kiln.ui" => (nint)FakeUiTable.Table,
+            "kiln.types" => FakeHudTypes.DefaultTable,
             _ => 0,
         };
         public ulong OwnerCreate(string id) => 99;

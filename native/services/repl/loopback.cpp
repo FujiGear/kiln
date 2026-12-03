@@ -739,6 +739,13 @@ bool lab_init() {
                  cst("repl/world.slot_mask", &L.world_slot_mask) && cst("repl/ctx.heap", &L.ctx_heap) &&
                  cst("net/gs.machines", &L.gs_machines) && cst("spawn/registry.template_map", &L.reg_template_map) &&
                  L.world_storage > 0 && L.obj_stride > 0;
+    // The writer's arguments, the state map and the state index (captured_layout.h), checked once the feature resolved
+    // (a row sigdb already holds keeps the core's own reason).
+    if (g_resolved && !(resolve_read_layout(cst, &g_read_layout) && g_map_ok &&
+                        resolve_index_layout(cst, kIndexBytes, kMaxComponents, &g_index_layout))) {
+        report_layout_off("repl.loopback");
+        g_resolved = false;
+    }
     if (g_resolved) {
         // the template map has the engine map's layout (spawn's own check)
         int64_t cap = -1, values = -1;

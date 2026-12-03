@@ -128,6 +128,38 @@ fn uninstall_keeps_an_original_already_in_place_when_backups_are_gone() {
     assert!(!game.join("kiln/.install.json").exists());
 }
 
+/// Build packs (docs/kiln/build-packs.md) are Kiln's downloaded data, not the player's: an update keeps them (the next
+/// sync drops the ones for another Kiln), an uninstall removes them with the engine profiles they landed, and leaves a
+/// file Kiln's own catalog holds alone.
+#[test]
+fn uninstall_removes_build_packs_and_what_they_landed() {
+    let t = tmp("build-packs");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    let inst = client(&game);
+    let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    install::install(&dirs, &inst, &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+    put(&game, "kiln/packs/p/installed.json", b"{\"format\": 1}");
+    put(&game, "kiln/packs/p/kiln-pack.json", b"{}");
+    put(&game, "kiln/packs/.sync.json", b"{}");
+    // an update keeps the packs
+    let b = bundle::create(&stage(&t.0, "b", false), &t.0.join("out"), &opts(1_793_880_000, "bbbbbbb")).unwrap();
+    install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(game.join("kiln/packs/p/installed.json").is_file(), "an update keeps installed packs");
+    let landed = br#"{"id": "p", "target": "enshrouded.exe", "image": {"sha256": "x"}}"#;
+    put(&game, "kiln/sigdb/engine/client/12345679.json", landed);
+    put(&game, "kiln/sigdb/engine/client/26404966.json", b"{\"id\": \"kiln's own\"}");
+    let ledger = serde_json::json!({"format": 1, "files": [{"path": "kiln/sigdb/engine/client/12345679.json",
+        "sha256": hash::sha256_hex(landed), "pack": "p", "exe": "x"}]});
+    put(&game, "kiln/packs/.landed.json", ledger.to_string().as_bytes());
+    let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+    assert!(!game.join("kiln/packs").exists(), "uninstall removes kiln/packs: {report:?}");
+    assert!(!game.join("kiln/sigdb/engine/client/12345679.json").exists(), "and the profile a pack landed");
+    assert!(game.join("kiln/sigdb/engine/client/26404966.json").is_file(), "a file no pack wrote stays");
+    assert!(report.warnings.is_empty(), "{report:?}");
+}
+
 #[test]
 fn installed_core_receipt_and_profile_reader_follow_install_update_repair_and_rollback() {
     use kiln_manage::{library, manifest::ModKind, profile};

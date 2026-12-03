@@ -9,6 +9,7 @@
 // fails the copy as SEH does on Windows). Mutations between and during reads: a recycled id, a removed entity, an
 // archetype change, a moved row, faulting pages, a catalog that does not check out, a stride that disagrees with the
 // registration, a view naming another world, a session change; concurrent writers under ThreadSanitizer.
+#include "transform_fixture.h"
 #include "ecs_harness.h"
 
 namespace {
@@ -630,7 +631,7 @@ void exact(const Profile& p) {
     g_case = p.id;
     KilnApi api = make_api();
     const KilnEngineNativeApi* native = boot_engine(p, api);
-    check(native && native->layout() == &p.layout, "the real kiln.internal.engine table for the exact profile");
+    check(native && native->profile() && std::string(native->profile()->id) == p.id && native->layout() == &native->profile()->layout, "the real kiln.internal.engine table for the exact profile");
     if (!native) return;
     fake::Engine e(p.layout);
     kiln::engine::mem::test_image = e.image.at();
@@ -746,6 +747,7 @@ void epochs_bound() {
 
 
 int main() {
+    transform_fixture();
     g_caps.header = {sizeof g_caps, KILN_CAPS_VERSION};
     g_caps.report = &cap_report;
     for (const auto& p : generated::kProfiles) exact(p);

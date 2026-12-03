@@ -75,6 +75,7 @@
 //! | [`lint`] | `kiln lint`: mod files against schema/*.schema.json, ids, references, manifest consistency, licences |
 //! | [`nexus`] | the online mod catalog on Nexus Mods, Mod Manager Download (nxm://) links, the API key store |
 //! | [`net`] | the HTTP layer of `kiln publish` and the update check: fixed hosts per provider, public addresses only, no redirects, a fake transport for tests |
+//! | [`buildpacks`] | data-only build packs (since 0.2.0-dev.32.15): read the index on frostdev.io, install a game build's pack (`zip`), remove withdrawn ones |
 //! | [`publish`] | `kiln publish`: the artifact policy and audit of a mod zip (`zip`) |
 //! | [`release_binding`] | `kiln-release.json`: which mod, version and zip a release holds |
 //! | [`updates`] | update checks for installed mods: source receipts, one status per mod from every provider; a notice and a link, never a download |
@@ -197,6 +198,8 @@ pub mod lint;
 // the online catalog on Nexus Mods (network calls need feature `http`)
 pub mod nexus;
 pub mod net;
+// data-only build packs: fetch, check, install, withdraw (the network part needs feature `http` for a real transport)
+pub mod buildpacks;
 pub mod release_binding;
 pub mod publish;
 pub mod updates;

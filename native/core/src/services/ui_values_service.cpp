@@ -106,6 +106,13 @@ KilnResult hook_mid(uintptr_t target, const char* label, KilnMidFn fn) {
     KilnHandle h = 0;
     return hooks::chain::install_mid(0, target, o, fn, nullptr, &h);
 }
+KilnResult hook_mid_user(uintptr_t target, const char* label, KilnMidFn fn, void* user) {
+    if (!target || !hooks::ensure_ready()) return KILN_ERR_UNAVAILABLE;
+    hooks::chain::Order o;
+    o.label = label;
+    KilnHandle h = 0;
+    return hooks::chain::install_mid(0, target, o, fn, user, &h);
+}
 
 // Holds no C++ object with a destructor, as __try requires (guard.cpp's pattern).
 bool call_value(KilnUiValueFn fn, const KilnUiProviderContext* c, const KilnUiItemView* v, const KilnUiBarValue* in,
@@ -332,6 +339,47 @@ bool draw_hud_line(const HudLineDraw* d) {
     } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
         crash::report(cap, "kiln.ui.hudline line in the +XP column", reinterpret_cast<const void*>(d->line_fn));
         if (open) end_faulted_hud_row(*d, frame, obj, cap.stack, cap.frames, &end_hud_frame);
+        return false;
+    }
+}
+
+// kiln.ui.screenrows (ui_native_screenrows.cpp): one of Kiln's rows on a game screen, drawn with the screen's own widgets
+// (ScreenValueDraw, ui_values_internal.h; the game's menu entry). No C++ objects with destructors here (__try).
+using WidthFn = void(__fastcall*)(void* node, float width);
+using StatRowFn = void(__fastcall*)(const text::GameText* label, const text::GameText* value, const text::GameText* next);
+bool draw_screen_value(const ScreenValueDraw* d) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    alignas(16) uint8_t frame[kFrameCopyBytes];  // a capacity, not an assumed game object size
+    volatile int stage = 0;                      // 1: the frame is begun and Kiln's code runs; 2: the game's row runs
+    __try {
+        std::memset(frame, 0, sizeof frame);
+        reinterpret_cast<ChildFrameFn>(d->frame_fn)(frame, 0);
+        stage = 1;
+        void* node = nullptr;
+        std::memcpy(&node, frame + d->node, sizeof node);
+        reinterpret_cast<WidthFn>(d->width_fn)(node, d->width);
+        stage = 2;
+        reinterpret_cast<StatRowFn>(d->row_fn)(&d->label, &d->value, &d->next);
+        stage = 0;  // a fault inside the end itself is not ended twice
+        reinterpret_cast<FrameFn>(d->end_fn)(frame);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.screenrows value row on a game screen", reinterpret_cast<const void*>(d->row_fn));
+        // Only a frame no inner frame of the game's row may still sit on is Kiln's to end (as end_faulted_hud_row).
+        if (stage == 1) end_hud_frame(d->end_fn, frame);
+        return false;
+    }
+}
+bool draw_screen_action(uintptr_t entry, const text::GameText* label, bool* pressed) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        using Fn = bool (*)(const text::GameText*, uint8_t, uint8_t);
+        *pressed = reinterpret_cast<Fn>(entry)(label, 1, 0);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.screenrows action row on a game screen", reinterpret_cast<const void*>(entry));
         return false;
     }
 }
@@ -756,6 +804,10 @@ void wire() {
     e.call_map_done = &call_map_done;
     e.call_map_focus = &call_map_focus;
     e.call_fog = &call_fog;
+    e.features = [] { return sigdb::features(); };
+    e.hook_mid_user = &hook_mid_user;
+    e.draw_screen_value = &draw_screen_value;
+    e.draw_screen_action = &draw_screen_action;
     // kiln.ui.confirm's and kiln.ui.entityscreens' own measured-build gates (ui_native_confirm.cpp and
     // ui_native_entity_screens.cpp hold the SHA each was measured on)
     e.image_is = [](const char* sha256) { return sha256 && image().sha256 == sha256; };
@@ -854,3 +906,8 @@ KILN_SERVICE(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln:
 // Kiln.Ui's GameHints in the game's key-hint bar and the game compass's layout (0.2.0-dev.32.13): hooks go in at its first
 // prepare (Kiln.Ui calls it on the UI tick).
 KILN_SERVICE(ui_gamehud, KILN_UI_GAMEHUD_SERVICE, KILN_UI_GAMEHUD_VERSION, kiln::uivalues::gamehud_table(), &inventory_init);
+
+// Mods' rows on the game's own screens (0.2.0-dev.32.15, EMBER #14b): hooks go in at the first prepare (Kiln.Ui calls it
+// on the UI tick); each screen is sigdb data (ui.screen_rows.<keen::HudScreenType name>).
+KILN_SERVICE(ui_screenrows, KILN_UI_SCREENROWS_SERVICE, KILN_UI_SCREENROWS_VERSION, kiln::uivalues::screenrows_table(),
+             &inventory_init);

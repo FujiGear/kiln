@@ -16,6 +16,35 @@ without Kiln for a mod that only automates stations. Listing `Blocks` (as with 0
 `Start` writes the selection without the game's write tracking; for a selection players see at once use `Select`, and
 `Read` gives all that `Status` gives and more.
 
+Since 0.2.0-dev.32.15, station-fill change lists use the inventory transaction's captured operation-record fields and
+stride. Linked dye payments and crafting-source diagnostics read the captured transaction accessor locations too.
+If the operation-record captures cannot be resolved or validated, station fills are off (`stations.fill` reports why,
+no fill flags, a fill answers `Unavailable`) while crafting and lock sources stay on; if the accessor captures cannot,
+inventory transactions remain unavailable. Neither reads an older layout. This does not change station-fill or dye-payment results on supported builds, and does not
+change the existing hook qualification checks. See [items' build-derived layout](items.md#build-derived-transaction-layout-since-020-dev3215).
+
+### Reader-local layout checks (since 0.2.0-dev.32.15)
+
+The second literal batch reads payment-header, preview-mode, station-fill setup, player-info and resolved-stack fields
+from the game's instructions. Each layout is queried only after its reader's own feature check; none is added to the
+shared inventory transaction or station primitive. Missing data refuses only its readers, with a capability reason or
+an `Unavailable` result:
+
+- A missing fill-setup field disables fills, not crafting payments, control or the client preview.
+- A missing payment-only field leaves that payment to the game without stopping moves, dye payments or preview-only
+  readers. Shared captures hold all their actual readers: stock mode is used by payments and previews, and the
+  initializer's position-copy capture supplies both payment-header and fill-setup fields. `stations.craft_sources`,
+  `crafting.build_sources` and `crafting.respec_sources` turn off with the reason; crafts paid from crafting sources are
+  then the game's too, but `crafting.sources` stays on because lock sources and linked fills use the same links and read
+  neither field.
+- A missing preview-mode field preserves the game's preview result without reading the unknown transaction field.
+- A missing resolved-stack field prevents recipe fills, input resolution and cost-list complements. Item-only fills
+  remain available; their fill flags omit recipe Add/Exact while retaining Item.
+- Missing player-info captures refuse the linked-source authorization paths: `crafting.sources`, `items.lock_sources`,
+  `crafting.respec_sources` and `crafting.build_sources` (every one checks a link's player record) turn off on that
+  build. The player-record stride is still a separately pinned, pending layout; this batch does not claim all station
+  layouts are portable.
+
 Capabilities (sigdb features, `server.d/stations.json`, the client's hosted world uses the same file):
 
 | Row | What |

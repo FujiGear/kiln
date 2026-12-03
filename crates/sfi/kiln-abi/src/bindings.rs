@@ -55,6 +55,7 @@ pub const KILN_PATH_GAME: i32 = 0;
 pub const KILN_PATH_KILN: i32 = 1;
 pub const KILN_PATH_LOGS: i32 = 3;
 pub const KILN_PATH_MODS: i32 = 2;
+pub const KILN_PATH_PACK: i32 = 8;
 pub const KILN_PATH_STATE: i32 = 7;
 pub const KILN_PLAY_ONCE_IGNORED_EXPIRED: i32 = 16;
 pub const KILN_PLAY_ONCE_IGNORED_INVALID: i32 = 19;

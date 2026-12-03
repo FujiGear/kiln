@@ -1,0 +1,9 @@
+{
+  "id": "altarrows",
+  "name": "Altar rows sample",
+  "version": "1.0.0",
+  "apiVersion": "0.1",
+  "entryAssembly": "AltarRows.dll",
+  "side": "client",
+  "description": "Ui.GameScreenRows sample: three rows of its own on the game's Flame Altar screen, drawn with the game's own widgets: two values (one with a next value) and a clickable action."
+}

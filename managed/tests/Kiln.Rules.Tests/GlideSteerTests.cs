@@ -73,11 +73,11 @@ public sealed unsafe class GlideSteerTests
     public void ABuildWithoutTheHookDeniesIt()
     {
         var e = Combine(PlayerRules.Creative);
-        var without = RulesCrafting.Supported(e, RulesNative.HookGlide);
+        var without = RulesCrafting.Supported(e, RulesNative.HookGlide | RulesNative.HookActiveAltarRemoval);
         Assert.Null(without.GlideSteer);
         Assert.Contains("glideSteerUnavailable", without.Denied);
         Assert.Equal(e.Native.WithoutSteer, without.Native);  // today's creative glide, nothing else changed
-        var with = RulesCrafting.Supported(e, RulesNative.HookGlide | RulesNative.HookGlideSteer);
+        var with = RulesCrafting.Supported(e, RulesNative.HookGlide | RulesNative.HookGlideSteer | RulesNative.HookActiveAltarRemoval);
         Assert.Equal(85, with.GlideSteer!.MaxClimbAngle);
         Assert.DoesNotContain("glideSteerUnavailable", with.Denied);
     }
@@ -200,7 +200,7 @@ public sealed unsafe class GlideSteerTests
         // what such a client gets: the creative glide exactly as before steering existed
         var part = Combine(PlayerRules.Creative).Native.WithoutSteer;
         Assert.Equal(Combine(PlayerRules.Creative with { GlideSteer = null }).Native, part);
-        Assert.Equal(0x1dfu, part.Flags);
+        Assert.Equal(0x1dfu | RulesNative.IgnoreActiveAltarRemoval, part.Flags);
     }
 
     // ---------------------------------------------------------------------------------------- the strip ------
@@ -326,8 +326,8 @@ public sealed unsafe class GlideSteerTests
         var creative = Combine(PlayerRules.Creative);
         var steered = creative.Native;
         var held = steered.WithoutSteer;
-        Assert.Equal(0x21dfu, steered.Flags);
-        Assert.Equal(0x1dfu, held.Flags);
+        Assert.Equal(0x21dfu | RulesNative.IgnoreActiveAltarRemoval, steered.Flags);
+        Assert.Equal(0x1dfu | RulesNative.IgnoreActiveAltarRemoval, held.Flags);
         using var server = new DedicatedServer(P, creative);
         void Both(RulesNativePart expected, string when)
         {
@@ -447,7 +447,7 @@ public sealed unsafe class GlideSteerTests
         Assert.Equal(GlideBoostRule.Default, PlayerRules.Creative.GlideBoost);
         Assert.Equal(0, PlayerRules.Creative.GlideSink);
         Assert.True(PlayerRules.Creative.UnlimitedGliding);
-        Assert.Equal(0x21dfu, Combine(PlayerRules.Creative).Native.Flags);
+        Assert.Equal(0x21dfu | RulesNative.IgnoreActiveAltarRemoval, Combine(PlayerRules.Creative).Native.Flags);
         Assert.Contains("\"glideSteer\"", PlayerRules.Creative.ToJson());
     }
 
@@ -459,7 +459,7 @@ public sealed unsafe class GlideSteerTests
         InFolder(file =>
         {
             var text = windows ? Dev23Windows : Dev23;
-            Assert.Equal(PlayerRules.Creative with { GlideSteer = null }, PlayerRules.FromJson(text));
+            Assert.Equal(PlayerRules.Creative with { GlideSteer = null, IgnoreActiveAltarRemovalInhibitors = null }, PlayerRules.FromJson(text));
             File.WriteAllText(file, text);
             Assert.True(RulesPresets.IsEarlierDefault("creative", file));
             Assert.Equal(PlayerRules.Creative, RulesPresets.Get("creative"));

@@ -15,7 +15,16 @@ internal static class RulesCrafting
     public static (ulong Crafts, ulong Kept) Counters =>
         RulesNative.CreativeStatus(out var c) ? (c.CraftsFree, c.ConsumesKept) : (0UL, 0UL);
 
-    internal static EffectiveRules Supported(EffectiveRules rules) => Supported(rules, RulesNative.Hooks);
+    private static int _altarRemovalUnavailableSaid;
+
+    internal static EffectiveRules Supported(EffectiveRules rules)
+    {
+        var hooks = RulesNative.Hooks;
+        if (rules.IgnoreActiveAltarRemovalInhibitors && (hooks & RulesNative.HookActiveAltarRemoval) == 0 &&
+            Interlocked.Exchange(ref _altarRemovalUnavailableSaid, 1) == 0)
+            RulesRuntime.Log(LogLevel.Warn, "active altar removal stays off: the native rules.active_altar_removal hook is unavailable on this build; other rules still apply");
+        return Supported(rules, hooks);
+    }
 
     internal static EffectiveRules Supported(EffectiveRules rules, uint hooks)
     {

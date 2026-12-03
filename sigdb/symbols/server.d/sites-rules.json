@@ -1,0 +1,241 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Mid-link site contracts of rules (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "rules/CursorFlagsOccupied": {
+      "reads": {
+        "rbx": [
+          "mov rbx, rcx"
+        ],
+        "rsi": [
+          "mov rsi, rdx"
+        ]
+      }
+    },
+    "rules/CursorFlagsStored": {
+      "reads": {
+        "rbx": [
+          "mov rbx, rcx"
+        ],
+        "rsi": [
+          "mov rsi, rdx"
+        ]
+      }
+    },
+    "rules/CursorReported": {
+      "reads": {
+        "rax": [
+          "mov rax, qword [rbp+?]"
+        ],
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "[rbp+{rules/cursor.cctx}]": [
+          "lea rdx, [rbp+{rules/cursor.cctx}]"
+        ]
+      }
+    },
+    "rules/FallLimit": {
+      "reads": {
+        "rdi": [
+          "mov rdi, rcx"
+        ],
+        "xmm6": [
+          "movaps xmm6, xmm0"
+        ],
+        "[rbp+{rules/grav.actor:s8}]": [
+          "mov rcx, qword [rbp+{rules/grav.actor}]"
+        ]
+      },
+      "writes": {
+        "xmm6": [
+          "use: xorps xmm6, xmm9"
+        ]
+      }
+    },
+    "rules/FlightGravity": {
+      "reads": {
+        "rdi": [
+          "mov rdi, rcx"
+        ],
+        "xmm6": [
+          "movss xmm6, dword [rdx+?]"
+        ],
+        "[rbp+{rules/flight.grav_actor:s8}]": [
+          "mov rcx, qword [rbp+{rules/flight.grav_actor}]"
+        ]
+      },
+      "writes": {
+        "xmm6": [
+          "use: mulss xmm3, xmm6"
+        ]
+      }
+    },
+    "rules/FlyGate": {
+      "reads": {
+        "rbx": [
+          "xor bl, bl"
+        ],
+        "rdi": [
+          "mov rdi, qword [rbp+?]"
+        ],
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "[rbp+{rules/fly.entity}]": [
+          "lea rdx, [rbp+{rules/fly.entity}]"
+        ],
+        "[rbp+{rules/fly.actor}]": [
+          "mov rcx, qword [rbp+{rules/fly.actor}]"
+        ]
+      },
+      "writes": {
+        "rbx": [
+          "use: test bl, bl"
+        ]
+      }
+    },
+    "rules/GlideGravity": {
+      "reads": {
+        "rdi": [
+          "mov rdi, rcx"
+        ],
+        "xmm6": [
+          "movss xmm6, dword [rdx+?]"
+        ],
+        "[rbp+{rules/grav.actor:s8}]": [
+          "mov rcx, qword [rbp+{rules/grav.actor}]"
+        ]
+      },
+      "writes": {
+        "xmm6": [
+          "use: mulss xmm3, xmm6"
+        ]
+      }
+    },
+    "rules/GlideStamina": {
+      "reads": {
+        "rdi": [
+          "mov rdi, rcx"
+        ],
+        "xmm6": [
+          "mulss xmm6, xmm7"
+        ]
+      },
+      "writes": {
+        "xmm6": [
+          "use: addss xmm6, dword [rax]"
+        ]
+      }
+    },
+    "rules/GlideSteer": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "xmm2": [
+          "mulss xmm2, xmm10"
+        ],
+        "xmm6": [
+          "mulss xmm6, xmm2"
+        ],
+        "xmm14": [
+          "movss xmm14, dword [rsp+?]"
+        ],
+        "[rbp+{rules/rot.ctx}]": [
+          "mov rcx, qword [rbp+{rules/rot.ctx}]"
+        ],
+        "[rbp+{rules/rot.actor_input:s8}]": [
+          "mov rax, qword [rbp+{rules/rot.actor_input}]"
+        ],
+        "[rbp+{rules/rot.player_input:s8}]": [
+          "mov rax, qword [rbp+{rules/rot.player_input}]"
+        ]
+      },
+      "writes": {
+        "xmm6": [
+          "use: addss xmm6, xmm14"
+        ]
+      }
+    },
+    "rules/GliderAllowed": {
+      "reads": {
+        "rbx": [
+          "mov rbx, rcx"
+        ],
+        "rcx": [
+          "xor cl, cl"
+        ]
+      },
+      "writes": {
+        "rcx": [
+          "use: cmp al, cl"
+        ]
+      }
+    },
+    "rules/LocoStateWrite": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rsi": [
+          "mov rsi, rcx"
+        ],
+        "[rbp+{rules/loco.dynloco:s8}]": [
+          "mov r8, qword [rbp+{rules/loco.dynloco}]"
+        ],
+        "[rsp+{rules/loco.actor}]": [
+          "mov rdx, qword [rsp+{rules/loco.actor}]"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: movzx ebx, al"
+        ]
+      }
+    },
+    "rules/ShroudDrain": {
+      "reads": {
+        "rbx": [
+          "cmovnz ebx, edi"
+        ],
+        "r12": [
+          "movzx r12d, word [rax+?]"
+        ],
+        "r13": [
+          "movzx r13d, word [rax+?]"
+        ],
+        "r15": [
+          "mov r15, rcx"
+        ],
+        "[rsp+{rules/fog.attr}]": [
+          "mov rax, qword [rsp+{rules/fog.attr}]"
+        ],
+        "[rsp+{rules/fog.actor}]": [
+          "mov rcx, qword [rsp+{rules/fog.actor}]"
+        ]
+      },
+      "writes": {
+        "rbx": [
+          "use: movzx ecx, bl"
+        ]
+      }
+    },
+    "rules/ZoneFlag": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "r12": [
+          "mov r12, rcx"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: test al, al"
+        ]
+      }
+    }
+  }
+}

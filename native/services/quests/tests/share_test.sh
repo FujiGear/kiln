@@ -14,6 +14,7 @@ ${CXX:-g++} -std=c++23 -O1 -g -pthread -Wall -Wextra -Wno-unused-function -Wno-m
     -fsanitize=address,undefined -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -fno-builtin-memcpy -Wl,--wrap=memcpy \
     -I"$here/host" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    -I"$here/../../../third_party/safetyhook" "$here/share_runtime_test.cpp" -o "$out/share_runtime_test"
+    -I"$here/../../../third_party/safetyhook" "$here/share_runtime_test.cpp" "$here/../questbuild.cpp" \
+    -o "$out/share_runtime_test"
 ASAN_OPTIONS=detect_leaks=0 "$out/share_runtime_test" || rc=1
 exit "$rc"

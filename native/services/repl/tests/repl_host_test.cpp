@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "layout_fixture.h"
 // kiln.repl host tests (no game; built with clang-cl, run under plain Wine by tests/run.sh, so the guard's SEH is the
 // real thing): the ABI layout of kiln_repl.h; the fault rule of guard.h, the one shape of every observer detour (a
 // forced access violation in an observer leaves the original's result intact, the original runs exactly once, the
@@ -490,6 +491,8 @@ void state_blobs() {
 }  // namespace
 
 int main() {
+    repl::resolve_index_layout([](const char* n, int64_t* v) { return repl_layout_constant(n, v); },
+                               repl::kIndexBytes, repl::kMaxComponents, &repl::g_index_layout);
     abi();
     fault_rule();
     rings();

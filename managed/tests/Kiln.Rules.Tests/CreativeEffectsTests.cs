@@ -135,7 +135,7 @@ public sealed unsafe class CreativeEffectsIntegrationTests
             nameof(PlayerRules.IgnoreTerrainMaterial), nameof(PlayerRules.BuildInWater),
             nameof(PlayerRules.PlayerCompassDistance), nameof(PlayerRules.PlayerNameplateDistance), nameof(PlayerRules.PlayerNearDistance),
             nameof(PlayerRules.NoGlider), nameof(PlayerRules.FallSpeed),
-            nameof(PlayerRules.ActiveAltarPlacement), nameof(PlayerRules.IgnoreActiveAltarRemovalInhibitors),
+            nameof(PlayerRules.ActiveAltarPlacement),
             nameof(PlayerRules.DigRadius), nameof(PlayerRules.RakeRadius), nameof(PlayerRules.OvergrowthRadius),
             nameof(PlayerRules.DecayRadius), nameof(PlayerRules.MineAnyMaterial)];
         foreach (var name in optIn)
@@ -144,8 +144,12 @@ public sealed unsafe class CreativeEffectsIntegrationTests
             Assert.Null(property.GetValue(PlayerRules.Creative));
             Assert.Null(property.GetValue(PlayerRules.CreativeExtras));
         }
+        // Altar removal lasts for the Creative session, not a placement power: turning placement off must not trap
+        // something the player already built. The preset and server policy still control this independent rule.
+        Assert.True(PlayerRules.Creative.IgnoreActiveAltarRemovalInhibitors);
+        Assert.Null(PlayerRules.CreativeExtras.IgnoreActiveAltarRemovalInhibitors);
         var fields = typeof(PlayerRules).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(f => f.Name)
-            .Where(n => !optIn.Contains(n)).Order().ToArray();
+            .Where(n => !optIn.Contains(n) && n != nameof(PlayerRules.IgnoreActiveAltarRemovalInhibitors)).Order().ToArray();
         Assert.Equal(fields, CreativeEffects.All.SelectMany(e => e.Fields).Select(f => f.Name).Order().ToArray());
         Assert.Equal(Enumerable.Range(1, 22).Select(x => (byte)x), CreativeEffects.All.Select(e => e.Id));
     }
