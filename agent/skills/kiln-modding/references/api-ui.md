@@ -29,6 +29,16 @@ server) the listener is not `Ok`, with a `Reason`; it never throws for that. `Ke
 `p.Chord.ToString()` are what the Keys page stores. Don't read Kiln's internals (`KilnText`, `UiNative`, `KeyNames`) by
 reflection: `KilnLanguage` and `KeyInput` are the public members for them (`docs/kiln/ui.md`, the XHL-Core table).
 
+**Tool input sessions (dev.32.16+, Kiln.Ui, client only; not yet tried in a real game).** For a tool that takes keys while
+the player uses it (a wand, a brush): `ToolInput.Begin(new ToolInputOptions { Keys = [...], Chords = [...], Wheel = true,
+Pointer = true, Hotbar = true, HoldActions = [GameAction.PrimaryAttack, GameAction.SecondaryAttack], OnKey = p => ...,
+OnWheel = w => ..., OnEnd = why => ... })` returns a `ToolInputSession` (`Ok`, `Reason`, `Active`, `Ended`, `IsDown(code)`,
+`Dispose()`). Only what you name is kept from the game and given to you; movement, camera, jump and glider pass through.
+`Hotbar` keeps the action bar on its slot (row `client.actionbar_hold`, `ToolInput.HotbarAvailable`); `HoldActions` keeps
+game actions released (`client.game_input`). It ends once with a `ToolInputEnd` (`Closed`, `GameMenu`, `Death`, `World`,
+`Unloaded`); one session at a time. Guard `ToolInput.Available` (row `ui.tool_input`). Page `docs/kiln/ui.md` "Tool input
+sessions".
+
 **The pointer and drag and drop (dev.30.3+, Kiln.Ui; not yet seen in a real game).** In a draw callback: `ui.Pointer`
 (`Vector2?`, overlay pixels, `DrawRect`'s space), `ui.ButtonHeld(UiMouseButton.Left)`, and ImGui's drag and drop:
 `ui.DragSource("stack", payload, preview)` right after a widget, `ui.DropTarget("stack")` right after another (the payload

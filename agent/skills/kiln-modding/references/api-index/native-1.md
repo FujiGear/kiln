@@ -249,11 +249,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_crosshair.h `KilnClientCrosshairApi.get` @8 `0.2.22` — The newest sample, copied into *out (out->size >= sizeof(KilnCrosshairHit)); *out_reason (may be NULL)...
 
 ## services/kiln_client_game_input.h — service `kiln.client.game_input`
-### KilnClientGameInputApi — 40 bytes
+### KilnClientGameInputApi — 48 bytes
 - kiln_client_game_input.h `KilnClientGameInputApi.last` @8 `0.2.28` — The newest sample into *out (out->size >= sizeof(KilnGameInputSample)); *out_reason (may be NULL) says...
 - kiln_client_game_input.h `KilnClientGameInputApi.subscribe` @16 `0.2.28` — fn(sample, user) at every sample whose gate is OPEN, until unsubscribe or the owner is revoked.
 - kiln_client_game_input.h `KilnClientGameInputApi.repeat` @24 `0.2.28` — Presses 'action' for one sample and releases it at the following ones, again every interval_ms (raised to...
-- kiln_client_game_input.h `KilnClientGameInputApi.unsubscribe` @32 `0.2.28` — Ends a subscribe or repeat.
+- kiln_client_game_input.h `KilnClientGameInputApi.unsubscribe` @32 `0.2.28` — Ends a subscribe, repeat or hold.
+- kiln_client_game_input.h `KilnClientGameInputApi.hold` @40 `upcoming` — v2: holds *hold (above) until unsubscribe(*out) or the owner is revoked.
 
 ## services/kiln_client_skill_input.h — service `kiln.client.skill_input`
 ### KilnClientSkillInputApi — 32 bytes

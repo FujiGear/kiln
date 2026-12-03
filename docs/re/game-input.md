@@ -127,8 +127,42 @@ the item's name has "Bow" in it (bows and staffs share RangeWeapon; wands are Mi
   the play state's `+0x1cd8` that the writer itself reads), `status()` (`menu_open`, `capturing`), plus the foreground
   window of the process. kiln.ui has no focus field; the OS foreground is the same fact.
 
+## The action bar's selection (since 0.2.0-dev.32.16)
+How the game cycles its action bar (the hotbar), for kiln.client.game_input's `KILN_GAME_HOLD_ACTIONBAR` and
+`ToolInputOptions.Hotbar` (sigdb `client.d/client-actionbar.json`, feature `client.actionbar_input`; read statically on
+clients 26430625, 27054636, 27063612 and 27093864, `tools/sigport/tests/test_client_actionbar_input.py`). The same on all four:
+
+| | 26430625 | 27054636 | 27063612 | 27093864 |
+|---|---|---|---|---|
+| `ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection` **[refl]** | 0x5a4 | 0x5ac | 0x5ac | 0x5ac |
+| the input sample's client-only fill | `0x247270` | `0x249440` | `0x249440` | `0x249570` |
+| the action-bar update (input action writer) | `0x3af670` | `0x3b3f70` | `0x3b3f70` | `0x3b40a0` |
+| its read of the selection | `0x3af81e` | `0x3b4158` | `0x3b4158` | `0x3b4288` |
+
+- **The sample.** Inside the local input writer, the input sample hands `&record.clientOnlyPlayerInput` to its client-only
+  fill, which first zeroes `actionbarSelection` (`keen::ecs::SelectionInput`, 2 bytes: `isAbsolute`, then the signed
+  `selection`), `inventoryStockSelection`, `songSelection` and `zoomInputDelta` (`xor eax, eax; mov [rcx], eax; mov
+  [rcx + 4], ax; mov [rcx + 6], al`), then sets the selection from the game's mapped actions: previous and next slot (the
+  mouse wheel in the default preset) add up as a relative step; a slot key sets an absolute slot. All of this is before
+  kiln.client's observation point (`client/InputObserved`).
+- **The update.** The client frame runs the input writer, then the input message, then the input action writer
+  (`0x87a778`, `0x87a810`, `0x87a94d` on 26430625). The last reads exactly that field (`cmp byte [r14 + 0x5a4], 0`: absolute
+  or relative; `add bl, [r14 + 0x5a5]`: the selection, wrapped in the page) and, when the slot changes, writes
+  `data.actionbarSelectionAction` (`+0x64` the index, `+0x60` the version, the client world's step) for the server.
+- **So** a zero written at the observation point is the game's own "no selection input this step", whatever the
+  binding. kiln.client.game_input writes it only while a hold asks and the gate is open, and only when the field is not
+  zero already.
+- **The wheel's path.** The game's imports have `GetRawInputData` (and `DirectInput8Create`) but no `GetRawInputBuffer`,
+  `GetAsyncKeyState`, `GetKeyState`, `GetKeyboardState` or `SetWindowsHookEx`; dinput's `GUID_SysMouse` bytes are in the
+  image with no code reference a byte scan found (`out/k1-input/scripts/` of the shaper wave). The wheel therefore reaches
+  the game as raw input records and window messages only, which kiln.ui edits before the game reads them
+  (docs/re/input-ownership.md): a notch a `KeyInput` listener keeps never cycles the hotbar. The hold covers the slot keys,
+  a pad, and a mixed raw record kiln.ui could not edit.
+
 ## What was not checked
 - The server programs that consume each bit (the light/heavy attack decision) were not traced; the press pattern is the
   author's, whose hold-to-repeat predates Kiln's API.
 - `0x1037b60`'s blocked condition (`[rcx + 0x1e8]` or one slot's `+0x10`/`+0x14`) was not followed to its writers.
+- The action bar's selection (above) was read statically only: that the game's slot keys and a pad also go through that
+  field, and that a zero there leaves the HUD's selected slot alone, are read from the code, not seen.
 - Nothing here ran in a game.
