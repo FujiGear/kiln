@@ -66,7 +66,8 @@ FORMAT = 1
 # the order: when a stage is rebuilt, every later one is too. Keep these generous: a missed input is a stale release.
 STAGES = (
     # the cook tools' helper (soundcook's native part), the pinned Python for the Windows launcher
-    ("cook-tools", ("tools/soundcook/**", "tools/package/fetch-python.sh", "tools/release/authenticode.sh")),
+    ("cook-tools", ("tools/soundcook/**", "native/third_party/**", "native/cmake/clang-cl-xwin.cmake",
+                    "tools/package/fetch-python.sh", "tools/release/authenticode.sh")),
     # kilnctl and kiln (Linux, Windows): the workspace crates and what they embed (include_str!/include_bytes!: templates,
     # schemas, the launcher's i18n and data, gate files, the cook tools; test_resume.py checks every embed is listed)
     ("cli", ("Cargo.toml", "Cargo.lock", "VERSION", "crates/**", "runner/kilnctl/**", "templates/**", "schema/**",

@@ -442,7 +442,7 @@ compare with.
 
 | Stage | Makes (its stamped outputs) | Its own inputs (tools/release/lib/resume.py `STAGES`) |
 |---|---|---|
-| cook-tools | `<work>/cook-helpers` (soundcook's helper, Linux and Windows, signed) | tools/soundcook, fetch-python.sh, authenticode.sh |
+| cook-tools | `<work>/cook-helpers` (soundcook's helper, Linux and Windows, signed) | tools/soundcook, native/third_party, native/cmake/clang-cl-xwin.cmake, fetch-python.sh, authenticode.sh |
 | cli | `<work>/linux-bin/{kilnctl,kiln}`, `<work>/win-bin/{kilnctl,kiln}.exe` (signed) | Cargo.toml/.lock, VERSION, crates, runner/kilnctl, templates, schema, what the crates embed (launcher/src/i18n and data, native/core/gates, the cook tools, ...) |
 | eml-inspect | `<work>/linux-bin/kiln-eml-inspect` | gpl/kiln-eml |
 | runtime | `<work>/dist` (the runtime zip), `<work>/stage`, `<work>/symbols`, the runtime's notices | native, managed, mods, gpl, third_party, sigdb, regmap, runtime, services, tests, licenses, LICENSE, CREDITS.md, tools/package, sigport, typegen, emf, registrygen, notices.py, plugins.py |
@@ -466,10 +466,14 @@ their target), `data` (the samples left out, the checks' results) and `finished`
 changes a stage's files besides its inputs: the version and name, build id, channel, `--launcher-only`,
 `--skip-windows`, `--host-build`, the Nexus build, signing, the Linux build image's id, `KILN_GLIBC_DIR`, `rustc
 --version` (the pinned toolchain), `dotnet --version`, `KILN_LAUNCHER_*`, `KILN_NEXUS_*`, `KILN_API_BASELINE`,
-`KILN_SF_CACHE`, `NO_STRIP`, `NSIS_PATH`, an overlay's digest, and `tooling`: `commit` when the checkout's
-`tools/release` is the commit's, else a digest of the difference (the release scripts run from the checkout, not the
-export). The folder's key adds the notes' digest and the feed's address. `KILN_BUILD_REMOTE*` is not in it: kiln-win1
-builds the same files. While a stage runs it has `<stage>.started`; a failure through `die` turns it into
+`KILN_SF_CACHE`, `NO_STRIP`, `NSIS_PATH`, `CC`, `CXX`, `XWIN_ROOT`, `XWIN_CACHE_DIR`, an overlay's digest, the
+Authenticode settings' digest (never their contents), and `tooling`: `commit` when the checkout's `tools/release` is
+the commit's, else a digest of the difference (the release scripts run from the checkout, not the export). Unset and
+explicitly empty environment values are distinct. The SDK's key adds a digest of `KILN_API_BASELINE`, so replacing a
+baseline at the same path reruns the compatibility gate. The folder's key adds `--out`, the notes' digest, the feed's
+address, and digests of the MCP bundle's external wiki pages and known problems. Input roots that are symlinks are
+resolved before hashing their contents. `KILN_BUILD_REMOTE*` is not in it: kiln-win1 builds the same files. While a
+stage runs it has `<stage>.started`; a failure through `die` turns it into
 `<stage>.failed`.
 
 A stamp does not hold, and the stage and every later one are built again, when:

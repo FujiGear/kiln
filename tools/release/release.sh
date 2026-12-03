@@ -501,7 +501,7 @@ src=$work/src
 overlay_sum=""
 if [[ -n ${KILN_RELEASE_OVERLAY:-} ]]; then
   [[ -d $KILN_RELEASE_OVERLAY ]] || die "KILN_RELEASE_OVERLAY=$KILN_RELEASE_OVERLAY is no folder"
-  overlay_sum=$(resume_py digest "$KILN_RELEASE_OVERLAY") || die "cannot read KILN_RELEASE_OVERLAY=$KILN_RELEASE_OVERLAY"
+  overlay_sum=$(resume_py digest "$(realpath -e -- "$KILN_RELEASE_OVERLAY")") || die "cannot read KILN_RELEASE_OVERLAY=$KILN_RELEASE_OVERLAY"
 fi
 export_key=$stamps/export.key
 printf 'version=%s\nsrc=%s\noverlay=%s\n' "$version" "$src" "$overlay_sum" >"$export_key"
@@ -713,18 +713,36 @@ fi
 {
   printf 'version=%s\nname=%s\nbuild_id=%s\nchannel=%s\n' "$version" "$name" "$build_id" "$channel"
   printf 'launcher_only=%s\nskip_windows=%s\nhost_build=%s\nnexus_build=%s\nsigning=%s\n' "$launcher_only" "$skip_windows" "$host_build" "$nexus_build" "$signing"
+  if ((signing)); then
+    signing_sum=$(resume_py digest "$(realpath -e -- "${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}")") \
+      || die "cannot fingerprint the Authenticode settings"
+    printf 'signing_identity=%s\n' "$signing_sum"
+  fi
   printf 'image=%s\nglibc=%s\nrust=%s\ndotnet=%s\ntooling=%s\noverlay=%s\n' "${KILN_LINUX_IMAGE:-}" "${glibc:-}" \
     "$(rustc --version 2>/dev/null)" "$(cd "$src" && dotnet --version 2>/dev/null)" "$tooling" "$overlay_sum"
   for v in KILN_LAUNCHER_CHANNEL KILN_LAUNCHER_BETA KILN_LAUNCHER_BASE_RELEASE KILN_NEXUS_ENABLED KILN_NEXUS_OAUTH_CLIENT_ID \
-      KILN_NEXUS_OAUTH_REDIRECT_URI KILN_API_BASELINE KILN_SF_CACHE NO_STRIP NSIS_PATH; do
-    printf '%s=%s\n' "$v" "${!v:-}"
+      KILN_NEXUS_OAUTH_REDIRECT_URI KILN_API_BASELINE KILN_SF_CACHE NO_STRIP NSIS_PATH CC CXX XWIN_ROOT XWIN_CACHE_DIR; do
+    # Unset and empty differ for compiled capabilities (notably KILN_NEXUS_ENABLED).
+    if [[ -v $v ]]; then printf '%s=%s\n' "$v" "${!v}"; else printf '%s_unset=1\n' "$v"; fi
   done
 } >"$stamps/key"
-# the folder also follows the notes and the feed's address
-notes_sum=""
+# External inputs are content-addressed too: replacing a baseline or updating the site's wiki at the same path must
+# not reuse an earlier API gate or MCP bundle. The folder's output path is part of its identity, not just its contents.
+notes_sum="" baseline_sum="" site_sum=""
 [[ -n $notes ]] && notes_sum=$(resume_py digest "$notes")
+if [[ -n ${KILN_API_BASELINE:-} ]]; then
+  baseline_sum=$(resume_py digest "$KILN_API_BASELINE") || die "cannot fingerprint KILN_API_BASELINE"
+fi
+mcp_site=${KILN_SITE_DIR:-$HOME/Work/frostdev.io}
+if ((!launcher_only)) && [[ -d $mcp_site/src/content/kiln-wiki ]]; then
+  site_sum=$(resume_py digest "$(realpath -e -- "$mcp_site/src/content/kiln-wiki")") || die "cannot fingerprint the MCP wiki pages"
+  if [[ -f $mcp_site/public/kiln/known-issues.json ]]; then
+    site_sum+=";$(resume_py digest "$(realpath -e -- "$mcp_site/public/kiln/known-issues.json")")" || die "cannot fingerprint the MCP known problems"
+  fi
+fi
 feed_url=${KILN_FEED_URL:-https://frostdev.io/kiln/downloads/$name/sdk/feed/}
-stage_keys=(--stage-key "folder:notes=$notes_sum" --stage-key "folder:feed=$feed_url")
+stage_keys=(--stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$notes_sum"
+            --stage-key "folder:feed=$feed_url" --stage-key "folder:out=$out" --stage-key "folder:site=$site_sum")
 order=(cook-tools cli)
 [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
 order+=(runtime launcher-linux)

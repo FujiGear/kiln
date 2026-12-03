@@ -328,6 +328,26 @@ class NewCommit(Scratch):
                 self.assertIn("in no stage's input list: everything is rebuilt", rows[0][3])
                 git(self.repo, "reset", "-q", "--hard", self.c1)
 
+    def test_soundcook_vendored_sources_and_toolchain_rebuild_the_helper_first(self):
+        for path in ("native/third_party/dr_libs/dr_flac.h", "native/third_party/stb_vorbis/stb_vorbis.c",
+                     "native/third_party/speexdsp/resample.c", "native/cmake/clang-cl-xwin.cmake"):
+            with self.subTest(path=path):
+                c = self.commit(path)
+                self.assertEqual(self.first_run(self.plan(c, repo=self.repo)), "cook-tools")
+                git(self.repo, "reset", "-q", "--hard", self.c1)
+
+    def test_a_submodule_pin_change_rebuilds_the_runtime(self):
+        path = "third_party/shroudforge"
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"160000,{self.c1},{path}")
+        git(self.repo, "commit", "-q", "-m", "initial pin")
+        pinned = git(self.repo, "rev-parse", "HEAD")
+        self.stamp_all(pinned)
+        git(self.repo, "update-index", "--cacheinfo", f"160000,{pinned},{path}")
+        git(self.repo, "commit", "-q", "-m", "new pin")
+        c = git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(resume.changed(self.repo, pinned, c), [path])
+        self.assertEqual(self.first_run(self.plan(c, repo=self.repo)), "runtime")
+
     def test_a_deleted_or_renamed_path_counts_on_both_sides(self):
         c = self.commit("launcher/src/Main.tsx", delete=["tools/ui-preview/index.html"])
         self.assertEqual(self.first_run(self.plan(c, repo=self.repo)), "cook-tools")
@@ -563,6 +583,124 @@ class StageGlue(Scratch):
         r = self.bash("if stage_run cli; then kill -KILL $$; fi")
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(resume.interrupted(self.work), ["cli"])
+
+
+class ReleaseKeys(Scratch):
+    """Run the real key-writing shell fragment, without compiling or accessing release credentials."""
+    def keys(self, *, out=None, baseline="", site="", signing_file="", env_overrides=None):
+        text = (HERE / "release.sh").read_text()
+        start = text.index("{\n  printf 'version=%s\\nname=%s")
+        end = text.index("\norder=(cook-tools cli)", start)
+        src = self.root / "src"
+        src.mkdir(exist_ok=True)
+        stamps = self.work / "stamps"
+        stamps.mkdir(exist_ok=True)
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.root / "home"),
+               "work": str(self.work), "src": str(src), "stamps": str(stamps),
+               "out": str(out or self.root / "release"), "lib": str(HERE / "lib"),
+               "KILN_API_BASELINE": str(baseline), "KILN_SITE_DIR": str(site),
+               "KILN_AUTHENTICODE_ENV": str(signing_file)}
+        env.update(env_overrides or {})
+        script = "\n".join([
+            "set -euo pipefail",
+            "version=9.9.9 name=9.9.9 build_id=9.9.9 channel=stable",
+            "launcher_only=0 skip_windows=0 host_build=1 nexus_build=1 tooling=commit overlay_sum='' notes=''",
+            "signing=0; [[ -z $KILN_AUTHENTICODE_ENV ]] || signing=1",
+            'resume_py() { python3 -I "$lib/resume.py" "$@"; }',
+            "rustc() { echo 'rustc test'; }; dotnet() { echo 'dotnet test'; }",
+            text[start:end], 'printf "%s\\n" "${stage_keys[@]}"'])
+        r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        args = r.stdout.splitlines()
+        stage_keys = [args[i + 1] for i, arg in enumerate(args) if arg == "--stage-key"]
+        return {s: resume.read_key(stamps / "key", stage_keys, s) for s in resume.NAMES}
+
+    def test_changing_out_rebuilds_the_folder_and_checks(self):
+        before = self.keys()
+        self.stamp_all("c1", key=before["cook-tools"])
+        for st in resume.NAMES:
+            resume.write_stamp(self.work, st, "c1", before[st], [self.output(st + ".bin")])
+        after = self.keys(out=self.root / "another-release")
+        rows = resume.plan(self.work, self.root, "c1", resume.NAMES, after, True)
+        self.assertEqual([a for a, *_ in rows], ["reuse"] * (len(resume.NAMES) - 2) + ["run", "run"])
+
+    def test_compiler_and_windows_sdk_overrides_change_the_build_key(self):
+        before = self.keys()
+        for name in ("CC", "XWIN_ROOT", "XWIN_CACHE_DIR"):
+            with self.subTest(name=name):
+                after = self.keys(env_overrides={name: "/another/toolchain"})
+                self.assertNotEqual(before["cook-tools"], after["cook-tools"])
+
+    def test_an_unset_nexus_capability_is_not_an_explicit_empty_value(self):
+        before = self.keys()
+        after = self.keys(env_overrides={"KILN_NEXUS_ENABLED": ""})
+        self.assertNotEqual(before["cli"], after["cli"])
+
+    def test_replacing_the_baseline_at_the_same_path_changes_the_sdk_key(self):
+        baseline = self.output("Kiln.Api.nupkg", "old API")
+        before = self.keys(baseline=baseline)
+        baseline.write_text("different API")
+        after = self.keys(baseline=baseline)
+        self.assertNotEqual(before["sdk"], after["sdk"])
+
+    def test_changed_site_data_changes_the_folder_key(self):
+        site = self.root / "site"
+        wiki = site / "src/content/kiln-wiki/guide.md"
+        wiki.parent.mkdir(parents=True)
+        wiki.write_text("old guide")
+        before = self.keys(site=site)
+        wiki.write_text("updated guide")
+        after = self.keys(site=site)
+        self.assertNotEqual(before["folder"], after["folder"])
+
+    def test_changed_or_removed_known_problems_change_the_folder_key(self):
+        site = self.root / "site"
+        (site / "src/content/kiln-wiki").mkdir(parents=True)
+        issues = site / "public/kiln/known-issues.json"
+        issues.parent.mkdir(parents=True)
+        issues.write_text('{"issues": []}')
+        before = self.keys(site=site)
+        issues.write_text('{"issues": [{"id": "new"}]}')
+        changed = self.keys(site=site)
+        self.assertNotEqual(before["folder"], changed["folder"])
+        issues.unlink()
+        self.assertNotEqual(changed["folder"], self.keys(site=site)["folder"])
+
+    def test_changed_signing_settings_change_the_build_key(self):
+        signing_file = self.output("signing.env", "AZURE_SIGNING_PROFILE=first")
+        before = self.keys(signing_file=signing_file)
+        signing_file.write_text("AZURE_SIGNING_PROFILE=second")
+        after = self.keys(signing_file=signing_file)
+        self.assertNotEqual(before["cook-tools"], after["cook-tools"])
+
+    def test_signing_settings_symlink_is_fingerprinted_by_its_contents(self):
+        target = self.output("signing-target.env", "AZURE_SIGNING_PROFILE=first")
+        link = target.with_name("signing.env")
+        link.symlink_to(target)
+        before = self.keys(signing_file=link)
+        target.write_text("AZURE_SIGNING_PROFILE=second")
+        after = self.keys(signing_file=link)
+        self.assertNotEqual(before["cook-tools"], after["cook-tools"])
+
+    def test_a_symlinked_overlay_is_fingerprinted_by_its_contents(self):
+        target = self.root / "overlay-target"
+        target.mkdir()
+        script = target / "build.sh"
+        script.write_text("old build script")
+        link = self.root / "overlay"
+        link.symlink_to(target, target_is_directory=True)
+        text = (HERE / "release.sh").read_text()
+        fragment = text[text.index('overlay_sum=""'):text.index('export_key=$stamps/export.key')]
+        def key():
+            r = subprocess.run(["bash", "-euc", 'resume_py() { python3 -I "$lib/resume.py" "$@"; };\n' + fragment
+                                + '\nprintf "%s\\n" "$overlay_sum"'],
+                               env={"PATH": os.environ["PATH"], "lib": str(HERE / "lib"),
+                                    "KILN_RELEASE_OVERLAY": str(link)}, capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return r.stdout
+        before = key()
+        script.write_text("new build script")
+        self.assertNotEqual(before, key())
 
 
 class ReleaseShRuns(unittest.TestCase):
