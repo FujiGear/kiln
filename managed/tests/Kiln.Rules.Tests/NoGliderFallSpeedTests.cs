@@ -42,6 +42,20 @@ public sealed class NoGliderFallSpeedTests
     }
 
     [Fact]
+    public void AZeroFallSpeedWinsEvenAfterMultiplierOverflow()
+    {
+        var fast = Enumerable.Repeat(new PlayerRules { FallSpeed = PlayerRules.FallSpeedLimit }, 310).ToArray();
+        Assert.Equal(PlayerRules.FallSpeedLimit, Combine(fast).FallSpeed);
+        var stopped = new PlayerRules { FallSpeed = 0 };
+        foreach (var sets in new[] { fast.Append(stopped).ToArray(), fast.Prepend(stopped).ToArray() })
+        {
+            var combined = Combine(sets);
+            Assert.Equal(0, combined.FallSpeed);
+            Assert.Equal(0f, combined.Native.FallSpeed);
+        }
+    }
+
+    [Fact]
     public void ProblemsNameTheFallSpeed()
     {
         Assert.Empty(new PlayerRules { FallSpeed = 0 }.Problems());

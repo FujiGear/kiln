@@ -704,7 +704,12 @@ internal static class RulesMath
         {
             var m = 1.0;
             foreach (var (_, r) in sets)
-                if (get(r) is { } v && double.IsFinite(v) && v >= 0) m *= v;
+                if (get(r) is { } v && double.IsFinite(v) && v >= 0)
+                {
+                    // Zero still wins if earlier positive factors overflowed: infinity * 0 would become NaN.
+                    if (v == 0) return 0;
+                    m *= v;
+                }
             return m;
         }
         double Smallest(Func<PlayerRules, double?> get)
