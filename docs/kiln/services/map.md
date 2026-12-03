@@ -10,8 +10,16 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 |---|---|---|
 | `kiln.map` v1 | the core (`native/core/abi/services/kiln_map.h`, `src/services/ui_map.cpp`) | the view of each UI frame, read only |
 | `kiln.map` v2 | the same table's tail (since 0.2.0-dev.32.11, GitHub issue 178) | the map's screen state; close, open, the menu's tab |
+| `kiln.map` v3 | the same table's tail (since 0.2.0-dev.32.13, lane gel-native-map) | the explored map (fog of war): read, reveal, discovery range; the map's zoom steps |
 | `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
-| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...) |
+| `kiln.markers.map` v2 | the same table's tail (since 0.2.0-dev.32.13) | rules on the game's own map markers (hide, show hidden, re-type) and their rows |
+| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers` |
+
+The explored map, the zoom steps and the game's own markers (since 0.2.0-dev.32.13) are guided by **Worst Map** by
+GreeneyeDS (`worst-map-mod-enshrouded`, MIT): its fog reader and reveal, its discovery range, its sliding zoom window, its
+Map Key filters and its hidden-marker patch showed how the game does each thing. Kiln's APIs are mechanisms a mod drives,
+not a port of Worst Map's features, and every game address and offset is a sigdb name measured per game build
+(`sigdb/symbols/client.d/map-native.json`), not a value compiled in. Credit: [CREDITS.md](../../../CREDITS.md).
 
 ## The view (`Map.View`)
 
@@ -254,6 +262,116 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
   builds; the map's own focus and zoom buttons work on all three, and Kiln uses those. The game's side:
   [docs/re/map.md](../../re/map.md) section 9.
 
+## The explored map (`MapFog`)
+
+Since 0.2.0-dev.32.13. The explored map is the game's fog of war: what the player has seen of the world. A mod reads it
+(a minimap's shading, "how much of this region have I explored"), reveals a disc of it, or widens the range the game
+reveals round the player.
+
+**It is the player's progress.** The game paints it round the local player at each client step and saves it with the
+character on that player's client. There is no server copy: a dedicated server has no explored map and no server decides
+what a client has explored, so `MapFog` works only on a game client and acts on that player's character. `MapFog.Read`
+changes nothing. `MapFog.Reveal` and `MapFog.ScaleDiscoveryRange` change the saved progress **for good**: the game has no
+un-explore. A mod should reveal only what its player chose to (a map item they bought, a setting they switched on) and say
+so in its description. Kiln logs every reveal in kiln.log with the mod that asked.
+
+```csharp
+if (MapFog.CanRead && MapFog.Read(here, 256) is { } near)   // on the game's main thread
+    Log.Info($"explored round you: {near.ExploredFraction():P0}");
+
+// the player chose to reveal a map fragment's area: the game's own discover paints it, as walking there would
+var r = await MapFog.Reveal(fragmentCenter, radius: 300);
+if (!r.Ok) Hud.Toast($"map fragment: {r.Reason}", ToastKind.Warning);   // a refusal says why (Unavailable, NotInWorld, ...)
+```
+
+- **`MapFog.Grid`** (any thread): the grid of the client world's explored map, or null without a client world. Texels of
+  `TexelMetres` (8 m on the measured builds), `Width` east by `Height` south, row 0 at the map's north edge (as the map
+  shows it): `TexelOf(position)` and `CenterOf(column, row)` convert. The game paints, uploads and saves it in tiles of
+  `TileTexels` (32) a side.
+- **`MapFog.Read()`**, **`Read(center, radius)`**, **`Read(column, row, width, height)`** (the game's main thread): a copy
+  at this moment, one byte a texel (0 unexplored to 255 explored; the game paints soft edges). `MapFogMask` answers by
+  grid texel (`mask[column, row]`) or position (`ValueAt`, `IsExplored(position, threshold = 64)`, Worst Map's minimap
+  threshold) and `ExploredFraction`. Null without a client world; `KilnUnavailableException("map.fog")` where it is off
+  (`MapFog.UnavailableReason` says why), or when a read faulted (off for the session then).
+- **`MapFog.Reveal(center, radius)`** (the game's main thread): one disc of at most 512 m radius, painted with **the game's
+  own discover** (the function its fog-of-war system calls for the player each step), called from Kiln's link on it right
+  after the game's own call of the next client step: the game marks the tiles for its upload and saves them with the
+  character. One reveal a client step (a larger area is several reveals), so the game uploads few tiles a frame. The task
+  completes on the game's main thread after the UI frame that ended it: `Ok`, or a `MapFogRefusal` with its reason, and
+  then nothing was painted: `NotOnClient`, `WrongThread`, `Unavailable`, `NotInWorld` (the main menu, loading),
+  `StaleSession` (another world before it was painted), `NotSeen` (the game's discover did not run in 10 s: paused, not
+  spawned), `QueueFull` (256 open, every mod together). A mod's unload cancels its open reveals.
+- **`MapFog.ScaleDiscoveryRange(scale)`** (any thread): the range the game's discover paints round the player each step is
+  the game's own (`FogOfWarDiscovery.discoveryRange`, a diameter) times `scale` (1/16 to 64) until the handle is disposed or
+  the mod unloads. One scale per mod (a new call replaces the mod's earlier one); the newest mod's scale wins.
+  `MapFog.DiscoveryRangeScale` is the scale in force. What it revealed stays revealed.
+- **Builds.** `map.fog` (the read) and `map.fog.reveal` (the reveal and the range) are sigdb features measured statically
+  on clients 26430625, 27054636 and 27063612 (the explored map's header read from the discover's own code per build);
+  another game build keeps them off until Kiln is updated for it. The game's side: [docs/re/map.md](../../re/map.md),
+  "The explored map". **Not seen in a game yet**: the reveal and the range are proven on the game's code and on Kiln's host
+  fakes, not in a running client.
+
+## Zoom steps (`Map.SetZoomSteps`)
+
+Since 0.2.0-dev.32.13. `Map.SetZoomSteps(scales)` (any thread) gives the map other zoom steps than the game's own (2, 4, 8
+and 16 on the measured builds, in the game's unit: the zoom is the scale times the map's fit-to-screen scale), from the
+widest view to the closest, 2 to 32 rising scales, until the handle is disposed or the mod unloads:
+
+```csharp
+if (!Map.CanSetZoomSteps) return;
+var steps = Map.SetZoomSteps(0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 64f);   // farther out and closer in than the game's
+// keep it while the mod wants them: steps.Dispose() (or the mod's unload) gives the game's own steps back
+```
+
+The map's view has room for a few steps only (5 on the measured builds), so Kiln writes a window of the list into it and
+slides the window by one when the zoom reaches the window's first or last step and the list has more, keeping the zoom
+where it is (Worst Map's sliding window). It is written at the next frame that draws the map; the game's own steps come
+back when the list goes. One list per mod; the newest mod's list wins. `Map.State.ZoomStep` and `ZoomStepCount` and
+`Map.CenterOn`'s zoom step count the steps of the window that shows. Needs `map.zoom` (`Map.CanSetZoomSteps`). **Not seen
+in a game yet.** The map's texture budget (a closer zoom may draw the terrain blurry where the game's own budget runs out)
+is not changed: see "Not covered yet".
+
+## The game's own markers (`MapGameMarkers`)
+
+Since 0.2.0-dev.32.13. Rules on the markers the game itself puts on its map (towns, shrines, chests, ...): hide a type,
+draw a type with another type's icon, or draw the markers the game hides because the player has not found them yet. A
+filter a player sees (a legend with switches) is a mod's; Kiln gives the mechanism.
+
+```csharp
+if (!MapGameMarkers.Available) return;   // markers.game_rows: MapGameMarkers.UnavailableReason says why
+var rules = MapGameMarkers.SetRules(
+    MapGameMarkerRule.Hide(chestType),                              // types of the game's icon catalog (Markers.Icons)
+    MapGameMarkerRule.Retype(wellType, shrineType),
+    MapGameMarkerRule.Show(shrineType, MapGameMarkerVisibility.Hint));  // only when the player asked to see what they have not found
+foreach (var m in MapGameMarkers.Current) Log.Info($"{m.DisplayName} at {m.Position}{(m.Removed ? " (hidden)" : "")}");
+// rules.Dispose() (or the mod's unload) gives the game's own markers back at the next step
+```
+
+- **`MapGameMarkers.SetRules(rules)`** (any thread): this mod's rules (replacing its earlier ones; `ClearRules()` drops
+  them) from the next client step until the handle is disposed or the mod unloads. At most 256, one per type. `Hide`
+  takes the type's markers off the map; `Retype` draws them with another type's icon (a type of `Markers.Icons`: a type
+  the catalog does not have is an `ArgumentException`); `Show` draws the type's hidden markers with the look it names
+  (`Hint`, `Visible`, `Completed`). Rules match the type the game wrote, never a type a rule gave. For a type with rules
+  of several mods, the newest mod's rule wins.
+- **Nothing is saved and nothing changes in the world.** The game fills its map list again at every step; after each
+  client step kiln-markers applies the rules to the game's rows, before its own (Kiln.Markers') rows go in. When the
+  rules go, the game's own markers are back at the next step. The compass, the world labels and the game's other marker
+  lists (labels, special markers) are not changed.
+- **`Show` shows the player what they have not found.** A mod should do it only when its player asks. It needs
+  `markers.game_hidden` (`MapGameMarkers.CanShowHidden`): a mid at the game's hidden-marker test, active only while a
+  `Show` rule is set, sends a hidden marker down the game's own path for a marker without visibility, so the list gets
+  it and the rules keep only the `Show` types'. Without it `Show` rules are kept but show nothing. While `Show` rules are
+  set the game's list holds its hidden markers too (1024 entries): what does not fit is left out in the game's own
+  order.
+- **`MapGameMarkers.Current`** (any thread): the game's rows of the last client step as the game wrote them, with what the
+  rules did (`Removed`, `Retyped` and `ShownAs`, `ShownByRule`), each with its `DisplayName` (the game's text of the
+  marker, else its type's name: never null or empty) and `TypeDisplayName`. Kept while a mod has rules or read them
+  within 2 seconds: the first read starts it and may be empty.
+- **Builds.** `markers.game_rows` needs kiln-markers' map list guards and its step link (`markers.client_map`,
+  `markers.client_map_steps`); `markers.game_hidden` is a sigdb feature measured statically on clients 26430625,
+  27054636 and 27063612. The game's side: [docs/re/map.md](../../re/map.md), "Hidden markers". **Not seen in a game
+  yet.**
+
 ## Threads
 
 | Member | Thread |
@@ -265,6 +383,9 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
 | `MapMenu.Add`, `AddProvider`, `Close`, `MapActions.Handle`, `MapActions.Run` | any (`Run`'s task completes on the main thread) |
 | `Map.State`, `Map.CanControl`, `Map.ControlUnavailableReason` | any |
 | `Map.Close`, `Map.Open`, `Map.SwitchTab`, `Map.CenterOn` | the game's main thread (elsewhere `WrongThread`); the task completes there after the UI frame Kiln acted in |
+| `MapFog.CanRead`, `CanReveal`, `Grid`, `ScaleDiscoveryRange`, `Map.SetZoomSteps`, `MapGameMarkers` members | any |
+| `MapFog.Read` | the game's main thread (elsewhere `InvalidOperationException`) |
+| `MapFog.Reveal` | the game's main thread (elsewhere `WrongThread`); the task completes there after the UI frame that ended it |
 | a map action's permission check and handler | the server world's tick thread |
 | the press decision, the popup | Kiln's own (the window thread, the overlay); only `Opening` handlers run there |
 
@@ -282,10 +403,16 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
 | `map.tabs` | sigdb | `Map.SwitchTab` and the menu's tab in `Map.State` (the same builds) |
 | `map.open` | sigdb | `Map.Open`: toggleHudScreen from GameUiFrame's insertion point (the same builds; kiln.types names the HUD screens) |
 | `map.center` | sigdb | `Map.CenterOn`: the map's own focus, called from Kiln's map-draw link (the same builds) |
-| `map.zoom` | sigdb | `Map.CenterOn`'s zoom step and `Map.State.ZoomStep`: the map's zoom buttons' fields (the same builds) |
+| `map.zoom` | sigdb | `Map.CenterOn`'s zoom step, `Map.State.ZoomStep` and `Map.SetZoomSteps`: the map's zoom fields (the same builds) |
+| `map.fog` | sigdb | `MapFog.Read`, `MapFog.Grid`: the explored map read (the same builds) |
+| `map.fog.reveal` | sigdb | `MapFog.Reveal`, `MapFog.ScaleDiscoveryRange`: Kiln's link on the game's discover (the same builds) |
+| `markers.game_rows` | kiln-markers | `MapGameMarkers`: rules on the game's rows of the map list and their snapshot; wrong side on a server |
+| `markers.game_hidden` | sigdb, kiln-markers | `MapGameMarkerRule.Show`'s hidden markers (the same builds; kiln-markers reports it off where it cannot use it) |
 
 A missing symbol turns `map.view` off with the reason, and Kiln.Map's rows follow; the game's own map works as without
-Kiln. The view is read only; the control writes only what its operations say (the close decision, the tab, a zoom step).
+Kiln. The view is read only; the control writes only what its operations say (the close decision, the tab, a zoom step,
+a mod's zoom steps); the explored map changes only through the game's own discover (a reveal, the range); the game's
+marker rows only by a mod's rules, again at every step.
 kiln.map checks its game sites at the first use, on any thread, and puts its hooks in at kiln.ui's next post-frame UI tick
 (requests made meanwhile wait for it).
 
@@ -307,13 +434,18 @@ kiln.map checks its game sites at the first use, on any thread, and puts its hoo
   rule: the same refusals and removals, `teleport-here` to a far spot (9000, 9000) answered Ok in 0.7 s (the ground was
   found at once there, so `FindGroundAsync`'s load stage still did not run), and the `kiln:map` wire refused for a lab
   peer.
-- Host tests: `native/core/tests/test-ui-map.sh` (the capture on fakes, and the sigdb anchors on the client exe),
-  `native/services/markers/tests/run.sh` (`map_hits_test`), `managed/tests/Kiln.Map.Tests`. That project's
+- Host tests: `native/core/tests/test-ui-map.sh` (the capture on fakes, and the sigdb anchors on the client exe; since
+  0.2.0-dev.32.13 also `map_native_test` (the fog grid and copy, the zoom window), the reveal and zoom steps on fakes in
+  `ui_map_test`, and `map_native_sigdb_test.py` on the three measured clients), `native/services/markers/tests/run.sh`
+  (`map_hits_test`, `game_rows_test`: the rules on a fake list), `managed/tests/Kiln.Map.Tests` (`MapFogTests`). That project's
   `FindGroundTests` scripts voxel queries, grid geometry, loading, tick budgets and time: occupied origins, single-cell
   gaps between stacked slabs, unresolved upper segments, the lower range bound, cache lag, budget resumption and the
   async deadline. These are managed fake-world tests, not new in-game evidence.
 
-## Later, without an API break
+## Not covered yet, later without an API break
 
-The game's own markers under the cursor (a new `MapMarkerKind`), the explored-map mask (fog), a minimap and canvases
-read more of the same view block; `MapView` and `MapClick` gain members, nothing changes.
+The game's own markers under the cursor (a new `MapMarkerKind`), drawing inside the map's own layer (under its icons), a
+minimap on the map's renderer, the map's texture budget at closer zooms, a pan clamp, and the explored map's colour and
+alpha: Worst Map shows how on some builds, but their sites are not measured on the three clients Kiln supports yet (or
+need code Worst Map does not show), so they are not in 0.2.0-dev.32.13. They read more of the same view block; `MapView`,
+`MapClick` and `MapFog` gain members, nothing changes.

@@ -142,7 +142,7 @@ look a type up here before you guess its entry.
 | `Gate` | `Gate`, `GateField<T>`, `GateTransaction`, `GateActions`; experimental (`KILNX032`) |
 | `Hooks` | `Hooks`, `Symbols`, `Memory`, `OriginalCode`, `Keep` |
 | `Items` | `Items`, `Gear`, `ItemInfo`, `ItemRarity`, `ItemCategory`, `EquipmentSlot`, `InventorySlot`, `GearState`, `GearResult`, `RarityUpgradeRule`, `UpgradeResult`; since dev.32 `ItemCosts`, `ItemSelection`, `CostReceipt` |
-| `Map` | `Map`, `MapMenu`, `MapActions`, `MapGameMenu` |
+| `Map` | `Map`, `MapMenu`, `MapActions`, `MapGameMenu`, `MapFog`, `MapGameMarkers` |
 | `Markers` | `Markers`, `MarkerIcon`, `MarkerAnchor` (map markers, the compass, world labels) |
 | `ModValues` | `ModValues`, `ModValueDefinition`, `ModValueKey` (per-character counters and currencies) |
 | `Network` | `Network`, `SteamMessages`, `ConfigSync` |

@@ -283,6 +283,8 @@ nothing is drawn partly.
 | `markers.send` | server markers and the built-in receiver's link |
 | `markers.map_text` | the game's own map tooltip shows a marker's `Text` (`MarkerMapLabel.NativeTooltip`): `markers.map` and the game build's tooltip check (sigdb `markers.map_tooltip_text`); `WrongSide` on a dedicated server, which sends such markers through `markers.send` |
 | `markers.map_color` | a custom-pin map icon takes the nearest of the game's 8 pin colours to `Rgba` ([Map colours](#map-colours)): `markers.map` and the game build's pin colour check (sigdb `markers.map_pin_color`); never refuses (off: white pins); `WrongSide` on a dedicated server |
+| `markers.game_rows` | since 0.2.0-dev.32.13: rules on the game's own map markers and their rows (`Kiln.Map`'s `MapGameMarkers`, [map.md](map.md#the-games-own-markers-mapgamemarkers)): `markers.client_map` and the step link; `WrongSide` on a dedicated server |
+| `markers.game_hidden` | since 0.2.0-dev.32.13: `MapGameMarkerRule.Show` lists the game's hidden markers (sigdb's measured builds; kiln-markers reports it off where it cannot use it) |
 
 ## What it cannot do (v1)
 - Save markers, or read or write the player's own map pins. Markers are session only; a restart starts empty and a server
@@ -290,7 +292,8 @@ nothing is drawn partly.
 - Show markers to players without Kiln. (A server can place one of the game's own marker templates as an entity with
   `Spawn.Entity`; vanilla players see that template's stock icon on their map: an advanced route, see chapter 04 §8.1.)
 - A tooltip line of a mod's own under the title, names for the game's own markers or the player's pins, the game's own
-  compass, dungeon maps, the explored-map mask, renaming bosses or NPCs.
+  compass, dungeon maps, renaming bosses or NPCs. (Since 0.2.0-dev.32.13 `Kiln.Map` hides, re-types and shows the game's
+  own map markers, `MapGameMarkers`, and reads the explored map, `MapFog`: see [map.md](map.md).)
 - Game art on the compass or world labels (a diamond and text only).
 - A map colour outside the game's 8 pin colours, or a colour on map icons other than the custom-pin types.
 

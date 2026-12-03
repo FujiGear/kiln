@@ -80,7 +80,10 @@
       "2": { "wrap": "method" },
       "3": { "wrap": "method" },
       "4": { "wrap": "method" },
-      "5": { "wrap": "method", "stubs": ["WorldPosition home"] }
+      "5": { "wrap": "method", "stubs": ["WorldPosition home"] },
+      "6": { "wrap": "method", "stubs": ["WorldPosition here", "WorldPosition fragmentCenter"] },
+      "7": { "wrap": "method" },
+      "8": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] }
     } },
     "docs/kiln/services/pins.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["uint chestIcon"] }
