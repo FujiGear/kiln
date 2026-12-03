@@ -216,11 +216,43 @@ public sealed unsafe class BaseMembersTests : IDisposable
         using var kiln = Kiln();
         Assert.True(BaseMembers.Available);
         Assert.True(Bases.MayBuildAvailable);
+        var info = kiln.Run(() => Bases.At(InBase))!;  // a base found while the server world was here
         _fake.State = null;  // no server world here (a joined client): the bases cannot be read
         Assert.False(Bases.MayBuildAvailable);
         Assert.False(BaseMembers.Available);  // nor the members: "none" would be wrong, the server keeps them
         Assert.Equal(BaseMembers.Capability, kiln.Run(() => Assert.Throws<KilnUnavailableException>(() => BaseMembers.Get(Altar1))).Capability);
         Assert.Equal(BaseMembers.Capability, kiln.Run(() => Assert.Throws<KilnUnavailableException>(() => BaseMembers.Set(Altar1, Ann, []))).Capability);
+        // review: MayBuild refuses there too, also for a base already found (never "unowned, allowed" from an empty store)
+        Assert.Equal(Bases.MayBuildCapability, kiln.Run(() => Assert.Throws<KilnUnavailableException>(() => Bases.MayBuild(P(Ann), info))).Capability);
+        kiln.Run(() => Assert.Throws<KilnUnavailableException>(() => Bases.MayBuild(P(Ann), InBase)));
+    }
+
+    [Fact]
+    public void A_broken_file_fixed_or_removed_is_read_again_without_a_restart()
+    {
+        using var kiln = Kiln();
+        Directory.CreateDirectory(Path.GetDirectoryName(FileOf(kiln))!);
+        File.WriteAllText(FileOf(kiln), "{ not json");
+        BaseMembersCore.ResetForTests();
+        Assert.False(BaseMembers.Available);
+        // the operator fixes it: the rows' next refresh reads it again
+        File.WriteAllText(FileOf(kiln), $$$"""{"format":1,"bases":[{"altar":"{{{A1}}}","owner":"{{{Ann}}}","members":["{{{Bo}}}"]}]}""");
+        BaseMembersCore.RefreshRows();
+        Assert.True(BaseMembers.Available);
+        Assert.True(Bases.MayBuildAvailable);
+        Assert.Equal(Ann, BaseMembers.Get(Altar1)!.Owner);
+        Assert.Equal(BaseBuildAnswer.NotMember, kiln.Run(() => Bases.MayBuild(P(Cy), InBase)).Answer);
+        // broken at a start again, then removed
+        BaseMembersCore.ResetForTests();
+        File.WriteAllText(FileOf(kiln), "{ not json either");
+        BaseMembersCore.RefreshRows();
+        Assert.False(BaseMembers.Available);
+        // removed: no members, both rows on
+        File.Delete(FileOf(kiln));
+        BaseMembersCore.RefreshRows();
+        Assert.True(BaseMembers.Available);
+        Assert.Empty(BaseMembers.All);
+        Assert.True(kiln.Run(() => BaseMembers.Set(Altar1, Bo, [])).Ok);
     }
 
     [Fact]

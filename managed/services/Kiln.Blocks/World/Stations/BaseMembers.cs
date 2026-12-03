@@ -376,6 +376,9 @@ internal static class BaseMembersCore
         }
     }
 
+    /// <summary>Tests: the rows' refresh now (as the service tick does every 25 steps).</summary>
+    internal static void RefreshRows() => Rows.Refresh();
+
     internal static void ResetForTests()
     {
         lock (Gate) _store = null;
