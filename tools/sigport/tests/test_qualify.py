@@ -33,7 +33,11 @@ class QualificationStage(unittest.TestCase):
 
     def run_stage(self, **opts):
         self.defs.write_text(json.dumps(self.doc))
-        return qualify.run(self.report, self.defs, None, self.d/'out', 2, date='2026-12-03', **opts)
+        caps = self.d/'caps'
+        caps.mkdir(exist_ok=True)
+        (caps/'api.cpp').write_text('const char* q = "qualified/feature";')
+        return qualify.run(self.report, self.defs, None, self.d/'out', 2, date='2026-12-03',
+                           capability_roots=[caps], **opts)
 
     def test_constant_pins_are_dependencies_even_when_not_listed_on_feature(self):
         proof, record, _ = self.run_stage()
@@ -43,6 +47,16 @@ class QualificationStage(unittest.TestCase):
         self.assertEqual(legacy['feature']['constants'], {'literal': 1})
         self.assertEqual(legacy['feature']['exe_sha256'], self.nsha)
         self.assertEqual(record['qualified']['feature']['level'], 'static')
+
+    def test_record_writer_uses_the_build_record_qualify_contract(self):
+        self.doc['features']['feature']['constants'] = ['literal']
+        _, fragment, _ = self.run_stage()
+        path = self.d/'out/builds/server'/f'{self.nsha}.json'
+        self.assertTrue(path.is_file(), 'record writer must call build_record.py qualify, not just emit a fragment')
+        record = json.loads(path.read_text())
+        self.assertEqual(record['qualified'], fragment['qualified'])
+        self.assertFalse(record['verified'])
+        self.assertEqual(record['record'], 2)
 
     def test_literal_change_holds_not_qualifies(self):
         build_pe(self.new, [([h('b8 02 00 00 00 c3')], True)])
@@ -65,8 +79,35 @@ class QualificationStage(unittest.TestCase):
         _, rec, _ = self.run_stage()
         self.assertIn('feature', rec['qualified'], rec['holds'])
 
+    def test_callee_mapping_is_established_by_raw_callsite_and_callee_proof(self):
+        build_pe(self.old, [([h('48 83 ec 28'), ('call', 1), h('48 83 c4 28 c3')], True),
+                            ([h('b8 01 00 00 00 c3')], True)])
+        build_pe(self.new, [([h('90 c3')], True),
+                            ([h('48 83 ec 28'), ('call', 2), h('48 83 c4 28 c3')], True),
+                            ([h('b8 01 00 00 00 c3')], True)])
+        self.osha, self.nsha = sha256(self.old), sha256(self.new)
+        self.report['old']['sha256'], self.report['new']['sha256'] = self.osha, self.nsha
+        self.doc['symbols']['Fn']['find'][0]['pattern'] = '48 83 EC 28 E8 ?? ?? ?? ?? 48 83 C4 28 C3'
+        self.doc['constants'] = {}
+        self.doc['features']['feature']['qualification']['builds'] = [{'exe_sha256': self.osha}]
+        _, rec, _ = self.run_stage()
+        self.assertIn('feature', rec['qualified'], rec['holds'])
+        # A changed callee is not a relocation, even when the caller and its call-site shape are unchanged.
+        build_pe(self.new, [([h('90 c3')], True),
+                            ([h('48 83 ec 28'), ('call', 2), h('48 83 c4 28 c3')], True),
+                            ([h('b8 02 00 00 00 c3')], True)])
+        self.report['new']['sha256'] = sha256(self.new)
+        _, rec, _ = self.run_stage()
+        self.assertEqual(rec['qualified'], {})
+
     def test_no_source_qualification_no_claim(self):
         self.doc['features']['feature']['qualification']['builds'] = []
+        _, record, _ = self.run_stage()
+        self.assertEqual(record['qualified'], {})
+        self.assertIn('no qualification to carry', record['holds'][0]['reason'])
+
+    def test_malformed_sibling_invalidates_the_legacy_qualification_like_runtime(self):
+        self.doc['features']['feature']['qualification']['builds'].append({'exe_sha256': 'bad'})
         _, record, _ = self.run_stage()
         self.assertEqual(record['qualified'], {})
         self.assertIn('no qualification to carry', record['holds'][0]['reason'])

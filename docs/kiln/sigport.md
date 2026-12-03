@@ -455,13 +455,15 @@ specific reasons; a source build must already qualify the feature. A code proof 
 
 Outputs are proposals, not a verified record and not modifications of live definitions:
 
-- `qualifications.record.json`: Q6's `qualified` entries (`level`, `date`, `evidence`) and explicit feature `holds`.
-  A refused record-only qualification is absent, so it remains off. Its reason is in the proof, not a fictitious sigdb
-  feature hold. Apply reviewed entries with `build_record.py qualify` after Q6 is merged, and normal hold/refresh tools.
+- `qualifications.record.json`: the final build-record format's `qualified` entries (`level`, `date`, `evidence`) and
+  explicit feature `holds`. The writer creates an **unverified output-only candidate** at
+  `builds/<side>/<new-sha>.json` with `build_record.py` and invokes its `qualify` command for each proven entry.
+  `qualification-writer.json` records those command arguments. A refused record-only qualification is absent, so it
+  remains off; its reason is in the proof, not a fictitious sigdb feature hold. No repository record is edited.
 - `qualifications.legacy.json` and `qualifications.patch`: new entries for the existing per-feature qualification
   lists. A client patch targets only client definitions/overlays, never shared server files. `--writer record|legacy|both`
-  chooses the adapter; the proof is independent of the destination format. The seven C++ qualification lists are owned
-  by Q6's migration; this stage does not guess edits to another lane's C++ tables.
+  chooses the adapter; the proof is independent of the destination format. The seven former C++ qualification lists
+  now use build-record entries, not generated C++ edits.
 - `test-tables.json` and `test-tables.py`: per-build test rows, read from the old test tables as literal data without
   importing or executing the tests. Code-address pins require a proven function/offset map; other address pins require
   an unambiguous relocation. Unsupported expressions or instruction-operand text are held for a new measurement,

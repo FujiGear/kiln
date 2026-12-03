@@ -28,6 +28,11 @@ class ByteProof(unittest.TestCase):
         for code in ('b8 02 00 00 00 c3', 'b9 01 00 00 00 c3'):
             self.assertFalse(self.proof(old, image(bytes.fromhex(code))).compare(0x1000, 0x1000)['identical'])
 
+    def test_operand_size_prefix_does_not_shorten_rip_displacement(self):
+        old = image(bytes.fromhex('66 0f 6f 05 10 00 00 00 c3'), extra=bytes(64))
+        new = image(bytes.fromhex('66 0f 6f 05 20 00 00 00 c3'), extra=bytes(64))
+        self.assertTrue(self.proof(old, new).compare(0x1000, 0x1000)['identical'])
+
     def test_rip_displacement_only_is_masked(self):
         old = image(bytes.fromhex('48 8b 05 10 00 00 00 c3'), extra=bytes(64))
         new = image(bytes.fromhex('48 8b 05 20 00 00 00 c3'), extra=bytes(64))
@@ -81,6 +86,20 @@ class ByteProof(unittest.TestCase):
         self.assertFalse(self.proof(old, new).compare(0x1000, 0x1000)['identical'])
         new.imports[0x1026] = 'runtime!a'
         self.assertTrue(self.proof(old, new).compare(0x1000, 0x1000)['identical'])
+
+    def test_overwritten_image_base_is_not_a_switch_relocation(self):
+        def make(table):
+            code = b'\x48\x8d\x0d' + struct.pack('<i', -0x1007)
+            code += bytes.fromhex('48 89 d1 83 f8 01 77 07 8b 84 81') + struct.pack('<I', table) + b'\xc3'
+            exe = image(code)
+            mem = bytearray(0x2400)
+            mem[0x1000:0x1000+len(code)] = code
+            struct.pack_into('<II', mem, table, 0x1016, 0x1016)
+            exe.img = bytes(mem)
+            exe.sections['.rdata'] = (0x2000, 0x400)
+            return exe
+        old, new = make(0x2000), make(0x2020)
+        self.assertFalse(self.proof(old, new).compare(0x1000, 0x1000)['identical'])
 
     def test_missing_function_is_not_identical(self):
         old = new = image(b'\xc3')

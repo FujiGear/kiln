@@ -34,6 +34,25 @@ def reg32(cs, r):
     return aliases.get(name, name[:-1] if name.startswith('r') and name.endswith('d') else name)
 
 
+def displacement_width(ins):
+    # Capstone 5 under-reports disp32 as disp16 on 0x66-prefixed SSE instructions. Read the encoded field extent,
+    # as exeinfo.disasm does, rather than masking two bytes or treating an operand-size prefix as an address size.
+    return (ins.imm_offset or ins.size) - ins.disp_offset if ins.disp_offset else 0
+
+
+def register_family(cs, r):
+    name = cs.reg_name(r)
+    for root, aliases in (('rax', ('ax', 'al', 'ah')), ('rbx', ('bx', 'bl', 'bh')),
+                          ('rcx', ('cx', 'cl', 'ch')), ('rdx', ('dx', 'dl', 'dh')),
+                          ('rsi', ('si', 'sil')), ('rdi', ('di', 'dil')),
+                          ('rbp', ('bp', 'bpl')), ('rsp', ('sp', 'spl'))):
+        if name in aliases:
+            return root
+    if name.startswith('r') and name[-1:] in ('b', 'w') and name[1:-1].isdigit():
+        return name[:-1]
+    return reg32(cs, r)
+
+
 class BodyProof:
     def __init__(self, old, new, mapping):
         self.a, self.b, self.mapping = old, new, dict(mapping)
@@ -95,7 +114,10 @@ class BodyProof:
                     return fail(f'+{a-fo:#x}: incomplete decode or instruction size differs')
                 if i.mnemonic != j.mnemonic or len(i.operands) != len(j.operands):
                     return fail(f'+{a-fo:#x}: instruction differs')
-                mask = set()
+                mask, new_bases = set(), set()
+                if i.mnemonic == 'mov' and len(i.operands) == 2 and all(o.type == X86_OP_REG and o.size == 8
+                        for o in i.operands) and i.operands[1].reg in bases:
+                    new_bases.add(i.operands[0].reg)
                 # A bounded compiler switch: cmp index,N; ja outside; table uses that unchanged index.
                 if i.mnemonic == 'cmp' and len(i.operands) == 2 and i.operands[0].type == X86_OP_REG and \
                         i.operands[1].type == X86_OP_IMM and 0 <= i.operands[1].imm < 4096:
@@ -133,14 +155,14 @@ class BodyProof:
                                 imp = getattr(self.a, 'imports', {}).get(tx)
                                 if not imp or imp != getattr(self.b, 'imports', {}).get(ty):
                                     return fail('indirect RIP transfer does not name the same import')
-                            if i.disp_size != 4 or j.disp_size != 4 or i.disp_offset != j.disp_offset:
+                            if displacement_width(i) != 4 or displacement_width(j) != 4 or i.disp_offset != j.disp_offset:
                                 return fail('RIP encoding differs')
                             if tx in self.mapping and not mapped(tx, ty):
                                 return fail('RIP target disagrees with the known address map')
                             mask.update(range(i.disp_offset, i.disp_offset+4))
                             rels.append((tx, ty, 'rip'))
-                            if i.mnemonic == 'lea' and tx == ty == 0 and i.operands[0].type == X86_OP_REG:
-                                bases.add(i.operands[0].reg)
+                            if i.mnemonic == 'lea' and tx == ty == 0 and i.operands[0].type == X86_OP_REG and i.operands[0].size == 8:
+                                new_bases.add(i.operands[0].reg)
                         elif mx.index and mx.scale in (1, 4) and (mx.base == 0 or mx.base in bases) and \
                                 section(self.a, mx.disp) and section(self.b, my.disp):
                             if not bound or bound[0] != reg32(self.cs, mx.index) or not a < bound[2]:
@@ -163,9 +185,9 @@ class BodyProof:
                                 if mx.disp-fo != my.disp-fn or mx.disp < a+i.size:
                                     return fail('switch table position overlaps code or changed')
                                 tables[mx.disp] = size
-                            if i.disp_offset != j.disp_offset or i.disp_size != j.disp_size:
+                            if i.disp_offset != j.disp_offset or displacement_width(i) != displacement_width(j):
                                 return fail('switch table encoding differs')
-                            mask.update(range(i.disp_offset, i.disp_offset+i.disp_size))
+                            mask.update(range(i.disp_offset, i.disp_offset+displacement_width(i)))
                             rels.append((mx.disp, my.disp, 'table'))
                         elif mx.disp != my.disp:
                             return fail(f'+{a-fo:#x}: non-relocation displacement differs')
@@ -176,8 +198,11 @@ class BodyProof:
                     return fail(f'+{a-fo:#x}: non-relocation bytes differ')
                 normalized += aa
                 out['masked_bytes'] += len(mask)
+                # Partial-register writes kill image-base provenance too; copying a complete base is explicit.
+                writes = {register_family(self.cs, r) for r in i.regs_access()[1]}
+                bases = {r for r in bases if register_family(self.cs, r) not in writes} | new_bases
                 # Any write of the switch index kills the bound (the table's destination may write it after use).
-                if bound and any(reg32(self.cs, r) == bound[0] for r in i.regs_access()[1]):
+                if bound and bound[0] in writes:
                     bound = None
                 a += i.size
                 b += j.size

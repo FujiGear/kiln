@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exeinfo import Exe, sha256, parse_imports
-from identical import BodyProof, owner, section
+from identical import BodyProof, owner, section, displacement_width
 from loadpkl import load as restricted_load
 from peimg import Image
 from sides import merged, compose
@@ -156,7 +156,8 @@ def candidate_map(old, new, syms_old, syms_new):
     for x, ys in pairs.items():
         for y in ys:
             inverse[y].add(x)
-    return {x: next(iter(ys)) for x, ys in pairs.items() if len(ys) == 1 and len(inverse[next(iter(ys))]) == 1}
+    return ({x: next(iter(ys)) for x, ys in pairs.items() if len(ys) == 1 and len(inverse[next(iter(ys))]) == 1},
+            pairs, inverse)
 
 
 class Stage:
@@ -164,12 +165,73 @@ class Stage:
         self.old, self.new, self.doc = old, new, doc
         self.os, self.oc, self.of = Resolver(old.image, copy.deepcopy(doc)).run()
         self.ns, self.nc, self.nf = Resolver(new.image, copy.deepcopy(doc)).run()
-        self.mapping = candidate_map(old, new, self.os, self.ns)
+        self.mapping, self.map_proposals, self.proposal_inverse = candidate_map(old, new, self.os, self.ns)
         self.body = BodyProof(old, new, self.mapping)
-        self.proven, self.active = {}, set()
+        self.body.mapping = self.mapping
+        self.body.ambiguous.update(x for x, ys in self.map_proposals.items()
+                                   if len(ys) != 1 or any(len(self.proposal_inverse[y]) != 1 for y in ys))
+        self.discovered = set()
+        self.map_inverse = {b: a for a, b in self.mapping.items()}
+        self.proven = {}
         self.relocations = defaultdict(set)
         self.inverse = defaultdict(set)
         self.rows = {}
+
+    def discover_calls(self, fo, fn):
+        """Propose callee pairs from corresponding raw call sites, then prove their full bodies below.
+
+        This is candidate discovery, not a relaxation of the proof: non-relocation bytes at the site must agree,
+        every callee must later pass BodyProof, and a conflicting proposal poisons the mapping and its callers.
+        No cached hash or unmatched branch address is accepted as an identity decision.
+        """
+        import capstone
+        from capstone.x86 import X86_OP_IMM, X86_OP_MEM, X86_REG_RIP
+        todo = [(fo, fn)]
+        cs = self.body.cs
+        while todo:
+            x, y = todo.pop()
+            if (x, y) in self.discovered:
+                continue
+            self.discovered.add((x, y))
+            ro, rn = self.old.funcs.get(x, []), self.new.funcs.get(y, [])
+            if not ro or [(a-x, b-x) for a, b in ro] != [(a-y, b-y) for a, b in rn]:
+                continue
+            for (bo, eo), (bn, en) in zip(ro, rn):
+                a, b = bo, bn
+                while a < eo:
+                    i = next(cs.disasm(self.old.img[a:min(a+15, eo)], a, count=1), None)
+                    j = next(cs.disasm(self.new.img[b:min(b+15, en)], b, count=1), None)
+                    if i is None or j is None or i.size != j.size or i.mnemonic != j.mnemonic:
+                        break
+                    mask = set()
+                    branch = i.mnemonic == 'call' or i.group(capstone.CS_GRP_JUMP)
+                    direct = branch and i.operands and j.operands and i.operands[0].type == j.operands[0].type == X86_OP_IMM
+                    if direct and i.imm_size == j.imm_size == 4 and i.imm_offset == j.imm_offset:
+                        mask.update(range(i.imm_offset, i.imm_offset+4))
+                    if any(o.type == X86_OP_MEM and o.mem.base == X86_REG_RIP for o in i.operands) and \
+                            any(o.type == X86_OP_MEM and o.mem.base == X86_REG_RIP for o in j.operands) and \
+                            displacement_width(i) == displacement_width(j) == 4 and i.disp_offset == j.disp_offset:
+                        mask.update(range(i.disp_offset, i.disp_offset+4))
+                    aa, bb = bytearray(i.bytes), bytearray(j.bytes)
+                    for k in mask:
+                        aa[k] = bb[k] = 0
+                    if aa != bb:
+                        break
+                    if direct:
+                        tx, ty = i.operands[0].imm, j.operands[0].imm
+                        ox, oy = owner(self.old, tx), owner(self.new, ty)
+                        if ox is not None and oy is not None and tx-ox == ty-oy and (ox, oy) != (x, y):
+                            self.map_proposals[ox].add(oy)
+                            self.proposal_inverse[oy].add(ox)
+                            if len(self.map_proposals[ox]) != 1 or len(self.proposal_inverse[oy]) != 1:
+                                self.body.ambiguous.add(ox)
+                                self.body.ambiguous.update(self.proposal_inverse[oy])
+                            elif ox not in self.body.ambiguous and ox not in self.mapping:
+                                self.mapping[ox] = oy
+                                self.map_inverse[oy] = ox
+                            todo.append((ox, oy))
+                    a += i.size
+                    b += j.size
 
     def function(self, fo, fn):
         """Prove the direct-call closure too: a changed/unbounded callee is not a harmless target relocation.
@@ -177,6 +239,7 @@ class Stage:
         Recursion backedges are deferred until the whole reachable graph has been read; a later failure propagates
         to every caller, including callers already visited through a cycle.
         """
+        self.discover_calls(fo, fn)
         if (fo, fn) in self.proven:
             return self.proven[(fo, fn)]
         pending, graph, raw, todo = set(), {}, {}, [(fo, fn)]
@@ -295,7 +358,9 @@ class Stage:
         # the function which happened to reveal the disagreement last.
         conflicts = {x for x, ys in self.relocations.items() if len(ys) != 1 or
                      any(len(self.inverse[y]) != 1 for y in ys)}
-        bad = {p for p, r in self.body.cache.items() if any(value(t['old']) in conflicts for t in r['relocations'])}
+        bad = {p for p, r in self.body.cache.items() if p[0] in self.body.ambiguous or
+               any(value(t['old']) in conflicts or owner(self.old, value(t['old'])) in self.body.ambiguous
+                   for t in r['relocations'])}
         changed = True
         while changed:
             changed = False
@@ -311,8 +376,22 @@ class Stage:
 
 
 def baseline_entry(feature, sha):
+    import re
     q = feature.get('qualification', {})
+    if not isinstance(q, dict):
+        return None
     builds = q.get('builds', [q] if q.get('exe_sha256') else [])
+    if not isinstance(builds, list):
+        return None
+    # Match parse_qualification in the core: one malformed sibling invalidates the entire legacy table.
+    for e in builds:
+        if not isinstance(e, dict) or not isinstance(e.get('exe_sha256'), str) or \
+                not re.fullmatch(r'[0-9a-f]{64}', e['exe_sha256']):
+            return None
+        pins = e.get('constants', {})
+        if not isinstance(pins, dict) or any(type(v) is not int or not -(1 << 63) <= v < (1 << 63)
+                                             for v in pins.values()):
+            return None
     rows = [e for e in builds if e.get('exe_sha256') == sha]
     return rows[0] if len(rows) == 1 else None
 
@@ -369,6 +448,8 @@ def test_rows(paths, stage, old_sha, new_sha, old_build, new_build):
         tree = ast.parse(path.read_text())
         used = sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                        and n.value in stage.doc.get('features', {})})
+        for name in used:
+            stage.feature(name)
         env = {}
         for node in tree.body:
             if not isinstance(node, ast.Assign) or len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
@@ -456,7 +537,32 @@ def legacy_patch(defs, entries):
     return ''.join(patch)
 
 
-def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), date=None, writer='both'):
+def write_record(out, side, exe, defs, fragment, steam_build, date, capability_roots=None):
+    """The final Q6 writer, through build_record.py's public command contract, in a fixture/output tree only."""
+    import build_record
+    import contextlib
+    import io
+    builds = Path(out)/'builds'
+    rec = build_record.fresh(side, exe, steam_build=steam_build, symbols_dir=Path(defs).parent, date=date)
+    rec = build_record.with_holds(rec, fragment['holds'])
+    path = build_record.record_path(side, rec['sha256'], builds)
+    build_record.write(path, rec)
+    commands, log = [], io.StringIO()
+    for name, entry in sorted(fragment['qualified'].items()):
+        argv = ['qualify', side, rec['sha256'], name, '--level', entry['level'], '--date', entry['date'],
+                '--evidence', entry['evidence'], '--builds', str(builds)]
+        for root in capability_roots or []:
+            argv += ['--capability-root', str(root)]
+        commands.append(argv)
+        with contextlib.redirect_stdout(log):
+            if build_record.main(argv) != 0:
+                raise ValueError(f'build_record.py qualify refused {name}')
+    (Path(out)/'qualification-writer.json').write_text(json.dumps(commands, indent=2)+'\n')
+    (Path(out)/'qualification-writer.txt').write_text(log.getvalue())
+
+
+def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), date=None, writer='both',
+        capability_roots=None):
     report = json.loads(Path(report).read_text()) if not isinstance(report, dict) else report
     old, new = ProofImage(report['old']['exe'], cache), ProofImage(report['new']['exe'], cache)
     if old.sha != report['old']['sha256'] or new.sha != report['new']['sha256']:
@@ -490,7 +596,7 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
     record, legacy = qualification_outputs(rows, doc, old.sha, new.sha, steam_build,
                                            date or datetime.date.today().isoformat(), baseline)
     for t in tables:
-        if t['status'] == 'proven' and any(not rows.get(f, {}).get('identical') for f in t['features']):
+        if t['status'] == 'proven' and any(not stage.rows.get(f, {}).get('identical') for f in t['features']):
             t.update(status='held', reason='later dependency evidence invalidated a relocation')
             t.pop('value', None)
     refusals = list(record['holds'])
@@ -499,7 +605,8 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
     record['holds'] = [h for h in record['holds'] if h['feature'] not in record_only]
     proof = {'format': 1, 'side': report['side'], 'old_sha256': old.sha, 'sha256': new.sha,
              'scope': 'declared symbols, capture bodies, required features and direct-call closure; fresh .pdata/leaf CFG bounds',
-             'features': rows, 'refusals': refusals,
+             'features': rows, 'test_features': {n: r for n, r in sorted(stage.rows.items()) if n not in rows},
+             'refusals': refusals,
              'functions': {f'{a:x}:{b:x}': r for (a, b), r in sorted(stage.proven.items())}}
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -507,6 +614,8 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
         (out/name).write_text(json.dumps(obj, indent=2) + '\n')
     write('qual-proof.json', proof)
     if writer in ('record', 'both'):
+        write_record(out, report['side'], new.path, defs, record, steam_build,
+                     date or datetime.date.today().isoformat(), capability_roots)
         write('qualifications.record.json', record)
     if writer in ('legacy', 'both'):
         write('qualifications.legacy.json', legacy)
