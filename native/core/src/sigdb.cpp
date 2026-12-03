@@ -495,8 +495,10 @@ bool function_start_in(const hooks::fp::Pdata* p, const pe::CodeView& cv, uintpt
     int before = -1;
     if (a > text) {
         // the file's byte when its code is in use: another engine may have written the live one
-        const uint8_t* b = cv.to_scan(a - 1);
-        before = b ? *b : *reinterpret_cast<const uint8_t*>(a - 1);
+        // kiln-game-value: not a game value: the byte right before the address (the padding a function starts behind)
+        const uintptr_t prev = a - 1;
+        const uint8_t* b = cv.to_scan(prev);
+        before = b ? *b : *reinterpret_cast<const uint8_t*>(prev);
     }
     const uint64_t rva = a - img.base;
     uint64_t fn = 0;

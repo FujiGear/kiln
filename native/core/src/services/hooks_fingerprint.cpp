@@ -921,6 +921,7 @@ Entry entry_of(const Pdata& p, uint64_t rva, int before, uint64_t* function) {
     const bool aligned = rva % 16 == 0;
     if (lo > 0) {
         const uint8_t* e = p.table + (lo - 1) * 12;
+        // kiln-game-value: not a game value: the PE format's RUNTIME_FUNCTION (BeginAddress, EndAddress, UnwindData)
         const uint32_t begin = rd32(e), end = rd32(e + 4);
         if (rva < end) {
             uint64_t primary = begin, next = 0;
@@ -928,6 +929,7 @@ Entry entry_of(const Pdata& p, uint64_t rva, int before, uint64_t* function) {
             if (function) *function = primary;
             if (rva != begin) return Entry::Inside;
             // a chained part: an indirect entry (it names another RUNTIME_FUNCTION), or unwind data with CHAININFO
+            // kiln-game-value: not a game value: the PE format's RUNTIME_FUNCTION.UnwindData
             const uint32_t unwind = rd32(e + 8);
             const bool part = (unwind & 1) || primary != begin ||
                               (static_cast<uint64_t>(unwind) + 4 <= p.image_size && ((p.image[unwind] >> 3) & 4));
