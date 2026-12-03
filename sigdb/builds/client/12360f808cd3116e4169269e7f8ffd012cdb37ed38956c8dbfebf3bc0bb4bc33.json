@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
     "symbols": 1691,
-    "constants": 1680,
+    "constants": 1682,
     "features": 396
   },
   "features": {
@@ -320,7 +320,7 @@
     "stations.read": true,
     "stations.stock_overlay": true,
     "stations.stock_overlay_guard": true,
-    "stations.stock_ui": false,
+    "stations.stock_ui": true,
     "steam.achievement_guard": true,
     "survivors.assignment.layout": true,
     "taming.native": true,
@@ -1186,6 +1186,7 @@
     "stations/ResolveRecipeInputs": "0xea6e80",
     "stations/StationWrite": "0x2c3bb0",
     "stations/client.AvailableListRet": "0xc00025",
+    "stations/client.AvailableOptionRet": "0xbfe4bc",
     "stations/client.AvailableRowRet1": "0xbbcce8",
     "stations/client.AvailableRowRet2": "0xbbdb3a",
     "stations/client.CraftAltStockRead": "0x3febe4",
@@ -2750,6 +2751,8 @@
     "stations/cfi.water": "0xa8",
     "stations/cfi.water_max": "0xa4",
     "stations/cfi.workshop": "0x4",
+    "stations/client.menu.stock_flag": "0x25",
+    "stations/client.option.menu_slot": "0x658",
     "stations/consumed.crafting_action": "0x44",
     "stations/craft.outputs_only": "0x10",
     "stations/deposit.view": "0x60",
@@ -7382,21 +7385,20 @@
       "symbols": {
         "@stations/client.UiActionStatus.fill": "static",
         "stations/client.AvailableListRet": "static",
-        "stations/client.AvailableOptionRet": "unresolved",
+        "stations/client.AvailableOptionRet": "static",
         "stations/client.AvailableRowRet1": "static",
         "stations/client.AvailableRowRet2": "static",
         "stations/client.UiActionStatus": "static",
         "stations/client.UiAvailableCount": "static",
         "stations/client.UiFixedSlotsCount": "static"
       },
-      "constants": {},
+      "constants": {
+        "stations/client.menu.stock_flag": "static",
+        "stations/client.option.menu_slot": "static"
+      },
       "features": {
         "stations.fill_ui": "static",
-        "stations.stock_ui": "unresolved"
-      },
-      "unresolved": {
-        "stations.stock_ui": "needs stations/client.AvailableOptionRet",
-        "stations/client.AvailableOptionRet": "stations/client.AvailableOptionRet.find[0]: 0 matches"
+        "stations.stock_ui": "static"
       }
     },
     "steamguard": {

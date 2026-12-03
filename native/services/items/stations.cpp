@@ -1905,22 +1905,16 @@ bool fixed_slots(uint32_t item, const void* view, uint32_t* out) {
     }
 }
 
-uint32_t __fastcall hk_avail(uint32_t item, const void* view, const void* stock) {
-    const uintptr_t ret = h_avail.caller();  // the game's call site (read before the original runs)
-    const uint32_t game = h_avail.call<uint32_t>(item, view, stock);
-    const uint32_t site = stock_ui_site(ret, g_avail_sites);
-    if (site == kAvailOther || !g_craft_on.load(std::memory_order_acquire)) return game;
-    bool named = false;
-    uint64_t have = 0;
-    {
-        std::lock_guard lock(g_craft_mu);
-        if (const auto it = g_craft_have.find(item); it != g_craft_have.end()) named = true, have = it->second;
-    }
-    uint32_t fixed = 0;
-    if (stock_ui_needs_fixed(site, named, have, game) && (!g_avail_fixed || !fixed_slots(item, view, &fixed))) {
-        g_avail_faults.fetch_add(1, std::memory_order_relaxed);
-        return game;
-    }
+// The snapshot's count of an item (the game's UI thread). False: the snapshot does not name it.
+bool avail_snapshot(uint32_t item, uint64_t* have) {
+    std::lock_guard lock(g_craft_mu);
+    const auto it = g_craft_have.find(item);
+    *have = it != g_craft_have.end() ? it->second : 0;
+    return it != g_craft_have.end();
+}
+
+// The count a raised site shows (the game's UI thread), logged once per change of an item's pair.
+uint32_t avail_shown(uint32_t item, uint32_t game, uint32_t site, bool named, uint64_t have, uint32_t fixed) {
     const uint32_t out = stock_ui_site_count(game, site, named, have, fixed);
     if (out != game) {
         g_avail_raised.fetch_add(1, std::memory_order_relaxed);
@@ -1945,19 +1939,86 @@ uint32_t __fastcall hk_avail(uint32_t item, const void* view, const void* stock)
     return out;
 }
 
-// The client world's Pre: the hook, the first time the snapshot is on.
+uint32_t __fastcall hk_avail(uint32_t item, const void* view, const void* stock) {
+    const uintptr_t ret = h_avail.caller();  // the game's call site (read before the original runs)
+    const uint32_t game = h_avail.call<uint32_t>(item, view, stock);
+    const uint32_t site = stock_ui_site(ret, g_avail_sites);
+    if (site == kAvailOther || !g_craft_on.load(std::memory_order_acquire)) return game;
+    uint64_t have = 0;
+    const bool named = avail_snapshot(item, &have);
+    uint32_t fixed = 0;
+    if (stock_ui_needs_fixed(site, named, have, game) && (!g_avail_fixed || !fixed_slots(item, view, &fixed))) {
+        g_avail_faults.fetch_add(1, std::memory_order_relaxed);
+        return game;
+    }
+    return avail_shown(item, game, site, named, have, fixed);
+}
+
+// The crafting menu's option count on a build that inlined UiAvailableCount there (clients 27054636, 27063612, 27093864):
+// a mid hook at the inlined count's join (stations/client.AvailableOptionRet, its second shape), installed with the count's
+// hook. edi is the count the call would have returned, rsi the option's record (+0 its item), rbp the row's frame: the
+// crafting menu's list at [rbp + stations/client.option.menu_slot], its flag at + stations/client.menu.stock_flag. The
+// call's site was only reached with that flag set; without it the row counts the bag alone and keeps that count here too.
+// Display only: a fault stands this site down alone (the next Pre says so on the capability row).
+kiln::MidHook2 h_avail_option;
+std::atomic<bool> g_avail_option_hooked{false}, g_avail_option_off{false}, g_avail_option_fault_report{false};
+bool g_avail_option_failed = false;        // the client world's thread only
+uintptr_t g_avail_option_at = 0;           // the join; 0: this build calls UiAvailableCount there (g_avail_sites.option)
+int64_t g_avail_option_slot = 0, g_avail_option_flag = 0;  // set once by avail_resolve, before the hook can go in
+
+void avail_option_impl(KilnRegisters& r) {
+    const auto* menu = rd<const uint8_t*>(reinterpret_cast<const void*>(r.rbp), g_avail_option_slot);
+    if (!menu || !rd<uint8_t>(menu, g_avail_option_flag)) return;  // the bag alone: the game's own count
+    const uint32_t item = rd<uint32_t>(reinterpret_cast<const void*>(r.rsi), 0), game = static_cast<uint32_t>(r.rdi);
+    uint64_t have = 0;
+    const bool named = avail_snapshot(item, &have);
+    const uint32_t out = avail_shown(item, game, kAvailMenuOption, named, have, 0);
+    if (out != game) r.rdi = out;  // a 32-bit register: the upper half is zero
+}
+void hk_avail_option(KilnRegisters& r) {
+    if (g_avail_option_off.load(std::memory_order_relaxed) || !g_craft_on.load(std::memory_order_acquire)) return;
+    __try {
+        avail_option_impl(r);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_avail_faults.fetch_add(1, std::memory_order_relaxed);
+        if (!g_avail_option_off.exchange(true)) {
+            LOGE("stations: the crafting menu's option count hook faulted (0x%08lx): its options keep the game's count; the "
+                 "station screen and the crafting menu's list still count the server's snapshot", GetExceptionCode());
+            g_avail_option_fault_report.store(true);
+        }
+    }
+}
+
+// The client world's Pre: the hooks, the first time the snapshot is on.
 void avail_hook_on_demand() {
-    if (!g_avail_feat || g_avail_failed || g_avail_hooked.load(std::memory_order_acquire) || !g_craft_on.load(std::memory_order_acquire))
+    if (g_avail_option_fault_report.exchange(false))
+        lower("stations.stock_ui", KILN_CAP_REASON_FAULTED,
+              "the crafting menu's option count hook faulted (see kiln.log): its options keep the game's count");
+    if (!g_avail_feat || !g_craft_on.load(std::memory_order_acquire)) return;
+    if (!g_avail_failed && !g_avail_hooked.load(std::memory_order_acquire)) {
+        if (!h_avail.install(g_api, g_owner, g_avail_fn, reinterpret_cast<void*>(&hk_avail), "stations/client.UiAvailableCount")) {
+            g_avail_failed = true;
+            LOGE("stations: hooking the ingredient rows' available count failed: %s", h_avail.error() ? h_avail.error() : "?");
+            lower("stations.stock_ui", KILN_CAP_REASON_FAULTED, "hooking the ingredient rows' available count failed (see kiln.log)");
+            return;
+        }
+        g_avail_hooked.store(true, std::memory_order_release);
+        LOGI("stations: the ingredient rows' available count %p hooked (the station screen and the crafting menu count what the "
+             "server's snapshot names)", reinterpret_cast<void*>(g_avail_fn));
+    }
+    if (!g_avail_option_at || g_avail_failed || g_avail_option_failed || g_avail_option_hooked.load(std::memory_order_acquire))
         return;
-    if (!h_avail.install(g_api, g_owner, g_avail_fn, reinterpret_cast<void*>(&hk_avail), "stations/client.UiAvailableCount")) {
-        g_avail_failed = true;
-        LOGE("stations: hooking the ingredient rows' available count failed: %s", h_avail.error() ? h_avail.error() : "?");
-        lower("stations.stock_ui", KILN_CAP_REASON_FAULTED, "hooking the ingredient rows' available count failed (see kiln.log)");
+    if (!h_avail_option.install(g_api, g_owner, g_avail_option_at, &hk_avail_option, "stations/client.AvailableOptionRet")) {
+        g_avail_option_failed = true;
+        LOGE("stations: hooking the crafting menu's option count failed: %s (its options keep the game's count)",
+             h_avail_option.error() ? h_avail_option.error() : "?");
+        lower("stations.stock_ui", KILN_CAP_REASON_FAULTED,
+              "hooking the crafting menu's option count failed (see kiln.log): its options keep the game's count");
         return;
     }
-    g_avail_hooked.store(true, std::memory_order_release);
-    LOGI("stations: the ingredient rows' available count %p hooked (the station screen and the crafting menu count what the "
-         "server's snapshot names)", reinterpret_cast<void*>(g_avail_fn));
+    g_avail_option_hooked.store(true, std::memory_order_release);
+    LOGI("stations: the crafting menu's inlined option count %p hooked (its options count what the server's snapshot names)",
+         reinterpret_cast<void*>(g_avail_option_at));
 }
 
 // The client world's Pre: the hook, the first time the snapshot is on.
@@ -5673,19 +5734,40 @@ bool sym(const char* name, F* out) {
 bool cst(const char* name, int64_t* out) { return g_api->constant(str(name), out) == KILN_OK; }
 bool feat(const char* name) { return g_api->feature(str(name)); }
 
-// stations_resolve, on a client with stations.stock_ui: the count, its four call sites and the list's fixed-slot count.
-// Each one is required; without them the feature is lowered and nothing is hooked.
+// stations_resolve, on a client with stations.stock_ui: the count, its four sites and the list's fixed-slot count. Each
+// one is required; without them the feature is lowered and nothing is hooked. The station screen's two sites and the
+// list's are returns of calls to the count (checked in the exe's own bytes). The option count is one too where the build
+// calls the count there (client 26430625); where it inlined the count (clients 27054636 on) it is the inlined count's
+// join, hooked mid-function with the menu's slot and flag (stations/client.option.menu_slot, .menu.stock_flag).
 bool avail_resolve() {
     AvailSites s;
-    uintptr_t fixed = 0;
-    g_avail_feat = sym("stations/client.UiAvailableCount", &g_avail_fn) && sym("stations/client.AvailableRowRet1", &s.row1) &&
-                   sym("stations/client.AvailableRowRet2", &s.row2) && sym("stations/client.AvailableListRet", &s.list) &&
-                   sym("stations/client.AvailableOptionRet", &s.option) && sym("stations/client.UiFixedSlotsCount", &fixed) &&
-                   g_avail_fn && s.row1 && s.row2 && s.list && s.option && fixed;
+    uintptr_t fixed = 0, option = 0;
+    int64_t slot = 0, flag = 0;
+    g_avail_option_at = 0;
+    const bool named = sym("stations/client.UiAvailableCount", &g_avail_fn) && sym("stations/client.AvailableRowRet1", &s.row1) &&
+                       sym("stations/client.AvailableRowRet2", &s.row2) && sym("stations/client.AvailableListRet", &s.list) &&
+                       sym("stations/client.AvailableOptionRet", &option) && sym("stations/client.UiFixedSlotsCount", &fixed) &&
+                       g_avail_fn && s.row1 && s.row2 && s.list && option && fixed;
+    const bool calls = named && call_matches_original(s.row1, g_avail_fn) && call_matches_original(s.row2, g_avail_fn) &&
+                       call_matches_original(s.list, g_avail_fn);
+    const bool option_call = calls && call_matches_original(option, g_avail_fn);
+    const bool option_inline = calls && !option_call && cst("stations/client.option.menu_slot", &slot) &&
+                               cst("stations/client.menu.stock_flag", &flag) && flag >= 0 && flag <= 0xff;
+    g_avail_feat = option_call || option_inline;
     if (!g_avail_feat) {
         lower("stations.stock_ui", KILN_CAP_REASON_SYMBOL_MISSING,
-              "stations/client.UiAvailableCount, its call sites or the crafting menu's fixed-slot count did not resolve");
+              "stations/client.UiAvailableCount, its call sites, the crafting menu's option count or its fixed-slot count did not "
+              "resolve or check out");
         return false;
+    }
+    if (option_call) {
+        s.option = option;
+    } else {
+        g_avail_option_at = option;
+        g_avail_option_slot = slot;
+        g_avail_option_flag = flag;
+        LOGI("stations: this build counts the crafting menu's options inline (no call to the available count there): its "
+             "options are raised at the count's end %p", reinterpret_cast<void*>(option));
     }
     g_avail_sites = s;
     g_avail_fixed = reinterpret_cast<FixedSlotsFn>(fixed);

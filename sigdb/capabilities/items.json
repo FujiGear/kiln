@@ -4290,7 +4290,12 @@
         {
           "symbol": "stations/client.UiAvailableCount",
           "mode": "steer",
-          "at": "native/services/items/stations.cpp:1939"
+          "at": "native/services/items/stations.cpp:1999"
+        },
+        {
+          "symbol": "stations/client.AvailableOptionRet",
+          "mode": "steer",
+          "at": "native/services/items/stations.cpp:2011"
         }
       ],
       "writes": [
@@ -4300,14 +4305,25 @@
             "stations/client.UiAvailableCount",
             "stations/client.UiFixedSlotsCount"
           ],
-          "at": "native/services/items/stations.cpp:1895-1930"
+          "at": "native/services/items/stations.cpp:1909-1955"
+        },
+        {
+          "what": "the crafting menu's per-option count (edi at the inlined count's join, clients 27054636 on) raised to the server's stock behind the menu list's stock flag",
+          "via": [
+            "stations/client.AvailableOptionRet"
+          ],
+          "constants": [
+            "stations/client.menu.stock_flag",
+            "stations/client.option.menu_slot"
+          ],
+          "at": "native/services/items/stations.cpp:1960-1990"
         }
       ],
       "evidence": [
-        "sigdb/symbols/client.d/stations-fill-ui.json:82",
-        "native/services/items/stations.cpp:5598-5613",
-        "native/services/items/stations.cpp:1895-1930",
-        "native/services/items/stations.cpp:1936-1945",
+        "sigdb/symbols/client.d/stations-fill-ui.json:96",
+        "native/services/items/stations.cpp:5737-5777",
+        "native/services/items/stations.cpp:1909-1955",
+        "native/services/items/stations.cpp:1960-2021",
         "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:193"
       ],
       "confidence": "checked"
