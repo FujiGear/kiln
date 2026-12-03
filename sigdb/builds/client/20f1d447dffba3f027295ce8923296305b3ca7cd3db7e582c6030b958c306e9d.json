@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "symbols": 1719,
+    "constants": 1768,
+    "features": 404
   },
   "features": {
     "abilities.attributes": true,
@@ -281,6 +281,7 @@
     "rules.glide_stick": true,
     "rules.glide_view": true,
     "rules.healthbar_guard": true,
+    "rules.landing": true,
     "rules.map_reveal": true,
     "rules.no_glider": true,
     "rules.noclip": true,
@@ -2596,6 +2597,7 @@
     "rules/client.near_extra.helper_rel": "0xbf8b72",
     "rules/client.near_extra.literal_rel": "0x54e164",
     "rules/collider.enabled": "0x5",
+    "rules/collider.ready": "0x4",
     "rules/collider.results_set": "0x50",
     "rules/cursor.actor": "0x108",
     "rules/cursor.cctx": "0x570",
@@ -6944,6 +6946,7 @@
         "@rules/Loco.input": "static",
         "@rules/ResolveActorCollider.dynloco": "static",
         "@rules/ResolveActorCollider.off": "static",
+        "@rules/ResolveActorCollider.ready": "static",
         "@rules/ShroudDrain.attr": "static",
         "@rules/ShroudDrain.delta": "static",
         "@rules/ShroudDrain.state": "static",
@@ -7055,6 +7058,7 @@
         "rules/client.near_extra.helper_rel": "static",
         "rules/client.near_extra.literal_rel": "static",
         "rules/collider.enabled": "static",
+        "rules/collider.ready": "static",
         "rules/collider.results_set": "static",
         "rules/cursor.actor": "static",
         "rules/cursor.cctx": "static",
@@ -7121,6 +7125,7 @@
         "rules.glide_stick": "static",
         "rules.glide_view": "static",
         "rules.healthbar_guard": "static",
+        "rules.landing": "static",
         "rules.map_reveal": "static",
         "rules.no_glider": "static",
         "rules.noclip": "static",

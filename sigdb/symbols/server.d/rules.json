@@ -330,6 +330,12 @@
         { "scope": { "symbol": "rules/ResolveActorCollider", "size": 640 }, "pattern": "48 8D 8E {rules/resolve.dynloco:d32} 8B 1D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0" }
       ]
     },
+    "@rules/ResolveActorCollider.ready": {
+      "comment": "since 0.2.0-dev.32.17 (ProtectedTeleport, GitHub #183): the same step's second test, MovementCollider.isWorldColliderReady (+collider.ready; r15 is the MovementCollider data the scope's pattern loads from the +resolve.collider record): not 0 runs the sweep, 0 holds the position at LastTransform's (the voxels round the entity are not loaded). The byte the game itself writes in movement_collider and reads here; kiln.rules reads it, never writes it (server 0x95927, client 0x283c37)",
+      "find": [
+        { "scope": { "symbol": "rules/ResolveActorCollider", "size": 256 }, "pattern": "48 8B 46 38 48 85 C0 74 0D 80 B8 ?? ?? ?? ?? 00 0F 85 ?? ?? ?? ?? 41 80 7F {rules/collider.ready:d8} 00 0F 29 B4 24 ?? ?? ?? ?? 0F 29 BC 24 ?? ?? ?? ?? 75 ??" }
+      ]
+    },
     "rules/BuffConsumed": {
       "comment": "creative kept consumables: ApplyBuffEvent's consume in actor_apply_buff (food, drinks, potions, bandages: the used item goes before the buff), InventoryRemoveItems(out, tx, actor, used item, slot, 1); the return address of that call (server 0x76189, client 0x263049)",
       "find": [
@@ -374,6 +380,7 @@
     "rules/resolve.dynloco": { "min_votes": 1 },
     "rules/collider.enabled": { "min_votes": 1 },
     "rules/collider.results_set": { "min_votes": 2 },
+    "rules/collider.ready": { "min_votes": 1 },
     "rules/glider.yaw_speed": { "min_votes": 1 },
     "rules/glider.pitch_speed": { "min_votes": 2 },
     "rules/glider.roll_speed": { "min_votes": 1 },
@@ -476,6 +483,11 @@
     },
     "rules.consume_buff": {
       "symbols": ["rules/BuffConsumed", "items/InventoryRemoveItems"]
+    },
+    "rules.landing": {
+      "comment": "since 0.2.0-dev.32.17: the readiness read of ProtectedTeleport (kiln.rules landing(): MovementCollider.isWorldColliderReady of a player in the server world, or of the local player in a game's prediction world). A read only: nothing hooked, nothing written",
+      "symbols": ["rules/ResolveActorCollider", "@rules/ResolveActorCollider.ready", "GetComponent"],
+      "constants": ["rules/collider.ready"]
     },
     "rules.dig": {
       "symbols": ["rules/TerrainDamage", "gameplay/TerraformImpact", "@gameplay/TerraformImpact.args"],
