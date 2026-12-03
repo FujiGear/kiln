@@ -242,10 +242,9 @@ public sealed unsafe class BaseMembersTests : IDisposable
         Assert.True(Bases.MayBuildAvailable);
         Assert.Equal(Ann, BaseMembers.Get(Altar1)!.Owner);
         Assert.Equal(BaseBuildAnswer.NotMember, kiln.Run(() => Bases.MayBuild(P(Cy), InBase)).Answer);
-        // broken at a start again, then removed
-        BaseMembersCore.ResetForTests();
+        // broken at a start again (a store that read its file keeps what it read), then removed
         File.WriteAllText(FileOf(kiln), "{ not json either");
-        BaseMembersCore.RefreshRows();
+        BaseMembersCore.ResetForTests();
         Assert.False(BaseMembers.Available);
         // removed: no members, both rows on
         File.Delete(FileOf(kiln));
