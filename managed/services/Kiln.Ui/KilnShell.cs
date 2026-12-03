@@ -15,9 +15,11 @@
 // The bounded work area: 72-unit outer insets, centred at most 1992 units wide (ultrawide: the world shows at the sides).
 // Open 220 ms rising 6 units, close 150 ms easing in, the page settling 6 units sideways on a section change, all from the
 // tokens (immediate with reduced motion); the game's sounds for open, close, section change, back, hover and focus.
-// Back (B / Esc / the Back hint) unwinds: the modal, the page's own layer, the page's route, the focus to the rail, then
-// closes. The shell claims Back from kiln.ui every frame it is open (UiNative.ClaimBack, a 500 ms lease); on an older
-// kiln-ui.dll without the claim kiln.ui closes the menu on Escape and the shell opens it again when the press only unwound.
+// Back (B / Esc / the Back hint) closes one open thing per press: the modal, the page's own layer, the page's route, else
+// the menu. Where the focus is (the rail, a page's list, its detail, a search box) is never a level: with nothing open the
+// first press closes, wherever the focus is (ShellNav.Back, GitHub kiln#182). The shell claims Back from kiln.ui every frame
+// it is open (UiNative.ClaimBack, a 500 ms lease); on an older kiln-ui.dll without the claim kiln.ui closes the menu on
+// Escape and the shell opens it again when the press only unwound.
 // The world behind: kiln.screen's backdrop (lane backdrop, requested by UiEngine while the shell shows); where it does not draw
 // (the player's "Off", no kiln.screen) the shell dims the world itself (FlatDim).
 // Render thread, apart from Request and Key (any thread / the window thread).
@@ -466,7 +468,7 @@ internal static partial class KilnShell
         {
             // kiln.ui closed the menu: its key, code, the game page left; or, on a kiln-ui.dll without the Back claim (or
             // after a hitch longer than its lease), Escape / B. A press that only unwound a level (a modal, the page's own
-            // layer, a route, focus to the rail), or that a game-look widget had (a drop-down it closed), opens it again there.
+            // layer, a route), or that a game-look widget had (a drop-down it closed), opens it again there.
             if (!_closeAsked && !_claimed && _lastHost == MenuHost.Standalone && (ui.KeyPressed(UiKey.Escape) || padBack) &&
                 (UiWidgets.HeldBack(ui.FrameNumber) || ShellNav.Unwound(DoBack(now))))
             {
@@ -540,7 +542,7 @@ internal static partial class KilnShell
         UiEngine.Recount();
     }
 
-    // B / Esc / the Back hint: the modal, the page, the route, the rail, then close (the caller closes on Close).
+    // B / Esc / the Back hint: the modal, the page, the route, then close (the caller closes on Close).
     private static ShellBackStep DoBack(double now)
     {
         var modal = ActiveModal();
@@ -558,7 +560,7 @@ internal static partial class KilnShell
             try { pageTook = page.Back(Ctx); }
             catch (Exception e) { PageFault(section, page, "Back", e); }
         }
-        var step = Nav.Back(modalTook, pageTook, _navVisible);
+        var step = Nav.Back(modalTook, pageTook);
         if (ShellNav.Unwound(step)) UiGameLook.PlaySound(UiSound.Back);
         return step;
     }
@@ -1224,8 +1226,6 @@ internal static partial class KilnShell
         {
             if (hover >= 0 && hover != _railHover) UiGameLook.PlaySound(UiSound.Hover);
             if (focus >= 0 && focus != _railFocus && _navVisible) UiGameLook.PlaySound(UiSound.Focus);
-            // the focus left the rail (into a page that does not report its focus, or a click there): Back steps to the rail again
-            if (focus < 0 && _railFocus >= 0) Nav.LeftRail();
         }
         _railHover = hover;
         _railFocus = focus;
@@ -1336,14 +1336,12 @@ internal static partial class KilnShell
         using (ui.PushColor(UiColorSlot.HeaderActive, clear))
         using (ui.PushColor(UiColorSlot.NavCursor, clear))  // the shell draws its own focus outline
         {
-            if (selected && Nav.TakeRailFocus()) ui.FocusKeyboardHere();
             clicked = ui.Selectable(mod?.RailId ?? (ShellNav.IsMod(sec) ? "##kiln.shell.mod" : RailIds[(int)sec]), selected, w, h);
             it = ui.LastItem;
             if (reveal) ui.ScrollHere(0.5f);  // the section shown, brought into the scrolled rail's view
         }
         var hovered = interactive && it.Hovered;
         var focused = interactive && it.Focused;
-        if (focused) Nav.RailFocused(sec);
         if (selected)
         {
             ui.DrawRect(UiLayer.Window, x, y, x + w, y + h, C(UiToken.Selected));

@@ -266,7 +266,7 @@ public sealed class PageTests
         ctx.Push("owner/kiln");
         Assert.Equal("owner/kiln", ctx.Route);
         Assert.True(ctx.WantsDefaultFocus());
-        Assert.Equal(ShellBackStep.Popped, nav.Back(false, false, true));
+        Assert.Equal(ShellBackStep.Popped, nav.Back(false, false));
         Assert.True(ctx.WantsFocus("owner:kiln"));
         Assert.Equal(12.5f, new ShellPageContext(nav) { Scale = 1.25f }.U(10), 3);
     }
@@ -294,8 +294,7 @@ public sealed class PageTests
     [InlineData(1 /* Modal */, true)]
     [InlineData(2 /* Page */, true)]
     [InlineData(3 /* Popped */, true)]
-    [InlineData(4 /* ToRail */, true)]
-    [InlineData(5 /* Close */, false)]
+    [InlineData(4 /* Close */, false)]
     [InlineData(0 /* None */, false)]
     public void OnlyAnUnwindingStepKeepsTheShellOpen(int step, bool unwound) => Assert.Equal(unwound, ShellNav.Unwound((ShellBackStep)step));
 }
@@ -409,7 +408,7 @@ public sealed class ShellKeyTests
             escape: true, padB: false));
         var nav = new ShellNav();
         nav.Open();
-        Assert.Equal(ShellBackStep.Modal, nav.Back(modalTookIt: true, pageTookIt: false, navVisible: true));
+        Assert.Equal(ShellBackStep.Modal, nav.Back(modalTookIt: true, pageTookIt: false));
         Assert.True(nav.IsOpen);
     }
 
@@ -520,7 +519,7 @@ public sealed unsafe class WidgetBackTests : IDisposable
         var (back, steps) = ShellKeys.Press(_ui.FrameNumber, pageHolds: false, pageHeld: false, modal, claimed: true, gameDialogWas: false,
             escape, padB, backClicked: false, queued: 0, lb: false, rb, stepClicked: false);
         if (steps != 0) nav.Step(steps);
-        return back ? nav.Back(modalTookIt: modal, pageTookIt: false, navVisible: true) : ShellBackStep.None;
+        return back ? nav.Back(modalTookIt: modal, pageTookIt: false) : ShellBackStep.None;
     }
 
     private static ShellNav InAForm()
@@ -596,10 +595,10 @@ public sealed unsafe class WidgetBackTests : IDisposable
     [Fact]
     public void NothingIsHeldWithoutAWidgetThatHasTheKeys()
     {
-        // a focused, hovered field that is not being typed in, a button: Back at once
+        // a focused, hovered field that is not being typed in, a focused button: Back at once (the form, then the menu)
         var nav = InAForm();
         Assert.Equal(ShellBackStep.Popped, Frame(nav, FieldOf, WidgetsNative.Focused | WidgetsNative.Hovered, escape: true));
-        Assert.Equal(ShellBackStep.ToRail, Frame(nav, ui => ui.ActionButton("Undo", UiButtonKind.Secondary), WidgetsNative.Focused, escape: true));
+        Assert.Equal(ShellBackStep.Close, Frame(nav, ui => ui.ActionButton("Undo", UiButtonKind.Secondary), WidgetsNative.Focused, escape: true));
         // no widget at all this frame
         Assert.Equal(ShellBackStep.Close, Frame(nav, _ => { }, 0, escape: true));
     }
@@ -622,6 +621,81 @@ public sealed unsafe class WidgetBackTests : IDisposable
         Assert.Equal(ShellBackStep.None, Frame(nav, ui => ui.ActionButton("Reset", UiButtonKind.Destructive), 0, escape: true, modal: true));
         Assert.Equal(ShellBackStep.Modal, Frame(nav, ui => ui.ActionButton("Reset", UiButtonKind.Destructive), 0, escape: true, modal: true));
         Assert.Equal("owner/kiln", nav.Route);
+    }
+}
+
+/// <summary>GitHub kiln#182: Esc / B closes the Kiln menu on the first press wherever the controller's focus is; only something
+/// open (a confirmation, a drop-down, a field being typed in, a dialog, a sub-page) takes a press first. Where the focus is
+/// (the search box, the detail pane beside a list) is never a level of its own: the pages let Back through to the shell,
+/// which then closes (or pops a sub-page). The pages' Back with kiln.ui.widgets here (a fake table), as KilnShell.DoBack
+/// asks it.</summary>
+[Collection(Kiln.FakeUi.UiSerial.Name)]
+public sealed unsafe class FocusIsNoLevelTests : IDisposable
+{
+    private readonly IKilnBackend _previous;
+    private readonly WidgetsNative.Table* _table;
+
+    public FocusIsNoLevelTests()
+    {
+        _previous = Backend.Current;
+        Kiln.FakeUi.FakeUiTable.Install();
+        _table = (WidgetsNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table));
+        _table->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table), Version = 1 };
+        Kiln.FakeUi.FakeUiTable.Other[WidgetsNative.Service] = (nint)_table;
+        Backend.Current = new Kiln.FakeUi.FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+    }
+
+    public void Dispose()
+    {
+        CommandBrowser.Search = "";
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        Kiln.FakeUi.FakeUiTable.Free();
+        System.Runtime.InteropServices.NativeMemory.Free(_table);
+    }
+
+    // The page's context as the shell gives it after controller navigation (the focus cue shows).
+    private static ShellPageContext Ctx(ShellSection section)
+    {
+        var nav = new ShellNav();
+        nav.SetListed(section, true);  // Commands: on the rail in a world
+        nav.Open(section);
+        return new ShellPageContext(nav) { NavVisible = true };
+    }
+
+    [Fact]
+    public void TheModsPageLetsBackThroughFromTheSearchBoxAndTheDetail()
+    {
+        Assert.True(UiWidgets.Available);
+        var page = new PageMods();
+        var ctx = Ctx(ShellSection.Mods);
+        page.Library.Update(Kiln.PageModsTests.Fixture.Snap(Kiln.PageModsTests.Fixture.Mod("kiln", "flame-altars", "Flame Altars")),
+            new Kiln.PageModsTests.FakeFacts());
+        page.Library.SelectIndex(0);                         // a mod selected: its detail beside the list
+        Assert.False(page.Back(ctx));
+        page.Library.SetFilters("altar", page.Library.Engine, page.Library.Tab);
+        page.SearchFocusedForTests();                        // the search box has the focus (not typed in) and a term
+        Assert.False(page.Back(ctx));
+        Assert.Equal("altar", page.Library.Search);          // the term stays (X / Square clears it, and Esc while typing)
+        Assert.Equal(ShellBackStep.Close, ctx.Nav.Back(false, page.Back(ctx)));
+    }
+
+    [Fact]
+    public void TheCommandsPageLetsBackThroughFromTheDetailAndTheSearchBox()
+    {
+        Assert.True(UiWidgets.Available);
+        var page = new PageCommands();
+        var ctx = Ctx(ShellSection.Commands);
+        Assert.False(page.Back(ctx));
+        CommandBrowser.Search = "tp";                        // a term in the search box
+        Assert.False(page.Back(ctx));
+        Assert.Equal("tp", CommandBrowser.Search);
+        Assert.Equal(ShellBackStep.Close, ctx.Nav.Back(false, page.Back(ctx)));
     }
 }
 

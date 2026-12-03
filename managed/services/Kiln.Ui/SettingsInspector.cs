@@ -65,15 +65,10 @@ internal sealed class SettingsInspector
     private string _exactKey = "", _exact = "";
     private string? _exactError;
 
-    /// <summary>A control of the panel had the keyboard / controller focus when it was drawn last ("# Show raw ID", the exact
-    /// value's field): Back then returns the focus to the form's field before it leaves the form.</summary>
-    internal bool HasFocus { get; set; }
-
-    /// <summary>The page was left (PageSettings.Hidden): the focus and the exact-value box's text go; the next visit reads the
+    /// <summary>The page was left (PageSettings.Hidden): the exact-value box's text goes; the next visit reads the
     /// field's value again (that box applies on Enter only).</summary>
     internal void Forget()
     {
-        HasFocus = false;
         _exactKey = "";
         _exactError = null;
     }
@@ -84,7 +79,6 @@ internal sealed class SettingsInspector
     public void Draw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField? f, object? shown,
         Action<string, object> apply, Func<string, string, object?> typed, float widthUnits, float heightUnits)
     {
-        HasFocus = false;
         if (!ui.BeginGamePanel("kiln.settings.inspector", UiPanelStyle.Framed, widthUnits, heightUnits)) return;
         var panel = ui.Cursor;
         var inside = SettingsDraw.BeginInside(ui, "kiln.settings.inspector.in", scroll: true);
@@ -147,7 +141,6 @@ internal sealed class SettingsInspector
         }
         else ui.PlaceNextWidget(x1 - rawW, rawY - 14 * s * g, x1, rawY + 14 * s * g);
         ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
-        if (ui.LastWidget.Focused) HasFocus = true;
         var titleLh = SettingsDraw.LineHeight(ui, t, TitleStyle, s);
         y = SettingsDraw.Paragraph(ui, t, f.Label, TitleStyle, UiToken.Ink, x0, top + TitleMiddle * s + below - titleLh / 2, w, s);
         var bodyLh = SettingsDraw.LineHeight(ui, t, AboutStyle, s);
@@ -214,7 +207,6 @@ internal sealed class SettingsInspector
         ui.TextBox("##exact", ref _exact, "", 32, new UiWidgetOptions { Error = _exactError });
         var st = ui.LastWidget;
         if (st.Active) ctx.HoldKeys();
-        if (st.Focused || st.Active) HasFocus = true;
         if (st.Submitted)
         {
             if (typed(f.Key, _exact) is { } v)

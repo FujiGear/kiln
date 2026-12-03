@@ -62,7 +62,7 @@ internal sealed partial class PageMods : IKilnPage
 
     // focus and keys this frame
     private bool _focusRow, _focusEngine, _focusTabs, _focusEntries;
-    private bool _searchFocused, _searchTyping, _engineOpen, _detailFocused;
+    private bool _searchFocused, _searchTyping, _engineOpen;
 
     /// <summary>The library's model (tests, the preview).</summary>
     internal ModsLibrary Library => _lib;
@@ -83,6 +83,9 @@ internal sealed partial class PageMods : IKilnPage
     /// <summary>Tests: the page drew itself (kiln.ui.widgets here) and showed its list; false: it handed the section to
     /// today's page.</summary>
     internal void DrewForTests(bool drew = true) => (_drawsItself, _inDirectory) = (drew, false);
+
+    /// <summary>Tests: this frame's drawing left the focus on the search box.</summary>
+    internal void SearchFocusedForTests(bool focused = true) => _searchFocused = focused;
 
     /// <summary>The library's scroll list (the preview reads where it is).</summary>
     internal UiScrollList ScrollList => _list;
@@ -150,26 +153,11 @@ internal sealed partial class PageMods : IKilnPage
         Shortcuts(ui, ctx);
     }
 
-    public bool Back(ShellPageContext ctx)
-    {
-        if (!UiWidgets.Available) return Legacy.Back(ctx);
-        if (ctx.Route == EntriesRoute) return false;  // the shell pops the directory: the mod's detail again
-        switch (ModsRules.BackStep(_searchFocused, _lib.Search, _detailFocused, ctx.NavVisible && ctx.Nav.Zone == ShellZone.Content,
-                    _lib.Selected is not null))
-        {
-            case ModsBack.ClearSearch:
-                // the search box has the focus (not typed in: that is the box's own Esc) and a term: the term goes
-                _lib.SetFilters("", _lib.Engine, _lib.Tab);
-                return true;
-            case ModsBack.ToList:
-                // from the detail pane back to the list
-                _detailFocused = false;
-                _focusRow = true;
-                return true;
-            default:
-                return false;
-        }
-    }
+    // Nothing of the page's own is open for Back to close: the search box and the detail pane are only where the focus is,
+    // and Back never just moves the focus (GitHub kiln#182). The shell pops the menu entries' directory (EntriesRoute: the
+    // mod's detail again), else closes. A search being typed in has Esc / B itself (the box clears its term, then leaves:
+    // UiWidgets.HeldBack); X / Square clears a term from the focused box.
+    public bool Back(ShellPageContext ctx) => !UiWidgets.Available && Legacy.Back(ctx);
 
     public void Hints(ShellHintList hints, ShellPageContext ctx)
     {
@@ -215,12 +203,6 @@ internal sealed partial class PageMods : IKilnPage
         // no row to focus: ImGui's own default; while the first list is still being read (ShroudForge's F9 at the first
         // open) the row is focused once it is there
         if (_focusRow && _lib.Rows.Count == 0 && !(_lib.Total == 0 && ModCatalog.Loading)) _focusRow = false;
-    }
-
-    private void Reported(ShellPageContext ctx, string key, bool detail)
-    {
-        ctx.Focused(key);
-        _detailFocused = detail;
     }
 
     // S on the keyboard, X / Square on a controller: the selected mod's settings (not while the search has the focus:
@@ -342,7 +324,7 @@ internal sealed partial class PageMods : IKilnPage
         if (st.Focused || st.Active)
         {
             _searchFocused = true;
-            Reported(ctx, FocusList, false);
+            ctx.Focused(FocusList);
         }
         _searchTyping = st.Active;
 
@@ -356,7 +338,7 @@ internal sealed partial class PageMods : IKilnPage
         ui.Dropdown("##kiln.mods.engine", ref engine, _engines);
         st = ui.LastWidget;
         _engineOpen = st.Active;  // its list is open: Esc / B close it (the shell waits by itself), X / S wait (Shortcuts)
-        if (st.Focused) Reported(ctx, FocusEngine, false);
+        if (st.Focused) ctx.Focused(FocusEngine);
 
         var tab = (int)_lib.Tab;
         ui.PlaceNextWidget(r.X + U(TabsX), r.Y + U(TabsTop), r.Right - U(TabsX), r.Y + U(TabsTop + TabsH));
@@ -366,7 +348,7 @@ internal sealed partial class PageMods : IKilnPage
             _focusTabs = false;
         }
         ui.TabStrip("##kiln.mods.state", _tabs, ref tab);
-        if (ui.LastWidget.Focused) Reported(ctx, FocusTabs, false);
+        if (ui.LastWidget.Focused) ctx.Focused(FocusTabs);
 
         var e2 = Enum.IsDefined((ModsEngine)engine) ? (ModsEngine)engine : ModsEngine.All;
         var t2 = Enum.IsDefined((ModsStateTab)tab) ? (ModsStateTab)tab : ModsStateTab.All;
@@ -406,7 +388,7 @@ internal sealed partial class PageMods : IKilnPage
         }
         _list.End();
         if (_list.SelectionMoved || _list.Selected != _lib.SelectedIndex) _lib.SelectIndex(_list.Selected);
-        if (focused || _list.Focused) Reported(ctx, FocusList, false);
+        if (focused || _list.Focused) ctx.Focused(FocusList);
     }
 
     /// <summary>A mod's picture for Kiln's own pages: its icon, or its engine's emblem (null without an overlay).</summary>
@@ -447,7 +429,7 @@ internal sealed partial class PageMods : IKilnPage
             _lib.ClearFilters();
             _focusRow = true;
         }
-        if (ui.LastWidget.Focused) Reported(ctx, FocusList, false);
+        if (ui.LastWidget.Focused) ctx.Focused(FocusList);
     }
 
     // The range counter on the left; on the right the menu entries' directory (when mods added entries here), the scroll
@@ -476,7 +458,7 @@ internal sealed partial class PageMods : IKilnPage
             if (ui.ActionButton(label + "##kiln.mods.entries", UiButtonKind.Secondary, new UiWidgetOptions { Compact = true }) &&
                 ctx.Route != EntriesRoute)
                 ctx.Push(EntriesRoute);
-            if (ui.LastWidget.Focused) Reported(ctx, FocusEntries, false);  // Back from the directory comes back here
+            if (ui.LastWidget.Focused) ctx.Focused(FocusEntries);  // Back from the directory comes back here
             return;
         }
         if (_lib.Rows.Count > 0 && !_list.Fits && !_list.AtTop)

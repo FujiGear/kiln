@@ -9,8 +9,11 @@
 //    closing, so a return finds the page as it was;
 //  - per section and route the control that had the focus last; a return, a pop or an open asks the page to focus it
 //    again (or the page's default control when nothing was remembered or the control is gone);
-//  - the back order for B / Esc: the shell's modal, then the page (its own layers), then the route, then focus from the
-//    page to the rail (keyboard / controller only), then close;
+//  - the back order for B / Esc, one step per press: the shell's modal, then the page's own open layer (a dialog, a
+//    confirmation, a capture), then the route, then close. Where the focus is (page or rail, a list or its detail) is never
+//    a step: Back never just moves the focus, so with nothing open the first press closes the menu (GitHub kiln#182: the
+//    old "focus to the rail" step, with Dear ImGui clearing the focus on the same press, kept a controller player's B from
+//    ever closing it);
 //  - the open / close and section-change motion (220 ms rising 6 units, 150 ms easing in; content settling 6 units
 //    sideways over 140 ms), immediate with the player's reduced motion.
 // Render thread only (the shell's requests from other threads go through KilnShell.Request).
@@ -29,10 +32,8 @@ internal enum ShellBackStep
     Page = 2,
     /// <summary>The page's route went one level up.</summary>
     Popped = 3,
-    /// <summary>Focus moved from the page to the section's rail entry.</summary>
-    ToRail = 4,
     /// <summary>The shell closes (the caller runs the close).</summary>
-    Close = 5,
+    Close = 4,
 }
 
 /// <summary>The shell's sections, routes, focus memory and back order.</summary>
@@ -76,9 +77,6 @@ internal sealed class ShellNav
     /// <summary>The shell is open (in the model; the closing motion may still draw it).</summary>
     public bool IsOpen { get; private set; }
 
-    /// <summary>Where the focus is.</summary>
-    public ShellZone Zone { get; private set; } = ShellZone.Content;
-
     /// <summary>The current section's route: "" at its root.</summary>
     public string Route => RouteOf(Section);
 
@@ -87,10 +85,6 @@ internal sealed class ShellNav
 
     /// <summary>A section's route.</summary>
     public string RouteOf(ShellSection s) => _stacks[(int)s] is { Count: > 0 } st ? st[^1] : "";
-
-    /// <summary>The rail wants its current section's entry focused (after <see cref="ShellBackStep.ToRail"/>); the shell
-    /// takes it with <see cref="TakeRailFocus"/>.</summary>
-    public bool RailFocusWanted { get; private set; }
 
     /// <summary>The focus the page is asked for: null nothing, "" its default control, else a control's key.</summary>
     public string? FocusWanted => _focusWant;
@@ -161,8 +155,6 @@ internal sealed class ShellNav
         IsOpen = true;
         if (section is { } s && IsListed(s)) Section = s;
         _entry = ShellEntry.Opened;
-        RailFocusWanted = false;
-        Zone = ShellZone.Content;
         AskFocus();
     }
 
@@ -171,7 +163,6 @@ internal sealed class ShellNav
     {
         IsOpen = false;
         _focusWant = null;
-        RailFocusWanted = false;
     }
 
     /// <summary>LB / RB, Q / E: <paramref name="delta"/> listed sections on. False when closed or nothing else is listed.</summary>
@@ -201,7 +192,6 @@ internal sealed class ShellNav
     {
         Section = section;
         _entry = how;
-        RailFocusWanted = false;
         if (IsOpen) AskFocus();
     }
 
@@ -211,7 +201,6 @@ internal sealed class ShellNav
         ArgumentNullException.ThrowIfNull(route);
         _stacks[(int)Section].Add(route);
         _entry = ShellEntry.Pushed;
-        Zone = ShellZone.Content;
         AskFocus();
     }
 
@@ -222,7 +211,6 @@ internal sealed class ShellNav
         if (st.Count == 0) return false;
         st.RemoveAt(st.Count - 1);
         _entry = ShellEntry.Returned;
-        Zone = ShellZone.Content;
         AskFocus();
         return true;
     }
@@ -242,20 +230,8 @@ internal sealed class ShellNav
     {
         ArgumentNullException.ThrowIfNull(key);
         _focus[(Section, Route)] = key;
-        Zone = ShellZone.Content;
         // the player moved on before a restore landed: theirs wins
         if (_focusWant is not null && _focusWant != key && _focusAge > 0) _focusWant = null;
-    }
-
-    /// <summary>The shell reports that the rail has the focus (its entry for <paramref name="s"/>).</summary>
-    public void RailFocused(ShellSection s) => Zone = ShellZone.Rail;
-
-    /// <summary>The shell saw the focus leave the rail (into a page that does not report its focus: today's pages; a click
-    /// in the page): the focus is in the page again, so Back steps to the rail before it closes. Nothing while the rail is
-    /// still to take an asked focus.</summary>
-    public void LeftRail()
-    {
-        if (Zone == ShellZone.Rail && !RailFocusWanted) Zone = ShellZone.Content;
     }
 
     /// <summary>The control remembered for a section and route, or null.</summary>
@@ -266,7 +242,6 @@ internal sealed class ShellNav
     {
         if (_focusWant is null || _focusWant.Length == 0 || _focusWant != key) return false;
         _focusWant = null;
-        Zone = ShellZone.Content;
         return true;
     }
 
@@ -275,16 +250,6 @@ internal sealed class ShellNav
     {
         if (_focusWant is not { Length: 0 }) return false;
         _focusWant = null;
-        Zone = ShellZone.Content;
-        return true;
-    }
-
-    /// <summary>True once when the rail entry of the current section should take the focus.</summary>
-    public bool TakeRailFocus()
-    {
-        if (!RailFocusWanted) return false;
-        RailFocusWanted = false;
-        Zone = ShellZone.Rail;
         return true;
     }
 
@@ -306,29 +271,22 @@ internal sealed class ShellNav
         _focusWant = _focusWant.Length > 0 ? "" : null;
     }
 
-    /// <summary>B / Esc / the Back hint, in order: the modal (<paramref name="modalTookIt"/>), the page
-    /// (<paramref name="pageTookIt"/>), the route, the focus from the page to the rail (only while keyboard or controller
-    /// navigation shows, <paramref name="navVisible"/>: a mouse player's Esc closes), then close. On
-    /// <see cref="ShellBackStep.Close"/> the caller closes the shell (motion, sound, <see cref="Close"/>).</summary>
-    public ShellBackStep Back(bool modalTookIt, bool pageTookIt, bool navVisible)
+    /// <summary>B / Esc / the Back hint, one step per press, the innermost open level first: the modal
+    /// (<paramref name="modalTookIt"/>), the page's own open layer (<paramref name="pageTookIt"/>), the route, then close.
+    /// Where the focus is never counts (GitHub kiln#182): with nothing open the first press closes, from the page, the rail
+    /// or anywhere else, for the mouse, the keyboard and the controller alike. On <see cref="ShellBackStep.Close"/> the
+    /// caller closes the shell (motion, sound, <see cref="Close"/>).</summary>
+    public ShellBackStep Back(bool modalTookIt, bool pageTookIt)
     {
         if (!IsOpen) return ShellBackStep.None;
         if (modalTookIt) return ShellBackStep.Modal;
         if (pageTookIt) return ShellBackStep.Page;
         if (Pop()) return ShellBackStep.Popped;
-        if (navVisible && Zone == ShellZone.Content)
-        {
-            Zone = ShellZone.Rail;
-            RailFocusWanted = true;
-            _focusWant = null;
-            return ShellBackStep.ToRail;
-        }
         return ShellBackStep.Close;
     }
 
     /// <summary>The step kept the shell open: something was unwound (the sound is Back).</summary>
-    public static bool Unwound(ShellBackStep step) =>
-        step is ShellBackStep.Modal or ShellBackStep.Page or ShellBackStep.Popped or ShellBackStep.ToRail;
+    public static bool Unwound(ShellBackStep step) => step is ShellBackStep.Modal or ShellBackStep.Page or ShellBackStep.Popped;
 
     private void AskFocus()
     {

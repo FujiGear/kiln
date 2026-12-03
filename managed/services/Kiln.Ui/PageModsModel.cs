@@ -58,17 +58,6 @@ internal enum ModPackageState
     NotLoaded = 4,
 }
 
-/// <summary>What Back does on the Mods page before the shell's own steps.</summary>
-internal enum ModsBack
-{
-    /// <summary>The page has nothing to unwind: the shell pops the route, moves to the rail, closes.</summary>
-    Shell = 0,
-    /// <summary>The search box has the focus and a term: the term goes.</summary>
-    ClearSearch = 1,
-    /// <summary>From the detail pane back to the list.</summary>
-    ToList = 2,
-}
-
 /// <summary>What a mod's manifest says about it beyond the catalog: its authors (one line) and its description.</summary>
 internal sealed record ModAbout(string Authors, string Description)
 {
@@ -130,15 +119,6 @@ internal static class ModsRules
         "shroudforge" => m.Word == "external",
         _ => false,
     };
-
-    /// <summary>What Back does on the page (pure: tests): a focused search box with a term clears it first, then the
-    /// detail pane goes back to the list, then the shell.</summary>
-    public static ModsBack BackStep(bool searchFocused, string search, bool detailFocused, bool inContent, bool selected)
-    {
-        if (searchFocused && search.Length > 0) return ModsBack.ClearSearch;
-        if (detailFocused && inContent && selected) return ModsBack.ToList;
-        return ModsBack.Shell;
-    }
 
     /// <summary>Whether a state is listed under a tab.</summary>
     public static bool InTab(ModPackageState s, ModsStateTab tab) => tab switch

@@ -135,7 +135,7 @@ internal sealed class PageCommands : IKilnPage
     private readonly CommandsView _view = new();
     private readonly UiScrollList _list = new();
     private readonly Dictionary<string, UiImage?> _icons = new(StringComparer.Ordinal);
-    private bool _focusRow, _searchFocused, _searchTyping, _detailFocused;
+    private bool _focusRow, _searchTyping;
     private string? _listed;  // the command the list showed selected last frame
     private (string? Mod, string Search) _filters = (null, "");
     private string[] _rowIds = [], _copyIds = [], _useIds = [];
@@ -174,27 +174,15 @@ internal sealed class PageCommands : IKilnPage
 
         var c = ctx.Content;
         var listW = MathF.Floor((c.Width - d.U(PageMods.Gutter)) * PageMods.ListShare);
-        _searchFocused = _detailFocused = false;
         DrawBook(d, ctx, new PageRect(c.X, c.Y, listW, c.Height), model, reply);
         DrawInfo(d, ctx, new PageRect(c.X + listW + d.U(PageMods.Gutter), c.Y, c.Width - listW - d.U(PageMods.Gutter), c.Height), reply);
         if (_searchTyping) ctx.HoldKeys();  // the search has the keyboard: the shell's keys wait
     }
 
-    public bool Back(ShellPageContext ctx)
-    {
-        if (!UiWidgets.Available) return Legacy.Back(ctx);
-        if (_detailFocused && ctx.NavVisible)
-        {
-            _focusRow = true;  // from the detail back to the list
-            return true;
-        }
-        if (_searchFocused && !_searchTyping && CommandBrowser.Search.Length > 0)
-        {
-            CommandBrowser.Search = "";  // the search has the focus (not typed in: that is the box's own Esc) and a term
-            return true;
-        }
-        return false;
-    }
+    // Nothing of the page's own is open for Back to close: the search box and the detail pane are only where the focus is,
+    // and Back never just moves the focus (GitHub kiln#182), so the shell closes. A search being typed in has Esc / B itself
+    // (the box clears its term, then leaves; the shell waits: HoldKeys); X / Square clears a term from the focused box.
+    public bool Back(ShellPageContext ctx) => !UiWidgets.Available && Legacy.Back(ctx);
 
     public void Hints(ShellHintList hints, ShellPageContext ctx)
     {
@@ -286,11 +274,8 @@ internal sealed class PageCommands : IKilnPage
         ui.PlaceNextWidget(x0, y, x1 - selectW - d.U(SelectGap), y + d.U(ControlH));
         if (ui.SearchField("##kiln.commands.search", ref search, KilnText.T("commands.search"))) CommandBrowser.Search = search;
         var st = ui.LastWidget;
-        if (st.Focused || st.Active)
-        {
-            _searchFocused = true;
-            ctx.Focused(FocusList);  // (the search is remembered as the list: focusing it again would start typing)
-        }
+        // (the search is remembered as the list: focusing it again would start typing)
+        if (st.Focused || st.Active) ctx.Focused(FocusList);
         _searchTyping = st.Active;
 
         var mod = _view.ModIndex(CommandBrowser.Mod);
@@ -476,12 +461,10 @@ internal sealed class PageCommands : IKilnPage
             var enabled = completion && PendingCommandUse.LiteralPrefix(prefix, usage).Length > 0;
             if (ui.ActionButton(use + _useIds[i], UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, Disabled = !enabled }) && enabled)
                 Use(ctx, prefix, usage, completion);
-            if (ui.LastWidget.Focused) _detailFocused = true;
             bx -= gap + copyW;
             ui.PlaceNextWidget(bx, y, bx + copyW, y + bh);
             if (ui.ActionButton(copy + _copyIds[i], UiButtonKind.Secondary, new UiWidgetOptions { Compact = true }))
                 UiEngine.AddToast(KilnText.T(CommandBrowser.Copy(prefix, usage) ? "commands.copied" : "commands.copy_failed"), ToastKind.Info, 4);
-            if (ui.LastWidget.Focused) _detailFocused = true;
             y += Math.Max(th, bh) + d.U(RowGap);
         }
         if (command.Usage.Length > 0 && (!completion || prefix != "/"))
