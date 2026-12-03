@@ -526,6 +526,28 @@ bool decode_heartbeat(const uint8_t* p, size_t n, Header* h, const char** why) {
     return finish(r, n, why);
 }
 
+std::vector<uint8_t> encode_map_delete(const Header& h, const MapDelete& m) {
+    Writer w;
+    put_header(w, h);
+    w.str16(m.ns);
+    w.u64(m.publisher_generation);
+    w.str16(m.key);
+    w.u64(m.wire_id);
+    return std::move(w.bytes);
+}
+
+bool decode_map_delete(const uint8_t* p, size_t n, Header* h, MapDelete* m, const char** why) {
+    Reader r(p, n);
+    if (!start(p, n, r, h, why)) return false;
+    m->ns = r.str16(kNameBytes);
+    m->publisher_generation = r.u64();
+    m->key = r.str16(kNameBytes);
+    m->wire_id = r.u64();
+    if (r.ok() && (m->ns.empty() || m->key.empty())) r.fail("MAP_DELETE names no namespace or no key");
+    if (r.ok() && !m->wire_id) r.fail("MAP_DELETE's wire id is 0");
+    return finish(r, n, why);
+}
+
 // ---- hex ----------------------------------------------------------------------------------------------------------------
 
 std::string hex(const uint8_t* p, size_t n) {

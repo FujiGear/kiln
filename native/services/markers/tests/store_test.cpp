@@ -30,6 +30,7 @@ struct Seen {
     uint32_t kind, cause, affected, audience;
     uint64_t sequence, publisher_generation, world_epoch;
     std::string owner, key;
+    uint32_t recipient = 0;
 };
 
 struct Spec {
@@ -71,7 +72,8 @@ struct H {
     }
     static void KILN_CALL on_change(const KilnMarkerChange* c, void* user) {
         H* h = static_cast<H*>(user);
-        h->seen.push_back({c->kind, c->cause, c->affected, c->audience, c->sequence, c->publisher_generation, c->world_epoch, c->owner, c->key});
+        h->seen.push_back({c->kind, c->cause, c->affected, c->audience, c->sequence, c->publisher_generation, c->world_epoch, c->owner, c->key,
+                           c->recipient});
         if (h->also) h->also(*c);
     }
     void post() {
@@ -778,6 +780,80 @@ void spec_style_tail() {
 
 }  // namespace
 
+// ---- issue 163: the player's map Remove ---------------------------------------------------------------------------------
+
+void player_deletes() {
+    kmk_test::begin();
+    H h;
+    CHECK_EQ(h.bind(1, "chest_mod"), KILN_OK);
+    Spec a("loot");
+    h.set(1, a);
+    h.post();
+    CHECK_EQ(h.seen.size(), 1u);
+    const uint64_t gen = h.seen.empty() ? 0 : h.seen[0].publisher_generation;
+    const uint32_t pending = h.store.pending(kRoleClient);
+    // a local record: it goes, one REMOVED for its owner, cause PLAYER_DELETED, recipient the player; not counted
+    CHECK(!h.store.player_delete_local(gen + 1, "loot", 42));  // another publisher generation
+    CHECK(!h.store.player_delete_local(gen, "other", 42));     // no such key
+    CHECK(h.store.player_delete_local(gen, "loot", 42));
+    CHECK_EQ(h.store.pending(kRoleClient), pending);
+    CHECK_EQ(h.store.local_count(), 0u);
+    CHECK(!h.store.player_delete_local(gen, "loot", 42));      // gone already
+    h.post();
+    CHECK_EQ(h.seen.size(), 2u);
+    if (h.seen.size() == 2) {
+        const Seen& d = h.seen[1];
+        CHECK(d.kind == KILN_MARKER_REMOVED && d.cause == KILN_MARKER_PLAYER_DELETED && d.audience == KILN_MARKER_LOCAL);
+        CHECK(d.owner == "chest_mod" && d.key == "loot" && d.recipient == 42u && d.affected == 1u && d.publisher_generation == gen);
+    }
+    // nothing re-adds it; the owner's Set again does (Added)
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    CHECK_EQ(h.store.remove_local(1, KilnStr{"loot", 4}, &r), KILN_OK);
+    CHECK_EQ(r.status, KILN_MARKER_NOT_FOUND);
+    h.set(1, a);
+    h.post();
+    CHECK(h.seen.size() == 3 && h.seen[2].kind == KILN_MARKER_ADDED && h.seen[2].cause == KILN_MARKER_API);
+    CHECK_EQ(h.store.local_count(), 1u);
+    // a received record: only the current link's, under its wire id
+    ReceivedRecord rr;
+    rr.ns = "server_mod";
+    rr.remote_generation = 9;
+    rr.key = "camp";
+    rr.wire_id = 3;
+    rr.revision = 1;
+    rr.rec.surfaces = KILN_MARKER_COMPASS;
+    rr.rec.x = 3670, rr.rec.y = 820, rr.rec.z = 1500;
+    std::string why;
+    CHECK(h.store.received_apply(5, {rr}, {}, false, KILN_MARKER_API, &why));
+    h.post();
+    std::vector<ClientRow> rows;
+    h.store.snapshot_client(&rows);
+    const ClientRow* got = nullptr;
+    for (const ClientRow& c : rows)
+        if (c.source == KILN_MARKER_RECEIVED) got = &c;
+    CHECK(got && got->remote_generation == 9 && got->wire_id == 3 && got->peer_generation == 5);
+    CHECK(!h.store.received_player_delete(6, "server_mod", 9, "camp", 3, 42));  // another link
+    CHECK(!h.store.received_player_delete(5, "server_mod", 9, "camp", 4, 42));  // another wire id
+    CHECK(!h.store.received_player_delete(5, "server_mod", 8, "camp", 3, 42));  // another server generation
+    CHECK(h.store.received_player_delete(5, "server_mod", 9, "camp", 3, 42));
+    CHECK_EQ(h.store.received_count(), 0u);
+    CHECK(!h.store.received_player_delete(5, "server_mod", 9, "camp", 3, 42));
+    const size_t before = h.seen.size();
+    h.post();
+    CHECK_EQ(h.seen.size(), before + 1);
+    if (h.seen.size() == before + 1) {
+        const Seen& d = h.seen.back();
+        CHECK(d.kind == KILN_MARKER_REMOVED && d.cause == KILN_MARKER_PLAYER_DELETED && d.audience == KILN_MARKER_RECEIVED);
+        CHECK(d.owner == "server_mod" && d.key == "camp" && d.recipient == 42u);
+    }
+    // no client world: nothing
+    h.store.world_stopping(KILN_WORLD_CLIENT);
+    h.post();
+    CHECK(!h.store.player_delete_local(gen, "loot", 42));
+    kmk_test::end("issue 163: a player's map Remove takes a local record (REMOVED, PLAYER_DELETED, the player) or the link's received one, once");
+}
+
 int main() {
     spec_style_tail();
     m01_local_lifecycle();
@@ -792,5 +868,6 @@ int main() {
     native_tooltip_when_on();
     subscriptions();
     threads();
+    player_deletes();
     return kmk_test::finish("store_test");
 }

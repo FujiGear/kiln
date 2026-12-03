@@ -85,6 +85,7 @@ void ensure() {
 }
 
 constexpr char kSend[] = "markers.send";
+constexpr char kMapDelete[] = "markers.map_delete";
 
 // markers.send: the server layers and the receiver's link. Needs the world lifecycle (every store is a session's), the
 // server world's step (the server role) and the built-in receiver's bridge (Kiln.Markers attaches it at the first
@@ -102,6 +103,16 @@ void report_send() {
     } else {
         g_server->set_available(true);
         report(kSend, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    }
+    // markers.map_delete (issue 163) on a dedicated server: the server takes its players' deletes over the marker link
+    // while markers.send is on (each player's own client sees the delete where its game build allows: that client's row).
+    // A game client's row is the surfaces' (the game's Remove on this client).
+    if (g.side != KILN_SIDE_CLIENT) {
+        if (g_server->available())
+            report(kMapDelete, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+        else
+            report(kMapDelete, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+                   "needs markers.send: a player's delete of a sent marker comes over the marker link");
     }
 }
 
@@ -174,6 +185,14 @@ KilnResult link_clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerResu
 KilnResult link_suppress_sent(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r) {
     ensure();
     return g_server->suppress_sent(owner, recipient, key, r);
+}
+bool link_takes_deletes() {
+    ensure();
+    return g_receiver->takes_deletes();
+}
+bool link_player_delete(const std::string& ns, uint64_t remote_generation, const std::string& key, uint64_t wire_id, uint32_t player) {
+    ensure();
+    return g_receiver->player_delete(ns, remote_generation, key, wire_id, player);
 }
 void link_release_owner(KilnOwner owner) {
     ensure();

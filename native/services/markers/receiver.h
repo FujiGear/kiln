@@ -23,6 +23,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,16 @@ public:
 
     // What this client can show now (HELLO's capability bits).
     uint32_t local_caps() const;
+
+    // ---- the player's deletes (GitHub issue 163) ----
+    // Whether the server takes this player's deletes now (linked, and its WELCOME accepted MapDelete).
+    bool takes_deletes() const;
+    // The player removed a received record with the game's own map Remove (the client's main thread): with the server
+    // taking deletes and the record still this view's (that wire id, namespace, server generation and key), it goes from
+    // this client (one REMOVED note, cause PLAYER_DELETED, recipient `player`) and MAP_DELETE tells the server, which
+    // suppresses it for this player and answers with its remove. Until then that wire id's upserts and poses are not
+    // applied. False (nothing changes) otherwise.
+    bool player_delete(const std::string& ns, uint64_t remote_generation, const std::string& key, uint64_t wire_id, uint32_t player);
 
     // ---- tests and logs ----
     enum class Phase { Idle, Hello, Linked };
@@ -139,6 +150,7 @@ private:
     bool need_catalog_ = false;
     uint64_t applied_ = 0;
     std::map<uint64_t, VRow> view_;  // wire id -> row
+    std::set<uint64_t> deleted_;     // wire ids the player removed, until the server's remove (at most kDeletedIds)
     Staging staging_;
     uint64_t lease_until_ = 0;
     std::vector<uint64_t> bad_;

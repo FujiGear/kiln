@@ -144,6 +144,23 @@ bool MapKeep::end_step(bool ticked) {
     return !rows.empty();
 }
 
+bool MapKeep::erase(uint32_t i) {
+    if (i >= rows.size()) return false;
+    rows.erase(rows.begin() + i);
+    if (rows.empty()) epoch = 0;
+    return true;
+}
+
+int64_t appended_row_of(const uint8_t* ui, const MapLayout& l, const Appended& last, uint64_t count, const uint8_t* entry) {
+    if (!ui || !entry || !l.entry_size || !tail_is_ours(ui, l, last, count)) return -1;
+    const uint8_t* first = ui + l.header + kHeaderBytes + last.base * l.entry_size;
+    if (entry < first) return -1;
+    const uint64_t off = static_cast<uint64_t>(entry - first);
+    if (off % l.entry_size) return -1;
+    const uint64_t i = off / l.entry_size;
+    return i < last.n ? static_cast<int64_t>(i) : -1;
+}
+
 uint32_t rewrite_kept(uint8_t* ui, const MapLayout& l, const MapKeep& keep, uint64_t epoch, Appended* last, ListState* state) {
     *state = ListState::Ok;
     if (!epoch || keep.epoch != epoch || keep.rows.empty()) return 0;
@@ -176,6 +193,14 @@ TextRow map_text_row(bool map_on, bool text_guards, uint32_t guard_reason, const
     if (!map_on)
         return TextRow{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                        "needs markers.map: the text goes into the tooltip of the marker's native map icon"};
+    return TextRow{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, ""};
+}
+
+TextRow map_delete_row(bool map_on, bool guards, uint32_t guard_reason, const char* guard_text) {
+    if (!guards) return TextRow{KILN_CAP_UNAVAILABLE, guard_reason, guard_text};
+    if (!map_on)
+        return TextRow{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
+                       "needs markers.map: the game's Remove is seen on Kiln's native map icons"};
     return TextRow{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, ""};
 }
 

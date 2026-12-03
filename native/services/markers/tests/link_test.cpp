@@ -387,7 +387,7 @@ void handshake_and_catalog() {  // M13 server half, M08 protocol: HELLO, CATALOG
     Server::LinkInfo li;
     CHECK(w.srv.server->link_info(0x81, &li));
     CHECK(li.welcomed && li.map_ok && !li.need_catalog);
-    CHECK_EQ(li.accepted, wire::kCapMap | wire::kCapCompass | wire::kCapWorld | wire::kCapFollowPoses);
+    CHECK_EQ(li.accepted, wire::kCapMap | wire::kCapCompass | wire::kCapWorld | wire::kCapFollowPoses | wire::kCapMapDelete);
     CHECK_EQ(w.srv.published, 1);
     CHECK(w.srv.catalog.get() && w.srv.catalog.get()->rows.size() == 6 && w.srv.catalog.map_verified());
     CHECK_EQ(w.srv.catalogs[0].size(), size_t{1});
@@ -840,7 +840,7 @@ void native_tooltip_per_player() {
     w.net.settle();
     Server::LinkInfo li;
     CHECK(w.srv.server->link_info(0x81, &li));
-    CHECK_EQ(li.accepted, wire::kCapMap | wire::kCapCompass | wire::kCapWorld | wire::kCapMapText | wire::kCapFollowPoses);
+    CHECK_EQ(li.accepted, wire::kCapMap | wire::kCapCompass | wire::kCapWorld | wire::kCapMapText | wire::kCapFollowPoses | wire::kCapMapDelete);
     CHECK(w.srv.server->link_info(0x82, &li));
     CHECK_EQ(li.accepted & wire::kCapMapText, 0u);
     CHECK(w.srv.server->link_info(0x83, &li));
@@ -865,6 +865,126 @@ void native_tooltip_per_player() {
     r = w.send(0, far);
     CHECK(r.status == KILN_MARKER_ACCEPTED && r.queued == 3 && r.refused == 0);
     kmk_test::end("link.native_tooltip_goes_to_players_whose_kiln_shows_it");
+}
+
+// ---- issue 163: the player's map Remove of a received marker ------------------------------------------------------------
+
+const KilnMarkerChange* last_change(const Proc& p, uint32_t role) { return p.changes[role].empty() ? nullptr : &p.changes[role].back(); }
+
+// The player of p removes received row `key` with the game's Remove (surfaces.cpp: surfaces_apply_deletes).
+bool player_removes(Proc& p, const std::string& key, uint32_t player) {
+    const ClientRow* r = p.row(key);
+    if (!r) return false;
+    const ClientRow row = *r;
+    return p.receiver->player_delete(row.ns, row.remote_generation, row.key, row.wire_id, player);
+}
+
+void player_deletes_over_the_link() {
+    kmk_test::begin();
+    World w;
+    Proc& p = w.client();
+    Proc& q = w.client();
+    Proc& u = w.client(false);  // its catalog is not the build pair's: no map, so no player deletes either
+    u.catalog.publish(synthetic_catalog(true), true, "");
+    CHECK(!p.receiver->takes_deletes());  // no link yet
+    w.net.join(&p, 0x81, 101);
+    w.net.join(&q, 0x82, 102);
+    w.net.join(&u, 0x83, 103);
+    w.net.settle();
+    Server::LinkInfo li;
+    CHECK(w.srv.server->link_info(0x81, &li) && (li.accepted & wire::kCapMapDelete));
+    CHECK(w.srv.server->link_info(0x83, &li) && !(li.accepted & wire::kCapMapDelete));
+    CHECK(p.receiver->takes_deletes() && !u.receiver->takes_deletes());
+    Spec chest("chest", "Chest", KILN_MARKER_MAP, kCamp), own("own", "Yours", KILN_MARKER_MAP, kCamp);
+    CHECK_EQ(w.send(0, chest).committed, 1u);
+    CHECK_EQ(w.send(101, own).committed, 1u);
+    w.net.settle();
+    CHECK(p.row("chest") && q.row("chest") && p.row("own") && !q.row("own"));
+    const size_t server_before = w.srv.changes[0].size();
+
+    // p's player removes the broadcast chest: gone from p at once, one REMOVED for p's mods (PLAYER_DELETED, the player)
+    CHECK(player_removes(p, "chest", 101));
+    CHECK(!p.row("chest"));
+    p.take();
+    const KilnMarkerChange* c = last_change(p, 1);
+    CHECK(c && c->kind == KILN_MARKER_REMOVED && c->audience == KILN_MARKER_RECEIVED && c->cause == KILN_MARKER_PLAYER_DELETED &&
+          c->recipient == 101 && std::string(c->owner) == "author" && std::string(c->key) == "chest");
+    CHECK(!player_removes(p, "chest", 101));  // once
+    w.net.settle();
+    // the publisher's event on the server: REMOVED, SERVER_TARGET, the player who removed it (the link's, never the message's)
+    CHECK_EQ(w.srv.changes[0].size(), server_before + 1);
+    c = last_change(w.srv, 0);
+    CHECK(c && c->kind == KILN_MARKER_REMOVED && c->audience == KILN_MARKER_SERVER_TARGET && c->recipient == 101 &&
+          c->cause == KILN_MARKER_PLAYER_DELETED && std::string(c->owner) == "author" && std::string(c->key) == "chest" &&
+          c->affected == 1);
+    // nothing re-adds it for p; every other player keeps it
+    CHECK(!p.row("chest") && q.row("chest"));
+    CHECK(w.srv.server->link_info(0x81, &li) && li.view == 1);  // own only
+    // a broadcast change reaches the others, not p
+    Spec chest2("chest", "Chest (looted)", KILN_MARKER_MAP, kCamp);
+    CHECK_EQ(w.send(0, chest2).committed, 1u);
+    w.net.settle();
+    CHECK(!p.row("chest") && q.row("chest") && q.row("chest")->rec.text == "Chest (looted)");
+    // the mod decides: a send to that player shows it again
+    KilnMarkerResult r = w.send(101, chest2);
+    CHECK(r.status == KILN_MARKER_ACCEPTED && r.queued == 1);
+    w.net.settle();
+    CHECK(p.row("chest") && p.row("chest")->rec.text == "Chest (looted)");
+
+    // the per-player marker: removed, suppressed for p; unsend of p's layer leaves nothing (no broadcast of that key)
+    CHECK(player_removes(p, "own", 101));
+    w.net.settle();
+    c = last_change(w.srv, 0);
+    CHECK(c && c->kind == KILN_MARKER_REMOVED && c->recipient == 101 && c->cause == KILN_MARKER_PLAYER_DELETED && std::string(c->key) == "own");
+    CHECK(!p.row("own"));
+    r = w.unsend(101, "own");
+    CHECK(r.status == KILN_MARKER_ACCEPTED);
+    w.net.settle();
+    CHECK(!p.row("own"));
+    CHECK_EQ(w.send(101, own).status, KILN_MARKER_ACCEPTED);
+    w.net.settle();
+    CHECK(p.row("own"));
+
+    // the server changes the record before the MAP_DELETE arrives: its upsert and poses of that wire id are not applied,
+    // and the server's remove settles it
+    w.net.hold_ms = 400;
+    w.net.filter = [](bool to_client, Conn&, uint32_t message, const std::vector<uint8_t>&) {
+        return !to_client && message == wire::kMapDelete ? 3 : 1;
+    };
+    CHECK(player_removes(p, "chest", 101));
+    Spec chest3("chest", "Chest (moved)", KILN_MARKER_MAP, kCamp);
+    chest3.s.position = {3700, 820, 1500};
+    CHECK_EQ(w.send(101, chest3).committed, 1u);
+    w.net.step(4);
+    CHECK(!p.row("chest"));
+    w.net.filter = nullptr;
+    w.net.settle();
+    CHECK(!p.row("chest") && q.row("chest"));
+    const auto pi = p.receiver->info();
+    CHECK(pi.phase == Receiver::Phase::Linked && pi.view == 1);
+    c = last_change(w.srv, 0);
+    CHECK(c && c->cause == KILN_MARKER_PLAYER_DELETED && std::string(c->key) == "chest");
+
+    // a MAP_DELETE for a wire id the link no longer holds: no change, no event (crafted with p's tuple)
+    const size_t n = w.srv.changes[0].size();
+    wire::Header h;
+    h.server_epoch = pi.server_epoch;
+    h.client_nonce = pi.nonce;
+    h.sequence = pi.applied;
+    wire::MapDelete md;
+    md.ns = "author";
+    md.publisher_generation = 1;
+    md.key = "chest";
+    md.wire_id = 999999;
+    const auto bytes = wire::encode_map_delete(h, md);
+    w.srv.inbox[0].push(0x81, w.net.conns[0].sgen, wire::kMapDelete, bytes.data(), bytes.size());
+    w.net.settle();
+    CHECK_EQ(w.srv.changes[0].size(), n);
+    CHECK(q.row("chest"));
+    // u's player cannot: its server did not accept the map, so not its deletes
+    CHECK(u.row("chest") == nullptr);
+    CHECK(!u.receiver->player_delete("author", 1, "chest", 1, 103));
+    kmk_test::end("link.player_deletes: the game's Remove of a received marker removes it for that player only and tells its publisher");
 }
 
 void hosted_loopback() {  // route 2: the hosting player's own receiver, counted once with its Network row
@@ -1540,6 +1660,7 @@ int main(int argc, char** argv) {
     limits();
     error_rule();
     native_tooltip_per_player();
+    player_deletes_over_the_link();
     client_world_stop();
     bridge_rules();
     hello_backs_off();
