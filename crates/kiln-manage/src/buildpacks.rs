@@ -1,4 +1,4 @@
-//! Data-only build packs (docs/kiln/build-packs.md, since 0.2.0-dev.32.14): what a new game build needs that is data
+//! Data-only build packs (docs/kiln/build-packs.md, since 0.2.0-dev.32.15): what a new game build needs that is data
 //! (its build record, the definitions overlay, its regmap record and engine profile), which Kiln's release session
 //! publishes at <https://frostdev.io/kiln/downloads/packs/> while no Kiln release has that data yet.
 //!
@@ -214,7 +214,7 @@ pub fn installed(game: &Path) -> Vec<Installed> {
     out
 }
 
-/// A pack the last sync removed, and why (what the launcher and kilnctl say).
+/// A pack Kiln withdrew that the last sync removed, and the index's reason (what the launcher shows).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Removed {
@@ -234,7 +234,8 @@ pub struct SyncReport {
     /// The pack for this exe that was there already (the newest the index has for it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
-    /// The packs this sync removed: withdrawn by Kiln, or made for another Kiln than the installed one.
+    /// The packs Kiln withdrew that this sync removed, with the index's reason (what players are shown). A pack made
+    /// for another Kiln than the installed one is removed too, with a line only.
     #[serde(default)]
     pub removed: Vec<Removed>,
     /// One line per step, for the log.
@@ -275,13 +276,15 @@ fn remove_pack(p: &Installed, reason: &str) -> Result<()> {
 }
 
 /// The withdrawals: every installed pack the index lists as withdrawn, or made for another Kiln than `kiln`, is removed.
+/// Only a withdrawal goes into `report.removed` (what players are shown, with the index's reason); a pack made for
+/// another Kiln is the normal end of a pack after a Kiln update and is one log line.
 pub fn apply_withdrawals(game: &Path, index: &[Entry], kiln: &str, report: &mut SyncReport) {
     for p in installed(game) {
         let Ok(mine) = &p.entry else { continue };
-        let why = if let Some(e) = index.iter().find(|e| e.id == mine.id && e.withdrawn) {
-            format!("withdrawn by Kiln: {}", e.reason)
+        let (why, shown) = if let Some(e) = index.iter().find(|e| e.id == mine.id && e.withdrawn) {
+            (format!("withdrawn by Kiln: {}", e.reason), Some(e.reason.clone()))
         } else if !mine.fits(kiln) {
-            format!("made for Kiln {} .. {}; this is Kiln {kiln}", mine.kiln_min, mine.kiln_max)
+            (format!("made for Kiln {} .. {}; this is Kiln {kiln}", mine.kiln_min, mine.kiln_max), None)
         } else {
             continue;
         };
@@ -289,7 +292,9 @@ pub fn apply_withdrawals(game: &Path, index: &[Entry], kiln: &str, report: &mut 
             Ok(()) => report.lines.push(format!("removed build pack {}: {why}", mine.id)),
             Err(e) => report.lines.push(format!("build pack {} is marked withdrawn ({why}); its folder could not be removed yet: {}", mine.id, e.message)),
         }
-        report.removed.push(Removed { id: mine.id.clone(), reason: why });
+        if let Some(reason) = shown {
+            report.removed.push(Removed { id: mine.id.clone(), reason });
+        }
     }
 }
 
@@ -451,6 +456,12 @@ pub fn sync(client: &Client, t: &Target, now: &str) -> Result<SyncReport> {
 #[cfg(feature = "zip")]
 fn fetch(client: &Client, t: &Target, now: &str, report: &mut SyncReport) -> Result<()> {
     let r = client.send(Request::get(INDEX_URL).header("Accept", "application/json").max_response(MAX_INDEX))?;
+    if r.status == 404 {
+        // no index on the host (none is published yet): nothing to install or withdraw, and no failure to retry soon;
+        // what is installed stays as it is, as after a failed read
+        report.lines.push("no build pack index is published yet: nothing to install or withdraw".into());
+        return Ok(());
+    }
     if r.status != 200 {
         return Err(Error::new(ErrorCode::Network, format!("the build pack index answered {}", r.status)));
     }
@@ -482,7 +493,12 @@ fn fetch(client: &Client, t: &Target, now: &str, report: &mut SyncReport) -> Res
     Ok(())
 }
 
+/// `kiln/packs/.sync.json`, only where a pack was ever installed (the folder is there): a sync that finds nothing to
+/// do makes no folder in a game that never had a pack.
 fn write_report(game: &Path, report: &SyncReport) {
+    if !game.join(PACKS_DIR).is_dir() {
+        return;
+    }
     let p = game.join(PACKS_DIR).join(SYNC_FILE);
     if let Ok(b) = serde_json::to_vec_pretty(report) {
         let _ = crate::util::write_atomic(&p, &b);
@@ -507,7 +523,7 @@ pub struct PackNote {
     /// Its build record says verified.
     #[serde(default)]
     pub verified: bool,
-    /// What the last sync removed, and why.
+    /// The packs Kiln withdrew that the last sync removed, with the index's reason.
     #[serde(default)]
     pub removed: Vec<Removed>,
     /// When the index was last read.
@@ -522,14 +538,58 @@ fn stamp_day(version: &str) -> Option<String> {
     (d.bytes().all(|b| b.is_ascii_digit()) && s.as_bytes().get(8).is_none_or(|&c| c == b'.')).then(|| d.to_string())
 }
 
-/// The installed pack the core would use for the exe (native/core/src/packs.cpp select, its overlay load aside): one
-/// installed from an index entry that is not withdrawn, for this exe and Kiln `kiln`, whose manifest is the entry's
-/// and lists the record, which is there; the newest such. None when this Kiln's own record of the exe is verified, or
-/// is there unverified and the pack was not made on a later day than the Kiln build (`kiln`'s "+YYYYMMDD").
+/// Whether the files of an installed pack that the core reads for the exe are the ones its manifest lists, as
+/// packs.cpp check_pack has them: the record (which must be listed), the side's overlay, the exe's regmap record and
+/// the side's engine profiles, each on an allowed path with the listed size and sha256; and none of the last three is
+/// there unlisted.
+fn files_as_listed(dir: &Path, manifest: &Value, side: &str, sha256: &str) -> bool {
+    let record = format!("sigdb/builds/{side}/{sha256}.json");
+    let overlay = format!("sigdb/overlay/{side}.json");
+    let regmap = format!("regmap/{side}/{sha256}.json");
+    let engine = format!("sigdb/engine/{side}/");
+    let Some(files) = manifest.get("files").and_then(Value::as_array).filter(|f| f.len() <= MAX_FILES) else { return false };
+    let mut listed: Vec<&str> = Vec::new();
+    for f in files {
+        let Some(path) = f.get("path").and_then(Value::as_str) else { return false };
+        if !allowed_path(path) || path == MANIFEST {
+            return false;
+        }
+        listed.push(path);
+        if path != record && path != overlay && path != regmap && !path.starts_with(&engine) {
+            continue;
+        }
+        let ok = std::fs::symlink_metadata(dir.join(path)).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE)
+            && std::fs::read(dir.join(path)).is_ok_and(|b| {
+                f.get("size").and_then(Value::as_u64) == Some(b.len() as u64)
+                    && f.get("sha256").and_then(Value::as_str) == Some(crate::hash::sha256_hex(&b).as_str())
+            });
+        if !ok {
+            return false;
+        }
+    }
+    if !listed.contains(&record.as_str()) {
+        return false;
+    }
+    let unlisted = |rel: &str| !listed.contains(&rel) && std::fs::symlink_metadata(dir.join(rel)).is_ok();
+    if unlisted(&overlay) || unlisted(&regmap) {
+        return false;
+    }
+    std::fs::read_dir(dir.join(&engine)).into_iter().flatten().flatten()
+        .all(|e| listed.contains(&format!("{engine}{}", e.file_name().to_string_lossy()).as_str()))
+}
+
+/// The installed pack the core would use for the exe (native/core/src/packs.cpp select, its overlay load and its
+/// one-key-once JSON reading aside): one installed from an index entry that is not withdrawn, for this exe and Kiln
+/// `kiln`, whose manifest is the entry's and whose files the core reads are the manifest's ([`files_as_listed`]), with a
+/// record of this exe; the newest such. None when this Kiln's own record of the exe is verified (as the core and
+/// [`crate::direct::known_in_game`] read it), or is there unverified and the pack was not made on a later day than the
+/// Kiln build (`kiln`'s "+YYYYMMDD").
 pub fn standing_in(game: &Path, side: &str, sha256: &str, kiln: &str) -> Option<(Entry, bool)> {
     let release = game.join("kiln/sigdb/builds").join(side).join(format!("{sha256}.json"));
     let own = std::fs::read(&release).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-    if own.as_ref().is_some_and(|v| v.get("verified").and_then(Value::as_bool) == Some(true)) {
+    let names = |v: &Value| v.get("sha256").and_then(Value::as_str) == Some(sha256)
+        && v.get("side").is_none_or(|s| s.as_str() == Some(side));
+    if own.as_ref().is_some_and(|v| names(v) && v.get("verified").and_then(Value::as_bool) == Some(true)) {
         return None;
     }
     let mut best: Option<(Entry, bool)> = None;
@@ -542,9 +602,13 @@ pub fn standing_in(game: &Path, side: &str, sha256: &str, kiln: &str) -> Option<
         if crate::hash::sha256_hex(&m) != e.manifest_sha256 {
             continue;
         }
+        let Ok(manifest) = serde_json::from_slice::<Value>(&m) else { continue };
+        if !files_as_listed(&p.dir, &manifest, side, sha256) {
+            continue;
+        }
         let rel = format!("sigdb/builds/{side}/{sha256}.json");
         let Some(rec) = std::fs::read(p.dir.join(&rel)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
-        if rec.get("sha256").and_then(Value::as_str) != Some(sha256) {
+        if !names(&rec) {
             continue;
         }
         let verified = rec.get("verified").and_then(Value::as_bool) == Some(true);
@@ -649,7 +713,9 @@ fn identity(bytes: &[u8]) -> Option<(String, String, Option<u64>, Option<u64>)> 
 }
 
 /// The profiles in a catalog folder (`deep`: and its subfolders, ShroudForge's mod-profiles aside) that are of the exe
-/// `sha256` for `target`, sorted. Any timestamp and size: one exe is one exe.
+/// `sha256` for `target`, sorted. Any timestamp and size: one exe is one exe. A catalog of more than [`MAX_CATALOG`]
+/// entries is not read to the end: the answer is then the folder itself, as if it had a profile of the exe (a pack's is
+/// kept aside rather than risk a second one).
 fn naming(dir: &Path, deep: bool, target: &str, sha256: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut todo = vec![(dir.to_path_buf(), 0usize)];
@@ -659,7 +725,7 @@ fn naming(dir: &Path, deep: bool, target: &str, sha256: &str) -> Vec<PathBuf> {
         for e in rd.flatten() {
             seen += 1;
             if seen > MAX_CATALOG {
-                break;
+                return vec![dir.to_path_buf()];
             }
             let name = e.file_name().to_string_lossy().into_owned();
             let Ok(ft) = e.file_type() else { continue };
@@ -760,7 +826,11 @@ pub fn land(game: &Path, side: &str, sha256: &str, kiln: &str) -> Vec<String> {
                         ledger.push(l);
                     }
                 }
-                lines.push(format!("kept aside the engine profile of build pack {id} for {catalog}: {shown} is this exe's profile there already (a pack never adds a second)"));
+                if o == root {
+                    lines.push(format!("kept aside the engine profile of build pack {id} for {catalog}: {shown} has over {MAX_CATALOG} entries, too many to check for a profile of this exe"));
+                } else {
+                    lines.push(format!("kept aside the engine profile of build pack {id} for {catalog}: {shown} is this exe's profile there already (a pack never adds a second)"));
+                }
                 continue;
             }
             if mine.is_none() && std::fs::symlink_metadata(&path).is_ok() {
@@ -812,6 +882,20 @@ pub fn unland_all(game: &Path) -> Vec<String> {
         lines.push(format!("the list of landed engine profiles could not be written: {}", e.message));
     }
     lines
+}
+
+/// Removes `kiln/packs` (every installed pack, the sync report and the landing list) when Kiln is uninstalled; call
+/// [`unland_all`] first. A packs folder that is a link is only unlinked, never followed (`remove_dir_all`). A warning
+/// when it could not be removed (nothing else depends on it: a pack is never used without a Kiln install that fits it).
+pub fn remove_all(game: &Path) -> Option<String> {
+    let dir = game.join(PACKS_DIR);
+    let meta = std::fs::symlink_metadata(&dir).ok()?;
+    let gone = if meta.is_file() { std::fs::remove_file(&dir) } else { std::fs::remove_dir_all(&dir) };
+    match gone {
+        Ok(()) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(format!("Kiln's build packs in {} could not be removed: {e}", dir.display())),
+    }
 }
 
 #[cfg(all(test, feature = "zip"))]
@@ -922,6 +1006,61 @@ mod tests {
     }
 
     #[test]
+    fn no_index_published_yet_is_quiet_and_changes_nothing() {
+        // today's state: frostdev.io has no index. One line, no error (no retry storm), no folder made in the game
+        let game = scratch("no-index");
+        let t = FakeTransport::new();
+        t.reply(Method::Get, INDEX_URL, Reply::status(404));
+        let r = run(&t, &game).unwrap();
+        assert!(r.lines.iter().any(|l| l.contains("no build pack index is published yet")), "{:?}", r.lines);
+        assert!(r.installed.is_none() && r.removed.is_empty());
+        assert!(!game.join(PACKS_DIR).exists(), "no kiln/packs for a read that found nothing");
+        assert_eq!(t.sent().len(), 1, "the index only");
+        // with a pack installed, a missing index withdraws nothing: the pack keeps standing in
+        let (data, e) = pack("p", "2026-12-04T09:00:00Z", (KILN, KILN), &[]);
+        install_zip(&game, &entry(&e).unwrap(), &data, NOW).unwrap();
+        let t = FakeTransport::new();
+        t.reply(Method::Get, INDEX_URL, Reply::status(404));
+        run(&t, &game).unwrap();
+        assert!(standing_in(&game, "server", SHA, KILN).is_some());
+        // any other answer is an error (the caller tries again later), and changes nothing either
+        let t = FakeTransport::new();
+        t.reply(Method::Get, INDEX_URL, Reply::status(503));
+        assert!(run(&t, &game).unwrap_err().message.contains("503"));
+        assert!(standing_in(&game, "server", SHA, KILN).is_some());
+        let _ = std::fs::remove_dir_all(&game);
+    }
+
+    #[test]
+    fn a_pack_whose_files_are_not_the_manifests_does_not_stand_in() {
+        // the launcher's view follows the core's check_pack: a file the core reads that changed, or one the manifest
+        // does not list, and the pack is not used (nor its engine profile landed)
+        let regmap = format!("regmap/server/{SHA}.json");
+        let cases: [(&str, &dyn Fn(&Path)); 4] = [
+            ("record changed", &|d: &Path| std::fs::write(d.join(format!("sigdb/builds/server/{SHA}.json")),
+                json!({"sha256": SHA, "side": "server", "record": 2, "verified": true, "note": "edited by hand"}).to_string()).unwrap()),
+            ("regmap changed", &|d: &Path| std::fs::write(d.join(&regmap), b"{}").unwrap()),
+            ("unlisted overlay", &|d: &Path| {
+                std::fs::create_dir_all(d.join("sigdb/overlay")).unwrap();
+                std::fs::write(d.join("sigdb/overlay/server.json"), b"{}").unwrap()
+            }),
+            ("unlisted engine profile", &|d: &Path| {
+                std::fs::create_dir_all(d.join("sigdb/engine/server")).unwrap();
+                std::fs::write(d.join("sigdb/engine/server/1.json"), b"{}").unwrap()
+            }),
+        ];
+        for (what, spoil) in cases {
+            let game = scratch("spoiled");
+            let (data, e) = pack("p", "2026-12-04T09:00:00Z", (KILN, KILN), &[]);
+            install_zip(&game, &entry(&e).unwrap(), &data, NOW).unwrap();
+            assert!(standing_in(&game, "server", SHA, KILN).is_some(), "{what}: as installed");
+            spoil(&game.join("kiln/packs/p"));
+            assert!(standing_in(&game, "server", SHA, KILN).is_none(), "{what}");
+            let _ = std::fs::remove_dir_all(&game);
+        }
+    }
+
+    #[test]
     fn withdrawn_packs_and_packs_of_another_kiln_are_removed() {
         let game = scratch("withdraw");
         let (a, ea) = pack("p-a", "2026-12-04T09:00:00Z", (KILN, KILN), &[]);
@@ -935,12 +1074,13 @@ mod tests {
         t.reply(Method::Get, INDEX_URL, Reply::json(200, &index(&[&wa, &eb])));
         let r = run(&t, &game).unwrap();
         assert!(!game.join("kiln/packs/p-a").exists() && !game.join("kiln/packs/p-b").exists());
-        assert_eq!(r.removed.len(), 2);
-        assert!(r.removed.iter().any(|x| x.id == "p-a" && x.reason.contains("it held a wrong record")));
-        assert!(r.removed.iter().any(|x| x.id == "p-b" && x.reason.contains("made for Kiln")));
+        // players are shown the withdrawal with the index's reason; a pack of another Kiln (the normal end of a pack
+        // after a Kiln update) is a log line only
+        assert_eq!(r.removed, vec![Removed { id: "p-a".into(), reason: "it held a wrong record".into() }], "{:?}", r.lines);
+        assert!(r.lines.iter().any(|l| l.contains("p-b") && l.contains("made for Kiln")), "{:?}", r.lines);
         assert!(r.installed.is_none(), "a withdrawn pack is never installed again");
         let n = note(&game, "server", SHA, Some(KILN)).unwrap();
-        assert!(n.used.is_none() && n.removed.len() == 2 && n.checked.as_deref() == Some(NOW), "{n:?}");
+        assert!(n.used.is_none() && n.removed.len() == 1 && n.checked.as_deref() == Some(NOW), "{n:?}");
         let _ = std::fs::remove_dir_all(&game);
     }
 
@@ -1106,6 +1246,23 @@ mod tests {
         assert_eq!(profiles_of(&sf, SHA), vec![sf.join("enshrouded/server/sf-own.json")]);
         assert!(engine.join("26430253.json").is_file() && sf.join("enshrouded/server/26430253.json").is_file());
         assert!(landed(&game).is_empty());
+        let _ = std::fs::remove_dir_all(&game);
+    }
+
+    #[test]
+    fn a_catalog_too_big_to_read_through_gets_no_pack_profile() {
+        // over MAX_CATALOG entries Kiln can't tell whether the exe has a profile there: the pack's is kept aside
+        let game = scratch("engine-big");
+        let engine = game.join("kiln/sigdb/engine/server");
+        std::fs::create_dir_all(&engine).unwrap();
+        for i in 0..=MAX_CATALOG {
+            std::fs::write(engine.join(format!("x{i}.txt")), b"").unwrap();
+        }
+        let (a, ea) = pack("p-a", "2026-12-04T09:00:00Z", (KILN, KILN), &[("sigdb/engine/server/12345679.json", &profile(SHA, "a"))]);
+        install_zip(&game, &entry(&ea).unwrap(), &a, NOW).unwrap();
+        let lines = land(&game, "server", SHA, KILN);
+        assert!(!engine.join("12345679.json").exists() && landed(&game).is_empty(), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("kept aside")), "{lines:?}");
         let _ = std::fs::remove_dir_all(&game);
     }
 

@@ -690,7 +690,7 @@ pub struct BuildCheck {
     /// runtime the launcher would install).
     pub from: String,
     pub policy: crate::config::BuildPolicy,
-    /// (since 0.2.0-dev.32.14) the build packs of this exe (docs/kiln/build-packs.md): the installed one that stands in
+    /// (since 0.2.0-dev.32.15) the build packs of this exe (docs/kiln/build-packs.md): the installed one that stands in
     /// for Kiln's data of it (`known` is then its record's verified, `from` "pack") and what the last index read removed.
     /// Left out when there is neither.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1,4 +1,4 @@
-//! `kilnctl build-packs <name>`: data-only build packs (docs/kiln/build-packs.md, since 0.2.0-dev.32.14) of an
+//! `kilnctl build-packs <name>`: data-only build packs (docs/kiln/build-packs.md, since 0.2.0-dev.32.15) of an
 //! instance's server: reads the index on frostdev.io, removes the packs Kiln withdrew (or made for another Kiln), and
 //! installs the pack for the server exe when the instance's Kiln has no verified record of it
 //! (kiln_manage::buildpacks::sync). `kilnctl start` does the same first; a failure there is one line and the start
@@ -28,15 +28,16 @@ pub fn sync_with(inst: &Instance, transport: &dyn kiln_manage::net::Transport, p
     Ok(r)
 }
 
+/// `connect` to reach frostdev.io, the whole exchange at most `total`.
 #[cfg(feature = "crucible")]
-fn transport() -> kiln_manage::net::UreqTransport {
-    kiln_manage::net::UreqTransport::with_timeouts(std::time::Duration::from_secs(15), std::time::Duration::from_secs(60))
+fn transport(connect: u64, total: u64) -> kiln_manage::net::UreqTransport {
+    kiln_manage::net::UreqTransport::with_timeouts(std::time::Duration::from_secs(connect), std::time::Duration::from_secs(total))
 }
 
-/// `kilnctl build-packs <name>`: exit 0 when the index was read (an error otherwise).
+/// `kilnctl build-packs <name>`: exit 0 when the index was read or none is published yet (an error otherwise).
 #[cfg(feature = "crucible")]
 pub fn run(inst: &Instance) -> Result<i32> {
-    sync_with(inst, &transport(), "build packs: ")?;
+    sync_with(inst, &transport(15, 60), "build packs: ")?;
     Ok(0)
 }
 
@@ -45,12 +46,15 @@ pub fn run(_inst: &Instance) -> Result<i32> {
     anyhow::bail!("this kilnctl was built without an https client (feature crucible): it cannot read the build pack index")
 }
 
-/// Before a start: one sync; any failure is one line and the start goes on. (Unix: kilnctl starts its Wine servers
-/// there only.)
+/// Before a start: one sync with short bounds (5 s to reach frostdev.io, 30 s in all), so an unreachable host holds
+/// the start up a few seconds at most; any failure is one line and the start goes on. A folder without Kiln is not
+/// asked about. (Unix: kilnctl starts its Wine servers there only.)
 #[cfg_attr(not(unix), allow(dead_code))]
 pub fn before_start(inst: &Instance) {
     #[cfg(feature = "crucible")]
-    if let Err(e) = sync_with(inst, &transport(), "build packs: ") {
+    if matches!(kiln_manage::install::read_receipt(&inst.dir), Ok(Some(_)))
+        && let Err(e) = sync_with(inst, &transport(5, 30), "build packs: ")
+    {
         println!("build packs: not checked ({e:#}); starting with what is installed");
     }
     #[cfg(not(feature = "crucible"))]

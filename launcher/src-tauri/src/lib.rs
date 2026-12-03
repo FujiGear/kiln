@@ -531,8 +531,8 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
     supervise::begin(app.clone());
     let shipped = app.clone();
     std::thread::spawn(move || commands::runtime::import_shipped(&shipped));
-    // (0.2.0-dev.32.14) data-only build packs of the game folders this launcher knows: after 20 s, then every two hours
-    // and whenever a folder's exe or Kiln changes (buildpacks.rs)
+    // (0.2.0-dev.32.15) data-only build packs of the game folders this launcher knows: after 20 s, then every two hours
+    // and whenever a folder's exe or Kiln changes; a failed read waits longer each time (buildpacks.rs)
     buildpacks::start();
     // kiln://last-server comes from the modpack watcher (commands/modpack.rs)
     commands::modpack::watch_last_server(app);

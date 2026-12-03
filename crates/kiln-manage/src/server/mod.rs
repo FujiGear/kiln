@@ -63,7 +63,7 @@ pub struct ServerStatus {
     pub installed: Option<String>,
     pub boot: Option<BootJson>,
     pub endpoint: Option<crate::admin::protocol::Endpoint>,
-    /// (since 0.2.0-dev.32.14) the build packs of the server's exe (docs/kiln/build-packs.md): the installed pack that
+    /// (since 0.2.0-dev.32.15) the build packs of the server's exe (docs/kiln/build-packs.md): the installed pack that
     /// stands in for Kiln's data of it and what the last index read removed (`buildpacks::note`); None for none, and for
     /// a remote server.
     #[serde(default, skip_serializing_if = "Option::is_none")]

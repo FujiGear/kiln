@@ -813,7 +813,7 @@ fn install_report_adding(dirs: &DataDirs, install: &GameInstall, bundle: &Path, 
     std::fs::create_dir_all(&kiln).map_err(io_at(&kiln, "creating"))?;
     clean_stale_staging(&kiln);
     // engine profiles a build pack landed in Kiln's catalogs go first, so the release never meets one as a foreign
-    // file, and come back after it when the pack still stands in (buildpacks::land; since 0.2.0-dev.32.14)
+    // file, and come back after it when the pack still stands in (buildpacks::land; since 0.2.0-dev.32.15)
     for l in crate::buildpacks::unland_all(game_dir) { progress.report(None, &l); }
     let staging = kiln.join(format!(".staging-{}", rand_suffix()?));
     let result = install_staged(dirs, install, bundle, bundle_sha.as_deref(), &manifest, &choice, &files, old, options, &staging, progress);
@@ -1400,7 +1400,7 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
         refuse_symlinks(game_dir, p)?;
     }
     let _lock = InstallLock::take(game_dir)?;
-    // engine profiles a build pack landed go with Kiln (since 0.2.0-dev.32.14)
+    // engine profiles a build pack landed go with Kiln (since 0.2.0-dev.32.15)
     for l in crate::buildpacks::unland_all(game_dir) { progress.report(None, &l); }
     // The oldest record per path is the original (an upgrade may add newer ones). Check every restore source first:
     // nothing is removed when an original cannot come back.
@@ -1546,6 +1546,12 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
     }
     let chain_dir = game_dir.join(crate::paths::game::CHAIN_DIR);
     let _ = std::fs::remove_dir(&chain_dir);
+    // build packs (since 0.2.0-dev.32.15): Kiln's downloaded data for the game build, no player data; they go with
+    // Kiln, so a later install never starts with a pack of this one (their engine profiles went first, unland_all)
+    if let Some(warning) = crate::buildpacks::remove_all(game_dir) {
+        progress.report(None, &warning);
+        report.warnings.push(warning);
+    }
     let receipt_path = game_dir.join(crate::paths::game::RECEIPT);
     std::fs::remove_file(&receipt_path).map_err(io_at(&receipt_path, "removing"))?;
     // (a refused kiln-mode activation, as settling left it, goes with Kiln as a deactivation removes it:

@@ -141,8 +141,6 @@ pub(super) fn read_last_start(capture: &Path, dir: &Path) -> Option<u64> {
     (saved.dir == dir).then_some(saved.duration_s)
 }
 
-/// Kiln in a server folder: its install receipt's runtime version, else the version of a Kiln proxy put there without
-/// the installer (a deploy script; `"unknown"` when the proxy names none). None: no Kiln.
 /// The build packs of a server folder's exe (only when it has a packs folder: the status runs every few seconds; the
 /// exe's sha256 is remembered while the file is unchanged).
 fn pack_note(dir: &Path) -> Option<crate::buildpacks::PackNote> {
@@ -154,6 +152,8 @@ fn pack_note(dir: &Path) -> Option<crate::buildpacks::PackNote> {
     crate::buildpacks::note(dir, "server", &sha, kiln.as_deref())
 }
 
+/// Kiln in a server folder: its install receipt's runtime version, else the version of a Kiln proxy put there without
+/// the installer (a deploy script; `"unknown"` when the proxy names none). None: no Kiln.
 pub fn installed_kiln(dir: &Path) -> Option<String> {
     if let Ok(Some(r)) = crate::install::read_receipt(dir) {
         return Some(r.runtime.version);
