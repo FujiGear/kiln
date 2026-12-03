@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.41): part 3 of 4
+# Native ABI rows (mod API 0.2.42): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -100,7 +100,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.path_retire` @48 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.ray_voxels_by` @56 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
 - kiln_queries.h `KilnQueriesApi.entities_by` @64 `0.2.33`
-- kiln_queries.h `KilnQueriesApi.water` @72 `upcoming` — since 0.2.0-dev.32.14.
+- kiln_queries.h `KilnQueriesApi.water` @72 `0.2.42` — since 0.2.0-dev.32.14.
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
@@ -148,7 +148,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 304 bytes
+### KilnRenderApi — 248 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -170,22 +170,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.text_styled` @152 `0.2.35` — styled text (v4, since 0.2.0-dev.32.2; inside a frame callback) ---- Check header.size >=...
 - kiln_render.h `KilnRenderApi.outline_shape` @160 `0.2.41` — mesh shapes (v5, since 0.2.0-dev.32.13; any thread) ---- Check header.size >= offsetof(KilnRenderApi...
 - kiln_render.h `KilnRenderApi.outline_shape_status` @168 `0.2.41`
-- kiln_render.h `KilnRenderApi.image_quad` @176 `upcoming` — v6 (since 0.2.0-dev.32.14; check header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*))...
-- kiln_render.h `KilnRenderApi.texture_create` @184 `upcoming`
-- kiln_render.h `KilnRenderApi.texture_capture` @192 `upcoming`
-- kiln_render.h `KilnRenderApi.texture_info` @200 `upcoming`
-- kiln_render.h `KilnRenderApi.texture_image` @208 `upcoming`
-- kiln_render.h `KilnRenderApi.texture_read` @216 `upcoming`
-- kiln_render.h `KilnRenderApi.texture_release` @224 `upcoming`
-- kiln_render.h `KilnRenderApi.texture_clear` @232 `upcoming`
-- kiln_render.h `KilnRenderApi.texture_status` @240 `upcoming`
-- kiln_render.h `KilnRenderApi.faces_create` @248 `upcoming` — v7 (since 0.2.0-dev.32.16; check header.size >= offsetof(KilnRenderApi, faces_status) + sizeof(void*))...
-- kiln_render.h `KilnRenderApi.faces_set` @256 `upcoming`
-- kiln_render.h `KilnRenderApi.faces_options` @264 `upcoming`
-- kiln_render.h `KilnRenderApi.faces_info` @272 `upcoming`
-- kiln_render.h `KilnRenderApi.faces_release` @280 `upcoming`
-- kiln_render.h `KilnRenderApi.faces_clear` @288 `upcoming`
-- kiln_render.h `KilnRenderApi.faces_status` @296 `upcoming`
+- kiln_render.h `KilnRenderApi.image_quad` @176 `0.2.42` — v6 (since 0.2.0-dev.32.14; check header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*))...
+- kiln_render.h `KilnRenderApi.texture_create` @184 `0.2.42`
+- kiln_render.h `KilnRenderApi.texture_capture` @192 `0.2.42`
+- kiln_render.h `KilnRenderApi.texture_info` @200 `0.2.42`
+- kiln_render.h `KilnRenderApi.texture_image` @208 `0.2.42`
+- kiln_render.h `KilnRenderApi.texture_read` @216 `0.2.42`
+- kiln_render.h `KilnRenderApi.texture_release` @224 `0.2.42`
+- kiln_render.h `KilnRenderApi.texture_clear` @232 `0.2.42`
+- kiln_render.h `KilnRenderApi.texture_status` @240 `0.2.42`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
@@ -290,10 +283,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_skills_canvas.h — service `kiln.skills.canvas`
 ### KilnSkillsCanvasApi — 40 bytes
-- kiln_skills_canvas.h `KilnSkillsCanvasApi.state` @8 `upcoming`
-- kiln_skills_canvas.h `KilnSkillsCanvasApi.nodes` @16 `upcoming`
-- kiln_skills_canvas.h `KilnSkillsCanvasApi.glide` @24 `upcoming`
-- kiln_skills_canvas.h `KilnSkillsCanvasApi.cancel` @32 `upcoming`
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.state` @8 `0.2.42`
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.nodes` @16 `0.2.42`
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.glide` @24 `0.2.42`
+- kiln_skills_canvas.h `KilnSkillsCanvasApi.cancel` @32 `0.2.42`
 
 ## services/kiln_skills_client.h — service `kiln.skills.client`
 ### KilnSkillsClientApi — 32 bytes
