@@ -426,7 +426,7 @@ constexpr bool guard_exit(Guard& g) {
 // global focus (useGlobalFocus: the scroll view's end looks the focused frame up in the UI's global focus instead of
 // in its own builder's scope, and auto-scrolling brings it into view when it changes) and the scroll keys.
 //
-// Since 0.2.0-dev.32.14 no field of the two blocks is compiled in. The game's recipe-info list (InfoScroller) fills
+// Since 0.2.0-dev.32.16 no field of the two blocks is compiled in. The game's recipe-info list (InfoScroller) fills
 // both blocks in its stack frame exactly as Kiln does; sigdb's @ui/InfoScroller.scrollbar captures the frame slot of
 // each of its stores (ui/list.*), and a field is its store's slot minus its block's slot. The blocks' sizes come from
 // the game's code too: ScrollParamsInit's last store (ui/params.tail) and the list's copy of the scrollbar block into
@@ -520,7 +520,7 @@ inline void style_params(uint8_t* params, uint8_t* bar, const uint8_t* cfg, cons
 // ---- the frame builders and the scroll layout Kiln gives the game's calls ----
 // A frame builder (UiVStack's, and the scroll layout's outer frame at its start) holds its layout node; the game's
 // calls write the builder up to UiVStack's last store and the scroll layout up to ScrollLayoutBegin's last store
-// (sigdb ui/frame.node, ui/frame.tail, ui/scroll.layout_tail; since 0.2.0-dev.32.14, no compiled-in +8 or sizes).
+// (sigdb ui/frame.node, ui/frame.tail, ui/scroll.layout_tail; since 0.2.0-dev.32.16, no compiled-in +8 or sizes).
 struct FrameLayout {
     size_t node = 0;          // the node pointer in a frame builder
     size_t builder_size = 0;  // a frame builder's bytes

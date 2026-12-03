@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
     CHECK(follow_xhl(true, true, 1) && follow_xhl(true, true, 6) && follow_xhl(true, true, -1));
     CHECK(follow_xhl(true, false, 0));
 
-    // the footer's window call: the sigdb symbol ui/MainMenuFooterWindowCall (since 0.2.0-dev.32.14; no offset in Kiln).
+    // the footer's window call: the sigdb symbol ui/MainMenuFooterWindowCall (since 0.2.0-dev.32.16; no offset in Kiln).
     // Its pattern is ui/MainMenuFooter's and its offset that pattern's last token, the function's first call's E8: the
     // call 0.2.0-dev.32.13 compiled in at +0x4b, on every build the function's pattern matches.
     if (argc > 1) {

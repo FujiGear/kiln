@@ -444,7 +444,7 @@ bool footer_install() {
         return false;
     }
     // the fields lie inside the game's text object at rbp+footer.text, and Kiln's room holds the object (since
-    // 0.2.0-dev.32.14 its size is the two lines' slots apart, not a number of Kiln's: 0x150 on 26430625..27093864)
+    // 0.2.0-dev.32.16 its size is the two lines' slots apart, not a number of Kiln's: 0x150 on 26430625..27093864)
     const int64_t fields[] = {N.node, N.shown, N.color, N.flags, N.bits, N.color2, N.flags2, N.size};
     if (!menu_footer::text_object_size(N.text, N.text_next, fields, sizeof fields / sizeof *fields, kTextRoom)) {
         logf(KILN_LOG_WARN, "ui: the main menu's footer has no Kiln line: the text object's fields are not where expected, or "

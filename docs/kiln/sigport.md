@@ -602,7 +602,7 @@ running build**.
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
 
-Since **0.2.0-dev.32.14**, the scrolling pause menu (`ui.menu_scroll`, `client.d/ui.json`) takes the layout of the
+Since **0.2.0-dev.32.16**, the scrolling pause menu (`ui.menu_scroll`, `client.d/ui.json`) takes the layout of the
 blocks it fills from the game's own list scroll view: `@ui/InfoScroller.scrollbar` captures the frame slots where the
 recipe-info list builds its scroll parameters and scrollbar (`ui/list.*`; each field is its store's slot minus its
 block's slot), `@ui/ScrollParamsInit.end` and the bar copy's last store give the two blocks' sizes, and

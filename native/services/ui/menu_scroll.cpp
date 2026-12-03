@@ -81,7 +81,7 @@ constexpr uint16_t kColumnAlign = 0x0201;  // what the builder gives the column 
 // Storage the game's calls fill (UI thread only; one pause menu at a time), with room to spare: what the build's code
 // writes (26430625 to 27093864: the layout up to +0x468, the parameters 0x104 bytes, the scrollbar 0xc0, a frame
 // builder 0x23) is captured per build and checked to fit before any hook goes in (scroll_install; since
-// 0.2.0-dev.32.14, sizes the game's code shows, not compiled in).
+// 0.2.0-dev.32.16, sizes the game's code shows, not compiled in).
 constexpr size_t kLayoutRoom = 0x800;   // kiln-game-value: sigdb ui/scroll.layout_tail (checked to fit at install)
 constexpr size_t kParamsRoom = 0x200;   // kiln-game-value: sigdb ui/params.tail (checked to fit at install)
 constexpr size_t kBarRoom = 0x100;      // kiln-game-value: sigdb ui/list.bar_copy_tail (checked to fit at install)
@@ -571,7 +571,7 @@ bool scroll_install(bool system_menu_hooked) {
                     fn("ui/UiVStack", &F.vstack) && fn("ui/UiFrameEnd", &F.frame_end) && fn("ui/UiNodeAlign", &F.align) &&
                     fn("ui/UiNodeSize", &F.size) && fn("ui/UiNodeRect", &F.rect) && cst("ui/sysmenu.column", &F.column) &&
                     cst("ui/sysmenu.column_node", &F.column_node);
-    // the blocks the game's calls fill, read off the build (menu_scroll.h; since 0.2.0-dev.32.14): after the feature's
+    // the blocks the game's calls fill, read off the build (menu_scroll.h; since 0.2.0-dev.32.16): after the feature's
     // own check above, so a capture sigdb could not find keeps sigdb's reason; here only values that do not fit
     const bool laid = ok && menu_scroll::resolve_frame_layout(cst, kBuilderRoom, kLayoutRoom, &F.frame) &&
                       menu_scroll::resolve_params_layout(cst, kParamsRoom, kBarRoom, &F.params);

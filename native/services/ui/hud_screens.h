@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui: which HUD screens the game shows with its chest-style transfer screen, the one that finds the other inventory
 // by play.target (PlayStateUi's switch sends StorageChest, CommerceProductChest and FactoryCrafting there; docs/re/game-ui.md
-// section 5). Since 0.2.0-dev.32.14 their numbers are keen::HudScreenType's names read from the build's reflection
+// section 5). Since 0.2.0-dev.32.16 their numbers are keen::HudScreenType's names read from the build's reflection
 // (kiln.types, game.cpp's game_ready), not numbers compiled into Kiln (0.2.0-dev.32.13: 22, 41, 28). A name the build
 // lacks (or no kiln.types) is no screen: Kiln.Ui reports that screen without its target entity. Plain logic, host-tested
 // by tests/hud_screens_test.cpp.

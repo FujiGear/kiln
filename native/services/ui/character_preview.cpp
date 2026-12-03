@@ -251,7 +251,7 @@ struct PreviewSites {
              texture_width = 0, texture_height = 0, texture_layers = 0, texture_type = 0, texture_format = 0,
              texture_samples = 0, texture_mips = 0, texture_usage = 0, texture_image = 0, format_max = 0;
     float degrees_to_radians = 0.0f;
-    // since 0.2.0-dev.32.14: the stock factory call's config and result and the stock target description, laid out as
+    // since 0.2.0-dev.32.16: the stock factory call's config and result and the stock target description, laid out as
     // this build's code lays them out (sigdb preview/factory.*, preview/target.*; character_preview_backend.h)
     kpreview::FactoryLayout factory_layout;
     kpreview::TargetLayout target_layout;
@@ -764,7 +764,7 @@ bool preview_backend_resolve(const KilnApi* api, kpreview::DescriptionConstants*
     if (s.owner_textures > 0x10000 || s.device_backend > 0x10000 || s.backend_vulkan + s.vulkan_device > 0x10000 ||
         !s.format_max || s.format_max > 0xff) return site_missing("the Vulkan texture layout");
     k->format_max = s.format_max;
-    // The stock factory call's and target description's layouts (since 0.2.0-dev.32.14 captured, not compiled in): after
+    // The stock factory call's and target description's layouts (since 0.2.0-dev.32.16 captured, not compiled in): after
     // the names above, so a capture sigdb could not find keeps its own reason; here only fields that do not fit.
     kpreview::FactorySlots fs;
     kpreview::TargetSlots ts;

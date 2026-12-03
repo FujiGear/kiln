@@ -116,13 +116,13 @@ inline Take take(bool ready, bool shown, int64_t mods, bool failed) {
 }
 
 // The footer's window call (window "LegalLine"), the function's first call, is the sigdb symbol
-// ui/MainMenuFooterWindowCall (since 0.2.0-dev.32.14; 0.2.0-dev.32.13 compiled in +0x4b): ui/MainMenuFooter's own
+// ui/MainMenuFooterWindowCall (since 0.2.0-dev.32.16; 0.2.0-dev.32.13 compiled in +0x4b): ui/MainMenuFooter's own
 // pattern, whose last byte is this call's E8 (tests/menu_footer_test.cpp reads both). It is no feature's input: without it
 // Kiln's copy keeps the game's window call. XHL-Core 2.1.0 patches this call too: its detour turns the window's input on
 // while its line can be clicked.
 
 // The game's text object (NativeTextLine's) in the footer's frame: `text` and `next` are the frame slots of the footer's
-// two lines (sigdb ui/footer.text, ui/footer.text_next; since 0.2.0-dev.32.14), so one object is next - text bytes. That
+// two lines (sigdb ui/footer.text, ui/footer.text_next; since 0.2.0-dev.32.16), so one object is next - text bytes. That
 // size when every field Kiln reads or writes there (8 bytes at most; frame slots too) lies inside it and Kiln's `room`
 // holds it, else 0 (the line stays off).
 inline size_t text_object_size(int64_t text, int64_t next, const int64_t* fields, size_t n, size_t room) {

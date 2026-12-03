@@ -69,7 +69,7 @@ e.Visible = false;       // hide for now; e.Text = "…" relabels; e.Dispose() r
   mods' entries, as dev.27 and dev.28 did. Begin and end sit at the column's own
   open and close in the game's builder (`native/services/ui/menu_scroll.h`). The blocks Kiln fills for the scroll
   view (its parameters, its scrollbar, the frame builders) are laid out as the game's own list scroll view lays them
-  out on the running build (since 0.2.0-dev.32.14, sigdb captures: `docs/kiln/sigport.md`, "Game values come from the
+  out on the running build (since 0.2.0-dev.32.16, sigdb captures: `docs/kiln/sigport.md`, "Game values come from the
   build"); a missing capture, or a block larger than Kiln's room for it, keeps scrolling off (`ui: the pause menu
   cannot scroll: ...` in kiln.log). A crash guard keeps
   `kiln/state/menu-scroll.trying` on the disk while Kiln's calls in the menu (the height frames, the scroll view) run

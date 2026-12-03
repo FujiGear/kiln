@@ -196,7 +196,7 @@ struct Raw {
 // The screens PlayStateUi's switch (0xc61135) sends to the chest-style transfer screen 0xb9d0f0, which finds the other
 // inventory by play.target: StorageChest (mode 0), CommerceProductChest (mode 1), FactoryCrafting (mode 2). Since
 // 0.2.0-dev.30 (kiln.ui.inventory's screen view: a chest's entity) for all three; before, the factory only. Since
-// 0.2.0-dev.32.14 their numbers come from the build's reflection by name (hud_screens.h; game_ready), published once.
+// 0.2.0-dev.32.16 their numbers come from the build's reflection by name (hud_screens.h; game_ready), published once.
 hud_screens::TargetScreens g_hud_targets;
 std::atomic<bool> g_hud_targets_read{false};
 bool target_screen(uint8_t hud) {

@@ -496,7 +496,7 @@
       ]
     },
     "@preview/StockTarget.contract": {
-      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py. Since 0.2.0-dev.32.14 the description's rbp slots are captured (preview/target.*): Kiln lays its description out as this call does and refuses a field outside its room.",
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py. Since 0.2.0-dev.32.16 the description's rbp slots are captured (preview/target.*): Kiln lays its description out as this call does and refuses a field outside its room.",
       "find": [
         {
           "scope": {
@@ -664,7 +664,7 @@
       ]
     },
     "@preview/ClientCreate.factory": {
-      "comment": "Step 2c: the stock factory call's config assembly (0x14084bd50+0x186..+0x1cb). Since 0.2.0-dev.32.14 the frame slots are captured (preview/factory.*): Kiln lays its config out as this call does (each field = its store's rsp slot minus the config's) and refuses a field outside its room.",
+      "comment": "Step 2c: the stock factory call's config assembly (0x14084bd50+0x186..+0x1cb). Since 0.2.0-dev.32.16 the frame slots are captured (preview/factory.*): Kiln lays its config out as this call does (each field = its store's rsp slot minus the config's) and refuses a field outside its room.",
       "find": [
         {
           "scope": {
@@ -676,7 +676,7 @@
       ]
     },
     "@preview/ClientCreate.result": {
-      "comment": "Since 0.2.0-dev.32.14: the stock factory call's result (rsp slot preview/factory.result): its status byte (0: made; 0x4f and others: the factory's refusal) and, on success, the instance it made.",
+      "comment": "Since 0.2.0-dev.32.16: the stock factory call's result (rsp slot preview/factory.result): its status byte (0: made; 0x4f and others: the factory's refusal) and, on success, the instance it made.",
       "find": [
         {
           "scope": {

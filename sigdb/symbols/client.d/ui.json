@@ -265,7 +265,7 @@
       ]
     },
     "@ui/InfoScroller.scrollbar": {
-      "comment": "The recipe-info list (InfoScroller, 0xbb5dba on 26430625, 0xbc117a on 27093864) fills a scroll parameter block and a scrollbar block in its frame exactly as ui.menu_scroll does: ScrollParamsInit, ScrollbarParamsInit, the bar's look from the UI config, its flags and sizes, the bar copied into the parameters, the scroll keys and useGlobalFocus. Since 0.2.0-dev.32.14 every store's frame slot is captured (ui/list.*: rbp-relative, so a field is its slot minus its block's slot, menu_scroll.h resolve_params_layout) and the copy's last store gives the bar's size; the bar's sizes (24.0, 24.0, 24.0, 20.0) and the UI config slot (UiApp+0xc8) stay the pattern's bytes. The tail (consumeInput 0, then the state lookup) tells it from the other focus-navigated list of the same shape, which sets one byte more.",
+      "comment": "The recipe-info list (InfoScroller, 0xbb5dba on 26430625, 0xbc117a on 27093864) fills a scroll parameter block and a scrollbar block in its frame exactly as ui.menu_scroll does: ScrollParamsInit, ScrollbarParamsInit, the bar's look from the UI config, its flags and sizes, the bar copied into the parameters, the scroll keys and useGlobalFocus. Since 0.2.0-dev.32.16 every store's frame slot is captured (ui/list.*: rbp-relative, so a field is its slot minus its block's slot, menu_scroll.h resolve_params_layout) and the copy's last store gives the bar's size; the bar's sizes (24.0, 24.0, 24.0, 20.0) and the UI config slot (UiApp+0xc8) stay the pattern's bytes. The tail (consumeInput 0, then the state lookup) tells it from the other focus-navigated list of the same shape, which sets one byte more.",
       "find": [
         {
           "pattern": "48 8D 8D {ui/list.params:s32} E8 {ui/ScrollParamsInit:rel32} 48 8D 8D {ui/list.bar:s32} E8 {ui/ScrollbarParamsInit:rel32} 48 8B 0D ?? ?? ?? ?? 4C 8D 0D ?? ?? ?? ?? C6 85 {ui/list.bar_flag_a:s32} 01 48 BA ?? ?? ?? ?? ?? ?? ?? ?? 41 B8 04 00 00 00 C7 44 24 20 01 00 00 00 48 8B 81 C8 00 00 00 0F 10 80 {ui/cfg.scrollbar_a:d32} 0F 11 85 {ui/list.bar_cfg_a:s32} 0F 10 88 {ui/cfg.scrollbar_a_hi:d32} 0F 11 8D {ui/list.bar_cfg_a_hi:s32} 48 8B 81 C8 00 00 00 0F 10 80 {ui/cfg.scrollbar_b:d32} 0F 11 85 {ui/list.bar_cfg_b:s32} 0F 10 88 {ui/cfg.scrollbar_b_hi:d32} C7 85 {ui/list.bar_size24_a:s32} 00 00 C0 41 C7 85 {ui/list.bar_size24_b:s32} 00 00 C0 41 0F 11 8D {ui/list.bar_cfg_b_hi:s32} C7 85 {ui/list.bar_size24_c:s32} 00 00 C0 41 C7 85 {ui/list.bar_size20:s32} 00 00 A0 41 48 8B 81 C8 00 00 00 48 8B 88 {ui/cfg.scrollbar_c:d32} 48 8D 85 {ui/list.bar:s32} 48 89 8D {ui/list.bar_cfg_c:s32} 48 8D 8D {ui/list.params_bar:s32} C6 85 {ui/list.bar_flag_b:s32} 01 0F 10 00 0F 10 48 10 0F 11 01 0F 10 40 20 0F 11 49 10 0F 10 48 30 0F 11 41 20 0F 10 40 40 0F 11 49 30 0F 10 48 50 0F 11 41 40 0F 10 40 60 0F 11 49 50 0F 10 88 80 00 00 00 0F 11 41 60 0F 10 40 70 0F 11 41 70 0F 10 80 90 00 00 00 0F 11 89 80 00 00 00 0F 10 88 A0 00 00 00 0F 11 81 90 00 00 00 0F 10 80 B0 00 00 00 0F 11 89 A0 00 00 00 0F 11 81 {ui/list.bar_copy_tail:d32} 48 8B 8D ?? ?? ?? ?? 80 8D {ui/list.hot_key_mask:s32} {ui/list.hot_keys:d8} C6 85 {ui/list.global_focus:s32} 01 C6 85 ?? ?? ?? ?? 00 E8"
@@ -287,7 +287,7 @@
       ]
     },
     "ui/MainMenuFooterWindowCall": {
-      "comment": "Since 0.2.0-dev.32.14: the footer's window call (window \"LegalLine\"), the function's first call: the E8 ui/MainMenuFooter's pattern ends with. menu_footer.cpp's copy sends it through Kiln's thunk (XHL-Core patches it too). Optional: no feature's input; without it the copy keeps the game's call.",
+      "comment": "Since 0.2.0-dev.32.16: the footer's window call (window \"LegalLine\"), the function's first call: the E8 ui/MainMenuFooter's pattern ends with. menu_footer.cpp's copy sends it through Kiln's thunk (XHL-Core patches it too). Optional: no feature's input; without it the copy keeps the game's call.",
       "find": [
         {
           "scope": {
@@ -300,7 +300,7 @@
       ]
     },
     "@ui/MainMenuFooter.next_line": {
-      "comment": "Since 0.2.0-dev.32.14: the footer's second text line, built right after the build-number line: the two text objects' frame slots (ui/footer.text, ui/footer.text_next) give the object's size, which menu_footer.cpp checks Kiln's fields and room against.",
+      "comment": "Since 0.2.0-dev.32.16: the footer's second text line, built right after the build-number line: the two text objects' frame slots (ui/footer.text, ui/footer.text_next) give the object's size, which menu_footer.cpp checks Kiln's fields and room against.",
       "find": [
         {
           "scope": {
@@ -324,7 +324,7 @@
       ]
     },
     "@ui/ScrollParamsInit.end": {
-      "comment": "Since 0.2.0-dev.32.14: ScrollParamsInit's last store, the default scrollbar block's last 16 bytes (movups [rbx+0xf4]): the parameter block is ui/params.tail + 16 bytes (0x104), which Kiln's storage must hold.",
+      "comment": "Since 0.2.0-dev.32.16: ScrollParamsInit's last store, the default scrollbar block's last 16 bytes (movups [rbx+0xf4]): the parameter block is ui/params.tail + 16 bytes (0x104), which Kiln's storage must hold.",
       "find": [
         {
           "scope": {
@@ -336,7 +336,7 @@
       ]
     },
     "@ui/UiVStack.frame": {
-      "comment": "Since 0.2.0-dev.32.14: UiVStack stores the new layout node in the builder (and reads it back) and ends the builder with a byte store: a frame builder's node pointer (ui/frame.node, with ScrollLayoutBegin's outer frame) and its last byte (ui/frame.tail; the builder is tail + 1 bytes, which Kiln's builders must hold).",
+      "comment": "Since 0.2.0-dev.32.16: UiVStack stores the new layout node in the builder (and reads it back) and ends the builder with a byte store: a frame builder's node pointer (ui/frame.node, with ScrollLayoutBegin's outer frame) and its last byte (ui/frame.tail; the builder is tail + 1 bytes, which Kiln's builders must hold).",
       "find": [
         {
           "scope": {
@@ -355,7 +355,7 @@
       ]
     },
     "@ui/ScrollLayoutBegin.frame": {
-      "comment": "Since 0.2.0-dev.32.14: ScrollLayoutBegin starts the scroll layout with a frame builder (its outer frame: the node pointer at ui/frame.node, as UiVStack's) and its last store is the byte at ui/scroll.layout_tail (+0x468 on 26430625 to 27093864): Kiln's layout storage must hold tail + 1 bytes.",
+      "comment": "Since 0.2.0-dev.32.16: ScrollLayoutBegin starts the scroll layout with a frame builder (its outer frame: the node pointer at ui/frame.node, as UiVStack's) and its last store is the byte at ui/scroll.layout_tail (+0x468 on 26430625 to 27093864): Kiln's layout storage must hold tail + 1 bytes.",
       "find": [
         {
           "scope": {

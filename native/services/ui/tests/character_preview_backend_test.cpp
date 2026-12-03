@@ -49,7 +49,7 @@ template <class T> static T at(const Options& o, size_t offset) {
     return v;
 }
 
-// ---------------- the stock callers' layouts (since 0.2.0-dev.32.14 sigdb captures, not Kiln's numbers) ----------------
+// ---------------- the stock callers' layouts (since 0.2.0-dev.32.16 sigdb captures, not Kiln's numbers) ----------------
 // The factory call's config and result (ClientCreate, rsp slots) and the target description (StockTarget, rbp slots) as
 // the game's code lays them out: the d8 bytes every client 26430625..27093864 has there (ui_layouts_sigdb_test.py).
 static FactorySlots stock_factory() {
@@ -996,7 +996,7 @@ static void glue() {
         {"preview/texture.height", 0x14}, {"preview/texture.layers", 0x1e}, {"preview/texture.type", 0x20},
         {"preview/texture.format", 0x21}, {"preview/texture.samples", 0x22}, {"preview/texture.mips", 0x24},
         {"preview/texture.usage", 0x25}, {"preview/texture.image", 0x30}, {"preview/vk_format.max", 0x92},
-        // since 0.2.0-dev.32.14: the stock factory call's and target description's frame slots (stock_factory/stock_target)
+        // since 0.2.0-dev.32.16: the stock factory call's and target description's frame slots (stock_factory/stock_target)
         {"preview/factory.config", 0x40}, {"preview/factory.resources", 0x40}, {"preview/factory.renderer", 0x48},
         {"preview/factory.shared", 0x50}, {"preview/factory.color_helper", 0x58}, {"preview/factory.size", 0x60},
         {"preview/factory.flag", 0x68}, {"preview/factory.result", 0x20}, {"preview/factory.status", 0x20},

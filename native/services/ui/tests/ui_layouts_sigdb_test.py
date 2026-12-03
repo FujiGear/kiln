@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Layouts kiln.ui reads from the build since 0.2.0-dev.32.14 (pr-s5-ui batch 2), on the static client exe copies given
+"""Layouts kiln.ui reads from the build since 0.2.0-dev.32.16 (pr-s5-ui batch 2), on the static client exe copies given
 with --exe (read as files, never run; no installed-game default):
 
   - the character preview's stock factory call (its config's fields, the result's status and instance) and stock target

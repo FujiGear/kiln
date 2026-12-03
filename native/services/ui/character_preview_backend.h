@@ -33,7 +33,7 @@ struct OptionsLayout {
 static_assert(OptionsLayout::camera == kPrefixBytes && OptionsLayout::rect == OptionsLayout::camera + 7 * 4);
 using Options = std::array<uint8_t, OptionsLayout::bytes>;
 
-// ---- the stock callers' layouts (since 0.2.0-dev.32.14: sigdb captures, character-preview.json; no field in Kiln) ----
+// ---- the stock callers' layouts (since 0.2.0-dev.32.16: sigdb captures, character-preview.json; no field in Kiln) ----
 // The factory call's config and result (ClientCreate+0x186.., rsp slots) and the target description (StockTarget, rbp
 // slots), each a d8 displacement as the game's code has it (`preview/factory.*`, `preview/target.*`). Kiln builds its
 // own copies at the same places: each field is its store's slot minus its block's. All or nothing: a field before its

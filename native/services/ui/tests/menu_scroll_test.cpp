@@ -723,7 +723,7 @@ int main() {
     }
 
     // ---- the parameter block: the scrollbar's look and the focus (owner's first try, 2026-11-13) ----
-    // Since 0.2.0-dev.32.14 every field is read off the game's recipe-info list (sigdb's ui/list.* frame slots, the
+    // Since 0.2.0-dev.32.16 every field is read off the game's recipe-info list (sigdb's ui/list.* frame slots, the
     // blocks' ends) by resolve_params_layout. The captures of clients 26430625 to 27093864 (the same on all four; the
     // UI config's own offsets are 26430625's) must give the layout the experiment was written for.
     {

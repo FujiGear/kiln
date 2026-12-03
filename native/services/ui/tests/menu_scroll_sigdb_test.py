@@ -3,7 +3,7 @@
 """The scrolling pause menu's layouts from the build (sigdb/symbols/client.d/ui.json, feature ui.menu_scroll), on the
 static client exe copies given with --exe (read as files, never run; no installed-game default).
 
-Since 0.2.0-dev.32.14 menu_scroll.cpp compiles in no field of the game's scroll parameters, scrollbar block, frame
+Since 0.2.0-dev.32.16 menu_scroll.cpp compiles in no field of the game's scroll parameters, scrollbar block, frame
 builder or scroll layout: they are captured per build (ui/list.*: the recipe-info list's frame slots, ui/params.tail,
 ui/frame.*, ui/scroll.layout_tail) and resolved by menu_scroll.h. On every given exe:
   1. each capture is an input of ui.menu_scroll alone, and no capture is a fixed value;
