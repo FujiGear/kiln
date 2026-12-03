@@ -18,7 +18,8 @@ mod list. Waiting-for-session capabilities have a separate count, not an off ver
 The current executable's record check decides verification, never a previous boot after a game update. The runtime
 snapshot comes from `kiln/state/boot.json` and `capabilities.json`, through `launch_state`. It is used only for the
 current process and paired by PID, side, executable SHA, core version and write time. Missing, unreadable, mismatched
-or future-format files show **Feature status is not available**, not zero off. A stopped game keeps its current-build
+or future-format files show **Feature status is not available**, not zero off: during a current Kiln run it adds that
+Kiln has not reported this run's features; otherwise it says to start with Kiln. A stopped game keeps its current-build
 verification label but has no live feature count. The launcher only reads these files; it does not enable features,
 change build policy, or certify a build.
 

@@ -15,8 +15,8 @@ For local servers, `server_status.build` checks the executable now against the i
 stopped. `server_status.capabilities` reads `kiln/state/capabilities.json` only when `boot.json` belongs to the running
 server and the two reports agree on process, executable, side, core version and write time. A missing file or a stale
 report means an unknown count, never zero off. After an update an old boot cannot certify the new executable.
-Remote SSH and rented hosts do not currently supply this snapshot or executable check; their status stays unknown
-rather than reusing a local server's report. See [capabilities](../services/caps.md#launcher-display-since-020-dev3214)
+Remote SSH and rented hosts do not currently supply this snapshot or executable check, so their overview leaves the
+panel out (it could only say "unknown") and never reuses a local server's report. See [capabilities](../services/caps.md#launcher-display-since-020-dev3214)
 for the count's meaning and the source schemas.
 
 ## Kinds of server (`ServerInstance.runner`)

@@ -65,14 +65,24 @@ test("compact accessible disclosure names features and preserves the runtime rea
   expect(html).toContain("Terrain / Carve");
   expect(html).toContain("This build has no terrain qualification.");
   expect(html).toContain("1 waiting for the session");
-  expect(renderToStaticMarkup(<BuildFeatures view={view(missing)} />)).toContain("Feature status is not available");
+  // a running Kiln boot without its report is not told to "start with Kiln"; no current boot is
+  const running = renderToStaticMarkup(<BuildFeatures view={view(missing)} />);
+  expect(running).toContain("Kiln has not reported this run’s features.");
+  expect(running).not.toContain("Start with Kiln");
+  expect(renderToStaticMarkup(<BuildFeatures view={partialMode(null, null, { sha256: "a".repeat(64), known: true })} />))
+    .toContain("Start with Kiln to see this run’s features.");
   expect(featureDisplayName("ui.entity_screens.chest")).toBe("Ui / Entity screens / Chest");
 });
 
+// The shipped sigdb records, read the way kiln_manage::direct::known_in_game reads them: a supported build that lost its
+// record (or its verified flag) would show "Unverified" to every player on it.
 test.each(builds)("static identity replay: $side $build keeps its record verdict", (build) => {
-  const boot = { ...verified.boot, side: build.side, exe: { sha256: build.sha256, verified: build.verified } } as BootJson;
+  const rec = JSON.parse(readFileSync(new URL(`../../sigdb/builds/${build.side}/${build.sha256}.json`, import.meta.url), "utf8"));
+  const known = rec.sha256 === build.sha256 && (rec.side === undefined || rec.side === build.side) && rec.verified === true;
+  expect(known).toBe(build.verified);
+  const boot = { ...verified.boot, side: build.side, exe: { sha256: build.sha256, verified: known } } as BootJson;
   const caps = { ...verified.capabilities, side: build.side, exe: boot.exe } as CapabilitiesJson;
-  expect(partialMode(boot, caps, { sha256: build.sha256, known: build.verified })).toMatchObject({ state: "verified", off: [] });
+  expect(partialMode(boot, caps, { sha256: build.sha256, known })).toMatchObject({ state: "verified", off: [] });
   expect(partialMode(boot, { ...caps, capabilities: holds.capabilities.capabilities })).toMatchObject({ state: "holds" });
 });
 

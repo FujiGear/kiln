@@ -17,8 +17,8 @@ export function BuildFeatures({ view }: { view: PartialMode }) {
       {view.pending > 0 && <small>{t("buildFeatures.pending", { count: view.pending })}</small>}
     </div>
     {view.safeIdle && <p>{t("buildFeatures.safeIdle", { reason: view.safeIdle })}</p>}
-    {view.off === null ? <p>{t("buildFeatures.missing")}</p> : !!count && <details>
-      <summary>{t("buildFeatures.off", { count })}<span>{t("buildFeatures.details")}</span></summary>
+    {view.off === null ? <p>{view.live ? t("buildFeatures.missingRun") : t("buildFeatures.missing")}</p> : !!count && <details>
+      <summary>{t("buildFeatures.off", { count })} <span>{t("buildFeatures.details")}</span></summary>
       <p>{t("buildFeatures.scope")}</p>
       <ul className="k-build-features-list">
         {view.off.map((row) => <li key={row.name}>

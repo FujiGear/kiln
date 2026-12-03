@@ -47,7 +47,8 @@ for (const target of ["client", "server"] as const) {
   test(`${target}: missing capabilities means unknown count, never zero off`, async ({ page }) => {
     const panel = await open(page, target, missing);
     await expect(panel).toContainText("Verified");
-    await expect(panel).toContainText("Feature status is not available");
+    await expect(panel).toContainText("Feature status is not available. Kiln has not reported this run’s features.");
+    await expect(panel).not.toContainText("Start with Kiln");
     await expect(panel).not.toContainText("0 features off");
   });
 
@@ -55,13 +56,13 @@ for (const target of ["client", "server"] as const) {
     const panel = await open(page, target, { ...holds, stale: true,
       build: { sha256: "b".repeat(64), short: "fixture", known: false, from: "game", policy: "ask" } });
     await expect(panel).toContainText("Unverified");
-    await expect(panel).toContainText("Feature status is not available");
+    await expect(panel).toContainText("Feature status is not available. Start with Kiln to see this run’s features.");
     await expect(panel.locator("summary")).toHaveCount(0);
   });
 
   test(`${target}: a report from another process cannot supply a count`, async ({ page }) => {
     const panel = await open(page, target, { ...holds, capabilities: { ...holds.capabilities, pid: 999 } });
-    await expect(panel).toContainText("Feature status is not available");
+    await expect(panel).toContainText("Kiln has not reported this run’s features.");
     await expect(panel.locator("summary")).toHaveCount(0);
   });
 
@@ -81,3 +82,10 @@ for (const target of ["client", "server"] as const) {
     await test.info().attach(`${target}-feature-list`, { body: await page.screenshot(), contentType: "image/png" });
   });
 }
+
+test("a remote server has no local report: no always-unknown panel", async ({ page }) => {
+  await page.goto("/#/servers/frostwood/overview");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(page.locator(".k-sstats")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("region", { name: "Build & features", exact: true })).toHaveCount(0);
+});

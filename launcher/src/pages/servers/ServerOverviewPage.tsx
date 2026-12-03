@@ -159,7 +159,8 @@ function Steady({ id }: { id: string }) {
           {running ? t("servers.overview.kilnUpdateRunning", { latest: update.latest, current: update.current }) : t("servers.overview.kilnUpdateStopped", { latest: update.latest, current: update.current })}
         </Banner>
       )}
-      {!noKiln && status && <BuildFeatures key={id} view={partialMode(status.boot, status.capabilities, status.build)} />}
+      {/* remote and rented hosts send no boot, snapshot or exe check: an always-unknown panel would only say "start with Kiln" */}
+      {!noKiln && status && !remote && s?.runner !== "rented" && <BuildFeatures key={id} view={partialMode(status.boot, status.capabilities, status.build)} />}
       {webPanel && <OpenWebPanel key={id} id={id} />}
       <dl className="k-sstats">
         <div className="k-sstat">

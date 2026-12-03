@@ -7,6 +7,8 @@ export interface PartialMode {
   off: CapabilityRow[] | null;
   pending: number;
   safeIdle: string | null;
+  /** A current Kiln boot was given: a missing count means this run did not report, not "start with Kiln". */
+  live: boolean;
 }
 
 /** The core currently writes IDs, not display names. Human-readable segments keep the exact ID alongside them. */
@@ -25,7 +27,7 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
   const identified = boot?.format === 1 && /^[a-f0-9]{64}$/i.test(boot.exe?.sha256 ?? "");
   const verified = current?.known ?? (identified ? boot?.exe?.verified : undefined);
   const state = verified === true ? "verified" : verified === false ? "unverified" : "unknown";
-  const empty: PartialMode = { state, off: null, pending: 0, safeIdle: sameBuild ? boot?.safeIdle ?? null : null };
+  const empty: PartialMode = { state, off: null, pending: 0, safeIdle: sameBuild ? boot?.safeIdle ?? null : null, live: !!boot };
   const bootTime = Date.parse(boot?.written ?? ""), capsTime = Date.parse(caps?.written ?? "");
   if (!sameBuild || !boot || boot.format !== 1 || !caps || caps.format !== 1 || caps.generation < 1 || caps.pid < 1
     || caps.pid !== boot.pid || caps.side !== boot.side || caps.kiln !== boot.kiln
@@ -34,5 +36,5 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
     || !Number.isFinite(bootTime) || !Number.isFinite(capsTime) || capsTime < bootTime) return empty;
   const off = caps.capabilities.filter((r) => r.state !== "available" && r.state !== "pending");
   return { state: state === "verified" && off.length ? "holds" : state,
-    off, pending: caps.capabilities.filter((r) => r.state === "pending").length, safeIdle: caps.safeIdle ?? boot.safeIdle ?? null };
+    off, pending: caps.capabilities.filter((r) => r.state === "pending").length, safeIdle: caps.safeIdle ?? boot.safeIdle ?? null, live: true };
 }
