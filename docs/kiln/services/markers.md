@@ -249,8 +249,9 @@ if (!Markers.MapDeleteAvailable) Log.Info(Markers.MapDeleteUnavailableReason);  
   Remove Kiln has checked (sigdb feature `markers.map_delete`; client builds 26430625, 27054636, 27063612 and 27093864).
   On a dedicated server it says whether the server takes its players' deletes (`markers.send`); a hosting client's row
   is its own map's, and its server takes its players' deletes while `markers.send` is on.
-  Where it is off on a client the game's Remove runs as before (the marker comes back at the next step) and kiln.log says
-  once why. A received marker whose server's Kiln is older than 0.2.0-dev.32.16 stays on the map: the Remove does nothing
+  Where it is off on a client the game's Remove runs as before (the marker comes back at the next step, and the game
+  removes the player's own pin in its first slot when there is one) and kiln.log says once why: a custom-pin icon is the
+  mod's choice there (another icon type gets no Remove). A received marker whose server's Kiln is older than 0.2.0-dev.32.16 stays on the map: the Remove does nothing
   to it (kiln.log says so once), since that server would send it again.
 - **Not covered.** Other icon types get no Remove in the game's menu, so they cannot be removed this way. Removing a
   marker by other means (a mod's own menu entry, `Kiln.Map`'s popup) is the mod's: `Remove` or `SuppressSent`.
