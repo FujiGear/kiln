@@ -23,7 +23,8 @@ python3 -I "$here/../gates/gen.py" "$here/../gates" "$out/kiln_gates.g.h"
 "$cxx" "${flags[@]}" -I"$out" -o "$out/caps_test" "$here/caps_test.cpp" "${fp[@]}"
 # a subscriber that deadlocks the registry hangs the test: the time limit turns that into a failure (it is above the
 # test's own 300 s bound on a wait that must end, so a slow wait still names its check)
-timeout 600 "$out/caps_test" "$out"
+# the repository's sigdb/: its build records answer the seven moved exact-build lists as the lists did
+timeout 600 "$out/caps_test" "$out" "$here/../../../sigdb"
 # The build record's holds reach the boot (boot.cpp has no host test of its own; caps_test's record_holds runs the same
 # steps): read once after the build's verified answer and handed to the gate before native mods, early plugins and the
 # resolve (capability holds); after the resolve sigdb applies the feature holds, before the report, the rows and every
@@ -68,4 +69,23 @@ need(fn and all(x >= 0 for x in steps) and steps == sorted(steps) and
      "caps::features_changed(held.features)" in fn and "caps::fragment_rows(id)" in fn and fn.count("return false;") == 1,
      "entry_check refuses only a sigdb symbol that is no function start and holds the features of the link's owner's "
      "definitions (Kiln's for the core and its services, else the owner's fragments), with their rows following")
+# The record's "qualified" (since 0.2.0-dev.32.14): read once, beside the holds, and handed to sigdb with the feature holds
+# (after the resolve, before the report and every service), under both policies
+q = at("const std::vector<BuildQualification> qualifications = build_qualifications(side, image().sha256);")
+s = at("sigdb::set_qualifications(qualifications);")
+need(0 <= b < q < r and body.count("build_qualifications(") == 1 and body.count("set_qualifications(") == 1,
+     "the record's qualifications are read once, right after its holds")
+need(g2 < s < w and s < at("svc::init_all()") and
+     re.search(r"if \(resolved\) \{\s*gate_holds\(holds, sigdb::set_holds\(holds\)\);[^\n]*\s*sigdb::set_qualifications\(qualifications\);", body)
+     is not None, "and handed to sigdb whenever definitions resolved, before the report and the services")
+PY
+# KilnApi.feature("qualified/<name>/<value>"): a capability the gate holds under <name> answers false for each value too
+python3 -I - "$here/../src/api.cpp" <<'PY'
+import re, sys
+code = open(sys.argv[1]).read()
+body = code[code.find("bool KILN_CALL api_feature(KilnStr name) {"):]
+body = body[:body.find("\n}\n")]
+if re.search(r"!gates::is_held\(f\)\s*&&\s*!gates::is_held\(q\)", body) is None or "f.substr(0, f.find('/'))" not in body:
+    sys.exit("FAIL api.cpp: qualified/<name>/<value> is not judged by the gate under <name>")
+print("PASS api.cpp: qualified/<name>/<value> is judged by the gate under <name>")
 PY

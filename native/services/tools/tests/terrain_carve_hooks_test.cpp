@@ -101,6 +101,20 @@ KilnResult KILN_CALL build_info(KilnBuildInfo* out) {
     if (scenario == "unknown-build") out->exe_sha256[0] = '0';
     return KILN_OK;
 }
+// The core's answer to KilnApi.feature("qualified/build.filtered_terrain"): the build record of the running exe (by
+// side and exe hash) qualifies it. These four records do in the repository (caps_test checks the records themselves);
+// a server hash on a client is no record of that client.
+bool KILN_CALL feature(KilnStr name) {
+    if (std::string(name.ptr, name.len) != "qualified/build.filtered_terrain" || scenario == "unqualified") return false;
+    KilnBuildInfo b{};
+    b.size = sizeof b;
+    build_info(&b);
+    const std::string sha = b.exe_sha256;
+    return b.side == KILN_SIDE_CLIENT ? sha == "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77" :
+           sha == "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2" ||
+           sha == "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605" ||
+           sha == "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956";
+}
 KilnResult KILN_CALL symbol(KilnStr name, uintptr_t* out) {
     const std::string n(name.ptr, name.len);
     if ((n == "tools/TerrainCarveKernel" && scenario == "missing-kernel") ||
@@ -263,7 +277,8 @@ int main(int argc, char** argv) {
     if (scenario == "no-original") hooks.read_original = nullptr;
     if (scenario == "no-code-state") hooks.code_state = nullptr;
     KilnApi api{}; api.size = sizeof api; api.build_info = &build_info; api.symbol = &symbol; api.service = &service;
-    api.constant = &constant;
+    api.constant = &constant; api.feature = &feature;
+    if (scenario == "no-feature") api.feature = nullptr;
     api.owner_create = &owner_create; api.owner_revoke = &owner_revoke;
     if (scenario == "no-owner-create") api.owner_create = nullptr;
     if (scenario == "no-owner-revoke") api.owner_revoke = nullptr;

@@ -88,17 +88,16 @@ Resolved resolve(const Catalog& c, std::string_view name, const IconRow** out, u
 void fill_icon(const IconRow& row, KilnMarkerIcon* out);
 
 // The game builds whose catalog Kiln has verified (dossier header and chapter 04 §4.3): native map icons are offered only
-// when this process's exe and the catalog's digest are one of these pairs. A game update needs a new row: the new
-// client's digest from tests/catalog_offline.cpp with both new exe hashes (until a build record and a tool hold it).
-struct BuildPair {
-    const char* server_exe;
-    const char* client_exe;
-    const char* catalog_sha256;
-};
-const BuildPair* pair_of_client(std::string_view exe_sha256);
-// A server build can pair with several client builds (a client hotfix of the same game build): with client_exe_sha256 the
-// row of that client, without it the first row of the server.
-const BuildPair* pair_of_server(std::string_view exe_sha256, std::string_view client_exe_sha256 = {});
+// when this process's build record pairs the client build with the catalog's digest. The pairs are build record data
+// (since 0.2.0-dev.32.14; before, a table here): "qualified": {"markers.map_pair": {..., "with": ["<client exe sha256>/
+// <catalog sha256>", ...]}} in sigdb/builds/<side>/<exe sha256>.json (docs/kiln/sigport.md "Qualified on this build"). A
+// client's record lists itself with its catalog; a server's every client build it pairs with (a client hotfix of the same
+// game build is one more value). A game update needs record entries, no code change: tests/catalog_offline.cpp reads the
+// new client's digest and prints the tools/sigport/build_record.py qualify lines. The core answers
+// KilnApi.feature(map_pair_query(client, catalog)); no record, or no such value: no native map icons (fail closed).
+constexpr char kMapPairQualified[] = "qualified/markers.map_pair";  // the record names it "markers.map_pair"
+// "qualified/markers.map_pair/<client exe sha256>/<catalog sha256>" (lower-case hex as given).
+std::string map_pair_query(std::string_view client_exe_sha256, std::string_view catalog_sha256);
 
 // The process's catalog: the first one read (or, on a server, accepted) is kept for the life of the process.
 class CatalogHolder {

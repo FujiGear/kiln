@@ -7,6 +7,16 @@
   "steam_build": 27093864,
   "verified": true,
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
+  "qualified": {
+    "markers.map_pair": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "client hotfix: icon registry and the 43 textures byte-identical to 27063612's, read the same way: the same digest",
+      "with": [
+        "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
+      ]
+    }
+  },
   "declared": {
     "symbols": 1718,
     "constants": 1767,

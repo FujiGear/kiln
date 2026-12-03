@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // wear.h with no game: the two layouts' offsets (static asserts in the header, and read here from bytes), the
-// Durability reader on a made-up container, the approved-build list and the constants check. The bytes below are
+// Durability reader on a made-up container, the build record's qualification and the constants check. The bytes below are
 // invented; the layout they follow is the header's.
 #include <cstdint>
 #include <cstdio>
@@ -23,15 +23,21 @@ void items_log(int, const char*, ...) {}
 }
 
 static int lowered = 0;
-static KilnResult KILN_CALL report(KilnOwner, KilnStr name, uint32_t state, uint32_t, KilnStr) {
-    if (std::string_view(name.ptr, name.len) == kFeature && state == KILN_CAP_UNAVAILABLE) ++lowered;
+static uint32_t lowered_reason = 0;
+static KilnResult KILN_CALL report(KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr) {
+    if (std::string_view(name.ptr, name.len) == kFeature && state == KILN_CAP_UNAVAILABLE) ++lowered, lowered_reason = reason;
     return KILN_OK;
 }
 static const void* KILN_CALL service(KilnStr, uint32_t) {
     static KilnCapsApi caps = [] { KilnCapsApi c{}; c.header = {sizeof c, KILN_CAPS_VERSION}; c.report = &report; return c; }();
     return &caps;
 }
-static bool KILN_CALL feature(KilnStr) { return true; }
+// the core's answers: the sigdb feature is on; its build record qualification as the test sets it
+static bool g_record_qualifies = true;
+static bool KILN_CALL feature(KilnStr name) {
+    const std::string_view n(name.ptr, name.len);
+    return n == kFeature || (n == kQualification && g_record_qualifies);
+}
 static KilnResult KILN_CALL symbol(KilnStr, uintptr_t* out) { *out = 0x1000; return KILN_OK; }
 static KilnResult KILN_CALL constant(KilnStr name, int64_t* out) {
     const std::string_view n(name.ptr, name.len);
@@ -49,7 +55,7 @@ static KilnResult KILN_CALL constant(KilnStr name, int64_t* out) {
 }
 static KilnResult KILN_CALL build_info(KilnBuildInfo* out) {
     out->side = 0;
-    std::snprintf(out->exe_sha256, sizeof out->exe_sha256, "%s", kApproved[0].exe_sha256);
+    std::snprintf(out->exe_sha256, sizeof out->exe_sha256, "%s", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2");
     return KILN_OK;
 }
 
@@ -96,19 +102,8 @@ int main() {
     std::memcpy(dur + 4, &inside_header, 2);
     CHECK(!durability_values(dur, sizeof dur, 0, 1, &cur, &max));                             // values cannot start inside the header
 
-    // the approved builds: by hash and side, nothing else
-    CHECK(approved_build("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", 0) != nullptr);
-    CHECK(approved_build("5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77", 1) != nullptr);
-    CHECK(approved_build("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", 1) == nullptr);  // the server's hash on a client
-    // server 27054986: the debit's frames read again (static) and toolwear-test run in its lab
-    CHECK(approved_build("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 0) != nullptr);
-    CHECK(approved_build("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 1) == nullptr);
-    // server hotfix 27094742: the debit's functions are 27054986's at the same addresses (static) and toolwear-test run in
-    // its lab
-    CHECK(approved_build("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", 0) != nullptr);
-    CHECK(approved_build("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", 1) == nullptr);
-    CHECK(approved_build("0000000000000000000000000000000000000000000000000000000000000000", 0) == nullptr);
-    CHECK(approved_build("", 0) == nullptr && approved_build(nullptr, 0) == nullptr);
+    // the qualified builds are data: the build record's "qualified" (since 0.2.0-dev.32.14), asked for by name
+    CHECK(std::string_view(kQualification) == "qualified/items.tool_wear_debit");
 
     // the constants of the approved frames, and each one moved
     CHECK(check_constants(approved()) == nullptr);
@@ -127,6 +122,15 @@ int main() {
     api.size = sizeof api;
     api.feature = &feature; api.symbol = &symbol; api.constant = &constant; api.build_info = &build_info; api.service = &service;
     kitems::E.read_ok = kitems::E.instances_ok = kitems::E.program_ok = true;
+    CHECK(resolve(&api, 1) && facts().ok);
+    // a build its record does not qualify: off, policy, whatever resolved (also under policy "any")
+    g_record_qualifies = false;
+    {
+        const int before = lowered;
+        CHECK(!resolve(&api, 1) && !facts().ok && lowered == before + 1 && lowered_reason == KILN_CAP_REASON_POLICY &&
+              std::strstr(facts().why, "has no approved description") != nullptr);
+    }
+    g_record_qualifies = true;
     CHECK(resolve(&api, 1) && facts().ok);
     for (bool* prerequisite : {&kitems::E.read_ok, &kitems::E.instances_ok, &kitems::E.program_ok}) {
         *prerequisite = false;

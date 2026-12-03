@@ -104,24 +104,15 @@ template<size_t N> bool prologue(const KilnHooksApi* hooks, uintptr_t address, c
            hooks->code_state(address, N, &state, &generation) == KILN_OK &&
            (state == KILN_CODE_ORIGINAL || state == KILN_CODE_MANAGED);
 }
-bool exact_build(const KilnApi* api) {
+// Layout qualification is per build, not merely a coincidentally matching function prologue: the running exe's build
+// record qualifies build.filtered_terrain (docs/kiln/sigport.md "Qualified on this build"; no hash list compiled in).
+bool qualified_build(const KilnApi* api) {
     KilnBuildInfo build{};
     build.size = sizeof build;
     if (!api || !api->build_info || api->build_info(&build) != KILN_OK || !build.verified || !build.hooks_enabled)
         return false;
-    // Layout qualification is exact-build, not merely a coincidentally matching function prologue.
-    constexpr char client[] = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
-    constexpr char server[] = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2";
-    // Server 27054986: the kernel and the dispatch are the same code but for addresses, RemoveBuildingVoxels differs only
-    // in its operation's own offsets (the hook forwards or returns 1, never reads them), the report constants are equal.
-    constexpr char server_27054986[] = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";
-    // Server hotfix 27094742: the kernel, the dispatch and RemoveBuildingVoxels are 27054986's code (the first two
-    // moved), the report constants are equal.
-    constexpr char server_27094742[] = "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956";
-    return (build.side == KILN_SIDE_CLIENT && std::memcmp(build.exe_sha256, client, sizeof client) == 0) ||
-           (build.side == KILN_SIDE_SERVER && (std::memcmp(build.exe_sha256, server, sizeof server) == 0 ||
-                                               std::memcmp(build.exe_sha256, server_27054986, sizeof server_27054986) == 0 ||
-                                               std::memcmp(build.exe_sha256, server_27094742, sizeof server_27094742) == 0));
+    static constexpr char qualification[] = "qualified/build.filtered_terrain";
+    return api->feature && api->feature({qualification, sizeof qualification - 1});
 }
 } // namespace
 
@@ -160,7 +151,7 @@ void kiln_tools_carve_install(const KilnApi* api, KilnOwner owner) {
         caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) && caps->report) carve_caps = caps;
     report_capability(carve_caps, owner, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
                       "terrain removal requires a qualified executable and enabled game hooks");
-    if (!exact_build(api)) return;
+    if (!qualified_build(api)) return;
     const auto* hooks = kiln::hooks_v2(api);
     if (!hooks || hooks->header.size < offsetof(KilnHooksApi, code_state) + sizeof(hooks->code_state) ||
         !hooks->read_original || !hooks->code_state || !hooks->raw_detour || !hooks->revoke || !hooks->revoke_owner ||

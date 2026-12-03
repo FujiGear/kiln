@@ -7,6 +7,43 @@
   "steam_build": 27094742,
   "verified": true,
   "note": "Server 27094742 (Steam build of 2026-12-02 16:15 UTC, game version 8d78244d, a hotfix of 27054986): sigport port from 27054986 plus per-build strategies for world/StepPrograms, abilities/ParallelAffinity and events/PlayerMaskTest (gu-27094742). Verified by lab gu-27094742 on the anonymous SteamCMD copy (policy any, the 32.13 release Kiln with this tree's sigdb): 985/986 symbols and 1022/1022 constants resolved, SimStep hooked, the 11 self-test mods' summaries identical to a 27054986 baseline on the same Kiln, a lab bot joined, played and left. Off on this exe for want of per-build data or approvals, not sigdb: registry rows (no regmap record yet), kiln.engine readers and world ecs/named reads and writes (no engine profile), tools actions, filtered terrain and material lookup (exact-build lists), tool wear (no approved frames), the markers catalog's map pair.",
+  "qualified": {
+    "build.filtered_terrain": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "kernel, dispatch and RemoveBuildingVoxels are 27054986's code (the first two moved), report constants equal; test-terrain-carve.sh server-27094742 (1e5c1f26)"
+    },
+    "items.tool_wear_debit": {
+      "level": "lab",
+      "date": "2026-12-03",
+      "evidence": "ToolWearUpdate and ActorSpawnUpdate 27054986's code at the same addresses, then lab dev32-gu2709-wear: toolwear-test 12 PASS 0 FAIL (c860a80a)"
+    },
+    "markers.map_pair": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "server hotfix: game data byte-identical to 27054986's; pairs with the same clients and catalog",
+      "with": [
+        "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9",
+        "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9",
+        "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
+      ]
+    },
+    "set.combat_xp": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "27054986's body at 0x948b00; the gu-27094742 smoke lab logged combat_xp checked out, setxplab not rerun (3a0830bd)"
+    },
+    "set.game_build": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "combat_xp's body and call site are 27054986's at moved addresses; the gu-27094742 smoke lab loaded kiln-set (3a0830bd)"
+    },
+    "tools.presentation": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "TerrainConfigLookup the same 24 instructions as 27054986's at 0x957e50; presentation_sigdb_test 6/6 (1e5c1f26)"
+    }
+  },
   "declared": {
     "symbols": 1008,
     "constants": 1058,

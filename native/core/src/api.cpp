@@ -115,12 +115,14 @@ KilnResult KILN_CALL api_build_info(KilnBuildInfo* out) {
 
 bool KILN_CALL api_feature(KilnStr name) {
     const std::string_view n = sv(name);
-    // "qualified/<feature>" (sigdb.h qualified): the gates below judge the feature it names
+    // "qualified/<feature>" (sigdb.h qualified): the gates below judge the feature it names; "qualified/<name>/<value>"
+    // (a build record qualification's value, sigdb.h set_qualifications) is judged under <name> too
     constexpr std::string_view kQualified = "qualified/";
     const std::string_view f = n.substr(0, kQualified.size()) == kQualified ? n.substr(kQualified.size()) : n;
+    const std::string_view q = f.size() == n.size() ? f : f.substr(0, f.find('/'));
     // A feature held by the client gate (gates.h) answers false until its game test, like its kiln.caps row.
     const bool on = g_hooks && sigdb::feature(n) && (f.substr(0, 4) != "tick" || tick::installed()) &&
-                    (f != "world.lifecycle" || tick::lifecycle()) && !gates::is_held(f);
+                    (f != "world.lifecycle" || tick::lifecycle()) && !gates::is_held(f) && !gates::is_held(q);
     if (!on && g_hooks) caps::feature_off(n);  // a tick hook that faulted since boot: its kiln.caps rows follow
     return on;
 }
