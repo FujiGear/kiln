@@ -517,9 +517,17 @@ uint64_t new_state(uint32_t op, uint8_t type, uint64_t old, uint32_t value) {
 // Cutting the count back right after one apply takes exactly that apply's entries out (entries before it stay).
 std::atomic<uint64_t> g_xp_dropped{0}, g_xp_withheld{0};
 std::atomic<bool> g_xp_faulted{false};
+void guard_off(const char* why);  // the experience guard's ids go (experience guard, below)
 void xp_fault() {
     g_xp_faulted = true;
     g_xp_ok = false;  // only XP suppression is off; ordinary knowledge grants and catch-ups keep working
+    guard_off("the pending XP list could not be validated or safely cut");  // the guard needs it: nothing is withheld
+}
+// The game's apply faulted under one of Kiln's grants: the in-step apply is off (grants go through the queue, no
+// catch-ups), and with it the guard (ShareStatus.guard needs the in-step apply).
+void changes_fault() {
+    g_changes_ok = false;
+    guard_off("the game's knowledge apply faulted");
 }
 struct XpMark {
     void* sink = nullptr;
@@ -620,7 +628,7 @@ void apply_request(uintptr_t reg, void* sink, const Req& q, Done& d) {
         if (!g.ok) {
             r.status = g.refusal ? KILN_ERR_UNAVAILABLE : KILN_ERR_INTERNAL;
             res_reason(r, "%s", g.refusal ? g.refusal : "the game's knowledge apply faulted");
-            if (!g.refusal) g_changes_ok = false;
+            if (!g.refusal) changes_fault();
             uint64_t after = before;
             map_state(m, q.r.id, &after, &present);
             r.after = static_cast<uint32_t>(after);
@@ -751,7 +759,7 @@ void run_catch_ups(uintptr_t reg, void* sink, uint32_t game_ops, uint32_t reques
                 }
                 const GrantDone d = grant_op(reg, sink, target, id, type, value, no_xp);
                 if (!d.ok) {
-                    if (!d.refusal) g_changes_ok = false;
+                    if (!d.refusal) changes_fault();
                     g.outcome = share::Outcome::Fault;
                     std::snprintf(g.why, sizeof g.why, "%s", d.refusal ? d.refusal : "the game's knowledge apply faulted");
                     return g;
@@ -821,19 +829,50 @@ std::atomic<uint32_t> g_guard_count{0};
 std::atomic<int> g_guard_hook_state{0};  // 0 not installed, 1 installed, -1 the install failed
 kiln::RawHook g_player_hook;
 
+// The guard withholds only while every part it needs works: ShareStatus.guard's test (owner liveness aside: without it
+// no id is ever admitted). Each part only ever turns off, at load or by a fault (xp_fault, changes_fault, the detour's
+// install), so once this is false the guard stays off: every withholding path (the per-player detour's cut, the quest
+// reward's empty list) asks it at the moment it would withhold, and guard_off drops the ids so none outlive the fault.
+bool guard_live() {
+    return g_know_ok.load(std::memory_order_relaxed) && g_changes_ok.load(std::memory_order_relaxed) &&
+           g_xp_ok.load(std::memory_order_relaxed) && F.apply_player &&
+           g_guard_hook_state.load(std::memory_order_relaxed) >= 0;
+}
+
+// The guard went off: every owner's ids for every player go, so nothing is withheld any more and ShareStatus counts none.
+// The flag that turned it off is stored before this takes g_guard_mu, and t_experience_guard asks guard_live() again
+// under that lock before it stores ids, so a set racing the fault is either dropped here or refused there.
+void guard_off(const char* why) {
+    size_t sets = 0;
+    {
+        std::lock_guard lock(g_guard_mu);
+        sets = g_guard_sets.size();
+        if (!sets) return;
+        g_guard_sets.clear();
+        for (auto& u : g_guard_ids) u.clear();
+        g_guard_players.store(0, std::memory_order_release);
+        g_guard_count = 0;
+    }
+    KW("experience guard off (%s): %zu id lists dropped, no XP is withheld any more", why, sets);
+}
+
+// Whether the guard withholds id's XP for player p now (a live guard and one of the player's ids).
+bool guarded(KilnEntity p, uint32_t id) {
+    if (p == 0 || p > 64 || !((g_guard_players.load(std::memory_order_acquire) >> (p - 1)) & 1) || !guard_live())
+        return false;
+    std::lock_guard lock(g_guard_mu);
+    return g_guard_ids[p - 1].contains(id);
+}
+
 uint64_t hk_apply_player(void* reg, void* xp, const void* op, uint64_t player) {
     const uint32_t p = static_cast<uint32_t>(player);
     const uint64_t mask = g_guard_players.load(std::memory_order_acquire);
     if (p == 0 || p > 64 || !((mask >> (p - 1)) & 1)) return g_player_hook.call<uint64_t>(reg, xp, op, player);
     uint32_t id = 0;
-    bool guarded = false;
-    if (op && rd(reinterpret_cast<uintptr_t>(op), &id)) {
-        std::lock_guard lock(g_guard_mu);
-        guarded = g_guard_ids[p - 1].contains(id);
-    }
-    const XpMark m = guarded ? xp_mark(xp) : XpMark{};
+    const bool withhold = op && rd(reinterpret_cast<uintptr_t>(op), &id) && guarded(p, id);
+    const XpMark m = withhold ? xp_mark(xp) : XpMark{};
     const uint64_t r = g_player_hook.call<uint64_t>(reg, xp, op, player);
-    if (guarded && g_xp_ok) {
+    if (withhold && guard_live()) {  // off since (a fault on another thread): the XP is paid
         bool dropped = false, known = false;
         const uint32_t n = xp_since(m, true, &dropped, &known);
         if (dropped) g_xp_withheld.fetch_add(n, std::memory_order_relaxed);
@@ -895,12 +934,8 @@ kiln::MidHook2 g_quest_paid_hook;
 std::atomic<int> g_quest_state{0};  // 0 not resolved on this build, 1 hooks in, -1 an install failed or a read faulted
 std::atomic<uint64_t> g_quest_withheld{0};  // XP the guard kept from quest rewards since the start
 
-bool guarded(KilnEntity p, uint32_t id) {
-    if (p == 0 || p > 64 || !((g_guard_players.load(std::memory_order_acquire) >> (p - 1)) & 1)) return false;
-    std::lock_guard lock(g_guard_mu);
-    return g_guard_ids[p - 1].contains(id);
-}
-
+// The quest part turning off ends only quest-reward withholding (the detour passes through); the guard's ids stay for the
+// knowledge XP the per-player apply still withholds (quests.experience_guard stays on, quest_reward_guard goes off).
 void quest_fault(const char* what) {
     if (g_quest_state.exchange(-1) != -1) set_reason("quest rewards: %s: quest-reward XP is not withheld any more", what);
 }
@@ -923,7 +958,7 @@ void hk_quest_reward_paid(safetyhook::Context& c) {
         }
     }
     t.count = static_cast<uint32_t>(n);
-    if (t.withhold && n) {
+    if (t.withhold && n && guard_live()) {  // the guard may have gone off since the call began: then the game pays
         c.rax = 0;  // an empty list: the mark stays pushed, nothing is paid or announced
         t.withheld = true;
     }
@@ -2333,7 +2368,7 @@ KilnResult KILN_CALL t_share_status(KilnKnowledgeShareStatus* out) {
     s.no_experience = g_changes_ok && g_xp_ok;
     s.objects = g_know_ok && g_objects_ok;
     s.catch_up = g_changes_ok && share_owner_ready();
-    s.guard = g_changes_ok && g_xp_ok && F.apply_player && g_guard_hook_state.load() >= 0 && share_owner_ready();
+    s.guard = guard_live() && share_owner_ready();
     s.world_objects = t_object_count(KILN_KNOW_OBJECTS_WORLD);
     s.player_objects = t_object_count(KILN_KNOW_OBJECTS_PLAYER);
     s.queue_limit = share::queue_limit(static_cast<uint32_t>(L.queue_cap));
@@ -2393,14 +2428,21 @@ KilnResult KILN_CALL t_catchup_cancel(uint64_t id) {
 KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, const uint32_t* ids, uint32_t count) {
     if (player == 0 || player > 64 || count > share::kMaxEntries || (count && !ids)) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
-    if (!g_know_ok || !g_changes_ok || !g_xp_ok || !F.apply_player || g_guard_hook_state.load() < 0) return KILN_ERR_UNAVAILABLE;
-    if (!share_owner_ready()) return KILN_ERR_UNAVAILABLE;
+    const std::pair<KilnOwner, KilnEntity> key{owner, player};
+    if (!count) {
+        // A release is always accepted, also once the guard is off (a fault dropped the ids already) and from an owner
+        // that is retiring (its ids went with it): it can only take ids out, so a mod can always clear its guard.
+        std::lock_guard lock(g_guard_mu);
+        if (g_guard_sets.erase(key)) guard_rebuild_locked(player - 1);
+        return KILN_OK;
+    }
+    if (!guard_live() || !share_owner_ready()) return KILN_ERR_UNAVAILABLE;
     const uintptr_t reg = g_reg_any.load();
-    if (count && (!reg || !player_block(reg, player))) return KILN_ERR_UNAVAILABLE;
+    if (!reg || !player_block(reg, player)) return KILN_ERR_UNAVAILABLE;
     // Quest rewards are paid outside the per-player apply (kf-quest-xp): without their hooks a guarded quest would still
     // pay, so ids that are a quest's rewarded mark are refused then (and every id while the journal is not read yet).
     // The catalog names a quest's own entry id "quest:<id>"; its steps' ids ("quest:<id>.step<n>.done") are no reward.
-    if (count && !quest_on()) {
+    if (!quest_on()) {
         const bool known = catalog_ready();
         auto quest_mark = [](uint32_t id) {
             const std::string n = catalog_name_of(id, KILN_KNOW_NAME_KNOWLEDGE);
@@ -2413,10 +2455,11 @@ KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, cons
                 return KILN_ERR_UNAVAILABLE;
             }
     }
-    if (count && g_guard_hook_state.load() == 0) {
+    if (g_guard_hook_state.load() == 0) {
         if (!g_player_hook.install(g_api, g_owner, F.apply_player, reinterpret_cast<void*>(&hk_apply_player),
                                    "quests/KnowledgeApplyPlayer")) {
             g_guard_hook_state = -1;
+            guard_off("its detour did not install");  // none can be held yet (the first set installs it): kept uniform
             set_reason("detour on the per-player knowledge apply failed: no experience guard");
             report_share_rows();
             return KILN_ERR_UNAVAILABLE;
@@ -2424,17 +2467,13 @@ KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, cons
         g_guard_hook_state = 1;
         KI("experience guard: detour on the per-player knowledge apply installed (first use)");
     }
-    const std::pair<KilnOwner, KilnEntity> key{owner, player};
     std::lock_guard lock(g_guard_mu);
     if (const KilnResult rc = share_owner_check(owner); rc != KILN_OK) return rc;
-    if (count) {
-        std::vector<uint32_t> v(ids, ids + count);
-        std::sort(v.begin(), v.end());
-        v.erase(std::unique(v.begin(), v.end()), v.end());
-        g_guard_sets[key] = std::move(v);
-    } else {
-        g_guard_sets.erase(key);
-    }
+    if (!guard_live()) return KILN_ERR_UNAVAILABLE;  // a fault since the check above: its guard_off ran or waits for us
+    std::vector<uint32_t> v(ids, ids + count);
+    std::sort(v.begin(), v.end());
+    v.erase(std::unique(v.begin(), v.end()), v.end());
+    g_guard_sets[key] = std::move(v);
     guard_rebuild_locked(player - 1);
     return KILN_OK;
 }
@@ -2452,7 +2491,7 @@ void report_share_rows() {
     // off since the load (a part did not resolve) or later (the in-step apply or the guard's detour faulted)
     const bool faulted = g_know_ok && g_changes_loaded && !g_changes_ok;
     row("quests.catch_up", g_changes_ok && share_owner_ready(), faulted ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING, why);
-    const bool guard = g_changes_ok && g_xp_ok && F.apply_player && g_guard_hook_state.load() >= 0 && share_owner_ready();
+    const bool guard = guard_live() && share_owner_ready();
     row("quests.experience_guard", guard,
         faulted || g_xp_faulted || g_guard_hook_state.load() < 0 ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING, why);
     // kf-quest-xp: the guard also covers trigger_quest_rewards' XP (its hooks are in and have not faulted)

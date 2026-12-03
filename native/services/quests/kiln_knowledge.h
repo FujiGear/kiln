@@ -676,7 +676,9 @@ typedef struct KilnKnowledgeApi {
      *   unload too; catchup_start and experience_guard refuse revoked owners (REVOKED) or missing owner cleanup
      *   (UNAVAILABLE). Tick thread. INVALID_ARGUMENT: player 0 or above 64, count above 65536, ids
      *   null with a count; UNAVAILABLE: no quests.grant_no_xp, the detour on the per-player apply (installed at the first
-     *   non-empty call) failed, or the player is not in game. */
+     *   non-empty call) failed, or the player is not in game. Count 0 (a release) is always KILN_OK (after a fault and for
+     *   a revoked owner too). Since 0.2.0-dev.32.14: once share_status.guard turns 0 (a fault of the XP list, the in-step
+     *   apply or the detour) nothing is withheld any more: every owner's ids are dropped and new ones are UNAVAILABLE. */
     KilnResult(KILN_CALL* share_status)(KilnKnowledgeShareStatus* out);                                            /* +264 */
     uint32_t(KILN_CALL* object_count)(uint32_t kind);                                                             /* +272 */
     KilnResult(KILN_CALL* object_at)(uint32_t kind, uint32_t index, KilnKnowledgeInfo* out);                     /* +280 */
