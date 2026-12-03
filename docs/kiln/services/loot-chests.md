@@ -7,7 +7,7 @@ server. What a policy says is the mod's choice (mechanism, not policy): Kiln has
 lock.
 
 ```csharp
-if (!LootChests.Available) return;                         // also starts the service: ask it in OnLoad
+if (!LootChests.Available || !Build.Available) return;    // Available also starts the service: ask it in OnLoad
 var chest = Build.PlaceProp("Prop_Decoration_T1_Storage_24", at);   // a new chest, or one that is already there
 var r = LootChests.Set(chest, new LootChestPolicy
 {

@@ -561,7 +561,7 @@ public sealed class LootChestTests
         Assert.Equal((2, 1), (refused.Need, refused.Have));
         Assert.True(core.Get(ChestA)!.Locked);
         // a mod's own hint; an empty one says nothing
-        Assert.True(core.Set(ChestB, Loot(lk: Pick(hint: "")), "m").Ok);
+        Assert.True(core.Set(ChestB, Loot(lk: Pick(2, hint: "")), "m").Ok);
         core.Press(ChestB, Alice, world.ProtectionOf(ChestB));
         core.Press(ChestB, Bob, world.ProtectionOf(ChestB));
         Assert.Single(world.Told);

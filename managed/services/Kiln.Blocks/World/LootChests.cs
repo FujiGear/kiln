@@ -28,7 +28,7 @@ namespace Kiln;
 /// (no lock, no refill) and the policy waits for the mod's return.</para>
 /// </remarks>
 /// <example><code>
-/// if (!LootChests.Available) return;
+/// if (!LootChests.Available || !Build.Available) return;
 /// var chest = Build.PlaceProp("Prop_Decoration_T1_Storage_24", at);   // or a chest that is already there
 /// var r = LootChests.Set(chest, new LootChestPolicy
 /// {
@@ -51,10 +51,10 @@ public static class LootChests
 
     /// <summary>True when loot chests work here (<see cref="Capability"/>). The first call starts the service: saved policies
     /// are kept again from then on, so a mod that sets policies asks it in <c>OnLoad</c>.</summary>
-    public static bool Available => LootChestRuntime.Available();
+    public static bool Available => LootChestRuntime.Available() && Capabilities.Is(Capability);
 
     /// <summary>True when a policy may have a lock here (<see cref="LocksCapability"/>).</summary>
-    public static bool LocksAvailable => LootChestRuntime.LocksAvailable();
+    public static bool LocksAvailable => LootChestRuntime.LocksAvailable() && Capabilities.Is(LocksCapability);
 
     /// <summary>Makes <paramref name="chest"/> a loot chest with <paramref name="policy"/>, replacing the policy it had (its
     /// fill count, timer and lock state start again; what it holds stays). It is filled at once when it is empty, else when

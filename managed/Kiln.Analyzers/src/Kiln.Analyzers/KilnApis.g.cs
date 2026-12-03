@@ -557,6 +557,13 @@ internal static partial class KilnApis
         "M:Kiln.LabBots.Leave(System.Int32,System.Boolean)", // LabBots.Leave(int, bool): Services.RequireTickThread
         "M:Kiln.LabBots.SetCamera(System.Int32,Kiln.WorldPosition,System.Numerics.Quaternion,System.Single)", // LabBots.SetCamera(int, WorldPosition, Quaternion, float): via LabBots.Input(int, ref LabBotNative.InputData, string)
         "M:Kiln.LabBots.SetReady(System.Int32,System.Boolean)", // LabBots.SetReady(int, bool): via LabBots.Input(int, ref LabBotNative.InputData, string)
+        "M:Kiln.LootChests.Clear(Kiln.EntityId)", // LootChests.Clear(EntityId): via LootChestRuntime.Require(string)
+        "M:Kiln.LootChests.Get(Kiln.EntityId)", // LootChests.Get(EntityId): via LootChestRuntime.Require(string)
+        "M:Kiln.LootChests.RefillNow(Kiln.EntityId)", // LootChests.RefillNow(EntityId): via LootChestRuntime.Require(string)
+        "M:Kiln.LootChests.Set(Kiln.EntityId,Kiln.LootChestPolicy)", // LootChests.Set(EntityId, LootChestPolicy): via LootChestRuntime.Require(string)
+        "M:Kiln.LootChests.SetLocked(Kiln.EntityId,System.Boolean)", // LootChests.SetLocked(EntityId, bool): via LootChestRuntime.Require(string)
+        "M:Kiln.LootChests.get_All", // LootChests.All.get: via LootChestRuntime.Require(string)
+        "M:Kiln.LootChests.get_Waiting", // LootChests.Waiting.get: via LootChestRuntime.Require(string)
         "M:Kiln.Markers.CaptureServerAnchor(Kiln.EntityId)", // Markers.CaptureServerAnchor(EntityId): Services.RequireTickThread
         "M:Kiln.Markers.ClearSent(Kiln.EntityId)", // Markers.ClearSent(EntityId): Services.RequireTickThread
         "M:Kiln.Markers.Send(Kiln.EntityId,Kiln.MarkerSpec)", // Markers.Send(EntityId, MarkerSpec): Services.RequireTickThread
@@ -1080,6 +1087,8 @@ internal static partial class KilnApis
         "P:Kiln.Items.Transfers.SortKeepsAvailable=items.transfer", // Can("items.transfer")
         "P:Kiln.Items.UpgradeAvailable=items.gear.upgrade", // Can("items.gear.upgrade")
         "P:Kiln.Knowledge.Available=kiln.knowledge", // KnowledgeNative.T != null: Services.Get("kiln.knowledge")
+        "P:Kiln.LootChests.Available=world.loot_chests", // Is("world.loot_chests")
+        "P:Kiln.LootChests.LocksAvailable=world.loot_chests.locks", // Is("world.loot_chests.locks")
         "P:Kiln.Map.Available=kiln.map,map.view", // via Kiln.MapCaps.ViewOn
         "P:Kiln.Map.CanSetZoomSteps=map.zoom", // [CapabilityGuard("map.zoom")]
         "P:Kiln.MapFog.CanRead=map.fog", // [CapabilityGuard("map.fog")]
