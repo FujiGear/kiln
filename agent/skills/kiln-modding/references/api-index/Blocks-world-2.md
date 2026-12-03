@@ -1,5 +1,38 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## Places `0.2.32` — The game's named places: which one a position is in (`Places.At`), every one around it (`Places.AllAt`), the nearest (`Places.Nearest`), and `PlaceChangedEvent` when...
+- `static All { get; } -> IReadOnlyList<Place>` — Every place of the world (about 700 on this build).
+- `static AllAt(WorldPosition position) -> IReadOnlyList<Place>` — Every place `position` is in, the most specific first (the smallest space).
+- `static At(WorldPosition position) -> Place?` — The place `position` is in, the most specific one when places nest (a district of the capital before the capital...
+- `static Available { get; } -> bool` — True when the places are read.
+- `const Capability = "world.places" -> string` — The capability: the game's places were read on this build (kiln.assets reads resources, and the data has the shape...
+- `static Nearest(WorldPosition position, double maxDistance = 1000) -> Place?` — The place whose marker stands nearest to `position` along the ground (X and Z), within `maxDistance` metres; null...
+- `static Ready { get; } -> bool` `0.2.36` — The game's places are read: `Places.At`, `Places.AllAt`, `Places.Nearest` and `Places.All` answer on any thread...
+- `static WhenReady { get; } -> Task<bool>` `0.2.36` — Completes when the read is over: true when the places are read (`Places.Ready`), false when this build's data cannot...
+
+## ProcessingBlock — How a station works on its own.
+- `GoesOutInRain { get; init; } -> bool?` — Rain puts it out.
+- `Running { get; init; } -> RunningBlock?` — What shows while it runs.
+- `Slots { get; init; } -> int?` — Inventory slots, inputs and outputs in one.
+
+## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
+- `PropBlock(PropBlock original)`
+- `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
+- `Colliders { get; init; } -> IReadOnlyList<BoxCollider>?` — Several boxes in place of one: a table's top and its legs, a doorway's two posts.
+- `Comfort { get; init; } -> PartRef<ComfortBlock>?` — The comfort it gives to whoever rests within range, as a block or the name of one defined once.
+- `Description { get; init; } -> string?` — The description of the item that places it.
+- `Light { get; init; } -> VfxRef?` — A VFX on it for as long as it stands, which is where the game's lamps have their light.
+- `Loot { get; init; } -> LootBlock?` — Where else the item that places it is found: chests, world pickups and drop tables.
+- `Name { get; init; } -> string` — The name of the item that places it, as players read it.
+- `OnInteract { get; init; } -> PartRef<InteractBlock>?` — What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects.
+- `Placement { get; init; } -> PartRef<PlacementBlock>?` — Where and how a player can place it, as a block or the name of one defined once.
+- `Provides { get; init; } -> bool` — A recipe elsewhere can ask for it nearby: `NeedsProps = ["cold-forge"]` in a `RecipeBlock`.
+- `Recipe { get; init; } -> RecipeBlock?` — How the item that places it is made.
+- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
+- `TweakPlaced { get; init; } -> FieldValues` — The same for the template it places: `TweakPlaced = { { GameFields.Templates.Shelter.CheckRange, 20 } }`.
+- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like, as a block or the name of one defined once.
+- `Was { get; init; } -> string?` — The name this block had before a rename.
+
 ## PropRef — A prop that `PropBlock.Provides` a crafting prop, by handle or name: a block of this mod, or `"other-mod:name"`.
 - `PropRef()`
 - `PropRef(string Value)`

@@ -6,6 +6,17 @@
 - `Entity { get; init; } -> EntityId` — The altar's entity this session.
 - `Id { get; init; } -> BaseId` — The altar's own id: the GUID the game keeps in the save.
 
+## BaseBuildAnswer `upcoming` — What `Bases.MayBuild` answers.
+enum: NotInBase, Owner, Member, Unowned, NotMember, NoGroupRight, GroupRightUnknown
+
+## BaseBuildCheck `upcoming` — Whether a player may build in a base: the base's members (`BaseMembers`) and the player's user group's base right, with the facts behind the answer.
+- `Allowed { get; } -> bool` — True when the player may build there: `BaseBuildAnswer.NotInBase`, `BaseBuildAnswer.Owner`, `BaseBuildAnswer.Member`...
+- `Answer { get; } -> BaseBuildAnswer` — Why, as a kind.
+- `Base { get; } -> BaseInfo?` — The base asked about; null for `BaseBuildAnswer.NotInBase`.
+- `DisplayName { get; } -> string` — What players call the base, never null or empty: the name a player gave its first Flame Altar, else a name made from...
+- `Membership { get; } -> BaseMembership?` — The base's membership; null when none is kept (or no base).
+- `Reason { get; } -> string` — Why, in words (never null or empty).
+
 ## BaseEnteredEvent `0.2.30` — A player came into a base: the base whose zone holds their position is now `BaseEnteredEvent.Base`.
 - `Base { get; } -> BaseId` — The base they are in now.
 - `From { get; } -> BaseId` — The base they came straight from (two bases side by side), or `BaseId.None`.
@@ -48,6 +59,36 @@ enum: Moved, PlayerLeft, BaseChanged
 - `Reason { get; } -> BaseLeaveReason` — Why.
 - `To { get; } -> BaseId` — The base they are in now (two bases side by side), or `BaseId.None`.
 
+## BaseMembers `upcoming` — Who belongs to a base, kept by Kiln for every mod (since 0.2.0-dev.32.16): an owner and members per base, by SteamID64, kept by one of the base's Flame Altars (its...
+- `static All { get; } -> IReadOnlyList<BaseMembership>` — Every membership Kiln holds now, by altar id.
+- `static Available { get; } -> bool` — True when the store works here now: the bases are read in this process (`stations.read`), Kiln's file was read (or...
+- `const Capability = "bases.members" -> string` — The capability row of the store (`bases.members`).
+- `static Get(BaseId altar) -> BaseMembership?` — The membership kept by this Flame Altar (its own id, `BaseAltar.Id`); null when none.
+- `const MaxMembers = 64 -> int` — The most members one base has, beside its owner.
+- `const MaxRecords = 4096 -> int` — The most memberships Kiln holds (`BaseMembershipRefusal.Full` past it).
+- `static Of(BaseInfo base) -> BaseMembership?` — A base's membership: that of the first of its altars (in `BaseInfo.Altars`' order) that has one; null when none has.
+- `static Remove(BaseId altar) -> BaseMembershipResult` — Takes away the membership kept by a Flame Altar (whoever wrote it).
+- `static Set(BaseId altar, ulong owner, IReadOnlyCollection<ulong> members, bool keep = true) -> BaseMembershipResult` — Writes the membership kept by a Flame Altar, in place of the one it had (whoever wrote that).
+
+## BaseMembership `upcoming` — Who belongs to a base: its owner and its members, as a mod wrote them (`BaseMembers.Set`), kept by one of the base's Flame Altars.
+- `Altar { get; } -> BaseId` — The Flame Altar it is kept by: the altar's own id (`BaseAltar.Id`).
+- `By { get; } -> string` — The mod that wrote it last (its id; `kiln` when no mod's code did).
+- `Changed { get; } -> DateTimeOffset` — When it was written (UTC).
+- `DisplayName { get; } -> string` — What players call the base it is kept by, never null or empty: a name made from the altar's id (a membership is read...
+- `Has(ulong steamId) -> bool` — Whether the player with this SteamID64 is the owner or a member (0: never).
+- `Kept { get; } -> bool` — True when Kiln keeps it in `kiln/data/kiln-bases/members.json`; false when its writer keeps it itself and writes it...
+- `Members { get; } -> IReadOnlyList<ulong>` — The other players who belong to the base, by SteamID64, each once, in the order the writer gave them.
+- `Owner { get; } -> ulong` — The owner's SteamID64; 0 when the writer names no owner (Kiln.Admin, for one, lists a base's team or players as...
+
+## BaseMembershipRefusal `upcoming` — Why `BaseMembers.Set` or `BaseMembers.Remove` did nothing.
+enum: None, NotFound, Full, NotSaved
+
+## BaseMembershipResult `upcoming` — The answer of `BaseMembers.Set` and `BaseMembers.Remove`.
+- `Membership { get; } -> BaseMembership?` — Set: the membership kept now.
+- `Ok { get; } -> bool` — True when it happened.
+- `Reason { get; } -> string?` — Why it did not happen, in words; null when `BaseMembershipResult.Ok`.
+- `Refusal { get; } -> BaseMembershipRefusal` — Why not; `BaseMembershipRefusal.None` when `BaseMembershipResult.Ok`.
+
 ## Bases `0.2.6` — The game's bases as its crafting code sees them (since 0.2.0-dev.29.14): each is the union of overlapping flame-altar zones, with the crafting-stock containers the...
 - `static All { get; } -> IReadOnlyList<BaseInfo>` — Every base now, in the game's record order.
 - `static At(WorldPosition position) -> BaseInfo?` — The base a position lies in (the game's own lookup); null when none.
@@ -56,6 +97,10 @@ enum: Moved, PlayerLeft, BaseChanged
 - `static Chests(BaseId id) -> IReadOnlyList<EntityId>` `0.2.17` — The base's chests (since 0.2.0-dev.31, GitHub issue #138): its ordinary storage containers and its Magic chests...
 - `static FindRoomFor(BaseId id, ItemId item) -> EntityId?` — A crafting-stock container of the base that takes deposits (`Bases.Storage` with deposit) for `item`: one that holds...
 - `static Get(BaseId id) -> BaseInfo?` — The base with this id; null when none has it now.
+- `static MayBuild(Player player, BaseInfo base) -> BaseBuildCheck` `upcoming` — As `Bases.MayBuild`, for a base already found (`Bases.All`, `Bases.At`): for an edit that covers more than one...
+- `static MayBuild(Player player, WorldPosition position) -> BaseBuildCheck` `upcoming` — Whether `player` may build at `position` as far as bases go: in the base the game's own lookup puts there...
+- `static MayBuildAvailable { get; } -> bool` `upcoming` — True when `Bases.MayBuild` answers now: its row is on and a server world's bases are read here (`Bases.Available`).
+- `const MayBuildCapability = "bases.may_build" -> string` `upcoming` — The capability row of `Bases.MayBuild` (`bases.may_build`): the bases are read here (`stations.read`), the members...
 - `static Of(EntityId entity) -> BaseInfo?` — The base the entity stands in (the game's own lookup by position); null when none.
 - `static Stock(BaseId id) -> IReadOnlyDictionary<ItemId, long>` — What the base's crafting-stock containers hold, per item; empty when no base has this id now (as `Bases.Storage`).
 - `static Stock(BaseId id, ItemId item) -> long` — How many of `item` the base's crafting-stock containers hold.
@@ -402,36 +447,3 @@ enum: Region, Dungeon, PointOfInterest
 - `Size { get; init; } -> Vector3?` — Metres, width, height and depth: the box that has to be free to place it, standing on its floor.
 - `Snap { get; init; } -> bool?` — The cursor starts out snapping to the voxel grid.
 - `Water { get; init; } -> bool?` — It can stand in water.
-
-## Places `0.2.32` — The game's named places: which one a position is in (`Places.At`), every one around it (`Places.AllAt`), the nearest (`Places.Nearest`), and `PlaceChangedEvent` when...
-- `static All { get; } -> IReadOnlyList<Place>` — Every place of the world (about 700 on this build).
-- `static AllAt(WorldPosition position) -> IReadOnlyList<Place>` — Every place `position` is in, the most specific first (the smallest space).
-- `static At(WorldPosition position) -> Place?` — The place `position` is in, the most specific one when places nest (a district of the capital before the capital...
-- `static Available { get; } -> bool` — True when the places are read.
-- `const Capability = "world.places" -> string` — The capability: the game's places were read on this build (kiln.assets reads resources, and the data has the shape...
-- `static Nearest(WorldPosition position, double maxDistance = 1000) -> Place?` — The place whose marker stands nearest to `position` along the ground (X and Z), within `maxDistance` metres; null...
-- `static Ready { get; } -> bool` `0.2.36` — The game's places are read: `Places.At`, `Places.AllAt`, `Places.Nearest` and `Places.All` answer on any thread...
-- `static WhenReady { get; } -> Task<bool>` `0.2.36` — Completes when the read is over: true when the places are read (`Places.Ready`), false when this build's data cannot...
-
-## ProcessingBlock — How a station works on its own.
-- `GoesOutInRain { get; init; } -> bool?` — Rain puts it out.
-- `Running { get; init; } -> RunningBlock?` — What shows while it runs.
-- `Slots { get; init; } -> int?` — Inventory slots, inputs and outputs in one.
-
-## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
-- `PropBlock(PropBlock original)`
-- `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
-- `Colliders { get; init; } -> IReadOnlyList<BoxCollider>?` — Several boxes in place of one: a table's top and its legs, a doorway's two posts.
-- `Comfort { get; init; } -> PartRef<ComfortBlock>?` — The comfort it gives to whoever rests within range, as a block or the name of one defined once.
-- `Description { get; init; } -> string?` — The description of the item that places it.
-- `Light { get; init; } -> VfxRef?` — A VFX on it for as long as it stands, which is where the game's lamps have their light.
-- `Loot { get; init; } -> LootBlock?` — Where else the item that places it is found: chests, world pickups and drop tables.
-- `Name { get; init; } -> string` — The name of the item that places it, as players read it.
-- `OnInteract { get; init; } -> PartRef<InteractBlock>?` — What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects.
-- `Placement { get; init; } -> PartRef<PlacementBlock>?` — Where and how a player can place it, as a block or the name of one defined once.
-- `Provides { get; init; } -> bool` — A recipe elsewhere can ask for it nearby: `NeedsProps = ["cold-forge"]` in a `RecipeBlock`.
-- `Recipe { get; init; } -> RecipeBlock?` — How the item that places it is made.
-- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
-- `TweakPlaced { get; init; } -> FieldValues` — The same for the template it places: `TweakPlaced = { { GameFields.Templates.Shelter.CheckRange, 20 } }`.
-- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like, as a block or the name of one defined once.
-- `Was { get; init; } -> string?` — The name this block had before a rename.
