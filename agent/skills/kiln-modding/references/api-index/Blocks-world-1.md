@@ -351,6 +351,92 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 - `static readonly Shut -> Guid` — The state the game's lids and doors play while shut.
 - `ShutState { get; init; } -> Guid?` — The graph's state while the lid is shut, by GUID.
 
+## LootChestEntry `upcoming` — One stack a `LootChestPolicy` can give (the fields of a `LootEntry`, by the game's item id).
+- `Chance { get; init; } -> double` — 0..1: how often this entry gives anything when it comes up.
+- `CountMax { get; init; } -> int?` — How many, at most.
+- `CountMin { get; init; } -> int` — How many, at least.
+- `Item { get; init; } -> ItemId` — The item (`Items.Lookup(name).Id`).
+- `Weight { get; init; } -> double` — With `LootPick.One`: how likely this entry is to be the one picked.
+
+## LootChestFilledEvent `upcoming` — A loot chest's fill went in.
+- `Chest { get; } -> EntityId` — The chest.
+- `Fills { get; } -> int` — The chest's fills so far, this one included.
+- `Lost { get; } -> int` — How many items did not fit.
+- `Stacks { get; } -> IReadOnlyList<LootStack>` — The stacks the fill gave (by the game's item names), as rolled.
+
+## LootChestInfo `upcoming` — A loot chest as Kiln keeps it: its policy and where it stands.
+- `Active { get; } -> bool` — True while the policy applies: the mod that set it is loaded.
+- `Chest { get; } -> EntityId` — The chest.
+- `DisplayName { get; } -> string` — The chest's name as players see it (never null or empty).
+- `EmptySince { get; } -> DateTimeOffset?` — When the chest was seen empty, which started its refill timer; null when it is not counting.
+- `Filling { get; } -> bool` — True while a fill is being given into the chest.
+- `Fills { get; } -> int` — How many fills went in since the policy was set.
+- `LastFill { get; } -> DateTimeOffset?` — When the last fill went in; null when never.
+- `Locked { get; } -> bool` — True while its lock is shut (a policy with a lock that is not paid, or locked again).
+- `LockItemDisplayName { get; } -> string` — The name of the lock's item as players see it; empty without a lock.
+- `Owner { get; } -> string` — The id of the mod that set the policy ("" when no mod did).
+- `Policy { get; } -> LootChestPolicy` — Its policy.
+- `RefillDue { get; } -> DateTimeOffset?` — When the next fill is due; null when none is (not empty yet, or no refill).
+- `UnlockedAt { get; } -> DateTimeOffset?` — When the lock was last opened; null when never.
+- `UnlockedBy { get; } -> ulong` — The SteamID64 of the player who paid the lock last (0: nobody, or an admin's unlock).
+- `Unlocking { get; } -> bool` — True while a player's payment for the lock is being committed.
+- `Unlocks { get; } -> int` — How many times the lock was paid since the policy was set.
+
+## LootChestLock `upcoming` — A loot chest's lock: the item and amount a player pays to open it.
+- `Amount { get; init; } -> int` — How many it takes per unlock, 1..65535: all of them in one take, or none.
+- `Hint { get; init; } -> string?` — What a player whose press it refuses is told (up to 200 characters).
+- `Item { get; init; } -> ItemId` — The item the lock takes (a key, a lockpick, any item).
+- `Mode { get; init; } -> LootChestLockMode` — Once open, open for good; or locked again whenever the chest is refilled.
+
+## LootChestLockMode `upcoming` — When a paid lock locks again.
+enum: OneShot, Repeating
+
+## LootChestPolicy `upcoming` — What a loot chest holds, when it fills again, and its lock.
+- `Entries { get; init; } -> IReadOnlyList<LootChestEntry>?` — The loot, written here: up to 256 entries, rolled as a loot table's are (`LootChestPolicy.Rolls`...
+- `GearLevel { get; init; } -> int` — The level gear is given at, 1..255; 0: the item's own lowest.
+- `Lock { get; init; } -> LootChestLock?` — The lock, or null for none.
+- `MaxRarity { get; init; } -> ItemRarity?` — The rarest rarity gear comes out at: each piece of gear in a fill gets a rarity drawn evenly from Common up to this one.
+- `Pick { get; init; } -> LootPick` — With `LootChestPolicy.Entries`: what one roll does (every entry its own chance, or one by weight).
+- `RefillSeconds { get; init; } -> int` — Seconds from the moment the chest is seen empty to its next fill, up to 30 days (2592000); 0: it is filled once and...
+- `Rolls { get; init; } -> int` — With `LootChestPolicy.Entries`: how many times they roll, 1..64.
+- `Slots { get; init; } -> int` — At most this many stacks go in per fill, picked at random from what rolled (0: all of them, 0..120).
+- `Table { get; init; } -> string?` — The loot, as a loot table block of a mod: `"mod:name"` (a `LootTableHandle`'s `ToString()`).
+
+## LootChestRefusedEvent `upcoming` — A loot chest's lock refused a player's press: they hold too few of its item, or the take found too few.
+- `Chest { get; } -> EntityId` — The chest.
+- `Have { get; } -> int` — How many the player held when Kiln looked.
+- `Item { get; } -> ItemId` — The lock's item.
+- `Need { get; } -> int` — How many the lock takes.
+- `Player { get; } -> EntityId` — The player.
+
+## LootChestResult `upcoming` — The answer of a `LootChests` call.
+- `Chest { get; } -> EntityId` — The chest.
+- `Ok { get; } -> bool` — True when it happened.
+- `Reason { get; } -> string?` — Why not, in plain words; null when `LootChestResult.Ok`.
+- `Status { get; } -> LootChestStatus` — How it went.
+
+## LootChests `upcoming` — Loot chests: one chest instance filled by Kiln from a policy of its own, refilled on a timer, and optionally locked behind an item the server takes from the player...
+- `static All { get; } -> IReadOnlyList<LootChestInfo>` — Every loot chest of the world that is loaded now, whichever mod set it.
+- `static Available { get; } -> bool` — True when loot chests work here (`LootChests.Capability`).
+- `const Capability = "world.loot_chests" -> string` — The capability: policies, fills and refills (kiln.items gives into a chest and Kiln can see what it committed...
+- `static Clear(EntityId chest) -> LootChestResult` — Takes the policy off the chest: it is an ordinary chest again (what it holds stays, a lock is gone).
+- `static Get(EntityId chest) -> LootChestInfo?` — The chest's policy and state; null when it has none.
+- `static LocksAvailable { get; } -> bool` — True when a policy may have a lock here (`LootChests.LocksCapability`).
+- `const LocksCapability = "world.loot_chests.locks" -> string` — The capability of the lock: kiln.gameplay holds a locked chest shut on the server (object protection, the...
+- `static RefillNow(EntityId chest) -> LootChestResult` — Fills the chest at the next check (within a second) whatever its timer says, adding to what it holds.
+- `static Set(EntityId chest, LootChestPolicy policy) -> LootChestResult` — Makes `chest` a loot chest with `policy`, replacing the policy it had (its fill count, timer and lock state start...
+- `static SetLocked(EntityId chest, bool locked) -> LootChestResult` — Locks or unlocks the chest's lock without a payment (an admin's reset).
+- `static Waiting { get; } -> int` — Saved policies not matched to their chest yet: the world loads its props for some seconds after it starts (a chest...
+
+## LootChestStatus `upcoming` — Why a loot chest call did not happen.
+enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
+
+## LootChestUnlockedEvent `upcoming` — A player paid a loot chest's lock: the item was taken and the chest opens at their next press.
+- `Amount { get; } -> int` — How many were taken.
+- `Chest { get; } -> EntityId` — The chest.
+- `Item { get; } -> ItemId` — The item taken.
+- `Player { get; } -> EntityId` — The player who paid.
+
 ## MaterialTableChangedEvent `0.2.4` — A committed material-table hash change, or a deferred pool definition.
 - `Deferred { get; } -> bool` — A next-start definition changed; no live table capacity was consumed.
 - `Groups { get; } -> IReadOnlyList<Guid>` — Affected pool GUIDs, copied at observation.
@@ -390,48 +476,3 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 - `Player { get; } -> EntityId` — The player's entity.
 - `Position { get; } -> WorldPosition` — Where the player stood when Kiln saw it.
 - `To { get; } -> Place?` — The place they are in now (null: none).
-
-## PlaceKind `0.2.32` — What kind of place a `Place` is.
-enum: Region, Dungeon, PointOfInterest
-
-## PlacementBlock — Where and how a player can place something.
-- `Consumed { get; init; } -> bool?` — Placing it takes the item from the stack.
-- `Fog { get; init; } -> bool?` — It can be placed below the Shroud's line.
-- `InBase { get; init; } -> bool?` — Only inside a base, as the game's furniture.
-- `On { get; init; } -> Surface?` — The surfaces it can be placed on: floor, wall, ceiling, or several.
-- `Size { get; init; } -> Vector3?` — Metres, width, height and depth: the box that has to be free to place it, standing on its floor.
-- `Snap { get; init; } -> bool?` — The cursor starts out snapping to the voxel grid.
-- `Water { get; init; } -> bool?` — It can stand in water.
-
-## Places `0.2.32` — The game's named places: which one a position is in (`Places.At`), every one around it (`Places.AllAt`), the nearest (`Places.Nearest`), and `PlaceChangedEvent` when...
-- `static All { get; } -> IReadOnlyList<Place>` — Every place of the world (about 700 on this build).
-- `static AllAt(WorldPosition position) -> IReadOnlyList<Place>` — Every place `position` is in, the most specific first (the smallest space).
-- `static At(WorldPosition position) -> Place?` — The place `position` is in, the most specific one when places nest (a district of the capital before the capital...
-- `static Available { get; } -> bool` — True when the places are read.
-- `const Capability = "world.places" -> string` — The capability: the game's places were read on this build (kiln.assets reads resources, and the data has the shape...
-- `static Nearest(WorldPosition position, double maxDistance = 1000) -> Place?` — The place whose marker stands nearest to `position` along the ground (X and Z), within `maxDistance` metres; null...
-- `static Ready { get; } -> bool` `0.2.36` — The game's places are read: `Places.At`, `Places.AllAt`, `Places.Nearest` and `Places.All` answer on any thread...
-- `static WhenReady { get; } -> Task<bool>` `0.2.36` — Completes when the read is over: true when the places are read (`Places.Ready`), false when this build's data cannot...
-
-## ProcessingBlock — How a station works on its own.
-- `GoesOutInRain { get; init; } -> bool?` — Rain puts it out.
-- `Running { get; init; } -> RunningBlock?` — What shows while it runs.
-- `Slots { get; init; } -> int?` — Inventory slots, inputs and outputs in one.
-
-## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
-- `PropBlock(PropBlock original)`
-- `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
-- `Colliders { get; init; } -> IReadOnlyList<BoxCollider>?` — Several boxes in place of one: a table's top and its legs, a doorway's two posts.
-- `Comfort { get; init; } -> PartRef<ComfortBlock>?` — The comfort it gives to whoever rests within range, as a block or the name of one defined once.
-- `Description { get; init; } -> string?` — The description of the item that places it.
-- `Light { get; init; } -> VfxRef?` — A VFX on it for as long as it stands, which is where the game's lamps have their light.
-- `Loot { get; init; } -> LootBlock?` — Where else the item that places it is found: chests, world pickups and drop tables.
-- `Name { get; init; } -> string` — The name of the item that places it, as players read it.
-- `OnInteract { get; init; } -> PartRef<InteractBlock>?` — What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects.
-- `Placement { get; init; } -> PartRef<PlacementBlock>?` — Where and how a player can place it, as a block or the name of one defined once.
-- `Provides { get; init; } -> bool` — A recipe elsewhere can ask for it nearby: `NeedsProps = ["cold-forge"]` in a `RecipeBlock`.
-- `Recipe { get; init; } -> RecipeBlock?` — How the item that places it is made.
-- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
-- `TweakPlaced { get; init; } -> FieldValues` — The same for the template it places: `TweakPlaced = { { GameFields.Templates.Shelter.CheckRange, 20 } }`.
-- `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like, as a block or the name of one defined once.
-- `Was { get; init; } -> string?` — The name this block had before a rename.
