@@ -103,6 +103,10 @@ int main() {
     // server 27054986: the debit's frames read again (static) and toolwear-test run in its lab
     CHECK(approved_build("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 0) != nullptr);
     CHECK(approved_build("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 1) == nullptr);
+    // server hotfix 27094742: the debit's functions are 27054986's at the same addresses (static) and toolwear-test run in
+    // its lab
+    CHECK(approved_build("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", 0) != nullptr);
+    CHECK(approved_build("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", 1) == nullptr);
     CHECK(approved_build("0000000000000000000000000000000000000000000000000000000000000000", 0) == nullptr);
     CHECK(approved_build("", 0) == nullptr && approved_build(nullptr, 0) == nullptr);
 
