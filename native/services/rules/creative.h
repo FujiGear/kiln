@@ -22,6 +22,7 @@ int extra_slot(uint32_t entity);
 // The rules of the player a build cursor is about (cursor.cpp): its context's first qword is the ProgramContext; the
 // server world's per-entity rules, else the local player's (false: no rules, defaults).
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out);
+bool any_altar_rules();
 // The rules of a program's current entity (falls.cpp), looked up as the glider's are (rules.cpp glide_rules): the
 // server world's per-entity rules, else the local player's for the local player (false: no rules, defaults).
 bool program_rules(void* program_ctx, KilnRulesPlayer* out);
@@ -73,7 +74,10 @@ void tick();   // once per tick of the side that simulates (the server's; a join
 KilnResult KILN_CALL state(KilnEntity entity, KilnRulesNoClip* out);
 }  // namespace kiln_rules_noclip
 
+struct KilnTypesApi;
+
 namespace kiln_rules_cursor {
+uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* types, bool stored, bool reported);
 // The build cursor's refusal flags (keen::ecs::CursorFlag) each rule waives: the build's own bit numbers, from its
 // reflection (game_bits.h, resolved in on_ready; 27054986 renumbered the enum). Until then, or for a name the build
 // lacks, a waiver clears nothing.

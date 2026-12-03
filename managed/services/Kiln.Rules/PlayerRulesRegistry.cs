@@ -4,6 +4,7 @@
 // server's rules/<name>.json, <mod>:<name> for one a mod defines. A data pack or code edits a preset's rules; Rules.Preset gives
 // the preset with the registry's values (Resolve, at RulesPresets.Get's boundary). The server's limits (rules.json) still bound
 // what a preset grants. Without kiln.content's declared registries a preset is as it is defined.
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Kiln.Registry;
 
@@ -20,11 +21,14 @@ internal static class PlayerRulesRegistry
     [
         "flyAnywhere", "flightCarriesBody", "buildOutsideBases", "ignoreNoBuildZones", "ignoreEnemiesNearby", "buildInShroud",
         "ignoreBasePermissions", "ignoreTooFarAway", "ignoreAreaOccupied", "ignoreSurfaceAngle", "ignoreTerrainMaterial", "buildInWater",
+        AltarFlags, "ignoreActiveAltarRemovalInhibitors",
         "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
         "noFallDamage", "minHealth", "minStamina", "minMana", "freezeShroudTimer", "minShroudTime", "unlimitedGliding", "glideSink", "noClip",
         "noGlider", "fallSpeed",  // since 0.2.0-dev.32.12
         "playerCompassDistance", "playerNameplateDistance", "playerNearDistance",
     ];
+    private const string AltarFlags = "activeAltarPlacement";
+    private static readonly ActiveAltarPlacementRules[] PlacementFlags = Enum.GetValues<ActiveAltarPlacementRules>();
     private static readonly object Gate = new();
     private static string _given = "";
     private static IDisposable? _watch;
@@ -52,6 +56,10 @@ internal static class PlayerRulesRegistry
             {
                 var now = v.Value(id, f);
                 if (now is null) continue;
+                // Registry flags are an array of names. The PlayerRules JSON converter takes a comma-separated enum.
+                if (f == AltarFlags && now is JsonArray flags)
+                    now = JsonValue.Create(flags.Count == 0 ? nameof(ActiveAltarPlacementRules.None)
+                        : string.Join(", ", flags.Select(v => v?.ToString())));
                 if (JsonNode.DeepEquals(json[f], now)) continue;
                 json[f] = now.DeepClone();
                 changed = true;
@@ -75,7 +83,18 @@ internal static class PlayerRulesRegistry
             if (r is null || JsonNode.Parse(r.ToJson()) is not JsonObject j) continue;
             var e = new JsonObject();
             foreach (var f in Fields)
-                if (j[f] is { } x) e[f] = x.DeepClone();
+            {
+                if (j[f] is not { } x) continue;
+                if (f == AltarFlags && r.ActiveAltarPlacement is { } mask)
+                {
+                    var flagNames = new JsonArray();
+                    foreach (var flag in PlacementFlags)
+                        if (flag != ActiveAltarPlacementRules.None && mask.HasFlag(flag))
+                            flagNames.Add(JsonNamingPolicy.CamelCase.ConvertName(flag.ToString()));
+                    e[f] = flagNames;
+                }
+                else e[f] = x.DeepClone();
+            }
             var id = IdOf(n, sourceOf(n));
             if (id.Length <= 256 && id.Split(':')[1].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) entries[id] = e;
         }
