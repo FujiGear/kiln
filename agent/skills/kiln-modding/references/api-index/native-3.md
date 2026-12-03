@@ -2,15 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_pins.h — service `kiln.pins`
-### KilnPinsApi — 56 bytes
-- kiln_pins.h `KilnPinsApi.status` @8 `0.2.35` — UNAVAILABLE on a dedicated server or with no supported personal-pin capability; fills diagnostics for a...
-- kiln_pins.h `KilnPinsApi.snapshot` @16 `0.2.35` — Copies one consistent published snapshot. *count is the total required, not the number copied.
-- kiln_pins.h `KilnPinsApi.subscribe` @24 `0.2.35` — No initial replay: obtain the initial state from snapshot.
-- kiln_pins.h `KilnPinsApi.unsubscribe` @32 `0.2.35` — Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself.
-- kiln_pins.h `KilnPinsApi.create` @40 `0.2.35` — Both queue calls copy their inputs and return immediately.
-- kiln_pins.h `KilnPinsApi.remove` @48 `0.2.35`
-
 ## services/kiln_playeranim.h — service `kiln.playeranim`
 ### KilnPlayerAnimApi — 128 bytes
 - kiln_playeranim.h `KilnPlayerAnimApi.state` @8 `0.2.1` — KILN_PA_*
@@ -109,7 +100,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.path_retire` @48 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.ray_voxels_by` @56 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
 - kiln_queries.h `KilnQueriesApi.entities_by` @64 `0.2.33`
-- kiln_queries.h `KilnQueriesApi.water` @72 `upcoming` — since 0.2.0-dev.32.13.
+- kiln_queries.h `KilnQueriesApi.water` @72 `upcoming` — since 0.2.0-dev.32.14.
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
@@ -157,7 +148,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 176 bytes
+### KilnRenderApi — 248 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -179,6 +170,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.text_styled` @152 `0.2.35` — styled text (v4, since 0.2.0-dev.32.2; inside a frame callback) ---- Check header.size >=...
 - kiln_render.h `KilnRenderApi.outline_shape` @160 `0.2.41` — mesh shapes (v5, since 0.2.0-dev.32.13; any thread) ---- Check header.size >= offsetof(KilnRenderApi...
 - kiln_render.h `KilnRenderApi.outline_shape_status` @168 `0.2.41`
+- kiln_render.h `KilnRenderApi.image_quad` @176 `upcoming` — v6 (since 0.2.0-dev.32.14; check header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*))...
+- kiln_render.h `KilnRenderApi.texture_create` @184 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_capture` @192 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_info` @200 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_image` @208 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_read` @216 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_release` @224 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_clear` @232 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_status` @240 `upcoming`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes

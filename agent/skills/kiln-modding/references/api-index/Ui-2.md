@@ -1,5 +1,44 @@
 # Ui (Kiln.Ui): part 2 of 3
 
+## RenderTexture `upcoming` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
+- `Capture(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Asks for one capture of `area` (default: the whole picture) at Kiln's next overlay frame (a frame the budget has...
+- `CaptureEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Like `RenderTexture.Capture`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
+- `Captures { get; } -> long` — Captures completed into it.
+- `Covered { get; } -> bool` — Kiln's screen pass (its effects, the blurred backdrop behind Kiln's menus) drew over the last captured frame.
+- `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
+- `DisplayName { get; } -> string` — The name given at creation, or "Render texture WxH".
+- `Dispose() -> void` — Ends the texture now; its GPU image goes once no frame in flight uses it.
+- `Frame { get; } -> ulong` — The overlay frame (present count) of the last completed capture; 0 before the first.
+- `Height { get; } -> int` — Height in pixels (1..4096), fixed at creation.
+- `Image { get; } -> UiImage` — The image to draw: Kiln's (its Dispose does nothing), the same object for the texture's life.
+- `LastRefusal { get; } -> RenderTextureReason` — The last capture request's refusal (None: accepted).
+- `Pending { get; } -> bool` — A capture waits for one of Kiln's overlay frames.
+- `PixelsReady { get; } -> bool` — The last capture's pixels can be read (`RenderTexture.ReadPixels`; asked with readBack).
+- `ReadPixels() -> byte[]?` — The last capture's pixels (asked with readBack): `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes of 8-bit...
+- `Reason { get; } -> RenderTextureReason` — Why the texture is in its state (None when Ready or freshly Waiting).
+- `Repeating { get; } -> bool` — A repeating capture is on (`RenderTexture.CaptureEvery`).
+- `State { get; } -> RenderTextureState` — The current state, also after disposal.
+- `StopCapturing() -> void` — Cancels the waiting or repeating capture; the picture already in it stays.
+- `TryReadPixels(Span<byte> rgba) -> bool` — `RenderTexture.ReadPixels` into `rgba` (at least `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes); false...
+- `Width { get; } -> int` — Width in pixels (1..4096), fixed at creation.
+
+## RenderTextureReason `upcoming` — Why a `RenderTexture` is in its state, or why a capture was refused (`RenderTexture.Capture`).
+enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit
+
+## RenderTextureState `upcoming` — A `RenderTexture`'s state.
+enum: Waiting, Ready, Ended, Failed, Unavailable
+
+## RenderTextureStats `upcoming` — `Render.TextureStats`: the render textures of every mod.
+- `RenderTextureStats()`
+- `RenderTextureStats(bool Available, int Live, int Pending, long Bytes, long Captures, long Deferred, string Detail)`
+- `Available { get; init; } -> bool` — Textures and captures work now (`Render.TextureCapability`'s native side).
+- `Bytes { get; init; } -> long` — GPU and read-back memory the textures hold.
+- `Captures { get; init; } -> long` — Captures recorded since the game started.
+- `Deferred { get; init; } -> long` — Overlay frames in which a due capture had to wait for the budget.
+- `Detail { get; init; } -> string` — Why render textures are off, in words; empty when they work.
+- `Live { get; init; } -> int` — Live textures, all mods.
+- `Pending { get; init; } -> int` — Captures waiting for one of Kiln's overlay frames.
+
 ## ScreenChangedEvent — Posted on Kiln's event bus when the game screen changes (Forge: ScreenEvent.Opening / Closing).
 - `ScreenChangedEvent(GameScreen previous, GameScreen current)`
 - `Current { get; } -> GameScreen` — The screen after the change.
