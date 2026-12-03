@@ -92,7 +92,9 @@ public readonly record struct VfxHandle(uint Value)
 }
 
 /// <summary>The game's attachment slots (keen::AttachmentSlot). A body that has no bone for a slot plays the effect nowhere.
-/// The game maps each slot to a joint of the body's skeleton through its animation graph, so which joint a slot is differs per body.</summary>
+/// The game maps each slot to a joint of the body's skeleton through its animation graph, so which joint a slot is differs per body.
+/// Numbers are stable Kiln identifiers; since 0.2.0-dev.32.14 the game value is resolved by name before client playback.</summary>
+// kiln-game-value: not a game value: stable Kiln slot/relay ids; VfxSlots resolves AttachmentSlot by name before native play
 public enum Slot : byte
 {
     /// <summary>The body's root. The default of <see cref="Vfx.PlayOn"/>.</summary>
@@ -731,6 +733,12 @@ internal static unsafe class VfxCore
                 VfxLog.Warn("kiln.vfx is not available here (service off, or its signatures did not resolve on this game build): nothing plays");
             return VfxHandle.None;
         }
+        uint nativeSlot = 0;
+        if ((flags & VfxNative.On) != 0 && !VfxSlots.TryNative(slot, out nativeSlot, out var slotWhy))
+        {
+            VfxLog.Warn($"VFX attachment refused: {slotWhy}");
+            return VfxHandle.None;
+        }
         // Parameters go into the block the VFX starts with (kiln.vfx), so what it spawns at once has them. The play waits until they are all
         // queued: the update that starts it may run on another thread between Play and SetParam. A play that already waits for its GUID
         // (a name resolved at the next tick) is released later anyway.
@@ -742,7 +750,7 @@ internal static unsafe class VfxCore
             Position = new VfxNative.Vec3(at),
             Scale = scale,
             Entity = entity.Value,
-            Slot = (uint)slot,
+            Slot = nativeSlot,
             VerifyRadius = verifyRadius,
             LifetimeNs = lifetimeNs,
         };
