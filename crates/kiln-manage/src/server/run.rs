@@ -77,7 +77,7 @@ pub fn status(instance: &ServerInstance) -> Result<ServerStatus> {
     if instance.runner == ServerRunner::Rented {
         // a rented host's process is not visible through its file access: the launcher can't tell
         return Ok(ServerStatus { id: instance.id.clone(), state: ServerState::Unknown, pid: None, uptime_s: None, last_start_s: None,
-            players: None, kiln: None, installed: None, boot: None, endpoint: None });
+            players: None, kiln: None, installed: None, boot: None, capabilities: None, build: None, endpoint: None });
     }
     if instance.runner == ServerRunner::Remote {
         return remote_status(instance);
@@ -119,8 +119,23 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         players,
         kiln: boot.as_ref().map(|b| b.kiln.clone()),
         installed: installed_kiln(dir),
+        build: local_build(dir),
+        capabilities: boot.as_ref().and_then(|b| crate::state::read_capabilities_for(dir, b)),
         boot,
         endpoint,
+    })
+}
+
+// The server may be stopped or Steam may have replaced its exe since boot.json was written.
+// Read the same record field as the core; filecache avoids hashing an unchanged exe on every poll.
+fn local_build(dir: &Path) -> Option<crate::direct::BuildCheck> {
+    let sha = crate::filecache::sha256(&dir.join(super::game::EXE)).ok()?.to_ascii_lowercase();
+    let policy = std::fs::read_to_string(dir.join("kiln/kiln.json"))
+        .map(|text| crate::config::build_policy(&text, "server")).unwrap_or_default();
+    Some(crate::direct::BuildCheck {
+        short: sha.chars().take(12).collect(),
+        known: crate::direct::known_in_game(dir, "server", &sha).unwrap_or(false),
+        sha256: sha, from: "game".into(), policy,
     })
 }
 
@@ -193,6 +208,8 @@ fn remote_status(instance: &ServerInstance) -> Result<ServerStatus> {
         kiln: ep.as_ref().and_then(|e| e.kiln.clone()),
         installed: None,
         boot: None,
+        capabilities: None,
+        build: None,
         endpoint: ep,
     })
 }
@@ -1237,7 +1254,24 @@ mod unix_runner {
 
 #[cfg(test)]
 mod installed_tests {
-    use super::installed_kiln;
+    use super::{installed_kiln, local_build};
+
+    #[test]
+    fn local_build_checks_the_exe_now_not_the_previous_boot() {
+        let dir = std::env::temp_dir().join(format!("km-server-build-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("kiln/sigdb/builds/server")).unwrap();
+        assert!(local_build(&dir).is_none());
+        // Fixture bytes only: never a runnable executable.
+        let exe = dir.join(super::super::game::EXE);
+        std::fs::write(&exe, b"old fixture build").unwrap();
+        let sha = crate::filecache::sha256(&exe).unwrap();
+        std::fs::write(dir.join(format!("kiln/sigdb/builds/server/{sha}.json")),
+            serde_json::json!({"sha256":sha,"side":"server","verified":true}).to_string()).unwrap();
+        assert!(local_build(&dir).unwrap().known);
+        std::fs::write(&exe, b"a different fixture build after an update").unwrap();
+        assert!(!local_build(&dir).unwrap().known);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn kiln_in_a_server_folder_from_the_receipt_or_the_proxy() {

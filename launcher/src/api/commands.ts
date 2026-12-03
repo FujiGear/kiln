@@ -1100,7 +1100,28 @@ export interface NativeJson {
 export interface StoppedStart {
   kind: "roster" | "boot-mod" | "content"; reason: string; mods: string[]; names: string[]; advice: string; utc: string; exitCode: number; pid: number;
 }
+/** Read-only core snapshot, schema/state-capabilities.schema.json (since 0.2.0-dev.32.14). */
+export interface CapabilitiesJson {
+  format: number;
+  kiln: string;
+  pid: number;
+  written: string;
+  side: "server" | "client";
+  exe: { sha256?: string | null; verified?: boolean | null };
+  hooks: boolean;
+  safeIdle?: string | null;
+  generation: number;
+  capabilities: CapabilityRow[];
+}
+export interface CapabilityRow {
+  name: string;
+  state: string;
+  reason: string;
+  reasonText: string;
+  source: string;
+}
 export interface BootState {
+  capabilities?: CapabilitiesJson | null;
   stoppedStart?: StoppedStart | null;
   boot: BootJson | null;
   mods: ModsJson | null;
@@ -1364,6 +1385,8 @@ export interface ServerStatus {
    * hand); null when it has none, and for a remote server. */
   installed?: string | null;
   boot: BootJson | null;
+  capabilities?: CapabilitiesJson | null;
+  build?: BuildCheck | null;
   endpoint: AdminEndpoint | null;
 }
 export interface ServerSettings {

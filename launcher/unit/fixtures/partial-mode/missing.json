@@ -1,0 +1,20 @@
+{
+  "boot": {
+    "format": 1,
+    "kiln": "0.2.0-dev.32.14",
+    "pid": 412,
+    "written": "2026-12-03T16:00:00Z",
+    "side": "client",
+    "exe": {
+      "name": "enshrouded.exe",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "verified": true
+    },
+    "hooks": true,
+    "profile": {
+      "mode": "legacy"
+    },
+    "chain": []
+  },
+  "capabilities": null
+}
