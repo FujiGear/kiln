@@ -387,7 +387,7 @@ the category, the d-pad reaches everything and the inspector follows the focus.
   inspector says what it does, why it cannot be switched on (see "Modular Creative effects") and holds its switch. The
   "About this server" row shows the server's `/creative status` sentence (on a server older than the switches, the
   inspector shows it under what that server says you have).
-- **World**: the time of day, the day and night cycle and the map reveal as rows, each set in the inspector: a jump
+- **World**: the map reveal (first row since 0.2.0-dev.32.12), the time of day and the day and night cycle as rows, each set in the inspector: a jump
   forward to every third hour, or an hour on the slider and its quarter (:00, :15, :30, :45), then **Set to 14:30**; the
   cycle **Normal**, **Stopped** (the sun stands still; sleeping doesn't move it) or **Fast** (a whole day and night in
   about 90 s); the reveal radius. Time and cycle are admins only, for the whole world, until set back or the server
@@ -400,9 +400,29 @@ the category, the d-pad reaches everything and the inspector follows the focus.
   the item has, which its rarity decides) and, for weapons, **Gem slot** (an empty gem slot when the game's roll gave
   none). With "Found only" the final level, including upgrades, is capped at your character's level (server side). Gear
   is refused if its minimum plus the requested upgrades cannot fit, or the character's level is unavailable.
-- **World > Map reveal**: normal (the game's range), 200 m, 400 m or the whole map. Client only, for this session while creative
-  mode is on (back to the game's when you leave the world or creative mode ends). What is uncovered stays uncovered
-  for the character: the game saves it. "Whole map" sweeps the map over about a second, not in one frame.
+- **World > Map reveal**: normal (the game's range), 200 m, 400 m or the whole map. Client only. Since 0.2.0-dev.32.12 it
+  works like Creative Mode's (docs/re/creative-mode-146.md section 8): its own setting, kept per world and per character
+  in the game client's config folder (`creative-map.json` beside `keybinds.json`: the active profile's config folder, else
+  `kiln/config`; never in a save), and used again every time that world and character load, with creative mode on or
+  off. Switching creative mode off no longer resets it; leaving the world sets the game's range until the next load puts
+  the kept one back. Who may use it: the creative menu's rule (the creative permission `kiln.command.creative`: admins, a
+  hosted world's host; or creative mode on), checked again with every state the server sends, at each world load and when permissions change (even with the menu closed): a
+  player who lost it there gets the game's range and a note saying why (the choice stays kept). Before the first reveal
+  ever, a one-time warning (once for every world and character, as Creative Mode's "don't show again"): what is
+  uncovered stays uncovered for the character, since the game saves it. "Whole map" sweeps the map over about a second,
+  not in one frame. The server tells the game which world (Kiln.Saves' world id) and character (the game's CharacterId)
+  it plays (`kiln:creative` message 6, sent before each state; an older client ignores it); on a server with an older
+  Kiln the choice lasts for the session only, and the inspector says so. The game reports its reveal back (request kind
+  `Map`, no answer; an older server drops it) for `/creative status`. Reports are bound to the sending peer, bounded by
+  the creative request queue/rate limits, and cannot select another player. The server suppresses reports of active
+  reveal for players without access. These are client reports, not proof of what fog a client has uncovered: just as
+  before this change, the FogDiscover hook is client-local and a modified client can bypass the local checks.
+  Preferences are loaded and atomically replaced on a serialized worker, not on a game tick or UI frame; a profile
+  switch invalidates the old cache, including pending warning clicks. A malformed file, a file over 1 MiB or more than
+  1,024 kept choices is ignored (logged); unknown choices/invalid identity keys are skipped. Identity strings are JSON
+  keys, never paths. A missing world/character identity is retried once a second for up to one minute; disconnect and
+  world leave clear the retries. Until the identity is available, the choice is session-only. Write failures are logged
+  and the in-memory choice still lasts for this session.
 - **Powers > Character flight**: the mode (Off, Unlimited, or Building areas only; see "Character flight" below) as chips
   in the Character flight power's inspector. Shown when the server's `rules.json` allows it; a key for it
   (`kiln.creative.flight`, no default) toggles it in Kiln menu > Keys. (Before 0.2.0-dev.31.32 it was on the World page.)

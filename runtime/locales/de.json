@@ -968,7 +968,14 @@
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Ganze Karte",
-      "help": "Deckt die Karte um dich herum auf, während du dich bewegst (Ganze Karte: alles, einmal). Was aufgedeckt ist, bleibt für diesen Charakter aufgedeckt, auch nach dem Kreativmodus. Wird auf den Wert des Spiels zurückgesetzt, wenn du die Welt verlässt."
+      "help": "Deckt die Karte um dich herum auf, während du dich bewegst (Ganze Karte: alles, einmal). Eine eigene Einstellung, gespeichert für diese Welt und diesen Charakter: Sie gilt jedes Mal wieder, wenn du hier lädst, mit oder ohne Kreativmodus. Was aufgedeckt ist, bleibt für diesen Charakter aufgedeckt.",
+      "needs_permission": "Karte aufdecken braucht in dieser Welt die Kreativ-Berechtigung (ein Admin oder der Host) oder eingeschalteten Kreativmodus.",
+      "held_permission": "Karte aufdecken ({choice}) ist für diese Welt gespeichert, aber nicht aktiv: Du hast hier die Kreativ-Berechtigung nicht mehr.",
+      "held_warning": "Bestätige die Warnung, um das gespeicherte Aufdecken der Karte zu nutzen.",
+      "session_only": "Nur für diese Sitzung gespeichert: Der Server hat nicht gesagt, welche Welt und welcher Charakter das ist (er nutzt vielleicht ein älteres Kiln).",
+      "warning": "Aufgedeckter Nebel bleibt aufgedeckt: Was das Aufdecken der Karte freilegt, bleibt auf der Karte dieses Charakters sichtbar, auch nachdem du es auf Normal zurückstellst oder die Welt verlässt. Kiln fragt das nur einmal.",
+      "confirm": "Aufdecken",
+      "cancel": "Abbrechen"
     },
     "flight": {
       "caption": "Charakterflug",

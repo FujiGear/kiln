@@ -140,7 +140,7 @@ Size: S (hours), M (a day), L (several days). Risk: what breaks on a game update
 | Consumables not used up | missing | **done** (parts 3 and 4): `KeepConsumables` skips the three sequence-event removals: arrows, thrown items, health and mana potions, healing food (the spawn path, SpawnEntityEvent and SpawnImpact), staff ammunition, and food and drink buffs, bandages, lotions, flasks (ApplyBuffEvent) | M | needs a player using them (client checklist) |
 | Time of day jump | has (`Time.Set`) | **done** in the menu and `/creative time` | S | low |
 | Day/night cycle stopped / fast | missing | **done** in kiln.time (`Time.SetCycle`), menu and `/creative cycle` | M | server hook on the daytime speed setter (docs/re/time.md); clients follow the game's own daytime sync |
-| Map reveal radius / whole map | missing | **done** (part 3): World > Map reveal (game's, 200 m, 400 m, whole map; session only, creative on) | M | client only: client checklist |
+| Map reveal radius / whole map | missing | **done** (part 3): World > Map reveal (game's, 200 m, 400 m, whole map); since 0.2.0-dev.32.12 kept per world and character in the client's config (`creative-map.json`), re-applied at load with creative on or off, one-time warning (docs/kiln/services/rules.md) | M | client only: client checklist |
 | Configurable keys | has (`KeyBindings`, Kiln menu Keys tab) | has | - | - |
 | HUD status line | has (`Hud.Show`) | **done** (creative status line) | S | - |
 | Item stats fix for given items | n/a | n/a | - | Kiln gives through the game's own spawn path |

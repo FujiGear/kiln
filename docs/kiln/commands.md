@@ -166,7 +166,10 @@ hosting a co-op world, or a world played offline. `Creative.Set(player, on)` doe
   `/creative status` lists who has it, then in plain words what works in this game and what does not ("Working here:
   flying while building, building outside bases, ..., free crafting, craft buttons, kept ammunition and thrown items,
   kept food and potions, map reveal. Not available here: ..."). The craft buttons and the map reveal are the game client's
-  hooks: a dedicated server never lists them as missing.
+  hooks: a dedicated server never lists them as missing. Since 0.2.0-dev.32.12 a last sentence says each player's map
+  reveal as their game reported it ("Map reveal (reported by each player's game): Alice 400 m and
+  Bob whole map (kept, not in use)."; "Map reveal: none reported (older clients do not report)." otherwise; a game with an older Kiln reports
+  nothing).
 - `/creative effect` lists all effect names and their Creative/requested, effective, restore and lock status;
   `/creative effect <name>` inspects one. `/creative effect <name> on|off [player]` changes only that effect while
   Creative is active; `/creative status <player>` lists that player's effects. The same Admin node still applies.

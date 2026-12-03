@@ -39,6 +39,24 @@ internal static class CreativeStatusText
         return missing.Count == 0 ? line : $"{line} Not available here: {Join(missing)}.";
     }
 
+    /// <summary>The map reveal part: what each player's game said it keeps (per world and character) and uses.</summary>
+    public static string MapLine(IReadOnlyList<(string Name, int Kept, int Applied)> rows)
+    {
+        if (rows.Count == 0) return "Map reveal: none reported (older clients do not report).";
+        var parts = rows.Select(r => r.Applied != 0
+            ? $"{r.Name} {MapName(r.Applied)}"
+            : $"{r.Name} {MapName(r.Kept)} (kept, not in use)").ToList();
+        return $"Map reveal (reported by each player's game): {Join(parts)}.";
+    }
+
+    private static string MapName(int choice) => choice switch
+    {
+        1 => "200 m",
+        2 => "400 m",
+        3 => "whole map",
+        _ => "the game's",
+    };
+
     // "a, b and c"
     private static string Join(IReadOnlyList<string> words) =>
         words.Count == 1 ? words[0] : string.Join(", ", words.Take(words.Count - 1)) + " and " + words[^1];
