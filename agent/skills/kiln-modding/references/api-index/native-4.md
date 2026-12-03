@@ -432,6 +432,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_world.h `KilnWorldApi.ecs_compare_exchange_by` @656 `0.2.33` — since 0.2.0-dev.32 round 3 (the Gate, lane G5b; check header.size >= offsetof(KilnWorldApi...
 - kiln_world.h `KilnWorldApi.template_component` @664 `0.2.37` — The template value of component 'hash' for the entity: the data its template gives every entity spawned...
 
+## services/kiln_world_area.h — service `kiln.world.area`
+### KilnWorldAreaApi — 56 bytes
+- kiln_world_area.h `KilnWorldAreaApi.parts` @8 `upcoming` — KILN_WORLD_AREA_* that work on this build and have not faulted.
+- kiln_world_area.h `KilnWorldAreaApi.keep` @16 `upcoming` — Takes a lease.
+- kiln_world_area.h `KilnWorldAreaApi.renew` @24 `upcoming` — A new end, 'seconds' from now (0: the default).
+- kiln_world_area.h `KilnWorldAreaApi.release` @32 `upcoming` — Ends it (END_RELEASED).
+- kiln_world_area.h `KilnWorldAreaApi.info` @40 `upcoming` — A lease, live or among the last 64 ended.
+- kiln_world_area.h `KilnWorldAreaApi.status` @48 `upcoming`
+
 ## services/kiln_world_budget.h — service `kiln.world.budget`
 ### KilnWorldBudgetApi — 24 bytes
 - kiln_world_budget.h `KilnWorldBudgetApi.program_budget` @8 `0.2.4` — world_kind KILN_WORLD_SERVER or KILN_WORLD_CLIENT.
