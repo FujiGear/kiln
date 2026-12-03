@@ -13,8 +13,8 @@
       "confidence": "guess",
       "evidence": [
         "sigdb/symbols/server.d/dev28-07-cancelable-events.json:177",
-        "native/services/gameplay/hooks.cpp:405",
-        "native/services/gameplay/hooks.cpp:417"
+        "native/services/gameplay/hooks.cpp:452",
+        "native/services/gameplay/hooks.cpp:467"
       ],
       "note": "No code asks feature(\"events.build\") (grep of native/ and managed/ at cb12eff7): it is a declaration of chapter 07's build events. Its symbols are the ones kiln.gameplay hooks to steer (gameplay.build, gameplay.terraform: return false / the impact error result) and kiln.rules detours TerraformImpact, so 3 by what its symbols are used for; the row itself gates nothing today."
     },
@@ -71,43 +71,54 @@
         {
           "symbol": "gameplay/PlaceBlueprint",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:405"
+          "at": "native/services/gameplay/hooks.cpp:452"
         },
         {
-          "symbol": "gameplay/PlaceProp",
+          "symbol": "gameplay/PlacePropBody",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:407"
+          "at": "native/services/gameplay/hooks.cpp:458"
+        },
+        {
+          "symbol": "gameplay/PlacePropDone",
+          "mode": "observe",
+          "at": "native/services/gameplay/hooks.cpp:457"
+        },
+        {
+          "symbol": "gameplay/PlacePropDoneFalse",
+          "mode": "observe",
+          "at": "native/services/gameplay/hooks.cpp:456"
         },
         {
           "symbol": "gameplay/DismantleBlock",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:409"
+          "at": "native/services/gameplay/hooks.cpp:459"
         },
         {
           "symbol": "gameplay/DismantleBlock2",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:411"
+          "at": "native/services/gameplay/hooks.cpp:461"
         },
         {
           "symbol": "gameplay/PickUpProp",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:413"
+          "at": "native/services/gameplay/hooks.cpp:463"
         }
       ],
       "writes": [
         {
-          "what": "refuses a block placement, prop placement, dismantle or prop pick-up inside a denying zone or on a protected object: the hook returns false without calling the game function (the game's own could-not-build path)",
+          "what": "refuses a block placement, prop placement, dismantle or prop pick-up inside a denying zone or on a protected object: the hook returns false without calling the game function (the game's own could-not-build path); a prop placement is refused from inside PlaceProp (since 0.2.0-dev.32.12: its body site resumes at gameplay/PlacePropFalse, the function's own return false)",
           "via": [
             "gameplay/PlaceBlueprint",
-            "gameplay/PlaceProp"
+            "gameplay/PlacePropBody",
+            "gameplay/PlacePropFalse"
           ],
           "constants": [
             "gameplay/op.player"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:118 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
+            "native/services/gameplay/hooks.cpp:139 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
           ],
-          "at": "native/services/gameplay/hooks.cpp:95"
+          "at": "native/services/gameplay/hooks.cpp:97"
         }
       ],
       "api": [
@@ -115,12 +126,12 @@
         "Gameplay.Protect"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:519-524",
-        "native/services/gameplay/hooks.cpp:80-154",
-        "native/services/gameplay/hooks.cpp:405-414"
+        "native/services/gameplay/gameplay.cpp:519-527",
+        "native/services/gameplay/hooks.cpp:82-201",
+        "native/services/gameplay/hooks.cpp:452-464"
       ],
       "confidence": "checked",
-      "note": "DismantleBlock, DismantleBlock2 and PickUpProp have no symbol entry in sigdb (only the feature's list and the @gameplay/Dismantle.calls capture name them), so they are hook sites here and not in via: a port cannot prove them by name yet. Steering hook only: the refusal is a return value, no game memory is written. The PlaceProp position read at desc+0x10 is a compiled-in offset on the steer path (listed in the write's literals)."
+      "note": "DismantleBlock, DismantleBlock2 and PickUpProp have no symbol entry in sigdb (only the feature's list and the @gameplay/Dismantle.calls capture name them), so they are hook sites here and not in via: a port cannot prove them by name yet. Steering hook only: the refusal is a return value, no game memory is written. The PlaceProp position read at desc+0x10 is a compiled-in offset on the steer path (listed in the write's literals). PlaceProp is hooked from inside since 0.2.0-dev.32.12 (gameplay/PlacePropBody, gameplay/PlacePropDone, gameplay/PlacePropDoneFalse), not at its entry, which Building Tools compares (sigdb/foreign/building-tools.json PropPlaceCall)."
     },
     "gameplay.build_hooks": {
       "kind": "service-row",
@@ -134,43 +145,54 @@
         {
           "symbol": "gameplay/PlaceBlueprint",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:405"
+          "at": "native/services/gameplay/hooks.cpp:452"
         },
         {
-          "symbol": "gameplay/PlaceProp",
+          "symbol": "gameplay/PlacePropBody",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:407"
+          "at": "native/services/gameplay/hooks.cpp:458"
+        },
+        {
+          "symbol": "gameplay/PlacePropDone",
+          "mode": "observe",
+          "at": "native/services/gameplay/hooks.cpp:457"
+        },
+        {
+          "symbol": "gameplay/PlacePropDoneFalse",
+          "mode": "observe",
+          "at": "native/services/gameplay/hooks.cpp:456"
         },
         {
           "symbol": "gameplay/DismantleBlock",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:409"
+          "at": "native/services/gameplay/hooks.cpp:459"
         },
         {
           "symbol": "gameplay/DismantleBlock2",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:411"
+          "at": "native/services/gameplay/hooks.cpp:461"
         },
         {
           "symbol": "gameplay/PickUpProp",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:413"
+          "at": "native/services/gameplay/hooks.cpp:463"
         }
       ],
       "writes": [
         {
-          "what": "refuses a block placement, prop placement, dismantle or prop pick-up inside a denying zone or on a protected object: the hook returns false without calling the game function (the game's own could-not-build path)",
+          "what": "refuses a block placement, prop placement, dismantle or prop pick-up inside a denying zone or on a protected object: the hook returns false without calling the game function (the game's own could-not-build path); a prop placement is refused from inside PlaceProp (since 0.2.0-dev.32.12: its body site resumes at gameplay/PlacePropFalse, the function's own return false)",
           "via": [
             "gameplay/PlaceBlueprint",
-            "gameplay/PlaceProp"
+            "gameplay/PlacePropBody",
+            "gameplay/PlacePropFalse"
           ],
           "constants": [
             "gameplay/op.player"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:118 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
+            "native/services/gameplay/hooks.cpp:139 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
           ],
-          "at": "native/services/gameplay/hooks.cpp:95"
+          "at": "native/services/gameplay/hooks.cpp:97"
         }
       ],
       "inputs": {
@@ -187,7 +209,7 @@
       ],
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:32-43",
-        "native/services/gameplay/hooks.cpp:405-414",
+        "native/services/gameplay/hooks.cpp:452-464",
         "managed/services/Kiln.Gameplay/Gameplay.cs:305"
       ],
       "confidence": "checked",
@@ -252,13 +274,13 @@
         {
           "symbol": "gameplay/CraftRecipe",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:415"
+          "at": "native/services/gameplay/hooks.cpp:465"
         }
       ],
       "inputs": {
         "literals": [
-          "native/services/gameplay/hooks.cpp:232 RecipeInfo +0x10 = recipe id (read for ItemCraftedEvent)",
-          "native/services/gameplay/hooks.cpp:235 RecipeInfo +0x30 outputs BlobArray {i32 rel; u32 count}, 24-byte items with id +0x10 and count +0x14 (read)"
+          "native/services/gameplay/hooks.cpp:279 RecipeInfo +0x10 = recipe id (read for ItemCraftedEvent)",
+          "native/services/gameplay/hooks.cpp:282 RecipeInfo +0x30 outputs BlobArray {i32 rel; u32 count}, 24-byte items with id +0x10 and count +0x14 (read)"
         ]
       },
       "api": [
@@ -266,8 +288,8 @@
       ],
       "evidence": [
         "native/services/gameplay/gameplay.cpp:510",
-        "native/services/gameplay/hooks.cpp:284-307",
-        "native/services/gameplay/hooks.cpp:415"
+        "native/services/gameplay/hooks.cpp:331-354",
+        "native/services/gameplay/hooks.cpp:465"
       ],
       "confidence": "checked",
       "note": "The detour calls the original with the same arguments and returns its result. Around the call it tells kiln-items (kiln_stations_set_craft_context, hooks.cpp:249-260) which station crafts, so kiln.stations' crafting sources exclude it: Kiln state only, kiln.items' payment rows carry that write."
@@ -284,7 +306,7 @@
         {
           "symbol": "gameplay/CraftRecipe",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:415"
+          "at": "native/services/gameplay/hooks.cpp:465"
         }
       ],
       "inputs": {
@@ -296,8 +318,8 @@
           "kiln.hooks"
         ],
         "literals": [
-          "native/services/gameplay/hooks.cpp:232 RecipeInfo +0x10 = recipe id (read for ItemCraftedEvent)",
-          "native/services/gameplay/hooks.cpp:235 RecipeInfo +0x30 outputs BlobArray {i32 rel; u32 count}, 24-byte items with id +0x10 and count +0x14 (read)"
+          "native/services/gameplay/hooks.cpp:279 RecipeInfo +0x10 = recipe id (read for ItemCraftedEvent)",
+          "native/services/gameplay/hooks.cpp:282 RecipeInfo +0x30 outputs BlobArray {i32 rel; u32 count}, 24-byte items with id +0x10 and count +0x14 (read)"
         ]
       },
       "api": [
@@ -305,7 +327,7 @@
       ],
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:32-43",
-        "native/services/gameplay/hooks.cpp:284-307",
+        "native/services/gameplay/hooks.cpp:331-354",
         "managed/services/Kiln.Gameplay/Gameplay.cs:634"
       ],
       "confidence": "checked",
@@ -323,7 +345,7 @@
         {
           "symbol": "gameplay/CraftRecipe",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:415"
+          "at": "native/services/gameplay/hooks.cpp:465"
         }
       ],
       "api": [
@@ -562,7 +584,7 @@
         {
           "symbol": "gameplay/PickUpProp",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:141"
+          "at": "native/services/gameplay/hooks.cpp:188"
         }
       ],
       "writes": [
@@ -595,7 +617,7 @@
         },
         {
           "what": "a protected prop refuses its pick-up (PickUpProp returns false without running)",
-          "at": "native/services/gameplay/hooks.cpp:141"
+          "at": "native/services/gameplay/hooks.cpp:188"
         }
       ],
       "api": [
@@ -605,7 +627,7 @@
       "evidence": [
         "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:100",
         "native/services/gameplay/protect.cpp:543-559",
-        "native/services/gameplay/hooks.cpp:141-151",
+        "native/services/gameplay/hooks.cpp:188-198",
         "native/services/gameplay/intercept.cpp:96-104"
       ],
       "confidence": "checked",
@@ -676,7 +698,7 @@
         {
           "symbol": "gameplay/QueueSpawn",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:419"
+          "at": "native/services/gameplay/hooks.cpp:469"
         }
       ],
       "writes": [
@@ -686,21 +708,21 @@
             "gameplay/QueueSpawn",
             "gameplay/RandomSpawnerSpawnRet"
           ],
-          "at": "native/services/gameplay/hooks.cpp:349"
+          "at": "native/services/gameplay/hooks.cpp:396"
         },
         {
           "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
           "via": [
             "gameplay/QueueSpawn"
           ],
-          "at": "native/services/gameplay/hooks.cpp:361"
+          "at": "native/services/gameplay/hooks.cpp:408"
         },
         {
           "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/hooks.cpp:459"
+          "at": "native/services/gameplay/hooks.cpp:509"
         }
       ],
       "inputs": {
@@ -715,8 +737,8 @@
       ],
       "evidence": [
         "native/services/gameplay/gameplay.cpp:529-530",
-        "native/services/gameplay/hooks.cpp:341-371",
-        "native/services/gameplay/hooks.cpp:458-459"
+        "native/services/gameplay/hooks.cpp:388-418",
+        "native/services/gameplay/hooks.cpp:508-509"
       ],
       "confidence": "checked"
     },
@@ -732,7 +754,7 @@
         {
           "symbol": "gameplay/QueueSpawn",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:419"
+          "at": "native/services/gameplay/hooks.cpp:469"
         }
       ],
       "writes": [
@@ -742,21 +764,21 @@
             "gameplay/QueueSpawn",
             "gameplay/RandomSpawnerSpawnRet"
           ],
-          "at": "native/services/gameplay/hooks.cpp:349"
+          "at": "native/services/gameplay/hooks.cpp:396"
         },
         {
           "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
           "via": [
             "gameplay/QueueSpawn"
           ],
-          "at": "native/services/gameplay/hooks.cpp:361"
+          "at": "native/services/gameplay/hooks.cpp:408"
         },
         {
           "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/hooks.cpp:459"
+          "at": "native/services/gameplay/hooks.cpp:509"
         }
       ],
       "inputs": {
@@ -774,7 +796,7 @@
       ],
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:32-43",
-        "native/services/gameplay/hooks.cpp:341-371",
+        "native/services/gameplay/hooks.cpp:388-418",
         "managed/services/Kiln.Gameplay/Gameplay.cs:290"
       ],
       "confidence": "checked",
@@ -792,7 +814,7 @@
         {
           "symbol": "gameplay/QueueSpawn",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:419"
+          "at": "native/services/gameplay/hooks.cpp:469"
         }
       ],
       "writes": [
@@ -802,21 +824,21 @@
             "gameplay/QueueSpawn",
             "gameplay/RandomSpawnerSpawnRet"
           ],
-          "at": "native/services/gameplay/hooks.cpp:349"
+          "at": "native/services/gameplay/hooks.cpp:396"
         },
         {
           "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
           "via": [
             "gameplay/QueueSpawn"
           ],
-          "at": "native/services/gameplay/hooks.cpp:361"
+          "at": "native/services/gameplay/hooks.cpp:408"
         },
         {
           "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/hooks.cpp:459"
+          "at": "native/services/gameplay/hooks.cpp:509"
         }
       ],
       "inputs": {
@@ -833,7 +855,7 @@
       ],
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:40-42",
-        "native/services/gameplay/hooks.cpp:377-394",
+        "native/services/gameplay/hooks.cpp:424-441",
         "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:70-74"
       ],
       "confidence": "checked",
@@ -851,7 +873,7 @@
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:417"
+          "at": "native/services/gameplay/hooks.cpp:467"
         }
       ],
       "writes": [
@@ -866,11 +888,11 @@
             "gameplay/impact.arg_stride"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:206 result +0 = 0x18 (the impact error code)",
-            "native/services/gameplay/hooks.cpp:207 result +4 = u32 0",
-            "native/services/gameplay/hooks.cpp:208 result +8 = u8 0"
+            "native/services/gameplay/hooks.cpp:253 result +0 = 0x18 (the impact error code)",
+            "native/services/gameplay/hooks.cpp:254 result +4 = u32 0",
+            "native/services/gameplay/hooks.cpp:255 result +8 = u8 0"
           ],
-          "at": "native/services/gameplay/hooks.cpp:206"
+          "at": "native/services/gameplay/hooks.cpp:253"
         }
       ],
       "inputs": {
@@ -887,7 +909,7 @@
       ],
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:32-43",
-        "native/services/gameplay/hooks.cpp:189-220",
+        "native/services/gameplay/hooks.cpp:236-267",
         "managed/services/Kiln.Gameplay/Gameplay.cs:290"
       ],
       "confidence": "checked",
@@ -980,42 +1002,52 @@
         {
           "symbol": "gameplay/PlaceBlueprint",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:405"
+          "at": "native/services/gameplay/hooks.cpp:452"
         },
         {
-          "symbol": "gameplay/PlaceProp",
+          "symbol": "gameplay/PlacePropBody",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:407"
+          "at": "native/services/gameplay/hooks.cpp:458"
+        },
+        {
+          "symbol": "gameplay/PlacePropDone",
+          "mode": "observe",
+          "at": "native/services/gameplay/hooks.cpp:457"
+        },
+        {
+          "symbol": "gameplay/PlacePropDoneFalse",
+          "mode": "observe",
+          "at": "native/services/gameplay/hooks.cpp:456"
         },
         {
           "symbol": "gameplay/DismantleBlock",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:409"
+          "at": "native/services/gameplay/hooks.cpp:459"
         },
         {
           "symbol": "gameplay/DismantleBlock2",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:411"
+          "at": "native/services/gameplay/hooks.cpp:461"
         },
         {
           "symbol": "gameplay/PickUpProp",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:413"
+          "at": "native/services/gameplay/hooks.cpp:463"
         },
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:417"
+          "at": "native/services/gameplay/hooks.cpp:467"
         },
         {
           "symbol": "gameplay/CraftRecipe",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:415"
+          "at": "native/services/gameplay/hooks.cpp:465"
         },
         {
           "symbol": "gameplay/QueueSpawn",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:419"
+          "at": "native/services/gameplay/hooks.cpp:469"
         },
         {
           "symbol": "spawn/CreateEntity",
@@ -1030,18 +1062,19 @@
       ],
       "writes": [
         {
-          "what": "refuses a block placement, prop placement, dismantle or prop pick-up inside a denying zone or on a protected object: the hook returns false without calling the game function (the game's own could-not-build path)",
+          "what": "refuses a block placement, prop placement, dismantle or prop pick-up inside a denying zone or on a protected object: the hook returns false without calling the game function (the game's own could-not-build path); a prop placement is refused from inside PlaceProp (since 0.2.0-dev.32.12: its body site resumes at gameplay/PlacePropFalse, the function's own return false)",
           "via": [
             "gameplay/PlaceBlueprint",
-            "gameplay/PlaceProp"
+            "gameplay/PlacePropBody",
+            "gameplay/PlacePropFalse"
           ],
           "constants": [
             "gameplay/op.player"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:118 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
+            "native/services/gameplay/hooks.cpp:139 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
           ],
-          "at": "native/services/gameplay/hooks.cpp:95"
+          "at": "native/services/gameplay/hooks.cpp:97"
         },
         {
           "what": "refuses a terraforming impact inside a denying zone: writes the impact's own missing-argument result into the caller's result struct and returns without running the function",
@@ -1054,11 +1087,11 @@
             "gameplay/impact.arg_stride"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:206 result +0 = 0x18 (the impact error code)",
-            "native/services/gameplay/hooks.cpp:207 result +4 = u32 0",
-            "native/services/gameplay/hooks.cpp:208 result +8 = u8 0"
+            "native/services/gameplay/hooks.cpp:253 result +0 = 0x18 (the impact error code)",
+            "native/services/gameplay/hooks.cpp:254 result +4 = u32 0",
+            "native/services/gameplay/hooks.cpp:255 result +8 = u8 0"
           ],
-          "at": "native/services/gameplay/hooks.cpp:206"
+          "at": "native/services/gameplay/hooks.cpp:253"
         },
         {
           "what": "a random spawner's spawn inside a denying zone reports no entity (*out = 0) without calling QueueSpawn",
@@ -1066,21 +1099,21 @@
             "gameplay/QueueSpawn",
             "gameplay/RandomSpawnerSpawnRet"
           ],
-          "at": "native/services/gameplay/hooks.cpp:349"
+          "at": "native/services/gameplay/hooks.cpp:396"
         },
         {
           "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
           "via": [
             "gameplay/QueueSpawn"
           ],
-          "at": "native/services/gameplay/hooks.cpp:361"
+          "at": "native/services/gameplay/hooks.cpp:408"
         },
         {
           "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/hooks.cpp:459"
+          "at": "native/services/gameplay/hooks.cpp:509"
         },
         {
           "what": "a canceled EntityJoinLevelEvent (not a player) destroys the new entity again through kiln.spawn",

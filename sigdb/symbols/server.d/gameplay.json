@@ -106,6 +106,88 @@
         }
       ]
     },
+    "gameplay/PlacePropBody": {
+      "comment": "kiln-gameplay's prop placement hook (since 0.2.0-dev.32.12; hooks.cpp hk_prop_body): gameplay/PlaceProp's first instruction after its prologue, mov rax,[rdx+8] (entry + 0x14; + 0x1b on 26430625 / 26430253, whose prologue spills rsi and rdi instead of pushing them): rcx the op, rdx the descriptor, r8d the item, as at the entry; rsp the function's (the same at gameplay/PlacePropDone and gameplay/PlacePropDoneFalse). Not the entry: Building Tools (0.35.2) redirects the place-prop program's call of PlaceProp only when the function starts with its 12 bytes (sigdb/foreign/building-tools.json PropPlaceCall). Moves 7 bytes (mov rax,[rdx+8]; mov edi,r8d). Client 0x493784",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/PlaceProp",
+            "size": 64
+          },
+          "pattern": "48 81 EC ?? ?? ?? ?? 48 8B 42 08 41 8B F8 48 0B 02 4C 8B EA 4C 8B F9 0F 84",
+          "offset": 7
+        }
+      ]
+    },
+    "gameplay/PlacePropFalse": {
+      "comment": "gameplay/PlaceProp's return false: xor al,al, then the epilogue, with the frame as it is right after the prologue (the target of the function's first branch, taken when the descriptor's template is empty; @gameplay/PlaceProp.false checks that). A denial at gameplay/PlacePropBody resumes here. Not hooked. Client 0x493a9d",
+      "find": [
+        {
+          "comment": "27054636 and later, server 27054986: its own epilogue (add rsp; pop r15, r13, rdi, rsi, rbp; ret)",
+          "scope": {
+            "symbol": "gameplay/PlaceProp",
+            "size": 832
+          },
+          "pattern": "32 C0 48 81 C4 ?? ?? ?? ?? 41 5F 41 5D 5F 5E 5D C3"
+        },
+        {
+          "comment": "26430625 / 26430253: the epilogue the success path shares (lea r11; rsi and rdi back from the spill slots)",
+          "scope": {
+            "symbol": "gameplay/PlaceProp",
+            "size": 832
+          },
+          "pattern": "32 C0 4C 8D 9C 24 ?? ?? ?? ?? 49 8B 73 30 49 8B 7B 38 49 8B E3 41 5F 41 5D 5D C3"
+        }
+      ]
+    },
+    "@gameplay/PlaceProp.false": {
+      "comment": "the function's first branch (je after or rax,[rdx] tests the descriptor's template) goes to gameplay/PlacePropFalse",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/PlaceProp",
+            "size": 64
+          },
+          "pattern": "48 8B 42 08 41 8B F8 48 0B 02 4C 8B EA 4C 8B F9 0F 84 {gameplay/PlacePropFalse:rel32}"
+        }
+      ]
+    },
+    "gameplay/PlacePropDone": {
+      "comment": "kiln-gameplay's result of an allowed placement (hk_prop_done): the success path right after mov al,1, movaps xmm7,[rsp+..] (8 bytes moved), al = 1; rsp as at gameplay/PlacePropBody. Client 0x493a76",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/PlaceProp",
+            "size": 832
+          },
+          "pattern": "B0 01 0F 28 BC 24 ?? ?? ?? ?? 0F 28 B4 24 ?? ?? ?? ??",
+          "offset": 2
+        }
+      ]
+    },
+    "gameplay/PlacePropDoneFalse": {
+      "comment": "kiln-gameplay's result of a placement the game refused (hk_prop_done): right after gameplay/PlacePropFalse's xor al,al, al = 0; on 26430625 / 26430253 the epilogue both paths share (al either). rsp as at gameplay/PlacePropBody. Client 0x493a9f",
+      "find": [
+        {
+          "comment": "27054636 and later, server 27054986: add rsp (7 bytes moved)",
+          "scope": {
+            "symbol": "gameplay/PlaceProp",
+            "size": 832
+          },
+          "pattern": "32 C0 48 81 C4 ?? ?? ?? ?? 41 5F 41 5D 5F 5E 5D C3",
+          "offset": 2
+        },
+        {
+          "comment": "26430625 / 26430253: lea r11,[rsp+..] (8 bytes moved; the success path's jmp lands here too)",
+          "scope": {
+            "symbol": "gameplay/PlaceProp",
+            "size": 832
+          },
+          "pattern": "32 C0 4C 8D 9C 24 ?? ?? ?? ?? 49 8B 73 30 49 8B 7B 38",
+          "offset": 2
+        }
+      ]
+    },
     "@gameplay/Dismantle.calls": {
       "find": [
         {
@@ -403,6 +485,11 @@
       "symbols": [
         "gameplay/PlaceBlueprint",
         "gameplay/PlaceProp",
+        "gameplay/PlacePropBody",
+        "gameplay/PlacePropFalse",
+        "gameplay/PlacePropDone",
+        "gameplay/PlacePropDoneFalse",
+        "@gameplay/PlaceProp.false",
         "gameplay/DismantleBlock",
         "gameplay/DismantleBlock2",
         "gameplay/PickUpProp"

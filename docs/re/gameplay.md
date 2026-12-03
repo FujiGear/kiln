@@ -107,6 +107,16 @@ descriptor, **[dis]** disassembly, **[dec]** decompile, **[cap]** typed-hole cap
 - The positions passed to the building core are world-space float metres (`(float)fixed * 2^-32` in the callers).
 - A zone refusal returns `false` without running the core: the caller passes it to BuildFinish (rollback, nothing
   consumed, `UiBuildingEvent.isSuccessful = 0`). Terraforming returns the 0x18 result before any voxel/inventory work.
+- PlaceProp's inside (since 0.2.0-dev.32.12, Kiln hooks it there, not at its entry; **[dis]** on client 26430625 /
+  27054636 / 27063612 and server 26430253 / 27054986): prologue `push rbp, rsi, rdi, r13, r15; lea rbp,[rsp-0x10];
+  sub rsp,0x110` (26430625 / 26430253 spill rsi and rdi to the home slots instead of pushing them), then
+  `mov rax,[rdx+8]; mov edi,r8d; or rax,[rdx]; ...; je` to `xor al,al` and the epilogue when the descriptor's template
+  is empty: that exit runs with the frame exactly as the prologue left it, before r12, rbx, r14 and xmm6..8 are saved
+  (only after the function's second branch). The success path sets `mov al,1` and restores those; 27054636 and later have an epilogue per path,
+  the older builds one shared epilogue (`lea r11,[rsp+0x110]`) both paths jump to. Sites: `gameplay/PlacePropBody`
+  (the first instruction after `sub rsp`), `gameplay/PlacePropFalse` (that `xor al,al`), `gameplay/PlacePropDone`
+  (after `mov al,1`), `gameplay/PlacePropDoneFalse` (after `xor al,al`); `native/services/gameplay/tests/
+  place_prop_sigdb_test.py` checks them on each exe.
 - Where the server's own permission lives: `BasicPlayerInfos[e-1]+0x9D` holds the user group's permission bits (bit 0
   KickBan = the "admin" bit `IsAdmin` `0x165720` reads, `0x10` ExtendBase checked by handle_crafting_events). The
   build-zone / permission test for building is inside `server_cursor_no_prediction` (writes the ServerCursor error

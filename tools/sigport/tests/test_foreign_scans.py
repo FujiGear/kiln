@@ -9,7 +9,10 @@ they count as the scan's bytes. This test checks, per side: each scan still find
 its checks and calls hold; every Kiln symbol a 5-byte patch at which would touch those bytes is listed under the scan's
 "kiln" (a new Kiln symbol there fails until someone says whether Kiln hooks it); every listed symbol resolves on them;
 and every Kiln hook site the scan names under "kiln_sites" (where Kiln hooks that function instead) resolves inside the
-function, after the match, clear of all of them. Listed entries starting with OPEN are printed as known conflicts.
+function, after the match, clear of all of them. A scan may also follow a call and check the first bytes of the function
+it calls ("target": the call's offset and the bytes; Building Tools' object placement compares PlaceProp's first 12 bytes):
+those bytes count as the scan's too, and its "kiln_sites" are then checked inside that function, after them. Listed
+entries starting with OPEN are printed as known conflicts.
 
     SIGPORT_SERVER=<enshrouded_server.exe> SIGPORT_CLIENT=<enshrouded.exe> \
         python3 -I tools/sigport/tests/test_foreign_scans.py -v
@@ -35,12 +38,30 @@ PATCH = 5  # kiln.hooks' jump; a mid hook moves whole instructions, so at least 
 
 
 def chunk_of(image, rva):
-    """The .pdata entry (begin, end) whose code holds rva, or None."""
+    """The .pdata entry (begin, end, unwind info) whose code holds rva, or None."""
     va, size = image.sections[".pdata"]
     for i in range(size // 12):
-        begin, end, _ = struct.unpack_from("<III", image.img, va + 12 * i)
+        begin, end, unwind = struct.unpack_from("<III", image.img, va + 12 * i)
         if begin <= rva < end:
-            return begin, end
+            return begin, end, unwind
+    return None
+
+
+def function_of(image, rva):
+    """The begin of the function whose code holds rva: its .pdata entry, followed through chained unwind info
+    (UNW_FLAG_CHAININFO) to the primary entry, since MSVC splits a function's code into chunks (a shrink-wrapped body,
+    a cold path) that each have an entry of their own. None outside any entry."""
+    entry = chunk_of(image, rva)
+    for _ in range(32):
+        if entry is None:
+            return None
+        begin, end, unwind = entry
+        head = image.img[unwind]
+        if not (head >> 3) & 0x4:
+            return begin
+        count = image.img[unwind + 2]
+        parent = unwind + 4 + 2 * (count + (count & 1))
+        entry = struct.unpack_from("<III", image.img, parent)
     return None
 
 
@@ -63,6 +84,10 @@ class ForeignScans(unittest.TestCase):
                     self.assertTrue(bytes.fromhex(check["bytes"]), f"{name} {scan['name']}: a check's bytes")
                 for call in scan.get("calls", []):
                     self.assertGreater(int(call, 16), 0, f"{name} {scan['name']}: a call's offset")
+                if "target" in scan:
+                    self.assertGreater(int(scan["target"]["call"], 16), 0, f"{name} {scan['name']}: the target's call offset")
+                    self.assertGreaterEqual(len(bytes.fromhex(scan["target"]["bytes"])), PATCH,
+                                            f"{name} {scan['name']}: the target's bytes (at least a jump's)")
                 for site, what in scan.get("kiln_sites", {}).items():
                     self.assertTrue(what.strip(), f"{name} {scan['name']}: say what Kiln hooks at {site}")
                 self.assertIn(scan["lookup"], ("exact", "jump-tolerant"), f"{name} {scan['name']}: lookup")
@@ -103,6 +128,17 @@ class ForeignScans(unittest.TestCase):
                     off = at + int(call, 16)
                     self.assertEqual(image.img[off], 0xE8, f"{what}: the call it follows at + {call}")
                     spans.append((off, off + 5))
+                # the function a call goes to, whose first bytes the mod compares before it redirects the call
+                body, body_end = at, at + size
+                if "target" in scan:
+                    off = at + int(scan["target"]["call"], 16)
+                    self.assertEqual(image.img[off], 0xE8, f"{what}: the call to its target at + {scan['target']['call']}")
+                    body = off + 5 + struct.unpack_from("<i", image.img, off + 1)[0]
+                    want = bytes.fromhex(scan["target"]["bytes"])
+                    self.assertEqual(bytes(image.img[body:body + len(want)]), want,
+                                     f"{what}: the first {len(want)} bytes of the function it calls ({body:#x})")
+                    body_end = body + len(want)
+                    spans.append((body, body_end))
                 touches = lambda rva: any(rva < hi and rva + PATCH > lo for lo, hi in spans)
                 # a jump-tolerant scan accepts another mod's jump in its first `head` bytes; its symbols are listed all the same
                 on = sorted(n for n, rva in resolved.items() if touches(rva))
@@ -114,14 +150,15 @@ class ForeignScans(unittest.TestCase):
                     self.assertIn(n, on, f"{what}: {n} is listed but not on its bytes on this build")
                     if note.startswith("OPEN"):
                         print(f"KNOWN {what}: {n}: {note}", flush=True)
-                # where Kiln hooks this function instead of on those bytes: inside it, after the match, clear of all of them
-                chunk = chunk_of(image, at)
+                # where Kiln hooks this function (or the target it calls) instead of on those bytes: inside it, after the
+                # match, clear of all of them
+                function = function_of(image, body)
                 for site in scan.get("kiln_sites", {}):
                     self.assertIn(site, resolved, f"{what}: Kiln's hook site {site} does not resolve on this build")
                     rva = resolved[site]
-                    self.assertGreaterEqual(rva, at + size, f"{what}: {site} ({rva:#x}) is not after the signature")
+                    self.assertGreaterEqual(rva, body_end, f"{what}: {site} ({rva:#x}) is not after the bytes it checks")
                     self.assertFalse(touches(rva), f"{what}: {site} ({rva:#x}) touches bytes the mod reads")
-                    self.assertEqual(chunk_of(image, rva), chunk, f"{what}: {site} ({rva:#x}) is outside the function it finds")
+                    self.assertEqual(function_of(image, rva), function, f"{what}: {site} ({rva:#x}) is outside the function it finds")
                     print(f"PASS {what}: Kiln hooks {site} at {rva:#x}, clear of what it reads", flush=True)
                 print(f"PASS {what} at {at:#x} (+{size}): " + (", ".join(on) if on else "no Kiln symbol on its bytes"), flush=True)
 

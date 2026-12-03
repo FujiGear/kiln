@@ -55,6 +55,18 @@ int main(int argc,char** argv) {
     ht.detour_typed=[](KilnOwner,uintptr_t,const KilnHookOrder*,const KilnSig*,KilnTypedFn f,void* u,KilnHandle* out)->KilnResult {
         ++unchecked_installs; *out=links.size()+1; links.push_back({f,u}); return KILN_OK;
     };
+    // PlaceProp's mid hooks (since 0.2.0-dev.32.12): its result sites always go in; its body site, the last, stands for
+    // the target in these counts and gets the detours' policy (one install, one link, the same refusals)
+    ht.mid2_checked=[](KilnOwner o,uintptr_t t,const KilnHookOrder* order,KilnMidFn,void*,KilnHandle* out,uint32_t* unchecked)->KilnResult {
+        *out=1; if(kg::sv(order->label)!="gameplay/PlacePropBody") return KILN_OK;
+        KilnSig sig{}; sig.argc=3; KilnHandle h=0;
+        const KilnResult rc=ht.detour_typed_checked(o,t,order,&sig,nullptr,nullptr,&h);
+        *unchecked=rc==KILN_HOOKS_ERR_UNCHECKED; return rc==KILN_HOOKS_ERR_UNCHECKED ? KILN_ERR_UNAVAILABLE : rc;
+    };
+    ht.mid2=[](KilnOwner o,uintptr_t t,const KilnHookOrder* order,KilnMidFn,void*,KilnHandle* out)->KilnResult {
+        *out=1; if(kg::sv(order->label)!="gameplay/PlacePropBody") return KILN_OK;
+        KilnSig sig{}; KilnHandle h=0; return ht.detour_typed(o,t,order,&sig,nullptr,nullptr,&h);
+    };
     ht.call_original_frame=[](KilnCallFrame* f)->KilnResult { ++originals; f->rax=7; return KILN_OK; };
     ht.caller=[](KilnHandle)->uintptr_t { return 0; };
     caps.report=[](KilnOwner,KilnStr name,uint32_t state,uint32_t,KilnStr)->KilnResult { rows[std::string(kg::sv(name))]=state; return KILN_OK; };
@@ -72,6 +84,7 @@ int main(int argc,char** argv) {
     if(mode.starts_with("r4-")) {
         kg::F.build=true;
         kg::fn.place_block=kg::fn.place_prop=kg::fn.dismantle=kg::fn.dismantle2=kg::fn.pick_up=100;
+        kg::fn.place_prop_body=101; kg::fn.place_prop_false=102; kg::fn.place_prop_done=103; kg::fn.place_prop_done_false=104;
     }
     if(mode.find("inject")!=std::string::npos || mode=="r4-build-unmarked") {
         control_path=(std::filesystem::path(std::getenv("KILN_OUT"))/"gameplay-inject-fixture").string();

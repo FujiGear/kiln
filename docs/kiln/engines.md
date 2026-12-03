@@ -629,7 +629,9 @@ they will later add build/break protection. A first runtime request uses checked
 zones are refused until installation, rather than accepted without protection. This lets ShroudForge inspect the
 unmodified `PlaceProp` entry when the profile contains no such mod and no native plugin requests the group. Once those
 hooks are installed (a typed link writes the same registry entry jump as a raw one), ShroudForge's entity spawning
-still cannot find its prop-spawn helper through that entry unless it can read the game's original code. The
+still cannot find its prop-spawn helper through that entry unless it can read the game's original code. Since
+0.2.0-dev.32.12 the group leaves the `PlaceProp` entry itself alone (Building Tools compares its first bytes) and hooks
+three places inside the function instead: interior jumps in the form described next. The
 ShroudForge Kiln ships (frostdev-ops/shroudforge#2, merge 4a4e81eb) trusts the game's file as this process's image
 when the only differences are function-entry detours (whose targets may be any executable memory), jumps inside
 functions in the exact forms safetyhook and Kiln write, at original instruction boundaries and bounded, ShroudForge's

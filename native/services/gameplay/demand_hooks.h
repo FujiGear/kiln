@@ -46,4 +46,12 @@ struct FrameLink {
 };
 void hook_register(uint32_t group, FrameLink* link, uintptr_t target, const char* label,
                    KilnTypedFn handler, std::initializer_list<uint32_t> args, uint32_t result);
+// One target of a group wrapped from inside by mid hooks instead of a detour on its entry, which other mods find by its
+// first bytes (Building Tools and PlaceProp, docs/kiln/engines/README.md "Mods that find game code by its bytes").
+// The sites go in in the order given (a second site before the first, kiln_mid_frames.hpp), all of them in one step of
+// the group, checked like the detours (mid2_checked; with no world running, mid2 after a refusal for unchecked
+// threads). A site at the address of an earlier one is installed once. Any target 0: the group is refused, as for a
+// detour target that did not resolve.
+struct MidSite { uintptr_t target; KilnMidFn fn; const char* label; };
+void mid_register(uint32_t group, const char* label, std::initializer_list<MidSite> sites);
 }

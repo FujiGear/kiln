@@ -318,6 +318,12 @@ managed terraform cancel (`events.build.terraform`) is not part of V1.
 fields distinguish resolved/unused, installed, waiting for checked safe Pre, and refused with a reason and mask.
 BuildHooks remains true only for a complete group. PlaceBlueprint, PlaceProp, DismantleBlock, DismantleBlock2 and
 PickUpProp now use the same checked typed installation as the other groups. No raw/world-stop installer remains.
+Since 0.2.0-dev.32.12 PlaceProp is the exception in form, not in policy: its entry stays as the game has it (Building
+Tools compares its first 12 bytes before it turns on its object placement), and the group's second target is three checked mid hooks
+inside it instead (`gameplay/PlacePropBody` right after the prologue, where a refused placement resumes at the
+function's own return false, `gameplay/PlacePropFalse`; `gameplay/PlacePropDone` and `gameplay/PlacePropDoneFalse`,
+where al holds the result), installed in one step of the group with the same checked, retry and no-world rules.
+The installed-target mask keeps its five bits. Zones, protected objects and `BuildEvent` behave as before.
 A checked installation refused for threads Kiln could not check (not opened, not stopped, or inside the bytes to
 replace) falls back to the unchecked install when no world runs in the process (at start, in a client's menu, after a
 stop), as dev.28 installed these hooks at start: `kiln.gameplay: <group> hooks: <target> installed unchecked: no world

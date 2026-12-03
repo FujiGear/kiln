@@ -13,6 +13,8 @@ namespace {
 struct Entry {
     FrameLink* link; uintptr_t target; const char* label; KilnTypedFn handler;
     std::array<KilnSigArg,6> args{}; uint32_t argc, result; KilnHandle handle=0;
+    // a target wrapped by mid hooks (mid_register): its sites and their handles, installed one by one, kept across retries
+    std::array<MidSite,4> mids{}; std::array<KilnHandle,4> mid_handles{}; uint32_t nmids=0;
 };
 struct Group {
     std::vector<Entry> entries;
@@ -51,6 +53,23 @@ void refuse(int i, const std::string& why) {
     KG_W("kiln.gameplay: %s hooks %s",names[i],g.reason.c_str()); publish(i);
 }
 unsigned pre_writes=0;  // late installer calls in the current hooks_poll (one Pre)
+// The sites of a mid entry not in yet. checked: mid2_checked, whose refusal for threads it could not check is
+// KILN_HOOKS_ERR_UNCHECKED here as for detour_typed_checked; else mid2 (the no-world fallback).
+KilnResult install_mids(const KilnHooksApi* h, Entry& e, const KilnHookOrder& base, bool checked) {
+    for(uint32_t k=0;k<e.nmids;++k) {
+        if(e.mid_handles[k]) continue;
+        const MidSite& s=e.mids[k];
+        KilnHookOrder order=base; order.label=kstr(s.label);
+        KilnHandle handle=0; uint32_t unchecked=0;
+        KilnResult rc;
+        if(checked) rc=h->mid2_checked ? h->mid2_checked(g_owner,s.target,&order,s.fn,nullptr,&handle,&unchecked)
+                                       : static_cast<KilnResult>(KILN_ERR_UNAVAILABLE);
+        else rc=h->mid2 ? h->mid2(g_owner,s.target,&order,s.fn,nullptr,&handle) : static_cast<KilnResult>(KILN_ERR_UNAVAILABLE);
+        if(rc!=KILN_OK) return checked && unchecked ? static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED) : rc;
+        e.mid_handles[k]=handle ? handle : 1;
+    }
+    return KILN_OK;
+}
 void advance(int i, const KilnHooksApi* h, unsigned& budget) {
     auto& g=groups[i];
     // While a world runs, each checked write stops the game's other threads (kiln.hooks logs that time at debug and
@@ -73,7 +92,7 @@ void advance(int i, const KilnHooksApi* h, unsigned& budget) {
         const bool inject=forced==names[i] && target==g.next;
         const auto t0=std::chrono::steady_clock::now();
         const auto rc=inject ? static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED) :
-            h->detour_typed_checked(g_owner,e.target,&order,&sig,e.handler,e.link,&e.handle);
+            e.nmids ? install_mids(h,e,order,true) : h->detour_typed_checked(g_owner,e.target,&order,&sig,e.handler,e.link,&e.handle);
         if(inject) KG_W("kiln.gameplay: LAB %s target %u unchecked attempt %u (nothing written)",names[i],g.next,g.retries+1);
         else if(late) {
             const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count();
@@ -82,12 +101,13 @@ void advance(int i, const KilnHooksApi* h, unsigned& budget) {
         }
         if(rc!=KILN_OK) {
             char text[512]{}; size_t n=0;
-            if(!inject && h->typed_refusal) h->typed_refusal(text,sizeof text,&n);
+            if(!inject && !e.nmids && h->typed_refusal) h->typed_refusal(text,sizeof text,&n);
             if(rc==KILN_HOOKS_ERR_UNCHECKED && !late) {
                 // No world runs in the process (start, a menu, after a stop): no game job runs and nobody plays, the moment
                 // dev.28 wrote every one of these hooks unchecked. Only a refusal for threads that could not be checked
                 // falls back; any other refusal (the code does not fit its descriptor, the bytes changed) stays one.
-                const auto plain=h->detour_typed ? h->detour_typed(g_owner,e.target,&order,&sig,e.handler,e.link,&e.handle)
+                const auto plain=e.nmids ? install_mids(h,e,order,false) :
+                                 h->detour_typed ? h->detour_typed(g_owner,e.target,&order,&sig,e.handler,e.link,&e.handle)
                                                  : static_cast<KilnResult>(KILN_ERR_UNAVAILABLE);
                 if(plain!=KILN_OK) {
                     refuse(i,std::string(e.label)+" (error "+std::to_string(plain)+"): the checked install was refused for threads "
@@ -133,6 +153,19 @@ void hook_register(uint32_t bit,FrameLink* link,uintptr_t target,const char* lab
     unsigned j=0; for(auto a:args) e.args[j++].kind=a;
     g.entries.push_back(e);
     if(!target) { g.state=3; g.reason_code=KILN_CAP_REASON_SYMBOL_MISSING; g.reason=std::string("refused: ")+label+" symbols/layout did not resolve"; }
+    publish(i);
+}
+void mid_register(uint32_t bit,const char* label,std::initializer_list<MidSite> sites) {
+    int i=index(bit); auto& g=groups[i]; std::lock_guard lock(hooks_publication());
+    Entry e{}; e.label=label; e.target=sites.size() && sites.size()<=e.mids.size() ? 1 : 0;
+    for(const MidSite& s:sites) {
+        if(!s.target) e.target=0;
+        bool seen=false; for(uint32_t k=0;k<e.nmids;++k) seen|=e.mids[k].target==s.target;
+        if(!seen && e.nmids<e.mids.size()) e.mids[e.nmids++]=s;
+    }
+    if(e.target) e.target=e.mids[0].target;
+    g.entries.push_back(e);
+    if(!e.target) { g.state=3; g.reason_code=KILN_CAP_REASON_SYMBOL_MISSING; g.reason=std::string("refused: ")+label+" symbols/layout did not resolve"; }
     publish(i);
 }
 bool hooks_installed(uint32_t bit) { int i=index(bit); return i>=0 && groups[i].installed.load(std::memory_order_acquire); }

@@ -178,6 +178,10 @@
       "symbols": [
         "gameplay/PlaceBlueprint",
         "gameplay/PlaceProp",
+        "gameplay/PlacePropBody",
+        "gameplay/PlacePropFalse",
+        "gameplay/PlacePropDone",
+        "gameplay/PlacePropDoneFalse",
         "gameplay/DismantleBlock",
         "gameplay/DismantleBlock2",
         "gameplay/PickUpProp",

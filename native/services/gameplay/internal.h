@@ -87,6 +87,9 @@ struct Fns {
     JobBufferFn job_buffer = nullptr;
     uintptr_t craft = 0, place_block = 0, place_prop = 0, dismantle = 0, dismantle2 = 0, pick_up = 0, terraform = 0,
               queue_spawn = 0, spawner_ret = 0;
+    // PlaceProp's sites (hooks.cpp hk_prop_body / hk_prop_done): after the prologue, its return-false exit, and the two
+    // places al holds the result
+    uintptr_t place_prop_body = 0, place_prop_false = 0, place_prop_done = 0, place_prop_done_false = 0;
 };
 extern Fns fn;
 

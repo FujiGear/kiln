@@ -489,9 +489,10 @@ Some native mods look game functions up by their first bytes, once, at startup, 
 are not there. A jump Kiln has already placed at that spot hides them, whatever Kiln does after it. Kiln therefore keeps
 its hooks off those bytes where it can, and says so where it cannot.
 
-**Building Tools (0.34.0).** It loads as a `dinput8.dll` proxy, a Library native mod or ShroudForge's
+**Building Tools (0.35.2; 0.34.0 until 0.2.0-dev.32.12).** It loads as a `dinput8.dll` proxy, a Library native mod or ShroudForge's
 `mods/building-tools/BuildingTools.dll`, waits 4 s on a thread of its own, scans the live code once, and then
-redirects the game's calls to what it found (it leaves the functions themselves alone). What Kiln has on those bytes:
+redirects the game's calls to what it found (it leaves the functions themselves alone). For some calls it also compares
+the first bytes of the function they call before it redirects them. What Kiln has on those bytes:
 
 | Building Tools looks for | Its feature | Kiln there |
 |---|---|---|
@@ -499,10 +500,18 @@ redirects the game's calls to what it found (it leaves the functions themselves 
 | `ScreenDispatch`: the HUD screen switch inside the play-state UI (client `+0xC60A1B`) | its menu (Home), tools wheel and exact placement window | nothing. Creative Mode 3.2.0 rewrites + 7 there for its own menu screen; after that Building Tools' fallback search finds nothing either. kiln.log warns when both run (compat rules `creative-mode-building-tools-hud-dispatch` and `creative-mode-building-tools-native-hud-dispatch`, `state/hooks.json` `rules`). Kiln's own `/creative` and its Creative screen do not touch that code. |
 | `Stocks`: the material picker's builder (client `+0x40E5D0`), its first 35 bytes, then bytes at + `0x194`, + `0x78f`, + `0x867` and the calls at + `0x705` .. + `0xa76` (it redirects the last, the finalizer) | creative building's full material list, partial area actions | since 0.2.0-dev.31.13 nothing there: kiln-tools (the material filter of Kiln mods' building tools, the ammo picker) and kiln-items (the build menu's counts of building links) wrap the function from inside, with two mid hooks each: after the prologue (+ `0x23`, `tools/MaterialSelectorBody` = `build/client.MaterialRowsBody`) and at the epilogue (+ `0xa8a`, after the finalizer, on every path: `tools/MaterialSelectorDone` = `build/client.MaterialRowsDone`), paired by the function's rsp (`kiln_mid_frames.hpp`); since GitHub #148 kiln-items also hooks the stock loop's step (+ `0x87b`, `build/client.StockRowsRet`, right after the call at + `0x876` that Building Tools follows). Before, both hooked the entry (kiln-tools when it loaded on the client), and Building Tools logged `full material list no` and `partial area actions: not available`. |
 | `UiBeginText`: the UI text line (`ui/NativeTextLine`, client `+0xB1DA10`), its first 28 bytes | its menu (required) | since 0.2.0-dev.31.13 nothing there: kiln-core's item-detail capture is a mid hook at + `0x1c` (`ui/NativeTextLineBody`, the text in rbx). Before, a detour on the entry went in when a mod first read an item's detail lines, which hid the function when that happened in Building Tools' first 4 s. |
+| `PropPlaceCall`: the place-prop program's call of PlaceProp (`gameplay/PlaceProp`, client `+0x493770` on 27063612), and that function's first 12 bytes | object placement (objects along a line, a curve or a circle) and, through it, exact rotation and nudge of objects | since 0.2.0-dev.32.12 nothing there: kiln-gameplay's build hooks (zones that deny building, protected objects, `BuildEvent`) wrap PlaceProp from inside: a mid hook right after the prologue (+ `0x14`, `gameplay/PlacePropBody`; + `0x1b` on 26430625 / 26430253), where a denial resumes at the function's own `xor al, al` exit (`gameplay/PlacePropFalse`), and two at the places where al holds the result (`gameplay/PlacePropDone`, `gameplay/PlacePropDoneFalse`), paired by the function's rsp (`kiln_mid_frames.hpp`). Building Tools' redirected calls (one per object of a line) run the whole function, Kiln's checks included. Before, a detour on the entry went in once a mod asked for the build hooks, and Building Tools logged `object placement: not available` and `exact rotation and nudge of objects: not available`. |
 | `UiDrawHints`: the chest window's footer (`ui/ChestFooter`, client `+0xC3A440`), its first 29 bytes | its menu, tools wheel and exact placement window | **hooked at its entry when a mod first adds a chest button** (Ui native chest entries). Only a hook that goes in before Building Tools' scan, in its first 4 s, turns those off; after it both work. Not moved: the hook counts the footer's nesting around the whole call and the function's code is split into chunks, so two mid hooks inside it are not a small change. |
 
 The rest of what Kiln has on Building Tools' signatures is in `sigdb/foreign/building-tools.json`: functions Kiln only
 calls, and entry hooks Building Tools accepts and chains to (ApplyMaterials, PlaceBlueprint, DismantleBlock, IterBegin).
+
+**Another mod on Building Tools' bytes.** Transmog Station (1.1.3, a ShroudForge mod, `transmog_station.dll`) puts a
+5-byte jump on the entry of the game's UI text line (`UiBeginText`, client `+0xB23C60` on 27063612) and a 10-byte patch
+right after the call Building Tools' `PieceCheckCall` follows (`+0x2DC500`). Building Tools needs both exactly, so its
+menu (Home), tools wheel and exact placement window stay off next to it, and so does its building pieces as blocks. Kiln
+is not involved. kiln.log warns when both run (compat rules `transmog-station-building-tools-ui-text` and
+`transmog-station-building-tools-native-ui-text`); nothing is switched off.
 
 **Payments Building Tools makes for the game.** It redirects the building programs' calls of ApplyMaterials (the E8s at
 the blueprint, place-prop, undo and dismantle payments, `PayPlace` .. `PayUndo` in its source) to its own code, which then
@@ -525,7 +534,8 @@ building links down (`build: ... is redirected to BuildingTools.dll's code`).
 or `jump-tolerant` with the `head` bytes it accepts another mod's jump in), the feature, and every Kiln symbol on those
 bytes with what Kiln does there (`OPEN ...` for a known conflict). `tools/sigport/tests/test_foreign_scans.py`
 (`SIGPORT_SERVER`, `SIGPORT_CLIENT`: the pinned executables, read as files) checks that each signature still finds its one
-match, that the bytes the mod checks after it (`checks`) and the calls it follows (`calls`) hold, that no Kiln symbol lies
+match, that the bytes the mod checks after it (`checks`), the calls it follows (`calls`) and the first bytes of a function
+it compares through a call (`target`) hold, that no Kiln symbol lies
 on any of them without an entry, and that each site where Kiln hooks such a function instead (`kiln_sites`) resolves inside
 it and clear of them, so a new Kiln hook there fails the test instead of a player's game. The next mod with this problem is one file (or one scan) there; a clash between two other mods that Kiln
 can only report is one `warn` rule in `compat-rules.json`.

@@ -15,10 +15,16 @@ bool dispatch(KilnGameplayEvent*) { return false; }
 // kiln.gameplay.protect's object table (protect.cpp): no protected object in these cases
 uint32_t object_check(KilnEntity,KilnEntity,uint32_t,uint32_t) { return 0; }
 }
-static int installs, calls, fail_at, failures, checks; static uint32_t ready=2;
+static int installs, calls, fail_at, failures, checks, mid_fail_at; static uint32_t ready=2;
 struct Link { KilnTypedFn fn; void* user; };
 static std::vector<Link> links;
+// PlaceProp is wrapped from inside since 0.2.0-dev.32.12: three mid hooks (the result sites first, the body last), never
+// a detour on its entry, which Building Tools compares (sigdb/foreign/building-tools.json PropPlaceCall)
+struct Mid { uintptr_t target; KilnMidFn fn; std::string label; };
+static std::vector<Mid> mids;
 static uint8_t original(uint8_t*,void*,uint32_t) { ++calls; return 7; }
+static uint8_t original_prop(uint8_t*,void*,uint32_t) { ++calls; return 7; }
+constexpr uintptr_t kBody=0x1400a1784, kFalse=0x1400a1a9d, kDone=0x1400a1a76, kDoneFalse=0x1400a1a9f;
 #define CHECK(x) do { ++checks; if(!(x)) { ++failures; std::printf("FAIL %d: %s\n",__LINE__,#x); } } while(0)
 static bool nested=false, retry_failure=false; static KilnCallFrame* outer=nullptr;
 int main(int argc,char** argv) {
@@ -26,8 +32,9 @@ int main(int argc,char** argv) {
     KilnHooksApi hooks{}; hooks.header={sizeof hooks,2};
     hooks.raw_detour=[](KilnOwner,uintptr_t,const KilnHookOrder*,void*,void**,KilnHandle*)->KilnResult { CHECK(false); return KILN_ERR_INTERNAL; };
     hooks.typed_install_ready=[]()->uint32_t { return ready; };
-    hooks.detour_typed_checked=[](KilnOwner,uintptr_t,const KilnHookOrder* order,const KilnSig* sig,KilnTypedFn fn,void* user,KilnHandle* out)->KilnResult {
+    hooks.detour_typed_checked=[](KilnOwner,uintptr_t target,const KilnHookOrder* order,const KilnSig* sig,KilnTypedFn fn,void* user,KilnHandle* out)->KilnResult {
         ++installs;
+        CHECK(target!=kg::fn.place_prop);  // no detour on PlaceProp's entry
         CHECK(kg::sv(order->before)=="kiln.set,kiln.shroudforge,kiln.npcai");
         CHECK(kg::sv(order->after)=="kiln.creatures,kiln.build,kiln.rules");
         CHECK(sig->argc==3 && sig->ret_kind==KILN_SIG_U8);
@@ -35,6 +42,12 @@ int main(int argc,char** argv) {
         if(retry_failure && installs>=fail_at) return KILN_HOOKS_ERR_UNCHECKED;
         if(installs==fail_at) return KILN_ERR_UNAVAILABLE;
         *out=links.size()+1; links.push_back({fn,user}); return KILN_OK;
+    };
+    hooks.mid2_checked=[](KilnOwner,uintptr_t target,const KilnHookOrder* order,KilnMidFn fn,void*,KilnHandle* out,uint32_t* unchecked)->KilnResult {
+        CHECK(kg::sv(order->before)=="kiln.set,kiln.shroudforge,kiln.npcai");
+        CHECK(target!=kg::fn.place_prop && target!=kFalse);  // neither the entry nor the exit a denial resumes at
+        if(mid_fail_at && static_cast<int>(mids.size())+1==mid_fail_at) { *unchecked=0; return KILN_ERR_UNAVAILABLE; }
+        mids.push_back({target,fn,std::string(kg::sv(order->label))}); *out=1000+mids.size(); return KILN_OK;
     };
     hooks.call_original_frame=[](KilnCallFrame* f)->KilnResult {
         CHECK(f==kg::FrameLink::current); CHECK(f->gpr[2]==123); CHECK(f->gpr[3]==456); ++calls;
@@ -47,12 +60,15 @@ int main(int argc,char** argv) {
     static const KilnHooksApi* table; table=&hooks;
     api.service=[](KilnStr s,uint32_t)->const void* { return std::string_view(s.ptr,s.len)=="kiln.hooks" ? table : nullptr; };
     kg::g_api=&api; kg::F.build=true; kg::L.op_player=0;
-    kg::fn.place_block=kg::fn.place_prop=kg::fn.dismantle=kg::fn.dismantle2=kg::fn.pick_up=reinterpret_cast<uintptr_t>(&original);
+    kg::fn.place_block=kg::fn.dismantle=kg::fn.dismantle2=kg::fn.pick_up=reinterpret_cast<uintptr_t>(&original);
+    kg::fn.place_prop=reinterpret_cast<uintptr_t>(&original_prop);
+    kg::fn.place_prop_body=kBody; kg::fn.place_prop_false=kFalse; kg::fn.place_prop_done=kDone; kg::fn.place_prop_done_false=kDoneFalse;
     if(mode=="precheck") kg::fn.pick_up=0;
     kg::hooks_install(); CHECK(installs==0);
     CHECK(reinterpret_cast<uint8_t(*)(uint8_t*,void*,uint32_t)>(kg::fn.place_prop)(nullptr,nullptr,1)==7);
     calls=0;
     if(mode=="failure" || mode=="retry") fail_at=3;
+    if(mode=="midfail") mid_fail_at=3;  // PlaceProp's body site refused: the group is refused, its result sites stay inert
     retry_failure=mode=="retry";
     ready=mode=="immediate" ? 2 : 0;
     std::thread a([] { kg::build_request(11); }), b([] { kg::build_request(22); }); a.join(); b.join();
@@ -69,29 +85,63 @@ int main(int argc,char** argv) {
     if(mode=="hosted") { kg::hooks_poll(); CHECK(installs==0); } // joined/hosting eligibility is the shared installer policy
     ready=1;
     for(int i=0;i<(retry_failure ? 4 : 3);++i) kg::hooks_poll();
-    if(mode=="precheck") { CHECK(installs==0); CHECK(!kg::build_installed()); CHECK(kg::build_state()==3); }
+    if(mode=="precheck") { CHECK(installs==0); CHECK(mids.empty()); CHECK(!kg::build_installed()); CHECK(kg::build_state()==3); }
+    else if(mid_fail_at) {
+        CHECK(installs==1); CHECK(mids.size()==2); CHECK(!kg::build_installed()); CHECK(kg::build_state()==3); CHECK(kg::build_mask()==1);
+        CHECK(kg::build_reason().find("gameplay/PlaceProp")!=std::string::npos);
+        KilnRegisters r{}; r.rsp=0x5000; r.rax=1; mids[0].fn(&r,nullptr); mids[1].fn(&r,nullptr); CHECK(kg::g_recs.empty());
+    }
     else if(fail_at) {
         // a thread-check refusal during play waits for the next no-world moment; any other refusal is final
-        CHECK(installs==(retry_failure ? 5 : 3)); CHECK(!kg::build_installed()); CHECK(kg::build_state()==(retry_failure ? 2u : 3u)); CHECK(kg::build_mask()==3);
+        // the third detour is DismantleBlock2's (PlaceProp, the second target, is its mid hooks)
+        CHECK(installs==(retry_failure ? 5 : 3)); CHECK(!kg::build_installed()); CHECK(kg::build_state()==(retry_failure ? 2u : 3u)); CHECK(kg::build_mask()==7);
+        CHECK(mids.size()==3);
         KilnCallFrame invalid{}; CHECK(links[0].fn(&invalid,links[0].user)==KILN_TYPED_CONTINUE);
         CHECK(calls==0); CHECK(kg::g_recs.empty());
         if(retry_failure) CHECK(kg::build_reason().find("three attempts")!=std::string::npos);
     } else {
-        CHECK(installs==5); CHECK(kg::build_installed()); CHECK(kg::build_state()==1); CHECK(kg::build_mask()==31);
+        CHECK(installs==4); CHECK(kg::build_installed()); CHECK(kg::build_state()==1); CHECK(kg::build_mask()==31);
+        CHECK(mids.size()==3);
+        CHECK(mids[0].target==kDoneFalse && mids[1].target==kDone && mids[2].target==kBody);  // the body last
+        CHECK(mids[0].label=="gameplay/PlacePropDoneFalse" && mids[1].label=="gameplay/PlacePropDone" && mids[2].label=="gameplay/PlacePropBody");
         uint8_t op[8]{}; op[0]=7; alignas(float) uint8_t arg[64]{};
         for(auto link:links) {
             KilnCallFrame f{}; f.gpr[0]=reinterpret_cast<uintptr_t>(op); f.gpr[1]=reinterpret_cast<uintptr_t>(arg); f.gpr[2]=123; f.gpr[3]=456;
             CHECK(link.fn(&f,link.user)==KILN_TYPED_SKIP); CHECK(f.rax==7); CHECK(kg::FrameLink::current==nullptr);
         }
-        CHECK(calls==5); CHECK(kg::g_recs.size()==5);
+        CHECK(calls==4); CHECK(kg::g_recs.size()==4);
+        // an allowed prop placement: the body opens the call, the success site (al = 1) records it with the result
+        const float at[3]={1.5f,2.5f,3.5f}; std::memcpy(arg+0x10,at,sizeof at);
+        auto prop=[&](uintptr_t rsp,uintptr_t result_site,uint8_t al) {
+            KilnRegisters r{}; r.rcx=reinterpret_cast<uintptr_t>(op); r.rdx=reinterpret_cast<uintptr_t>(arg); r.r8=0x100000000ull|42; r.rsp=rsp;
+            r.rip=kBody; mids[2].fn(&r,nullptr);
+            const uintptr_t resumed=r.rip;
+            KilnRegisters d{}; d.rsp=rsp; d.rax=0xAB00|al; d.rip=result_site;
+            mids[result_site==kDone ? 1 : 0].fn(&d,nullptr);
+            return resumed;
+        };
+        CHECK(prop(0x7000,kDone,1)==kBody); CHECK(kg::g_recs.size()==5);
+        CHECK(kg::g_recs.back().op==KILN_GAMEPLAY_BUILD_PLACE_PROP && kg::g_recs.back().result==1 && kg::g_recs.back().id==42);
+        CHECK(kg::g_recs.back().pos.x==1.5 && kg::g_recs.back().pos.y==2.5 && kg::g_recs.back().pos.z==3.5);
+        CHECK(prop(0x7000,kDoneFalse,0)==kBody); CHECK(kg::g_recs.size()==6); CHECK(kg::g_recs.back().result==0);
+        { KilnRegisters d{}; d.rsp=0x7000; d.rax=1; mids[1].fn(&d,nullptr); CHECK(kg::g_recs.size()==6); }  // no body: nothing
+        // a nested call on the same thread (a lower rsp) pairs with its own result site
+        { KilnRegisters r{}; r.rcx=reinterpret_cast<uintptr_t>(op); r.rdx=reinterpret_cast<uintptr_t>(arg); r.r8=1; r.rsp=0x9000; mids[2].fn(&r,nullptr);
+          CHECK(prop(0x8000,kDone,1)==kBody); CHECK(kg::g_recs.size()==7);
+          KilnRegisters d{}; d.rsp=0x9000; d.rax=0; mids[0].fn(&d,nullptr); CHECK(kg::g_recs.size()==8); CHECK(kg::g_recs.back().id==1); }
         nested=true; KilnCallFrame f{}; f.gpr[0]=reinterpret_cast<uintptr_t>(op); f.gpr[1]=reinterpret_cast<uintptr_t>(arg); f.gpr[2]=123; f.gpr[3]=456;
-        CHECK(links[1].fn(&f,links[1].user)==KILN_TYPED_SKIP); CHECK(calls==7); CHECK(kg::FrameLink::current==nullptr);
+        CHECK(links[1].fn(&f,links[1].user)==KILN_TYPED_SKIP); CHECK(calls==6); CHECK(kg::FrameLink::current==nullptr);
         kg::g_recs.clear(); calls=0;
         zone.deny=KILN_GAMEPLAY_DENY_BUILD|KILN_GAMEPLAY_DENY_BREAK;
         CHECK(kg::zone_add(11,&zone,&id)==KILN_OK);
         for(auto link:links) { KilnCallFrame f{}; f.gpr[0]=reinterpret_cast<uintptr_t>(op); f.gpr[1]=reinterpret_cast<uintptr_t>(arg); f.gpr[2]=123;
             CHECK(link.fn(&f,link.user)==KILN_TYPED_SKIP); CHECK(f.rax==0); }
-        CHECK(calls==0); CHECK(kg::g_recs.size()==5); // all five deny paths intentionally skip continuation
+        CHECK(calls==0); CHECK(kg::g_recs.size()==4); // all four deny paths intentionally skip continuation
+        // PlaceProp denied: the body resumes at the function's own return false and records the refusal; its exit's
+        // result site then finds no open call
+        std::memset(arg+0x10,0,12);
+        CHECK(prop(0x7000,kDoneFalse,0)==kFalse); CHECK(kg::g_recs.size()==5);
+        CHECK(kg::g_recs.back().op==KILN_GAMEPLAY_BUILD_PLACE_PROP && kg::g_recs.back().result==-1 && kg::g_recs.back().zone==id);
         if(mode=="zones") { CHECK(kg::zone_update(id,&zone)==KILN_OK); CHECK(kg::zones_any(KILN_GAMEPLAY_DENY_BREAK)); }
     }
     CHECK(!kg::build_reason().empty());

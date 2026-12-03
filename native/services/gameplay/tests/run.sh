@@ -16,6 +16,7 @@ g++ -std=c++20 -D__fastcall= -O1 -g -pthread -Wall -Wextra -fsanitize=address,un
 "$out/build_hooks_test" precheck
 "$out/build_hooks_test" unobserved
 "$out/build_hooks_test" zones
+"$out/build_hooks_test" midfail
 g++ -std=c++20 -D__fastcall= -O1 -g -pthread -ffunction-sections -fdata-sections -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/remaining_hooks_test.cpp" "$here/../hooks.cpp" "$here/../demand_hooks.cpp" \
     "$here/../entities.cpp" "$here/../zones.cpp" "$here/../protect.cpp" -Wl,--gc-sections -o "$out/remaining_hooks_test"
