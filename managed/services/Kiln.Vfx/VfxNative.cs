@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Mirror of native/core/abi/services/kiln_vfx.h (kiln.vfx v1). Layouts are checked by size at run time; the members appended
-// in 0.2.0-dev.29 (the resource budget) each by the header's size before they are called.
+// in 0.2.0-dev.29 (the resource budget) and 0.2.0-dev.32.12 (move) each by the header's size before they are called.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -10,13 +10,13 @@ internal static unsafe partial class VfxNative
     public const string Name = "kiln.vfx";
     public const uint Version = 1;
 
-    public const int Ok = 0, InvalidArgument = 1, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5;
+    public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5;
 
     // KilnVfxPlay.flags
     public const uint At = 1, On = 2, Verify = 4, TestFx = 8, TestCreate = 16, WaitGuid = 32;
 
     // KilnVfxStatus.flags
-    public const uint HasGuard = 1, HasPlay = 2, Controller = 4, SystemReady = 8, Sim = 16;
+    public const uint HasGuard = 1, HasPlay = 2, Controller = 4, SystemReady = 8, Sim = 16, HasMove = 32;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Vec3
@@ -89,6 +89,26 @@ internal static unsafe partial class VfxNative
         public delegate* unmanaged[Cdecl]<ulong, byte*, KilnDefinitionReply*, byte*, nuint, nuint*, int> VfxRegistration;
     }
 
+    /// <summary>The table with move, appended in 0.2.0-dev.32.12 (kiln_vfx.h), used only when the header's size covers it
+    /// (<see cref="MoveFn"/>).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MoveTable
+    {
+        public BudgetTable Budget;
+        public delegate* unmanaged[Cdecl]<uint, Vec3*, float*, int> Move;
+    }
+
+    /// <summary>kiln.vfx's move (since 0.2.0-dev.32.12), or null: no kiln.vfx here, or one older than that.</summary>
+    public static delegate* unmanaged[Cdecl]<uint, Vec3*, float*, int> MoveFn
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)((int)Marshal.OffsetOf<MoveTable>(nameof(MoveTable.Move)) + sizeof(nint))) return null;
+            return ((MoveTable*)t)->Move;
+        }
+    }
+
     /// <summary>The most bytes a define or receipt report takes (the native side asks for this much before it does anything).</summary>
     public const int AnswerReport = 4096;
 
@@ -137,7 +157,7 @@ internal static unsafe partial class VfxNative
     {
         // fail loudly in development when the mirror drifts from the C header
         global::System.Diagnostics.Debug.Assert(sizeof(Play) == 128 && sizeof(Info) == 88 && sizeof(Status) == 64 && sizeof(Table) == 112 &&
-                                                sizeof(BudgetTable) == 136);
+                                                sizeof(BudgetTable) == 136 && sizeof(MoveTable) == 144);
     }
 
     /// <summary>The builder's answer to a definition from code (docs/kiln/services/vfx-cook.md), or null when kiln.vfx isn't here.</summary>

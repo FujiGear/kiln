@@ -127,6 +127,7 @@ enum {
     KILN_VFX_CONTROLLER = 4u, /* an FxController update ran and no world ended since */
     KILN_VFX_SYSTEM = 8u,     /* the VFX system's map holds entries */
     KILN_VFX_SIM = 16u,       /* simulated game (kiln/config/vfx.json "sim", labs and tests only) */
+    KILN_VFX_HAS_MOVE = 32u,  /* move can reach the game (feature vfx.move: VfxSetTransform), since 0.2.0-dev.32.12 */
 };
 
 typedef struct KilnVfxStatus {
@@ -215,6 +216,15 @@ typedef struct KilnVfxApi {
      * zero, out NULL or too small. KILN_ERR_UNAVAILABLE: capability blocks.vfx_registration is off. */
     KilnResult(KILN_CALL* vfx_registration)(KilnOwner owner, const uint8_t registration_id[16], KilnDefinitionReply* out,
                                             char* report, size_t capacity, size_t* out_len);
+
+    /* ---- moving an effect: appended since 0.2.0-dev.32.12 (version stays 1). Check header.size covers it ---- */
+    /* Moves an effect played at a position (KILN_VFX_AT) to position (metres), and turns it to rotation (x, y, z, w; normalised; NULL
+     * keeps its rotation). A pending one starts there; a playing one is moved with the game's VfxSetTransform at the next FxController
+     * update that has its instance, and again whenever the game makes it a new instance. Any thread, as set_param.
+     * KILN_ERR_NOT_FOUND: no such handle, or it has ended or been stopped. KILN_ERR_INVALID_ARGUMENT: position NULL or not finite, or
+     * the effect follows the entity it was played on (KILN_VFX_ON: attached, or not started yet). KILN_ERR_UNAVAILABLE: this build
+     * cannot move effects (feature vfx.move off; KILN_VFX_HAS_MOVE clear). */
+    KilnResult(KILN_CALL* move)(KilnVfx vfx, const KilnVec3* position, const float rotation[4]);
 } KilnVfxApi;
 
 #ifdef __cplusplus

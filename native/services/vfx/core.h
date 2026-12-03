@@ -165,6 +165,10 @@ public:
     virtual const char* registry_missing() const = 0;
     // nullptr when read_resource can compare a resource's bytes on this build (blocks.vfx_registration needs it); else why not.
     virtual const char* bytes_missing() const = 0;
+    // Moving a live instance (since 0.2.0-dev.32.12, feature vfx.move): the game's VfxSetTransform on the VFX scene. A stale
+    // instance is a no-op in the game. Not pure, so an embedder without it (an older test double) answers "cannot".
+    virtual bool can_move() const { return false; }
+    virtual void set_transform(const Frame& /*f*/, uint32_t /*instance*/, const WorldTransform& /*t*/) {}
 };
 
 void core_set_game(Game* game);
@@ -180,6 +184,7 @@ KilnResult core_status(KilnVfxStatus* out);
 KilnVfx core_play(KilnOwner owner, const KilnVfxPlay* play);
 KilnResult core_stop(KilnVfx vfx, int immediate);
 KilnResult core_set_param(KilnVfx vfx, uint32_t hash, uint32_t type, const void* data, size_t size);
+KilnResult core_move(KilnVfx vfx, const KilnVec3* position, const float* rotation);
 uint32_t core_state(KilnVfx vfx);
 KilnResult core_info(KilnVfx vfx, KilnVfxInfo* out);
 uint32_t core_stop_owner(KilnOwner owner, int immediate);

@@ -18,7 +18,8 @@ internal static class VfxRelay
     // PlayMsg.Kind
     public const byte KindAt = 1, KindOn = 2, KindFor = 3;
 
-    private const ushort MsgPlay = 1, MsgStop = 2, MsgParam = 3;
+    // MsgMove since 0.2.0-dev.32.12: a message id an older client does not know is dropped by kiln.net (the effect stays where it is)
+    private const ushort MsgPlay = 1, MsgStop = 2, MsgParam = 3, MsgMove = 4;
     private const float VerifyRadius = 10f;
     private const float DefaultRadius = 120f;  // most VFX cull at 75 m (docs/re/vfx.md section 2)
 
@@ -26,6 +27,7 @@ internal static class VfxRelay
         Vector3 Local, Vector3 World, Quaternion OffsetRotation, long LifetimeNs, uint Token, IReadOnlyList<VfxParam> Params);
     internal sealed record StopMsg(uint Token, bool Immediate);
     internal sealed record ParamMsg(uint Token, VfxParam Param);
+    internal sealed record MoveMsg(uint Token, WorldPosition At, Quaternion? Rotation);
 
     private static readonly object Lock = new();
     private static NetChannel? _channel;
@@ -74,6 +76,8 @@ internal static class VfxRelay
                         NetDirection.ToClient)
                     .Register<ParamMsg>(MsgParam, static (m, w) => WriteParam(w.UInt32(m.Token), m.Param),
                         static (ref NetReader r) => new ParamMsg(r.UInt32(), ReadParam(ref r)), static (m, ctx) => { if (!FromOwnServer()) OnParam(m, ctx); },
+                        NetDirection.ToClient)
+                    .Register<MoveMsg>(MsgMove, EncodeMove, DecodeMove, static (m, ctx) => { if (!FromOwnServer()) OnMove(m, ctx); },
                         NetDirection.ToClient);
             }
             catch (Exception e)
@@ -124,6 +128,20 @@ internal static class VfxRelay
         var ps = new List<VfxParam>(n);
         for (var i = 0; i < n; i++) ps.Add(ReadParam(ref r));
         return new PlayMsg(kind, vfx, at, rot, scale, entity, slot, local, world, orot, life, token, ps);
+    }
+
+    // token, position, then a rotation flag and the rotation when there is one
+    internal static void EncodeMove(MoveMsg m, NetWriter w)
+    {
+        w.UInt32(m.Token).Position(m.At).Bool(m.Rotation.HasValue);
+        if (m.Rotation is { } q) WriteQuat(w, q);
+    }
+
+    internal static MoveMsg DecodeMove(ref NetReader r)
+    {
+        var token = r.UInt32();
+        var at = r.Position3();
+        return new MoveMsg(token, at, r.Bool() ? ReadQuat(ref r) : null);
     }
 
     private static uint NextToken()
@@ -207,6 +225,23 @@ internal static class VfxRelay
         }
     }
 
+    /// <summary>Server side: moves the host's own copy and sends the move to every Kiln client (the clients that play the effect
+    /// move theirs). <see cref="VfxMoveResult.Unavailable"/> without the channel and without a copy here.</summary>
+    public static VfxMoveResult Move(VfxHandle h, WorldPosition to, Quaternion? rotation)
+    {
+        VfxHandle local;
+        lock (Lock) HostLocal.TryGetValue(h.Value, out local);
+        var here = local.IsNone ? VfxMoveResult.NotFound : VfxCore.MoveLocal(local, to, rotation);
+        if (_channel is { } ch && !Client.IsClientThread)
+        {
+            Services.RequireTickThread("Vfx.Move (server relay)");
+            Interlocked.Add(ref _sent, ch.SendToAll(new MoveMsg(h.Value, to, rotation)));
+            // the host's copy knows when the effect follows an entity: so does every client's
+            return here == VfxMoveResult.Attached ? here : VfxMoveResult.Sent;
+        }
+        return local.IsNone ? VfxMoveResult.Unavailable : here;
+    }
+
     /// <summary>A mod unloads: its loops on clients stop too; nothing else would ever end them.</summary>
     public static void Retire(ModContext mod)
     {
@@ -271,6 +306,16 @@ internal static class VfxRelay
         VfxHandle h;
         lock (Lock) Received.TryGetValue(m.Token, out h);
         if (!h.IsNone) VfxCore.SetLocal(h, m.Param);
+    }
+
+    private static void OnMove(MoveMsg m, NetContext ctx)
+    {
+        Interlocked.Increment(ref _received);
+        VfxHandle h;
+        lock (Lock) Received.TryGetValue(m.Token, out h);
+        if (h.IsNone) return;
+        if (!double.IsFinite(m.At.X) || !double.IsFinite(m.At.Y) || !double.IsFinite(m.At.Z)) return;
+        VfxCore.MoveLocal(h, m.At, m.Rotation is { } q && VfxCore.UsableRotation(q) ? q : null);
     }
 
     // ---- test seam: the receive side in one process ----

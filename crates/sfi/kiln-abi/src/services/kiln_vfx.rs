@@ -19,6 +19,7 @@ pub const KILN_VFX_END_UNKNOWN_VFX: i32 = 4;
 pub const KILN_VFX_END_WORLD_ENDED: i32 = 7;
 pub const KILN_VFX_FAILED: i32 = 4;
 pub const KILN_VFX_HAS_GUARD: i32 = 1;
+pub const KILN_VFX_HAS_MOVE: i32 = 32;
 pub const KILN_VFX_HAS_PLAY: i32 = 2;
 pub const KILN_VFX_INFO_ATTACHED: i32 = 1;
 pub const KILN_VFX_INFO_UNMATCHED: i32 = 2;
@@ -109,4 +110,5 @@ pub struct KilnVfxApi {
     pub resource_budget: Option<unsafe extern "C" fn(*mut KilnCapacityInfo) -> KilnResult>,
     pub define_vfx_result: Option<unsafe extern "C" fn(KilnOwner, KilnStr, KilnStr, u32, *mut KilnDefinitionReply, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub vfx_registration: Option<unsafe extern "C" fn(KilnOwner, *const u8, *mut KilnDefinitionReply, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
+    pub r#move: Option<unsafe extern "C" fn(KilnVfx, *const KilnVec3, *const f32) -> KilnResult>,
 }

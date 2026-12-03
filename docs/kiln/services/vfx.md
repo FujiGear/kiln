@@ -25,6 +25,8 @@ static readonly VfxId Mine = VfxId.Named("my-mod", "frost_burst");              
 var h = Vfx.PlayAt(Boom, position);                                             // a one-shot
 var aura = Vfx.PlayOn(Mine, entity, Slot.HandR, new Offset(new Vector3(0, 0.1f, 0)));   // moves with the entity, ends with it
 Vfx.Set(aura, "radius", 4f);                                                    // float, int, Vector3, Color
+var glow = Vfx.PlayAt(Mine, position, lifetime: Vfx.UntilStopped);
+Vfx.Move(glow, torch.Position);                                                 // since 0.2.0-dev.32.12: no restart; check Vfx.MoveAvailable
 Vfx.Stop(aura);                                                                 // Stop(aura, immediate: true) destroys it at the next update
 Vfx.PlayAt(Boom, position, parameters: new VfxParams().Set("color", new Color(40, 120, 255)));
 Vfx.PlayAt(Boom, position, lifetime: Vfx.UntilStopped);                         // a loop: runs until Stop
@@ -51,6 +53,29 @@ after it changes.
 A Kiln VFX (a `VfxBlock`) describes `color`, `size`, `speed`, `brightness` and `count`, all factors on what its block says
 ([vfx-cook.md](vfx-cook.md#per-play-parameters)). Colour, size and brightness are read at every draw, so `Vfx.Set` changes them on what is alive;
 count and speed apply to what spawns afterwards.
+
+## Moving an effect (since 0.2.0-dev.32.12)
+`Vfx.Move(handle, to, rotation)` moves an effect played at a position (`PlayAt`, `PlayFor`) without restarting it: a light that follows
+a thrown torch, a marker that slides along a path. `rotation` null keeps its rotation; the scale stays. An effect that has not started yet
+starts at the new place. A playing one moves at the game's next FxController update, with the game's own setter of a live effect's
+transform (`VfxSetTransform`), and stays there: the FxController applies an entry's own transform only when it marks it changed, and a
+new instance it makes of the entry later (a retried start) is moved too. Moves in between updates: the last one wins. Call it as often as
+the effect should move (once a frame for a smooth path). The answer is a `VfxMoveResult`, never an exception:
+
+| Result | When |
+|---|---|
+| `Moved` | Taken (client). |
+| `Sent` | Server side: sent to every Kiln client on `kiln:vfx` (message 4), and the host's own copy moved. A client that does not play the effect, or a Kiln older than 0.2.0-dev.32.12, leaves it where it is. |
+| `NotFound` | No such effect here, or it has ended or been stopped. |
+| `Attached` | It was played on an entity (`PlayOn`) and follows it. A relayed `PlayOn` that played at its position instead (`VfxInfo.Unmatched`) can move. |
+| `Invalid` | The position is not finite, or the rotation is not finite or of length 0. Checked first. |
+| `Unavailable` | This build has no move (capability `vfx.move`), kiln.vfx is missing or older, or on the server side the relay channel is not open. |
+
+`Vfx.MoveAvailable` is the guard: in the game client the capability `vfx.move` (sigdb feature `vfx.move`, symbol `vfx/SetTransform`, on
+every client build Kiln knows), on the server side what `Vfx.Available` says. Without `vfx.move` effects still play; only moves are off.
+Native: `KilnVfxApi.move` (appended, check `header.size`) and the status flag `KILN_VFX_HAS_MOVE`; the status JSON has `move` and `moves`.
+The game's setter and its reading come from Radiance 1.2.0 by Greeneye0 (MIT), which moves its torch lights this way
+([docs/re/vfx.md](../../re/vfx.md), section 4.6).
 
 ## How long an effect runs
 The game reports no "finished", so Kiln stops a one-shot itself. A [VFX block](vfx-cook.md) stops after its delay, duration and longest particle life. Any other
@@ -203,11 +228,12 @@ Kiln.Vfx follows [the API contract](../modding/contract.md) as far as it applies
 (they return `VfxHandle.None`). Since 0.2.0-dev.29 `Vfx.ResourceBudget` carries `[RequiresCapability("vfx.budget")]`,
 `[ClientOnly]` and `[AnyThread]` (above).
 
-- **Capabilities.** In the game client: `kiln.vfx` and `vfx.play` (and `kiln.screen` for screen effects). On the server
+- **Capabilities.** In the game client: `kiln.vfx` and `vfx.play` (and `kiln.screen` for screen effects), and since
+  0.2.0-dev.32.12 `vfx.move` for `Vfx.Move` (`Vfx.MoveAvailable`). On the server
   side: `vfx.relay` (managed, session, refreshed every 25 steps) says what `Vfx.Available` says there: available while
   a Kiln client with the `kiln:vfx` channel is connected (or this host's own client can play), pending while nobody
   listens, unavailable without the channel (`needs kiln.net`), `wrong-side` in a client that only joined.
   `screen.relay` is the same for `ScreenEffects.Available`, where an open `kiln:screen` channel is enough.
 - **Threads.** `State`, `IsPlaying`, `Info`, `Status`, `StatusJson` and `ScreenEffects.IsPlaying` / `Status` are
-  `[AnyThread]`. The play, stop and set calls carry no thread attribute: any thread in the game client, the tick
+  `[AnyThread]`. The play, stop, set and move calls carry no thread attribute: any thread in the game client, the tick
   thread on the server side (the relay).

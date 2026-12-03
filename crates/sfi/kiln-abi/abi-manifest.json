@@ -11667,6 +11667,7 @@
             "header": 0,
             "info": 48,
             "is_registered": 64,
+            "move": 136,
             "play": 16,
             "preload": 72,
             "resource_budget": 112,
@@ -11678,7 +11679,7 @@
             "stop_owner": 56,
             "vfx_registration": 128
           },
-          "size": 136
+          "size": 144
         },
         "KilnVfxInfo": {
           "align": 8,
@@ -11736,7 +11737,7 @@
           "size": 64
         }
       },
-      "sha256": "42dd858db31a209ce3561550ce2580bd80f43d52bc8004b8671d9fbc643b1b91"
+      "sha256": "0e2684c6f9c28a921154e1432c4c09a395f5aaf3e6f5c1e32858ab7cce43ca87"
     },
     "native/core/abi/services/kiln_villager_guard.h": {
       "function_macros": [],
@@ -12715,7 +12716,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "af1f0f14d34567467553e8151405fc22021f9d592c235bfa5de315d967f152a9",
+    "src/layout.rs": "e2994250d07ab93d9a566ab53670c85d8b98a59628463268845c89d1146c8ad8",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12825,7 +12826,7 @@
     "src/services/kiln_ui_tints.rs": "25f47ba11c95eaff66d0864f1b3c1024c77260e0188d8883d69a70267f6a1f6a",
     "src/services/kiln_ui_values.rs": "a13a3afbfb1ec443322ba4ae250fe499d13ce599a438ba0b9652f8e572073627",
     "src/services/kiln_ui_widgets.rs": "0433d123f1efef47ff3957860191a55af066d9c840d10e022cb8c54ceb5553b0",
-    "src/services/kiln_vfx.rs": "046191c4ab30f4ccd99a52f7fc654e7fb53d74aaa4acaa072c8f86a36f0037a0",
+    "src/services/kiln_vfx.rs": "2d96d142aa54613571ea436f11398b27fc0e9f4694a31b5b553f141ed94bb0f3",
     "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
     "src/services/kiln_world.rs": "320641b9898417e32464aa8cb2e2941a654cf0677c6627c766dcf17af93d259d",

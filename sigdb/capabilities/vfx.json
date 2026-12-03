@@ -154,6 +154,45 @@
       "confidence": "checked",
       "note": "the guard looks the GUID up in the scene system's map (reads) and answers 0 instead of calling the game for an unknown one"
     },
+    "vfx.move": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "vfx.play"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a live VFX instance of Kiln's own (played at a position) moved with the game's VfxSetTransform on the VFX scene",
+          "via": [
+            "vfx/SetTransform"
+          ],
+          "constants": [
+            "vfx/fxc.render",
+            "vfx/render.holder",
+            "vfx/holder.scene"
+          ],
+          "at": "native/services/vfx/game.cpp:484-488"
+        }
+      ],
+      "api": [
+        "Vfx.Move",
+        "Vfx.MoveAvailable"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/vfx.json:152",
+        "native/services/vfx/game.cpp:632-635",
+        "native/services/vfx/core.cpp:318-324",
+        "native/services/vfx/core.cpp:702-722"
+      ],
+      "note": "Pattern from Radiance 1.2.0 (Greeneye0, MIT; its FxMove). Only Kiln's own instances, read from the FxController entry of a live play (vfx.play's lookup), are moved; a stale handle is a no-op in the game."
+    },
     "vfx.play": {
       "kind": "sigdb-feature",
       "sides": [
