@@ -14,15 +14,15 @@ public sealed class MapGameMarkerTests : MapTestBase, IDisposable
 
     public MapGameMarkerTests()
     {
-        MapGameMarkers.TextOverride = tag => tag == 0x7155 ? "  Ancient Spire  " : null;
-        MapGameMarkers.AliasOverride = icon => icon.Id == 0x5a1c0de1 ? "well_plant" : null;
+        MapHoverMarkers.TextOverride = tag => tag == 0x7155 ? "  Ancient Spire  " : null;
+        MapHoverMarkers.AliasOverride = icon => icon.Id == 0x5a1c0de1 ? "well_plant" : null;
         MapNative.StateOverride = () => _state;
     }
 
     void IDisposable.Dispose()
     {
-        MapGameMarkers.TextOverride = null;
-        MapGameMarkers.AliasOverride = null;
+        MapHoverMarkers.TextOverride = null;
+        MapHoverMarkers.AliasOverride = null;
         MapNative.StateOverride = null;
         base.Dispose();
     }
@@ -73,7 +73,7 @@ public sealed class MapGameMarkerTests : MapTestBase, IDisposable
         m = ViewOf(Hovered(tag: 0x1234, type: 99)).GameMarker!;
         Assert.Equal("Map marker", m.DisplayName);
         Assert.Equal(DisplayNameSource.Derived, m.DisplayNameSource);
-        MapGameMarkers.TextOverride = _ => throw new InvalidOperationException("no table");
+        MapHoverMarkers.TextOverride = _ => throw new InvalidOperationException("no table");
         Assert.Equal("Well Plant", ViewOf(Hovered()).GameMarker!.DisplayName);
     }
 

@@ -51,34 +51,34 @@ Kiln.MapFogRevealResult.Ok.get -> bool
 Kiln.MapFogRevealResult.Reason.get -> string?
 Kiln.MapFogRevealResult.Refusal.get -> Kiln.MapFogRefusal
 Kiln.MapFogRevealResult.Refusal.init -> void
-Kiln.MapGameMarker
-Kiln.MapGameMarker.<Clone>$() -> Kiln.MapGameMarker!
-Kiln.MapGameMarker.Deconstruct(out Kiln.MarkerIcon Type, out Kiln.MarkerIcon ShownAs, out Kiln.MapGameMarkerVisibility Visibility, out Kiln.WorldPosition Position, out uint LocaId) -> void
-Kiln.MapGameMarker.DisplayName.get -> string!
-Kiln.MapGameMarker.DisplayNameSource.get -> Kiln.DisplayNameSource
-Kiln.MapGameMarker.Equals(Kiln.MapGameMarker? other) -> bool
-Kiln.MapGameMarker.LocaId.get -> uint
-Kiln.MapGameMarker.LocaId.init -> void
-Kiln.MapGameMarker.MapGameMarker(Kiln.MarkerIcon Type, Kiln.MarkerIcon ShownAs, Kiln.MapGameMarkerVisibility Visibility, Kiln.WorldPosition Position, uint LocaId) -> void
-Kiln.MapGameMarker.Position.get -> Kiln.WorldPosition
-Kiln.MapGameMarker.Position.init -> void
-Kiln.MapGameMarker.Removed.get -> bool
-Kiln.MapGameMarker.Removed.init -> void
-Kiln.MapGameMarker.Retyped.get -> bool
-Kiln.MapGameMarker.Retyped.init -> void
-Kiln.MapGameMarker.ShownAs.get -> Kiln.MarkerIcon
-Kiln.MapGameMarker.ShownAs.init -> void
-Kiln.MapGameMarker.ShownByRule.get -> bool
-Kiln.MapGameMarker.ShownByRule.init -> void
-Kiln.MapGameMarker.Type.get -> Kiln.MarkerIcon
-Kiln.MapGameMarker.Type.init -> void
-Kiln.MapGameMarker.TypeDisplayName.get -> string!
-Kiln.MapGameMarker.Visibility.get -> Kiln.MapGameMarkerVisibility
-Kiln.MapGameMarker.Visibility.init -> void
 Kiln.MapGameMarkerAction
 Kiln.MapGameMarkerAction.Hide = 1 -> Kiln.MapGameMarkerAction
 Kiln.MapGameMarkerAction.Retype = 3 -> Kiln.MapGameMarkerAction
 Kiln.MapGameMarkerAction.Show = 2 -> Kiln.MapGameMarkerAction
+Kiln.MapGameMarkerRow
+Kiln.MapGameMarkerRow.<Clone>$() -> Kiln.MapGameMarkerRow!
+Kiln.MapGameMarkerRow.Deconstruct(out Kiln.MarkerIcon Type, out Kiln.MarkerIcon ShownAs, out Kiln.MapGameMarkerVisibility Visibility, out Kiln.WorldPosition Position, out uint LocaId) -> void
+Kiln.MapGameMarkerRow.DisplayName.get -> string!
+Kiln.MapGameMarkerRow.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.MapGameMarkerRow.Equals(Kiln.MapGameMarkerRow? other) -> bool
+Kiln.MapGameMarkerRow.LocaId.get -> uint
+Kiln.MapGameMarkerRow.LocaId.init -> void
+Kiln.MapGameMarkerRow.MapGameMarkerRow(Kiln.MarkerIcon Type, Kiln.MarkerIcon ShownAs, Kiln.MapGameMarkerVisibility Visibility, Kiln.WorldPosition Position, uint LocaId) -> void
+Kiln.MapGameMarkerRow.Position.get -> Kiln.WorldPosition
+Kiln.MapGameMarkerRow.Position.init -> void
+Kiln.MapGameMarkerRow.Removed.get -> bool
+Kiln.MapGameMarkerRow.Removed.init -> void
+Kiln.MapGameMarkerRow.Retyped.get -> bool
+Kiln.MapGameMarkerRow.Retyped.init -> void
+Kiln.MapGameMarkerRow.ShownAs.get -> Kiln.MarkerIcon
+Kiln.MapGameMarkerRow.ShownAs.init -> void
+Kiln.MapGameMarkerRow.ShownByRule.get -> bool
+Kiln.MapGameMarkerRow.ShownByRule.init -> void
+Kiln.MapGameMarkerRow.Type.get -> Kiln.MarkerIcon
+Kiln.MapGameMarkerRow.Type.init -> void
+Kiln.MapGameMarkerRow.TypeDisplayName.get -> string!
+Kiln.MapGameMarkerRow.Visibility.get -> Kiln.MapGameMarkerVisibility
+Kiln.MapGameMarkerRow.Visibility.init -> void
 Kiln.MapGameMarkerRule
 Kiln.MapGameMarkerRule.<Clone>$() -> Kiln.MapGameMarkerRule!
 Kiln.MapGameMarkerRule.Action.get -> Kiln.MapGameMarkerAction
@@ -106,9 +106,9 @@ override Kiln.MapFogGrid.ToString() -> string!
 override Kiln.MapFogRevealResult.Equals(object? obj) -> bool
 override Kiln.MapFogRevealResult.GetHashCode() -> int
 override Kiln.MapFogRevealResult.ToString() -> string!
-override Kiln.MapGameMarker.Equals(object? obj) -> bool
-override Kiln.MapGameMarker.GetHashCode() -> int
-override Kiln.MapGameMarker.ToString() -> string!
+override Kiln.MapGameMarkerRow.Equals(object? obj) -> bool
+override Kiln.MapGameMarkerRow.GetHashCode() -> int
+override Kiln.MapGameMarkerRow.ToString() -> string!
 override Kiln.MapGameMarkerRule.Equals(object? obj) -> bool
 override Kiln.MapGameMarkerRule.GetHashCode() -> int
 override Kiln.MapGameMarkerRule.ToString() -> string!
@@ -128,8 +128,8 @@ static Kiln.MapFogGrid.operator !=(Kiln.MapFogGrid? left, Kiln.MapFogGrid? right
 static Kiln.MapFogGrid.operator ==(Kiln.MapFogGrid? left, Kiln.MapFogGrid? right) -> bool
 static Kiln.MapFogRevealResult.operator !=(Kiln.MapFogRevealResult? left, Kiln.MapFogRevealResult? right) -> bool
 static Kiln.MapFogRevealResult.operator ==(Kiln.MapFogRevealResult? left, Kiln.MapFogRevealResult? right) -> bool
-static Kiln.MapGameMarker.operator !=(Kiln.MapGameMarker? left, Kiln.MapGameMarker? right) -> bool
-static Kiln.MapGameMarker.operator ==(Kiln.MapGameMarker? left, Kiln.MapGameMarker? right) -> bool
+static Kiln.MapGameMarkerRow.operator !=(Kiln.MapGameMarkerRow? left, Kiln.MapGameMarkerRow? right) -> bool
+static Kiln.MapGameMarkerRow.operator ==(Kiln.MapGameMarkerRow? left, Kiln.MapGameMarkerRow? right) -> bool
 static Kiln.MapGameMarkerRule.Hide(Kiln.MarkerIcon type) -> Kiln.MapGameMarkerRule!
 static Kiln.MapGameMarkerRule.Retype(Kiln.MarkerIcon type, Kiln.MarkerIcon drawAs) -> Kiln.MapGameMarkerRule!
 static Kiln.MapGameMarkerRule.Show(Kiln.MarkerIcon type, Kiln.MapGameMarkerVisibility showAs = Kiln.MapGameMarkerVisibility.Hint) -> Kiln.MapGameMarkerRule!
@@ -138,9 +138,9 @@ static Kiln.MapGameMarkerRule.operator ==(Kiln.MapGameMarkerRule? left, Kiln.Map
 static Kiln.MapGameMarkers.Available.get -> bool
 static Kiln.MapGameMarkers.CanShowHidden.get -> bool
 static Kiln.MapGameMarkers.ClearRules() -> void
-static Kiln.MapGameMarkers.Current.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapGameMarker!>!
+static Kiln.MapGameMarkers.Current.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapGameMarkerRow!>!
 static Kiln.MapGameMarkers.RulesAvailable.get -> bool
 static Kiln.MapGameMarkers.RulesUnavailableReason.get -> string!
-static Kiln.MapGameMarkers.SetRules(params Kiln.MapGameMarkerRule![]! rules) -> System.IDisposable!
 static Kiln.MapGameMarkers.SetRules(System.Collections.Generic.IEnumerable<Kiln.MapGameMarkerRule!>! rules) -> System.IDisposable!
+static Kiln.MapGameMarkers.SetRules(params Kiln.MapGameMarkerRule![]! rules) -> System.IDisposable!
 static Kiln.MapGameMarkers.UnavailableReason.get -> string!

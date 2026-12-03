@@ -423,7 +423,7 @@ foreach (var m in MapGameMarkers.Current) Log.Info($"{m.DisplayName} at {m.Posit
   it and the rules keep only the `Show` types'. Without it `Show` rules are kept but show nothing. While `Show` rules are
   set the game's list holds its hidden markers too (1024 entries): what does not fit is left out in the game's own
   order.
-- **`MapGameMarkers.Current`** (any thread): the game's rows of the last client step as the game wrote them, with what the
+- **`MapGameMarkers.Current`** (any thread): the game's rows (`MapGameMarkerRow`) of the last client step as the game wrote them, with what the
   rules did (`Removed`, `Retyped` and `ShownAs`, `ShownByRule`), each with its `DisplayName` (the game's text of the
   marker, else its type's name: never null or empty) and `TypeDisplayName`. Kept while a mod has rules or read them
   within 2 seconds: the first read starts it and may be empty.

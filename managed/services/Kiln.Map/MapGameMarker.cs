@@ -63,15 +63,15 @@ public static partial class Map
     /// frame after the first use of <see cref="Map"/>). <see cref="GameMarkersUnavailableReason"/> says why. Since
     /// 0.2.0-dev.32.12.</summary>
     [AnyThread]
-    public static bool GameMarkersAvailable => MapGameMarkers.Can(out _);
+    public static bool GameMarkersAvailable => MapHoverMarkers.Can(out _);
 
     /// <summary>Why <see cref="GameMarkersAvailable"/> is false ("" when it is true). Since 0.2.0-dev.32.12.</summary>
     [AnyThread]
-    public static string GameMarkersUnavailableReason => MapGameMarkers.Can(out var why) ? "" : why;
+    public static string GameMarkersUnavailableReason => MapHoverMarkers.Can(out var why) ? "" : why;
 }
 
 /// <summary>MapView.GameMarker's steps: Kiln's own rows apart, the name.</summary>
-internal static class MapGameMarkers
+internal static class MapHoverMarkers
 {
     /// <summary>A Kiln row is the hovered entry when it has the same icon within this many metres (x and z): a Kiln marker
     /// that follows an entity can move a little between the row and the frame.</summary>

@@ -54,7 +54,7 @@ public sealed record MapView
         _oy = data.Viewport.Y * ky;
         WorldRect = ToPixels(data.Map);
         Visible = data.HasClip ? ToPixels(data.Clip) : WorldRect;
-        GameMarker = data.Hover is { } h ? MapGameMarkers.From(h) : null;
+        GameMarker = data.Hover is { } h ? MapHoverMarkers.From(h) : null;
     }
 
     internal MapViewData Data { get; }

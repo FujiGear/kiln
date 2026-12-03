@@ -106,7 +106,7 @@ public sealed record MapGameMarkerRule
 /// <param name="Visibility">The game's visibility of it.</param>
 /// <param name="Position">Where it is.</param>
 /// <param name="LocaId">The game's text id of its name (0: none); <see cref="DisplayName"/> reads it.</param>
-public sealed record MapGameMarker(MarkerIcon Type, MarkerIcon ShownAs, MapGameMarkerVisibility Visibility,
+public sealed record MapGameMarkerRow(MarkerIcon Type, MarkerIcon ShownAs, MapGameMarkerVisibility Visibility,
     WorldPosition Position, uint LocaId)
 {
     /// <summary>A rule took it off the map (<see cref="MapGameMarkerAction.Hide"/>, or a hidden marker no
@@ -208,11 +208,11 @@ public static class MapGameMarkers
     public static void ClearRules() => MapGameMarkerCalls.Set([]).Dispose();
 
     /// <summary>The game's own markers on the map list at the last client step, as the game wrote them, with what the
-    /// rules did (<see cref="MapGameMarker.Removed"/>, ...). Kiln keeps them while a mod has rules or read them within
+    /// rules did (<see cref="MapGameMarkerRow.Removed"/>, ...). Kiln keeps them while a mod has rules or read them within
     /// the last 2 seconds: the first read starts it and may be empty, the next client step has them. Empty where
     /// <see cref="Available"/> is false. Any thread.</summary>
     [AnyThread]
-    public static IReadOnlyList<MapGameMarker> Current => MapGameMarkerCalls.Rows();
+    public static IReadOnlyList<MapGameMarkerRow> Current => MapGameMarkerCalls.Rows();
 }
 
 internal static unsafe class MapGameMarkerCalls
@@ -337,7 +337,7 @@ internal static unsafe class MapGameMarkerCalls
         }
     }
 
-    internal static IReadOnlyList<MapGameMarker> Rows()
+    internal static IReadOnlyList<MapGameMarkerRow> Rows()
     {
         MapNative.GameRow[] rows;
         if (RowsOverride is { } o) rows = o();
@@ -354,9 +354,9 @@ internal static unsafe class MapGameMarkerCalls
                 if (t->GameRows(p, (uint)rows.Length, &count, &step) != MapNative.Ok) return [];
             if (count < rows.Length) Array.Resize(ref rows, (int)count);
         }
-        var list = new List<MapGameMarker>(rows.Length);
+        var list = new List<MapGameMarkerRow>(rows.Length);
         foreach (var r in rows)
-            list.Add(new MapGameMarker(new MarkerIcon(r.Type), new MarkerIcon(r.ShownType),
+            list.Add(new MapGameMarkerRow(new MarkerIcon(r.Type), new MarkerIcon(r.ShownType),
                 r.Visibility <= 3 ? (MapGameMarkerVisibility)r.Visibility : MapGameMarkerVisibility.Visible,
                 new WorldPosition(r.X, r.Y, r.Z), r.LocaId)
             {
