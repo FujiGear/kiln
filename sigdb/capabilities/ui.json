@@ -598,6 +598,31 @@
       "confidence": "checked",
       "note": "the client's open path of entity screens (ui.entity_screens); registered on both sides, used on a game client"
     },
+    "kiln.ui.gamehud": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.gamehud",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.game_hints",
+          "ui.game_compass"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln.Ui's entries in the game's key-hint bar (ui.game_hints); the compass layout is a read (ui.game_compass)",
+          "at": "native/core/abi/services/kiln_ui_gamehud.h:26"
+        }
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_gamehud.h:26"
+      ],
+      "confidence": "checked",
+      "note": "internal to Kiln: Kiln.Ui's Ui.GameHints and Ui.GameCompass call it"
+    },
     "kiln.ui.hudline": {
       "kind": "service",
       "sides": [
@@ -1095,6 +1120,107 @@
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
+    },
+    "ui.game_compass": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.gamehud",
+      "class": 1,
+      "inputs": {
+        "constants": [
+          "ui/compass.y",
+          "ui/compass.quarter",
+          "ui/compass.half_span_mrad"
+        ]
+      },
+      "api": [
+        "Ui.GameCompass.Set",
+        "Ui.GameCompass.Available",
+        "Ui.GameCompass.TryPlace"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-game-hud.json:1",
+        "native/core/src/services/ui_native_gamehud.cpp:138-155"
+      ],
+      "confidence": "guess",
+      "note": "No hook: the game compass's layout (Find's measurement) for Kiln.Ui to draw marks over it; rules/client.HudCompass is the build's guard. Not yet seen in a running game."
+    },
+    "ui.game_hints": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.gamehud",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "ui/ActionHints",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_gamehud.cpp:248"
+        },
+        {
+          "symbol": "ui/ActionHint",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_native_gamehud.cpp:244"
+        },
+        {
+          "symbol": "ui/ActionHintCopied",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_gamehud.cpp:243"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the bar's draw gets a copy of the game's span with Kiln's entries first (rcx: a span on Kiln's own thread-local copy; the game's entries are read, never written)",
+          "via": [
+            "ui/ActionHints"
+          ],
+          "constants": [
+            "ui/hint.size",
+            "ui/hint.flags",
+            "ui/hint.template_bits",
+            "ui/hint.text",
+            "ui/hint.text_flag"
+          ],
+          "at": "native/core/src/services/ui_native_gamehud.cpp:187"
+        },
+        {
+          "what": "Kiln's binding written into ActionHint's own stack copy of the action's binding record (rbp + ui/hint.copy) for one of Kiln's entries; the game's binding table is never written",
+          "via": [
+            "ui/ActionHintCopied"
+          ],
+          "constants": [
+            "ui/hint.copy",
+            "ui/hint.binding_size",
+            "ui/hint.record_last",
+            "ui/hintkey.combo",
+            "ui/hintkey.op",
+            "ui/hintkey.keys",
+            "ui/hintkey.pads",
+            "ui/hintkey.kind_key",
+            "ui/hintkey.kind_mouse",
+            "ui/hintkey.kind_pad",
+            "ui/hintkey.key_code",
+            "ui/hintkey.mouse_code",
+            "ui/hintkey.pad_code"
+          ],
+          "at": "native/core/src/services/ui_native_gamehud.cpp:208"
+        }
+      ],
+      "api": [
+        "Ui.GameHints.Set",
+        "Ui.GameHints.Available"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-game-hud.json:1",
+        "native/core/src/services/ui_native_gamehud.cpp:92-136",
+        "native/core/src/services/ui_native_gamehud.cpp:157-209",
+        "native/core/src/services/ui_gamehud_core.h:1"
+      ],
+      "confidence": "guess",
+      "note": "Read from the game's code and Greeneye's MIT mods (Quick Deposit, The Worst Map Mod); not yet seen in a running game. The record's inner layout (ui/hintkey.*, ui/hintpad.*) is fixed in sigdb, guarded against the captured record size. Off on client 26430625 (no text-flag capture)."
     },
     "ui.language": {
       "kind": "sigdb-feature",
