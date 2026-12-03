@@ -161,6 +161,10 @@ public sealed class TablesTests
         ["P:Kiln.Ui.Menus.Available"] = "its code asks no row the scan can show",
         ["P:Kiln.Ui.Screens.Available"] = "its code asks no row the scan can show",
         ["P:Kiln.WorldTables.Available"] = "a merge state read, no row",
+        // 0.2.0-dev.32.12's (freeze3212)
+        ["P:Kiln.Client.ClipboardAvailable"] = "a game client with a system clipboard (ClipboardWriter.Available), no row lookup",
+        ["P:Kiln.Map.GameMarkersAvailable"] = "kiln.map's state read (its hover flag, map.hover in its reason), no row lookup",
+        ["P:Kiln.Vfx.MoveAvailable"] = "one answer on each side: the relay's listeners on the server, kiln.vfx's move on a client",
     };
 
     [Fact]
