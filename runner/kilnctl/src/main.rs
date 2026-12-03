@@ -268,6 +268,9 @@ enum Cmd {
         /// The candidate record (regmap_check.py --record) instead of running it
         #[arg(long)]
         record: Option<PathBuf>,
+        /// Carry exact layouts from this proven record; without --evidence or --mirror all writes stay held for a lab
+        #[arg(long, conflicts_with_all = ["name", "mark", "first_build", "accept"], requires_all = ["tree", "out"])]
+        carry_from: Option<PathBuf>,
         /// The new build's id table (regmap_check.py --ids-out)
         #[arg(long)]
         ids: Option<PathBuf>,
@@ -746,11 +749,11 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
         },
         Cmd::Regproof {
             name, side, tree, new_exe, old_exe, new_refl, old_refl, record, ids, prev_ids, evidence, game_build, steam_build, out,
-            first_build, accept, mark, replace, mirror, server_exe, server_refl, client_offline, archive,
+            first_build, accept, mark, replace, mirror, server_exe, server_refl, client_offline, archive, carry_from,
         } => {
             return regproof::cli(regproof::CliArgs {
                 name, side, tree, new_exe, old_exe, new_refl, old_refl, record, ids, prev_ids, evidence, game_build, steam_build, out,
-                first_build, accept, mark, replace, mirror, server_exe, server_refl, client_offline, archive,
+                first_build, accept, mark, replace, mirror, server_exe, server_refl, client_offline, archive, carry_from,
             });
         }
         Cmd::Backup { name } => {
