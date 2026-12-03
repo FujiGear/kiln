@@ -19,6 +19,7 @@
 #include "kiln_hook.hpp"
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_players.h"
 
 namespace kg {
 namespace {
@@ -32,6 +33,7 @@ int64_t g_material_id = -1;            // gameplay/blueprint.material_id
 std::atomic<uint32_t> g_live_world{0}; // the live server world's session (the server world's Pre), 0 = none
 std::atomic<uint64_t> g_reported{0};   // hammer::generation() the row was last reported for
 KilnHandle g_link = 0;
+std::atomic<bool> g_players_watched{false};  // subscribed to kiln.players' joins and leaves
 
 // At gameplay/PlaceBlueprintMaterial, on the worker thread that places the shape (under kiln.hooks' fault guard).
 void KILN_CALL on_material(KilnRegisters* r, void*) {
@@ -115,8 +117,28 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
 
 void KILN_CALL on_owner_retiring(KilnOwner owner, void*) { hammer::owner_gone(owner); }
 
+void KILN_CALL on_player(const KilnPlayerEvent* ev, void*) {
+    if (ev && ev->kind == KILN_PLAYER_LEFT) hammer::player_left(ev->player.entity);
+}
+
+// A player who leaves loses the material, for every caller (C mods too): a player's entity id is the game's slot + 1, so
+// the next player in the slot would otherwise build in it. kiln-players may load after kiln-gameplay: subscribed at the
+// first set that stores an entry (and again at a later set while kiln.players is not there).
+void watch_players() {
+    if (g_players_watched.load(std::memory_order_acquire)) return;
+    const auto* players = static_cast<const KilnPlayersApi*>(g_api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));
+    if (!players || players->header.size < offsetof(KilnPlayersApi, subscribe) + sizeof(void*) || !players->subscribe) return;
+    if (g_players_watched.exchange(true, std::memory_order_acq_rel)) return;
+    KilnHandle h = 0;
+    if (players->subscribe(g_owner, &on_player, nullptr, &h) != KILN_OK) {
+        g_players_watched.store(false, std::memory_order_release);
+        KG_W("kiln.gameplay.hammer: kiln.players refused the leave subscription; a later set tries again");
+    }
+}
+
 KilnResult KILN_CALL h_set(KilnOwner owner, KilnEntity player, uint32_t material) {
     const KilnResult rc = hammer::set({live_server_world()}, owner, player, material);
+    if (rc == KILN_OK) watch_players();
     publish_row();
     return rc;
 }

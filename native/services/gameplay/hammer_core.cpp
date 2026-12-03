@@ -175,6 +175,15 @@ void world_stopped() {
         if (g_words[i].load(std::memory_order_relaxed)) drop_locked(i);
 }
 
+void player_left(KilnEntity player) {
+    if (!player) return;
+    std::lock_guard lock(g_mu);
+    for (uint32_t i = 0; i < kSlots; ++i) {
+        const uint64_t w = g_words[i].load(std::memory_order_relaxed);
+        if (w && player_of(w) == player) drop_locked(i);
+    }
+}
+
 void owner_gone(KilnOwner owner) {
     if (!owner) return;
     std::lock_guard lock(g_mu);

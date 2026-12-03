@@ -71,7 +71,7 @@
         {
           "symbol": "gameplay/PlaceBlueprintMaterial",
           "mode": "steer",
-          "at": "native/services/gameplay/hammer.cpp:62"
+          "at": "native/services/gameplay/hammer.cpp:64"
         }
       ],
       "writes": [
@@ -85,7 +85,7 @@
             "gameplay/op.player",
             "gameplay/blueprint.material_id"
           ],
-          "at": "native/services/gameplay/hammer.cpp:44"
+          "at": "native/services/gameplay/hammer.cpp:46"
         }
       ],
       "api": [
@@ -94,8 +94,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/gameplay-hammer.json:5-45",
-        "native/services/gameplay/hammer.cpp:37-45",
-        "native/services/gameplay/hammer.cpp:141-150"
+        "native/services/gameplay/hammer.cpp:39-47",
+        "native/services/gameplay/hammer.cpp:163-172"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16. The site, the prologue's rsi = op (nothing writes rsi between it and the site) and the item offset on all 7 pinned builds (tools/sigport/tests/test_gameplay_hammer.py)"
@@ -621,7 +621,7 @@
         {
           "symbol": "gameplay/PlaceBlueprintMaterial",
           "mode": "steer",
-          "at": "native/services/gameplay/hammer.cpp:62"
+          "at": "native/services/gameplay/hammer.cpp:64"
         }
       ],
       "writes": [
@@ -635,7 +635,7 @@
             "gameplay/op.player",
             "gameplay/blueprint.material_id"
           ],
-          "at": "native/services/gameplay/hammer.cpp:44"
+          "at": "native/services/gameplay/hammer.cpp:46"
         }
       ],
       "inputs": {
@@ -653,8 +653,8 @@
         "Kiln.HammerMaterials.Available"
       ],
       "evidence": [
-        "native/services/gameplay/hammer.cpp:83-99",
-        "native/services/gameplay/hammer.cpp:141-172",
+        "native/services/gameplay/hammer.cpp:85-101",
+        "native/services/gameplay/hammer.cpp:163-194",
         "native/services/gameplay/hammer_core.cpp:95-120"
       ],
       "confidence": "checked",
@@ -1318,7 +1318,7 @@
         {
           "symbol": "gameplay/PlaceBlueprintMaterial",
           "mode": "steer",
-          "at": "native/services/gameplay/hammer.cpp:62"
+          "at": "native/services/gameplay/hammer.cpp:64"
         }
       ],
       "writes": [
@@ -1331,14 +1331,14 @@
             "gameplay/op.player",
             "gameplay/blueprint.material_id"
           ],
-          "at": "native/services/gameplay/hammer.cpp:44"
+          "at": "native/services/gameplay/hammer.cpp:46"
         }
       ],
       "api": [
         "Kiln.HammerMaterials"
       ],
       "evidence": [
-        "native/services/gameplay/hammer.cpp:118-135"
+        "native/services/gameplay/hammer.cpp:139-157"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16; four members (set, clear, get, status); set checks gameplay.hammer_material's link and refuses while it is off"

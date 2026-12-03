@@ -78,7 +78,8 @@ session.SetTarget(new WorldPosition(x, y, z), Vector3.UnitY);
 | `Fault` | writing the target into the game's result faulted (kiln.log says more) |
 
 The menu, death and world checks run on Kiln's own client tick; the native service ends a session itself at the world's
-stop, the owner's revocation and a fault, and the C# session takes that reason. Where the game's screens are not known
+stop, the owner's revocation and a fault, and the C# session takes that reason. A session begun through the C table
+alone has no menu or death end: the C caller ends it (`end` with `GAME_MENU` or `DEATH` records why). Where the game's screens are not known
 (row `ui.screens` off), a session ends only by the mod, death, the world, the unload and a fault.
 
 ## Threads

@@ -191,6 +191,23 @@ void link() {
     check(hm::set(env(), 100, 6, 3) == KILN_ERR_REVOKED, "set: the newest revoked owners are remembered");
 }
 
+// A player's entity id is the game's slot + 1: the next player in that slot gets it. A player who leaves loses every
+// entry, whoever set it (a C mod that never clears included), so the next player never builds in their material.
+void player_left() {
+    fresh();
+    hm::set(env(), kMod, 5, 17);
+    hm::set(env(), kOther, 6, 18);
+    hm::player_left(5);
+    uint8_t out = 0;
+    check(hm::get(5, nullptr, nullptr) == KILN_ERR_NOT_FOUND && !hm::substitute(kWorld, 5, &out),
+          "player: a player who leaves loses the material (the slot's next player never gets it)");
+    check(hm::get(6, nullptr, nullptr) == KILN_OK && status().players == 1, "player: other players keep theirs");
+    hm::player_left(0);
+    hm::player_left(99);
+    check(status().players == 1, "player: entity 0 or one without an entry changes nothing");
+    check(hm::set(env(), kMod, 5, 3) == KILN_OK, "player: a material can be set again after the player left");
+}
+
 void link_allocates_nothing() {
 #ifdef HAVE_ALLOC_HOOKS
     fresh();
@@ -237,6 +254,7 @@ int main() {
     entries();
     lazy_install();
     link();
+    player_left();
     link_allocates_nothing();
     no_torn_entries();
     std::printf("%d passed, %d failed\n", passed, failed);

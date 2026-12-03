@@ -46,6 +46,8 @@ HammerMaterials.Clear(player);                           // the selected item's 
 - `HammerMaterials.MaterialOf(EntityId player)`: the cell id, or null. Its name: `VoxelMaterialCatalog.Get(id).DisplayName`.
 
 A material goes when the player leaves, when the server world stops, when the mod that set it unloads, and with `Clear`.
+The leave rule is kiln-gameplay's own (kiln.players' leave event, for C and C# callers alike): a player's entity id is
+the game's slot + 1, so the next player in that slot never inherits a material.
 
 ## What changes in the game
 
@@ -98,7 +100,8 @@ hm->clear(owner, player);                    /* player 0: every material this ow
   `KILN_GAMEPLAY_HAMMER_ERR_NO_WORLD` (no server world runs in this process), `KILN_ERR_BUFFER_TOO_SMALL`
   (`KILN_GAMEPLAY_HAMMER_MAX_PLAYERS`, 64, other players have one). The C table checks only the range; which ids the
   game defines is the content catalog's (Kiln.Content's voxel materials, which the C# layer asks).
-- `clear(owner, player)`: `KILN_ERR_NOT_FOUND` when the owner set none for that player.
+- `clear(owner, player)`: `KILN_ERR_NOT_FOUND` when the owner set none for that player. A player who leaves loses the
+  material without a `clear` (kiln.players' leave event, once kiln.players is loaded).
 - `get(player, &material, &owner)`: either out may be NULL; `KILN_ERR_NOT_FOUND` when none.
 - `status(&out)`: `KilnGameplayHammerStatus` (24 bytes): `players`, `installed`, `applied` (placements that took a
   mod's material since boot).

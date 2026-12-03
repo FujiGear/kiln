@@ -35,6 +35,9 @@ bool any();
 
 // The server world stopped: every entry goes (one server world runs at a time, so all are of it or older).
 void world_stopped();
+// A player left (kiln.players' LEFT): that player's entry goes, whoever set it. A player's entity id is the game's
+// slot + 1, so the next player in that slot would otherwise build in the material.
+void player_left(KilnEntity player);
 // A revoked owner: its entries go, and set() answers it KILN_ERR_REVOKED from now on (the last kRetiredKept owners).
 void owner_gone(KilnOwner owner);
 constexpr uint32_t kRetiredKept = 256;
