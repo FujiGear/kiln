@@ -177,24 +177,29 @@ public sealed unsafe class BaseMembersTests : IDisposable
     }
 
     [Fact]
-    public void The_rows_follow_what_they_need()
+    public void Both_rows_need_the_bases_read()
     {
-        using (var noStations = Kiln(stations: false))
-        {
-            Assert.False(BaseMembers.Available);
-            Assert.Contains("stations.read", Capabilities.Why(BaseMembers.Capability));
-            Assert.False(Bases.MayBuildAvailable);
-            Assert.Equal(BaseMembers.Capability, noStations.Run(() => Assert.Throws<KilnUnavailableException>(() => BaseMembers.Set(Altar1, Ann, []))).Capability);
-        }
-        BaseMembersCore.ResetForTests();
-        using (var noRecords = Kiln(records: false))
-        {
-            Assert.True(BaseMembers.Available);  // the store does not need the players' records
-            Assert.False(Bases.MayBuildAvailable);
-            Assert.Contains("players.records", Capabilities.Why(Bases.MayBuildCapability));
-            Assert.Equal(Bases.MayBuildCapability, noRecords.Run(() => Assert.Throws<KilnUnavailableException>(() => Bases.MayBuild(P(Ann), InBase))).Capability);
-        }
-        BaseMembersCore.ResetForTests();
+        using var kiln = Kiln(stations: false);
+        Assert.False(BaseMembers.Available);
+        Assert.Contains("stations.read", Capabilities.Why(BaseMembers.Capability));
+        Assert.False(Bases.MayBuildAvailable);
+        Assert.Contains("stations.read", Capabilities.Why(Bases.MayBuildCapability));
+        Assert.Equal(BaseMembers.Capability, kiln.Run(() => Assert.Throws<KilnUnavailableException>(() => BaseMembers.Set(Altar1, Ann, []))).Capability);
+    }
+
+    [Fact]
+    public void MayBuild_s_row_also_needs_the_players_user_group_rights()
+    {
+        using var kiln = Kiln(records: false);
+        Assert.True(BaseMembers.Available);  // the store does not need the players' records
+        Assert.False(Bases.MayBuildAvailable);
+        Assert.Contains("players.records", Capabilities.Why(Bases.MayBuildCapability));
+        Assert.Equal(Bases.MayBuildCapability, kiln.Run(() => Assert.Throws<KilnUnavailableException>(() => Bases.MayBuild(P(Ann), InBase))).Capability);
+    }
+
+    [Fact]
+    public void A_joined_client_has_no_members_to_read_or_write()
+    {
         using var kiln = Kiln();
         Assert.True(BaseMembers.Available);
         Assert.True(Bases.MayBuildAvailable);
