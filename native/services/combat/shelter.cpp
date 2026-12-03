@@ -603,10 +603,10 @@ bool drops_hit(uintptr_t world, const uint8_t* hit, int32_t change) {
     const Bits& b = g_holds.bits();
     if (!b.count() || change > 0) return false;
     uint32_t t = 0, rt = 0, rs = 0, s = 0;
-    if (!read_u32(hit + kHitTarget, &t)) return false;
-    read_u32(hit + kHitRootTarget, &rt);
-    read_u32(hit + kHitRootSource, &rs);
-    read_u32(hit + kHitSource, &s);
+    if (!read_u32(hit + H.target, &t)) return false;  // the captured entity fields (HitFields; combat.hits needs them)
+    read_u32(hit + H.root_target, &rt);
+    read_u32(hit + H.root_source, &rs);
+    read_u32(hit + H.source, &s);
     HitFacts f;
     f.target = rt ? rt : t, f.part = t, f.attacker = rs, f.source = s, f.change = change;
     if (!needs_faction(f, b)) return false;

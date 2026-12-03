@@ -177,6 +177,31 @@
         }
       ]
     },
+    "@combat/HitConclusion.entities": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/HitConclusion",
+            "size": 8192
+          },
+          "pattern": "80 BE ?? ?? 00 00 00 74 ?? 44 8B 86 {combat/hit.target:d32} 8B 13 48 8B 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 44 8B 86 {combat/hit.root_target:d32} 8B 13"
+        },
+        {
+          "scope": {
+            "symbol": "combat/HitConclusion",
+            "size": 8192
+          },
+          "pattern": "74 ?? 44 8B 86 {combat/hit.source:d32} 49 8B CE 48 8B 95 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 75 ?? 44 8B 86 {combat/hit.root_source:d32} 49 8B CE 48 8B 95"
+        },
+        {
+          "scope": {
+            "symbol": "combat/HitConclusion",
+            "size": 8192
+          },
+          "pattern": "8B BE ?? ?? ?? ?? 48 8D 9E {combat/hit.impact:d32} 44 8B 33"
+        }
+      ]
+    },
     "combat/FallCheck": {
       "find": [
         {
@@ -232,6 +257,11 @@
       "min_votes": 2
     },
     "combat/hit.health_change": {},
+    "combat/hit.target": {},
+    "combat/hit.root_target": {},
+    "combat/hit.source": {},
+    "combat/hit.root_source": {},
+    "combat/hit.impact": {},
     "combat/attr.registry_map": {},
     "combat/evq.first": {},
     "combat/evq.blocks": {},
@@ -270,7 +300,8 @@
         "combat/ApplyHit",
         "combat/HitConclusion",
         "combat/AllocPendingHit",
-        "combat/PendingPush"
+        "combat/PendingPush",
+        "@combat/HitConclusion.entities"
       ],
       "constants": [
         "combat/hits.pool",
@@ -278,7 +309,12 @@
         "combat/hit.size",
         "combat/hit.kind",
         "combat/hit.flags",
-        "combat/hit.health_change"
+        "combat/hit.health_change",
+        "combat/hit.target",
+        "combat/hit.root_target",
+        "combat/hit.source",
+        "combat/hit.root_source",
+        "combat/hit.impact"
       ]
     },
     "combat.deaths": {

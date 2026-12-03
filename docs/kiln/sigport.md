@@ -602,6 +602,14 @@ running build**.
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
 
+Since 0.2.0-dev.32.14, kiln.combat's first literal batch follows both routes by who reads the value. The HitCandidate's
+entity fields are read by the hit hooks, which install at boot before kiln.types is available. So sigdb captures them
+(`@combat/HitConclusion.entities`, the five `combat/hit.*` entity constants), and they are inputs of `combat.hits` only.
+The transforms a damage request writes, Kiln's WorldTransform view and the HitEventFlags bits are read by kiln.types at
+`on_ready` (`native/services/combat/reflected_hit.h`); a missing name turns off only damage requests, transform reads or
+that bit. `native/services/combat/tests/hit_fields_sigdb_test.py --exe <static-copy> ...` checks the values and that a
+lost probe holds exactly `combat.hits`; `tests/reflected_test.cpp` checks the reflected part over a fake kiln.types.
+
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
 services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game; tests, cook tools, the C ABI headers

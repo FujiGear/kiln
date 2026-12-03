@@ -358,13 +358,35 @@
             "combat/hit.size",
             "combat/hit.kind",
             "combat/hit.flags",
-            "combat/hit.health_change"
+            "combat/hit.health_change",
+            "combat/hit.target",
+            "combat/hit.root_target",
+            "combat/hit.source",
+            "combat/hit.root_source",
+            "combat/hit.impact"
+          ],
+          "layouts": [
+            "keen::ecs::HitCandidate.targetTransform",
+            "keen::ecs::HitCandidate.sourceTransform",
+            "keen::WorldTransform@size",
+            "keen::WorldTransform.position",
+            "keen::WorldTransform.orientation",
+            "keen::WorldTransform.scale",
+            "keen::Quaternion.x",
+            "keen::Quaternion.y",
+            "keen::Quaternion.z",
+            "keen::Quaternion.w"
+          ],
+          "enums": [
+            "keen::ecs::HitEventFlags.WasKillingBlow",
+            "keen::ecs::HitEventFlags.WasHealing",
+            "keen::ecs::HitEventFlags.ForceInterrupt"
           ],
           "literals": [
-            "native/services/combat/combat.cpp:2412-2414 hit record size 0x150, kind +0x144, flags +0x98, health change +0xBC (the captures must equal these)",
-            "native/services/combat/combat_internal.h:31-37 HitOffsets: root_source +0x90, target +0x94, root_target +0xA0, source +0xA4, stamina +0xC0, aggro +0xC8, impact_id +0xD4 (uncaptured)"
+            "native/services/combat/combat.cpp:2832-2840 hit record size 0x150, kind +0x144, flags +0x98, health change +0xBC (the captures must equal these)",
+            "native/services/combat/combat_internal.h:34-40 HitOffsets: position +0x6C, normal +0x78, direction +0x84, permission source +0xA8, stamina +0xC0, aggro +0xC8, reaction +0xE0, push back +0xE2, target faction +0xF0 (uncaptured; the entity ids are captured, the transforms reflected)"
           ],
-          "at": "native/services/combat/combat.cpp:576-590"
+          "at": "native/services/combat/combat.cpp:591-605"
         }
       ],
       "api": [
@@ -372,12 +394,15 @@
         "Combat.Damage"
       ],
       "evidence": [
-        "native/services/combat/combat.cpp:2405-2414",
-        "native/services/combat/combat.cpp:2460-2472",
-        "native/services/combat/combat.cpp:576-590",
-        "native/services/combat/combat_internal.h:31-37"
+        "native/services/combat/combat.cpp:2829-2841",
+        "native/services/combat/combat.cpp:2888-2896",
+        "native/services/combat/combat.cpp:591-605",
+        "native/services/combat/combat_internal.h:29-40",
+        "native/services/combat/combat.cpp:2388-2440",
+        "native/services/combat/combat.cpp:2972-3009"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.14 the entity ids come from @combat/HitConclusion.entities (inputs of this row only); Kiln's own damage requests also need the HitCandidate transforms and HitEventFlags bits from kiln.types (read at on_ready): without them damage() refuses alone and the hooks stay on"
     },
     "combat.hold_filter": {
       "kind": "managed-row",

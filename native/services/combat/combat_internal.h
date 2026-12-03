@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "hold_filter.h"
 #include "kiln_api.h"
 
 namespace kc {
@@ -26,32 +27,42 @@ constexpr uint32_t kAttrHealth = 0x8EB84995u;
 constexpr uint32_t kAttrHealthMax = 0xDC8358BEu;
 
 // HitCandidate (keen::ecs::HitCandidate, 0x150 B on svn 1285601; the first 0xF8 B are the HitEvent). Offsets that the
-// code depends on are captured (kind, flags, healthChange, size); the rest are from EMF's layout, re-read in
-// applyHitToEntity / the conclusion (docs/re/combat.md).
-struct HitOffsets {
+// code depends on are captured (kind, flags, healthChange, size and, since 0.2.0-dev.32.14, the entity ids of HitFields:
+// hold_filter.h); the rest are from EMF's layout, re-read in applyHitToEntity / the conclusion (docs/re/combat.md).
+// Kiln's damage requests take the record's two transforms from the build's reflection (reflected_hit.h DamageLayout).
+struct HitOffsets : HitFields {
     int64_t size = 0x150, kind = 0x144, flags = 0x98, health_change = 0xBC;
-    static constexpr int64_t target_transform = 0x08, position = 0x6C, normal = 0x78, direction = 0x84,
-                             root_source = 0x90, target = 0x94, root_target = 0xA0, source = 0xA4,
-                             permission_source = 0xA8, stamina_change = 0xC0, aggro = 0xC8, impact_id = 0xD4,
+    static constexpr int64_t position = 0x6C, normal = 0x78, direction = 0x84,
+                             permission_source = 0xA8, stamina_change = 0xC0, aggro = 0xC8,
                              weapon_category = 0xD8, damage_types = 0xDC, attack_category = 0xDF, reaction = 0xE0,
-                             push_back = 0xE2, target_faction = 0xF0, source_transform = 0x108, mana_cost = 0x140,
+                             push_back = 0xE2, target_faction = 0xF0, mana_cost = 0x140,
                              send_hit_event = 0x14C, ignore_consecutive = 0x14D;
 };
 extern HitOffsets H;
 constexpr size_t kMaxHit = 0x200;
 
-constexpr uint32_t kFlagBlocked = 0x1, kFlagParried = 0x2, kFlagKillingBlow = 0x2000, kFlagHealing = 0x4000,
-                   kFlagForceInterrupt = 0x800000;
+// The keen::ecs::HitEventFlags bits Kiln sets or tests (since 0.2.0-dev.32.14 by name from the build's reflection at
+// on_ready: WasKillingBlow, WasHealing, ForceInterrupt; 0 = the name is not on this build). reflected_hit.h hit_bits.
+struct HitBits {
+    uint32_t killing_blow = 0, healing = 0, force_interrupt = 0;
+};
+extern HitBits HB;
 
+// Kiln's view of keen::WorldTransform (the game's GetEntityTransform result; keen::ecs::CurrentTransform holds one).
+// Since 0.2.0-dev.32.14 its layout is checked against the build's reflection at on_ready (reflected_hit.h
+// check_transform_layout): size, position, orientation (x, y, z, w) and scale; on a mismatch transform() answers
+// nothing (E.transform_ok), so damage requests and event positions refuse instead of misreading.
+struct Quat {
+    float x, y, z, w;
+};
 #pragma pack(push, 8)
-struct WorldTransform {  // keen::ecs::CurrentTransform, 56 bytes
+struct WorldTransform {
     int64_t pos[3];      // 32.32 fixed point metres
-    float rot[4];
+    Quat rot;
     float scale[3];
     uint32_t pad;
 };
 #pragma pack(pop)
-static_assert(sizeof(WorldTransform) == 56);
 
 struct Slice {
     void* ptr;
@@ -95,6 +106,9 @@ struct Engine {
     uintptr_t regen_add = 0, attr_record = 0;
     using CurrentEntityFn = uint32_t*(__fastcall*)(void* program_ctx, uint32_t* out);
     CurrentEntityFn current_entity = nullptr;
+    // WorldTransform matches the build's reflection (reflected_hit.h check_transform_layout at on_ready): transform() reads
+    // nothing until then, nor ever on a build where it differs
+    bool transform_ok = false;
 };
 extern Engine E;
 

@@ -10,6 +10,7 @@
 namespace kc {
 
 HitOffsets H;
+HitBits HB;
 Engine E;
 
 void* component(uintptr_t world, uint32_t hash, uint32_t entity, uint64_t* size) {
@@ -121,7 +122,7 @@ bool attr_add_id(const void* registry, uint8_t* comp, int32_t delta, uint32_t id
 }
 
 bool transform(uintptr_t world, uint32_t entity, WorldTransform* out) {
-    if (!world || !E.get_transform || !entity) return false;
+    if (!world || !E.get_transform || !entity || !E.transform_ok) return false;
     __try {
         const WorldTransform* t = E.get_transform(world, entity);
         if (!t) return false;

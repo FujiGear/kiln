@@ -11,8 +11,19 @@
 
 namespace kc {
 
-// The entity fields of a HitCandidate (combat_internal.h HitOffsets; combat.cpp checks they match).
-constexpr int64_t kHitTarget = 0x94, kHitRootTarget = 0xA0, kHitSource = 0xA4, kHitRootSource = 0x90, kHitImpact = 0xD4;
+// The entity fields of a HitCandidate: each a u32 entity or impact id. Since 0.2.0-dev.32.14 they come from the build,
+// captured by sigdb from the conclusion's own repeat test and merge key (@combat/HitConclusion.entities:
+// combat/hit.target, .root_target, .source, .root_source, .impact; inputs of combat.hits), with no compiled fallback:
+// -1 until combat.cpp's resolve() reads them, and nothing here runs before it did (combat.hits stays off without them).
+struct HitFields {
+    int64_t target = -1, root_target = -1, source = -1, root_source = -1, impact = -1;
+    // every id inside a record of `size` bytes (subtraction, not offset + width: no overflow)
+    bool fits(int64_t size) const {
+        for (const int64_t o : {target, root_target, source, root_source, impact})
+            if (o < 0 || size < 4 || o > size - 4) return false;
+        return true;
+    }
+};
 
 // The entities a hit names, as kiln.combat's events report them (fill_from_hit) and as the hold filter tests them: one
 // definition for both, so a held hit is always one whose event a filtered handler gets (Kiln.Combat's
@@ -24,22 +35,22 @@ struct HitEntities {
     uint32_t target, part, attacker, source;
 };
 
-inline HitEntities hit_entities(const uint8_t* rec) {
+inline HitEntities hit_entities(const uint8_t* rec, const HitFields& f) {
     uint32_t t = 0, rt = 0, s = 0, rs = 0;
-    std::memcpy(&t, rec + kHitTarget, 4);
-    std::memcpy(&rt, rec + kHitRootTarget, 4);
-    std::memcpy(&s, rec + kHitSource, 4);
-    std::memcpy(&rs, rec + kHitRootSource, 4);
+    std::memcpy(&t, rec + f.target, 4);
+    std::memcpy(&rt, rec + f.root_target, 4);
+    std::memcpy(&s, rec + f.source, 4);
+    std::memcpy(&rs, rec + f.root_source, 4);
     return HitEntities{rt ? rt : t, t, rs, s};
 }
 
 // The conclusion's merge group of a hit record: its root target (else its target) and its impact. The conclusion applies
 // one hit per group, the one with the largest abs(healthChange) (docs/re/combat.md), and Kiln reports one event per group.
-inline uint64_t hit_group(const uint8_t* rec) {
+inline uint64_t hit_group(const uint8_t* rec, const HitFields& f) {
     uint32_t t = 0, rt = 0, imp = 0;
-    std::memcpy(&t, rec + kHitTarget, 4);
-    std::memcpy(&rt, rec + kHitRootTarget, 4);
-    std::memcpy(&imp, rec + kHitImpact, 4);
+    std::memcpy(&t, rec + f.target, 4);
+    std::memcpy(&rt, rec + f.root_target, 4);
+    std::memcpy(&imp, rec + f.impact, 4);
     return (static_cast<uint64_t>(rt ? rt : t) << 32) | imp;
 }
 
@@ -49,12 +60,12 @@ inline uint64_t hit_group(const uint8_t* rec) {
 // calls applyDamage on each target in it several times a step; only the calls after its timer cleared the impact's hit
 // set are no repeats (its ticks).
 template <class AlreadyHit>
-inline bool consecutive_repeat(const uint8_t* rec, int64_t ignore_off, AlreadyHit&& already_hit) {
+inline bool consecutive_repeat(const uint8_t* rec, const HitFields& f, int64_t ignore_off, AlreadyHit&& already_hit) {
     if (!rec[ignore_off]) return false;
     uint32_t t = 0, rt = 0, imp = 0;
-    std::memcpy(&t, rec + kHitTarget, 4);
-    std::memcpy(&rt, rec + kHitRootTarget, 4);
-    std::memcpy(&imp, rec + kHitImpact, 4);
+    std::memcpy(&t, rec + f.target, 4);
+    std::memcpy(&rt, rec + f.root_target, 4);
+    std::memcpy(&imp, rec + f.impact, 4);
     return already_hit(imp, t) || (rt && already_hit(imp, rt));
 }
 
@@ -64,12 +75,12 @@ inline bool consecutive_repeat(const uint8_t* rec, int64_t ignore_off, AlreadyHi
 // game keeps one of the two by size (docs/kiln/services/combat.md "Zone ticks").
 class PendingImpacts {
 public:
-    void add(const uint8_t* rec, int64_t ignore_off) {
+    void add(const uint8_t* rec, const HitFields& f, int64_t ignore_off) {
         if (!rec[ignore_off]) return;
         uint32_t t = 0, rt = 0, imp = 0;
-        std::memcpy(&t, rec + kHitTarget, 4);
-        std::memcpy(&rt, rec + kHitRootTarget, 4);
-        std::memcpy(&imp, rec + kHitImpact, 4);
+        std::memcpy(&t, rec + f.target, 4);
+        std::memcpy(&rt, rec + f.root_target, 4);
+        std::memcpy(&imp, rec + f.impact, 4);
         keys_.insert(key(imp, t));
         if (rt) keys_.insert(key(imp, rt));
     }
@@ -108,21 +119,21 @@ public:
         return false;
     }
 
-    // A HitCandidate record (HitOffsets): held when the filter is off or names one of its entities.
-    bool wants(const uint8_t* rec) const { return all_ || names(hit_entities(rec)); }
+    // A HitCandidate record (its entity fields `f`): held when the filter is off or names one of its entities.
+    bool wants(const uint8_t* rec, const HitFields& f) const { return all_ || names(hit_entities(rec, f)); }
 
     // Which of one step's entity-hit records (the pending list's kind-0 records, in order) to hold: every record of a
     // merge group (hit_group) the filter names in any of its records. Held record by record, a swing on a watched weak
     // spot would be split: its body record (same impact, same root target) applies at once, and the held weak-spot
     // record is then a repeat of an impact that already hit the creature (the conclusion skips it, and so does Kiln's
     // report), so the handler hears nothing and the damage is the body's, not the group's strongest.
-    std::vector<bool> hold(const std::vector<const uint8_t*>& recs) const {
+    std::vector<bool> hold(const std::vector<const uint8_t*>& recs, const HitFields& f) const {
         std::vector<bool> out(recs.size(), all_);
         if (all_) return out;
         std::unordered_set<uint64_t> named;
         for (const uint8_t* r : recs)
-            if (names(hit_entities(r))) named.insert(hit_group(r));
-        for (size_t i = 0; i < recs.size(); ++i) out[i] = named.count(hit_group(recs[i])) != 0;
+            if (names(hit_entities(r, f))) named.insert(hit_group(r, f));
+        for (size_t i = 0; i < recs.size(); ++i) out[i] = named.count(hit_group(recs[i], f)) != 0;
         return out;
     }
 

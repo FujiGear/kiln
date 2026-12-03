@@ -20,6 +20,7 @@
 #include "../../world/tests/ai_target_builds.h"
 
 namespace kc {
+HitOffsets H;  // the captured hit fields shelter.cpp's drops_hit reads (combat.cpp's resolve() sets them)
 void* component(uintptr_t, uint32_t, uint32_t, uint64_t*) { return nullptr; }  // no creature: the scan finds none
 bool read_u8(const void*, uint8_t*) { std::abort(); }
 bool read_u32(const void*, uint32_t*) { std::abort(); }
