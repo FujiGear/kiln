@@ -62,9 +62,9 @@
     }
   },
   "declared": {
-    "symbols": 1763,
-    "constants": 1808,
-    "features": 405
+    "symbols": 1766,
+    "constants": 1811,
+    "features": 406
   },
   "features": {
     "abilities.attributes": true,
@@ -298,6 +298,7 @@
     "quests.changes": true,
     "quests.client_input": true,
     "quests.dialogue": true,
+    "quests.flame": true,
     "quests.grant_no_xp": true,
     "quests.journal": true,
     "quests.knowledge": true,
@@ -2338,6 +2339,8 @@
     "players/attr.need": "0x4723f62",
     "players/attr.pending": "0x1d7dd102",
     "players/attr.xp": "0x8dcddaf4",
+    "players/attr_find.info": "0x8",
+    "players/attr_info.slot": "0xc",
     "players/enum.stride": "0x28",
     "players/enum.value": "0x10",
     "players/event.level_up": "0x4183785e",
@@ -2507,6 +2510,7 @@
     "queries/ray_grid.vertical_count": "0x18",
     "queries/realm.stride": "0x3870",
     "queries/water.server_sim": "0x1a8",
+    "quests/blob.count": "0x4",
     "quests/block.bits": "0x8",
     "quests/block.cap": "0x10",
     "quests/block.changes": "0x58",
@@ -6987,6 +6991,8 @@
       "date": "2026-11-11",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@players/AttrFind.result": "static",
+        "@players/AttrInfo.slot": "static",
         "@quests/Apply.player": "static",
         "@quests/Apply.world": "static",
         "@quests/ApplyQueue.calls": "static",
@@ -6995,6 +7001,7 @@
         "@quests/JournalQuests.field": "static",
         "@quests/NpcRegistry.fields": "static",
         "@quests/QuestRewards.calls": "static",
+        "@quests/StaticFind.blob": "static",
         "quests/BlockStore": "static",
         "quests/ChangeListAppend": "static",
         "quests/DialogLineFound": "static",
@@ -7012,6 +7019,9 @@
         "quests/StaticWorldFind": "static"
       },
       "constants": {
+        "players/attr_find.info": "static",
+        "players/attr_info.slot": "static",
+        "quests/blob.count": "static",
         "quests/block.bits": "static",
         "quests/block.cap": "static",
         "quests/block.changes": "static",
@@ -7054,6 +7064,7 @@
         "quests.changes": "static",
         "quests.client_input": "static",
         "quests.dialogue": "static",
+        "quests.flame": "static",
         "quests.journal": "static",
         "quests.knowledge": "static",
         "quests.npc": "static"
