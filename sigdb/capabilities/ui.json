@@ -1554,6 +1554,108 @@
       ],
       "confidence": "checked",
       "note": "Kiln's upscaler swapped into the game's FSR 3 pass (record and dispatch sites)"
+    },
+    "ui.world_faces": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "api": [
+        "Render.CreateFaces",
+        "WorldFaceBatch.SetFaces",
+        "kiln_render.h faces_create"
+      ],
+      "evidence": [
+        "native/services/ui/faces.cpp:93",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:213"
+      ],
+      "confidence": "checked",
+      "note": "world faces (0.2.0-dev.32.16): translucent faces drawn by Kiln's overlay with Vulkan in its own render pass and command buffer (present hook); nothing of the game's memory, functions or hooks. Tested against the scene depth only through ui.world_faces.depth, without which they draw untested or not at all as each batch's depth mode says. Unavailable on a server or with the overlay off"
+    },
+    "ui.world_faces.depth": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.world_faces"
+        ],
+        "constants": [
+          "upscale/client.in.depth",
+          "upscale/client.in.render",
+          "upscale/client.in.near",
+          "upscale/client.in.far",
+          "upscale/client.tex.view",
+          "upscale/client.tex.width",
+          "upscale/client.tex.height",
+          "upscale/client.tex.format"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "upscale/client.PassRecord",
+          "mode": "steer",
+          "at": "native/services/ui/faces_depth.cpp:262"
+        },
+        {
+          "symbol": "upscale/client.CmdExecute",
+          "mode": "steer",
+          "at": "native/services/ui/faces_depth.cpp:258"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the upscaler inputs' depth declared for a shader read and the barriers flushed (the game's own tracker), then a 32-byte command of Kiln's written into the pass's command chunk (a new chunk from the game's allocator when full); Kiln's executor link takes that command and records a compute copy of the depth into Kiln's image in the frame's command buffer",
+          "via": [
+            "upscale/client.PassRecord",
+            "upscale/client.DeclareUse",
+            "upscale/client.FlushBarriers",
+            "upscale/client.CmdChunkAlloc",
+            "upscale/client.CmdExecute",
+            "upscale/client.ResolveHandle"
+          ],
+          "constants": [
+            "upscale/client.fsr.input_kind",
+            "upscale/client.fsr.input_use",
+            "upscale/client.flush.mask_lo",
+            "upscale/client.flush.mask_hi",
+            "upscale/client.ctx.writer",
+            "upscale/client.writer.chunk",
+            "upscale/client.chunk.write",
+            "upscale/client.chunk.end",
+            "upscale/client.chunk.count",
+            "upscale/client.cmd.type_at",
+            "upscale/client.cmd.last"
+          ],
+          "at": "native/services/ui/faces_depth.cpp:116"
+        }
+      ],
+      "api": [
+        "Render.FaceDepthAvailable",
+        "WorldFaceDepth.Tested",
+        "kiln_render.h faces_create (depth_mode)"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/world-faces.json:154",
+        "native/services/ui/faces_depth.cpp:175-185",
+        "native/services/ui/faces.cpp:96",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:215",
+        "tools/sigport/tests/test_world_faces_depth.py:150-180"
+      ],
+      "confidence": "checked",
+      "note": "the game's scene depth for world faces, read where its upscaler pass reads it (FSR 3, DLSS/DLAA or the game's third kind; no pass with anti-aliasing that does not upscale). The links go in only when a batch asks for depth; the service lowers the row when its layout check, a link or the tap fails (a fault stops the tap for the session)"
     }
   }
 }

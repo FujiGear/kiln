@@ -186,7 +186,7 @@ struct Push {
     float scale[2];             // depth copy size / swapchain size
     uint32_t flags, pad;        // 1: tested, 2: cull back faces
 };
-static_assert(sizeof(Push) == 96, "faces.vert / faces.frag push constants are 96 bytes");
+static_assert(sizeof(Push) == 96, "faces.vert / faces.frag push constants are 96 bytes");  // kiln-game-value: not a game value: Kiln's own shader push constants
 struct CopyPush {
     uint32_t size[2];
 };

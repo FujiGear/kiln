@@ -140,6 +140,27 @@ pattern to 12 bytes and pinned the DLSS anchors to the third upscaler's branch (
 `client.d/upscale.json` now has one strategy per code shape for PassRecord and the DLSS flush, write and resolve
 anchors (the DLSS branch, command `0x2c`), and one common pattern for the format byte.
 
+World faces' depth tap (kiln.render v7, 0.2.0-dev.32.16; sigdb `client.d/world-faces.json`, feature
+`ui.world_faces.depth`; static reads of all four client builds, nothing run). After PassRecord's own work, Kiln reads the
+depth the way the FSR 3 branch hands it to its passes:
+- The FSR branch declares each input with `DeclareUse(ctx, &handle16, kind, &use)` (`0x4cf00` on 26430625, `0x4edd0` on
+  the newer three): for the depth, kind `7` and use `0x8490` (`FsrDepthUseCall`, the call at `0x11abc3` / `0x11c519` /
+  `0x11c519` / `0x11c409`). Kiln makes the same call on the inputs' depth handle, so the game's barrier tracker moves the
+  texture to SHADER_READ_ONLY_OPTIMAL and the game's next use declares its own state.
+- The input struct (PassRecord's third argument): the depth handle at `+0x20` (16 bytes), the render size at `+0x70`
+  (two u32), the planes at `+0x90` / `+0x94` (min and max taken, as FSR's port does). The texture object comes from
+  ResolveHandle as for the swap (view `+0x38`, size `+0x10`/`+0x14`, format byte `+0x21`: R32_SFLOAT; D32_SFLOAT on the
+  first frame after a set-up, which Kiln skips). Reverse Z with finite planes: 1 at the near plane, 0 at the far one and
+  the sky.
+- The DLSS branch's flush mask (`0x7ffffffff`, two 32-bit halves captured), and its chunk code: the writer's current
+  chunk `{next +0x00, write +0x08, end +0x10, count +0x18}`, a new chunk from CmdChunkAlloc on the writer's allocator
+  (`+0x00`) when 32 bytes do not fit (`DlssChunkAdvance`: one strategy for 26430625's interleaved code, one for the newer
+  builds). The command header's type byte at `+2` (`cmd.header` in CmdExecute and the chunk code agree). Kiln's command
+  is type `0xF1` (below `cmd.last` on no build: `0x2e`, then `0x30`), apart from the swap's `0xF0`.
+- State byte 0 (no upscaler kind: the game's anti-aliasing does not upscale) means no upscaler pass at all: no depth there.
+Every value is the same on the four builds; `tools/sigport/tests/test_world_faces_depth.py` checks the addresses and that
+the depth use is the call of DeclareUse with the depth's handle.
+
 ## Latency
 The client has no Reflex or Anti-Lag code and sets no latency markers (see "What the game ships"), so there is
 nothing honest to read. Kiln shows no latency number.
