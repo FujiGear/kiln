@@ -38,6 +38,7 @@ using namespace kiln::uivalues;
 namespace kiln::uivalues {
 void confirm_owner_retired(KilnOwner) {}
 void entity_screens_owner_retired(KilnOwner) {}
+void screenrows_owner_retired(KilnOwner) {}  // kiln.ui.screenrows (0.2.0-dev.32.14): built by ui_values_test
 }  // namespace kiln::uivalues
 
 static int g_fail = 0, g_pass = 0;

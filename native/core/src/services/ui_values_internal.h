@@ -38,6 +38,7 @@
 #include "services/kiln_map.h"
 #include "services/kiln_ui_hudline.h"
 #include "services/kiln_ui_gamehud.h"
+#include "services/kiln_ui_screenrows.h"
 #include "services/kiln_ui_confirm.h"
 #include "services/kiln_ui_entity_screens.h"
 #include "services/kiln_ui_values.h"
@@ -189,6 +190,16 @@ struct Env {
     // kiln.map v3: the game's FogDiscover fn(fow, xz, range) (the next of Kiln's link: the game's own code) under a
     // structured-exception guard; false = it faulted.
     bool (*call_fog)(uintptr_t fn, uintptr_t fow, const float* xz, float range) = nullptr;
+    // ---- kiln.ui.screenrows (ui_native_screenrows.cpp, 0.2.0-dev.32.14) ----
+    // Every feature sigdb defines for this side (resolved or not); a screen is the feature ui.screen_rows.<name>.
+    std::vector<std::string> (*features)() = nullptr;
+    // A mid hook whose handler gets `user` (kiln.hooks' own user pointer).
+    KilnResult (*hook_mid_user)(uintptr_t target, const char* label, KilnMidFn fn, void* user) = nullptr;
+    // One of Kiln's value rows, drawn as ScreenValueDraw says, under a structured-exception guard: false = it faulted.
+    bool (*draw_screen_value)(const struct ScreenValueDraw* d) = nullptr;
+    // One of Kiln's action rows: the game's menu entry fn(label, 1, 0) under a structured-exception guard, *pressed its
+    // activation; false = it faulted.
+    bool (*draw_screen_action)(uintptr_t entry, const text::GameText* label, bool* pressed) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
@@ -227,6 +238,10 @@ size_t hudline_texts_for_tests();  // the texts kiln.ui.hudline keeps for the ga
 // kiln.ui.gamehud v1 (ui_native_gamehud.cpp, 0.2.0-dev.32.13): Kiln.Ui's GameHints in the game's key-hint bar, the game
 // compass's layout for GameCompass
 const KilnUiGameHudApi* gamehud_table();
+// kiln.ui.screenrows v1 (ui_native_screenrows.cpp, 0.2.0-dev.32.14): mods' rows on the game's own screens
+const KilnUiScreenRowsApi* screenrows_table();
+void screenrows_owner_retired(KilnOwner owner);  // its rows and presses go
+void screenrows_reset_for_tests();
 // kiln.ui.confirm v1 (ui_native_confirm.cpp, 0.2.0-dev.32.2): the game's confirmation dialog for a mod's question
 const KilnUiConfirmApi* confirm_table();
 void confirm_boot();                         // init: the row off where the dialog cannot be (a build not measured)
@@ -561,6 +576,15 @@ struct HudLineDraw {
     // the cleanup (ui/textline.closed). Client 26430625 and 27054636: +0x29, +0x17a, 0x14, 0x16.
     uintptr_t child_ret = 0, setup_ret = 0;
     int32_t frame_open = 0, frame_closed = 0;
+};
+// One of kiln.ui.screenrows' value rows, drawn the way the screen draws its own stat blocks (sigdb ui/screen_rows.<name>.*,
+// client 27093864 EntityAltarUi 0xbd00a6..0xbd04e7): ValueFrame(frame, 0); ValueWidth(*(frame + node), width);
+// ValueRow(&label, &value, &next); ValueEnd(frame). The frame is Kiln's own buffer of kFrameCopyBytes; node fits in it.
+struct ScreenValueDraw {
+    uintptr_t frame_fn = 0, width_fn = 0, row_fn = 0, end_fn = 0;
+    int64_t node = 0;
+    float width = 0;
+    text::GameText label{}, value{}, next{};
 };
 // NativeTextLine opens a child on its text object and closes it before returning. Only unwind that child
 // for a fault after its begin returned and before its end began. Never retry a partially executed pop.
