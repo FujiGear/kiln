@@ -169,4 +169,21 @@ bool pdata_init(Pdata* out, const uint8_t* image, size_t image_size);
 // the first entry behind `rva` (UINT64_MAX when none).
 bool pdata_lookup(const Pdata& p, uint64_t rva, uint64_t* primary, uint64_t* next);
 
+// Where an address stands by the exception table (since 0.2.0-dev.32.14), for kiln.hooks' rule that an entry detour (a
+// raw, structured, v1 or typed link; never a mid link) lands where a function starts. The compiler gives every function
+// that has a prologue an entry; a leaf function (no stack frame, no calls that need unwinding) has none and sits between
+// entries, on a 16-byte boundary behind the int3 padding or the ret of the code before it.
+enum class Entry : uint8_t {
+    Start,    // the begin of an entry that is a function's first part
+    Leaf,     // in no entry, on a 16-byte boundary, and behind int3 or ret (`before` is 0xCC or 0xC3) or right where the
+              // entry before it ends: where a leaf function starts
+    Inside,   // inside an entry, not at its begin: *function = the begin of that function's first part
+    Part,     // the begin of a chained entry (a later part of a function): *function = its first part's begin
+    Between,  // in no entry and not where a leaf function starts (off a 16-byte boundary, or behind other bytes)
+    NoTable,  // the image has no exception table: nothing can be said
+};
+const char* entry_name(Entry e);  // "start" | "leaf" | "inside" | "part" | "between" | "no table"
+// By RVA. `before` is the byte at rva - 1 in the exe file (-1 when unknown). *function (may be null) as above, else 0.
+Entry entry_of(const Pdata& p, uint64_t rva, int before, uint64_t* function);
+
 }  // namespace kiln::hooks::fp

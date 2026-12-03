@@ -896,4 +896,49 @@ bool pdata_lookup(const Pdata& p, uint64_t rva, uint64_t* primary, uint64_t* nex
     return true;
 }
 
+const char* entry_name(Entry e) {
+    switch (e) {
+        case Entry::Start: return "start";
+        case Entry::Leaf: return "leaf";
+        case Entry::Inside: return "inside";
+        case Entry::Part: return "part";
+        case Entry::Between: return "between";
+        case Entry::NoTable: return "no table";
+    }
+    return "?";
+}
+
+Entry entry_of(const Pdata& p, uint64_t rva, int before, uint64_t* function) {
+    if (function) *function = 0;
+    if (!p.table || !p.count) return Entry::NoTable;
+    // the first entry whose begin is behind rva
+    size_t lo = 0, hi = p.count;
+    while (lo < hi) {
+        const size_t mid = (lo + hi) / 2;
+        if (rd32(p.table + mid * 12) > rva) hi = mid;
+        else lo = mid + 1;
+    }
+    const bool aligned = rva % 16 == 0;
+    if (lo > 0) {
+        const uint8_t* e = p.table + (lo - 1) * 12;
+        // kiln-game-value: not a game value: the PE format's RUNTIME_FUNCTION (BeginAddress, EndAddress, UnwindData)
+        const uint32_t begin = rd32(e), end = rd32(e + 4);
+        if (rva < end) {
+            uint64_t primary = begin, next = 0;
+            pdata_lookup(p, rva, &primary, &next);
+            if (function) *function = primary;
+            if (rva != begin) return Entry::Inside;
+            // a chained part: an indirect entry (it names another RUNTIME_FUNCTION), or unwind data with CHAININFO
+            // kiln-game-value: not a game value: the PE format's RUNTIME_FUNCTION.UnwindData
+            const uint32_t unwind = rd32(e + 8);
+            const bool part = (unwind & 1) || primary != begin ||
+                              (static_cast<uint64_t>(unwind) + 4 <= p.image_size && ((p.image[unwind] >> 3) & 4));
+            return part ? Entry::Part : Entry::Start;
+        }
+        if (aligned && rva == end) return Entry::Leaf;
+    }
+    if (aligned && (before == 0xCC || before == 0xC3)) return Entry::Leaf;
+    return Entry::Between;
+}
+
 }  // namespace kiln::hooks::fp

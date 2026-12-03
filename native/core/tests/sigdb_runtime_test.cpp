@@ -235,6 +235,166 @@ static void pool_and_resolver(const char* dir) {
     std::filesystem::remove(file);
 }
 
+// Since 0.2.0-dev.32.14 (pr-q3; tools/sigport/sigdb_check.py's rule): every strategy of a resolved symbol that matches
+// exactly once must name the address the symbol resolved to, else the symbol is not resolved, with the reason. Judged
+// once everything is settled: scoped strategies too, failures applied together (a failed symbol keeps its address for
+// the judging of a strategy scoped to it), probes and one-strategy symbols left alone. Fragments follow the same rule.
+static void strategies_agree(const char* dir) {
+    Loaded x;
+    sigdb::init_code();
+    const auto file = std::filesystem::path(dir) / "agree.json";
+    {
+        // the function at kFunc: 48 B8 <imm64> E8 <rel32> | 8B 81 34 12 00 00 C3 (at kFunc + 15); CC elsewhere
+        std::ofstream out(file);
+        out << R"({"format":1,"symbols":{
+          "root":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 {helper:rel32}"}]},
+          "agree":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},{"pattern":"8B 81 34 12 00 00 C3","offset":-15}]},
+          "split":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},{"pattern":"8B 81 34 12 00 00 C3"}]},
+          "scoped_split":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},
+                                  {"pattern":"8B 81 34 12 00 00 C3","scope":{"symbol":"root","size":64}}]},
+          "many":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},{"pattern":"CC CC CC CC"}]},
+          "later":{"find":[{"pattern":"11 22 33 44 55"},{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"}]},
+          "zscoped":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},
+                             {"pattern":"8B 81 34 12 00 00 C3","offset":-15,"scope":{"symbol":"split","size":64}}]}
+        },"features":{"f.agree":{"symbols":["agree","root"]},"f.split":{"symbols":["root","split"]}}})";
+    }
+    sigdb::Resolver r;
+    CHECK(r.load(file, ""), "agree: definitions load");
+    r.resolve();
+    const uintptr_t fn = kiln::test_image.base + TestPe::kFunc;
+    uintptr_t a = 0;
+    CHECK(r.symbol("agree", &a) && a == fn, "agree: two strategies that name one address resolve");
+    CHECK(!r.symbol("split", &a), "agree: two strategies that name two addresses leave the symbol unresolved");
+    std::string name, text;
+    bool constant = true;
+    CHECK(!r.feature("f.split") && r.feature_problem("f.split", &name, &text, &constant) && name == "split" && !constant &&
+              text == "strategies disagree: split is 0x1010, split.find[1] gives 0x101f",
+          "agree: the feature is off and names the symbol with sigdb_check's words (got '%s')", text.c_str());
+    CHECK(r.feature("f.agree"), "agree: a feature whose strategies agree stays on");
+    CHECK(!r.symbol("scoped_split", &a) && r.feature_problem("f.split", nullptr, nullptr, nullptr),
+          "agree: a scoped strategy that names another address counts too");
+    CHECK(r.symbol("many", &a) && a == fn, "agree: a strategy that matches more than once names no address");
+    CHECK(r.symbol("later", &a) && a == fn, "agree: a strategy that matches nowhere names no address");
+    CHECK(r.symbol("zscoped", &a) && a == fn,
+          "agree: the failures are applied together (a strategy scoped to a failed symbol is judged by its address)");
+    sigdb::FragmentSummary fs;
+    r.summarize(fs);
+    CHECK(std::count_if(fs.problems.begin(), fs.problems.end(), [](const std::string& p) {
+              return p.rfind("split: strategies disagree", 0) == 0 || p.rfind("scoped_split: strategies disagree", 0) == 0;
+          }) == 2,
+          "agree: the summary lists both symbols with the reason");
+
+    // a mod's fragment: the same rule, its strategies scoped to a core symbol too
+    const auto frag = std::filesystem::path(dir) / "agree-m.json";
+    {
+        std::ofstream out(frag);
+        out << R"({"format":1,"symbols":{
+          "m/split":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},
+                             {"pattern":"8B 81 34 12 00 00 C3","scope":{"symbol":"root","size":64}}]},
+          "m/agree":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"},
+                             {"pattern":"8B 81 34 12 00 00 C3","offset":-15,"scope":{"symbol":"root","size":64}}]}
+        }})";
+    }
+    sigdb::Resolver m(&r);
+    CHECK(m.load(frag, "m/"), "agree: a fragment loads");
+    m.resolve();
+    CHECK(!m.symbol("m/split", &a) && m.symbol("m/agree", &a) && a == fn, "agree: a fragment's strategies must agree too");
+    std::filesystem::remove(frag);
+    std::filesystem::remove(file);
+}
+
+// Since 0.2.0-dev.32.14 (pr-q3): kiln.hooks asks sigdb whether a function starts at a live address (the exe's exception
+// table: hooks_fingerprint.h entry_of), and has the features naming a symbol whose entry detour it refused held for
+// the rest of the session, beside the build record's holds.
+static void function_starts(const char* dir) {
+    Loaded x;
+    sigdb::init_code();
+    // an exception table in the live image at rva 0x2800 (the zeros behind .reloc): the function at kFunc, [0x1010, 0x1027)
+    uint8_t* img = x.live.data();
+    put<uint32_t>(x.live, 0x2800, TestPe::kFunc);
+    put<uint32_t>(x.live, 0x2804, TestPe::kFunc + 0x17);
+    put<uint32_t>(x.live, 0x2808, 0x2900);
+    img[0x2900] = 1;  // unwind info version 1, no flags
+    const kiln::hooks::fp::Pdata p{img, kiln::test_image.size, img + 0x2800, 1};
+    const pe::CodeView& cv = sigdb::g_code.view;
+    const uintptr_t base = kiln::test_image.base;
+    std::string why;
+    CHECK(cv.disk && sigdb::function_start_in(&p, cv, base + TestPe::kFunc, &why), "start: the begin of an entry");
+    CHECK(!sigdb::function_start_in(&p, cv, base + TestPe::kFunc + 15, &why) &&
+              why == "rva 0x101f is 0xf bytes into the function at rva 0x1010, not where a function starts (the exe's "
+                     "exception table)",
+          "start: inside a function is no start, and says where (got '%s')", why.c_str());
+    CHECK(sigdb::function_start_in(&p, cv, base + TestPe::kHelper, &why),
+          "start: in no entry, on a 16-byte boundary behind int3 padding: a leaf function");
+    x.live[TestPe::kHelper - 1] = 0x00;  // another engine wrote the live byte before it: the exe file's byte decides
+    CHECK(sigdb::function_start_in(&p, cv, base + TestPe::kHelper, &why), "start: the byte before is the exe file's");
+    CHECK(!sigdb::function_start_in(&p, cv, base + TestPe::kHelper + 4, &why) &&
+              why == "rva 0x1184 is in no function of the exe's exception table and not where a function without one "
+                     "starts (on a 16-byte boundary behind int3 or ret padding)",
+          "start: off a 16-byte boundary between functions is no start (got '%s')", why.c_str());
+    CHECK(!sigdb::function_start_in(&p, cv, base + 0x2000, &why) && why == "rva 0x2000 is not in the exe's code (.text)",
+          "start: outside .text is no start (got '%s')", why.c_str());
+    CHECK(!sigdb::function_start_in(&p, cv, 0x10, &why) && why == "address 0x10 is not in the exe's code (.text)",
+          "start: outside the exe is no start (got '%s')", why.c_str());
+    CHECK(!sigdb::function_start_in(nullptr, cv, base + TestPe::kFunc, &why) &&
+              why == "the exe has no exception table (.pdata), so Kiln cannot tell where its functions start",
+          "start: no exception table decides nothing: no start, the safe side (got '%s')", why.c_str());
+
+    // session holds
+    const auto file = std::filesystem::path(dir) / "session.json";
+    {
+        std::ofstream out(file);
+        out << R"({"format":1,"symbols":{
+          "root":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 {helper:rel32}"}],
+                  "sig":{"ret":"u32","args":[{"name":"self","type":"ptr"}]}},
+          "tail":{"find":[{"pattern":"8B 81 {field:d32} C3"}]}
+        },"features":{"f.root":{"symbols":["root"]},"f.both":{"symbols":["tail","root"]},"f.tail":{"symbols":["tail"]},
+                      "f.rec":{"symbols":["tail"]}}})";
+    }
+    sigdb::Resolver r;
+    CHECK(r.load(file, ""), "session: definitions load");
+    r.resolve();
+    r.set_holds({{"f.rec", "the record holds it", false}});
+    uintptr_t a = 0;
+    CHECK(r.symbol("root", &a) && a == base + TestPe::kFunc && r.feature("f.root") && r.feature("sig/root"), "session: all on first");
+    const std::string reason = "root: rva 0x1010 is not where a function starts";
+    std::vector<std::string> held = r.hold_symbols({"root"}, reason);
+    std::sort(held.begin(), held.end());
+    CHECK((held == std::vector<std::string>{"f.both", "f.root", "sig/root"}),
+          "session: every feature naming the symbol, and its sig/ feature, is held (%zu)", held.size());
+    CHECK(!r.feature("f.root") && !r.feature("f.both") && !r.feature("sig/root") && r.feature("f.tail") &&
+              !r.feature("qualified/f.root"),
+          "session: the held features answer false, the others stay on");
+    std::string got;
+    CHECK(r.held("f.root", &got) && got == reason && r.held("f.rec", &got) && got == "the record holds it",
+          "session: held() gives each hold's reason");
+    CHECK(!r.feature_problem("f.root", nullptr, nullptr, nullptr), "session: a hold is no unresolved piece");
+    const auto failed = r.failed_features();
+    CHECK(std::count(failed.begin(), failed.end(), "f.root") == 1 && std::count(failed.begin(), failed.end(), "sig/root") == 1 &&
+              std::count(failed.begin(), failed.end(), "f.tail") == 0,
+          "session: failed_features lists each held feature once");
+    CHECK(r.hold_symbols({"root"}, "again").empty() && r.held("f.root", &got) && got == reason,
+          "session: holding again adds nothing and keeps the first reason");
+    CHECK(r.hold_symbols({"nothing"}, reason).empty(), "session: a name no feature has holds nothing");
+    r.set_holds({});
+    CHECK(r.feature("f.rec") && !r.feature("f.root"), "session: set_holds replaces the record's holds only");
+    CHECK((r.names_at(base + TestPe::kFunc) == std::vector<std::string>{"root"}) && r.names_at(base + 1).empty(),
+          "session: names_at lists the symbols at an address");
+    const auto report = std::filesystem::path(dir) / "session-report.json";
+    r.write_report(report);
+    {
+        std::ifstream in(report);
+        const auto doc = nlohmann::json::parse(in, nullptr, false);
+        CHECK(doc.is_object() && doc["held"].value("f.root", "") == reason && doc["features"].value("f.root", false),
+              "session: the report's \"held\" names the session's holds; \"features\" stays what resolved");
+    }
+    sigdb::Resolver moved;
+    moved = std::move(r);
+    CHECK(!moved.feature("f.root") && moved.feature("f.tail"), "session: a moved resolver keeps its holds");
+    std::filesystem::remove(report);
+    std::filesystem::remove(file);
+}
+
 // kiln.hooks v2's accessors: the exe file's bytes at a live address, the symbol name at an address, and the symbols whose
 // live bytes differed from the file's when they were resolved (with the 16 live bytes found then).
 static void live_diff_accessors(const char* dir) {
@@ -953,6 +1113,8 @@ int main(int argc, char** argv) {
     if (argc < 2) return 2;
     views_and_holes();
     pool_and_resolver(argv[1]);
+    strategies_agree(argv[1]);
+    function_starts(argv[1]);
     live_diff_accessors(argv[1]);
     sig_blocks(argv[1]);
     in_place_patch(argv[1]);
