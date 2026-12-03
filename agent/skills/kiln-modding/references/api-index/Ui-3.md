@@ -1,5 +1,34 @@
 # Ui (Kiln.Ui): part 3 of 3
 
+## UiDraw.FontChoice — The scope `UiDraw.Font` returns; dispose it to go back to the earlier font.
+- `FontChoice()`
+- `FontChoice(bool pushed)`
+- `Dispose() -> void` — Ends the font scope, if it was pushed.
+- `Pushed { get; } -> bool` — True when the font was pushed; false when it is not loaded or kiln.ui is older than v4.
+
+## UiDraw.FontScope — The scope `UiDraw.FontSize` returns; dispose it to go back to the earlier size.
+- `FontScope()`
+- `FontScope(bool pushed)`
+- `Dispose() -> void` — Ends the font size scope.
+
+## UiDraw.IdScope — The scope `UiDraw.Id` returns; dispose it to leave the id scope.
+- `Dispose() -> void` — Ends the id scope.
+
+## UiDraw.LookScope — Ends a `UiDraw.Look` or `UiDraw.Theme`.
+- `Dispose() -> void` — Ends the look, if it is still the one on top.
+
+## UiDraw.PopScope — Ends a `UiDraw.PushColor` (kind 1) or `UiDraw.PushVar` (kind 2).
+- `PopScope()`
+- `PopScope(int kind)`
+- `Dispose() -> void` — Takes the colour or spacing off again.
+
+## UiFont — A font for `UiDraw.Font` (kiln.ui v4).
+enum: Default, Game, GameBold
+
+## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
+- `Bytes { get; } -> int` — The size of its file in bytes.
+- `Dispose() -> void` — Frees the font.
+
 ## UiImage — A PNG image for Kiln windows (`UiDraw.Image`); Dispose frees it (also when the owning mod unloads).
 - `Dispose() -> void` — Frees the image.
 - `Height { get; } -> int` — The image's height in pixels.
@@ -473,6 +502,7 @@ enum: None, NoScrollbar, NoScrollWithMouse, NoBackground, AlwaysVerticalScrollba
 - `Circle(WorldPosition center, double radius, Color color, float thickness = 2, int segments = 48) -> void` — A level ring of `radius` metres around `center` (on the ground at its height).
 - `DistanceTo(WorldPosition p) -> double` — Metres from the camera.
 - `Icon(WorldPosition p, UiImage image, float size = 32, Color? tint = null) -> bool` — An image centred on `p`, `size` pixels wide (times the UI scale; the height follows the image).
+- `Image(UiImage image, WorldPosition center, Vector3 right, Vector3 up, float width, float height, Color? tint = null) -> bool` `upcoming` — An image on a flat rectangle in the world (since 0.2.0-dev.32.13): centred on `center`, `width` metres along `right`...
 - `Label(WorldPosition p, string text, Color? color = null, float size = 0, float offsetY = 14, TextStyle style = TextStyle.Outline) -> bool` — Text centred above `p`, raised by `offsetY` pixels (times the UI scale).
 - `Line(WorldPosition a, WorldPosition b, Color color, float thickness = 2) -> void` — A line between two world points, cut where it passes behind the camera.
 - `Marker(WorldPosition p, Color color, float size = 10, MarkerShape shape = MarkerShape.Diamond, bool outline = true) -> bool` — A marker of `size` pixels (times the UI scale) at `p`.

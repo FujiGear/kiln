@@ -147,7 +147,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 160 bytes
+### KilnRenderApi — 232 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -167,6 +167,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.outline_clear` @136 `0.2.13`
 - kiln_render.h `KilnRenderApi.outline_status` @144 `0.2.13`
 - kiln_render.h `KilnRenderApi.text_styled` @152 `0.2.35` — styled text (v4, since 0.2.0-dev.32.2; inside a frame callback) ---- Check header.size >=...
+- kiln_render.h `KilnRenderApi.image_quad` @160 `upcoming` — v5 (since 0.2.0-dev.32.13; check header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*))...
+- kiln_render.h `KilnRenderApi.texture_create` @168 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_capture` @176 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_info` @184 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_image` @192 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_read` @200 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_release` @208 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_clear` @216 `upcoming`
+- kiln_render.h `KilnRenderApi.texture_status` @224 `upcoming`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
