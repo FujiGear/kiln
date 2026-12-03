@@ -150,6 +150,15 @@ native hooks. Check `Rules.Status().ActiveAltarPlacement` and `Rules.Status().Ac
 capabilities `rules.active_altar_placement` and `rules.active_altar_removal`. A joined client needs its own hooks for
 matching cursor feedback. The server applies its own check even when the joined client's cursor still follows vanilla.
 
+The built-in Creative preset requests `IgnoreActiveAltarRemovalInhibitors`, so ordinary objects it places on an active
+Flame Altar's own platform can also be picked up or dismantled. This is a session rule: turning Creative off withdraws
+its contribution without denying another mod's rules. It stays requested when a Creative placement power is switched off,
+so objects already built can still be removed. Creative's placement path is unchanged: its existing `IgnoreNoBuildZones`
+waives the cursor's no-build-zone checks; it does not request `ActiveAltarPlacement` or require full altar coverage.
+A custom `rules/creative.json` still replaces the built-in preset; omit this removal rule or set it to `false` to leave
+it out. The host's `allowIgnoreActiveAltarRemovalInhibitors` limit still applies. Where the removal hook is unavailable,
+only this waiver stays off, its reason is logged once, and the other Creative rules continue to work.
+
 ### Other API
 - `Rules.Status()`: which hooks are installed on this build and side (`Flight`, `BuildingZone`, `Placement`, `Costs`,
   `Mining`, `ShroudTimer`, `Gliding`, `GlideSteer`, `CharacterFlight`, `NoClip`), with counters (`FlyAllowed`, `ZoneForced`, `CursorCleared`, `CostsScaled`,
@@ -177,7 +186,8 @@ the file, so the first `/creative` after an update already gets the new preset (
 has started and written its files). Creative mode without the steered glider: `"glideSteer": null` in that file, or
 delete its `glideSteer` block (the glide is then `GlideBoost`'s plane path); `"allowGlideSteer": false` in `rules.json`
 turns it off for every player. Since dev.24 the file's header has a third comment line saying so, which no earlier
-Kiln's file has: deleting the block can never make the file look like an earlier unedited default.
+Kiln's file has: deleting the block can never make the file look like an earlier unedited default. The active-altar
+removal default adds its own header note for the same reason: deleting that rule remains an owner edit, not an upgrade.
 ```jsonc
 // <configDir>/rules/easy-farming.json
 { "water": { "chargesPerSecond": 2, "items": ["Tool_T1_WateringCan"] }, "digDamage": 3, "minStamina": 0.5 }
