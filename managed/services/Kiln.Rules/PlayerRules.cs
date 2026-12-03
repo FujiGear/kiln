@@ -12,7 +12,8 @@ namespace Kiln;
 /// <item>switches (<c>bool?</c>): <c>true</c> from any rule set grants it, an explicit <c>false</c> from any rule set
 /// denies it, and a denial wins. The server's <c>kiln/config/rules.json</c> can deny any switch for everyone;</item>
 /// <item>multipliers (<see cref="BuildCost"/>, <see cref="BuildRefund"/>, <see cref="DigDamage"/>, <see cref="GlideSink"/>,
-/// <see cref="FallSpeed"/>): multiplied together, then held to the server's limits;</item>
+/// <see cref="FallSpeed"/>, and the tool radii <see cref="DigRadius"/>, <see cref="RakeRadius"/>, <see cref="OvergrowthRadius"/>,
+/// <see cref="DecayRadius"/>): multiplied together, then held to the server's limits;</item>
 /// <item>floors (<see cref="MinHealth"/>, <see cref="MinStamina"/>, <see cref="MinMana"/>, <see cref="MinShroudTime"/>): the
 /// highest wins;</item>
 /// <item><see cref="Water"/>: the most generous wins (the fastest rate; the items of every rule set).</item>
@@ -116,6 +117,42 @@ public sealed record PlayerRules
     /// <summary>x the damage the player's tools deal to terrain and building blocks (1000 breaks anything breakable in
     /// one hit; unbreakable stays unbreakable).</summary>
     public double? DigDamage { get; init; }
+
+    // ---- tool tuning (since 0.2.0-dev.32.16; kiln.rules' ToolRadius and MineAny hooks; the server's game only) ----
+
+    /// <summary>The largest tool radius factor any rule may give (<see cref="DigRadius"/>, <see cref="RakeRadius"/>,
+    /// <see cref="OvergrowthRadius"/>, <see cref="DecayRadius"/>): 4 times the game's radius. Since 0.2.0-dev.32.16.</summary>
+    public const double ToolRadiusLimit = 4;
+
+    /// <summary>The smallest tool radius factor any rule may give: a quarter of the game's radius. Since 0.2.0-dev.32.16.</summary>
+    public const double ToolRadiusMinimum = 0.25;
+
+    /// <summary>x the radius of the player's digging (the pickaxe and every other tool whose hit removes terrain). The
+    /// hit's damage grows with the dug sphere's volume (the factor cubed), so a hit digs the larger sphere about as deep
+    /// as the game's digs its own; <see cref="DigDamage"/> still multiplies on top. 1 = the game's. Multiplied with other
+    /// rule sets' values, held to <see cref="ToolRadiusMinimum"/>..<see cref="ToolRadiusLimit"/> and the server's
+    /// <c>maxToolRadius</c>. Denied where this server's build has no hook (<c>toolRadiusUnavailable</c>;
+    /// <see cref="Rules.ToolRadiusAvailable"/>). Since 0.2.0-dev.32.16.</summary>
+    public double? DigRadius { get; init; }
+
+    /// <summary>x the radius of the player's flattening (the rake: the game's Flatten and FlattenHorizontal edits). 1 = the
+    /// game's. Combined and held as <see cref="DigRadius"/>. Since 0.2.0-dev.32.16.</summary>
+    public double? RakeRadius { get; init; }
+
+    /// <summary>x the radius in which the player's tools add or remove overgrowth (the game's OvergrowthAdd and
+    /// OvergrowthRemove edits). 1 = the game's. Combined and held as <see cref="DigRadius"/>. Since 0.2.0-dev.32.16.</summary>
+    public double? OvergrowthRadius { get; init; }
+
+    /// <summary>x the radius in which the player's tools add or remove decay (the game's DecayAdd and DecayRemove edits).
+    /// 1 = the game's. Combined and held as <see cref="DigRadius"/>. Since 0.2.0-dev.32.16.</summary>
+    public double? DecayRadius { get; init; }
+
+    /// <summary>The player's tools break any material: where the game refuses a material for its hardness (an unbreakable
+    /// one, or one harder than the tool damages), the hit damages it as the hardest softer material the tool does damage.
+    /// Combined as a switch: an explicit false from any rule set wins. Denied where this server's build has no hook
+    /// (<c>mineAnyMaterialUnavailable</c>; <see cref="Rules.MineAnyMaterialAvailable"/>) or the server's
+    /// <c>allowMineAnyMaterial</c> is false. Since 0.2.0-dev.32.16.</summary>
+    public bool? MineAnyMaterial { get; init; }
 
     // ---- vitals ----
 
@@ -360,6 +397,9 @@ public sealed record PlayerRules
         KeepBuildsOutsideBases = other.KeepBuildsOutsideBases ?? KeepBuildsOutsideBases,
         BuildCost = other.BuildCost ?? BuildCost, BuildRefund = other.BuildRefund ?? BuildRefund,
         FreeCrafting = other.FreeCrafting ?? FreeCrafting, KeepConsumables = other.KeepConsumables ?? KeepConsumables, DigDamage = other.DigDamage ?? DigDamage,
+        DigRadius = other.DigRadius ?? DigRadius, RakeRadius = other.RakeRadius ?? RakeRadius,
+        OvergrowthRadius = other.OvergrowthRadius ?? OvergrowthRadius, DecayRadius = other.DecayRadius ?? DecayRadius,
+        MineAnyMaterial = other.MineAnyMaterial ?? MineAnyMaterial,
         Invulnerable = other.Invulnerable ?? Invulnerable, NoFallDamage = other.NoFallDamage ?? NoFallDamage, MinHealth = other.MinHealth ?? MinHealth,
         MinStamina = other.MinStamina ?? MinStamina, MinMana = other.MinMana ?? MinMana,
         FreezeShroudTimer = other.FreezeShroudTimer ?? FreezeShroudTimer, MinShroudTime = other.MinShroudTime ?? MinShroudTime,
@@ -392,6 +432,15 @@ public sealed record PlayerRules
             p.Add("activeAltarPlacement: unknown flags");
         Mult("buildRefund", BuildRefund);
         Mult("digDamage", DigDamage);
+        void Radius(string name, double? v)
+        {
+            if (v is { } x && !(x >= ToolRadiusMinimum && x <= ToolRadiusLimit))
+                p.Add($"{name}: {x} is not {ToolRadiusMinimum}..{ToolRadiusLimit} (x the game's radius)");
+        }
+        Radius("digRadius", DigRadius);
+        Radius("rakeRadius", RakeRadius);
+        Radius("overgrowthRadius", OvergrowthRadius);
+        Radius("decayRadius", DecayRadius);
         Frac("minHealth", MinHealth);
         Frac("minStamina", MinStamina);
         Frac("minMana", MinMana);
@@ -566,6 +615,17 @@ public sealed record EffectiveRules
     public bool KeepConsumables { get; init; }
     /// <summary>The multiplier on the damage the player's tools deal to terrain and building blocks (<see cref="PlayerRules.DigDamage"/>). 1 is the game's own damage.</summary>
     public double DigDamage { get; init; } = 1;
+    /// <summary>The multiplier on the radius of the player's digging (<see cref="PlayerRules.DigRadius"/>),
+    /// <see cref="PlayerRules.ToolRadiusMinimum"/> to <see cref="PlayerRules.ToolRadiusLimit"/>. 1 is the game's own. Since 0.2.0-dev.32.16.</summary>
+    public double DigRadius { get; init; } = 1;
+    /// <summary>The multiplier on the radius of the player's flattening (<see cref="PlayerRules.RakeRadius"/>). 1 is the game's own. Since 0.2.0-dev.32.16.</summary>
+    public double RakeRadius { get; init; } = 1;
+    /// <summary>The multiplier on the radius of the player's overgrowth edits (<see cref="PlayerRules.OvergrowthRadius"/>). 1 is the game's own. Since 0.2.0-dev.32.16.</summary>
+    public double OvergrowthRadius { get; init; } = 1;
+    /// <summary>The multiplier on the radius of the player's decay edits (<see cref="PlayerRules.DecayRadius"/>). 1 is the game's own. Since 0.2.0-dev.32.16.</summary>
+    public double DecayRadius { get; init; } = 1;
+    /// <summary>The player's tools break any material (<see cref="PlayerRules.MineAnyMaterial"/>). Since 0.2.0-dev.32.16.</summary>
+    public bool MineAnyMaterial { get; init; }
     /// <summary>The player takes no damage from hits (<see cref="PlayerRules.Invulnerable"/>).</summary>
     public bool Invulnerable { get; init; }
     /// <summary>The player takes no damage from falls (<see cref="PlayerRules.NoFallDamage"/>).</summary>
@@ -634,6 +694,7 @@ public sealed record EffectiveRules
                              !IgnoreBasePermissions && !IgnoreTooFarAway && !IgnoreAreaOccupied && !IgnoreSurfaceAngle &&
                              !IgnoreTerrainMaterial && !BuildInWater && ActiveAltarPlacement == ActiveAltarPlacementRules.None &&
                              !IgnoreActiveAltarRemovalInhibitors && !KeepBuildsOutsideBases && BuildCost == 1 && BuildRefund == 1 && !FreeCrafting && !KeepConsumables && DigDamage == 1 &&
+                             DigRadius == 1 && RakeRadius == 1 && OvergrowthRadius == 1 && DecayRadius == 1 && !MineAnyMaterial &&
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
                              MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null &&
                              !NoGlider && FallSpeed == 1 && Water is null &&
@@ -652,12 +713,15 @@ public sealed record EffectiveRules
         (GlideBoost is not null ? RulesNative.GlideBoost : 0) | (GlideSteer is not null ? RulesNative.GlideSteer : 0) |
         (FreeCrafting ? RulesNative.FreeCrafting : 0) | (KeepConsumables ? RulesNative.KeepConsumables : 0) |
         (CharacterFlight == CharacterFlightMode.Unlimited || CharacterFlight == CharacterFlightMode.BuildingArea && FlightAreaAllowed
-            ? RulesNative.CharacterFlight : 0) | (NoClip ? RulesNative.NoClip : 0) | (NoGlider ? RulesNative.NoGlider : 0),
+            ? RulesNative.CharacterFlight : 0) | (NoClip ? RulesNative.NoClip : 0) | (NoGlider ? RulesNative.NoGlider : 0) |
+        (MineAnyMaterial ? RulesNative.MineAny : 0),
         (float)BuildCost, (float)BuildRefund, (float)DigDamage, (float)MinShroudTime, (float)GlideSink,
         (float)(GlideBoost?.Thrust ?? 0), (float)(GlideBoost?.MaxSpeed ?? 0), (float)(GlideBoost?.Lift ?? 0),
         (float)(GlideBoost?.Coast ?? 0), (float)(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0),
         (float)SkillCost, PlayerCompassDistance: PlayerCompassDistance, PlayerNameplateDistance: PlayerNameplateDistance,
-        PlayerNearDistance: PlayerNearDistance, FallSpeed: (float)FallSpeed, ActiveAltarPlacement: ActiveAltarPlacement);
+        PlayerNearDistance: PlayerNearDistance, FallSpeed: (float)FallSpeed, ActiveAltarPlacement: ActiveAltarPlacement,
+        DigRadius: (float)DigRadius, RakeRadius: (float)RakeRadius, OvergrowthRadius: (float)OvergrowthRadius,
+        DecayRadius: (float)DecayRadius);
 
     /// <summary>The same values, ignoring <see cref="From"/>.</summary>
     public bool SameAs(EffectiveRules o) => this with { From = o.From, Denied = o.Denied } == o;
@@ -685,6 +749,11 @@ public sealed record EffectiveRules
         if (FreeCrafting) parts.Add("free crafting");
         if (KeepConsumables) parts.Add("consumables kept");
         if (DigDamage != 1) parts.Add(DigDamage >= 1000 ? "instant mining" : $"dig x{DigDamage:0.##}");
+        if (DigRadius != 1) parts.Add($"dig radius x{DigRadius:0.##}");
+        if (RakeRadius != 1) parts.Add($"rake radius x{RakeRadius:0.##}");
+        if (OvergrowthRadius != 1) parts.Add($"overgrowth radius x{OvergrowthRadius:0.##}");
+        if (DecayRadius != 1) parts.Add($"decay radius x{DecayRadius:0.##}");
+        if (MineAnyMaterial) parts.Add("mine any material");
         if (Invulnerable) parts.Add("invulnerable");
         else if (NoFallDamage) parts.Add("no fall damage");
         if (MinHealth > 0) parts.Add(MinHealth >= 1 ? "health full" : $"health >= {MinHealth:P0}");
@@ -738,6 +807,14 @@ internal static class RulesMath
                     m *= v;
                 }
             return m;
+        }
+        // a tool radius factor: the product of every factor above 0 (0, negative and NaN have no say), held to the range
+        double Radius(Func<PlayerRules, double?> get)
+        {
+            var m = 1.0;
+            foreach (var (_, r) in sets)
+                if (get(r) is { } v && v > 0) m *= v;
+            return Math.Clamp(m, PlayerRules.ToolRadiusMinimum, PlayerRules.ToolRadiusLimit);
         }
         double Smallest(Func<PlayerRules, double?> get)
         {
@@ -795,6 +872,11 @@ internal static class RulesMath
             FreeCrafting = Switch(r => r.FreeCrafting),
             KeepConsumables = Switch(r => r.KeepConsumables),
             DigDamage = Product(r => r.DigDamage),
+            DigRadius = Radius(r => r.DigRadius),
+            RakeRadius = Radius(r => r.RakeRadius),
+            OvergrowthRadius = Radius(r => r.OvergrowthRadius),
+            DecayRadius = Radius(r => r.DecayRadius),
+            MineAnyMaterial = Switch(r => r.MineAnyMaterial),
             Invulnerable = Switch(r => r.Invulnerable),
             NoFallDamage = Switch(r => r.NoFallDamage),
             MinHealth = Floor(r => r.MinHealth),
@@ -917,9 +999,13 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
     bool AllowGlideSteer = true, double MaxGlideSteerAngle = GlideSteerRule.AngleLimit, bool AllowNoClip = false,
     double MinSkillCost = 0, bool AllowIgnoreTooFarAway = true, bool AllowIgnoreAreaOccupied = true, bool AllowIgnoreSurfaceAngle = true,
     bool AllowIgnoreTerrainMaterial = true, bool AllowBuildInWater = true, bool AllowActiveAltarPlacement = true,
-    bool AllowIgnoreActiveAltarRemovalInhibitors = true)
+    bool AllowIgnoreActiveAltarRemovalInhibitors = true, double MaxToolRadius = PlayerRules.ToolRadiusLimit,
+    bool AllowMineAnyMaterial = true)
 {
     public static readonly RulesLimits Default = new();
+
+    // maxToolRadius as a factor 1..ToolRadiusLimit (NaN: 1); a smaller radius than the game's is never held
+    private double ToolRadiusCap => double.IsNaN(MaxToolRadius) ? 1 : Math.Clamp(MaxToolRadius, 1, PlayerRules.ToolRadiusLimit);
 
     // minSkillCost as a factor 0..1 (NaN: 0, the default)
     private double SkillCostFloor => double.IsNaN(MinSkillCost) ? 0 : Math.Clamp(MinSkillCost, 0, 1);
@@ -962,6 +1048,11 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
             KeepConsumables = Cap(e.KeepConsumables, AllowKeepConsumables, "keepConsumables"),
             BuildCost = Math.Max(e.BuildCost, Math.Max(MinBuildCost, 0)),
             DigDamage = Math.Min(e.DigDamage, Math.Max(MaxDigDamage, 0)),
+            DigRadius = Math.Min(e.DigRadius, ToolRadiusCap),
+            RakeRadius = Math.Min(e.RakeRadius, ToolRadiusCap),
+            OvergrowthRadius = Math.Min(e.OvergrowthRadius, ToolRadiusCap),
+            DecayRadius = Math.Min(e.DecayRadius, ToolRadiusCap),
+            MineAnyMaterial = Cap(e.MineAnyMaterial, AllowMineAnyMaterial, "mineAnyMaterial"),
             MinHealth = Math.Min(e.MinHealth, MaxHealthFloor),
             MinStamina = Math.Min(e.MinStamina, MaxStaminaFloor),
             MinMana = Math.Min(e.MinMana, MaxManaFloor),
@@ -989,6 +1080,7 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
             SkillCost = Math.Max(e.SkillCost, SkillCostFloor),
         };
         if (e.SkillCost < SkillCostFloor) denied.Add("skillCost");
+        if (Math.Max(Math.Max(e.DigRadius, e.RakeRadius), Math.Max(e.OvergrowthRadius, e.DecayRadius)) > ToolRadiusCap) denied.Add("toolRadius");
         if (e.Water is not null && !AllowWater) denied.Add("water");
         r = r with { KeepBuildsOutsideBases = r.KeepBuildsOutsideBases && r.BuildOutsideBases };
         return denied.Count == 0 ? r : r with { Denied = denied };

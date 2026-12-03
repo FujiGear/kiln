@@ -17,7 +17,7 @@ internal static class PlayerRulesRegistry
 {
     internal const string Name = "kiln:playerRules";
     // the schema's fields: the rules that are one value (the struct rules stay the preset's)
-    private static readonly string[] Fields =
+    internal static readonly string[] Fields =
     [
         "flyAnywhere", "flightCarriesBody", "buildOutsideBases", "ignoreNoBuildZones", "ignoreEnemiesNearby", "buildInShroud",
         "ignoreBasePermissions", "ignoreTooFarAway", "ignoreAreaOccupied", "ignoreSurfaceAngle", "ignoreTerrainMaterial", "buildInWater",
@@ -25,6 +25,7 @@ internal static class PlayerRulesRegistry
         "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
         "noFallDamage", "minHealth", "minStamina", "minMana", "freezeShroudTimer", "minShroudTime", "unlimitedGliding", "glideSink", "noClip",
         "noGlider", "fallSpeed",  // since 0.2.0-dev.32.12
+        "digRadius", "rakeRadius", "overgrowthRadius", "decayRadius", "mineAnyMaterial",  // since 0.2.0-dev.32.16
         "playerCompassDistance", "playerNameplateDistance", "playerNearDistance",
     ];
     private const string AltarFlags = "activeAltarPlacement";

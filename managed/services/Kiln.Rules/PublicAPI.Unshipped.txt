@@ -28,3 +28,43 @@ Kiln.RulesStatus.ActiveAltarPlacement.get -> bool
 Kiln.RulesStatus.ActiveAltarPlacement.init -> void
 Kiln.RulesStatus.ActiveAltarRemoval.get -> bool
 Kiln.RulesStatus.ActiveAltarRemoval.init -> void
+Kiln.EffectiveRules.DecayRadius.get -> double
+Kiln.EffectiveRules.DecayRadius.init -> void
+Kiln.EffectiveRules.DigRadius.get -> double
+Kiln.EffectiveRules.DigRadius.init -> void
+Kiln.EffectiveRules.MineAnyMaterial.get -> bool
+Kiln.EffectiveRules.MineAnyMaterial.init -> void
+Kiln.EffectiveRules.OvergrowthRadius.get -> double
+Kiln.EffectiveRules.OvergrowthRadius.init -> void
+Kiln.EffectiveRules.RakeRadius.get -> double
+Kiln.EffectiveRules.RakeRadius.init -> void
+Kiln.PlayerRules.DecayRadius.get -> double?
+Kiln.PlayerRules.DecayRadius.init -> void
+Kiln.PlayerRules.DigRadius.get -> double?
+Kiln.PlayerRules.DigRadius.init -> void
+Kiln.PlayerRules.MineAnyMaterial.get -> bool?
+Kiln.PlayerRules.MineAnyMaterial.init -> void
+Kiln.PlayerRules.OvergrowthRadius.get -> double?
+Kiln.PlayerRules.OvergrowthRadius.init -> void
+Kiln.PlayerRules.RakeRadius.get -> double?
+Kiln.PlayerRules.RakeRadius.init -> void
+Kiln.RulesPolicy.AllowMineAnyMaterial.get -> bool
+Kiln.RulesPolicy.AllowMineAnyMaterial.set -> void
+Kiln.RulesPolicy.MaxToolRadius.get -> double
+Kiln.RulesPolicy.MaxToolRadius.set -> void
+Kiln.RulesStatus.MineAnyHits.get -> ulong
+Kiln.RulesStatus.MineAnyHits.init -> void
+Kiln.RulesStatus.MineAnyMaterial.get -> bool
+Kiln.RulesStatus.MineAnyMaterial.init -> void
+Kiln.RulesStatus.ToolRadius.get -> bool
+Kiln.RulesStatus.ToolRadius.init -> void
+Kiln.RulesStatus.ToolsScaled.get -> ulong
+Kiln.RulesStatus.ToolsScaled.init -> void
+Kiln.RulesStatus.ToolsSkipped.get -> ulong
+Kiln.RulesStatus.ToolsSkipped.init -> void
+const Kiln.PlayerRules.ToolRadiusLimit = 4 -> double
+const Kiln.PlayerRules.ToolRadiusMinimum = 0.25 -> double
+const Kiln.Rules.MineAnyMaterialCapability = "rules.mine_any" -> string!
+const Kiln.Rules.ToolRadiusCapability = "rules.tool_radius" -> string!
+static Kiln.Rules.MineAnyMaterialAvailable.get -> bool
+static Kiln.Rules.ToolRadiusAvailable.get -> bool
