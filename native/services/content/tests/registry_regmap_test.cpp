@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -740,6 +741,32 @@ int main(int argc, char** argv) {
             CHECK(nh.build.rows == nc.build.rows);
             std::printf("regmap client 27063612: %zu rows, the same as 27054636's: %s\n", nh.build.rows.size(),
                         nh.build.rows == nc.build.rows ? "yes" : "no");
+            // client hotfix 27093864 (12360f80, game build 1317040 = server 27094742's): mirrored from server 27094742's lab
+            // record. Every row as on 27063612 but the three knowledge-query rows: the mirror's reflection closure does not
+            // reach GameKnowledgeQueryResourceDb, so they stay unproven (refused per entry), not carried by hand
+            map::RegMap nj;
+            std::vector<std::string> e6;
+            CHECK(map::load_dir(argv[1], "client", "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33", &nj, &e6));
+            for (const std::string& e : e6) std::printf("  regmap client 27093864: %s\n", e.c_str());
+            CHECK(e6.empty());
+            CHECK(nj.has_build && nj.build.verified && nj.build.side == "client" && nj.build.game_build == "1317040");
+            CHECK(nj.build.regmap_digest == nj.common_digest);
+            CHECK(nj.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("1317040") != std::string::npos);
+            CHECK(nj.mapping("items", "toolWear", &why) == Mapping::Mapped);
+            const std::set<std::string> knowledge_query = {"knowledge.kind", "balance.skillPoints.shroudRoot", "balance.skillPoints.elixirWell"};
+            int differ_j = 0, other_j = 0;
+            for (const auto& [q, state] : nh.build.rows) {
+                const auto it = nj.build.rows.find(q);
+                if (it != nj.build.rows.end() && it->second == state) continue;
+                ++differ_j;
+                if (knowledge_query.count(q)) continue;
+                if (++other_j <= 5) std::printf("  client 27093864: %s differs from 20f1d447's\n", q.c_str());
+            }
+            CHECK(other_j == 0 && differ_j == 3 && nj.build.rows.size() == nh.build.rows.size());
+            CHECK(nj.mapping("knowledge", "kind", &why) == Mapping::Unproven && why.find("layout differs") != std::string::npos);
+            CHECK(nj.mapping("knowledge", "skillPoints", &why) == Mapping::Mapped);
+            std::printf("regmap client 27093864: %zu rows, %d differ from 27063612's (the knowledge-query rows)\n", nj.build.rows.size(),
+                        differ_j);
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);
     }
