@@ -20,6 +20,25 @@ void check(bool ok, const char* what) {
     }
 }
 
+// Game memory for the shapes: blocks at addresses, read like seh_copy (a miss = false).
+struct ShapeMem : kout::MemIo {
+    std::map<uintptr_t, std::vector<uint8_t>> blocks;
+    int reads = 0;
+    bool read(uintptr_t at, void* out, size_t n) override {
+        ++reads;
+        for (auto& [base, b] : blocks)
+            if (at >= base && at + n <= base + b.size()) {
+                std::memcpy(out, b.data() + (at - base), n);
+                return true;
+            }
+        return false;
+    }
+    template <class T> void put(uintptr_t at, T v) {
+        for (auto& [base, b] : blocks)
+            if (at >= base && at + sizeof v <= base + b.size()) std::memcpy(b.data() + (at - base), &v, sizeof v);
+    }
+};
+
 // The game's renderer: handle = generation << 24 | index; an instance's group byte; SetGroups writes when it differs.
 struct FakeRenderer : kout::RendererIo {
     struct Inst {
@@ -131,23 +150,7 @@ int main() {
         for (int k = 0; k < 3; ++k) l.pos[k] = 8 * k, l.scl[k] = 40 + 4 * k;
         for (int k = 0; k < 4; ++k) l.rot[k] = 24 + 4 * k;
         check(l.ok(), "shapes: the layout of the current builds is usable");
-        struct Mem : kout::MemIo {
-            std::map<uintptr_t, std::vector<uint8_t>> blocks;
-            int reads = 0;
-            bool read(uintptr_t at, void* out, size_t n) override {
-                ++reads;
-                for (auto& [base, b] : blocks)
-                    if (at >= base && at + n <= base + b.size()) {
-                        std::memcpy(out, b.data() + (at - base), n);
-                        return true;
-                    }
-                return false;
-            }
-            template <class T> void put(uintptr_t at, T v) {
-                for (auto& [base, b] : blocks)
-                    if (at >= base && at + sizeof v <= base + b.size()) std::memcpy(b.data() + (at - base), &v, sizeof v);
-            }
-        } m;
+        ShapeMem m;
         const uintptr_t inst = 0x10000, res = 0x20000, model = 0x30000;
         m.blocks[inst] = std::vector<uint8_t>(0x200);
         m.blocks[res] = std::vector<uint8_t>(0x100);
@@ -201,9 +204,13 @@ int main() {
         std::unordered_map<KilnEntity, kout::Shape> shapes;
         shapes[1001] = sh;
         w.book.set_shapes(shapes);
-        KilnRenderOutlineShape o{};
-        o.size = sizeof o;
-        o.state = KILN_RENDER_SHAPE_NONE;
+        const auto blank = [] {
+            KilnRenderOutlineShape b{};
+            b.size = sizeof b;
+            b.state = KILN_RENDER_SHAPE_NONE;
+            return b;
+        };
+        KilnRenderOutlineShape o = blank();
         check(w.book.shape(1, &o, nullptr, 0, false) == KILN_OK && o.state == KILN_RENDER_SHAPE_OK && o.head_bytes == 524 &&
                   o.model_key == sh.key && o.position[1] == 41.5 && o.rotation[3] == 1,
               "shapes: a shown through-walls request has its entity's shape");
@@ -211,14 +218,14 @@ int main() {
         check(w.book.shape(1, &o, buf.data(), 100, false) == KILN_ERR_BUFFER_TOO_SMALL, "shapes: a short head buffer is refused");
         check(w.book.shape(1, &o, buf.data(), 600, false) == KILN_OK && std::memcmp(buf.data(), sh.head->data(), 524) == 0,
               "shapes: the head is copied");
-        o = KilnRenderOutlineShape{sizeof o, KILN_RENDER_SHAPE_NONE};
+        o = blank();
         check(w.book.shape(2, &o, nullptr, 0, false) == KILN_OK && o.state == KILN_RENDER_SHAPE_NONE,
               "shapes: a plain outline has none");
-        o = KilnRenderOutlineShape{sizeof o, KILN_RENDER_SHAPE_NONE};
+        o = blank();
         check(w.book.shape(1, &o, nullptr, 0, true) == KILN_OK && o.state == KILN_RENDER_SHAPE_OFF, "shapes: off on this build");
         check(w.book.shape(77, &o, nullptr, 0, false) == KILN_ERR_NOT_FOUND, "shapes: an unknown handle");
         w.book.clear(11);
-        o = KilnRenderOutlineShape{sizeof o, KILN_RENDER_SHAPE_NONE};
+        o = blank();
         check(w.book.shape(1, &o, nullptr, 0, false) == KILN_ERR_NOT_FOUND || o.state == KILN_RENDER_SHAPE_NONE,
               "shapes: a cleared owner's request has none (its mod unloaded)");
     }
