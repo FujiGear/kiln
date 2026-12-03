@@ -229,47 +229,7 @@
         "managed/services/Kiln.Vfx/VfxSlots.cs:9"
       ],
       "confidence": "guess",
-      "note": "VFX instances created and their start/update driven by Kiln; managed attachments resolve the receiving client's slot by name through kiln.types, with no numeric fallback",
-      "inputs": {
-        "enums": [
-          "keen::AttachmentSlot.Root",
-          "keen::AttachmentSlot.Head",
-          "keen::AttachmentSlot.Chest",
-          "keen::AttachmentSlot.Pelvis",
-          "keen::AttachmentSlot.FootL",
-          "keen::AttachmentSlot.FootR",
-          "keen::AttachmentSlot.FootRL",
-          "keen::AttachmentSlot.FootRR",
-          "keen::AttachmentSlot.HandR",
-          "keen::AttachmentSlot.HandL",
-          "keen::AttachmentSlot.KneeR",
-          "keen::AttachmentSlot.KneeL",
-          "keen::AttachmentSlot.ArmL",
-          "keen::AttachmentSlot.Block",
-          "keen::AttachmentSlot.HandPalmR",
-          "keen::AttachmentSlot.HandPalmL",
-          "keen::AttachmentSlot.Generic00",
-          "keen::AttachmentSlot.Generic01",
-          "keen::AttachmentSlot.Generic02",
-          "keen::AttachmentSlot.Generic03",
-          "keen::AttachmentSlot.Generic04",
-          "keen::AttachmentSlot.Generic05",
-          "keen::AttachmentSlot.Generic06",
-          "keen::AttachmentSlot.Generic07",
-          "keen::AttachmentSlot.Generic08",
-          "keen::AttachmentSlot.Generic09",
-          "keen::AttachmentSlot.Generic10",
-          "keen::AttachmentSlot.Generic11",
-          "keen::AttachmentSlot.Generic12",
-          "keen::AttachmentSlot.Generic13",
-          "keen::AttachmentSlot.Generic14",
-          "keen::AttachmentSlot.Generic15",
-          "keen::AttachmentSlot.Generic16",
-          "keen::AttachmentSlot.Generic17",
-          "keen::AttachmentSlot.Generic18",
-          "keen::AttachmentSlot.Generic19"
-        ]
-      }
+      "note": "VFX instances created and their start/update driven by Kiln; managed attachments resolve the receiving client's slot by name through kiln.types, with no numeric fallback These wrapper enum checks are per request/program, not prerequisites of this broad feature; a missing name must not hold unrelated playback, screens or block products."
     },
     "vfx.relay": {
       "kind": "managed-row",

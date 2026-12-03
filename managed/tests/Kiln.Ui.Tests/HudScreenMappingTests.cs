@@ -6,8 +6,52 @@ using Xunit;
 namespace UiInventoryTestSuite;
 
 [Collection(UiSerial.Name)]
-public sealed class HudScreenMappingTests
+public sealed unsafe class HudScreenMappingTests : IDisposable
 {
+    private sealed class Offline : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => 0;
+    }
+
+    private readonly IKilnBackend _previous = Backend.Current;
+    private readonly Func<uint>? _previousTarget = UiNative.ScreenTargetOverride;
+    private readonly delegate* unmanaged[Cdecl]<UiNative.Popups*, int> _previousPopups = UiNative.PopupsOverride;
+
+    public HudScreenMappingTests()
+    {
+        // Other UI fixtures own and free their native tables. This fixture serves only its enum table.
+        UiNative.ResetForTests();
+        UiNative.ScreenTargetOverride = null;
+        UiNative.PopupsOverride = null;
+        Backend.Current = new Offline();
+    }
+
+    public void Dispose()
+    {
+        UiNative.ResetForTests();
+        UiNative.ScreenTargetOverride = _previousTarget;
+        UiNative.PopupsOverride = _previousPopups;
+        Backend.Current = _previous;
+    }
+
+    [Fact]
+    public void One_unknown_screen_does_not_hold_other_named_screens()
+    {
+        var previous = Backend.Current;
+        try
+        {
+            Backend.Current = new HudReflectionBackend(previous, new FakeHudTypes(("FutureScreen", 5), ("Backpack", 200)));
+            Assert.False(HudScreenNames.TryFrom(5, out _, out _));
+            Assert.True(HudScreenNames.TryFrom(200, out var hud, out _));
+            Assert.Equal(HudScreen.Backpack, hud);
+        }
+        finally { Backend.Current = previous; }
+    }
+
     [Theory]
     [InlineData(HudScreen.Invalid)]
     [InlineData(HudScreen.InGame)]
@@ -49,6 +93,20 @@ public sealed class HudScreenMappingTests
     [InlineData(HudScreen.NpcSummonerMenu)]
     [InlineData(HudScreen.UserFeedback)]
     [InlineData(HudScreen.TwitchDrops)]
+    [InlineData(HudScreen.RedeemCommerceProducts)]
+    [InlineData(HudScreen.CommerceProductChest)]
+    [InlineData(HudScreen.ItemTinting)]
+    [InlineData(HudScreen.TextChat)]
+    [InlineData(HudScreen.Social)]
+    [InlineData(HudScreen.ShroudForge)]
+    [InlineData(HudScreen.CharacterCustomization)]
+    [InlineData(HudScreen.Rename)]
+    [InlineData(HudScreen.TakeScreenshot)]
+    [InlineData(HudScreen.InfoPopup)]
+    [InlineData(HudScreen.NewCommerceUnlock)]
+    [InlineData(HudScreen.NoUi)]
+    [InlineData(HudScreen.TechGallery)]
+    [InlineData(HudScreen.YcPlayground)]
     public void A_screen_is_read_by_name_when_the_game_renumbers_it(HudScreen hud)
     {
         var previous = Backend.Current;
@@ -77,15 +135,33 @@ public sealed class HudScreenMappingTests
         finally { Backend.Current = previous; }
     }
 
-    [Fact]
-    public void A_future_name_does_not_reuse_an_old_screens_number()
+    [Theory]
+    [InlineData("FutureScreen", 5u)]
+    [InlineData("FutureScreen", 45u)]
+    [InlineData("5", 5u)]
+    [InlineData("45", 45u)]
+    public void A_future_name_does_not_reuse_an_old_screens_number(string name, uint raw)
     {
         var previous = Backend.Current;
         try
         {
-            Backend.Current = new HudReflectionBackend(previous, new FakeHudTypes(("FutureScreen", 5)));
-            Assert.False(HudScreenNames.TryFrom(5, out _, out var why));
+            Backend.Current = new HudReflectionBackend(previous, new FakeHudTypes((name, raw)));
+            Assert.False(HudScreenNames.TryFrom(raw, out _, out var why));
             Assert.Contains("keen::HudScreenType", why);
+        }
+        finally { Backend.Current = previous; }
+    }
+
+    [Theory]
+    [InlineData(256u)]
+    [InlineData(uint.MaxValue)]
+    public void A_wide_native_value_is_not_truncated_to_a_screen_id(uint raw)
+    {
+        var previous = Backend.Current;
+        try
+        {
+            Backend.Current = new HudReflectionBackend(previous, new FakeHudTypes(("Map", raw)));
+            Assert.False(HudScreenNames.TryFrom(raw, out _, out _));
         }
         finally { Backend.Current = previous; }
     }

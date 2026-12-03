@@ -146,6 +146,21 @@ public sealed unsafe class VfxSlotTests : FakeTableTest
     }
 
     [Fact]
+    public void One_missing_slot_holds_only_its_attachment_not_other_slots_or_position_playback()
+    {
+        Reflect(("Chest", 2));
+        var vfx = Guid.NewGuid();
+        Assert.True(VfxCore.PlayLocal(vfx, VfxNative.On, default, null, 1, new EntityId(7), Slot.Head, default, -1, null).IsNone);
+        Assert.Equal(0, _plays);
+        Assert.True(VfxCore.LocalAvailable);
+        Assert.False(VfxCore.PlayLocal(vfx, VfxNative.On, default, null, 1, new EntityId(7), Slot.Chest, default, -1, null).IsNone);
+        Assert.Equal(2u, _slot);
+        Assert.False(VfxCore.PlayLocal(vfx, VfxNative.At, default, null, 1, EntityId.None, Slot.Root, default, 0, null).IsNone);
+        Assert.Equal(2, _plays);
+        Assert.True(VfxCore.LocalAvailable);
+    }
+
+    [Fact]
     public void A_missing_name_does_not_fall_back_to_the_compiled_number()
     {
         Reflect(("Root", 1));

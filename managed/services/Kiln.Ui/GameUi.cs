@@ -98,89 +98,90 @@ public enum GameUiState : byte
 }
 
 /// <summary>keen::HudScreenType (reflected enum of client 26404966): the screen open in game.</summary>
-/// <remarks>The names and numbers are the game's. Kiln reads the screens named in <see cref="ScreenKind"/> and <see cref="GameScreen.Target"/>; for the others the description here only says what the name says.</remarks>
+/// <remarks>The names follow the game; numbers are stable Kiln ids, mapped by reflected name since 0.2.0-dev.32.14. Kiln reads the screens named in <see cref="ScreenKind"/> and <see cref="GameScreen.Target"/>; for the others the description here only says what the name says.</remarks>
+// kiln-game-value: not a game value: stable Kiln screen ids; HudScreenNames maps all native reads by reflected name
 public enum HudScreen : byte
 {
     /// <summary>Not a screen: the game's invalid value. <see cref="ScreenKind"/> treats it as in game.</summary>
-    Invalid = 0, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    Invalid = 0,
     /// <summary>Playing with no menu open: the HUD.</summary>
-    InGame = 1, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    InGame = 1,
     /// <summary>The pause (system) menu, opened with Escape.</summary>
-    SystemMenu = 2, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    SystemMenu = 2,
     /// <summary>The settings menu.</summary>
-    SettingsMenu = 3, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    SettingsMenu = 3,
     /// <summary>The tabbed in-game menu (character, map, journal, crafting, backpack, skills).</summary>
-    InGameMenu = 4, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    InGameMenu = 4,
     /// <summary>The map.</summary>
-    Map = 5, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    Map = 5,
     /// <summary>The journal.</summary>
-    Journal = 6, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    Journal = 6,
     /// <summary>The character screen.</summary>
-    Character = 7, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    Character = 7,
     /// <summary>The player's own crafting menu.</summary>
-    PlayerCrafting = 8, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    PlayerCrafting = 8,
     /// <summary>The backpack.</summary>
-    Backpack = 9, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    Backpack = 9,
     /// <summary>The skill tree.</summary>
-    SkillTree = 10, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    SkillTree = 10,
     /// <summary>The skill tree's respec screen.</summary>
-    SkillTreeRespec = 11, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    SkillTreeRespec = 11,
     /// <summary>The flame altar's screen.</summary>
-    FlameAltar = 12, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    FlameAltar = 12,
     /// <summary>The altar upgrade screen.</summary>
-    AltarUpgrade = 13, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    AltarUpgrade = 13,
     /// <summary>The flame upgrade screen.</summary>
-    FlameUpgrade = 14, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    FlameUpgrade = 14,
     /// <summary>The altar deactivate screen.</summary>
-    AltarDeactivate = 15, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    AltarDeactivate = 15,
     /// <summary>The altar re-skill screen.</summary>
-    AltarReskill = 16, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    AltarReskill = 16,
     /// <summary>The altar's item pickup screen.</summary>
-    AltarItemPickup = 17, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    AltarItemPickup = 17,
     /// <summary>The lore reading screen.</summary>
-    LoreReading = 18, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    LoreReading = 18,
     /// <summary>The signpost screen.</summary>
-    Signpost = 19, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    Signpost = 19,
     /// <summary>The logic editor screen.</summary>
-    LogicEditor = 20, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    LogicEditor = 20,
     /// <summary>A read-only loot chest's screen.</summary>
-    ReadOnlyLootChest = 21, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    ReadOnlyLootChest = 21,
     /// <summary>A storage chest's screen, a chest-style transfer screen. <see cref="GameScreen.Target"/> is the chest.</summary>
-    StorageChest = 22, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    StorageChest = 22,
     /// <summary>The collection screen.</summary>
-    Collection = 23, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    Collection = 23,
     /// <summary>The feeding station's screen.</summary>
-    FeedingStation = 24, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    FeedingStation = 24,
     /// <summary>A crafting station's crafting menu (see <see cref="CraftingScreen"/>).</summary>
-    StationBasedCrafting = 25, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    StationBasedCrafting = 25,
     /// <summary>An NPC's dialog.</summary>
-    NpcDialog = 26, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    NpcDialog = 26,
     /// <summary>An NPC's crafting menu.</summary>
-    NpcCrafting = 27, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    NpcCrafting = 27,
     /// <summary>A production station's screen (a kiln, smelter, loom, seed bed). The game draws it as a transfer screen: see <see cref="CraftingScreen.IsFactory"/>. <see cref="GameScreen.Target"/> is the station.</summary>
-    FactoryCrafting = 28, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    FactoryCrafting = 28,
     /// <summary>The blueprint multi tool's screen.</summary>
-    BlueprintMultiTool = 29, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    BlueprintMultiTool = 29,
     /// <summary>The blueprint multi tool's material catalog.</summary>
-    BlueprintMultiToolMaterialCatalog = 30, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    BlueprintMultiToolMaterialCatalog = 30,
     /// <summary>The overgrowth multi tool's screen.</summary>
-    OvergrowthMultiTool = 31, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    OvergrowthMultiTool = 31,
     /// <summary>The decay multi tool's screen.</summary>
-    DecayMultiTool = 32, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    DecayMultiTool = 32,
     /// <summary>The screwdriver multi tool's building mode screen.</summary>
-    ScrewdriverMultiToolBuildingMode = 33, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    ScrewdriverMultiToolBuildingMode = 33,
     /// <summary>The screwdriver multi tool's graph manager screen.</summary>
-    ScrewdriverMultiToolGraphManager = 34, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    ScrewdriverMultiToolGraphManager = 34,
     /// <summary>The screwdriver multi tool's entity configuration screen.</summary>
-    ScrewdriverMultiToolEntityConfig = 35, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    ScrewdriverMultiToolEntityConfig = 35,
     /// <summary>The terraforming side menu.</summary>
-    TerraformingSideMenu = 36, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    TerraformingSideMenu = 36,
     /// <summary>The NPC summoner menu.</summary>
-    NpcSummonerMenu = 37, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    NpcSummonerMenu = 37,
     /// <summary>The user feedback screen.</summary>
-    UserFeedback = 38, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    UserFeedback = 38,
     /// <summary>The Twitch drops screen.</summary>
-    TwitchDrops = 39, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
+    TwitchDrops = 39,
     /// <summary>The screen to redeem commerce products.</summary>
     RedeemCommerceProducts = 40,
     /// <summary>A commerce product chest's screen, a chest-style transfer screen. <see cref="GameScreen.Target"/> is the chest.</summary>
@@ -439,7 +440,7 @@ public static class Screens
         s.Size = (uint)sizeof(UiNative.Screen);
         if (UiNative.T->GetScreen(&s) != UiNative.Ok) return false;
         screen = GameScreen.From(s);
-        return true;
+        return screen != GameScreen.None;
     }
 
     /// <summary>The game-UI integration runs on this build (feature ui.screens).</summary>

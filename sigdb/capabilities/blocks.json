@@ -111,14 +111,6 @@
           "kiln.content",
           "kiln.gamedata",
           "kiln.assets"
-        ],
-        "enums": [
-          "keen::AttachmentSlot.Root",
-          "keen::AttachmentSlot.Head",
-          "keen::AttachmentSlot.Chest",
-          "keen::AttachmentSlot.FootR",
-          "keen::AttachmentSlot.HandL",
-          "keen::AttachmentSlot.HandR"
         ]
       },
       "writes": [
@@ -139,7 +131,7 @@
         "managed/services/Kiln.Blocks/ProgramBuilder.cs:141"
       ],
       "confidence": "checked",
-      "note": "managed only; also off where this Kiln cannot revoke a plan's owner (KindApply.RevokeOwner). The game writes are the registering services'. Generated attachment-transform programs finish slot bytes through kiln.types at content readiness; an unresolved slot leaves only that program unregistered."
+      "note": "managed only; also off where this Kiln cannot revoke a plan's owner (KindApply.RevokeOwner). The game writes are the registering services'. Generated attachment-transform programs finish slot bytes through kiln.types at content readiness; an unresolved slot leaves only that program unregistered. These wrapper enum checks are per request/program, not prerequisites of this broad feature; a missing name must not hold unrelated playback, screens or block products."
     },
     "blocks.apply.*": {
       "kind": "family",

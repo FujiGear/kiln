@@ -269,6 +269,14 @@ public sealed unsafe class WorldOverMenusTests : IDisposable
         _screen = new UiNative.Screen { UiState = (byte)GameUiState.Play, HudScreen = (byte)HudScreen.Map, Frame = 7 };
         Assert.True(Ui.Screens.TryRead(out var s));
         Assert.Equal(ScreenKind.Map, s.Kind);
+        var previous = Backend.Current;
+        try
+        {
+            Backend.Current = new HudReflectionBackend(previous, null);
+            Assert.False(Ui.Screens.TryRead(out s));  // the native read alone cannot prove a managed screen name
+            Assert.Equal(GameScreen.None, s);
+        }
+        finally { Backend.Current = previous; }
         _screenRc = 3;  // kiln.ui could not read it: not known
         Assert.False(Ui.Screens.TryRead(out s));
         Assert.Equal(GameScreen.None, s);

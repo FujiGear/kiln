@@ -53,6 +53,8 @@ logs the missing name; Kiln does not guess a joint from an old number. Position-
 The relay keeps Kiln's identifiers, so the receiving client uses its own game's numbers, not the server's.
 Generated block programs that ask for a chest or VFX attachment transform also resolve the slot at content readiness.
 An unresolved slot leaves that program unregistered and reports the block and missing attachment name.
+These are request-local checks, not extra prerequisites of the broad `vfx.play` or `blocks.apply` features: a missing
+slot does not disable position-only playback, other resolved slots or unrelated block programs.
 
 ## Parameters
 Parameters given to a play go into the block the VFX starts with, over its defaults, as the game's own templates and sequences pass them, so a burst

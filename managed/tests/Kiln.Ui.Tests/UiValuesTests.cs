@@ -780,6 +780,27 @@ public sealed unsafe class UiValuesTests : IDisposable
     }
 
     [Fact]
+    public void A_change_identity_maps_the_receiving_builds_screen_and_refuses_missing_reflection()
+    {
+        var previous = Backend.Current;
+        try
+        {
+            using var sub = Events.On<UiValueChangedEvent>(_ => { });
+            var change = new UiValuesNative.ValueChange
+            {
+                ChangeKind = UiValuesNative.ChangeAdded,
+                Identity = new UiValuesNative.Identity { UiState = 7, HudScreen = 200 },
+            };
+            Backend.Current = new HudReflectionBackend(previous, new FakeHudTypes(("Backpack", 200)));
+            var translated = Assert.IsType<UiValueChangedEvent>(UiValueEvents.Translate(&change));
+            Assert.Equal(HudScreen.Backpack, translated.Identity.Screen.Hud);
+            Backend.Current = new HudReflectionBackend(previous, null);
+            Assert.Null(UiValueEvents.Translate(&change));
+        }
+        finally { Backend.Current = previous; }
+    }
+
+    [Fact]
     public void Change_records_become_events_once_someone_listens()
     {
         var got = new List<UiValueChangedEvent>();
