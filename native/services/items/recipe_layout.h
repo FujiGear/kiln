@@ -6,7 +6,7 @@
 #include <cstring>
 
 namespace kitems {
-// Since 0.2.0-dev.32.14: these captures belong to items.recipe, never the shared inventory transaction.
+// Since 0.2.0-dev.32.15: these captures belong to items.recipe, never the shared inventory transaction.
 struct RecipeLayout {
     int64_t workshop = 0, levels = 0, npcs = 0, station_npcs = 0, station_has_npcs = 0;
     bool ok = false;

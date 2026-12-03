@@ -4,7 +4,7 @@
 #include "transaction_layout.h"
 
 namespace kitems::station_layout {
-// Since 0.2.0-dev.32.14: independent groups. Never fold these into items.transaction, G.read or G.fill_ok:
+// Since 0.2.0-dev.32.15: independent groups. Never fold these into items.transaction, G.read or G.fill_ok:
 // those primitives also serve consumers that do not read any of these fields.
 struct Stock {
     int64_t bases = 0, arg4 = 0, position = 0, mode = 0;

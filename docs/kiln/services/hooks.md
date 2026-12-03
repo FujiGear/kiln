@@ -618,7 +618,7 @@ each with the instruction texts the known game builds have around it. The format
 - **When it is checked.** Once, when the definitions resolve. A contract that does not hold (a text it does not
   accept), cannot be decided (the code there cannot be followed) or is malformed holds, for the session, the features
   of the same definitions that name a symbol at that address, with `sig/<symbol>` rows alike, exactly as a refused
-  entry detour does ([Entry detours](#entry-detours-land-where-a-function-starts-since-020-dev3214)): Kiln's contracts
+  entry detour does ([Entry detours](#entry-detours-land-where-a-function-starts-since-020-dev3215)): Kiln's contracts
   hold Kiln's features, a fragment's contract that fragment's. kiln.log has ``hooks: <symbol>: the mid-link site
   contract does not hold on this game build (mismatch): r14 (read by the link): the code before the site sets it with
   `<text>`, the contract accepts `<text>`; mid links there are refused and the features that need it held``, then one

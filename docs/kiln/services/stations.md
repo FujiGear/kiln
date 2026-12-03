@@ -23,7 +23,7 @@ no fill flags, a fill answers `Unavailable`) while crafting and lock sources sta
 inventory transactions remain unavailable. Neither reads an older layout. This does not change station-fill or dye-payment results on supported builds, and does not
 change the existing hook qualification checks. See [items' build-derived layout](items.md#build-derived-transaction-layout-since-020-dev3215).
 
-### Reader-local layout checks (since 0.2.0-dev.32.14)
+### Reader-local layout checks (since 0.2.0-dev.32.15)
 
 The second literal batch reads payment-header, preview-mode, station-fill setup, player-info and resolved-stack fields
 from the game's instructions. Each layout is queried only after its reader's own feature check; none is added to the

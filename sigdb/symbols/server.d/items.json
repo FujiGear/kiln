@@ -47,7 +47,7 @@
       ]
     },
     "@items/RecipeApply.requirements": {
-      "comment": "Since 0.2.0-dev.32.14: the recipe's own requirements checker, not a shared transaction dependency.",
+      "comment": "Since 0.2.0-dev.32.15: the recipe's own requirements checker, not a shared transaction dependency.",
       "find": [
         { "scope": { "symbol": "items/RecipeApply", "size": 64 }, "pattern": "49 8B CE 49 8B D9 E8 {items/RecipeRequirements:rel32} 84 C0 75 0A B8 04 00 00 00" }
       ]
