@@ -100,6 +100,25 @@ class QualificationStage(unittest.TestCase):
         _, rec, _ = self.run_stage()
         self.assertEqual(rec['qualified'], {})
 
+    def test_later_callsite_conflict_invalidates_an_earlier_feature(self):
+        def caller(tag, target):
+            return [h('b9')+tag, h('48 83 ec 28'), ('call', target), h('48 83 c4 28 c3')]
+        a, b = bytes.fromhex('11 22 33 44'), bytes.fromhex('55 66 77 88')
+        leaf = [h('b8 01 00 00 00 c3')]
+        build_pe(self.old, [(caller(a, 2), True), (caller(b, 2), True), (leaf, True)])
+        build_pe(self.new, [([h('90 c3')], True), (caller(a, 3), True), (caller(b, 4), True),
+                            (leaf, True), (leaf, True)])
+        self.osha, self.nsha = sha256(self.old), sha256(self.new)
+        self.report['old']['sha256'], self.report['new']['sha256'] = self.osha, self.nsha
+        self.doc['symbols'] = {name: {'find': [{'pattern': 'B9 '+tag+' 48 83 EC 28 E8 ?? ?? ?? ?? 48 83 C4 28 C3'}]}
+                               for name, tag in [('Fn', '11 22 33 44'), ('FnB', '55 66 77 88')]}
+        self.doc['constants'] = {}
+        self.doc['features'] = {name: {'symbols': [sym], 'qualification': {'builds': [{'exe_sha256': self.osha}]}}
+                                for name, sym in [('feature', 'Fn'), ('other', 'FnB')]}
+        _, rec, _ = self.run_stage()
+        self.assertEqual(rec['qualified'], {})
+        self.assertEqual({h['feature'] for h in rec['holds']}, {'feature', 'other'})
+
     def test_no_source_qualification_no_claim(self):
         self.doc['features']['feature']['qualification']['builds'] = []
         _, record, _ = self.run_stage()
@@ -141,6 +160,20 @@ class QualificationStage(unittest.TestCase):
         _, _, tables = self.run_stage(tests=[test])
         self.assertEqual(tables[0]['status'], 'held')
         self.assertNotIn('value', tables[0])
+
+    def test_target_definition_pins_cannot_be_bypassed_by_a_record_entry(self):
+        self.doc['features']['feature']['qualification']['builds'].append(
+            {'exe_sha256': self.nsha, 'constants': {'literal': 2}})
+        _, record, _ = self.run_stage()
+        self.assertEqual(record['qualified'], {})
+        self.assertIn('target definition', record['holds'][0]['reason'])
+
+    def test_duplicate_source_qualifications_refuse_instead_of_last_wins(self):
+        rec = self.d/'record.json'
+        rec.write_text('{"sha256":'+json.dumps(self.osha)+',"side":"server","verified":true,'
+                       '"qualified":{},"qualified":{}}')
+        with self.assertRaisesRegex(ValueError, 'duplicate qualification'):
+            self.run_stage(old_record=rec)
 
     def test_source_record_identity_is_checked(self):
         rec = self.d/'record.json'

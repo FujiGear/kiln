@@ -328,6 +328,7 @@ class Stage:
         names = set(f.get('symbols', []))
         constants = set(f.get('constants', []))
         constants.update((baseline_entry(f, self.old.sha) or {}).get('constants', {}))
+        constants.update((baseline_entry(f, self.new.sha) or {}).get('constants', {}))
         # A capture's enclosing body is part of the contract even when the feature lists only the constant.
         for n, d in self.doc.get('symbols', {}).items():
             if any(h in constants for st in d.get('find', []) for h, _, _ in parse(st['pattern'])[1]):
@@ -408,6 +409,9 @@ def qualification_outputs(rows, doc, old_sha, new_sha, steam_build, date, baseli
             why.append('source build has no qualification to carry')
         if old and any(row['constants'].get(c) != v for c, v in old.get('constants', {}).items()):
             why.append('source qualification constants differ from measured dependency values')
+        target = baseline_entry(doc['features'][name], new_sha)
+        if target and any(row['constants'].get(c) != v for c, v in target.get('constants', {}).items()):
+            why.append("target definition's measured constants differ; a record cannot override them")
         if record and record.get('with'):
             why.append('peer-build relations require their own proof; not a code relocation')
         if not row['identical'] or why:
@@ -523,7 +527,9 @@ def legacy_patch(defs, entries):
         feature = copy.deepcopy(doc['features'][name])
         q = feature['qualification']
         builds = q.get('builds', [{k: q[k] for k in ('exe_sha256', 'steam_build', 'constants') if k in q}])
-        builds = [b for b in builds if b.get('exe_sha256') != entry['exe_sha256']] + [entry]
+        if any(b.get('exe_sha256') == entry['exe_sha256'] for b in builds):
+            continue  # a replay never rewrites/reorders a hand qualification already present
+        builds = builds + [entry]
         q['builds'] = builds
         parsed = json.loads(ed.text)
         if 'features' not in parsed:
@@ -568,7 +574,13 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
     if old.sha != report['old']['sha256'] or new.sha != report['new']['sha256']:
         raise ValueError('report/exe SHA mismatch')
     doc = merged(defs)
-    baseline = json.loads(Path(old_record).read_text()) if old_record else {}
+    baseline = {}
+    if old_record:
+        import build_record
+        text = Path(old_record).read_text()
+        if build_record.qualified_twice(text):
+            raise ValueError('source record has a duplicate qualification name or qualified key')
+        baseline = json.loads(text)
     if baseline and (baseline.get('sha256') != old.sha or baseline.get('side') != report['side']):
         raise ValueError('source record identity mismatch')
     if baseline and baseline.get('verified') is not True:
