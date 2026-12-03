@@ -51,6 +51,8 @@ struct Layout {
     uint32_t ok = 0;          // the LayoutPart bits that resolved
     std::string why[7];       // by part bit index: what is missing
     bool has(uint32_t parts) const { return (ok & parts) == parts; }
+    // keen::KnowledgeQueryData and its two enums read (every part that holds one is off when they do not)
+    bool query_ok() const { return (ok & (kPartJournal | kPartNpcs | kPartTemplates | kPartLines)) != 0; }
     // The first missing part's reason, as a sentence for a refusal.
     std::string refusal(uint32_t parts) const;
 
@@ -143,6 +145,12 @@ inline Query query_bool(uint32_t id) { return Query{id, 1, kCmpEquals, kQueryBoo
 inline Query query_unset(uint32_t id) { return Query{id, 0, kCmpEquals, kQueryCount, 0}; }
 // The journal's counter of a step: value / target. target >= 1.
 inline Query query_progress(uint32_t id, uint32_t target) { return Query{id, target - 1, kCmpGreater, kQueryCount, 0}; }
+// A keen::KnowledgeQueryData of the game's data (query_size bytes at `p`) in Kiln's kinds: the game's numbers mapped back
+// by name. False when the layout's query does not read or a number is none of the names Kiln knows.
+bool decode_query(const Layout& L, const uint8_t* p, Query* out);
+// `q` (Kiln's kinds) as the game's keen::KnowledgeQueryData into `out` (query_size bytes, at most `cap`). False when the
+// layout's query does not read or a kind is none of Kiln's.
+bool encode_query(const Layout& L, const Query& q, uint8_t* out, size_t cap);
 
 // ---- GameKnowledgeResource -----------------------------------------------------------------------------------------
 struct KnowledgeDef {
@@ -222,6 +230,8 @@ uint32_t npc_count(const uint8_t* res, size_t len);
 std::vector<uint32_t> npc_ids(const uint8_t* res, size_t len);
 // The game's roster entry by NpcId: nullptr if none.
 const uint8_t* npc_find(const uint8_t* res, size_t len, uint32_t id);
+// The unlock knowledge (unlockRequirement's id) of the entry whose debugName is `debug_name`: false if none, or 0.
+bool npc_unlock_by_name(const uint8_t* res, size_t len, const std::string& debug_name, uint32_t* out);
 
 // ---- ecs::TemplateResource: NpcDialog lines, clones ----------------------------------------------------------------
 struct OpDef {

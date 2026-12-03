@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "knowledge_internal.h"
+#include "questbuild.h"
 #include "share_core.h"
 #include "../../core/src/owners_internal.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told a player's grants and revokes (G8)
@@ -86,10 +87,16 @@ bool copy_guarded(void* dst, const void* src, size_t n) {
     }
 }
 
+// Where a BlobArray header keeps its count: sigdb quests/blob.count (the game's StaticWorldFind / StaticPlayerFind read
+// it there), set by load_layout; 0 until then, or when it did not resolve: nothing reads a BlobArray. No sigdb feature
+// takes it: each reader is off alone without it (the object lists here, the layout parts through questbuild's Layout).
+namespace {
+uint32_t g_blob_count = 0;
+}
 bool blob(uintptr_t field, uintptr_t* base, uint32_t* count) {
     int32_t rel = 0;
     uint32_t n = 0;
-    if (!rd(field, &rel) || !rd(field + 4, &n)) return false;
+    if (!g_blob_count || !rd(field, &rel) || !rd(field + g_blob_count, &n)) return false;
     *count = n;
     *base = rel ? field + static_cast<intptr_t>(rel) : 0;
     return true;
@@ -158,6 +165,7 @@ struct Layout {
 std::atomic<bool> g_know_ok{false}, g_changes_ok{false}, g_journal_ok{false}, g_npc_ok{false}, g_dialogue_ok{false},
     g_input_ok{false}, g_program_ok{false}, g_world_ok{false}, g_xp_ok{false}, g_objects_ok{false};
 std::atomic<bool> g_changes_loaded{false};  // quests.changes resolved and its detour went in (a later false = a fault)
+const char* g_objects_off = "feature quests.objects is off on this build: no object lists";  // why, set in main
 std::mutex g_mu;          // reason, results, pending, events, held
 std::string g_reason;
 
@@ -227,8 +235,12 @@ bool g_store(void* map, uint32_t id, uint64_t state) {
         return false;
     }
 }
-// 0 ok, else the game's error byte (0x100 = fault)
-int g_query_eval(void* know, const void* q12, uint32_t player, uint32_t mode, uint8_t* result) {
+// 0 ok, else the game's error byte (0x100 = fault, 0x101 = the query does not encode: the build's KnowledgeQueryData
+// layout did not read, or a kind is none of Kiln's). The query goes to the game in its layout and numbers, by name.
+int g_query_eval(void* know, const KilnKnowledgeQuery* q, uint32_t player, uint32_t mode, uint8_t* result) {
+    alignas(8) uint8_t q12[64] = {};
+    if (!qb::encode_query(qb::layout(), qb::Query{q->id, q->compare_value, q->compare, q->type, q->player_only}, q12, sizeof q12))
+        return 0x101;
     __try {
         alignas(8) uint8_t out[16] = {};
         alignas(8) uint8_t opts[8] = {};
@@ -409,25 +421,27 @@ KilnResult fill_info(uint32_t id, KilnKnowledgeInfo* out) {
     i.size = sizeof i;
     i.id = id;
     i.world_type = i.player_type = KILN_KNOW_NONE;
+    // the objects' other fields with the build's layout (questbuild.h, by name); off: only type and flags are answered
+    const qb::Layout& Q = qb::layout();
+    uint8_t b[64] = {};
+    const bool fields = Q.has(qb::kPartKnowledge) && Q.world_obj <= sizeof b && Q.player_obj <= sizeof b;
     if (const uint8_t* w = world_object(id)) {
         i.flags |= KILN_KNOW_WORLD;
         i.world_type = object_type(w);
         i.world_flags = object_flags(w);
-        uint8_t b[12] = {};
-        if (copy_guarded(b, w, 12)) {
-            if (b[4]) i.flags |= KILN_KNOW_ANALYTICS;
-            if (b[5]) i.flags |= KILN_KNOW_TWIN;
+        if (fields && copy_guarded(b, w, Q.world_obj)) {
+            if (b[Q.obj_analytics]) i.flags |= KILN_KNOW_ANALYTICS;
+            if (b[Q.obj_twin]) i.flags |= KILN_KNOW_TWIN;
         }
     }
     if (const uint8_t* p = player_object(id)) {
         i.flags |= KILN_KNOW_PLAYER;
         i.player_type = object_type(p);
         i.player_flags = object_flags(p);
-        uint8_t b[24] = {};
-        if (copy_guarded(b, p, 24)) {
-            if (b[4]) i.flags |= KILN_KNOW_ANALYTICS;
-            std::memcpy(&i.experience_id, b + 0x10, 4);
-            i.skill_points = b[0x14];
+        if (fields && copy_guarded(b, p, Q.player_obj)) {
+            if (b[Q.obj_analytics]) i.flags |= KILN_KNOW_ANALYTICS;
+            std::memcpy(&i.experience_id, b + Q.obj_xp, 4);
+            i.skill_points = b[Q.obj_skill_points];
             if (i.experience_id) i.flags |= KILN_KNOW_EXPERIENCE;
             if (i.skill_points) i.flags |= KILN_KNOW_SKILL_POINTS;
         }
@@ -1315,6 +1329,9 @@ void hk_input(safetyhook::Context& c) {
 void hk_dialog(safetyhook::Context& c) {
     if (!c.rax || !(g_check.load(std::memory_order_relaxed) || (g_listen.load(std::memory_order_relaxed) & KILN_KNOW_LISTEN_DIALOGUE)))
         return;
+    // the line's requirement and operations with the build's layout (by name): off, the game keeps the line (no hold)
+    const qb::Layout& Q = qb::layout();
+    if (!Q.has(qb::kPartLines) || Q.op_size > 64) return;
     uint32_t act[2] = {};
     if (!copy_guarded(act, reinterpret_cast<const void*>(c.rsi), 8)) return;
     const uint32_t player = g_program_entity(reinterpret_cast<void*>(c.r14));
@@ -1324,18 +1341,18 @@ void hk_dialog(safetyhook::Context& c) {
     h.player = player;
     h.npc = act[1];
     h.line = act[0];
-    copy_guarded(&h.requirement, reinterpret_cast<const void*>(c.rax + 0x20), sizeof h.requirement);
+    h.requirement = game_query(c.rax + Q.line_requirement);
     uintptr_t base = 0;
     uint32_t n = 0;
     const uint32_t ctx = g_context(player);
-    if (blob(c.rax + 0x18, &base, &n) && base && n <= 8) {
+    if (blob(c.rax + Q.line_ops, &base, &n) && base && n <= 8) {
         for (uint32_t i = 0; i < n; ++i) {
-            uint8_t e[12] = {};
-            if (!copy_guarded(e, reinterpret_cast<const void*>(base + i * 12u), 12)) break;
+            uint8_t e[64] = {};
+            if (!copy_guarded(e, reinterpret_cast<const void*>(base + uint64_t{i} * Q.op_size), Q.op_size)) break;
             KilnKnowledgeOp o{};
-            std::memcpy(&o.id, e, 4);
-            o.type = e[4];
-            std::memcpy(&o.value, e + 8, 4);
+            std::memcpy(&o.id, e + Q.op_id, 4);
+            o.type = e[Q.op_type];
+            std::memcpy(&o.value, e + Q.op_value, 4);
             o.context = ctx;
             h.ops.push_back(o);
         }
@@ -1364,7 +1381,9 @@ struct DlgRec {
 std::vector<DlgRec> g_dlg;  // g_mu
 
 void walk_events(const uint8_t* q) {
-    if (!q || L.evq_count < 0) return;
+    // ServerSelectDialogOptionEvent with the build's layout (by name): off, no dialogue events
+    const qb::Layout& Q = qb::layout();
+    if (!q || L.evq_count < 0 || !Q.has(qb::kPartEvents) || Q.ev_size > 64) return;
     uint32_t n = 0;
     if (!rd(reinterpret_cast<uintptr_t>(q) + L.evq_count, &n) || n == 0 || n > 4096) return;
     uintptr_t blocks = 0;
@@ -1374,7 +1393,7 @@ void walk_events(const uint8_t* q) {
     const uint64_t bs = 1ull << L.evq_shift;
     uintptr_t block = idx ? blocks + (idx - 1) * bs : 0;
     uint32_t off = 0;
-    constexpr uint32_t kRec = 0x18;  // ServerSelectDialogOptionEvent: 24 bytes
+    const uint32_t kRec = Q.ev_size;
     std::vector<DlgRec> out;
     for (uint32_t i = 0; i < n; ++i) {
         if (off + kRec > bs - 8) {
@@ -1384,13 +1403,13 @@ void walk_events(const uint8_t* q) {
             off = 0;
         }
         if (!block) return;
-        uint8_t e[24] = {};
-        if (!copy_guarded(e, reinterpret_cast<const void*>(block + 8 + off), 24)) return;
+        uint8_t e[64] = {};
+        if (!copy_guarded(e, reinterpret_cast<const void*>(block + 8 + off), kRec)) return;
         DlgRec r{};
-        std::memcpy(&r.npc, e + 8, 4);
-        std::memcpy(&r.player, e + 12, 4);
-        std::memcpy(&r.line, e + 16, 4);
-        r.kind = e[20];
+        std::memcpy(&r.npc, e + Q.ev_npc, 4);
+        std::memcpy(&r.player, e + Q.ev_player, 4);
+        std::memcpy(&r.line, e + Q.ev_option, 4);
+        r.kind = e[Q.ev_type];
         out.push_back(r);
         off += kRec;
     }
@@ -2089,7 +2108,7 @@ KilnResult KILN_CALL t_query(KilnEntity target, const KilnKnowledgeQuery* q, uin
     if (!q || !out || mode > KILN_KNOW_MODE_PERSONAL) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_journal_ok || !g_world_ok || !g_w.g38) return KILN_ERR_UNAVAILABLE;
-    if (q->id == 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (q->id == 0 || q->compare > KILN_KNOW_CMP_EQUALS || q->type > KILN_KNOW_Q_FLAG) return KILN_ERR_INVALID_ARGUMENT;
     if (target && !player_block(g_w.reg, target)) return KILN_ERR_UNAVAILABLE;
     if (q->type == KILN_KNOW_Q_EXTERN) {
         const CatQuery* cq = catalog_query_by_id(q->id);
@@ -2399,7 +2418,7 @@ std::string share_reason() {
     if (!share_owner_ready()) add("owner liveness or unload cleanup is unavailable: no catch-ups or experience guard");
     if (g_quest_state.load() == 0) add("quest rewards not guarded (quests.quest_rewards is off)");
     else if (g_quest_state.load() < 0) add("quest rewards not guarded (their hooks failed or faulted)");
-    if (!g_objects_ok) add("feature quests.objects is off on this build: no object lists");
+    if (!g_objects_ok) add(g_objects_off);
     return r;
 }
 
@@ -2607,6 +2626,13 @@ bool sym(const char* name, T* out) {
 bool feat(const char* name) { return g_api->feature(kstr(name)); }
 
 bool load_layout() {
+    // the BlobArray count's offset (no feature's input; its readers check it): a u32 after the i32 offset, at most a u64
+    // further
+    int64_t blob_count = -1;
+    g_blob_count = 0;
+    if (cst("quests/blob.count", &blob_count) && blob_count >= static_cast<int64_t>(sizeof(uint32_t)) &&
+        blob_count <= static_cast<int64_t>(sizeof(uint64_t)))
+        g_blob_count = static_cast<uint32_t>(blob_count);
     bool know = feat("quests.knowledge") && sym("players/KnowledgeIndex", &F.index) &&
                 sym("players/KnowledgePlayerContext", &F.context) && sym("players/KnowledgeQueuePush", &F.push) &&
                 sym("quests/StaticWorldFind", &F.world_find) && sym("quests/StaticPlayerFind", &F.player_find) &&
@@ -2648,6 +2674,12 @@ bool load_layout() {
               cst("quests/xplist.count", &L.xplist_count) && cst("quests/xplist.capacity", &L.xplist_cap);
     if (g_xp_ok && !sym("quests/KnowledgeApplyPlayer", &F.apply_player)) F.apply_player = 0;
     g_objects_ok = feat("quests.objects") && cst("quests/static_map.keys", &L.static_keys);
+    g_objects_off = "feature quests.objects is off on this build: no object lists";
+    if (g_objects_ok && !g_blob_count) {  // after the feature's own check: a feature sigdb holds keeps its reason
+        g_objects_ok = false;
+        g_objects_off = "the game's BlobArray layout (sigdb quests/blob.count) is not resolved on this build: no object lists";
+        set_reason("%s", g_objects_off);
+    }
     // quest rewards under the guard (kf-quest-xp): the list's entries must hold their amount
     if (feat("quests.quest_rewards") && sym("quests/QuestReward", &F.quest_reward) &&
         sym("quests/QuestRewardPaid", &F.quest_reward_paid) && cst("quests/qreward.amount", &L.quest_amount) &&

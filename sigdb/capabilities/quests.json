@@ -22,12 +22,12 @@
             "players/KnowledgeQueuePush",
             "players/KnowledgeIndex"
           ],
-          "at": "native/services/quests/knowledge.cpp:2272-2297"
+          "at": "native/services/quests/knowledge.cpp:2368-2393"
         }
       ],
       "evidence": [
         "native/services/quests/kiln_knowledge.h:48",
-        "native/services/quests/knowledge.cpp:2267-2343"
+        "native/services/quests/knowledge.cpp:2363-2440"
       ],
       "confidence": "guess",
       "note": "knowledge reads, grants, revokes and holds (see the quests.* rows)"
@@ -74,7 +74,7 @@
         ]
       },
       "evidence": [
-        "native/services/quests/roster.cpp:558"
+        "native/services/quests/roster.cpp:564"
       ],
       "confidence": "guess",
       "note": "a client's view of the roster"
@@ -98,11 +98,11 @@
           "via": [
             "quests/NpcRegistrySetUnlocks"
           ],
-          "at": "native/services/quests/roster.cpp:285"
+          "at": "native/services/quests/roster.cpp:291"
         }
       ],
       "evidence": [
-        "native/services/quests/roster.cpp:285"
+        "native/services/quests/roster.cpp:291"
       ],
       "confidence": "guess",
       "note": "Kiln's extra roster pages (quests.npc_pages)"
@@ -121,7 +121,7 @@
         ]
       },
       "evidence": [
-        "native/services/quests/roster.cpp:552"
+        "native/services/quests/roster.cpp:558"
       ],
       "confidence": "guess",
       "note": "the roster's room left (a read)"
@@ -140,7 +140,7 @@
         ]
       },
       "evidence": [
-        "native/services/quests/roster.cpp:551"
+        "native/services/quests/roster.cpp:557"
       ],
       "confidence": "guess",
       "note": "the NPC roster read"
@@ -204,7 +204,7 @@
         {
           "symbol": "quests/KnowledgeApplyQueue",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:2331"
+          "at": "native/services/quests/knowledge.cpp:2427"
         }
       ],
       "writes": [
@@ -213,12 +213,12 @@
           "via": [
             "quests/KnowledgeApplyQueue"
           ],
-          "at": "native/services/quests/knowledge.cpp:2331"
+          "at": "native/services/quests/knowledge.cpp:2427"
         }
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:2300-2313",
-        "native/services/quests/knowledge.cpp:2329-2335"
+        "native/services/quests/knowledge.cpp:2396-2409",
+        "native/services/quests/knowledge.cpp:2425-2431"
       ],
       "confidence": "guess",
       "note": "revoke/set of knowledge and change events: the apply queue is hooked"
@@ -240,7 +240,7 @@
         {
           "symbol": "quests/KnowledgeInputPush",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:2338"
+          "at": "native/services/quests/knowledge.cpp:2434"
         }
       ],
       "writes": [
@@ -249,12 +249,12 @@
           "via": [
             "quests/KnowledgeInputPush"
           ],
-          "at": "native/services/quests/knowledge.cpp:2338"
+          "at": "native/services/quests/knowledge.cpp:2434"
         }
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:2317",
-        "native/services/quests/knowledge.cpp:2338"
+        "native/services/quests/knowledge.cpp:2413",
+        "native/services/quests/knowledge.cpp:2434"
       ],
       "confidence": "checked",
       "note": "client knowledge input vetoed (a mid hook at KnowledgeInputPush)"
@@ -276,7 +276,7 @@
         {
           "symbol": "quests/DialogLineFound",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:2344"
+          "at": "native/services/quests/knowledge.cpp:2441"
         }
       ],
       "writes": [
@@ -285,12 +285,12 @@
           "via": [
             "quests/DialogLineFound"
           ],
-          "at": "native/services/quests/knowledge.cpp:2344"
+          "at": "native/services/quests/knowledge.cpp:2441"
         }
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:2315",
-        "native/services/quests/knowledge.cpp:2344"
+        "native/services/quests/knowledge.cpp:2411",
+        "native/services/quests/knowledge.cpp:2441"
       ],
       "confidence": "checked",
       "note": "dialogue-line knowledge held (a mid hook at DialogLineFound)"
@@ -309,7 +309,7 @@
         ]
       },
       "evidence": [
-        "native/services/quests/knowledge.cpp:2313"
+        "native/services/quests/knowledge.cpp:2409"
       ],
       "confidence": "checked",
       "note": "journal queries evaluated with the game's QueryEval (a read)"
@@ -334,11 +334,11 @@
             "players/KnowledgeQueuePush",
             "players/KnowledgeIndex"
           ],
-          "at": "native/services/quests/knowledge.cpp:2272-2297"
+          "at": "native/services/quests/knowledge.cpp:2368-2393"
         }
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:2272-2297"
+        "native/services/quests/knowledge.cpp:2368-2393"
       ],
       "confidence": "guess",
       "note": "the world's knowledge read and granted through the game's knowledge queue"
@@ -353,14 +353,14 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/quests/roster.cpp:493 NpcResource stride 136"
+          "native/services/quests/roster.cpp:499 NpcResource stride 136"
         ],
         "capabilities": [
           "quests.knowledge"
         ]
       },
       "evidence": [
-        "native/services/quests/roster.cpp:488-492"
+        "native/services/quests/roster.cpp:494-498"
       ],
       "confidence": "guess",
       "note": "the NPC registry's layout read (npcs, version, state); the NpcResource stride 136 is compiled in"
@@ -407,17 +407,17 @@
         {
           "symbol": "quests/NpcIsUnlocked",
           "mode": "steer",
-          "at": "native/services/quests/roster.cpp:589"
+          "at": "native/services/quests/roster.cpp:595"
         },
         {
           "symbol": "quests/NpcRegistrySetUnlocks",
           "mode": "steer",
-          "at": "native/services/quests/roster.cpp:590"
+          "at": "native/services/quests/roster.cpp:596"
         },
         {
           "symbol": "quests/NpcEvalUnlocks",
           "mode": "steer",
-          "at": "native/services/quests/roster.cpp:591"
+          "at": "native/services/quests/roster.cpp:597"
         }
       ],
       "writes": [
@@ -429,12 +429,12 @@
             "quests/NpcIsUnlocked",
             "quests/NpcFind"
           ],
-          "at": "native/services/quests/roster.cpp:589-591"
+          "at": "native/services/quests/roster.cpp:595-597"
         }
       ],
       "evidence": [
-        "native/services/quests/roster.cpp:495-505",
-        "native/services/quests/roster.cpp:589-591"
+        "native/services/quests/roster.cpp:501-511",
+        "native/services/quests/roster.cpp:595-597"
       ],
       "confidence": "checked",
       "note": "the roster's second page: NPC unlock functions hooked so Kiln's NPCs unlock"
@@ -582,7 +582,7 @@
             "quests/xplist.count",
             "quests/xplist.capacity"
           ],
-          "at": "native/services/quests/knowledge.cpp:546"
+          "at": "native/services/quests/knowledge.cpp:589"
         }
       ],
       "api": [
@@ -593,8 +593,8 @@
       "evidence": [
         "sigdb/symbols/server.d/dev32-knowledge-share.json:17-27",
         "sigdb/symbols/server.d/dev32-knowledge-share.json:89-100",
-        "native/services/quests/knowledge.cpp:508-565",
-        "native/services/quests/knowledge.cpp:592-603"
+        "native/services/quests/knowledge.cpp:543-608",
+        "native/services/quests/knowledge.cpp:635-646"
       ],
       "confidence": "checked",
       "note": "KnowledgeGrantOptions.SuppressExperience and KnowledgeCatchUpOptions.SuppressExperience; kiln.knowledge refuses them while the feature is off (t_submit, t_catchup_start)"
@@ -618,7 +618,7 @@
       "evidence": [
         "sigdb/symbols/server.d/dev32-knowledge-share.json:28-49",
         "sigdb/symbols/server.d/dev32-knowledge-share.json:101-110",
-        "native/services/quests/knowledge.cpp:2097-2123"
+        "native/services/quests/knowledge.cpp:2193-2219"
       ],
       "confidence": "checked",
       "note": "the static world and player knowledge maps' id lists (GameKnowledgeResource), read"
@@ -675,7 +675,7 @@
             "quests/KnowledgeApplyQueue",
             "quests/KnowledgeApplyOp"
           ],
-          "at": "native/services/quests/knowledge.cpp:748"
+          "at": "native/services/quests/knowledge.cpp:791"
         }
       ],
       "api": [
@@ -683,9 +683,9 @@
         "KnowledgeCatchUp"
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:656-745",
-        "native/services/quests/knowledge.cpp:2162-2181",
-        "native/services/quests/knowledge.cpp:2225-2238",
+        "native/services/quests/knowledge.cpp:699-788",
+        "native/services/quests/knowledge.cpp:2258-2277",
+        "native/services/quests/knowledge.cpp:2321-2334",
         "native/services/quests/share_core.h:1"
       ],
       "confidence": "checked",
@@ -710,7 +710,7 @@
         {
           "symbol": "quests/KnowledgeApplyPlayer",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:2417"
+          "at": "native/services/quests/knowledge.cpp:2532"
         }
       ],
       "writes": [
@@ -724,16 +724,16 @@
             "quests/xplist.count",
             "quests/xplist.capacity"
           ],
-          "at": "native/services/quests/knowledge.cpp:834"
+          "at": "native/services/quests/knowledge.cpp:908"
         }
       ],
       "api": [
         "KnowledgeScope.WithholdExperience"
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:774-805",
-        "native/services/quests/knowledge.cpp:2194-2222",
-        "native/services/quests/knowledge.cpp:2225-2238"
+        "native/services/quests/knowledge.cpp:817-848",
+        "native/services/quests/knowledge.cpp:2290-2318",
+        "native/services/quests/knowledge.cpp:2321-2334"
       ],
       "confidence": "checked",
       "note": "the detour is installed at the first non-empty WithholdExperience, not at load; a failed install turns the row off (faulted)"
@@ -755,12 +755,12 @@
         {
           "symbol": "quests/QuestReward",
           "mode": "observe",
-          "at": "native/services/quests/knowledge.cpp:2586"
+          "at": "native/services/quests/knowledge.cpp:2731"
         },
         {
           "symbol": "quests/QuestRewardPaid",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:2585"
+          "at": "native/services/quests/knowledge.cpp:2730"
         }
       ],
       "writes": [
@@ -773,7 +773,7 @@
             "quests/qreward.amount",
             "quests/qreward.stride"
           ],
-          "at": "native/services/quests/knowledge.cpp:927"
+          "at": "native/services/quests/knowledge.cpp:997"
         }
       ],
       "api": [
@@ -784,9 +784,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/dev32-kf-quest-xp.json:1-52",
-        "native/services/quests/knowledge.cpp:876-963",
-        "native/services/quests/knowledge.cpp:2537-2546",
-        "native/services/quests/knowledge.cpp:2583-2593"
+        "native/services/quests/knowledge.cpp:950-1033",
+        "native/services/quests/knowledge.cpp:2676-2691",
+        "native/services/quests/knowledge.cpp:2728-2738"
       ],
       "confidence": "checked",
       "note": "kiln.knowledge's hooks on trigger_quest_rewards' payment helper, installed at load; the entry ids of paid rewards go to kiln.progression for PlayerExperienceGainedEvent.QuestEntryId"
@@ -809,7 +809,7 @@
         {
           "symbol": "quests/QuestRewardPaid",
           "mode": "steer",
-          "at": "native/services/quests/knowledge.cpp:908"
+          "at": "native/services/quests/knowledge.cpp:978"
         }
       ],
       "writes": [
@@ -823,7 +823,7 @@
             "quests/qreward.amount",
             "quests/qreward.stride"
           ],
-          "at": "native/services/quests/knowledge.cpp:927"
+          "at": "native/services/quests/knowledge.cpp:997"
         }
       ],
       "api": [
@@ -832,9 +832,9 @@
         "PlayerExperienceGainedEvent.Withheld"
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp:876-963",
-        "native/services/quests/knowledge.cpp:2398-2416",
-        "native/services/quests/knowledge.cpp:2458-2462",
+        "native/services/quests/knowledge.cpp:950-1033",
+        "native/services/quests/knowledge.cpp:2508-2531",
+        "native/services/quests/knowledge.cpp:2585-2589",
         "native/services/players/progression.cpp:1330-1359"
       ],
       "confidence": "checked",

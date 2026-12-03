@@ -7,7 +7,9 @@
 //    the NPC's unlockRequirement. The 4,096 below is a guard against a damaged collection, not a capacity.
 //  - JournalRegistryResource through g38_journal::JournalRegistry (the quest array trigger_quest_rewards walks):
 //    "quest:0x<entryId>" -> the quest's "rewarded" player knowledge, ".step<n>.visible|.done" -> the step's queries.
-//  - GameKnowledgeQueryResourceDb through kiln.assets (the resource by GUID): "query:<name>" -> the named query.
+//  - GameKnowledgeQueryResourceDb through kiln.assets (the one resource of its type): "query:<name>" -> the named query.
+// Every layout is the running build's, by name (questbuild.h Layout, since 0.2.0-dev.32.14): a part that does not read
+// leaves its list empty, with the reason in the log and the service's reason.
 //  - "line:<template>/<init|option|transition|farewell><k>" through kiln.gamedata's template reflection, on demand.
 // Texts (quest names, dialogue) are loca tags: client data, not on a dedicated server.
 #include <algorithm>
@@ -23,6 +25,7 @@
 
 #include "knowledge_internal.h"
 #include "nlohmann/json.hpp"
+#include "questbuild.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_gamedata.h"
 
@@ -42,10 +45,16 @@ std::unordered_map<std::string, uint32_t> g_line_cache;     // lower-case "line:
 uintptr_t g_npcreg = 0;
 int64_t o_npcs = -1, o_npc_version = -1, o_npc_state = -1, o_journal = -1;
 
-// GameKnowledgeQueryResourceDb aacd27f0-25ad-42b6-9c8d-91dca8fcafd8 (keen::GameKnowledgeQueryResourceDb 0xe613a80a)
-constexpr uint8_t kQueryDbGuid[16] = {0xf0, 0x27, 0xcd, 0xaa, 0xad, 0x25, 0xb6, 0x42,
-                                      0x9c, 0x8d, 0x91, 0xdc, 0xa8, 0xfc, 0xaf, 0xd8};
-constexpr uint32_t kQueryDbType = 0xe613a80au;
+// The query db is the one resource of its type (the game looks it up by type: no code of the build names its GUID)
+constexpr const char* kQueryDbName = "keen::GameKnowledgeQueryResourceDb";
+// The API's query kinds are Kiln's (questbuild.h), the game's numbers are mapped by name (qb::decode_query)
+constexpr bool same(int a, int b) { return a == b; }
+static_assert(same(KILN_KNOW_CMP_GREATER, qb::kCmpGreater) && same(KILN_KNOW_CMP_LESS, qb::kCmpLess) &&
+              same(KILN_KNOW_CMP_EQUALS, qb::kCmpEquals) && same(KILN_KNOW_Q_EXTERN, qb::kQueryExtern) &&
+              same(KILN_KNOW_Q_BOOL, qb::kQueryBool) && same(KILN_KNOW_Q_COUNT, qb::kQueryCount) &&
+              same(KILN_KNOW_Q_FLAG, qb::kQueryFlag));
+// The largest element Kiln copies to read (a guard on the layout; the game's are 12 to 136 bytes)
+constexpr size_t kMaxElement = 512;
 
 std::string lower(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -65,16 +74,23 @@ bool read_string(uintptr_t field, std::string* out) {
     out->assign(n, '\0');
     return n == 0 || (base && copy_guarded(out->data(), reinterpret_cast<const void*>(base), n));
 }
-KilnKnowledgeQuery read_query(uintptr_t at) {
-    KilnKnowledgeQuery q{};
-    if (copy_guarded(&q, reinterpret_cast<const void*>(at), 11)) q.reserved = 0;
-    else q = KilnKnowledgeQuery{};
-    return q;
+}  // namespace
+
+KilnKnowledgeQuery game_query(uintptr_t at) {
+    const qb::Layout& L = qb::layout();
+    uint8_t raw[64] = {};
+    qb::Query k;
+    if (!L.query_ok() || L.query_size > sizeof raw || !copy_guarded(raw, reinterpret_cast<const void*>(at), L.query_size) ||
+        !qb::decode_query(L, raw, &k))
+        return KilnKnowledgeQuery{};
+    return KilnKnowledgeQuery{k.id, k.value, k.cmp, k.type, k.explicit_player, 0};
 }
+
+namespace {
 KilnKnowledgeName make_name(uint32_t cat, uint32_t index, const KilnKnowledgeQuery& q) {
     KilnKnowledgeName n{};
     n.size = sizeof n;
-    n.kind = q.type == 0 ? KILN_KNOW_NAME_QUERY : KILN_KNOW_NAME_KNOWLEDGE;
+    n.kind = q.type == KILN_KNOW_Q_EXTERN ? KILN_KNOW_NAME_QUERY : KILN_KNOW_NAME_KNOWLEDGE;
     n.id = q.id;
     n.catalog = cat;
     n.index = index;
@@ -88,9 +104,15 @@ void add_name(const std::string& name, const KilnKnowledgeName& n) {
 }
 
 void build_npcs(uintptr_t npcreg) {
+    if (!npcreg || o_npcs < 0) return;  // no NpcRegistry (its feature's reason stands): the layout is not asked
+    const qb::Layout& L = qb::layout();
+    if (!L.has(qb::kPartNpcs) || L.npc_size > kMaxElement) {
+        KW("catalog: no NPC roster: %s", L.refusal(qb::kPartNpcs).c_str());
+        return;
+    }
     uintptr_t field = 0, base = 0;
     uint32_t n = 0;
-    if (!npcreg || o_npcs < 0 || !rd(npcreg + o_npcs, &field) || !field || !blob(field, &base, &n) || !base) return;
+    if (!rd(npcreg + o_npcs, &field) || !field || !blob(field + L.npcs_array, &base, &n) || !base) return;
     if (n > 4096) {  // a corruption guard, never a capacity: named, not an empty roster that looks fine
         static uint32_t said = 0;
         if (said != n) {
@@ -101,20 +123,20 @@ void build_npcs(uintptr_t npcreg) {
         }
         return;
     }
+    std::vector<uint8_t> raw(L.npc_size);
     for (uint32_t i = 0; i < n; ++i) {
-        const uintptr_t e = base + i * 136u;
+        const uintptr_t e = base + uint64_t{i} * L.npc_size;
         CatNpc c;
         c.npc.size = sizeof c.npc;
-        uint8_t raw[0x28] = {};
-        if (!copy_guarded(raw, reinterpret_cast<const void*>(e), sizeof raw)) break;
-        std::memcpy(&c.npc.npc_id, raw + 0, 4);
-        std::memcpy(&c.npc.name, raw + 4, 4);
-        c.npc.crafting_assistant = raw[8];
-        c.npc.unlock = read_query(e + 0x10);
-        std::memcpy(&c.npc.workshop, raw + 0x1c, 4);
-        std::memcpy(&c.npc.item, raw + 0x24, 4);
+        if (!copy_guarded(raw.data(), reinterpret_cast<const void*>(e), raw.size())) break;
+        std::memcpy(&c.npc.npc_id, raw.data() + L.npc_id, 4);
+        std::memcpy(&c.npc.name, raw.data() + L.npc_name, 4);
+        c.npc.crafting_assistant = raw[L.npc_assistant];
+        c.npc.unlock = game_query(e + L.npc_unlock);
+        std::memcpy(&c.npc.workshop, raw.data() + L.npc_workshop, 4);
+        std::memcpy(&c.npc.item, raw.data() + L.npc_item, 4);
         c.npc.unlocked = 0xff;
-        read_string(e + 0x80, &c.name);
+        read_string(e + L.npc_debug_name, &c.name);
         if (c.name.empty()) c.name = hex8(c.npc.npc_id);
         if (c.npc.unlock.id) {
             const KilnKnowledgeName kn = make_name(KILN_KNOW_CAT_NPCS, i, c.npc.unlock);
@@ -127,62 +149,65 @@ void build_npcs(uintptr_t npcreg) {
 }
 
 void build_journal(uintptr_t journal) {
+    if (!journal || o_journal < 0) return;  // no JournalRegistry (its feature's reason stands): the layout is not asked
+    const qb::Layout& L = qb::layout();
+    if (!L.has(qb::kPartJournal) || L.quest_size > kMaxElement || L.step_size > kMaxElement || L.reward_size > kMaxElement) {
+        KW("catalog: no journal: %s", L.refusal(qb::kPartJournal).c_str());
+        return;
+    }
     uintptr_t field = 0, base = 0;
     uint32_t n = 0;
-    if (!journal || o_journal < 0 || !rd(journal + o_journal, &field) || !field || !blob(field, &base, &n) || !base ||
-        n > 4096)
+    if (!rd(journal + o_journal, &field) || !field || !blob(field + L.journal_quests, &base, &n) || !base || n > 4096)
         return;
+    std::vector<uint8_t> raw(L.quest_size), sr(L.step_size), rr(L.reward_size);
     for (uint32_t i = 0; i < n; ++i) {
-        const uintptr_t e = base + i * 44u;
-        uint8_t raw[44] = {};
-        if (!copy_guarded(raw, reinterpret_cast<const void*>(e), sizeof raw)) break;
+        const uintptr_t e = base + uint64_t{i} * L.quest_size;
+        if (!copy_guarded(raw.data(), reinterpret_cast<const void*>(e), raw.size())) break;
         CatQuest q;
         KilnJournalQuest& j = q.quest;
         j.size = sizeof j;
-        std::memcpy(&j.entry_id, raw + 0, 4);
-        std::memcpy(&j.name, raw + 8, 4);
-        std::memcpy(&j.priority, raw + 0x10, 4);
-        j.tutorial = raw[0x14];
-        j.source = raw[0x20];
-        j.type = raw[0x21];
-        j.main = raw[0x22];
-        j.all_players = raw[0x23];
+        std::memcpy(&j.entry_id, raw.data() + L.quest_entry_id, 4);
+        std::memcpy(&j.name, raw.data() + L.quest_name, 4);
+        std::memcpy(&j.priority, raw.data() + L.quest_priority, 4);
+        j.tutorial = raw[L.quest_tutorial];
+        j.source = raw[L.quest_source];
+        j.type = raw[L.quest_type];
+        j.main = raw[L.quest_main];
+        j.all_players = raw[L.quest_all_players];
         uintptr_t eb = 0, rb = 0;
         uint32_t en = 0, rn = 0;
-        if (blob(e + 0x18, &eb, &en) && eb && en < 256) {
+        if (blob(e + L.quest_entries, &eb, &en) && eb && en < 256) {
             for (uint32_t k = 0; k < en; ++k) {
-                const uintptr_t s = eb + k * 72u;
-                uint8_t sr[72] = {};
-                if (!copy_guarded(sr, reinterpret_cast<const void*>(s), sizeof sr)) break;
+                const uintptr_t s = eb + uint64_t{k} * L.step_size;
+                if (!copy_guarded(sr.data(), reinterpret_cast<const void*>(s), sr.size())) break;
                 KilnJournalStep st{};
                 st.size = sizeof st;
-                std::memcpy(&st.entry_id, sr + 0, 4);
-                std::memcpy(&st.name, sr + 4, 4);
-                std::memcpy(&st.text, sr + 8, 4);
-                std::memcpy(&st.map_marker, sr + 0xc, 4);
-                st.visible = read_query(s + 0x10);
-                st.done = read_query(s + 0x1c);
+                std::memcpy(&st.entry_id, sr.data() + L.step_entry_id, 4);
+                std::memcpy(&st.name, sr.data() + L.step_name, 4);
+                std::memcpy(&st.text, sr.data() + L.step_text, 4);
+                std::memcpy(&st.map_marker, sr.data() + L.step_marker, 4);
+                st.visible = game_query(s + L.step_visible);
+                st.done = game_query(s + L.step_done);
                 uintptr_t pb = 0;
                 uint32_t pn = 0;
-                if (blob(s + 0x28, &pb, &pn)) st.progress_steps = pn;
-                std::memcpy(&st.item_icon, sr + 0x40, 4);
-                st.recommended_level = sr[0x44];
+                if (blob(s + L.step_progress, &pb, &pn)) st.progress_steps = pn;
+                std::memcpy(&st.item_icon, sr.data() + L.step_icon, 4);
+                st.recommended_level = sr[L.step_level];
                 q.steps.push_back(st);
             }
         }
         j.steps = static_cast<uint32_t>(q.steps.size());
-        if (blob(e + 0x24, &rb, &rn) && rb && rn < 256) {
+        if (blob(e + L.quest_rewards, &rb, &rn) && rb && rn < 256) {
             j.rewards = rn;
             for (uint32_t k = 0; k < rn && k < 4; ++k) {
-                uint8_t rr[24] = {};
-                if (!copy_guarded(rr, reinterpret_cast<const void*>(rb + k * 24u), sizeof rr)) break;
-                std::memcpy(&j.reward_item[k], rr + 0x10, 4);
-                std::memcpy(&j.reward_xp[k], rr + 0x14, 4);
+                if (!copy_guarded(rr.data(), reinterpret_cast<const void*>(rb + uint64_t{k} * L.reward_size), rr.size())) break;
+                std::memcpy(&j.reward_item[k], rr.data() + L.reward_item, 4);
+                std::memcpy(&j.reward_xp[k], rr.data() + L.reward_xp, 4);
             }
         }
         const std::string qn = "quest:" + hex8(j.entry_id);
         add_name(qn, make_name(KILN_KNOW_CAT_QUESTS, i,
-                               KilnKnowledgeQuery{j.entry_id, 1, 2 /*EQUALS*/, 1 /*BOOL*/, 1 /*player*/, 0}));
+                               KilnKnowledgeQuery{j.entry_id, 1, KILN_KNOW_CMP_EQUALS, KILN_KNOW_Q_BOOL, 1 /*player*/, 0}));
         for (size_t k = 0; k < q.steps.size(); ++k) {
             const KilnJournalStep& st = q.steps[k];
             char suffix[48];
@@ -209,30 +234,44 @@ void build_queries() {
         KW("catalog: kiln.assets (resource_data) is not available: no query names");
         return;
     }
-    KilnAssetKey key{};
-    std::memcpy(key.guid, kQueryDbGuid, 16);
-    key.type = kQueryDbType;
+    const qb::Layout& L = qb::layout();
+    if (!L.has(qb::kPartQueries) || L.qres_size > kMaxElement) {
+        KW("catalog: no query names: %s", L.refusal(qb::kPartQueries).c_str());
+        return;
+    }
+    if (!A->resource_list) {
+        KW("catalog: kiln.assets (resource_list) is not available: no query names");
+        return;
+    }
+    // the one GameKnowledgeQueryResourceDb: none, or more than one (which is the game's?), and no query is named
+    const uint32_t type = qb::fnv1a(kQueryDbName, std::strlen(kQueryDbName));
+    KilnAssetKey keys[2] = {};
+    size_t dbs = 0;
+    if (A->resource_list(type, keys, 2, &dbs) != KILN_OK || dbs != 1) {
+        KW("catalog: %zu %s resources (one expected): no query names", dbs, kQueryDbName);
+        return;
+    }
     const void* p = nullptr;
     size_t len = 0;
-    if (A->resource_data(&key, &p, &len) != KILN_OK || !p || len < 44) {
-        KW("catalog: GameKnowledgeQueryResourceDb aacd27f0-... is not loaded: no query names");
+    if (A->resource_data(&keys[0], &p, &len) != KILN_OK || !p || len < L.qdb_queries + L.blob_count + sizeof(uint32_t)) {
+        KW("catalog: %s is not loaded: no query names", kQueryDbName);
         return;
     }
     const uintptr_t res = reinterpret_cast<uintptr_t>(p);
     uintptr_t base = 0;
     uint32_t n = 0;
-    if (!blob(res + 0x10, &base, &n) || !base || n > 100000) return;
+    if (!blob(res + L.qdb_queries, &base, &n) || !base || n > 100000) return;
+    std::vector<uint8_t> raw(L.qres_size);
     for (uint32_t i = 0; i < n; ++i) {
-        const uintptr_t e = base + i * 48u;
-        uint8_t raw[48] = {};
-        if (e + 48 > res + len || !copy_guarded(raw, reinterpret_cast<const void*>(e), sizeof raw)) break;
+        const uintptr_t e = base + uint64_t{i} * L.qres_size;
+        if (e + L.qres_size > res + len || !copy_guarded(raw.data(), reinterpret_cast<const void*>(e), raw.size())) break;
         CatQuery q;
-        std::memcpy(&q.id, raw + 8, 4);
-        std::memcpy(&q.index, raw + 0xc, 4);
-        q.type = raw[0x10];
-        q.player = raw[0x11];
-        std::memcpy(&q.knowledge, raw + 0x20, 4);
-        read_string(e, &q.name);
+        std::memcpy(&q.id, raw.data() + L.qres_id, 4);
+        std::memcpy(&q.index, raw.data() + L.qres_index, 4);
+        q.type = raw[L.qres_type];
+        q.player = raw[L.qres_player];
+        std::memcpy(&q.knowledge, raw.data() + L.qres_knowledge, 4);
+        read_string(e + L.qres_name, &q.name);
         if (!q.id) continue;
         g_query_by_id.emplace(q.id, g_queries.size());
         if (!q.name.empty()) {
@@ -242,7 +281,7 @@ void build_queries() {
             kn.id = q.id;
             kn.catalog = KILN_KNOW_CAT_QUERIES;
             kn.index = static_cast<uint32_t>(g_queries.size());
-            kn.query = KilnKnowledgeQuery{q.id, 0, 2 /*EQUALS*/, 0 /*EXTERN*/, 0, 0};
+            kn.query = KilnKnowledgeQuery{q.id, 0, KILN_KNOW_CMP_EQUALS, KILN_KNOW_Q_EXTERN, 0, 0};
             add_name("query:" + q.name, kn);
         }
         g_queries.push_back(std::move(q));
@@ -252,6 +291,7 @@ void build_queries() {
 }  // namespace
 
 void catalog_build(uintptr_t npcreg, uintptr_t journal) {
+    ensure_layout();  // read at on_ready already; a no-op then
     std::lock_guard lock(g_cat_mu);
     if (g_ready) return;
     if (o_npcs < 0) {
@@ -450,22 +490,20 @@ bool catalog_resolve_line(const std::string& name, uint32_t* out_id) {
     return id != 0;
 }
 
-// Where the registry's GameKnowledgeResource comes from: the resource service's resident copy of cb1eeb8b-... (what
-// kiln.assets serves and overrides) or something else. Decides how mod knowledge objects can be added (docs).
+// Where the registry's GameKnowledgeResource comes from: the resource service's resident copy of the one resource of
+// its type (what kiln.assets serves and overrides) or something else. Decides how mod knowledge objects can be added (docs).
 std::string knowledge_resource_origin(uintptr_t res) {
     const auto* A = static_cast<const KilnAssetsApi*>(g_api->service(kstr(KILN_ASSETS_SERVICE), 1));
-    if (!A || A->header.size < sizeof(KilnAssetsApi) || !A->resource_data) return "kiln.assets not available";
-    // GameKnowledgeResource cb1eeb8b-f58a-4785-bf0f-6dd5437e9a5b (keen::GameKnowledgeResource 0xbc47511c)
-    static constexpr uint8_t guid[16] = {0x8b, 0xeb, 0x1e, 0xcb, 0x8a, 0xf5, 0x85, 0x47,
-                                         0xbf, 0x0f, 0x6d, 0xd5, 0x43, 0x7e, 0x9a, 0x5b};
-    KilnAssetKey key{};
-    std::memcpy(key.guid, guid, 16);
-    key.type = 0xbc47511cu;
+    if (!A || A->header.size < sizeof(KilnAssetsApi) || !A->resource_data || !A->resource_list) return "kiln.assets not available";
+    KilnAssetKey keys[2] = {};
+    size_t count = 0;
+    if (A->resource_list(qb::kTypeKnowledge, keys, 2, &count) != KILN_OK || count != 1)
+        return "the resource service has " + std::to_string(count) + " GameKnowledgeResource resources (one expected)";
     const void* p = nullptr;
     size_t len = 0;
-    if (A->resource_data(&key, &p, &len) != KILN_OK || !p) return "the resource service has no GameKnowledgeResource cb1eeb8b";
+    if (A->resource_data(&keys[0], &p, &len) != KILN_OK || !p) return "the resource service's GameKnowledgeResource is not loaded";
     char b[160];
-    std::snprintf(b, sizeof b, "%s the resource service's copy of cb1eeb8b (%p, %zu bytes)",
+    std::snprintf(b, sizeof b, "%s the resource service's GameKnowledgeResource (%p, %zu bytes)",
                   reinterpret_cast<uintptr_t>(p) == res ? "is" : "is NOT", p, len);
     return b;
 }

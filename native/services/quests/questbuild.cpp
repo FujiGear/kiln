@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -64,6 +65,15 @@ uint8_t query_type(const Layout& L, uint8_t kind) {
 }
 uint8_t compare_op(const Layout& L, uint8_t kind) {
     return kind == kCmpLess ? L.cmp_less : kind == kCmpEquals ? L.cmp_equals : L.cmp_greater;
+}
+// the build's numbers -> Kiln's kinds (put_query's inverse); false for a number with none of the names
+bool kind_of(uint8_t v, std::initializer_list<std::pair<uint8_t, uint8_t>> names, uint8_t* kind) {
+    for (const auto& [game, kiln] : names)
+        if (v == game) {
+            *kind = kiln;
+            return true;
+        }
+    return false;
 }
 void put_query(const Layout& L, uint8_t* p, const Query& q) {
     std::memset(p, 0, L.query_size);
@@ -467,6 +477,26 @@ const Layout& layout() {
     return l ? *l : none;
 }
 
+bool decode_query(const Layout& L, const uint8_t* p, Query* out) {
+    if (!L.query_ok() || !p) return false;
+    Query q;
+    q.id = rd32(p + L.q_id);
+    q.value = rd32(p + L.q_value);
+    q.explicit_player = p[L.q_explicit];
+    if (!kind_of(p[L.q_cmp], {{L.cmp_greater, kCmpGreater}, {L.cmp_less, kCmpLess}, {L.cmp_equals, kCmpEquals}}, &q.cmp) ||
+        !kind_of(p[L.q_type], {{L.qt_extern, kQueryExtern}, {L.qt_bool, kQueryBool}, {L.qt_count, kQueryCount}, {L.qt_flag, kQueryFlag}},
+                 &q.type))
+        return false;
+    *out = q;
+    return true;
+}
+
+bool encode_query(const Layout& L, const Query& q, uint8_t* out, size_t cap) {
+    if (!L.query_ok() || !out || L.query_size > cap || q.cmp > kCmpEquals || q.type > kQueryFlag) return false;
+    put_query(L, out, q);
+    return true;
+}
+
 // ---- knowledge -----------------------------------------------------------------------------------------------------
 namespace {
 struct MapView {
@@ -741,6 +771,24 @@ uint32_t npc_count(const uint8_t* res, size_t len) {
     size_t at = 0;
     uint32_t n = 0;
     return npc_array(L, res, len, &at, &n) ? n : 0;
+}
+
+bool npc_unlock_by_name(const uint8_t* res, size_t len, const std::string& debug_name, uint32_t* out) {
+    const Layout& L = layout();
+    size_t at = 0;
+    uint32_t n = 0;
+    if (!npc_array(L, res, len, &at, &n)) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        const size_t e = at + size_t{i} * L.npc_size;
+        size_t name = 0;
+        uint32_t chars = 0;
+        if (!arr(L, res, len, e + L.npc_debug_name, &name, &chars) || name + uint64_t{chars} > len) continue;
+        if (chars && debug_name == std::string(reinterpret_cast<const char*>(res + name), chars)) {
+            *out = rd32(res + e + L.npc_unlock + L.q_id);
+            return *out != 0;
+        }
+    }
+    return false;
 }
 
 std::vector<uint32_t> npc_ids(const uint8_t* res, size_t len) {

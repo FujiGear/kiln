@@ -168,6 +168,57 @@ void enum_numbers_by_name() {
         CHECK(knowledge_find(out.data(), out.size(), false, 1) != nullptr);
     }
 }
+// A query in the game's data back in Kiln's kinds, by name; a number with no name is refused, not guessed.
+void queries_by_name() {
+    LayoutSource renumbered = quest_fixture::source();
+    auto value = renumbered.value;
+    renumbered.value = [value](std::string_view t, std::string_view n) -> int64_t {
+        const int64_t v = value(t, n);
+        return t == "keen::CompareOperator" ? 2 - v : t == "keen::KnowledgeQueryDataType" ? v + 8 : v;
+    };
+    Layout l;
+    CHECK(resolve_layout(renumbered, &l));
+    uint8_t raw[16] = {};
+    std::memcpy(raw + l.q_id, "\x34\x12\x00\x00", 4);
+    raw[l.q_value] = 5;
+    raw[l.q_cmp] = l.cmp_equals;  // 0 on this "build"
+    raw[l.q_type] = l.qt_count;   // 10
+    raw[l.q_explicit] = 1;
+    Query q;
+    CHECK(decode_query(l, raw, &q) && q.id == 0x1234 && q.value == 5 && q.cmp == kCmpEquals && q.type == kQueryCount &&
+          q.explicit_player == 1);
+    raw[l.q_type] = 2;  // the fixture's SimpleCount: no name on this build
+    CHECK(!decode_query(l, raw, &q));
+    Layout off;
+    resolve_layout(quest_fixture::source("keen::KnowledgeQueryData.compareOperator"), &off);
+    CHECK(!off.query_ok() && !decode_query(off, raw, &q));
+}
+
+// "npc:<debugName>.unlock": the entry's unlockRequirement id, read with the layout; off, no name resolves.
+void npc_unlock_names() {
+    Layout l;
+    CHECK(resolve_layout(quest_fixture::source(), &l));
+    set_layout(l);
+    Bytes b(8 + l.npc_size);
+    put32(b, l.npcs_array, 8 - l.npcs_array);
+    put32(b, l.npcs_array + l.blob_count, 1);
+    const size_t e = 8;
+    put32(b, e + l.npc_id, 77);
+    put32(b, e + l.npc_unlock + l.q_id, 0xabc);
+    const size_t name = b.size();
+    b.insert(b.end(), {'F', 'i', 's', 'h', 'e', 'r'});
+    put32(b, e + l.npc_debug_name, static_cast<uint32_t>(name - (e + l.npc_debug_name)));
+    put32(b, e + l.npc_debug_name + l.blob_count, 6);
+    uint32_t id = 0;
+    CHECK(npc_unlock_by_name(b.data(), b.size(), "Fisher", &id) && id == 0xabc);
+    CHECK(!npc_unlock_by_name(b.data(), b.size(), "Nobody", &id));
+    CHECK(!npc_unlock_by_name(b.data(), b.size() - 1, "Fisher", &id));  // the name runs past the resource
+    Layout off;
+    resolve_layout(quest_fixture::source("keen::NpcResource.unlockRequirement"), &off);
+    set_layout(off);
+    CHECK(!npc_unlock_by_name(b.data(), b.size(), "Fisher", &id));
+    set_layout(l);
+}
 }  // namespace
 
 int main() {
@@ -176,6 +227,8 @@ int main() {
     shapes_off();
     fixture_values();
     enum_numbers_by_name();
+    queries_by_name();
+    npc_unlock_names();
     std::printf("quest_layout_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

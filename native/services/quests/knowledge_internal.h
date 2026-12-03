@@ -35,6 +35,9 @@ bool rd(uintptr_t a, T* out) {
 bool blob(uintptr_t field, uintptr_t* base, uint32_t* count);
 // The game's quest layouts (questbuild.h qb::layout()), read once all services are loaded (native_pack.cpp).
 void ensure_layout();
+// A keen::KnowledgeQueryData in game memory as the API's query: its fields and the game's numbers by name (questbuild.h
+// decode_query); all zero when the layout does not read, the memory faults or a number has no name (catalog.cpp).
+KilnKnowledgeQuery game_query(uintptr_t at);
 
 // ---- catalog (catalog.cpp): names, NPC roster, journal, query db; built on the tick thread at the world's first step.
 struct CatNpc {
