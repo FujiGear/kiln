@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-11-11, Kiln 0.2.0-dev+20261112.68988ae, policy any, standard lab save copied fresh for each group, one group per boot (or per run of boots): the running core resolved sigdb 447/447 symbols (355 defined, 92 captured), 542/542 constants (493 defined, 49 captured) and 146/146 features, each to the same value as the offline resolve (compared per name from sigdb-report.json); base world 24/0, players 30/0, chat+time 50/0, hooks 17/0, content 33/0, newcontent 24/0; api 74/0; settings 70/0; items 95/0 (kiln.items self-test on); combat 203/0 (watch-all); spawn 57/0 over 3 boots; gameplay 48/0; creatures 63/0; assets 17/0; rules 53/0; pacing 21/0; types 32/0 + types-peer 8/0; progression 45/0 (no player); net 168/0 with nettest 95 PASS, 0 FAIL; quests 188/0 over 3 boots; skills 124/0 over 2 boots; characters 53/0 over 3 boots; gamedata 71/0 over 2 boots (reload, restart); saves 54/0 over 8 boots (SIGINT, kill -9 x3, restore, game backup); build 79/0 over 4 boots; placeholder 34/0 over 4 boots (kill -9). Failing, so their names stay static: abilities 70/3, 70/3, 71/2 over three runs (the bow shot is refused by the core's PlaySequence guard every time, the Greet emote ran 73/66/79 steps of the 80 the test wants, the staff cast 38/35 then passed, the PC under heavy load); npcai 25/6 twice (force ready unavailable on four spawned creatures, the peacekeeper's relations not applied). Not run: emf (its probe needs third-party EMF mods). Levels: lab 1093 names in 24 services, static 42 (abilities, npcai, emf). With this record under verified-only: build verified, SimStep hooked, every server service loaded (27; audio, screen, ui and vfx skipped as client-only), 0 error lines.",
   "declared": {
-    "symbols": 1008,
-    "constants": 1058,
-    "features": 260
+    "symbols": 1016,
+    "constants": 1063,
+    "features": 261
   },
   "features": {
     "abilities.attributes": true,
@@ -191,6 +191,7 @@
     "routines.keep_home": true,
     "rules.active_altar_placement": false,
     "rules.active_altar_removal": false,
+    "rules.base_count": true,
     "rules.consume": true,
     "rules.consume_buff": true,
     "rules.costs": true,
@@ -737,6 +738,11 @@
     "rules/AltarPlacementFinal": "0x9fd9f",
     "rules/AmmoConsumed": "0x42665",
     "rules/ApplyMaterials": "0x22d480",
+    "rules/BaseCount": "0xf9110",
+    "rules/BaseCountReserved": "0x208df0",
+    "rules/BaseCountReset": "0xf9330",
+    "rules/BaseLimitCursor": "0x9e98b",
+    "rules/BaseLimitFn": "0x93dea0",
     "rules/BuffConsumed": "0x76189",
     "rules/CostConsumed": "0x41255",
     "rules/CurrentEntityId": "0x65b870",
@@ -1612,6 +1618,11 @@
     "routines/state.count": "0x12",
     "routines/time.now": "0x48",
     "rules/altar.outer_locals": "0x140",
+    "rules/basecount.abandoned": "0x28",
+    "rules/basecount.count": "0x1c",
+    "rules/basecount.highest": "0x20",
+    "rules/basecount.level": "0x14",
+    "rules/basecount.slots": "0x10",
     "rules/collider.enabled": "0x5",
     "rules/collider.results_set": "0x50",
     "rules/cursor.actor": "0xf8",
@@ -4473,6 +4484,31 @@
         "rules/altar.removal_result": "not captured: no pattern that captures it matched",
         "rules/altar.removal_zones": "not captured: no pattern that captures it matched",
         "rules/altar.zones": "not captured: no pattern that captures it matched"
+      }
+    },
+    "rules-base-count": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@rules/BaseCountReserved.body": "static",
+        "@rules/BaseLimit.place": "static",
+        "@rules/BaseLimit.reclaim": "static",
+        "rules/BaseCount": "static",
+        "rules/BaseCountReserved": "static",
+        "rules/BaseCountReset": "static",
+        "rules/BaseLimitCursor": "static",
+        "rules/BaseLimitFn": "static"
+      },
+      "constants": {
+        "rules/basecount.abandoned": "static",
+        "rules/basecount.count": "static",
+        "rules/basecount.highest": "static",
+        "rules/basecount.level": "static",
+        "rules/basecount.slots": "static"
+      },
+      "features": {
+        "rules.base_count": "static"
       }
     },
     "saves": {

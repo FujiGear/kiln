@@ -8,9 +8,9 @@
   "verified": true,
   "note": "Server 27094742 (Steam build of 2026-12-02 16:15 UTC, game version 8d78244d, a hotfix of 27054986): sigport port from 27054986 plus per-build strategies for world/StepPrograms, abilities/ParallelAffinity and events/PlayerMaskTest (gu-27094742). Verified by lab gu-27094742 on the anonymous SteamCMD copy (policy any, the 32.13 release Kiln with this tree's sigdb): 985/986 symbols and 1022/1022 constants resolved, SimStep hooked, the 11 self-test mods' summaries identical to a 27054986 baseline on the same Kiln, a lab bot joined, played and left. Off on this exe for want of per-build data or approvals, not sigdb: registry rows (no regmap record yet), kiln.engine readers and world ecs/named reads and writes (no engine profile), tools actions, filtered terrain and material lookup (exact-build lists), tool wear (no approved frames), the markers catalog's map pair.",
   "declared": {
-    "symbols": 1008,
-    "constants": 1058,
-    "features": 260
+    "symbols": 1016,
+    "constants": 1063,
+    "features": 261
   },
   "features": {
     "abilities.attributes": true,
@@ -190,6 +190,7 @@
     "routines.keep_home": true,
     "rules.active_altar_placement": true,
     "rules.active_altar_removal": true,
+    "rules.base_count": true,
     "rules.consume": true,
     "rules.consume_buff": true,
     "rules.costs": true,
@@ -740,6 +741,11 @@
     "rules/AltarRemovalLayout": "0x9c653",
     "rules/AmmoConsumed": "0x4348d",
     "rules/ApplyMaterials": "0x230ea0",
+    "rules/BaseCount": "0xfb040",
+    "rules/BaseCountReserved": "0x20c960",
+    "rules/BaseCountReset": "0xfb260",
+    "rules/BaseLimitCursor": "0x9fdd8",
+    "rules/BaseLimitFn": "0x94f740",
     "rules/BuffConsumed": "0x770fb",
     "rules/CostConsumed": "0x4207d",
     "rules/CurrentEntityId": "0x65f620",
@@ -1628,6 +1634,11 @@
     "rules/altar.removal_result": "0xe8",
     "rules/altar.removal_zones": "0x188",
     "rules/altar.zones": "0x188",
+    "rules/basecount.abandoned": "0x28",
+    "rules/basecount.count": "0x1c",
+    "rules/basecount.highest": "0x20",
+    "rules/basecount.level": "0x14",
+    "rules/basecount.slots": "0x10",
     "rules/collider.enabled": "0x5",
     "rules/collider.results_set": "0x50",
     "rules/cursor.actor": "0xf8",
@@ -4462,6 +4473,31 @@
         "rules.shroud": "static",
         "rules.storage": "static",
         "rules.zone": "static"
+      }
+    },
+    "rules-base-count": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@rules/BaseCountReserved.body": "static",
+        "@rules/BaseLimit.place": "static",
+        "@rules/BaseLimit.reclaim": "static",
+        "rules/BaseCount": "static",
+        "rules/BaseCountReserved": "static",
+        "rules/BaseCountReset": "static",
+        "rules/BaseLimitCursor": "static",
+        "rules/BaseLimitFn": "static"
+      },
+      "constants": {
+        "rules/basecount.abandoned": "static",
+        "rules/basecount.count": "static",
+        "rules/basecount.highest": "static",
+        "rules/basecount.level": "static",
+        "rules/basecount.slots": "static"
+      },
+      "features": {
+        "rules.base_count": "static"
       }
     },
     "saves": {

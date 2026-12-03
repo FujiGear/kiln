@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "symbols": 1726,
+    "constants": 1772,
+    "features": 404
   },
   "features": {
     "abilities.attributes": true,
@@ -263,6 +263,7 @@
     "routines.keep_home": true,
     "rules.active_altar_placement": true,
     "rules.active_altar_removal": true,
+    "rules.base_count": true,
     "rules.camera_check": true,
     "rules.consume": true,
     "rules.consume_buff": true,
@@ -1076,6 +1077,11 @@
     "rules/AltarRemovalLayout": "0x291473",
     "rules/AmmoConsumed": "0x22783d",
     "rules/ApplyMaterials": "0x49bad0",
+    "rules/BaseCount": "0x33d500",
+    "rules/BaseCountReserved": "0x4762a0",
+    "rules/BaseCountReset": "0x33d720",
+    "rules/BaseLimitCursor": "0x29d798",
+    "rules/BaseLimitFn": "0xeb77e0",
     "rules/BuffConsumed": "0x26554b",
     "rules/CostConsumed": "0x22642d",
     "rules/CurrentEntityId": "0x9c63d0",
@@ -2579,6 +2585,11 @@
     "rules/altar.removal_result": "0xe8",
     "rules/altar.removal_zones": "0x198",
     "rules/altar.zones": "0x198",
+    "rules/basecount.abandoned": "0x28",
+    "rules/basecount.count": "0x1c",
+    "rules/basecount.highest": "0x20",
+    "rules/basecount.level": "0x14",
+    "rules/basecount.slots": "0x10",
     "rules/client.cam.distance": "0x14a4",
     "rules/client.cam.obj": "0x5c8",
     "rules/client.cam.offset": "0x148c",
@@ -7131,6 +7142,31 @@
         "rules.shroud": "static",
         "rules.storage": "static",
         "rules.zone": "static"
+      }
+    },
+    "rules-base-count": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@rules/BaseCountReserved.body": "static",
+        "@rules/BaseLimit.place": "static",
+        "@rules/BaseLimit.reclaim": "static",
+        "rules/BaseCount": "static",
+        "rules/BaseCountReserved": "static",
+        "rules/BaseCountReset": "static",
+        "rules/BaseLimitCursor": "static",
+        "rules/BaseLimitFn": "static"
+      },
+      "constants": {
+        "rules/basecount.abandoned": "static",
+        "rules/basecount.count": "static",
+        "rules/basecount.highest": "static",
+        "rules/basecount.level": "static",
+        "rules/basecount.slots": "static"
+      },
+      "features": {
+        "rules.base_count": "static"
       }
     },
     "saves": {
