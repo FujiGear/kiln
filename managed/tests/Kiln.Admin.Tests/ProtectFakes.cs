@@ -86,6 +86,34 @@ internal sealed class BaseWorldFake : IBaseWorld
             min, max, 0, 0, 1, 0);
 }
 
+/// <summary>Kiln's base members (Kiln.BaseMembers) as Kiln.Admin writes them: what it holds per altar, the writes made.</summary>
+internal sealed class BaseMembersFake : IBaseMembers
+{
+    public bool Available { get; set; } = true;
+    public readonly Dictionary<string, (ulong Owner, IReadOnlyList<ulong> Members, bool Kept)> Records = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Set: every write is refused with this reason.</summary>
+    public string? Refuse;
+    public int Writes;
+
+    public (ulong Owner, IReadOnlyList<ulong> Members, bool Kept)? Get(string altar) => Records.TryGetValue(altar, out var r) ? r : null;
+
+    public string? Set(string altar, IReadOnlyList<ulong> members)
+    {
+        Writes++;
+        if (Refuse is { } why) return why;
+        Records[altar] = (0, members.ToArray(), false);
+        return null;
+    }
+
+    public string? Remove(string altar)
+    {
+        Writes++;
+        if (Refuse is { } why) return why;
+        Records.Remove(altar);
+        return null;
+    }
+}
+
 internal sealed class ObjectFake(ProtectedObject value, uint id) : IAdminObject
 {
     public ProtectedObject Object { get; private set; } = value;
