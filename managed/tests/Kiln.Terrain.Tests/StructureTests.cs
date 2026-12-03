@@ -409,6 +409,29 @@ public sealed class StructureTests : IDisposable
     }
 
     [Fact]
+    public void The_row_waits_while_an_input_is_pending_or_not_reported_and_is_decided_once_every_input_is()
+    {
+        string[] needs = ["kiln.build", "build.write", "build.persist", "kiln.saves", "kiln.gamedata"];
+        var rows = needs.ToDictionary(n => n, n => new Capability(n, CapabilityState.Available, CapabilityReason.None, "", "core"));
+        Capability Get(string n) => rows.TryGetValue(n, out var c) ? c : new Capability(n, CapabilityState.Unavailable, CapabilityReason.Unknown, "no row", "");
+
+        Assert.Equal(StructureRowState.On, StructureRow.Decide(needs, Get));
+
+        // the first service tick can come before an input is decided: that is no reason to stay off for the session
+        rows["build.persist"] = new Capability("build.persist", CapabilityState.Pending, CapabilityReason.Session, "", "sigdb");
+        Assert.Equal(StructureRowState.Waiting, StructureRow.Decide(needs, Get));
+        rows.Remove("build.persist");  // not reported yet
+        Assert.Equal(StructureRowState.Waiting, StructureRow.Decide(needs, Get));
+        rows["build.persist"] = new Capability("build.persist", CapabilityState.Available, CapabilityReason.None, "", "sigdb");
+        Assert.Equal(StructureRowState.On, StructureRow.Decide(needs, Get));  // decided on a later tick
+
+        // an input that is off for good decides it off, also while another still waits
+        rows["kiln.saves"] = new Capability("kiln.saves", CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "", "core");
+        rows["kiln.gamedata"] = new Capability("kiln.gamedata", CapabilityState.Pending, CapabilityReason.Session, "", "core");
+        Assert.Equal(StructureRowState.Off, StructureRow.Decide(needs, Get));
+    }
+
+    [Fact]
     public void The_api_is_off_by_its_row_and_a_blank_id_or_event_is_a_bad_argument_first()
     {
         using var kiln = new Kiln.TestKit.KilnHarness();
