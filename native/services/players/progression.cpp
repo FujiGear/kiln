@@ -377,11 +377,14 @@ const uint8_t* know_block(void* knowledge, KilnEntity entity) {
 // step with the game's own copy, where another mod's writes land (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT): the sum asks
 // kiln.assets for the reward table first (kiln.internal.assets carry_now), so an amount another mod wrote just before
 // (UTL's skill points per root and well, set by its DLL right before the game's join check) counts at once, not at the
-// next 250 ms pass. A copy kiln.assets does not carry: nothing happens.
+// next 250 ms pass. It also declares the amounts numeric scalars (kiln.internal.assets carry_scalars, once per copy): where
+// kiln.types has no map of the resource's type, kiln.assets carries only declared ranges. A copy kiln.assets does not carry:
+// nothing happens.
 struct KnowledgePointsResult { uint8_t error, padding[3]; uint32_t reserved, value; };
 RawHook g_knowledge_hook;
 int64_t g_reward_amount = -1, g_reward_stride = -1;
 std::atomic<const KilnAssetsInternalApi*> g_assets_internal{nullptr};
+std::atomic<const uint8_t*> g_rewards_declared{nullptr};  // the copy whose reward amounts were declared scalars last
 void find_assets_internal() {  // from setup_world: every service DLL is loaded by then
     if (g_assets_internal.load(std::memory_order_acquire) || !g_api || !g_api->service) return;
     const auto* x = static_cast<const KilnAssetsInternalApi*>(g_api->service(kstr(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
@@ -413,8 +416,13 @@ void* hk_knowledge_points(KnowledgePointsResult* out, const uint8_t* sys, const 
             if (count && !rel) return out;
             const auto* rewards = header + rel;
             if (count && rewards >= res)
-                if (const KilnAssetsInternalApi* carry = g_assets_internal.load(std::memory_order_acquire))
+                if (const KilnAssetsInternalApi* carry = g_assets_internal.load(std::memory_order_acquire)) {
+                    if (carry->header.size >= offsetof(KilnAssetsInternalApi, carry_scalars) + sizeof(void*) && carry->carry_scalars &&
+                        g_rewards_declared.exchange(res, std::memory_order_acq_rel) != res)
+                        carry->carry_scalars(res, static_cast<size_t>(rewards - res) + static_cast<size_t>(g_reward_amount), 1,
+                                             static_cast<size_t>(g_reward_stride), count);
                     carry->carry_now(res, static_cast<size_t>(rewards - res), size_t{count} * static_cast<size_t>(g_reward_stride));
+                }
             const uint64_t cap = *reinterpret_cast<const uint64_t*>(block + L.know_cap);
             const auto* values = *reinterpret_cast<const uint64_t* const*>(block + L.know_values);
             if (count && cap && !values) return out;

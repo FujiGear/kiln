@@ -300,10 +300,21 @@ void wide_sum_reads_effective_resource() {
         *carry_amount = 30;
         return 1;
     };
+    // and declares the amounts numeric scalars, once per copy (what kiln.assets carries where kiln.types has no map)
+    static size_t declared_offset = 0, declared_length = 0, declared_stride = 0, declared_count = 0;
+    static int declared_calls = 0;
+    carry.carry_scalars = +[](const void* d, size_t offset, size_t length, size_t stride, size_t count) -> uint32_t {
+        if (d == carry_data || !carry_data) declared_offset = offset, declared_length = length, declared_stride = stride, declared_count = count;
+        ++declared_calls;
+        return 1;
+    };
     g_assets_internal.store(&carry);
     hk_knowledge_points(&out, sys, &entity);
     CHECK(carry_calls == 1 && carry_data == bytes.data() && carry_offset == 16 && carry_length == 78 * sizeof(Reward));
     CHECK(out.error == 0 && out.value == 290);  // 265 - 5 + 30: the carried amount, in the same call
+    CHECK(declared_calls == 1 && declared_offset == 16 + 4 && declared_length == 1 && declared_stride == sizeof(Reward) && declared_count == 78);
+    hk_knowledge_points(&out, sys, &entity);
+    CHECK(carry_calls == 2 && declared_calls == 1);  // declared once for the copy
     g_assets_internal.store(nullptr);
     block[0] = 0; hk_knowledge_points(&out, sys, &entity);
     CHECK(out.error == 1 && out.value == 0 && out.reserved == 0);
