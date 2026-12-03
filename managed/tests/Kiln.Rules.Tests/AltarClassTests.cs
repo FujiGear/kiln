@@ -237,6 +237,19 @@ public class AltarClassTests
     }
 
     [Fact]
+    public void AKeptClassGoesOnceItsIdNamesNoAltarEvenBeforeKilnSavesNotices()
+    {
+        var (c, g) = Make();
+        Assert.True(c.Set("mod-a", Altar, new AltarClass { Uncounted = true, Hidden = true }).Ok);
+        Assert.Empty(c.Sweep());
+        // the altar was destroyed and its id names another entity now; kiln.saves' own check has not run yet
+        g.Altars.Remove(Altar);
+        Assert.Equal(new[] { Altar }, c.Sweep());
+        Assert.Empty(c.UncountedAltars());
+        Assert.Empty(c.HiddenAltars([Ann]));
+    }
+
+    [Fact]
     public void TheRowsRestOnExactlyTheirInputs()
     {
         Assert.Equal(new[] { "kiln.gameplay", "kiln.build", "kiln.saves" }, AltarClassRows.Inputs);
