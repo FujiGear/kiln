@@ -219,15 +219,16 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
 - Overlays today: `assets`, `chat`, `content`, `emf`, `gameplay`, `pacing`, `quests`, `rules`, `saves`, `skills` and
   `time` (`.json`; patterns that differ on the client). The newest client build records are 27093864
   (`sigdb/builds/client/12360f80….json`, a static port from 27063612), 27063612
-  (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), all verified, with 403 features declared and
-  all 403 on (`skills.canvas` also needs a qualified build: all three are). Since 0.2.0-dev.32.14
+  (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), all verified, with 404 features declared and
+  all 404 on (`skills.canvas` also needs a qualified build: all three are; `ui.entity_screens.nav`, since
+  0.2.0-dev.32.17, is on for all four client builds). Since 0.2.0-dev.32.14
   `ui.gemforge.sources`, `stations.stock_ui` and `net.client_guard` are on there (the guard ported to the newer create
   reader, [network](../re/network.md) "The guard on a Kiln client"), as are the new `limits.altar_ui_layout`,
   `rules.active_altar_placement` and `rules.active_altar_removal`, and the client no longer declares
   `net.disconnect`, the dedicated server's ([network](network.md#admission)). All
   are static ports, ported and checked from the game's code, not seen in a real game ([release notes
   0.2.0-dev.32.5](release-notes/0.2.0-dev.32.5.md) to [0.2.0-dev.32.9](release-notes/0.2.0-dev.32.9.md)). 26430625
-  (`5d9ef2f1….json`, 381 of the 403 features on) is the last build seen in a real game: it booted in a real
+  (`5d9ef2f1….json`, 382 of the 404 features on) is the last build seen in a real game: it booted in a real
   client on 2026-11-05 with Kiln's checks passing; on 26404966 (`ce6fdba6…`) `content.loot` was off.
 - Tools:
   - `tools/sigport/sigdb_check.py sigdb/symbols/client.json <exe>` resolves exactly what the core will see.

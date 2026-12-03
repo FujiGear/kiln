@@ -2639,6 +2639,101 @@ Not verified in a real game (static analysis of clients 26430625, 27054636, 2706
 - the screen closing when its entity disappears;
 - the game's own interactions and screens taking over while a request waits.
 
+### Navigation sessions: the mod's own top bar (since 0.2.0-dev.32.17)
+`await Ui.OpenEntityScreenSession(target, screen, entries, selected, cancellationToken)` opens an NPC's or a station's
+crafting screen (as `Ui.OpenEntityScreen`) with the mod's own entries in the screen's top navigation bar, in place of
+the game's (the NPC's name | Item Upgrades | Manual Crafting | Backpack | Skills; a station's three). The game draws the
+entries with its own look, and its own navigation moves between them: Q/E, LB/RB and the mouse. The game's own entries,
+their screens, their input and their focus are not there while the session shows; the screen keeps its crafting menu.
+Each pick is `SelectionChanged`. Answer it, for example with `SwitchTo` to another survivor's crafting screen: the
+session stays the mod's across switches, with its entries and selection. The game's own bar is back the UI frame after
+the session ends.
+```csharp
+// One entry per survivor; picking one shows that survivor's crafting screen, in the same session.
+EntityId[] survivors = CraftingSurvivors();   // the mod's own list: 1 to 16
+var entries = survivors.Select(s => new EntityScreenNavEntry(SurvivorName(s))).ToArray();  // a string or a UiText.Of(...)
+
+if (!Ui.EntityScreenNavAvailable)
+{
+    TellPlayer(Ui.EntityScreenNavUnavailableReason);  // a dedicated server, another game build, ...
+    return;
+}
+var result = await Ui.OpenEntityScreenSession(survivors[0], EntityScreenKind.NpcCrafting, entries, selected: 0);
+if (!result.Ok)
+{
+    TellPlayer(result.Reason);  // TargetGone, NoWorkshop, Busy (another session is open), ...
+    return;
+}
+var session = result.Session!;
+session.SelectionChanged += s => _ = ShowSurvivor(s, survivors[s.Selected]);
+session.Ended += s => Log.Info($"{s.DisplayName}: {s.EndReason}");  // Closed: the player's back, death, a teleport, ...
+
+async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
+{
+    try
+    {
+        var open = await s.SwitchTo(survivor, EntityScreenKind.NpcCrafting);
+        if (!open.Opened)
+            TellPlayer(open.Reason);  // the session stays on the screen the game shows
+    }
+    catch (InvalidOperationException)
+    {
+        // the session ended meanwhile
+    }
+}
+```
+- **Capability** `ui.entity_screens.nav`. `Ui.EntityScreenNavAvailable` says whether a session can open now and
+  `Ui.EntityScreenNavUnavailableReason` why not. It needs the screens about an entity (`ui.entity_screens`, and
+  `ui.entity_screens.npc` for `NpcCrafting`). The first read schedules Kiln's link on the bar's provider for the next
+  post-frame UI tick; it never patches on the caller's thread. Native: kiln-core's `kiln.ui.entityscreens` v3
+  (`native/core/abi/services/kiln_ui_entity_screens.h`, `native/core/src/services/ui_native_entity_nav.cpp`). It runs
+  only on the client builds it was measured on: 26430625, 27054636, 27063612 and 27093864, the sigdb qualification of
+  `ui.entity_screens.nav` (`sigdb/symbols/client.d/ui-entity-nav.json`). On a server, another build, or a name or value
+  that did not resolve, the row is off with its reason, the other entity screens still open, and
+  `Ui.OpenEntityScreenSession` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason.
+- **The screens.** `NpcCrafting` and `StationCrafting` only; another `EntityScreenKind` throws
+  `ArgumentOutOfRangeException`. `SwitchTo` may go from an NPC's screen to a station's and back.
+- **The entries.** 1 to 16 `EntityScreenNavEntry`, each a `UiText` label of 1 to 128 UTF-8 bytes in every language with
+  no NUL, and no two the same in the game's language (the game tells its entries apart by their text). Anything else
+  throws `ArgumentException` (`ArgumentNullException` for a null entry) before Kiln is asked; `selected` must be an index
+  of them (`ArgumentOutOfRangeException`). Labels follow the game's language when it changes. `SetEntries(entries,
+  selected)` shows new ones from the next UI frame, with no `SelectionChanged` for it.
+- **The result.** An `EntityScreenSessionResult` (an `IKilnResult`): `Session` when the game shows the screen with the
+  mod's bar (`Ok`), else null and `Open` (the screen's `EntityScreenOpenResult`) says why, with the same refusals as
+  `Ui.OpenEntityScreen`. A screen about the entity that was already up counts. `Busy` also means another navigation
+  session is open: one at a time for the whole client.
+- **The selection.** `Selected` is the player's last pick (or what the mod set). The game's navigation writes Kiln's
+  selection, not the screen's: the screen's content stays its crafting menu (Kiln puts the screen's own tab back on it
+  when it is elsewhere). The mod decides what a pick does; Kiln only reports it.
+- **The end.** `Ended` is the last event, with `EndReason` (`EntityScreenNavEnd`) and `EndMessage`: `Closed` (the
+  screen closed or another took the HUD: the player's back, death, a teleport, another interaction or screen request),
+  `NotShown` (its screen did not show within 120 UI frames of the session), `WorldChanged`, `ByMod` (`End` or
+  `Dispose`), `Unavailable` (the link was refused, or the screens about an entity went off) and `Failed` (a fault of
+  the game's code Kiln called or wrote: off for the game session). Ending the session leaves the screen up with the
+  game's own bar.
+- **A switch.** A switch refused before Kiln asks the game (`Busy`, `HudHidden`, `NoUpdate`, ...) leaves the session on
+  the screen it was on. Once the game is asked, the session follows the new screen; a refusal after that (`TargetGone`,
+  `NoWorkshop`, `NoCraftingMenu`: the HUD goes back to play) ends it `Closed`.
+- **Events.** `Shown` (once), `SelectionChanged` and `Ended` come on the game's main thread after a UI frame, outside the
+  game's update and drawing, run as the mod that opened the session; an exception in a handler is logged and does not
+  end the session.
+- **Cancel and unload.** Canceling the token before the screen showed cancels the task and ends the session. Unloading
+  the mod ends its session without its events; the game's own bar is back the next UI frame.
+- **Restore.** Kiln keeps no game pointer. The game rebuilds its bar every frame, so the frame after a session ends (any
+  reason) its own entries and selection are back. The only value of the game's that Kiln leaves changed is the screen's
+  own tab, set back on its crafting menu.
+- **Authority.** A session grants nothing: every craft from its screens is the server's decision, as for a screen the
+  player opened himself. From a server mod, send the player's client a message and open the session there.
+
+Not verified in a real game (static analysis of clients 26430625, 27054636, 27063612 and 27093864, and host tests only):
+- the mod's entries drawn with the game's look (Kiln copies the game's first entry, the NPC's name or the station's
+  first tab, and clears its markers), and the bar's width with 10 or 16 entries;
+- Q/E, LB/RB and the mouse moving between the mod's entries, and the pick reported once;
+- the screen's content when the player was on another tab (Backpack, Skills) as the session began: Kiln puts it back
+  on the crafting menu, which may show the other tab for one frame;
+- the screen's hints (the NPC screen's own prompts), and the game's back closing the screen (`Closed`);
+- the look of a `SwitchTo` between survivors, and between an NPC's screen and a station's.
+
 ## Game-look foundation (experimental)
 
 Since 0.2.0-dev.32.2, experimental (`KILNX033`, opt in with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`). The foundation of
