@@ -226,6 +226,7 @@ bool walk_died_queue(const uint8_t* q, uint32_t* out, uint32_t cap, uint32_t* co
         if (n == 0) return true;
         if (n > 100000) return false;
         const uint64_t block_size = 1ull << E.evq_shift;
+        if (rec > block_size - 8 || rec < 4 || at > rec - 4) return false;  // a record inside a block, the id inside it
         const uint8_t* base = *reinterpret_cast<uint8_t* const*>(q + E.evq_blocks);
         uint16_t idx = *reinterpret_cast<const uint16_t*>(q + E.evq_first);
         const uint8_t* block = idx ? base + (idx - 1) * block_size : nullptr;

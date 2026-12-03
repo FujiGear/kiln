@@ -87,10 +87,10 @@ KilnResult component_snapshot(const KilnWorldApi* w, const KilnObjectRef& ref, u
     return rc;
 }
 
-// Validate identity and read NetworkHealth through the same world/session/generation-bound ref. A server tracker
-// serial cannot be proved by a client's SpawnTime. Never substitute the replacement entity's health on a mismatch.
 std::atomic<bool> g_network_health{false};  // set_network_health: the build's NetworkHealth is Kiln's view
 
+// Validate identity and read NetworkHealth through the same world/session/generation-bound ref. A server tracker
+// serial cannot be proved by a client's SpawnTime. Never substitute the replacement entity's health on a mismatch.
 KilnResult replicated_health(void*, const KilnGateKey& key, cstate::NetworkHealth* out) {
     if (!g_network_health.load(std::memory_order_relaxed)) return KILN_ERR_UNAVAILABLE;
     if (key.kind != KILN_GATE_KEY_ENTITY || !key.a || key.a > UINT32_MAX) return KILN_ERR_NOT_FOUND;

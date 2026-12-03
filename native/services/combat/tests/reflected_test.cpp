@@ -215,23 +215,29 @@ int main() {
     // EntityDiedEvent (the deaths program's queue records, since 0.2.0-dev.32.14): 16 bytes, deadEntityId +8 on every
     // supported build; missing, moved out of the record or no entity id: no death is read (combat.deaths alone)
     {
+        constexpr int64_t kBlock = 256 - 8;  // the records a queue block of 1 << 8 bytes holds (evq.block_shift's least)
         int64_t rec = -1, at = -1;
         std::string why;
         fake::build();
-        CHECK(died_layout(fake::api(), &rec, &at, &why) && rec == 0x10 && at == 8);
-        CHECK(!died_layout(nullptr, &rec, &at, &why) && !why.empty());
+        CHECK(died_layout(fake::api(), kBlock, &rec, &at, &why) && rec == 0x10 && at == 8);
+        CHECK(!died_layout(nullptr, kBlock, &rec, &at, &why) && !why.empty());
         fake::g_types.erase("keen::ecs::EntityDiedEvent");
-        CHECK(!died_layout(fake::api(), &rec, &at, &why) && why.find("EntityDiedEvent") != std::string::npos);
+        CHECK(!died_layout(fake::api(), kBlock, &rec, &at, &why) && why.find("EntityDiedEvent") != std::string::npos);
         fake::build();
         fake::g_types["keen::ecs::EntityDiedEvent"].fields[0].offset = 14;  // past the record's end
-        CHECK(!died_layout(fake::api(), &rec, &at, &why));
+        CHECK(!died_layout(fake::api(), kBlock, &rec, &at, &why));
         fake::build();
         fake::g_types["keen::ecs::EntityDiedEvent"].fields[0].type = "keen::Quaternion";  // no entity id
-        CHECK(!died_layout(fake::api(), &rec, &at, &why));
+        CHECK(!died_layout(fake::api(), kBlock, &rec, &at, &why));
         fake::build();
         fake::g_types["keen::ecs::EntityDiedEvent"].size = 24;  // a bigger record: followed
         fake::g_types["keen::ecs::EntityDiedEvent"].fields[0].offset = 16;
-        CHECK(died_layout(fake::api(), &rec, &at, &why) && rec == 24 && at == 16);
+        CHECK(died_layout(fake::api(), kBlock, &rec, &at, &why) && rec == 24 && at == 16);
+        // a record no queue block can hold: refused before the walk could read past a block's end
+        fake::g_types["keen::ecs::EntityDiedEvent"].size = kBlock + 8;
+        CHECK(!died_layout(fake::api(), kBlock, &rec, &at, &why) && why.find("queue block") != std::string::npos);
+        CHECK(died_layout(fake::api(), kBlock + 8, &rec, &at, &why) && rec == kBlock + 8);
+        CHECK(!died_layout(fake::api(), -1, &rec, &at, &why));  // no block size: nothing is read
         // the hit transforms and bits are unaffected by any of this
         r = resolve(fake::api());
         CHECK(r.transform_ok && r.dl.ok && all_bits(r.bits));

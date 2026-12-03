@@ -89,8 +89,10 @@ inline bool damage_writable(const DamageLayout& dl, const HitBits& b, bool heal,
 }
 
 // keen::ecs::EntityDiedEvent, as the deaths program reads it from its events-in queue (engine.cpp walk_died_queue): the
-// record size and deadEntityId (an EntityId, 4 bytes, inside the record). False with the reason when one is missing.
-inline bool died_layout(const KilnTypesApi* T, int64_t* rec, int64_t* entity, std::string* why) {
+// record size and deadEntityId (an EntityId, 4 bytes, inside the record). max_rec: the bytes of records one queue block
+// holds ((1 << evq.block_shift) - 8; the walk never reads a record past its block's end). False with the reason when one
+// is missing or the record does not fit a block.
+inline bool died_layout(const KilnTypesApi* T, int64_t max_rec, int64_t* rec, int64_t* entity, std::string* why) {
     if (!T) return *why = "kiln.types is not available", false;
     const int64_t size = kiln::game_enum::type_size(T, "keen::ecs::EntityDiedEvent");
     int64_t at = -1;
@@ -99,6 +101,8 @@ inline bool died_layout(const KilnTypesApi* T, int64_t* rec, int64_t* entity, st
         return *why = "keen::ecs::EntityDiedEvent or its deadEntityId is not in kiln.types on this build", false;
     if (n != sizeof(uint32_t) || at < 0 || at > size - static_cast<int64_t>(n))
         return *why = "keen::ecs::EntityDiedEvent.deadEntityId is not an entity id inside the event", false;
+    if (size > max_rec)
+        return *why = "keen::ecs::EntityDiedEvent is larger than a queue block of the deaths program holds", false;
     *rec = size, *entity = at;
     return true;
 }

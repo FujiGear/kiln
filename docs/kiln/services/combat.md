@@ -72,7 +72,7 @@ These are checked by name in kiln.types at `on_ready`:
 
 | What | Reflection | Without it |
 |---|---|---|
-| Death events | `keen::ecs::EntityDiedEvent` (size, `deadEntityId`) | death events are off (`Combat.OnDeath` does not fire; kiln.log says `no death events`) |
+| Death events | `keen::ecs::EntityDiedEvent` (size, `deadEntityId`; the record must fit one block of the deaths program's event queue) | death events are off (`[Subscribe]` handlers of `EntityDeathEvent` get none; kiln.log says `no death events`) |
 | A joined client's replicated health | `keen::ecs::NetworkHealth` (size, `health`, `healthMax`) | Gate reads of `creatureState` `Health`/`HealthMax` from the replica answer `KILN_ERR_UNAVAILABLE` (they also do before `on_ready`); the server's own health reads are unchanged |
 | The melee sampler's hands and views | `keen::AttachmentSlot` `HandR`, `HandL`; `keen::ecs::CollisionEvent` (size, `entityA`, `entityB`, `queryId`, `position`, `normal`, `colliderFlagsB`); `keen::WorldTransform` (size, `position`, `orientation`, `scale`) | only the extra melee sampling is off (`melee sampling: off, ...` in action speed's status); action speed and the game's own sampling keep working |
 

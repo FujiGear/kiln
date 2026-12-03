@@ -2995,8 +2995,9 @@ void KILN_CALL on_ready(void*) {
     LOGI("attributes: kiln.types %s, kiln.assets %s", g_types_api ? "found" : "MISSING", g_assets_api ? "found" : "MISSING");
     g_changes = kiln_component_changes_find(g_api);  // 07 S7: Kiln's own attribute writes are named in component watches
     if (!g_deaths_ok) return;
-    // the event's own layout, by name (since 0.2.0-dev.32.14): without it no death is read
-    if (std::string why; !died_layout(g_types_api, &E.died_rec, &E.died_entity, &why)) {
+    // the event's own layout, by name (since 0.2.0-dev.32.14), and a record that fits the queue's blocks (evq.block_shift
+    // is 8..16 here): without it no death is read
+    if (std::string why; !died_layout(g_types_api, (int64_t{1} << E.evq_shift) - 8, &E.died_rec, &E.died_entity, &why)) {
         LOGW("%s: no death events", why.c_str());
         g_deaths_ok = false;
         return;
