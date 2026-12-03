@@ -1,0 +1,550 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""sigport's conservative qualification stage (since 0.2.0-dev.32.14).
+
+Writes proposed record/legacy qualification entries, test-table rows and qual-proof.txt, never live definitions.
+Usage: python3 -I tools/sigport/qualify.py --report PORT/report.json --defs TREE/client.json --cache CACHE -o OUT
+The cache is read ONLY through the study's restricted unpickler, for candidate mappings, not proof decisions.
+"""
+import argparse
+import ast
+import copy
+import datetime
+import difflib
+import json
+import pprint
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from exeinfo import Exe, sha256, parse_imports
+from identical import BodyProof, owner, section
+from loadpkl import load as restricted_load
+from peimg import Image
+from sides import merged, compose
+from defs import Editor, new_overlay
+from sigdb_check import Resolver, parse, WIDTH
+
+
+class ProofImage:
+    """Fresh bytes and .pdata bounds. A poisoned cache cannot shorten the body being proved."""
+    def __init__(self, path, cache):
+        self.path, self.sha = str(path), sha256(path)
+        self.image = Image(path)
+        self.img, self.base, self.sections = self.image.img, self.image.base, self.image.sections
+        self.funcs = Exe._pdata(self)
+        with open(path, 'rb') as fh:
+            self.imports = parse_imports(self.image, fh.read(0x1000))
+        self._leaves()
+        # Missing caches simply mean fewer proposed function pairs. Never create or update a cache here.
+        p = Path(cache) / f'{self.sha}.v3.pkl' if cache else None
+        self.hints = restricted_load(p).get('feat', {}) if p and p.is_file() else {}
+
+    def _leaves(self):
+        """Recover bounded leaf CFGs only from reachable direct calls, never from cached function extents.
+
+        Every conditional successor is decoded. Unbounded/overlapping code, invalid instructions, indirect switches
+        and instruction-interior targets refuse the leaf. Indirect import thunks have a known terminal transfer.
+        """
+        import capstone
+        cs = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        tlo, thi = self.image.text_va, self.image.text_va + len(self.image.text)
+        roots = dict(self.funcs)
+        seeds = set()
+        def walk(start, ranges=None):
+            todo, insns, calls = [start], {}, set()
+            def inside(a):
+                return any(b <= a < e for b, e in ranges) if ranges else start <= a < min(start+0x1000, thi)
+            while todo:
+                a = todo.pop()
+                while a not in insns:
+                    if not inside(a) or len(insns) > 50000:
+                        return None, calls
+                    hit = next(cs.disasm_lite(self.img[a:min(a+15, thi)], a, count=1), None)
+                    if not hit:
+                        return None, calls
+                    _, size, m, o = hit
+                    if not inside(a+size-1):
+                        return None, calls
+                    insns[a] = size
+                    direct = o.startswith('0x') and (m == 'call' or m.startswith('j'))
+                    target = int(o, 16) if direct else None
+                    if m == 'call' and target is not None:
+                        calls.add(target)
+                    if m == 'jmp':
+                        if target is None:
+                            # Only an import thunk is a proven terminal indirect transfer on a leaf.
+                            if ranges is None and '[rip ' not in o:
+                                return None, calls
+                        elif inside(target):
+                            todo.append(target)
+                        else:
+                            calls.add(target)
+                        break
+                    if m.startswith('j') or m.startswith('loop'):
+                        if target is None:
+                            return None, calls
+                        if inside(target):
+                            todo.append(target)
+                        else:
+                            calls.add(target)
+                    if m in ('ret', 'retf', 'int3', 'ud2'):
+                        break
+                    a += size
+            parts = []
+            for a, size in sorted(insns.items()):
+                if parts and a < parts[-1][1]:
+                    return None, calls
+                if parts and a == parts[-1][1]:
+                    parts[-1] = (parts[-1][0], a+size)
+                else:
+                    parts.append((a, a+size))
+            return parts, calls
+        for f, rs in roots.items():
+            _, calls = walk(f, rs)
+            seeds.update(calls)
+        seen, leaves = set(), {}
+        while seeds:
+            f = seeds.pop()
+            if f in seen or not tlo <= f < thi or owner(self, f) is not None:
+                continue
+            seen.add(f)
+            rs, calls = walk(f)
+            if rs and not any(owner(self, b) is not None or owner(self, e-1) is not None for b, e in rs):
+                leaves[f] = rs
+                seeds.update(calls - seen)
+        # Shared tails are valid code but not unique leaf bounds. Refuse every overlapping inferred root.
+        spans = sorted((b, e, f) for f, rs in leaves.items() for b, e in rs)
+        overlapping = set()
+        high, prev = -1, None
+        for b, e, f in spans:
+            if b < high and f != prev:
+                overlapping.update((f, prev))
+            if e > high:
+                high, prev = e, f
+        self.funcs.update({f: rs for f, rs in leaves.items() if f not in overlapping})
+        for k in ('_proof_ranges', '_proof_starts'):
+            if hasattr(self, k):
+                delattr(self, k)
+
+
+def value(v):
+    return int(v, 16) if isinstance(v, str) else v
+
+
+def candidate_map(old, new, syms_old, syms_new):
+    """Reciprocal-unique hints plus independently resolved named addresses. Conflicts are not broken by priority."""
+    pairs = defaultdict(set)
+    a, b = defaultdict(list), defaultdict(list)
+    for exe, out in ((old, a), (new, b)):
+        for f, hint in exe.hints.items():
+            if f in exe.funcs and isinstance(hint, dict) and isinstance(hint.get('hash'), bytes):
+                out[hint['hash']].append(f)
+            elif f in exe.funcs and isinstance(hint, dict) and isinstance(hint.get('hash'), str):
+                out[hint['hash']].append(f)
+    for h in a.keys() & b.keys():
+        if len(a[h]) == len(b[h]) == 1:
+            pairs[a[h][0]].add(b[h][0])
+    for n, r in syms_old.items():
+        s = syms_new.get(n, {})
+        if r.get('ok') and s.get('ok') and 'rva' in r and 'rva' in s:
+            fo, fn = owner(old, r['rva']), owner(new, s['rva'])
+            if fo is not None and fn is not None and r['rva']-fo == s['rva']-fn:
+                pairs[fo].add(fn)
+    inverse = defaultdict(set)
+    for x, ys in pairs.items():
+        for y in ys:
+            inverse[y].add(x)
+    return {x: next(iter(ys)) for x, ys in pairs.items() if len(ys) == 1 and len(inverse[next(iter(ys))]) == 1}
+
+
+class Stage:
+    def __init__(self, old, new, doc):
+        self.old, self.new, self.doc = old, new, doc
+        self.os, self.oc, self.of = Resolver(old.image, copy.deepcopy(doc)).run()
+        self.ns, self.nc, self.nf = Resolver(new.image, copy.deepcopy(doc)).run()
+        self.mapping = candidate_map(old, new, self.os, self.ns)
+        self.body = BodyProof(old, new, self.mapping)
+        self.proven, self.active = {}, set()
+        self.relocations = defaultdict(set)
+        self.inverse = defaultdict(set)
+        self.rows = {}
+
+    def function(self, fo, fn):
+        """Prove the direct-call closure too: a changed/unbounded callee is not a harmless target relocation.
+
+        Recursion backedges are deferred until the whole reachable graph has been read; a later failure propagates
+        to every caller, including callers already visited through a cycle.
+        """
+        if (fo, fn) in self.proven:
+            return self.proven[(fo, fn)]
+        pending, graph, raw, todo = set(), {}, {}, [(fo, fn)]
+        while todo:
+            x, y = todo.pop()
+            if (x, y) in pending:
+                continue
+            pending.add((x, y))
+            r = self.body.compare(x, y)
+            raw[(x, y)] = r
+            deps = set()
+            if r['identical']:
+                for rel in r['relocations']:
+                    a, b = value(rel['old']), value(rel['new'])
+                    self.relocations[a].add(b)
+                    self.inverse[b].add(a)
+                    if rel['kind'] != 'branch' or owner(self.old, a) == x:
+                        continue
+                    ox, oy = owner(self.old, a), owner(self.new, b)
+                    if ox is None or oy is None:
+                        raw[(x, y)] = dict(r, identical=False, reason='callee has no authoritative .pdata bounds')
+                        break
+                    deps.add((ox, oy))
+                    if (ox, oy) not in pending:
+                        todo.append((ox, oy))
+            graph[(x, y)] = deps
+        bad = {p for p, r in raw.items() if not r['identical']}
+        while True:
+            add = {p for p, ds in graph.items() if ds & bad} - bad
+            if not add:
+                break
+            bad |= add
+        for p, r in raw.items():
+            self.proven[p] = dict(r, identical=False, reason='a reachable callee is not identical') \
+                if p in bad and r['identical'] else r
+        return self.proven[(fo, fn)]
+
+    def symbol(self, name):
+        a, b = self.os.get(name, {}), self.ns.get(name, {})
+        if not a.get('ok') or not b.get('ok'):
+            return False, [f'{name}: unresolved on one or both builds'], []
+        pairs = []
+        if name.startswith('@'):
+            for f in self.doc['symbols'].get(name, {}).get('find', []):
+                hits = []
+                for exe, syms in ((self.old, self.os), (self.new, self.ns)):
+                    scope = f.get('scope')
+                    if scope and not syms.get(scope['symbol'], {}).get('ok'):
+                        return False, [f'{name}: unresolved scope'], []
+                    lo = syms[scope['symbol']]['rva'] if scope else exe.image.text_va
+                    hi = min(exe.image.text_va+len(exe.image.text), lo+scope['size']) if scope else \
+                        exe.image.text_va+len(exe.image.text)
+                    found = list(parse(f['pattern'])[0].finditer(exe.img, lo, hi))
+                    if len(found) != 1:
+                        return False, [f'{name}: probe strategy has no unique match'], []
+                    hits.append(found[0].start())
+                pairs.append(tuple(hits))
+        elif 'rva' in a and 'rva' in b:
+            pairs.append((a['rva'], b['rva']))
+        else:
+            return False, [f'{name}: no address'], []
+        deps, errors = [], []
+        for x, y in pairs:
+            fo, fn = owner(self.old, x), owner(self.new, y)
+            if fo is None or fn is None:
+                # A data address does not prove code or an object's extent. It needs separate evidence, not a
+                # nearest-start lookup or a guessed byte count.
+                errors.append(f'{name}: no authoritative function bounds ({x:#x}->{y:#x})')
+                continue
+            if x-fo != y-fn:
+                errors.append(f'{name}: offset within function changed')
+                continue
+            deps.append((fo, fn))
+            r = self.function(fo, fn)
+            if not r['identical']:
+                errors.append(f"{name}: {fo:#x}->{fn:#x}: {r['reason']}")
+        return not errors and bool(deps), errors, deps
+
+    def feature(self, name, chain=()):
+        if name in self.rows:
+            return self.rows[name]
+        f = self.doc.get('features', {}).get(name)
+        if not isinstance(f, dict) or name in chain:
+            return {'identical': False, 'reasons': ['missing dependency or feature dependency cycle'], 'functions': []}
+        reasons, functions = ([f['external_proof']] if f.get('external_proof') else []), set()
+        names = set(f.get('symbols', []))
+        constants = set(f.get('constants', []))
+        constants.update((baseline_entry(f, self.old.sha) or {}).get('constants', {}))
+        # A capture's enclosing body is part of the contract even when the feature lists only the constant.
+        for n, d in self.doc.get('symbols', {}).items():
+            if any(h in constants for st in d.get('find', []) for h, _, _ in parse(st['pattern'])[1]):
+                names.add(n)
+        for n in sorted(names):
+            ok, why, deps = self.symbol(n)
+            reasons += why
+            functions.update(deps)
+        for c in sorted(constants):
+            a, b = self.oc.get(c, {}), self.nc.get(c, {})
+            if not a.get('ok') or not b.get('ok') or a.get('value') != b.get('value'):
+                reasons.append(f'{c}: constant missing or changed')
+        for n in f.get('requires', []):
+            dep = self.feature(n, chain+(name,))
+            if not dep['identical']:
+                reasons.append(f'required feature {n} is not identical')
+            functions.update(tuple(p) for p in dep['functions'])
+        if not functions:
+            reasons.append('no function dependency evidence')
+        row = {'identical': not reasons, 'reasons': sorted(set(reasons)),
+               'functions': [list(p) for p in sorted(functions)],
+               'symbols': sorted(names), 'constants': {c: self.nc.get(c, {}).get('value') for c in sorted(constants)}}
+        self.rows[name] = row
+        return row
+
+    def finish(self):
+        # A relocation target cannot split or merge across the proof. Invalidate all affected roots, not merely
+        # the function which happened to reveal the disagreement last.
+        conflicts = {x for x, ys in self.relocations.items() if len(ys) != 1 or
+                     any(len(self.inverse[y]) != 1 for y in ys)}
+        bad = {p for p, r in self.body.cache.items() if any(value(t['old']) in conflicts for t in r['relocations'])}
+        changed = True
+        while changed:
+            changed = False
+            for p, r in self.body.cache.items():
+                if p not in bad and any((owner(self.old, value(t['old'])), owner(self.new, value(t['new']))) in bad
+                                        for t in r['relocations'] if t['kind'] == 'branch'):
+                    bad.add(p)
+                    changed = True
+        for row in self.rows.values():
+            if any(tuple(p) in bad for p in row['functions']):
+                row['identical'] = False
+                row['reasons'].append('relocation targets disagree across the dependency closure')
+
+
+def baseline_entry(feature, sha):
+    q = feature.get('qualification', {})
+    builds = q.get('builds', [q] if q.get('exe_sha256') else [])
+    rows = [e for e in builds if e.get('exe_sha256') == sha]
+    return rows[0] if len(rows) == 1 else None
+
+
+def qualification_outputs(rows, doc, old_sha, new_sha, steam_build, date, baseline_record=None):
+    """Pluggable writers: record entries (Q6) and legacy per-feature build-list entries. No runtime bit is flipped."""
+    qualified, legacy, holds = {}, {}, []
+    record_old = (baseline_record or {}).get('qualified', {})
+    for name, row in sorted(rows.items()):
+        old = baseline_entry(doc['features'][name], old_sha)
+        record = record_old.get(name)
+        why = list(row['reasons'])
+        if old is None and record is None:
+            why.append('source build has no qualification to carry')
+        if old and any(row['constants'].get(c) != v for c, v in old.get('constants', {}).items()):
+            why.append('source qualification constants differ from measured dependency values')
+        if record and record.get('with'):
+            why.append('peer-build relations require their own proof; not a code relocation')
+        if not row['identical'] or why:
+            holds.append({'feature': name, 'reason': 'Not identical: ' + '; '.join(why)})
+            continue
+        qualified[name] = {'level': 'static', 'date': date,
+                           'evidence': f'Identical-code proof from {old_sha}; qual-proof.json (relocations only).'}
+        if old:
+            entry = copy.deepcopy(old)
+            entry['exe_sha256'] = new_sha
+            if steam_build is not None:
+                entry['steam_build'] = steam_build
+            if 'constants' in entry:
+                entry['constants'] = {c: row['constants'][c] for c in entry['constants']}
+            legacy[name] = entry
+    return {'qualified': qualified, 'holds': holds}, legacy
+
+
+def literal(node, env):
+    """Read test tables as data. Never import/execute a test file or evaluate arbitrary Python."""
+    if isinstance(node, ast.Name) and node.id in env:
+        return env[node.id]
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'dict' and not node.args:
+        if any(kw.arg is None for kw in node.keywords):
+            raise ValueError('dictionary unpacking is not a literal pin')
+        return {kw.arg: literal(kw.value, env) for kw in node.keywords}
+    if isinstance(node, (ast.Tuple, ast.List)):
+        vals = [literal(n, env) for n in node.elts]
+        return tuple(vals) if isinstance(node, ast.Tuple) else vals
+    if isinstance(node, ast.Dict):
+        return {literal(k, env): literal(v, env) for k, v in zip(node.keys, node.values)}
+    return ast.literal_eval(node)
+
+
+def test_rows(paths, stage, old_sha, new_sha, old_build, new_build):
+    out = []
+    for path in sorted(map(Path, paths)):
+        tree = ast.parse(path.read_text())
+        used = sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                       and n.value in stage.doc.get('features', {})})
+        env = {}
+        for node in tree.body:
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+                continue
+            name = node.targets[0].id
+            try:
+                data = literal(node.value, env)
+            except (ValueError, TypeError, KeyError, SyntaxError):
+                if any(isinstance(n, ast.Constant) and n.value in (old_sha, old_sha[:8]) for n in ast.walk(node.value)):
+                    out.append({'file': str(path), 'table': name, 'key': new_sha, 'features': used,
+                                'status': 'held', 'reason': 'unsupported literal table; no test code was executed'})
+                continue
+            env[name] = data
+            if not isinstance(data, dict):
+                continue
+            key = old_sha if old_sha in data else old_sha[:8] if old_sha[:8] in data else None
+            if key is None:
+                continue
+            row = {'file': str(path), 'table': name, 'key': new_sha if len(key) == 64 else new_sha[:8],
+                   'features': used, 'status': 'held'}
+            try:
+                if not used or any(not stage.rows.get(f, {}).get('identical') for f in used):
+                    raise ValueError('test dependencies are missing or not identical')
+                def relocate(v):
+                    if isinstance(v, bool) or v is None:
+                        return v
+                    if isinstance(v, int) and section(stage.old, v):
+                        fo = owner(stage.old, v)
+                        fn = stage.mapping.get(fo)
+                        if fo is not None and fn is not None and stage.function(fo, fn)['identical']:
+                            return fn + v-fo
+                        targets = stage.relocations.get(v, set())
+                        if len(targets) == 1 and len(stage.inverse[next(iter(targets))]) == 1:
+                            return next(iter(targets))
+                        raise ValueError(f'pin {v:#x} has no proven address mapping')
+                    if isinstance(v, str):
+                        if '0x' in v:
+                            raise ValueError('instruction operand text needs an explicit new measurement')
+                        return v.replace(str(old_build), str(new_build)) if old_build and new_build else v
+                    if isinstance(v, dict):
+                        return {k: relocate(x) for k, x in v.items()}
+                    if isinstance(v, (list, tuple)):
+                        vals = [relocate(x) for x in v]
+                        return tuple(vals) if isinstance(v, tuple) else vals
+                    return v
+                row.update(status='proven', value=relocate(data[key]))
+            except ValueError as e:
+                row['reason'] = str(e)
+            out.append(row)
+    return out
+
+
+def legacy_patch(defs, entries):
+    """Text-preserving proposal for today's qualification lists; a client never patches server definitions."""
+    defs = Path(defs)
+    root, side = defs.parent, defs.stem
+    doc = merged(defs)
+    main = json.loads(defs.read_text())
+    destinations = {n: defs.name for n in main.get('features', {})}
+    for name, part, _ in compose(side, root):
+        destinations.update({n: f'{side}.d/{name}' for n in part.get('features', {})})
+    editors, before = {}, {}
+    for name, entry in sorted(entries.items()):
+        rel = destinations[name]
+        path = root/rel
+        if rel not in editors:
+            before[rel] = path.read_text() if path.is_file() else ''
+            text = before[rel] or new_overlay(side, f'server.d/{Path(rel).name}', 'sigport qualification proposal')
+            editors[rel] = Editor(text)
+        ed = editors[rel]
+        feature = copy.deepcopy(doc['features'][name])
+        q = feature['qualification']
+        builds = q.get('builds', [{k: q[k] for k in ('exe_sha256', 'steam_build', 'constants') if k in q}])
+        builds = [b for b in builds if b.get('exe_sha256') != entry['exe_sha256']] + [entry]
+        q['builds'] = builds
+        parsed = json.loads(ed.text)
+        if 'features' not in parsed:
+            ed.set(('features',), {})
+        ed.set(('features', name), feature)
+    patch = []
+    for rel, ed in sorted(editors.items()):
+        patch.extend(difflib.unified_diff(before[rel].splitlines(True), ed.text.splitlines(True),
+                     fromfile=f'a/sigdb/symbols/{rel}' if before[rel] else '/dev/null',
+                     tofile=f'b/sigdb/symbols/{rel}'))
+    return ''.join(patch)
+
+
+def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), date=None, writer='both'):
+    report = json.loads(Path(report).read_text()) if not isinstance(report, dict) else report
+    old, new = ProofImage(report['old']['exe'], cache), ProofImage(report['new']['exe'], cache)
+    if old.sha != report['old']['sha256'] or new.sha != report['new']['sha256']:
+        raise ValueError('report/exe SHA mismatch')
+    doc = merged(defs)
+    baseline = json.loads(Path(old_record).read_text()) if old_record else {}
+    if baseline and (baseline.get('sha256') != old.sha or baseline.get('side') != report['side']):
+        raise ValueError('source record identity mismatch')
+    if baseline and baseline.get('verified') is not True:
+        raise ValueError('source record is not verified; no record qualification may be carried')
+    specs = json.loads((Path(__file__).with_name('qualification_guards.json')).read_text())['guards']
+    record_only = set(baseline.get('qualified', {})) - set(doc.get('features', {}))
+    for name in sorted(record_only):
+        spec = specs.get(name, {'external_proof': 'no dependency manifest for this record qualification'})
+        if 'client' in spec or 'server' in spec:
+            spec = spec.get(report['side'], {'external_proof': 'no dependency manifest for this side'})
+        doc.setdefault('features', {})[name] = copy.deepcopy(spec)
+    stage = Stage(old, new, doc)
+    guarded = {n for n, f in doc.get('features', {}).items() if f.get('qualification')}
+    guarded |= set(baseline.get('qualified', {})) & set(doc.get('features', {}))
+    for n in sorted(guarded):
+        stage.feature(n)
+    stage.finish()
+    # Dependency-only rows are reported, but they do not gain a new guard or a qualification.
+    rows = {n: stage.rows[n] for n in sorted(guarded)}
+    record, legacy = qualification_outputs(rows, doc, old.sha, new.sha, steam_build,
+                                           date or datetime.date.today().isoformat(), baseline)
+    tables = test_rows(tests, stage, old.sha, new.sha, baseline.get('steam_build'), steam_build)
+    stage.finish()
+    # Test-table discovery can expose additional relocation conflicts. Recompute qualifications afterward.
+    record, legacy = qualification_outputs(rows, doc, old.sha, new.sha, steam_build,
+                                           date or datetime.date.today().isoformat(), baseline)
+    for t in tables:
+        if t['status'] == 'proven' and any(not rows.get(f, {}).get('identical') for f in t['features']):
+            t.update(status='held', reason='later dependency evidence invalidated a relocation')
+            t.pop('value', None)
+    refusals = list(record['holds'])
+    # Absence of a record qualification already holds it. Do not emit a fake sigdb feature hold for a record-only
+    # name: the core would ignore that hold. Keep the reason in the proof instead.
+    record['holds'] = [h for h in record['holds'] if h['feature'] not in record_only]
+    proof = {'format': 1, 'side': report['side'], 'old_sha256': old.sha, 'sha256': new.sha,
+             'scope': 'declared symbols, capture bodies, required features and direct-call closure; fresh .pdata/leaf CFG bounds',
+             'features': rows, 'refusals': refusals,
+             'functions': {f'{a:x}:{b:x}': r for (a, b), r in sorted(stage.proven.items())}}
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    def write(name, obj):
+        (out/name).write_text(json.dumps(obj, indent=2) + '\n')
+    write('qual-proof.json', proof)
+    if writer in ('record', 'both'):
+        write('qualifications.record.json', record)
+    if writer in ('legacy', 'both'):
+        write('qualifications.legacy.json', legacy)
+        (out/'qualifications.patch').write_text(legacy_patch(defs, legacy))
+    write('test-tables.json', tables)
+    lines = [f"{t['table']}[{t['key']!r}] = {pprint.pformat(t['value'], sort_dicts=False)}"
+             for t in tables if t['status'] == 'proven']
+    (out/'test-tables.py').write_text('# Proposed pins only; run the original static suite before applying.\n' + '\n\n'.join(lines) + '\n')
+    text = [f"Identical-code proof {report['side']}: {old.sha} -> {new.sha}", proof['scope'],
+            'No normalized cache hash, skeleton comparison or inferred numeric mask is accepted as proof.']
+    for name, r in rows.items():
+        held = next((h['reason'] for h in refusals if h['feature'] == name), None)
+        text.append(f"{'HELD' if held else 'QUALIFIED'} {name}: {held or 'every dependency identical; source qualification present'}")
+    text += [f"TEST {t['status']} {t['file']} {t['table']}: {t.get('reason', 'row generated')}" for t in tables]
+    text.append(f"Qualified {len(record['qualified'])}/{len(rows)}; held {len(refusals)}; test rows {len(lines)}/{len(tables)}")
+    (out/'qual-proof.txt').write_text('\n'.join(text) + '\n')
+    return proof, record, tables
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--report', required=True)
+    ap.add_argument('--defs', required=True)
+    ap.add_argument('--cache', help='read-only cache directory; omission means named-address candidates only')
+    ap.add_argument('--old-record')
+    ap.add_argument('--steam-build', type=int)
+    ap.add_argument('--test', action='append', default=[], help='static test file to read as data; repeat')
+    ap.add_argument('--writer', choices=['record', 'legacy', 'both'], default='both')
+    ap.add_argument('-o', '--out', required=True)
+    a = ap.parse_args(argv)
+    try:
+        proof, rec, tables = run(a.report, a.defs, a.cache, a.out, a.steam_build, a.old_record, a.test, writer=a.writer)
+    except (OSError, ValueError, KeyError) as e:
+        ap.exit(2, f'qualify: {e}\n')
+    print(f"qualify: {len(rec['qualified'])} qualified, {len(proof['refusals'])} held, "
+          f"{sum(t['status'] == 'proven' for t in tables)} test rows; {Path(a.out)/'qual-proof.txt'}")
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

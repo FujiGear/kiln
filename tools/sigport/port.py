@@ -731,7 +731,26 @@ class Porter:
                  f"match once ({time.time() - t0:.1f} s)")
         self.M = Matcher(self.a, self.b, log=self.log).run()
         self._matched_sorted = sorted(self.M.m)
-        pending = [s for s in self.strats if s.old_hit is not None]
+        # A hand-added build-specific alternative can already resolve on the new exe, even though it has no
+        # site on the old one. Account for it before trying to regenerate an obsolete alternative over it.
+        initial, _, _ = Resolver(self.b.image, copy.deepcopy(self.doc)).run()
+        self.new_rva.update({n: r['rva'] for n, r in initial.items() if r.get('ok') and 'rva' in r})
+        existing = set()
+        for s in self.strats:
+            if s.old_hit is not None or not initial.get(s.name, {}).get('ok'):
+                continue
+            rng = self.new_range(s)
+            hits = scan(self.b.img, s.rx, *rng) if rng else []
+            if len(hits) != 1:
+                continue
+            s.site, s.method, s.conf = hits[0], 'existing', 1.0
+            s.error = None
+            s.fn = self.b.func_of(s.site + (0 if s.probe else s.offset))
+            self.derive(s)
+            s.new_pattern = s.pattern
+            self.port_votes(s)
+            existing.add(s.name)
+        pending = [s for s in self.strats if s.old_hit is not None and s.name not in existing]
         while pending:
             rest = [s for s in pending if s.scope and s.scope["symbol"] not in self.new_rva]
             ready = [s for s in pending if s not in rest]
@@ -753,6 +772,9 @@ class Porter:
             return
         if not self.regenerate(s):
             return
+        self.port_votes(s)
+
+    def port_votes(self, s):
         if not s.probe:
             rva = s.site + s.new_offset
             self.rva_votes.setdefault(s.name, []).append((rva, s.tag, s.conf))
@@ -963,6 +985,54 @@ def build_report(porter, final_syms, final_consts, final_feats, min_conf, old_fi
     return syms, consts
 
 
+def partial_plan(doc, syms, consts, min_conf, must_failed, mismatches):
+    """A candidate's explicit feature holds, not permission to verify it without the normal lab gate.
+
+    An unproven name with no declared feature consumer cannot safely be contained, so marking still refuses.
+    Must-port failures and a written-tree mismatch are never excused by holds. Since 0.2.0-dev.32.14.
+    """
+    bad = {section: {n for n, r in rows.items() if (r.get('ok_old') or r.get('ok_new')) and
+                     (not r.get('ok_new') or r.get('confidence', 0) < min_conf)}
+           for section, rows in (('symbols', syms), ('constants', consts))}
+    graph = {}
+    for n, d in doc.get('symbols', {}).items():
+        for st in d.get('find', []):
+            if st.get('scope'):
+                graph.setdefault(f'symbols:{n}', set()).add('symbols:' + st['scope']['symbol'])
+            for h, kind, _ in parse(st['pattern'])[1]:
+                section = 'symbols' if kind == 'rel32' else 'constants'
+                graph.setdefault(f'{section}:{h}', set()).add(f'symbols:{n}')
+    features = dict(doc.get('features', {}))
+    descriptors = set(doc.get('sigs', {})) | {n for n, d in doc.get('symbols', {}).items() if 'sig' in d}
+    features.update({f'sig/{n}': {'symbols': [n]} for n in descriptors})
+    bad_names = {f'{s}:{n}' for s in bad for n in bad[s]}
+    reasons, covered = {}, set()
+    for name, f in features.items():
+        deps = {f'{s}:{n}' for s in bad for n in f.get(s, [])}
+        pending = list(deps)
+        while pending:
+            for n in graph.get(pending.pop(), ()):
+                if n not in deps:
+                    deps.add(n)
+                    pending.append(n)
+        names = sorted(deps & bad_names)
+        if names:
+            covered.update(names)
+            reasons[name] = 'Port has not proven ' + ', '.join(names) + '; this feature stays off pending review.'
+    while True:
+        added = {n: 'Port has not proven required feature ' + ', '.join(sorted(q for q in f.get('requires', [])
+                 if q in reasons)) + '; this feature stays off pending review.'
+                 for n, f in features.items() if n not in reasons and
+                 any(q in reasons for q in f.get('requires', []))}
+        if not added:
+            break
+        reasons.update(added)
+    uncovered = sorted(f'{s}:{n}' for s in bad for n in bad[s] if f'{s}:{n}' not in covered)
+    holds = [{'feature': n, 'reason': why} for n, why in sorted(reasons.items())]
+    return {'markable': bool(holds) and not (uncovered or must_failed or mismatches),
+            'holds': holds, 'uncovered': uncovered}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--old", required=True, help="exe on which the definitions resolve")
@@ -982,6 +1052,11 @@ def main(argv=None):
                                         "for the new sha (e.g. sigdb/builds)")
     ap.add_argument("--must-port", default=str(must_port.LIST),
                     help="the must-port list (default tools/sigport/must_port.json)")
+    ap.add_argument("--prove-identical", action="store_true",
+                    help="run the conservative qualification/test-table stage into OUT/proof (proposals only)")
+    ap.add_argument("--proof-writer", choices=["record", "legacy", "both"], default="both")
+    ap.add_argument("--old-record", help="source build record for record-only qualification guards")
+    ap.add_argument("--test-table", action="append", default=[], help="static test file to read as data; repeat")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args(argv)
     log = (lambda *_: None) if a.quiet else (lambda m: print(f"sigport: {m}", file=sys.stderr))
@@ -1073,6 +1148,7 @@ def main(argv=None):
     changed = [s.tag for s in P.strats if s.new_pattern and s.conf >= a.min_confidence and
                (s.new_pattern != s.pattern or (s.new_offset or 0) != s.offset or s.new_size)]
     feats_old = P.old_feats
+    partial = partial_plan(doc_new, rsyms, rconsts, a.min_confidence, must['failed'], mism)
     summary = {
         "symbols": {"resolved_old": len(need), "ported": len(ported), "low_confidence": low, "lost": lost},
         "constants": {"resolved_old": len(cneed), "ported": len(cported), "low_confidence": clow, "lost": clost},
@@ -1091,7 +1167,8 @@ def main(argv=None):
         "sig_review": sig_review,
         "matcher": P.M.stats(),
         "must_port": must,
-        "complete": not (low or lost or clow or clost or must["failed"]),
+        "complete": not (low or lost or clow or clost or must["failed"] or mism),
+        "partial": partial,
     }
     report = {"tool": "sigport port", "version": TOOL_VERSION, "date": datetime.datetime.now().isoformat(timespec="seconds"),
               "side": side, "defs": str(Path(a.defs).resolve()),
@@ -1119,6 +1196,8 @@ def main(argv=None):
                       "defs_unchanged": summary["defs_unchanged"], "complete": summary["complete"],
                       "low_confidence": low + clow, "lost": lost + clost, "must_port": must["failed"],
                       "must_port_warn": must["warned"]}
+    if partial['holds']:
+        rec['holds'] = partial['holds']
     rec["features"] = {k: bool(v) for k, v in sorted(feats.items())}
     rec["symbols"] = {k: hex(v["rva"]) for k, v in sorted(syms.items()) if not k.startswith("@") and v.get("ok")}
     rec["constants"] = {k: hex(v["value"]) for k, v in sorted(consts.items()) if v.get("ok")}
@@ -1142,6 +1221,10 @@ def main(argv=None):
         print(f"sigport: {line}", file=sys.stderr)  # with --quiet too: this port must not be taken as complete
     for line in must["warned"]:
         print(f"sigport: warning: {line}", file=sys.stderr)  # with --quiet too; the port can still be complete
+    if a.prove_identical:
+        from qualify import run as qualify_run
+        qualify_run(report, tdir / tree.main, a.cache, out / 'proof', a.steam_build,
+                    a.old_record, a.test_table, writer=a.proof_writer)
     print(out)
     return 0 if summary["complete"] else 1
 

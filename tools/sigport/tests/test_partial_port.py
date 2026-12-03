@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: MIT
+"""Build-specific alternatives and fail-closed partial verification."""
+import copy
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import port
+from test_sigport import build_pe, h
+
+
+class BuildSpecificPort(unittest.TestCase):
+    def test_new_build_only_strategy_is_not_zero_confidence(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old, new = root / 'old.exe', root / 'new.exe'
+            build_pe(old, [([h('B8 11 22 33 44 C3')], True)])
+            build_pe(new, [([h('B8 55 66 77 88 C3')], True)])
+            defs = root / 'server.json'
+            defs.write_text(json.dumps({'symbols': {'Fn': {'find': [
+                {'pattern': 'B8 11 22 33 44 C3'}, {'pattern': 'B8 55 66 77 88 C3'}]}},
+                'features': {'feature': {'symbols': ['Fn']}}}))
+            out = root / 'out'
+            rc = port.main(['--old', str(old), '--new', str(new), '--defs', str(defs),
+                            '--out', str(out), '--cache', str(root / 'cache'), '--quiet'])
+            report = json.loads((out / 'report.json').read_text())
+            self.assertEqual(rc, 0, report['summary'])
+            self.assertEqual(report['symbols']['Fn']['confidence'], 1.0)
+            self.assertEqual(report['symbols']['Fn']['method'], 'existing')
+            self.assertTrue(report['summary']['defs_unchanged'])
+            self.assertEqual((out / 'symbols.patch').read_text(), '')
+
+    def test_incomplete_candidate_contains_the_reported_holds(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old, new = root/'old.exe', root/'new.exe'
+            build_pe(old, [([h('B8 11 22 33 44 C3')], True)])
+            build_pe(new, [([h('B8 11 22 33 44 C3')], True)])
+            defs = root/'server.json'
+            defs.write_text(json.dumps({'symbols': {'Fn': {'find': [{'pattern': 'B8 11 22 33 44 C3'}]}},
+                                        'features': {'feature': {'symbols': ['Fn']}}}))
+            out = root/'out'
+            rc = port.main(['--old', str(old), '--new', str(new), '--defs', str(defs), '--out', str(out),
+                            '--cache', str(root/'cache'), '--min-confidence', '1.01', '--quiet'])
+            report = json.loads((out/'report.json').read_text())
+            record = json.loads(next((out/'builds/server').glob('*.json')).read_text())
+            self.assertEqual(rc, 1)
+            self.assertFalse(report['summary']['complete'])
+            self.assertTrue(report['summary']['partial']['markable'])
+            self.assertEqual(record['holds'], report['summary']['partial']['holds'])
+            self.assertFalse(record['verified'])
+
+
+class PartialMark(unittest.TestCase):
+    def setUp(self):
+        self.doc = {'symbols': {'Fn': {'find': [{'pattern': 'C3'}]}},
+                    'features': {'a': {'symbols': ['Fn']}, 'b': {'requires': ['a']},
+                                 'c': {'constants': ['size']}, 'd': {'symbols': ['Good']}}}
+        self.syms = {'Fn': {'ok_old': True, 'ok_new': True, 'confidence': 0.5},
+                     'Good': {'ok_old': True, 'ok_new': True, 'confidence': 1.0}}
+        self.consts = {'size': {'ok_old': True, 'ok_new': False, 'confidence': 0.0}}
+
+    def test_low_names_hold_direct_and_transitive_features(self):
+        plan = port.partial_plan(self.doc, self.syms, self.consts, 0.8, [], [])
+        self.assertTrue(plan['markable'])
+        self.assertEqual({h['feature'] for h in plan['holds']}, {'a', 'b', 'c'})
+        self.assertTrue(all(h['reason'] for h in plan['holds']))
+        self.assertEqual(plan['uncovered'], [])
+
+    def test_uncovered_name_cannot_be_marked(self):
+        self.syms['Orphan'] = {'ok_old': True, 'ok_new': False, 'confidence': 0.0}
+        plan = port.partial_plan(self.doc, self.syms, self.consts, 0.8, [], [])
+        self.assertFalse(plan['markable'])
+        self.assertIn('symbols:Orphan', plan['uncovered'])
+
+    def test_must_port_and_written_tree_mismatch_still_block(self):
+        for failed, mismatches in [(['must-port Fn'], []), ([], ['Fn'])]:
+            with self.subTest(failed=failed, mismatches=mismatches):
+                plan = port.partial_plan(self.doc, self.syms, self.consts, 0.8, failed, mismatches)
+                self.assertFalse(plan['markable'])
+
+    def test_changed_probe_holds_its_feature(self):
+        self.doc['features']['a']['symbols'] = ['@probe']
+        self.syms['@probe'] = {'ok_old': True, 'ok_new': False, 'confidence': 0.0}
+        del self.syms['Fn']
+        plan = port.partial_plan(self.doc, self.syms, self.consts, 0.8, [], [])
+        self.assertTrue(plan['markable'])
+        self.assertIn('a', {h['feature'] for h in plan['holds']})
+
+    def test_scope_and_capture_consumers_are_held_too(self):
+        self.doc['symbols']['Probe'] = {'find': [{'scope': {'symbol': 'Fn', 'size': 16},
+                                                   'pattern': 'B8 {size:d32}'}]}
+        self.doc['features']['scope_consumer'] = {'symbols': ['Probe']}
+        self.syms['Probe'] = {'ok_old': True, 'ok_new': True, 'confidence': 1.0}
+        self.consts['size'] = {'ok_old': True, 'ok_new': True, 'confidence': 1.0}
+        plan = port.partial_plan(self.doc, self.syms, self.consts, 0.8, [], [])
+        self.assertEqual({h['feature'] for h in plan['holds']}, {'a', 'b', 'c', 'scope_consumer'})
+
+    def test_plan_does_not_mutate_input(self):
+        before = copy.deepcopy((self.doc, self.syms, self.consts))
+        port.partial_plan(self.doc, self.syms, self.consts, 0.8, [], [])
+        self.assertEqual(before, (self.doc, self.syms, self.consts))
+
+
+if __name__ == '__main__':
+    unittest.main()

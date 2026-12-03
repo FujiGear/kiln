@@ -753,7 +753,12 @@ pub fn port_flow(inst: &Instance, old: Option<PathBuf>, new: &Path, f: &FlowArgs
     }
     let green = gate_res.as_ref().is_some_and(|r| r.green);
     if !rep.complete {
-        next.push(incomplete_reason(&rep));
+        if rep.markable() {
+            next.push(format!("verified-with-holds candidate: {} features remain off; report.json lists each reason; \
+                               only a green gate and unchanged deployed definitions permit marking", rep.holds.len()));
+        } else {
+            next.push(incomplete_reason(&rep));
+        }
     }
     next.extend(next_for_sigs(&rep));
     next.extend(must_port_warnings(&rep));
@@ -766,7 +771,7 @@ pub fn port_flow(inst: &Instance, old: Option<PathBuf>, new: &Path, f: &FlowArgs
             next.push(format!("gate RED: {}", r.reasons.join("; ")));
         }
     }
-    let ok = green && rep.complete && rep.defs_unchanged;
+    let ok = green && rep.markable() && rep.defs_unchanged;
     let mut marked = None;
     let summary;
     if ok && f.mark && !dry {

@@ -76,6 +76,9 @@ pub struct PortReport {
     pub new_sha: String,
     pub complete: bool,
     pub defs_unchanged: bool,
+    /// Explicit containment plan for an incomplete port; the ordinary gate and deployed-definitions checks remain.
+    pub partial_markable: bool,
+    pub holds: Vec<serde_json::Value>,
     pub symbols: (u64, u64),
     pub constants: (u64, u64),
     pub low: Vec<String>,
@@ -94,6 +97,9 @@ pub struct PortReport {
 }
 
 impl PortReport {
+    pub fn markable(&self) -> bool {
+        self.must_port.is_empty() && (self.complete || (self.partial_markable && !self.holds.is_empty()))
+    }
     pub fn record(&self) -> PathBuf {
         self.out.join(format!("builds/server/{}.json", self.new_sha))
     }
@@ -118,6 +124,9 @@ impl PortReport {
         }
         if !self.unverified_fixed.is_empty() {
             println!("          fixed constants nothing checks (the gate's tests do): {}", self.unverified_fixed.len());
+        }
+        if !self.holds.is_empty() {
+            println!("          verified-with-holds candidate: {} features off (report.json lists reasons)", self.holds.len());
         }
         for l in &self.sig_review {
             println!("          {l}");
@@ -149,6 +158,10 @@ pub fn parse_report(text: &str, out: PathBuf) -> Result<PortReport> {
         new_sha: v["new"]["sha256"].as_str().unwrap_or_default().to_string(),
         complete: s["complete"].as_bool().unwrap_or(false),
         defs_unchanged: s["defs_unchanged"].as_bool().unwrap_or(false),
+        partial_markable: s["partial"]["markable"].as_bool().unwrap_or(false)
+            && s["partial"]["uncovered"].as_array().is_some_and(|a| a.is_empty())
+            && strings(s, &["tree_check_mismatches"]).is_empty(),
+        holds: s["partial"]["holds"].as_array().cloned().unwrap_or_default(),
         symbols: (n("symbols", "ported"), n("symbols", "resolved_old")),
         constants: (n("constants", "ported"), n("constants", "resolved_old")),
         low: [strings(s, &["symbols", "low_confidence"]), strings(s, &["constants", "low_confidence"])].concat(),
@@ -199,13 +212,32 @@ pub fn port(inst: &Instance, old: &Path, new: &Path, defs: &Path, out: &Path) ->
     parse_report(&text, out.to_path_buf())
 }
 
-/// Writes the candidate record with `"verified": true` into the instance's kiln/sigdb/builds/server/. Refuses to
+/// Validate the record independently of the caller's green gate. A partial candidate cannot lose even one hold.
+fn verified_candidate(report: &PortReport, mut rec: serde_json::Value, note: &str) -> Result<serde_json::Value> {
+    if !report.markable() || !report.defs_unchanged {
+        bail!("port cannot be marked: incomplete/uncontained or definitions not deployed");
+    }
+    if rec["sha256"].as_str() != Some(report.new_sha.as_str()) || rec["side"].as_str() != Some("server") {
+        bail!("candidate record identity differs from the port report");
+    }
+    for hold in &report.holds {
+        if hold["feature"].as_str().is_none_or(|s| s.is_empty())
+            || hold["reason"].as_str().is_none_or(|s| s.trim().is_empty())
+            || !rec["holds"].as_array().is_some_and(|a| a.contains(hold)) {
+            bail!("candidate record is missing an explicit feature hold from the port report");
+        }
+    }
+    rec["verified"] = serde_json::Value::Bool(true);
+    rec["note"] = serde_json::Value::String(if report.holds.is_empty() { note.to_string() }
+        else { format!("{note}; verified with {} explicit feature holds", report.holds.len()) });
+    Ok(rec)
+}
+
+/// Writes the candidate record after the normal green gate, with every partial-port hold intact. Refuses to
 /// replace a record that is already verified. Returns the path.
 pub fn mark_verified(inst: &Instance, report: &PortReport, note: &str) -> Result<PathBuf> {
     let text = std::fs::read_to_string(report.record()).with_context(|| format!("{}", report.record().display()))?;
-    let mut rec: serde_json::Value = serde_json::from_str(&text)?;
-    rec["verified"] = serde_json::Value::Bool(true);
-    rec["note"] = serde_json::Value::String(note.to_string());
+    let rec = verified_candidate(report, serde_json::from_str(&text)?, note)?;
     let dst = kiln::kiln_dir(inst).join(format!("sigdb/builds/server/{}.json", report.new_sha));
     if kiln::verified(inst, &report.new_sha) == Some(true) {
         bail!("{} is already verified; not replaced", dst.display());
@@ -220,6 +252,27 @@ pub fn mark_verified(inst: &Instance, report: &PortReport, note: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_report_can_mark_only_with_the_same_explicit_holds() {
+        let j = r#"{"new":{"sha256":"ab"},"summary":{"complete":false,"defs_unchanged":true,
+            "partial":{"markable":true,"holds":[{"feature":"a","reason":"unproven Fn"}],"uncovered":[]}}}"#;
+        let r = parse_report(j, PathBuf::from("/o")).unwrap();
+        assert!(r.markable());
+        let rec = serde_json::json!({"sha256":"ab","side":"server","verified":false,
+            "holds":[{"feature":"a","reason":"unproven Fn"}]});
+        assert!(verified_candidate(&r, rec.clone(), "green gate").is_ok());
+        let mut missing = rec.clone();
+        missing.as_object_mut().unwrap().remove("holds");
+        assert!(verified_candidate(&r, missing, "green gate").is_err());
+        let mut wrong_sha = rec;
+        wrong_sha["sha256"] = serde_json::json!("other");
+        assert!(verified_candidate(&r, wrong_sha, "green gate").is_err());
+        let blocked = j.replace("\"uncovered\":[]", "\"uncovered\":[\"symbols:Orphan\"]");
+        assert!(!parse_report(&blocked, PathBuf::new()).unwrap().markable());
+        let must = j.replace("\"complete\":false", "\"must_port\":{\"failed\":[\"Fn\"]},\"complete\":false");
+        assert!(!parse_report(&must, PathBuf::new()).unwrap().markable());
+    }
 
     #[test]
     fn report_summary() {

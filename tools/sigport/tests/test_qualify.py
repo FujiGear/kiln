@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: MIT
+import copy
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import qualify
+from exeinfo import sha256
+from test_sigport import build_pe, h
+
+
+class QualificationStage(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        self.old, self.new = self.d/'old.exe', self.d/'new.exe'
+        build_pe(self.old, [([h('b8 01 00 00 00 c3')], True)])
+        build_pe(self.new, [([h('90 c3')], True), ([h('b8 01 00 00 00 c3')], True)])
+        self.osha, self.nsha = sha256(self.old), sha256(self.new)
+        self.doc = {'symbols': {'Fn': {'find': [{'pattern': 'B8 {literal:d32} C3'}]}},
+                    'constants': {'literal': {}}, 'features': {'feature': {'symbols': ['Fn'],
+                    'qualification': {'builds': [{'exe_sha256': self.osha, 'constants': {'literal': 1}}]}}}}
+        self.defs = self.d/'server.json'
+        self.report = {'side': 'server', 'old': {'exe': str(self.old), 'sha256': self.osha},
+                       'new': {'exe': str(self.new), 'sha256': self.nsha}}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_stage(self, **opts):
+        self.defs.write_text(json.dumps(self.doc))
+        return qualify.run(self.report, self.defs, None, self.d/'out', 2, date='2026-12-03', **opts)
+
+    def test_constant_pins_are_dependencies_even_when_not_listed_on_feature(self):
+        proof, record, _ = self.run_stage()
+        self.assertIn('feature', record['qualified'], record['holds'])
+        self.assertEqual(proof['features']['feature']['constants'], {'literal': 1})
+        legacy = json.loads((self.d/'out/qualifications.legacy.json').read_text())
+        self.assertEqual(legacy['feature']['constants'], {'literal': 1})
+        self.assertEqual(legacy['feature']['exe_sha256'], self.nsha)
+        self.assertEqual(record['qualified']['feature']['level'], 'static')
+
+    def test_literal_change_holds_not_qualifies(self):
+        build_pe(self.new, [([h('b8 02 00 00 00 c3')], True)])
+        self.report['new']['sha256'] = sha256(self.new)
+        proof, record, _ = self.run_stage()
+        self.assertEqual(record['qualified'], {})
+        self.assertIn('Not identical', record['holds'][0]['reason'])
+        self.assertFalse(proof['features']['feature']['identical'])
+
+    def test_leaf_bounds_come_from_reachable_calls_not_cached_ranges(self):
+        # Neither leaf has .pdata. Its entry is a direct call from an authoritative .pdata function.
+        build_pe(self.old, [([h('48 83 ec 28'), ('call', 1), h('48 83 c4 28 c3')], True),
+                            ([h('b8 01 00 00 00 c3')], False)])
+        build_pe(self.new, [([h('90 c3')], True),
+                            ([h('48 83 ec 28'), ('call', 2), h('48 83 c4 28 c3')], True),
+                            ([h('b8 01 00 00 00 c3')], False)])
+        self.osha, self.nsha = sha256(self.old), sha256(self.new)
+        self.report['old']['sha256'], self.report['new']['sha256'] = self.osha, self.nsha
+        self.doc['features']['feature']['qualification']['builds'][0]['exe_sha256'] = self.osha
+        _, rec, _ = self.run_stage()
+        self.assertIn('feature', rec['qualified'], rec['holds'])
+
+    def test_no_source_qualification_no_claim(self):
+        self.doc['features']['feature']['qualification']['builds'] = []
+        _, record, _ = self.run_stage()
+        self.assertEqual(record['qualified'], {})
+        self.assertIn('no qualification to carry', record['holds'][0]['reason'])
+
+    def test_report_identity_must_match_bytes(self):
+        self.report['new']['sha256'] = '0'*64
+        with self.assertRaisesRegex(ValueError, 'SHA mismatch'):
+            self.run_stage()
+        self.assertFalse((self.d/'out/qualifications.record.json').exists())
+
+    def test_dependency_cycles_are_held(self):
+        self.doc['features']['feature']['requires'] = ['feature']
+        _, record, _ = self.run_stage()
+        self.assertEqual(record['qualified'], {})
+        self.assertTrue(record['holds'])
+
+    def test_test_table_writer_relocates_rvas_without_executing_test_code(self):
+        self.doc['features']['feature']['constants'] = ['literal']
+        test = self.d/'pins.py'
+        test.write_text(f"raise RuntimeError('must not execute')\nFEATURE = 'feature'\n"
+                        f"KNOWN = {{{self.osha!r}: ('server 1', (0x1000, 4))}}\n")
+        _, record, tables = self.run_stage(tests=[test])
+        self.assertEqual(tables[0]['status'], 'proven', tables)
+        self.assertEqual(tables[0]['value'][1], (0x1020, 4))
+        self.assertEqual(tables[0]['key'], self.nsha)
+
+    def test_unmeasurable_operand_text_does_not_become_a_pin(self):
+        self.doc['features']['feature']['constants'] = ['literal']
+        test = self.d/'pins.py'
+        test.write_text(f"FEATURE='feature'\nKNOWN={{{self.osha!r}: dict(operand='rax, [rip + 0x30]')}}\n")
+        _, _, tables = self.run_stage(tests=[test])
+        self.assertEqual(tables[0]['status'], 'held')
+        self.assertNotIn('value', tables[0])
+
+    def test_source_record_identity_is_checked(self):
+        rec = self.d/'record.json'
+        rec.write_text(json.dumps({'sha256': 'wrong', 'side': 'server'}))
+        with self.assertRaisesRegex(ValueError, 'record identity mismatch'):
+            self.run_stage(old_record=rec)
+
+    def test_function_gaps_are_not_containing_functions(self):
+        from identical import owner
+        exe = SimpleNamespace(funcs={0x1000: [(0x1000, 0x1004)], 0x1020: [(0x1020, 0x1024)]})
+        self.assertIsNone(owner(exe, 0x1010))
+
+    def test_record_peer_relations_are_never_inferred_from_code(self):
+        rows = {'feature': {'identical': True, 'reasons': [], 'constants': {'literal': 1}}}
+        rec, legacy = qualify.qualification_outputs(rows, self.doc, self.osha, self.nsha, 2, '2026-12-03',
+                    {'qualified': {'feature': {'level': 'lab', 'with': ['peer/digest']}}})
+        self.assertEqual(rec['qualified'], {})
+        self.assertEqual(legacy, {})
+        self.assertIn('relations require their own proof', rec['holds'][0]['reason'])
+
+
+if __name__ == '__main__':
+    unittest.main()
