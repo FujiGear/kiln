@@ -166,6 +166,14 @@ else if (r.Kept == false) Log.Warn($"written over by {r.WrittenOverBy ?? "the ga
 `await Build.PlaceOnce(key, schematic, at)`, `await Build.Undo()`. Results carry `Refusal` (zone, base, not loaded).
 Vanilla clients see the edits and the game saves them.
 
+Since 0.2.0-dev.32.16: read-only previews via `Build.Surface(box, new BuildSurfaceMask { Materials = [7] }, faceBudget: 50_000)`
+or `await Build.SurfaceAsync(...)`, guarded by `Build.SurfaceAvailable` (`build.surface`). Masks intersect material ids
+with `BuildSurfaceClasses` (air/terrain/building) and optional `SurfaceOnly`. Zero-paint buildings occlude faces; selection
+neighbours are loaded/read too. Result `Faces` (cell/direction/material/class), exact `TotalFaces`, explicit `Thinned`;
+deterministic sampling at the caller's budget. `result.Pages(maxPageBytes)` emits 48-byte headers + six-byte face records;
+`BuildSurfacePage.Decode(bytes)` works on clients. Leave room for your NetChannel envelope and pace page sends. Guide:
+`docs/kiln/services/build.md` (Surface previews); host-tested only, not seen in a running game.
+
 dev.28+: `Build.WriteIfUnchanged` writes only while the cells still are what you read. Terrain overlays:
 [gameplay.md](gameplay.md).
 

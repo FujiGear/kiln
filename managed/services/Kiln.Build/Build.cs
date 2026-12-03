@@ -44,6 +44,9 @@ public static partial class Build
 
         /// <summary>kiln.content's row (since 0.2.0-dev.31): base rules can be staged and are written in this process.</summary>
         public const string BaseRules = "build.base_rules";
+
+        /// <summary>Read-only surface previews (since 0.2.0-dev.32.16), using only build.read.</summary>
+        public const string Surface = "build.surface";
     }
 
     // Kiln.Build in the capability registry: reported at the service's first use, fixed from then on. It has no row of
@@ -55,6 +58,8 @@ public static partial class Build
     {
         ServiceCaps.Static(Caps.BaseLimits, BaseRulesNative.Here && World.Available, CapabilityReason.ServiceMissing,
             BaseRulesNative.Here ? "kiln.world is not running" : "kiln.base_rules is not in this build (kiln.content of 0.2.0-dev.31 or later publishes it)");
+        ServiceCaps.Static(Caps.Surface, Available && Capabilities.Is("build.read"), CapabilityReason.ServiceMissing,
+            "kiln.build's voxel reader is unavailable", Caps.Service, "build.read");
         if (!Available) { ServiceCaps.LowerFeatures(Caps.Service, Caps.Features); return; }
         if (T->Header.Size < 184)
             foreach (var name in Caps.Features.AsSpan(5))

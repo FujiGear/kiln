@@ -147,6 +147,8 @@ internal static partial class KilnApis
         "M:Kiln.Build.Replace(Kiln.BuildShape,System.Byte,System.Byte,Kiln.BuildOptions)", // Build.Replace(BuildShape, byte, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
         "M:Kiln.Build.ShapeBox(Kiln.ShapeOp,Kiln.BuildShape,System.Double)", // Build.ShapeBox(ShapeOp, BuildShape, double): via Build.Require(string)
         "M:Kiln.Build.Smooth(Kiln.BuildShape,System.Single,System.Int32,Kiln.BuildOptions)", // Build.Smooth(BuildShape, float, int, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
+        "M:Kiln.Build.Surface(Kiln.CellBox,Kiln.BuildSurfaceMask,System.Int32)", // Build.Surface(CellBox, BuildSurfaceMask, int): Services.RequireTickThread
+        "M:Kiln.Build.SurfaceAsync(Kiln.CellBox,Kiln.BuildSurfaceMask,System.Int32,System.Nullable{System.TimeSpan})", // Build.SurfaceAsync(CellBox, BuildSurfaceMask, int, TimeSpan?): Services.RequireTickThread
         "M:Kiln.Build.TryRead(Kiln.CellBox,Kiln.Voxel[]@)", // Build.TryRead(CellBox, out Voxel[]): via Build.Require(string)
         "M:Kiln.Build.Undo(System.String,System.Nullable{System.TimeSpan})", // Build.Undo(string?, TimeSpan?): via Build.Ensure(string)
         "M:Kiln.Build.UndoEntry(System.Int64,System.Nullable{System.TimeSpan})", // Build.UndoEntry(long, TimeSpan?): via Build.Ensure(string)
@@ -1029,6 +1031,7 @@ internal static partial class KilnApis
         "P:Kiln.Assets.Available=kiln.assets", // T != null: Services.Get("kiln.assets")
         "P:Kiln.Blocks.Available=kiln.assets,kiln.gamedata", // via Kiln.Assets.Available; via Kiln.Content.GameDataAvailable
         "P:Kiln.Build.Available=kiln.build", // T != null: Services.Get("kiln.build")
+        "P:Kiln.Build.SurfaceAvailable=build.read,build.surface,kiln.build", // [CapabilityGuard("build.surface")]; Is("build.read"); via Kiln.Build.Available
         "P:Kiln.BuildingInput.Available=client.building_input,kiln.client", // BuildingInputNative.Members != null: Services.Get("kiln.client"); Is("client.building_input")
         "P:Kiln.Chat.Available=kiln.chat", // T != null: Services.Get("kiln.chat")
         "P:Kiln.Client.Available=kiln.client", // T != null: Services.Get("kiln.client")

@@ -2,6 +2,17 @@
   "format": 1,
   "area": "build",
   "capabilities": {
+    "build.surface": {
+      "kind": "managed-row",
+      "sides": ["client", "server"],
+      "producer": "Kiln.Build",
+      "class": 1,
+      "inputs": { "capabilities": ["kiln.build", "build.read"] },
+      "api": ["Build.SurfaceAvailable", "Build.Surface", "Build.SurfaceAsync"],
+      "evidence": ["managed/services/Kiln.Build/Surface.cs:181-195", "managed/services/Kiln.Build/Build.cs:61-62"],
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.16; server-authoritative read-only cell-cube extraction using Build.Read and Build.Load, no new symbols or writes; hosted clients use the same server reader"
+    },
     "build.base_limits": {
       "kind": "managed-row",
       "sides": [
@@ -23,7 +34,7 @@
         "Build.BaseLimits"
       ],
       "evidence": [
-        "managed/services/Kiln.Build/Build.cs:56-57",
+        "managed/services/Kiln.Build/Build.cs:59-60",
         "managed/services/Kiln.Build/BaseLimits.cs:64-94"
       ],
       "confidence": "checked",

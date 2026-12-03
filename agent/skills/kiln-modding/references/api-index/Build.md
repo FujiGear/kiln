@@ -126,6 +126,9 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static ShapeBox(ShapeOp op, BuildShape shape, double levelY = NaN) -> CellBox` — The cells a shape edit touches.
 - `static Smooth(BuildShape shape, float strength = 0.5, int passes = 2, BuildOptions? options = null) -> Task<BuildResult>` — Blurs the surface inside the shape (`strength` 0..1 per pass, 1..8 passes).
 - `static Status { get; } -> BuildStatus?` — kiln.build's state (any thread).
+- `static Surface(CellBox box, BuildSurfaceMask mask, int faceBudget = 50000) -> BuildSurface` `upcoming` — Reads faces of masked cells plus their immediate neighbours, on the server tick.
+- `static SurfaceAsync(CellBox box, BuildSurfaceMask mask, int faceBudget = 50000, TimeSpan? timeout = null) -> Task<BuildSurface>` `upcoming` — Waits for the box and its immediate neighbour slabs with one shared timeout, then calls Surface.
+- `static SurfaceAvailable { get; } -> bool` `upcoming` — The read-only surface extractor and build.read are available.
 - `static TemplateOf(uint itemId) -> Guid?` — The template a prop item places, or null.
 - `static TryRead(CellBox box, out Voxel[] cells) -> bool` — Reads the cells of a box; false (cells still filled from what is loaded) when a tile is missing.
 - `static Undo(string? owner = null, TimeSpan? timeout = null) -> Task<UndoResult?>` — Reverts the newest journal entry of `owner` (default: the calling mod's own edits; pass `Build.JournalOwner` of a...
@@ -168,6 +171,9 @@ enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, Remove
 ## BuildException — An edit Kiln could not run at all (service unavailable, bad box, engine fault).
 - `BuildException(string message, int code = 0)`
 - `Code { get; } -> int` — The kiln.build result code behind the failure; 0 when the exception did not come from one.
+
+## BuildFaceDirection `upcoming` — Outward direction from a selected cell.
+enum: NegativeX, PositiveX, NegativeY, PositiveY, NegativeZ, PositiveZ
 
 ## BuildFlags — How a Kiln edit may act.
 enum: None, RespectZones, InBases, AllowAltars, Unloaded, DryRun, Transient, GameSave `0.2.34`
@@ -226,6 +232,42 @@ enum: None, Zone, Base, NotLoaded, DryRun, Canceled, Changed `0.2.3`
 - `World { get; init; } -> bool` — The server world runs and the voxel world was found.
 - `Write { get; init; } -> bool` — Voxel writes work on this build.
 - `Writes { get; init; } -> ulong` — Voxel writes done since kiln.build started.
+
+## BuildSurface `upcoming` — Bounded surface snapshot with compact, independently decodable pages.
+- `Box { get; } -> CellBox` — The selection, excluding neighbour cells read for occlusion.
+- `DisplayName { get; } -> string` — A non-null label for the snapshot.
+- `Faces { get; } -> IReadOnlyList<BuildSurfaceFace>` — Faces retained in z/y/x order, then negative/positive x, y, z.
+- `Pages(int maxPageBytes = 60000) -> IEnumerable<byte[]>` — Compact binary pages of at most this many bytes, minimum 54.
+- `Thinned { get; } -> bool` — True when the face budget omitted faces; even, deterministic sampling, not a truncated prefix.
+- `TotalFaces { get; } -> int` — Exact number of faces before applying the caller's budget.
+
+## BuildSurfaceClasses `upcoming` — Cell classes a surface mask selects.
+enum: None, Air, Terrain, Building, All, Occupied
+
+## BuildSurfaceFace `upcoming` — A face of a selected cell, not an interpolated terrain polygon.
+- `BuildSurfaceFace()`
+- `BuildSurfaceFace(CellPos Cell, BuildFaceDirection Direction, byte Material, BuildBlockKind Kind)`
+- `Cell { get; init; } -> CellPos` — The selected cell, always inside the requested box.
+- `Direction { get; init; } -> BuildFaceDirection` — Direction toward the opposite occupancy (air for occupied cells, occupied for air).
+- `DisplayName { get; } -> string` — A non-null label for this face.
+- `Kind { get; init; } -> BuildBlockKind` — The selected cell's material class.
+- `Material { get; init; } -> byte` — The selected cell's raw material id.
+
+## BuildSurfaceMask `upcoming` — Intersection of class, material and surface filters.
+- `Classes { get; init; } -> BuildSurfaceClasses` — Cell classes to select; default occupied terrain and buildings.
+- `DisplayName { get; } -> string` — A non-null label for this filter.
+- `Materials { get; init; } -> IReadOnlyList<byte>` — Raw material ids to select.
+- `SurfaceOnly { get; init; } -> bool` — Select only cells next to air, intersected with the other filters.
+
+## BuildSurfacePage `upcoming` — One compact surface page, decoded without game access.
+- `Box { get; } -> CellBox` — The original selection.
+- `static Decode(ReadOnlySpan<byte> bytes) -> BuildSurfacePage` — Validates and decodes KFS1 bytes.
+- `DisplayName { get; } -> string` — A non-null label for the page.
+- `Faces { get; } -> IReadOnlyList<BuildSurfaceFace>` — Decoded world-cell faces in this page.
+- `Offset { get; } -> int` — Index of this page's first face in the retained list.
+- `RetainedFaces { get; } -> int` — Number of faces across all pages after thinning.
+- `Thinned { get; } -> bool` — Whether the original query omitted faces for its budget.
+- `TotalFaces { get; } -> int` — Exact number of faces before thinning.
 
 ## CaptureOptions — Capture settings.
 - `Anchor { get; init; } -> CellPos?` — The paste point, in cells from the low corner.

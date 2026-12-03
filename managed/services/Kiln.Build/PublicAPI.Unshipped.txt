@@ -1,1 +1,62 @@
 #nullable enable
+Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.NegativeX = 0 -> Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.NegativeY = 2 -> Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.NegativeZ = 4 -> Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.PositiveX = 1 -> Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.PositiveY = 3 -> Kiln.BuildFaceDirection
+Kiln.BuildFaceDirection.PositiveZ = 5 -> Kiln.BuildFaceDirection
+Kiln.BuildSurface
+Kiln.BuildSurface.Box.get -> Kiln.CellBox
+Kiln.BuildSurface.DisplayName.get -> string!
+Kiln.BuildSurface.Faces.get -> System.Collections.Generic.IReadOnlyList<Kiln.BuildSurfaceFace>!
+Kiln.BuildSurface.Pages(int maxPageBytes = 60000) -> System.Collections.Generic.IEnumerable<byte[]!>!
+Kiln.BuildSurface.Thinned.get -> bool
+Kiln.BuildSurface.TotalFaces.get -> int
+Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.Air = 1 -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.All = Kiln.BuildSurfaceClasses.Air | Kiln.BuildSurfaceClasses.Occupied -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.Building = 4 -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.None = 0 -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.Occupied = Kiln.BuildSurfaceClasses.Terrain | Kiln.BuildSurfaceClasses.Building -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceClasses.Terrain = 2 -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceFace
+Kiln.BuildSurfaceFace.BuildSurfaceFace() -> void
+Kiln.BuildSurfaceFace.BuildSurfaceFace(Kiln.CellPos Cell, Kiln.BuildFaceDirection Direction, byte Material, Kiln.BuildBlockKind Kind) -> void
+Kiln.BuildSurfaceFace.Cell.get -> Kiln.CellPos
+Kiln.BuildSurfaceFace.Cell.init -> void
+Kiln.BuildSurfaceFace.Deconstruct(out Kiln.CellPos Cell, out Kiln.BuildFaceDirection Direction, out byte Material, out Kiln.BuildBlockKind Kind) -> void
+Kiln.BuildSurfaceFace.Direction.get -> Kiln.BuildFaceDirection
+Kiln.BuildSurfaceFace.Direction.init -> void
+Kiln.BuildSurfaceFace.DisplayName.get -> string!
+Kiln.BuildSurfaceFace.Equals(Kiln.BuildSurfaceFace other) -> bool
+Kiln.BuildSurfaceFace.Kind.get -> Kiln.BuildBlockKind
+Kiln.BuildSurfaceFace.Kind.init -> void
+Kiln.BuildSurfaceFace.Material.get -> byte
+Kiln.BuildSurfaceFace.Material.init -> void
+Kiln.BuildSurfaceMask
+Kiln.BuildSurfaceMask.BuildSurfaceMask() -> void
+Kiln.BuildSurfaceMask.Classes.get -> Kiln.BuildSurfaceClasses
+Kiln.BuildSurfaceMask.Classes.init -> void
+Kiln.BuildSurfaceMask.DisplayName.get -> string!
+Kiln.BuildSurfaceMask.Materials.get -> System.Collections.Generic.IReadOnlyList<byte>!
+Kiln.BuildSurfaceMask.Materials.init -> void
+Kiln.BuildSurfaceMask.SurfaceOnly.get -> bool
+Kiln.BuildSurfaceMask.SurfaceOnly.init -> void
+Kiln.BuildSurfacePage
+Kiln.BuildSurfacePage.Box.get -> Kiln.CellBox
+Kiln.BuildSurfacePage.DisplayName.get -> string!
+Kiln.BuildSurfacePage.Faces.get -> System.Collections.Generic.IReadOnlyList<Kiln.BuildSurfaceFace>!
+Kiln.BuildSurfacePage.Offset.get -> int
+Kiln.BuildSurfacePage.RetainedFaces.get -> int
+Kiln.BuildSurfacePage.Thinned.get -> bool
+Kiln.BuildSurfacePage.TotalFaces.get -> int
+override Kiln.BuildSurfaceFace.GetHashCode() -> int
+static Kiln.Build.Surface(Kiln.CellBox box, Kiln.BuildSurfaceMask! mask, int faceBudget = 50000) -> Kiln.BuildSurface!
+static Kiln.Build.SurfaceAsync(Kiln.CellBox box, Kiln.BuildSurfaceMask! mask, int faceBudget = 50000, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.BuildSurface!>!
+static Kiln.Build.SurfaceAvailable.get -> bool
+static Kiln.BuildSurfaceFace.operator !=(Kiln.BuildSurfaceFace left, Kiln.BuildSurfaceFace right) -> bool
+static Kiln.BuildSurfaceFace.operator ==(Kiln.BuildSurfaceFace left, Kiln.BuildSurfaceFace right) -> bool
+static Kiln.BuildSurfacePage.Decode(System.ReadOnlySpan<byte> bytes) -> Kiln.BuildSurfacePage!
+~override Kiln.BuildSurfaceFace.Equals(object obj) -> bool
+~override Kiln.BuildSurfaceFace.ToString() -> string
