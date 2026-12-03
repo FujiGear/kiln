@@ -325,7 +325,8 @@ public static partial class Bases
     /// for an edit that covers more than one point, ask once per base it touches. Since 0.2.0-dev.32.16.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="player"/> or <paramref name="base"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
-    /// <exception cref="KilnUnavailableException"><c>bases.may_build</c> is off.</exception>
+    /// <exception cref="KilnUnavailableException"><c>bases.may_build</c> is off, or no server world's bases are read here (a
+    /// joined client, also for a base found before).</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("bases.may_build")]
     public static BaseBuildCheck MayBuild(Player player, BaseInfo @base)
     {
@@ -404,7 +405,7 @@ internal static class BaseMembersCore
     {
         StationsCore.Rows.Ensure();  // stations.read lowered first where kiln.stations' table is missing
         var stations = Capabilities.Is(Stations.ReadCapability);
-        var broken = stations ? Store.Broken : null;  // reads the file the first time
+        var broken = stations ? Store.LookAgain() : null;  // reads the file the first time, and again once a broken one changed
         if (!stations)
         {
             var (r, t) = ServiceCaps.Cause(CapabilityReason.ServiceMissing,
@@ -428,7 +429,7 @@ internal static class BaseMembersCore
     {
         Started();
         if (!Capabilities.Is(Capability)) throw ServiceCaps.Unavailable(Capability, $"{api} cannot read");
-        ServerWorld(api);
+        ServerWorld(api, Capability);
     }
 
     internal static void CheckWrite(string api)
@@ -436,15 +437,15 @@ internal static class BaseMembersCore
         Started();
         Services.RequireTickThread(api);
         if (!Capabilities.Is(Capability)) throw ServiceCaps.Unavailable(Capability, $"{api} cannot run");
-        ServerWorld(api);
+        ServerWorld(api, Capability);
     }
 
     // a joined client reads no server world's bases (Bases.All refuses there too): its server keeps the members, so "none"
     // here would be a wrong answer
-    private static void ServerWorld(string api)
+    private static void ServerWorld(string api, string capability)
     {
         if (!Bases.Available)
-            throw new KilnUnavailableException(Capability, $"{api}: no server world's bases are read here (a joined client: the server keeps the members)");
+            throw new KilnUnavailableException(capability, $"{api}: no server world's bases are read here (a joined client: the server keeps the members)");
     }
 
     internal static void CheckMayBuild(string api)
@@ -452,6 +453,8 @@ internal static class BaseMembersCore
         Started();
         Services.RequireTickThread(api);
         if (!Capabilities.Is(MayBuildCapability)) throw ServiceCaps.Unavailable(MayBuildCapability, $"{api} cannot answer");
+        // a base found before (MayBuild(player, BaseInfo)) on a joined client: no members here, never "unowned, allowed"
+        ServerWorld(api, MayBuildCapability);
         // the store's own state, not only the row's: a file found broken since the last report fails closed at once
         if (Store.Broken is { } broken) throw new KilnUnavailableException(MayBuildCapability, $"{api}: {broken}");
     }
@@ -489,6 +492,10 @@ internal sealed class MemberStore(string path)
     private readonly object _lock = new();
     private Dictionary<BaseId, BaseMembership>? _records;
     private string? _broken;
+    // the broken file as it was when it failed (exists, length, last write): read again only once it changed
+    private (bool, long, DateTime) _brokenStamp;
+    private bool _brokenByAccess;  // the file could not be opened (not its content): tried again at each refresh
+    private string? _logged;       // the last failure said in the log (a refresh that fails the same way says nothing)
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -515,13 +522,46 @@ internal sealed class MemberStore(string path)
         }
     }
 
+    /// <summary>The rows' refresh: <see cref="Broken"/>, after reading a broken file again once the operator fixed or removed it
+    /// (it changed since it failed). Nothing was answered or written from it meanwhile, so nothing is lost.</summary>
+    public string? LookAgain()
+    {
+        lock (_lock)
+        {
+            if (_broken is not null && (_brokenByAccess || Stamp() != _brokenStamp))
+            {
+                _records = null;
+                _broken = null;
+            }
+            Load();
+            return _broken;
+        }
+    }
+
+    private (bool, long, DateTime) Stamp()
+    {
+        try
+        {
+            var f = new FileInfo(Path);
+            return f.Exists ? (true, f.Length, f.LastWriteTimeUtc) : default;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return default;
+        }
+    }
+
     private Dictionary<BaseId, BaseMembership> Load()
     {
         if (_records is not null) return _records;
         var records = new Dictionary<BaseId, BaseMembership>();
         try
         {
-            if (!File.Exists(Path)) return _records = records;
+            if (!File.Exists(Path))
+            {
+                _logged = null;
+                return _records = records;
+            }
             var f = JsonSerializer.Deserialize<FileShape>(File.ReadAllText(Path), Json) ?? throw new JsonException("the file is empty");
             if (f.Format != 1) throw new JsonException($"format {f.Format} is not one this Kiln reads");
             foreach (var row in f.Bases ?? [])
@@ -535,6 +575,7 @@ internal sealed class MemberStore(string path)
                 records[id] = new BaseMembership(id, owner, members, row.By ?? "kiln", row.Changed, kept: true);
             }
             _records = records;
+            _logged = null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or FormatException or OverflowException or
                                       ArgumentException)  // ArgumentNullException: a member written as null
@@ -542,8 +583,11 @@ internal sealed class MemberStore(string path)
             // left as it is for the operator; nothing is answered from it, not even the rows read before (the rows are off) until
             // it is fixed or removed
             _records = [];
+            _brokenStamp = Stamp();
+            _brokenByAccess = e is IOException or UnauthorizedAccessException;
             _broken = $"Kiln's base members file {Path} cannot be read ({e.Message}): it is left as it is; fix or remove it";
-            Backend.Current.Log(0, LogLevel.Error, "kiln.bases: " + _broken);
+            if (_broken != _logged) Backend.Current.Log(0, LogLevel.Error, "kiln.bases: " + _broken);
+            _logged = _broken;
         }
         return _records;
     }
@@ -613,7 +657,11 @@ internal sealed class MemberStore(string path)
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
             var tmp = Path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new FileShape(1, rows), Json));
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(fs, new FileShape(1, rows), Json);
+                fs.Flush(flushToDisk: true);  // on disk before the move: a crash leaves the old file or the new one, never an empty one
+            }
             File.Move(tmp, Path, overwrite: true);
             return null;
         }

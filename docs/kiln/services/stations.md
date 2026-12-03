@@ -139,7 +139,8 @@ if (Bases.MayBuildAvailable)
   runs: altar ids are GUIDs), written whole through a temporary file. `keep: false` holds one for the session only: its
   writer keeps it itself and writes it again after each start. Kiln.Admin gives each base's owners that way (below).
 - **Fails closed.** A members file that cannot be read is left as it is for the operator: both rows are off (`faulted`,
-  naming the file and the error) until it is fixed or removed, and `MayBuild` throws instead of answering "unowned".
+  naming the file and the error) until it is fixed or removed (read again at the rows' next refresh, within 25 steps; no
+  restart needed), and `MayBuild` throws instead of answering "unowned".
 - **What `MayBuild` answers** (`BaseBuildCheck`: `Allowed`, `Answer`, `Base`, `Membership`, `Reason`, `DisplayName`, the
   altar's name or "Flame Altar base" and the altar id's first 8 digits). Outside bases (the game's own lookup, `Bases.At`):
   `NotInBase`, allowed. In a base, in this order: `GroupRightUnknown` (the player's rights cannot be read: refused, not
