@@ -35,11 +35,11 @@ static int g_fail = 0, g_checks = 0;
 struct Seen {
     bool kept = false;       // keep_popup_press locked the press
     bool esc = false, b = false;
-    bool esc_claim = false;  // a claimant's Escape (UiDraw.KeyPressed(Escape, claim: true), e.g. the link prompt)
+    bool esc_claim = false, b_claim = false;  // UiDraw.KeyPressed(..., claim: true)
     int open = 0;            // ImGui's open pop-ups after the frame
 };
 
-enum class Open { none, list, modal };
+enum class Open { none, list, modal, combo, nested, modal_list };
 
 // One frame the way build_frame runs it: the Kiln menu's window with a row and a combo; `open` opens a list (a combo's) or a
 // modal question this frame; `child`: the row is inside a child window (a page's scrolling region); `focus`: the keyboard
@@ -51,7 +51,10 @@ static Seen frame(Open open = Open::none, bool child = false, bool claim = false
     ImGui::NewFrame();
     s.kept = kui::back::keep_popup_press(before);
     kui::drawing = true;
-    if (claim) s.esc_claim = kui_draw::t_key_pressed(KILN_UI_KEY_ESCAPE, KILN_UI_KEYQ_CLAIM);
+    if (claim) {
+        s.esc_claim = kui_draw::t_key_pressed(KILN_UI_KEY_ESCAPE, KILN_UI_KEYQ_CLAIM);
+        s.b_claim = kui_draw::t_key_pressed(KILN_UI_KEY_GAMEPAD_B, KILN_UI_KEYQ_CLAIM);
+    }
     s.esc = kui_draw::t_key_pressed(KILN_UI_KEY_ESCAPE, 0);
     s.b = kui_draw::t_key_pressed(KILN_UI_KEY_GAMEPAD_B, 0);
     ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -61,15 +64,32 @@ static Seen frame(Open open = Open::none, bool child = false, bool claim = false
     if (focus) ImGui::SetKeyboardFocusHere();
     ImGui::Button("row");
     if (child) ImGui::EndChild();
-    if (open == Open::list) ImGui::OpenPopup("##ComboList");
-    if (open == Open::modal) ImGui::OpenPopup("Disable?");
+    // Exercise a real Combo as well as BeginPopup: the latter also models mods' own popups in this shared context.
+    if (open == Open::combo) GImGui->NavActivateId = GImGui->NavActivateDownId = ImGui::GetID("Device");
+    if (ImGui::BeginCombo("Device", "Auto")) {
+        ImGui::Selectable("Auto");
+        ImGui::Selectable("Xbox");
+        ImGui::EndCombo();
+    }
+    if (open == Open::list || open == Open::nested) ImGui::OpenPopup("##ComboList");
+    if (open == Open::modal || open == Open::modal_list) ImGui::OpenPopup("Disable?");
     if (ImGui::BeginPopup("##ComboList")) {
         ImGui::Selectable("Auto");
         ImGui::Selectable("Xbox");
+        if (open == Open::nested) ImGui::OpenPopup("child");
+        if (ImGui::BeginPopup("child")) {
+            ImGui::Selectable("Nested option");
+            ImGui::EndPopup();
+        }
         ImGui::EndPopup();
     }
     if (ImGui::BeginPopupModal("Disable?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("Switch it off?");
+        if (open == Open::modal_list) ImGui::OpenPopup("options");
+        if (ImGui::BeginPopup("options")) {
+            ImGui::Selectable("Modal option");
+            ImGui::EndPopup();
+        }
         ImGui::EndPopup();
     }
     ImGui::End();
@@ -145,6 +165,53 @@ int main() {
     CHECK(!s.kept && s.b);
     s = press(ImGuiKey_Escape, Open::none, true);
     CHECK(!s.kept && s.esc);
+
+    // Actual Combo cancellation and a claimant of either key; the lock ends next frame even while the key is held.
+    for (ImGuiKey key : {ImGuiKey_Escape, ImGuiKey_GamepadFaceRight}) {
+        frame(Open::combo);
+        frame();
+        CHECK(kui::back::popups_open() == 1);
+        io.AddKeyEvent(key, true);
+        s = frame(Open::none, false, true);
+        CHECK(s.kept && s.open == 0);
+        CHECK(!s.esc && !s.b && !s.esc_claim && !s.b_claim);
+        s = frame();
+        CHECK(!s.kept && !kui::back::locked(key));
+        io.AddKeyEvent(key, false);
+        frame();
+        s = press(key);
+        CHECK(!s.kept && (key == ImGuiKey_Escape ? s.esc : s.b));
+    }
+
+    // Nested BeginPopup (including a mod's own popup): each press removes only the top popup, not its parent/menu.
+    frame(Open::nested);
+    frame();
+    CHECK(kui::back::popups_open() == 2);
+    s = press(ImGuiKey_Escape);
+    CHECK(s.kept && s.open == 1 && !s.esc && !s.b);
+    s = press(ImGuiKey_GamepadFaceRight);
+    CHECK(s.kept && s.open == 0 && !s.esc && !s.b);
+    s = press(ImGuiKey_Escape);
+    CHECK(!s.kept && s.esc);
+
+    // A popup closed by code without a cancel press never locks keys, nor does the later genuine Escape.
+    open_list();
+    ImGui::ClosePopupToLevel(0, true);
+    s = frame();
+    CHECK(!s.kept && !kui::back::locked(ImGuiKey_Escape) && !kui::back::locked(ImGuiKey_GamepadFaceRight));
+    s = press(ImGuiKey_Escape);
+    CHECK(!s.kept && s.esc);
+
+    // A non-modal popup above a modal takes the first B; the next B belongs to the modal's own Back.
+    frame(Open::modal_list);
+    frame();
+    CHECK(kui::back::popups_open() == 2);
+    s = press(ImGuiKey_GamepadFaceRight, Open::none, false, true);
+    CHECK(s.kept && s.open == 1 && !s.esc && !s.b && !s.esc_claim && !s.b_claim);
+    s = press(ImGuiKey_GamepadFaceRight);
+    CHECK(!s.kept && s.open == 1 && s.b);
+    ImGui::ClosePopupToLevel(0, true);
+    frame();
 
     // a modal question: ImGui does not close it, so the press is the readers' (the question's own Back answers it)
     frame(Open::modal);
