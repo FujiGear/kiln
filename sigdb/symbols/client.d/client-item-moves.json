@@ -1,0 +1,145 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.items.client (kiln-items.dll, since 0.2.0-dev.32.13): a joined client's own item transfer request, sent through the game client's UI command path exactly as the inventory and chest windows send it, so the server (hosted or dedicated, with or without Kiln) checks and performs it. Credit: GreeneyeDS's MIT mods Quick Deposit (enshrouded-quick-deposit, src/client.cpp) and Find (find-enshrouded, src/find.cpp) found this path and its command layout; Kiln reads every value per build here instead of compiling it in. UiCommandLoop(app) runs once per frame on the main thread; for each queued UI command it calls UiHostCommand(host, cmd) with host = [app + app.client_host] (@clientitems/UiCommandLoop.forward), whose default case calls UiDispatch(client, cmd) with client = [host + host.client] (@clientitems/UiHostCommand.forward). UiDispatch switches on the command's first byte (dec eax; cmp eax, command.last; then a byte index table and a dword case table, both image-relative: command.index_table, command.case_table). Its transfer case (clientitems/UiTransferCase) allocates a keen::ecs::TransferItemToInventoryEvent (event.size bytes) in the client world's event writer ([client + client.world]), stamps the client's clock and the local player (event.player) and copies the command's target inventory, target slot, source inventory, source slot, action type and amount into the event at the event.* offsets, then sets the flag bit cmd[cmd.flag_index] when cmd[cmd.flag_on] is set. The client's input action writer turns that event into ClientPlayerInput.inventoryTransferAction for the server. The command id of the case is not in its code: kiln-items finds it at run time by looking the case's address up in the two tables (0x2c on 26430625, 0x30 on 27054636 and 27063612; tools/sigport/tests/test_client_item_moves.py checks both), and checks every event.* capture against the build's reflection of TransferItemToInventoryEvent before it sends anything. Kiln hooks UiCommandLoop's entry (lazily, at the first request) and calls UiDispatch from there, as Quick Deposit does. Static only: qualified on client 26430625, 27054636 and 27063612; no client ran it.",
+  "symbols": {
+    "clientitems/UiCommandLoop": {
+      "comment": "the per-frame UI command loop, rcx = the application: push rbx..r15 (26430625) or push rbp, rbx..r15 with a frame pointer (27054636 on); lea rax, [rcx + <the command queue>]; mov rdi, rcx. Kiln's entry hook reads the application from rcx.",
+      "find": [
+        {
+          "pattern": "40 53 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ?? ?? 00 00 48 8D 81 ?? ?? ?? 00 48 8B F9 48 8B C8"
+        },
+        {
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? ?? 00 00 48 8D 81 ?? ?? ?? 00 48 8B F9 48 8B C8"
+        }
+      ]
+    },
+    "@clientitems/UiCommandLoop.forward": {
+      "comment": "the loop hands each queued command to the client host: mov rcx, [rdi + app.client_host]; test rcx, rcx; je; mov rdx, rsi (the command); call UiHostCommand",
+      "find": [
+        {
+          "scope": {
+            "symbol": "clientitems/UiCommandLoop",
+            "size": 1024
+          },
+          "pattern": "48 8B 8F {clientitems/app.client_host:d32} 48 85 C9 74 08 48 8B D6 E8 {clientitems/UiHostCommand:rel32}"
+        }
+      ]
+    },
+    "@clientitems/UiHostCommand.forward": {
+      "comment": "UiHostCommand's default case: mov rcx, [rbx + host.client] (the game client); test rcx, rcx; je; call UiDispatch (rdx is still the command)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "clientitems/UiHostCommand",
+            "size": 1280
+          },
+          "pattern": "48 8B 8B {clientitems/host.client:d32} 48 85 C9 74 05 E8 {clientitems/UiDispatch:rel32}"
+        }
+      ]
+    },
+    "clientitems/UiDispatch": {
+      "comment": "UiDispatch(client, cmd) (Greeneye's name and prologue): movzx eax, byte [rdx]; mov rsi, rdx; dec eax; mov rdi, rcx; cmp eax, command.last; ja <none>; lea rcx, [image base]; movzx eax, byte [rcx + rax + command.index_table]; mov r8d, [rcx + rax*4 + command.case_table]; add r8, rcx; jmp r8. Its address must equal UiHostCommand's call (the rel32 above).",
+      "find": [
+        {
+          "pattern": "4C 8B DC 55 56 57 49 8D AB ?? ?? FF FF 48 81 EC ?? ?? 00 00 0F B6 02 48 8B F2 FF C8 48 8B F9 3D {clientitems/command.last:d32} 0F 87 ?? ?? ?? ?? 49 89 5B 08 48 8D 0D ?? ?? ?? ?? 4D 89 73 E0 4D 89 7B D8 41 0F 29 73 C8 48 98 0F B6 84 01 {clientitems/command.index_table:d32} 44 8B 84 81 {clientitems/command.case_table:d32} 4C 03 C1 41 FF E0"
+        }
+      ]
+    },
+    "clientitems/UiTransferCase": {
+      "comment": "the transfer case of UiDispatch (rdi = the client, rsi = the command): the event writer of [client + client.world], alloc(writer, TransferItemToInventoryEvent's type id, event.size); [event] = the client's clock; event.player = the local player; then the copies (qword target slot, dword target inventory, qword source slot, dword source inventory, byte type, word amount); flags = 0, and 1 << cmd[flag_index] when cmd[flag_on] != 0",
+      "find": [
+        {
+          "scope": {
+            "symbol": "clientitems/UiDispatch",
+            "size": 8192
+          },
+          "pattern": "48 8B 8F {clientitems/client.world:d32} E8 ?? ?? ?? ?? 44 0F B7 0D ?? ?? ?? ?? 41 B8 {clientitems/event.size:d32} 8B 15 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 4C 8B F0 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B 8F ?? ?? ?? 00 48 89 08 48 8D 8F ?? ?? ?? 00 E8 ?? ?? ?? ?? 41 89 46 {clientitems/event.player:d8} 48 8B 4E {clientitems/cmd.target_slot:d8} 49 89 4E {clientitems/event.target_slot:d8} 8B 4E {clientitems/cmd.target:d8} 41 89 4E {clientitems/event.target:d8} 48 8B 4E {clientitems/cmd.source_slot:d8} 49 89 4E {clientitems/event.source_slot:d8} 8B 46 {clientitems/cmd.source:d8} 41 89 46 {clientitems/event.source:d8} 0F B6 46 {clientitems/cmd.type:d8} 41 88 46 {clientitems/event.type:d8} 0F B7 46 {clientitems/cmd.amount:d8} 66 41 89 46 {clientitems/event.amount:d8} 41 C6 46 {clientitems/event.flags:d8} 00 80 7E {clientitems/cmd.flag_on:d8} 00 0F 84 ?? ?? ?? ?? 0F B6 46 {clientitems/cmd.flag_index:d8} 33 DB 0F AB C3 41 88 5E {clientitems/event.flags:d8}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "clientitems/app.client_host": {
+      "comment": "application + this = the client host (0x352a0 on 26430625, 0x358e0 on 27054636 and 27063612; Greeneye's kAppUi)",
+      "min_votes": 1
+    },
+    "clientitems/host.client": {
+      "comment": "client host + this = the game client UiDispatch takes (0x1b8; Greeneye's kUiClient)",
+      "min_votes": 1
+    },
+    "clientitems/client.world": {
+      "comment": "game client + this = its client world; 0 outside a game (0x47d4e0 on 26430625; Greeneye's kClientWorld)",
+      "min_votes": 1
+    },
+    "clientitems/command.last": {
+      "comment": "UiDispatch's highest command id minus one (its cmp after dec)",
+      "min_votes": 1
+    },
+    "clientitems/command.index_table": {
+      "comment": "image-relative address of UiDispatch's byte index table (one byte per command id minus one)",
+      "min_votes": 1
+    },
+    "clientitems/command.case_table": {
+      "comment": "image-relative address of UiDispatch's case table (image-relative dwords)",
+      "min_votes": 1
+    },
+    "clientitems/event.size": {
+      "comment": "the event the case allocates: checked against kiln.types keen::ecs::TransferItemToInventoryEvent's size",
+      "min_votes": 1
+    },
+    "clientitems/event.player": { "comment": "TransferItemToInventoryEvent.playerEntityId (checked by name)", "min_votes": 1 },
+    "clientitems/event.target": { "comment": "TransferItemToInventoryEvent.targetInventoryId (checked by name)", "min_votes": 1 },
+    "clientitems/event.target_slot": { "comment": "TransferItemToInventoryEvent.targetSlotId (checked by name)", "min_votes": 1 },
+    "clientitems/event.source": { "comment": "TransferItemToInventoryEvent.sourceInventoryId (checked by name)", "min_votes": 1 },
+    "clientitems/event.source_slot": { "comment": "TransferItemToInventoryEvent.sourceSlotId (checked by name)", "min_votes": 1 },
+    "clientitems/event.type": { "comment": "TransferItemToInventoryEvent.type (checked by name)", "min_votes": 1 },
+    "clientitems/event.amount": { "comment": "TransferItemToInventoryEvent.amount (checked by name)", "min_votes": 1 },
+    "clientitems/event.flags": { "comment": "TransferItemToInventoryEvent.flags, cleared and then set by the case (checked by name)", "min_votes": 2 },
+    "clientitems/cmd.target": { "comment": "the UI command's target inventory (u32 entity; Greeneye's kCmdTarget)", "min_votes": 1 },
+    "clientitems/cmd.target_slot": { "comment": "the UI command's target slot (8 bytes: InventorySlotId; Greeneye's kCmdTargetSlot)", "min_votes": 1 },
+    "clientitems/cmd.source": { "comment": "the UI command's source inventory (u32 entity; Greeneye's kCmdSource)", "min_votes": 1 },
+    "clientitems/cmd.source_slot": { "comment": "the UI command's source slot (8 bytes; Greeneye's kCmdSourceSlot)", "min_votes": 1 },
+    "clientitems/cmd.type": { "comment": "the UI command's action type byte (keen::InventoryActionType; Greeneye's kCmdType)", "min_votes": 1 },
+    "clientitems/cmd.amount": { "comment": "the UI command's u16 amount (Greeneye's kCmdSplitCount)", "min_votes": 1 },
+    "clientitems/cmd.flag_index": { "comment": "the UI command's flag: the bit index byte (keen::ecs::TransferItemToInventoryFlag; Greeneye's kCmdFlagIndex)", "min_votes": 1 },
+    "clientitems/cmd.flag_on": { "comment": "the UI command's flag: set when the bit applies (Greeneye's kCmdFlagOn)", "min_votes": 1 }
+  },
+  "features": {
+    "items.client_moves": {
+      "symbols": [
+        "clientitems/UiCommandLoop",
+        "@clientitems/UiCommandLoop.forward",
+        "clientitems/UiHostCommand",
+        "@clientitems/UiHostCommand.forward",
+        "clientitems/UiDispatch",
+        "clientitems/UiTransferCase"
+      ],
+      "constants": [
+        "clientitems/app.client_host",
+        "clientitems/host.client",
+        "clientitems/client.world",
+        "clientitems/command.last",
+        "clientitems/command.index_table",
+        "clientitems/command.case_table",
+        "clientitems/event.size",
+        "clientitems/event.player",
+        "clientitems/event.target",
+        "clientitems/event.target_slot",
+        "clientitems/event.source",
+        "clientitems/event.source_slot",
+        "clientitems/event.type",
+        "clientitems/event.amount",
+        "clientitems/event.flags",
+        "clientitems/cmd.target",
+        "clientitems/cmd.target_slot",
+        "clientitems/cmd.source",
+        "clientitems/cmd.source_slot",
+        "clientitems/cmd.type",
+        "clientitems/cmd.amount",
+        "clientitems/cmd.flag_index",
+        "clientitems/cmd.flag_on"
+      ]
+    }
+  }
+}
