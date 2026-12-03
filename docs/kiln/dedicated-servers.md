@@ -449,7 +449,9 @@ save backup: the first start of game build 1a2b3c4d5e6f (Kiln has no verified re
   `"enabled": false` turns it off.
 - **If it fails** (a file it cannot read, a full disk), the log line says why as an error, `kiln/state/boot.json` lists
   it among its errors, and the server starts all the same: a Kiln that stayed idle would load the world without its
-  mods, which loses their blocks and items. The next start tries again.
+  mods, which loses their blocks and items. The next start tries again. On Windows a start while the launcher restores one
+  of these backups copies nothing either (the restore holds `kiln/backups/new-build/.lock`; a server under Wine does not
+  see the Linux launcher's lock), and the next start backs up.
 
 **To restore** one, with the server stopped: in the Kiln Launcher, the server's Backups page lists it as "before a new
 game version" (named `new-build-<UTC time>-<build>`); Restore checks every file, backs up what it is about to replace into

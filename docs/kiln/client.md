@@ -86,9 +86,14 @@ wrong (a field that moved in the update), so this copy is from before the first 
 - **kiln.log** says what happened in one line starting `save backup:` (copied, nothing to copy, too big, not enough room,
   failed), and `kiln/state/boot.json` `newBuildBackup` has the outcome. Not enough room and a failure try again at the next
   start; a failure is also one of boot.json's errors, and the start goes on (an idle Kiln would load a modded world
-  without its mods, which is no safer).
+  without its mods, which is no safer). On Windows a start while the launcher restores a backup of this game's saves copies
+  nothing either (the launcher holds `kiln/backups/new-build/.lock`; under Proton the game's Wine lock and the launcher's
+  Linux lock do not see each other): the next start backs up. The launcher refuses a restore while the game runs, so
+  never during that copy.
 - Not covered: a start where Kiln cannot read the game exe at all (Kiln stays idle and copies nothing), and later starts
   of the same build (the launcher's own backups cover those: before every start without mods or with a changed mod set).
+  A start Steam did not make (the launcher's direct start of a folder no Steam library knows) names no Steam app, so its
+  copy has no Steam account folder, only the local folders and Kiln's records, and it still counts as the build's one copy.
 
 ## Profiles, chain loading, native mods
 On a client, the Kiln Launcher activates a **profile** by writing `<client>/kiln/profile.json`: the managed, native,
