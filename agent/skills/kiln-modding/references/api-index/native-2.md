@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.39): part 2 of 4
+# Native ABI rows (mod API 0.2.40): part 2 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -269,7 +269,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.rename_status` @376 `0.2.13` — any thread
 - kiln_items.h `KilnItemsApi.give_equip` @384 `0.2.15` — Since 0.2.0-dev.30.6; appended at 384, table end 392.
 - kiln_items.h `KilnItemsApi.gear_scale_by` @392 `0.2.33` — since 0.2.0-dev.32 (check header.size): gear_scale with the caller's owner (the Gate, lane G8): the scales...
-- kiln_items.h `KilnItemsApi.read_marked` @400 `upcoming` — since 0.2.0-dev.32.12 (check header.size: a table without it ends at 400): read() with the move mark of...
+- kiln_items.h `KilnItemsApi.read_marked` @400 `0.2.40` — since 0.2.0-dev.32.12 (check header.size: a table without it ends at 400): read() with the move mark of...
 
 ## services/kiln_items_inventory_kinds.h — service `kiln.items.inventory_kinds`
 ### KilnItemsInventoryKindsApi — 16 bytes
@@ -286,7 +286,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_received.h `KilnItemsReceivedApi.end` @16 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.status` @24 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.listen_v2` @32 `0.2.39` — v2 (0.2.0-dev.32.11; check header.size): listen with KilnItemsReceivedV2 rows. record_size must be...
-- kiln_items_received.h `KilnItemsReceivedApi.listen_v3` @40 `upcoming` — v3 (0.2.0-dev.32.12; check header.size): listen with KilnItemsReceivedV3 rows (the source's origin)....
+- kiln_items_received.h `KilnItemsReceivedApi.listen_v3` @40 `0.2.40` — v3 (0.2.0-dev.32.12; check header.size): listen with KilnItemsReceivedV3 rows (the source's origin)....
 
 ## services/kiln_items_storage.h — service `kiln.items.storage`
 ### KilnItemsStorageApi — 128 bytes

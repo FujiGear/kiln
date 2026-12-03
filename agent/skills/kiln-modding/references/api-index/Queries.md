@@ -1,12 +1,12 @@
 # Queries (Kiln.Queries)
 
-## DoorOpenState `upcoming` — What Kiln knows of a door's state.
+## DoorOpenState `0.2.40` — What Kiln knows of a door's state.
 enum: Unknown, Closed, Open
 
-## Doors `upcoming` — The game's doors (server world, tick thread, read only).
+## Doors `0.2.40` — The game's doors (server world, tick thread, read only).
 - `static State(EntityId door) -> DoorStateResult` — Whether `door` is open, closed or unknown, read now.
 
-## DoorStateResult `upcoming` — A door and its state (`Doors.State`, and `VoxelSightResult.Door`).
+## DoorStateResult `0.2.40` — A door and its state (`Doors.State`, and `VoxelSightResult.Door`).
 - `DoorStateResult(EntityId Door, DoorOpenState State, string? Reason)`
 - `DisplayName { get; init; } -> string` — The name players see for the door, never null or empty: its template's name (the game's text when Kiln has it), else...
 - `DisplayNameSource { get; init; } -> DisplayNameSource` — Where `DoorStateResult.DisplayName` comes from.
@@ -126,12 +126,12 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 ## VoxelSightOptions `0.2.3` — From where to where `Queries.VoxelLineOfSight` looks: offsets in metres along the world's axes (Y up) added to each entity's position.
 - `FromOffset { get; init; } -> WorldPosition` — Metres added to the first entity's position for the ray's start.
 - `Realm { get; init; } -> byte` — The realm both entities are in.
-- `SeeDoors { get; init; } -> bool` `upcoming` — Also see the game's doors, gates and hatches by their state: a closed (or closing) door on the line hides the other...
+- `SeeDoors { get; init; } -> bool` `0.2.40` — Also see the game's doors, gates and hatches by their state: a closed (or closing) door on the line hides the other...
 - `ToOffset { get; init; } -> WorldPosition` — Metres added to the second entity's position for the ray's end.
 
 ## VoxelSightResult `0.2.3` — Whether voxels stand between two entities.
 - `VoxelSightResult(bool Ok, string? Reason, bool Visible, VoxelRayHit? Obstruction)`
-- `Door { get; init; } -> DoorStateResult?` `upcoming` — With `VoxelSightOptions.SeeDoors`: the door that decided the answer.
+- `Door { get; init; } -> DoorStateResult?` `0.2.40` — With `VoxelSightOptions.SeeDoors`: the door that decided the answer.
 - `Obstruction { get; init; } -> VoxelRayHit?` — The first voxel surface in the way; null when `Visible`, when a closed door decided the answer, and when not...
 - `Ok { get; init; } -> bool` — True when the line was read: `Visible` is the answer.
 - `Reason { get; init; } -> string?` — Why nothing is known; null when `VoxelSightResult.Ok`.

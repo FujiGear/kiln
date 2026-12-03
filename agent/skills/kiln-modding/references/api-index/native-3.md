@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.39): part 3 of 4
+# Native ABI rows (mod API 0.2.40): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -295,7 +295,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_spawn.h `KilnSpawnApi.capabilities` @128 — thread-safe.
 - kiln_spawn.h `KilnSpawnApi.spawn_by` @136 `0.2.33` — since 0.2.0-dev.32 (the Gate; check header.size): spawn and destroy for 'owner', the same calls at once...
 - kiln_spawn.h `KilnSpawnApi.destroy_by` @144 `0.2.33`
-- kiln_spawn.h `KilnSpawnApi.origin` @152 `upcoming` — since 0.2.0-dev.32.12 (check header.size).
+- kiln_spawn.h `KilnSpawnApi.origin` @152 `0.2.40` — since 0.2.0-dev.32.12 (check header.size).
 
 ## services/kiln_station_menus.h — service `kiln.stationmenus`
 ### KilnStationMenusApi — 72 bytes
@@ -410,7 +410,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_time.h `KilnTimeApi.weather_changes` @88 `0.2.2` — The changes after 'after_seq', oldest first, 'capacity' records of 'item_size' bytes (at least...
 - kiln_time.h `KilnTimeApi.set_time_of_day_by` @96 `0.2.33` — set_time_of_day and set_time_scale as before (the same write at once, the same rules), and the Gate's...
 - kiln_time.h `KilnTimeApi.set_time_scale_by` @104 `0.2.33`
-- kiln_time.h `KilnTimeApi.client_get` @112 `upcoming` — The client world's clock as of the end of its last step with a good read (out->step; a step whose read was...
+- kiln_time.h `KilnTimeApi.client_get` @112 `0.2.40` — The client world's clock as of the end of its last step with a good read (out->step; a step whose read was...
 
 ## services/kiln_tools.h — service `kiln.tools`
 ### KilnToolsApi — 64 bytes
