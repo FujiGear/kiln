@@ -20,6 +20,10 @@
 //  4. kiln/control/quests-test.share with a player in game (a lab bot; throwaway character only): shared progression
 //     (0.2.0-dev.32.13): the object lists, a grant without its XP, a grant with it, the experience guard, a catch-up
 //     without XP run twice (the second raises nothing), a cancelled catch-up, PlayerExperienceGainedEvent.
+//  5. kiln/control/quests-test.questxp with a player in game (a lab bot; throwaway character only): quest rewards under
+//     the experience guard (kf-quest-xp): a quest whose entry id is guarded is finished (its last step's knowledge
+//     granted) and pays no XP while the event reports it withheld; a second quest, not guarded, pays and its event
+//     carries its entry id.
 // Output: "quests-test: PASS <what>" / "FAIL <what>: <why>" lines in kiln/logs/kiln.log, then a summary.
 using Kiln;
 
@@ -101,6 +105,18 @@ public sealed class QuestsTestMod : Mod
                 {
                     if (t.Exception is { } e) Fail("share run", e.GetBaseException().ToString());
                     Note($"share done: {_pass} PASS, {_fail} FAIL");
+                    _running = false;
+                }, TaskContinuationOptions.ExecuteSynchronously);
+            }
+            var questxp = Path.Combine(_control, "quests-test.questxp");
+            if (File.Exists(questxp))
+            {
+                TryDelete(questxp);
+                _running = true;
+                _ = RunQuestXp().ContinueWith(t =>
+                {
+                    if (t.Exception is { } e) Fail("questxp run", e.GetBaseException().ToString());
+                    Note($"questxp done: {_pass} PASS, {_fail} FAIL");
                     _running = false;
                 }, TaskContinuationOptions.ExecuteSynchronously);
             }
@@ -691,6 +707,80 @@ public sealed class QuestsTestMod : Mod
         Check(cancelled is { State: KnowledgeCatchUpState.Cancelled } && cancelled.Applied >= 2 && cancelled.Applied < 6 && set == cancelled.Applied,
             $"share: a cancelled catch-up stopped ({cancelled}; {set} of 6 set)");
         Note($"share: {Knowledge.ShareStatus}; {Progression.Get(p.Entity)}");
+    }
+
+    // ------------------------------------------------------------------------------------------- quest rewards ------
+    // Journal quests with XP rewards that this player can be made to finish with one grant: not rewarded yet, and the
+    // last step's completion is a direct Bool requirement on a player object that is not set (the game's reward program
+    // reads the player's own objects).
+    private static List<(JournalQuest Quest, uint Done)> FinishableQuests(Player p) =>
+        Journal.Quests()
+            .Where(q => q.RewardExperience.Count > 0 && q.Steps.Count > 0)
+            .Select(q => (Quest: q, Done: q.Steps[^1].Done))
+            .Where(x => x.Done.Type == KnowledgeQueryType.SimpleBool &&
+                        ((x.Done.Compare == KnowledgeCompare.Equals && x.Done.CompareValue == 1) ||
+                         (x.Done.Compare == KnowledgeCompare.GreaterThan && x.Done.CompareValue == 0)) &&
+                        x.Done.Id != x.Quest.EntryId && Knowledge.Info(x.Done.Id) is { IsPlayer: true } &&
+                        Knowledge.For(p).Get(x.Done.Id)?.IsSet == false && Knowledge.For(p).Get(x.Quest.EntryId)?.IsSet == false)
+            .Select(x => (x.Quest, x.Done.Id)).ToList();
+
+    private async Task RunQuestXp()
+    {
+        var p = Players.All.FirstOrDefault(x => x.InGame);
+        if (p is null)
+        {
+            Fail("questxp", "no player in game");
+            return;
+        }
+        var gains = new List<PlayerExperienceGainedEvent>();
+        using var sub = Events.On<PlayerExperienceGainedEvent>(e => { lock (gains) gains.Add(e); });
+        var st = Knowledge.ShareStatus;
+        Note($"questxp: {p.Name} (entity {p.Entity}); {st}");
+        Check(st is { ExperienceGuard: true, QuestRewardGuard: true }, "questxp: the guard covers quest rewards on this build", st?.ToString() ?? "null");
+        if (st is not { QuestRewardGuard: true }) return;
+        var quests = FinishableQuests(p);
+        Note($"questxp: {quests.Count} quests finishable with one grant: {string.Join(", ", quests.Take(6).Select(x => $"{x.Quest} done 0x{x.Done:x8}"))}");
+        if (quests.Count < 2)
+        {
+            Fail("questxp", $"only {quests.Count} finishable quests");
+            return;
+        }
+        PlayerExperienceGainedEvent[] For(uint entry) { lock (gains) return gains.Where(g => g.Entity == p.Entity && g.QuestEntryId == entry).ToArray(); }
+
+        // 1. guarded: the quest is finished and marked rewarded, no XP is paid, the event reports what was withheld
+        var (a, aDone) = quests[0];
+        Knowledge.For(p).WithholdExperience([a.EntryId]);
+        var withheld0 = Knowledge.ShareStatus?.QuestExperienceWithheld ?? 0;
+        await Steps(10);
+        var x0 = Xp(p);
+        var ra = await Knowledge.For(p).GrantWith(aDone, 1, new KnowledgeGrantOptions { SuppressExperience = true });
+        for (var i = 0; i < 60 && Knowledge.For(p).Get(a.EntryId)?.IsSet != true; i++) await Steps(1);
+        await Steps(16);
+        var x1 = Xp(p);
+        var aEvents = For(a.EntryId);
+        var withheld = (Knowledge.ShareStatus?.QuestExperienceWithheld ?? 0) - withheld0;
+        Note($"questxp: guarded {a} ({a.DisplayName}): grant {ra}; events {string.Join("; ", aEvents.Select(g => g.ToString()))}; withheld {withheld}");
+        Check(ra.Ok && Knowledge.For(p).Get(a.EntryId)?.IsSet == true, $"questxp: the guarded quest {a.Name} was finished and marked rewarded", ra.ToString());
+        Check(x1 == x0, $"questxp: no XP paid for the guarded quest (before {x0}, after {x1})");
+        Check(aEvents.Length >= 1 && aEvents.All(g => g.Withheld && g.Amount > 0 && g.Source == ExperienceSource.Quest),
+            $"questxp: PlayerExperienceGainedEvent reports the withheld reward ({string.Join("; ", aEvents.Select(g => g.ToString()))})");
+        Check(withheld > 0 && withheld == (ulong)aEvents.Sum(g => (long)g.Amount),
+            $"questxp: ShareStatus.QuestExperienceWithheld grew by the reported amounts ({withheld})");
+        Knowledge.For(p).WithholdExperience([]);
+
+        // 2. the control: not guarded, the quest pays and its event carries the entry id
+        var (b, bDone) = quests[1];
+        var rb = await Knowledge.For(p).GrantWith(bDone, 1, new KnowledgeGrantOptions { SuppressExperience = true });
+        for (var i = 0; i < 60 && Knowledge.For(p).Get(b.EntryId)?.IsSet != true; i++) await Steps(1);
+        await Steps(16);
+        var x2 = Xp(p);
+        var bEvents = For(b.EntryId);
+        Note($"questxp: control {b} ({b.DisplayName}): grant {rb}; events {string.Join("; ", bEvents.Select(g => g.ToString()))}");
+        Check(rb.Ok && Knowledge.For(p).Get(b.EntryId)?.IsSet == true, $"questxp: the control quest {b.Name} was finished and marked rewarded", rb.ToString());
+        Check(x2 != x1, $"questxp: the control quest's XP was paid (before {x1}, after {x2})");
+        Check(bEvents.Length >= 1 && bEvents.All(g => !g.Withheld && g.Amount > 0 && g.Source == ExperienceSource.Quest),
+            $"questxp: its PlayerExperienceGainedEvent carries QuestEntryId 0x{b.EntryId:x8} ({string.Join("; ", bEvents.Select(g => g.ToString()))})");
+        Note($"questxp: {Knowledge.ShareStatus}; {Progression.Get(p.Entity)}");
     }
 
     private async Task<KnowledgeCatchUpProgress?> WaitFinal(KnowledgeCatchUp c, int steps)
