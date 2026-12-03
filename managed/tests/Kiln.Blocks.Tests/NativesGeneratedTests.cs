@@ -62,6 +62,7 @@ namespace Kiln.Blocks.Tests
         // A call whose arguments are the given variables (type, size, first bytes), or a raw value where type is 0.
         sealed class Call : IDisposable
         {
+            private readonly ImpactReflection _types = new();
             public readonly AbilitiesNative.NativeCall* C;
             readonly uint* _args;
             readonly byte* _layout, _data;
@@ -111,6 +112,7 @@ namespace Kiln.Blocks.Tests
                 NativeMemory.Free(_data);
                 NativeMemory.Free(_layout);
                 NativeMemory.Free(_args);
+                _types.Dispose();
             }
         }
 

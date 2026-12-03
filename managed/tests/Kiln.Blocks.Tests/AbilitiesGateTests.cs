@@ -63,6 +63,7 @@ public sealed unsafe class AbilitiesGateTests
     // DamageSetup); every other argument is a raw value.
     sealed class FakeCall : IDisposable
     {
+        private readonly ImpactReflection _types = new();
         public readonly AbilitiesNative.NativeCall* Call;
         readonly uint* _args;
         readonly byte* _layout, _data;
@@ -100,6 +101,7 @@ public sealed unsafe class AbilitiesGateTests
             NativeMemory.Free(_data);
             NativeMemory.Free(_layout);
             NativeMemory.Free(_args);
+            _types.Dispose();
         }
     }
 

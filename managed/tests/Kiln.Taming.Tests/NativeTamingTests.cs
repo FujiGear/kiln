@@ -107,6 +107,13 @@ public sealed class NativeTamingTests : IDisposable
         }
     }
 
+    internal static void InstallLayouts()
+    {
+        NativeTamingRuntime.DynamicLayout = () => new(0xb0, [0, 0x88, 0x8e]);
+        NativeTamingRuntime.ActorLayout = () => new(3832, [0x78, 0x80]);
+        NativeTamingRuntime.OfferLayout = () => new(0x38, [0, 0x18]);
+    }
+
     private readonly FakeWorld _w = new();
     private readonly List<KilnEvent> _events = new();
     private readonly IKilnBackend _was = Kiln.Backend.Current;
@@ -115,6 +122,7 @@ public sealed class NativeTamingTests : IDisposable
     {
         Kiln.Backend.Current = new Backend();
         NativeTamingRuntime.Reset();
+        InstallLayouts();
         NativeTamingRuntime.World = _w;
         NativeTamingRuntime.Available = () => true;
         NativeTamingRuntime.Sink = _events.Add;

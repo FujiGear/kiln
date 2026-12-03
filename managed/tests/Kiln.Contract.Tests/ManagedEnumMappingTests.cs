@@ -9,7 +9,8 @@ namespace Kiln.Contract.Tests;
 /// <summary>A reflected enum table, independent of the managed enum numbers.</summary>
 public abstract unsafe class ManagedReflectionTest : FakeTableTest
 {
-    private sealed record Entry(string Name, int Size, (string Name, long Value)[] Values);
+    private sealed record Entry(string Name, int Size, (string Name, long Value)[] Values,
+        GameTypeKind Kind = GameTypeKind.Enum, (string Name, nint Type, int Offset)[]? Fields = null);
     private static readonly Dictionary<nint, Entry> Types = [];
     private static readonly Dictionary<string, nint> Names = [];
     private static long _next = 100000;
@@ -25,6 +26,7 @@ public abstract unsafe class ManagedReflectionTest : FakeTableTest
         t->TypeCount = &Count;
         t->TypeByName = &Find;
         t->TypeInfo = &Info;
+        t->TypeField = &Field;
         t->TypeEnum = &Value;
         Backend.Tables["kiln.types"] = (nint)t;
     }
@@ -33,6 +35,21 @@ public abstract unsafe class ManagedReflectionTest : FakeTableTest
     {
         var handle = (nint)Interlocked.Increment(ref _next);
         Types[handle] = new Entry(name, size, values);
+        Names[name] = handle;
+    }
+
+    protected static void Primitive(string name, int size, GameTypeKind kind)
+    {
+        var handle = (nint)Interlocked.Increment(ref _next);
+        Types[handle] = new Entry(name, size, [], kind);
+        Names[name] = handle;
+    }
+
+    protected static void StructType(string name, int size, params (string Name, string Type, int Offset)[] fields)
+    {
+        var handle = (nint)Interlocked.Increment(ref _next);
+        Types[handle] = new Entry(name, size, [], GameTypeKind.Struct,
+            fields.Select(f => (f.Name, Names[f.Type], f.Offset)).ToArray());
         Names[name] = handle;
     }
 
@@ -58,8 +75,18 @@ public abstract unsafe class ManagedReflectionTest : FakeTableTest
         if (!Types.TryGetValue((nint)handle, out var e)) return 2;
         info->Name = info->QualifiedName = Text(e.Name);
         info->TypeSize = (uint)e.Size;
-        info->Kind = (byte)GameTypeKind.Enum;
-        info->FieldCount = (uint)e.Values.Length;
+        info->Kind = (byte)e.Kind;
+        info->FieldCount = (uint)(e.Fields?.Length ?? e.Values.Length);
+        return 0;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Field(void* handle, uint index, TypesNative.TypeField* field)
+    {
+        if (!Types.TryGetValue((nint)handle, out var e) || e.Fields is not { } fields || index >= fields.Length) return 2;
+        var f = fields[index];
+        field->Name = Text(f.Name);
+        field->Type = (void*)f.Type;
+        field->Offset = (ulong)f.Offset;
         return 0;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

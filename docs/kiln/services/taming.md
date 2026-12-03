@@ -226,6 +226,8 @@ A tameable wild animal eats a bait of its favourite template. Each **petting whi
 steps the game makes it a farm animal (faction FarmAnimal, `IsTame`). Kiln hooks nothing in it and never erases a native
 offer.
 
+Since 0.2.0-dev.32.14, the native reader resolves `DynamicWildlife`, `Actor` and `InteractionOfferRuntime` field paths and sizes once through `kiln.types`, rather than compiling their offsets into the service. A missing wildlife field holds `taming.native` and its dependent observation; a missing actor or offer field holds only `taming.native_observe`. Kiln's own taming steps and the independent sigdb flow probe are unchanged. The feature's existing refusal is checked first, so its reason is not replaced by a layout error. `taming.native_bait` remains off as before.
+
 | Call or event | What it is |
 |---|---|
 | `NativeTaming.Read(creature)` | the animal's taming now: tameable, progress, required steps, phase (wild, pursuing, eating, tamed, dead), its bait and favourite bait template, sensor range, eat time |

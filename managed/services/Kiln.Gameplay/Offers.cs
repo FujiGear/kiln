@@ -431,6 +431,9 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
     }
 
     private static readonly uint PlayerInput = Hash("PlayerInput");
+    private static readonly ReflectedShape RuntimeLayout = new("keen::ecs::InteractionOfferRuntime",
+        ("defaultSequence.value", sizeof(uint)), ("defaultVerbId.value", sizeof(uint)));
+    private bool _layoutWarned;
     private WorldTable* _w;
     private bool _looked;
 
@@ -471,10 +474,16 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
     public (uint Sequence, uint Verb)? ReadRuntime(uint entity)
     {
         if (W == null) return null;
+        var layout = RuntimeLayout.Get();
+        if (layout.Why is { } why)
+        {
+            if (!_layoutWarned) { _layoutWarned = true; Backend.Current.Log(0, LogLevel.Warn, why); }
+            return null;
+        }
         uint size = 0;
         var p = (byte*)W->Component(entity, Offers.InteractionOfferRuntime, &size);
-        if (p == null || size < 20) return null;
-        return (*(uint*)(p + 8), *(uint*)(p + 16));
+        if (p == null || size < layout.Size) return null;
+        return (*(uint*)(p + layout.Offsets[0]), *(uint*)(p + layout.Offsets[1]));
     }
 
     public int Change(ulong owner, uint entity, uint hash, byte[]? data, bool add)
