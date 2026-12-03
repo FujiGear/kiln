@@ -6993,7 +6993,7 @@
         "rules.glide_stick": "needs rules/InputStickRead",
         "rules/BuffConsumed": "rules/BuffConsumed.find[0]: 0 matches; rules/BuffConsumed.find[1]: 0 matches",
         "rules/CursorFlagsStored": "rules/CursorFlagsStored.find[0]: 0 matches; rules/CursorFlagsStored.find[1]: 0 matches",
-        "rules/InputStickRead": "rules/InputStickRead.find[0]: 0 matches; rules/InputStickRead.find[1]: 0 matches"
+        "rules/InputStickRead": "rules/InputStickRead.find[0]: 0 matches"
       }
     },
     "saves": {

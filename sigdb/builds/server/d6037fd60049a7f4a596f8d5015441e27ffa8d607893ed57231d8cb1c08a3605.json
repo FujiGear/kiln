@@ -4260,7 +4260,7 @@
         "@rules/GlideStep.xform": "static",
         "@rules/Input.camera": "static",
         "@rules/Input.mask": "static",
-        "@rules/Input.stick": "unresolved",
+        "@rules/Input.stick": "static",
         "@rules/Input.trigger": "static",
         "@rules/Loco.input": "static",
         "@rules/ResolveActorCollider.dynloco": "static",
@@ -4372,9 +4372,6 @@
         "rules.shroud": "static",
         "rules.storage": "static",
         "rules.zone": "static"
-      },
-      "unresolved": {
-        "@rules/Input.stick": "no match"
       }
     },
     "saves": {
