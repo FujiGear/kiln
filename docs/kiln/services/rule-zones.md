@@ -129,7 +129,7 @@ server's building code and kiln.gameplay refuse them, and its glider is closed b
 Kiln's glider hook predicts it opening and is corrected). **What a joined game shows while it is refused (a ghost
 placement, a glider that opens and closes, a container window) is not yet tried with a real joined client.**
 
-Loot chests ([loot-chests.md](loot-chests.md), when that lane lands): a chest's lock is an object protection, checked
+Loot chests (Kiln.Blocks' `LootChests`, also new in 0.2.0-dev.32.16): a chest's lock is an object protection, checked
 before zones, so a locked chest refuses the press itself; a paid-open loot chest inside a "visitors only" zone still
 refuses taking (the zone's `Loot`/`Transfer` deny); a mod that wants such chests open sets `VisitorKinds` without
 `InteractionKinds.Container`, or a smaller zone around them.
