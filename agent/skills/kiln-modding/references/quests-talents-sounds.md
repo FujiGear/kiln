@@ -134,6 +134,11 @@ new KnowledgeGrantOptions { SuppressExperience = true })` grants through the gam
 (progress, `Cancel()`, `Completion`; ends when the player leaves; safe to run again); `WithholdExperience(ids)` (tick
 thread) keeps those ids' knowledge XP from being paid to that player. No in-step XP callback, and quest-reward XP is not
 covered. Page `docs/kiln/services/knowledge.md` "Shared progression".
+What an object is for: `o.Category` (flags `QuestStep`, `QuestReward`, `WorldQuestTwin`, `DialogueLine`, `DialogueOutcome`,
+`ShroudRoot`, `ElixirWell`, `Obelisk`, `Spire`, `FlameShrine`, `Lore`, `JournalCollection`, `Achievement`, `Item`, `Recipe`;
+`Unknown` with `CategoryReason`), from the game's data; `await Knowledge.WhenCategorized()` first, then
+`Knowledge.ObjectsIn(kind, category)` on the tick thread. `CategoryViaQuery`: reached only through a named query (a quest
+step whose requirement is a query). Page `docs/kiln/services/knowledge.md` "What each object is for".
 
 ## NPC speech bubbles (Kiln.Npcs, dev.31.16+, mod API 0.2.23)
 The full guide to bubbles, picks, farewells, menu lines and talk pages is [api-npcs.md](api-npcs.md); this is the short form.
