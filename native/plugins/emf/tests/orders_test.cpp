@@ -3,12 +3,16 @@
 // orders_model.cpp) against fake kiln.creatures, kiln.creature_control, kiln.spawn and kiln.world. No game.
 // Covers: order, cancel, target, move with arrive and the guard hold at the waypoint, moving, every refusal with its
 // `why`, the broker's lease (admission, Active, preemption, failure, release and unbinding), death, despawn, a mod
-// that stopped, and the world closing.
+// that stopped, and the world closing. The enemy states and PlayerAlly come from a fake kiln.types (since
+// 0.2.0-dev.32.14 kiln-emf reads them by name): `orders_test renumbered` runs everything again on a game that
+// renumbered them, and a build without one of the names refuses orders and moves alone, with the name.
 #include "emf_internal.h"
+#include "fake_game_types.h"
 #include "services/kiln_creature_control.h"
 #include "services/kiln_creatures.h"
 #include "v26_model.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -50,9 +54,10 @@ bool seh_copy(void* dst, const void* src, size_t n) {
 }  // namespace kemf
 using namespace kemf;
 
-// enemy01::State (sigdb/types; docs/re/creatures.md)
-enum : uint8_t { ST_IDLE = 2, ST_COMBAT = 6, ST_ROAMING = 15, ST_GUARD = 20 };
-constexpr uint8_t kPlayerAlly = 11;
+// enemy01::State and FactionType of the fake kiln.types (the game's numbers, or renumbered: main)
+static uint8_t ST_IDLE, ST_COMBAT, ST_ROAMING, ST_GUARD, kPlayerAlly;
+static fake_game_types::Catalog game_types;
+static KilnTypesApi types_api;
 constexpr uint8_t kWaypoint[16] = {0x0d, 0xf7, 0x71, 0x6d, 0x2c, 0x60, 0x55, 0x4d,
                                    0x9d, 0xe2, 0x73, 0xe5, 0xb8, 0x41, 0x33, 0xb5};
 
@@ -298,6 +303,7 @@ static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
     const std::string n(name.ptr, name.len);
     if (n == KILN_CREATURES_SERVICE) return &creatures_api;
     if (n == KILN_CREATURE_CONTROL_SERVICE) return control_published ? &control_api : nullptr;
+    if (n == KILN_TYPES_SERVICE) return &types_api;
     return nullptr;
 }
 
@@ -364,7 +370,19 @@ static EmfMoveOrder move_req(uint32_t enemy, uint32_t count, float arrive = 0, f
     return o;
 }
 
-int main() {
+int main(int argc, char** argv) {
+    // the game's enemy states and factions by name; `renumbered`: a game that moved every number (kiln-emf follows)
+    const bool renumbered = argc > 1 && std::string(argv[1]) == "renumbered";
+    fake_game_types::add_enemy_states(game_types, renumbered ? 40 : 0);
+    auto num = [](const char* type, const char* name) {
+        return static_cast<uint8_t>(fake_game_types::value_of(game_types, type, name));
+    };
+    ST_IDLE = num("keen::enemy01::State", "Idle");
+    ST_COMBAT = num("keen::enemy01::State", "Combat");
+    ST_ROAMING = num("keen::enemy01::State", "Roaming");
+    ST_GUARD = num("keen::enemy01::State", "Guard");
+    kPlayerAlly = num("keen::FactionType", "PlayerAlly");
+    types_api = fake_game_types::api(&game_types);
     KilnApi api{};
     api.world = &api_world;
     api.on_tick_thread = &api_tick;
@@ -418,6 +436,28 @@ int main() {
     const uint32_t wolf = creature(5, 0, kPlayerAlly), boar = creature(8, 0), dummy = thing(12, 0);
     ents[wolf].guard = 1;  // a tamed beast guards its owner
     ents[wolf].state = ST_GUARD;
+    {   // a game build whose reflection lacks one of the names: orders and moves are refused with it, nothing else
+        auto& values = game_types.types.at("keen::enemy01::State").values;
+        values.erase(std::remove_if(values.begin(), values.end(), [](auto& v) { return v.first == "Stunned"; }), values.end());
+        EmfEnemyOrder o = order_req(wolf, dummy, 0, EMF_ORDER_ALLIES);
+        CHECK(t.enemy_order(W(), &o) == 0 &&
+              std::string(o.why) == "enemy orders are off (keen::enemy01::State.Stunned is not on this game build)");
+        pts[0] = EmfPathPoint{10, 10, 10, 0};
+        EmfMoveOrder m = move_req(boar, 1);
+        CHECK(t.enemy_move(W(), &m, &move_cb, nullptr) == 0 &&
+              std::string(m.why) == "move orders are off (keen::enemy01::State.Stunned is not on this game build)");
+        CHECK(unsupported_calls == std::vector<std::string>({"enemy_order", "enemy_move"}));
+        ents[boar].target = dummy;  // reads that need no name still answer
+        CHECK(t.enemy_target(W(), boar) == dummy && t.enemy_moving(W(), boar) == 0);
+        ents[boar].target = 0;
+        CHECK(leases.empty() && bound.empty() && prefers.empty() && cmds.empty() && spawns == 0);
+        game_types.types.at("keen::FactionType").values.clear();  // and with FactionType.PlayerAlly missing too
+        o = order_req(wolf, dummy, 0, EMF_ORDER_ALLIES);
+        CHECK(t.enemy_order(W(), &o) == 0 && std::string(o.why).find("is not on this game build") != std::string::npos);
+        fake_game_types::add_enemy_states(game_types, renumbered ? 40 : 0);  // the build has them all again
+        unsupported_calls.clear();
+        refusals.clear();
+    }
     {
         EmfEnemyOrder o = order_req(wolf, dummy);
         o.size = 8;  // too small: untouched, no why

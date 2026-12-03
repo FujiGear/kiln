@@ -44,6 +44,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     "$here/orders_test.cpp" "$here/../src/api_v40.cpp" "$here/../src/api_orders.cpp" "$here/../src/orders_model.cpp" \
     -o "$out/orders_test"
 "$out/orders_test"
+"$out/orders_test" renumbered  # the same game on a build that renumbered enemy01::State and FactionType
 # v44/v45/v47 terrain translation, async queue and callback timing.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hooks (SET's rule catalog: the targets hooks.cpp's rules may change, found by sigdb name; the writes are hooks.cpp's)
 // From Shrouded Engine Tweaks 0.2.0 runtime/contracts.cpp, Copyright (c) 2026 Cacaida, MIT
 // (licenses/ShroudedEngineTweaks-LICENSE.txt). The catalog patterns, anchors, fields and notes are SET's reverse
 // engineering. The game builds an entry was checked on are build record data (since 0.2.0-dev.32.14; before, link stamps
@@ -7,7 +8,9 @@
 // field/block/return rules on that build (docs/kiln/set.md "Lab tests": tests/lab/combat_xp_static.py, then
 // kiln-set-labprobe + setxplab); hit remains client-only without gameplay proof.
 // Kiln's changes: an entry names the typed return-change link Kiln has for it
-// (hk::AfterThunk), and anchors are compared with live memory through kiln.hooks (hk::matchAt).
+// (hk::AfterThunk), and since 0.2.0-dev.32.14 its function and anchors are sigdb names (sigdb/symbols/server.d/set.json
+// holds SET's patterns and anchor bytes, unchanged; tests/set_catalog_sigdb_test.py checks every build finds what the
+// compiled-in patterns found), each anchor's live code still compared with the file's through kiln.hooks (hk::liveIsFile).
 #include "contracts.h"
 
 #include <algorithm>
@@ -67,23 +70,37 @@ std::string malformed(const contracts::Entry& e) {
     }
     if (shared > 1) return "more than one field off the stack";
     if (!e.note || !*e.note) return "no RE note";
+    if (!e.symbol || !*e.symbol) return "no sigdb name";
+    for (const auto& a : e.anchors) {
+        if (!a.symbol || !*a.symbol) return "an anchor without a sigdb name";
+        if (!a.size) return "an anchor without bytes";
+    }
     return {};
 }
 
-// Empty if e's pattern and anchors check out on this image; fn gets the function.
-std::string locate(uintptr_t base, const contracts::Entry& e, uintptr_t& fn) {
-    std::string err;
-    fn = hk::findPattern(base, e.pattern, err);
-    if (!fn) return "Pattern: " + err;
-    for (size_t i = 0; i < e.anchors.size(); ++i)
-        if (!hk::matchAt(base, fn + e.anchors[i].offset, e.anchors[i].bytes, err)) {
+// Empty if e's function and anchors resolved on this build, each anchor at its offset and its live code the exe file's;
+// fn gets the function. The core's sigdb found each name once in the file (an anchor within its function's first
+// bytes), so "not resolved" covers what the old pattern check called not found or ambiguous; the live check is the old
+// comparison of memory with the anchor's bytes (those bytes are the file's at that address once sigdb put the anchor
+// there).
+std::string locate(const contracts::Resolve& resolve, const contracts::Live& live, const contracts::Entry& e, uintptr_t& fn) {
+    fn = resolve ? resolve(e.symbol) : 0;
+    if (!fn) return std::string("Pattern: sigdb has no ") + e.symbol + " on this game build";
+    for (size_t i = 0; i < e.anchors.size(); ++i) {
+        const auto& a = e.anchors[i];
+        std::string err;
+        const bool same = resolve(a.symbol) == fn + a.offset;
+        if (same && !live) err = "the live code cannot be checked";
+        if (!same || !live || !live(fn + a.offset, a.size, err)) {
             fn = 0;
             return "Anchor " + std::to_string(i + 1) + (err.empty() ? std::string(" differs") : ": " + err);
         }
+    }
     return {};
 }
 
-contracts::Status checkEntry(uintptr_t base, const contracts::Qualified& qualified, const contracts::Entry& e, bool anyBuild) {
+contracts::Status checkEntry(const contracts::Resolve& resolve, const contracts::Live& live,
+                             const contracts::Qualified& qualified, const contracts::Entry& e, bool anyBuild) {
     contracts::Status s{e.name ? e.name : "", 0, malformed(e), &e};
     if (!s.why.empty()) return s;
     // this build's record qualifies the entry (no qualification, or no answer: off)
@@ -91,7 +108,7 @@ contracts::Status checkEntry(uintptr_t base, const contracts::Qualified& qualifi
         s.why = "Untested build";
         return s;
     }
-    s.why = locate(base, e, s.fn);
+    s.why = locate(resolve, live, e, s.fn);
     return s;
 }
 
@@ -99,26 +116,22 @@ contracts::Status checkEntry(uintptr_t base, const contracts::Qualified& qualifi
 
 // Each entry comes with the RE that verified it (docs/architecture.md, Interception rules).
 const std::vector<contracts::Entry>& contracts::catalog() {
-    // Pattern and anchors are the same on every qualified build. Anchors: the two reads of argument 2, and the last ret.
-    // Server builds (Kiln's records): 26430253 (RVA 0x937270), 27054986 (RVA 0x948570; the same code: only its three
-    // rip-relative constants moved, and they load the same 1.0, 0.5, 0.5; one direct caller, the same call site),
-    // 27094742 (RVA 0x948b00; 27054986's code moved the same way, tests/lab/combat_xp_static.py).
-    static const char* xp = "4C 8B 54 24 28 0F 28 E2 4D 8B 42 20 4D 85 C0 75 03 33 C0 C3 80 7A 04 00 74 04 8B 02 EB 02 "
-                            "8B C1 F3 0F 10 1D ?? ?? ?? ?? 0F 57 C9 F3 41 0F 10 90 A4 00 00 00";
-    static const std::vector<Anchor> xpAnchors = {{0x14, "80 7A 04 00"}, {0x1A, "8B 02"}, {0xEC, "C3 CC"}};
+    // Names and anchors are sigdb's (set.json); the anchors' offsets are the RE's. Anchors: the two reads of argument 2, and
+    // the last ret. Server builds (Kiln's records): 26430253 (RVA 0x937270), 27054986 (RVA 0x948570; the same code: only
+    // its three rip-relative constants moved, and they load the same 1.0, 0.5, 0.5; one direct caller, the same call
+    // site), 27094742 (RVA 0x948b00; 27054986's code moved the same way, tests/lab/combat_xp_static.py).
+    static const std::vector<Anchor> xpAnchors = {
+        {0x14, 4, "set/CombatXp.is_set"}, {0x1A, 2, "set/CombatXp.level"}, {0xEC, 2, "set/CombatXp.ret"}};
     // Anchors: the healthChange read, the HitEvent post (hash, size) and healthChange copied into it.
-    static const char* hit = "4C 89 44 24 18 48 89 54 24 10 55 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 "
-                             "EC ?? ?? ?? ?? 49 8B 38 4C 8B E1 49 8B 48 38 4D 8B E9 48 89 7C 24 ?? 4D 8B F8 4C 8B F2 E8 "
-                             "?? ?? ?? ?? 84 C0 75";
     static const std::vector<Anchor> hitAnchors = {
-        {0x3E7, "41 8B B5 BC 00 00 00"}, {0x861, "BA E0 57 0D CC 41 B8 F8 00 00 00"}, {0x94F, "89 B3 BC 00 00 00"}};
+        {0x3E7, 7, "set/Hit.health_read"}, {0x861, 11, "set/Hit.event_post"}, {0x94F, 6, "set/Hit.health_copy"}};
     static const std::vector<Entry> entries = {
         // Levels and player count are u32: the function zero-extends them into a 64-bit convert, so a negative
         // level reads as about 4.29 billion and hits the XP cap. u32 rules stop at 0 instead. The return is u32 too:
         // the function returns rax, but the caller keeps eax and stores it as a dword, so 64-bit values would wrap.
         {"combat_xp", {"u32", "skip", "f32", "u32", "skip"}, "u32", Args | Fields | Block | After,
          {{1, "level", 0, "u32", true}, {1, "isSet", 4, "bool", true}},
-         "qualified/set.combat_xp", xp, xpAnchors,
+         "qualified/set.combat_xp", "set/CombatXp", xpAnchors,
          "combat XP for one player and one kill: (player level, the victim's optional level, the victim's "
          "ExperienceSource.xpMod, players sharing, context). Leaf without calls, locks or writes. Its only caller (combat_experience_source) passes "
          "argument 2 as a slot in its own frame, rewritten before every call and not read after it. Block: nothing "
@@ -132,7 +145,7 @@ const std::vector<contracts::Entry>& contracts::catalog() {
           {3, "rootTargetId", 0xA0, "entity", true, true},
           {3, "sourceId", 0xA4, "entity", true, true},
           {3, "rootSourceId", 0x90, "entity", true, true}},
-         "qualified/set.hit", hit, hitAnchors,
+         "qualified/set.hit", "set/Hit", hitAnchors,
          "one hit landing: (out flag, the target's attributes, the impact context, the pending hit). Its only caller, "
          "impact_hit_conclusion, passes argument 4 as a copy in its own frame (lea r9, [rbp+240h] at all three call "
          "sites), laid out like a HitEvent. healthChange is read once, added to the target's health attribute and "
@@ -142,10 +155,10 @@ const std::vector<contracts::Entry>& contracts::catalog() {
     return entries;
 }
 
-std::vector<contracts::Status> contracts::check(uintptr_t base, const Qualified& qualified, const std::vector<Entry>& entries,
+std::vector<contracts::Status> contracts::check(const Resolve& resolve, const Live& live, const Qualified& qualified, const std::vector<Entry>& entries,
                                                bool anyBuild) {
     std::vector<Status> out;
-    for (const auto& e : entries) out.push_back(checkEntry(base, qualified, e, anyBuild));
+    for (const auto& e : entries) out.push_back(checkEntry(resolve, live, qualified, e, anyBuild));
     return out;
 }
 

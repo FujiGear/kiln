@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln-set: the targets of Shrouded Engine Tweaks 0.2.0's rule catalog (native/plugins/set/src/contracts.cpp; SET's reverse engineering, Copyright (c) 2026 Cacaida, MIT), since 0.2.0-dev.32.14 sigdb names so sigport carries them across game updates (before, contracts.cpp held the patterns and anchor bytes). Each target is its function's pattern, unchanged, and its anchors: the instructions the RE tied the entry to, each a name scoped to the function's first bytes; contracts.cpp checks that an anchor lies exactly at its entry's offset (else 'Anchor N differs'). Shared with the client: set/Hit is a client target, and its pattern also matches the dedicated servers. Which builds a target was checked on is the build record's qualified set.combat_xp / set.hit (docs/kiln/set.md 'Game builds'). No feature lists these names: a lost one turns off only its catalog entry, with the reason in Features() (native/plugins/set/tests/set_catalog_sigdb_test.py).",
+  "symbols": {
+    "set/CombatXp": {
+      "comment": "combat XP for one player and one kill (SET's xp entry): a leaf, u32 (player level, level*, xpMod, players, context). The pattern holds the two reads of argument 2 too (+0x14 cmp byte [rdx+4],0; +0x1a mov eax,[rdx]).",
+      "find": [
+        { "pattern": "4C 8B 54 24 28 0F 28 E2 4D 8B 42 20 4D 85 C0 75 03 33 C0 C3 80 7A 04 00 74 04 8B 02 EB 02 8B C1 F3 0F 10 1D ?? ?? ?? ?? 0F 57 C9 F3 41 0F 10 90 A4 00 00 00" }
+      ]
+    },
+    "set/CombatXp.is_set": {
+      "comment": "SET's xp anchor 1 (+0x14): cmp byte [rdx+4],0, argument 2's isSet",
+      "find": [
+        { "scope": { "symbol": "set/CombatXp", "size": 24 }, "pattern": "80 7A 04 00" }
+      ]
+    },
+    "set/CombatXp.level": {
+      "comment": "SET's xp anchor 2 (+0x1a): mov eax,[rdx], argument 2's level",
+      "find": [
+        { "scope": { "symbol": "set/CombatXp", "size": 28 }, "pattern": "8B 02" }
+      ]
+    },
+    "set/CombatXp.ret": {
+      "comment": "SET's xp anchor 3 (+0xec): the last ret and the padding after it (a leaf: nothing past it)",
+      "find": [
+        { "scope": { "symbol": "set/CombatXp", "size": 238 }, "pattern": "C3 CC" }
+      ]
+    },
+    "set/Hit": {
+      "comment": "one hit landing (SET's hit entry): void (out flag, the target's attributes, the impact context, the pending hit); its only caller is impact_hit_conclusion",
+      "find": [
+        { "pattern": "4C 89 44 24 18 48 89 54 24 10 55 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 49 8B 38 4C 8B E1 49 8B 48 38 4D 8B E9 48 89 7C 24 ?? 4D 8B F8 4C 8B F2 E8 ?? ?? ?? ?? 84 C0 75" }
+      ]
+    },
+    "set/Hit.health_read": {
+      "comment": "SET's hit anchor 1 (+0x3e7): mov esi,[r13+0xbc], the pending hit's healthChange",
+      "find": [
+        { "scope": { "symbol": "set/Hit", "size": 1006 }, "pattern": "41 8B B5 BC 00 00 00" }
+      ]
+    },
+    "set/Hit.event_post": {
+      "comment": "SET's hit anchor 2 (+0x861): the HitEvent post (mov edx, its type hash; mov r8d, its size)",
+      "find": [
+        { "scope": { "symbol": "set/Hit", "size": 2156 }, "pattern": "BA E0 57 0D CC 41 B8 F8 00 00 00" }
+      ]
+    },
+    "set/Hit.health_copy": {
+      "comment": "SET's hit anchor 3 (+0x94f): mov [rbx+0xbc],esi, healthChange copied into the HitEvent. Clients 27054636, 27063612, 27093864 and servers 27054986, 27094742 do not have it there: their hit entry is off, as before.",
+      "find": [
+        { "scope": { "symbol": "set/Hit", "size": 2389 }, "pattern": "89 B3 BC 00 00 00" }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {}
+}

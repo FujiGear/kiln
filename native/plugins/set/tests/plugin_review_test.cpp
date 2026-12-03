@@ -36,7 +36,7 @@ namespace contracts {
 int checks = 0;
 const std::vector<Entry>& catalog() { static const std::vector<Entry> none; return none; }
 int qualified = 0;  // entries the fake core's records qualify (its KilnApi has no feature: none)
-std::vector<Status> check(uintptr_t, const Qualified& q, const std::vector<Entry>&, bool) {
+std::vector<Status> check(const Resolve&, const Live&, const Qualified& q, const std::vector<Entry>&, bool) {
     ++checks;
     qualified += q && q("qualified/set.combat_xp");
     return {};

@@ -45,7 +45,7 @@
     }
   },
   "declared": {
-    "symbols": 1008,
+    "symbols": 1016,
     "constants": 1058,
     "features": 260
   },
@@ -818,6 +818,13 @@
     "saves/RetPlayerLeave": "0x7c8caf",
     "saves/RetShutdown": "0x7c3a8b",
     "saves/Save2WriteWorld": "0x7334d0",
+    "set/CombatXp": "0x948b00",
+    "set/CombatXp.is_set": "0x948b14",
+    "set/CombatXp.level": "0x948b1a",
+    "set/CombatXp.ret": "0x948bec",
+    "set/Hit": "0x194190",
+    "set/Hit.event_post": "0x1949f1",
+    "set/Hit.health_read": "0x194577",
     "settings/DaytimeSetDurations": "0x97bad0",
     "settings/SendServerInfo": "0x7ccf90",
     "settings/TypeByHash": "0x7ebf50",
@@ -4536,6 +4543,26 @@
         "saves.reasons": "static",
         "saves.request": "static",
         "saves.write": "static"
+      }
+    },
+    "set": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "set/CombatXp": "static",
+        "set/CombatXp.is_set": "static",
+        "set/CombatXp.level": "static",
+        "set/CombatXp.ret": "static",
+        "set/Hit": "static",
+        "set/Hit.event_post": "static",
+        "set/Hit.health_copy": "unresolved",
+        "set/Hit.health_read": "static"
+      },
+      "constants": {},
+      "features": {},
+      "unresolved": {
+        "set/Hit.health_copy": "set/Hit.health_copy.find[0]: 0 matches"
       }
     },
     "settings": {

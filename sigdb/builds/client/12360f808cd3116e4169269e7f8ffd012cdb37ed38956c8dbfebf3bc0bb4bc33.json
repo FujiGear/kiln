@@ -18,8 +18,8 @@
     }
   },
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
+    "symbols": 1727,
+    "constants": 1768,
     "features": 403
   },
   "features": {
@@ -1149,6 +1149,13 @@
     "saves/RetPlayerLeave": "0xe828e3",
     "saves/RetShutdown": "0xe7db1b",
     "saves/Save2WriteWorld": "0xe399b0",
+    "set/CombatXp": "0xeb0c80",
+    "set/CombatXp.is_set": "0xeb0c94",
+    "set/CombatXp.level": "0xeb0c9a",
+    "set/CombatXp.ret": "0xeb0d6c",
+    "set/Hit": "0x3f4f80",
+    "set/Hit.event_post": "0x3f57e1",
+    "set/Hit.health_read": "0x3f5367",
     "settings/DaytimeSetDurations": "0xee2ef0",
     "settings/SendServerInfo": "0xe86b90",
     "settings/TypeByHash": "0x8e4cd0",
@@ -1966,6 +1973,7 @@
     "dyes/item.palette_set": "0x748",
     "dyes/ui.palette_count": "0x90b88",
     "dyes/ui.palettes": "0x90b80",
+    "emf/chat_add.value": "0x4",
     "emf/gc.chat": "0xf8",
     "events/pickup.feedback_arg": "0x40",
     "events/pickup.item_amount": "0x6",
@@ -5505,11 +5513,13 @@
       "date": "2026-12-03",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@emf/ChatLogAdd.result": "static",
         "@emf/ClientOutboxFlush.chat": "static",
         "emf/ChatClientSend": "static",
         "emf/ClientOutboxFlush": "static"
       },
       "constants": {
+        "emf/chat_add.value": "static",
         "emf/gc.chat": "static"
       },
       "features": {
@@ -7178,6 +7188,26 @@
         "saves.reasons": "static",
         "saves.request": "static",
         "saves.write": "static"
+      }
+    },
+    "set": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "set/CombatXp": "static",
+        "set/CombatXp.is_set": "static",
+        "set/CombatXp.level": "static",
+        "set/CombatXp.ret": "static",
+        "set/Hit": "static",
+        "set/Hit.event_post": "static",
+        "set/Hit.health_copy": "unresolved",
+        "set/Hit.health_read": "static"
+      },
+      "constants": {},
+      "features": {},
+      "unresolved": {
+        "set/Hit.health_copy": "set/Hit.health_copy.find[0]: 0 matches"
       }
     },
     "settings": {
