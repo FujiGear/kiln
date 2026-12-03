@@ -1114,3 +1114,22 @@ the HUD went from 26 to 27 and the menu appeared in the first frame.
 
 **Not seen in a game:** the drawn NPC menu after Kiln's change to the record, Esc closing it, and the camera after the
 put-back.
+
+## The Flame Altar's pages: stat blocks and menu entries (clients 26430625, 27054636, 27063612, 27093864; 0.2.0-dev.32.15) **[dis]**
+
+Read for `Ui.GameScreenRows` (EMBER #14b; `docs/kiln/services/game-screen-rows.md`, sigdb `sigdb/symbols/client.d/ui-screen-rows.json`).
+Static only: nothing of it has been seen in a running game.
+
+- One function draws the altar's pages, HUD screens 11..17 (`ui/EntityAltarUi`, 11,984 bytes; client 27093864 `0xbcf420`).
+  It switches on the HUD screen it is drawing; the main page is `FlameAltar` (12), the upgrade page `AltarUpgrade` (13).
+- **Stat list.** A horizontal container (`rbp + value_list`: 272, 320 on 26430625) holding one block per stat, the same code for
+  both pages. A block is `UiChildFrame(&frame, 0)` (`rbp + value_frame` 1072), the frame node's width setter
+  (`[rbp + value_node]` 1080, the width a float constant `ui/screen_rows.*.value_width`), the stat row `ValueRow(label, value,
+  next)` (27093864 `0xb4f1a0`) and `UiFrameEnd`. The row draws `next` after the game's upgrade arrow only when it is not empty.
+  The main page's blocks are the flame level and the Shroud time; the blocks have no tooltip.
+- **Menu entries.** Each page then draws its entries with the game's menu entry `ui/SystemMenuEntry(text, 1, 0)`, which returns
+  true in the frame it is activated (Kiln's chest buttons use the same call). The main page's and the upgrade page's entries
+  are separate code, so each has its own `actions.before`/`actions.after` site.
+- Sites (27093864): values `0xbd0087` / `0xbd04f3`; FlameAltar actions `0xbd1316` / `0xbd16f3`; AltarUpgrade actions
+  `0xbd0a79` / `0xbd0b2b`. Each is a safe mid-hook site on all four clients (whole, position-independent first 5 bytes; no branch
+  lands inside: `native/services/ui/tests/ui_screen_rows_sigdb_test.py`).

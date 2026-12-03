@@ -542,6 +542,8 @@ public static class Screens
             var cur = GameScreen.From(*now);
             try { GameHintsRuntime.Tick(cur); }  // Ui.GameHints: what the game's key-hint bar shows from the next frame on
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game hints: {e}"); }
+            try { GameScreenRowsRuntime.Tick(cur); }  // Ui.GameScreenRows: presses, then the rows on the game's screen
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game screen rows: {e}"); }
             foreach (var (h, owner) in TickHandlers.Snapshot()) UiModCalls.Invoke(owner, h, cur, "Ui.Screens.UiTick");
         }
         catch (Exception e)
