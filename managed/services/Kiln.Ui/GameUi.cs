@@ -102,45 +102,45 @@ public enum GameUiState : byte
 public enum HudScreen : byte
 {
     /// <summary>Not a screen: the game's invalid value. <see cref="ScreenKind"/> treats it as in game.</summary>
-    Invalid = 0,
+    Invalid = 0, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>Playing with no menu open: the HUD.</summary>
-    InGame = 1,
+    InGame = 1, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The pause (system) menu, opened with Escape.</summary>
-    SystemMenu = 2,
+    SystemMenu = 2, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The settings menu.</summary>
-    SettingsMenu = 3,
+    SettingsMenu = 3, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The tabbed in-game menu (character, map, journal, crafting, backpack, skills).</summary>
-    InGameMenu = 4,
+    InGameMenu = 4, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The map.</summary>
-    Map = 5,
+    Map = 5, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The journal.</summary>
-    Journal = 6,
+    Journal = 6, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The character screen.</summary>
-    Character = 7,
+    Character = 7, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The player's own crafting menu.</summary>
-    PlayerCrafting = 8,
+    PlayerCrafting = 8, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The backpack.</summary>
-    Backpack = 9,
+    Backpack = 9, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The skill tree.</summary>
-    SkillTree = 10,
+    SkillTree = 10, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The skill tree's respec screen.</summary>
-    SkillTreeRespec = 11,
+    SkillTreeRespec = 11, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The flame altar's screen.</summary>
-    FlameAltar = 12,
+    FlameAltar = 12, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The altar upgrade screen.</summary>
-    AltarUpgrade = 13,
+    AltarUpgrade = 13, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The flame upgrade screen.</summary>
-    FlameUpgrade = 14,
+    FlameUpgrade = 14, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The altar deactivate screen.</summary>
-    AltarDeactivate = 15,
+    AltarDeactivate = 15, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The altar re-skill screen.</summary>
-    AltarReskill = 16,
+    AltarReskill = 16, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The altar's item pickup screen.</summary>
-    AltarItemPickup = 17,
+    AltarItemPickup = 17, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The lore reading screen.</summary>
-    LoreReading = 18,
+    LoreReading = 18, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The signpost screen.</summary>
-    Signpost = 19,
+    Signpost = 19, // kiln-game-value: not a game value: stable Kiln screen id; HudScreenNames reads the game number by name
     /// <summary>The logic editor screen.</summary>
     LogicEditor = 20,
     /// <summary>A read-only loot chest's screen.</summary>
@@ -374,7 +374,12 @@ public readonly record struct GameScreen(GameUiState State, HudScreen Hud, Scree
     internal static GameScreen From(in UiNative.Screen s)
     {
         var state = (GameUiState)s.UiState;
-        var hud = (HudScreen)s.HudScreen;
+        var hud = HudScreen.Invalid;
+        if (state == GameUiState.Play && !HudScreenNames.TryFrom(s.HudScreen, out hud, out var why))
+        {
+            HudScreenNames.Warn(why);
+            return None;
+        }
         var target = state == GameUiState.Play && TargetScreen(hud) ? UiNative.ScreenTarget() : 0u;
         CraftingScreen? c = s.Crafting != 0 ? new CraftingScreen(s.Station != 0, s.Workshop != 0 ? s.Workshop : s.Station, s.Recipe, s.Crafting == 2)
             : hud == HudScreen.FactoryCrafting ? FactoryScreen(state, hud, s.Interaction, target) : null;

@@ -253,7 +253,7 @@ internal static unsafe class FakeUiValues
         public void Log(ulong owner, LogLevel level, string text) { lock (Logs) Logs.Add($"{level}: {text}"); }
         public bool TableHidden;
         public nint Service(string name, uint minVersion) => name == UiValuesNative.Service && !TableHidden ? (nint)Table :
-            name == "kiln.ui" ? (nint)FakeUiTable.Table : name == "kiln.caps" ? Caps : 0;
+            name == "kiln.ui" ? (nint)FakeUiTable.Table : name == "kiln.caps" ? Caps : name == "kiln.types" ? FakeHudTypes.DefaultTable : 0;
         public ulong OwnerCreate(string id) => 99;
     }
 }

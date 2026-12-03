@@ -132,6 +132,13 @@ right above the build number: Kiln's mark, then **Kiln &lt;version&gt; - &lt;N&g
   not.
 
 ### Which screen is open
+
+Since 0.2.0-dev.32.14, the first 20 HUD screen names (`Invalid` through `Signpost`) are read through the running game's
+`keen::HudScreenType` reflection. Their `HudScreen` values are stable Kiln identifiers, not numbers to send to game
+memory. If a screen cannot be named unambiguously, `Ui.Screens.Current` returns `GameScreen.None`, and its value-change
+identity is not published. The log explains the missing mapping once per session; menus outside play do not need the
+in-game screen enum.
+
 ```csharp
 var s = Ui.Screens.Current;           // GameScreen: Kind, State (keen::UiState), Hud (keen::HudScreenType), Crafting, Language
 if (s.Kind == ScreenKind.MainMenu) …

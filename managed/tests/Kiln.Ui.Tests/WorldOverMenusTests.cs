@@ -82,7 +82,8 @@ internal static unsafe class CountingRender
         public bool HasFeature(string name) => false;
         public void Log(ulong owner, LogLevel level, string text) { }
         public nint Service(string name, uint minVersion) =>
-            name == "kiln.render" ? (nint)Table : name == "kiln.ui" && FakeUiTable.Table != null ? (nint)FakeUiTable.Table : 0;
+            name == "kiln.render" ? (nint)Table : name == "kiln.ui" && FakeUiTable.Table != null ? (nint)FakeUiTable.Table :
+            name == "kiln.types" ? FakeHudTypes.DefaultTable : 0;
         public ulong OwnerCreate(string id) => 99;
     }
 }
