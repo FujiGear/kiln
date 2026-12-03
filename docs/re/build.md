@@ -627,12 +627,20 @@ checked by `native/services/rules/base_count_sigdb_test.py` on the 7 read-only c
   game's build cursor compares with the limit it computes itself (section 11) [dis; the joined game's side not run].
 - **Leaving altars out.** kiln.rules.base_count wraps `home_base_count` (kiln.world BEFORE and AFTER stages, made at the
   first named altar; both programs' updates must be the sigdb functions, and the program's lists must name
-  BaseIdComponent, BalancingRegistry and ServerProgressSystem). BEFORE, at the step's first slice: the count must read 0
+  BaseIdComponent, BalancingRegistry and ServerProgressSystem; `server_progress` must read `Level` and write
+  ServerProgressSystem). BEFORE, at the step's first slice: the count must read 0
   (reset in this step; otherwise the step is left alone) and room = max(0, 16 - AltarLimit(level)). AFTER, per slice: for
   each named altar the game counted (abandoned byte 0), the count goes down by one (compare-exchange, never below 0) while
   room lasts. So with L = the limit, the placement allows a new altar only when (altars - left out) + reservations < L,
   that is altars + reservations < L + left out <= 16: the world never holds more than the game's 16 bases (section 12:
-  the base grouping's 16 areas). A higher Flame level shrinks the room; the altars past it count again. Host test:
+  the base grouping's 16 areas). That holds only while L is the limit the room was taken with: the level the limit reads
+  (`+0x14`) is written by program `server_progress` (from the progress entity's `Level`; the only program that reads
+  `Level` and writes ServerProgressSystem), whose order against `home_base_count` and the checks is not known, and a
+  mod's limit (limits.maxAltars) changes on the tick thread. So a third stage, AFTER on `server_progress`, and the
+  tick's Pre and Post put the altars past the new room back on the count at once (only while the count is still the one
+  Kiln left; both programs write ServerProgressSystem, so they never run at once). Without that stage active nothing is
+  left out. The levels' limits rise by more than one (6 at level 3, 8 at 4, 12 at 7: docs/re/world-status.md), and an
+  admin's set-flame-level jumps several. Host test:
   `native/services/rules/base_count_test.cpp` (the stages over a fake world: room, skipped steps, slices, the refusals).
 - **The 7 builds** (each with `rules.base_count` on; offsets `0x28`, `0x1c`, `0x20`, `0x14`, 16 on all):
 

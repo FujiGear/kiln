@@ -19,6 +19,10 @@
  * The stage checks, at the first slice of each step, that the count was reset in this step (it reads 0 before the
  * game's update); a step where it was not is left alone (state() counts it in `skipped`).
  *
+ * The limit may rise before the next recount (the Flame level, written by program server_progress; a mod's limit, on
+ * the tick thread). A second stage, after server_progress, and the tick's Pre and Post put the altars past the new room
+ * back on the count at once. Nothing is left out while that stage is not active (state() is PENDING or STOPPED).
+ *
  * Threads: set() and state() on the tick thread (state() reads the server world's progress and calls the game's altar
  * limit). KILN_ERR_UNAVAILABLE: sigdb feature rules.base_count is off on this build, kiln.world has no program wraps, or
  * this process runs no server world kind (a joined client). KILN_ERR_INVALID_ARGUMENT: more than KILN_BASE_COUNT_MAX

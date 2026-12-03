@@ -13,6 +13,11 @@
 //   After, per slice: each named altar the game counted (not abandoned) comes back off the count while the step's room
 //     lasts. The placement check compares limit with count + reservations, so the world's altars plus pending
 //     placements never pass `hard`.
+// The room is the step's, but the limit can rise before the next recount: the Flame level (program server_progress
+// copies it into ServerProgressSystem, in any order with the checks) or a mod's altar limit (set on the tick thread).
+// A check that saw the old room with the new limit could let the world pass `hard`. So right after server_progress
+// (a stage on it, the only program that writes the level) and at every tick's Pre and Post, the altars past the new
+// room count again at once (recount_past_room). Lowering waits until that stage is active and stops with it.
 // Stages run on the world's thread or the game's workers: atomics only. The named set is a seqlock the tick thread writes.
 #include "base_count.h"
 
@@ -111,7 +116,9 @@ void publish_named(const KilnEntity* ids, uint32_t n) {
 // ---- the program (install) ----
 int32_t g_index = -1;                           // home_base_count in the server directory when wrapped
 int32_t w_base = -1, w_bal = -1, w_sps = -1;    // TPL BaseIdComponent, SYS_READ BalancingRegistry, SYS_WRITE ServerProgressSystem
-KilnHandle g_before = 0, g_after = 0;
+int32_t p_sps = -1;                             // server_progress's SYS_WRITE ServerProgressSystem
+KilnHandle g_before = 0, g_after = 0, g_progress = 0;
+std::atomic<uint32_t> g_guarded{0};             // 1: the stage on server_progress is active (the tick thread looks, each Pre)
 bool g_want = false;                            // a non-empty set came: make the wraps
 std::string g_detail;                           // why the wraps are not made / stopped
 
@@ -152,6 +159,7 @@ int32_t program(const char* name, uintptr_t want, std::string* why, bool* final)
 
 void KILN_CALL before(KilnGameSlice* slice, void*);
 void KILN_CALL after(KilnGameSlice* slice, void*);
+void KILN_CALL progress_after(KilnGameSlice* slice, void*);
 
 // Tick thread: makes the two stages once the server world's directory is read. false: not yet (g_detail says why).
 bool install() {
@@ -170,12 +178,25 @@ bool install() {
     w_sps = list_index(index, KILN_GAME_LIST_SYS_WRITE, "ServerProgressSystem");
     if (w_base < 0 || w_bal < 0 || w_sps < 0)
         return g_off = g_detail = "home_base_count does not name BaseIdComponent, BalancingRegistry and ServerProgressSystem", false;
+    // server_progress writes the Flame level the limit reads: the guard against a rise before the next recount
+    const int32_t sp = W->game_program_find(KILN_WORLD_SERVER, ks("server_progress"));
+    if (sp < 0) return g_detail = "the server world's programs have no server_progress (yet)", false;
+    KilnGameProgramInfo spi{};
+    spi.size = sizeof spi;
+    if (W->game_program_info(KILN_WORLD_SERVER, sp, &spi) != KILN_OK) return g_detail = "server_progress's entry did not read", false;
+    p_sps = list_index(sp, KILN_GAME_LIST_SYS_WRITE, "ServerProgressSystem");
+    if ((spi.flags & (KILN_GAME_PROGRAM_NO_UPDATE | KILN_GAME_PROGRAM_NO_VIEW)) || p_sps < 0 ||
+        list_index(sp, KILN_GAME_LIST_READ, "Level") < 0)
+        return g_off = g_detail = "server_progress does not write ServerProgressSystem from Level with a slot view", false;
     g_index = index;
-    KilnResult rc = W->game_program_wrap(g_owner, KILN_WORLD_SERVER, index, KILN_WRAP_BEFORE, 0, &before, nullptr, &g_before);
+    KilnResult rc = W->game_program_wrap(g_owner, KILN_WORLD_SERVER, sp, KILN_WRAP_AFTER, 0, &progress_after, nullptr, &g_progress);
+    if (rc == KILN_OK) rc = W->game_program_wrap(g_owner, KILN_WORLD_SERVER, index, KILN_WRAP_BEFORE, 0, &before, nullptr, &g_before);
     if (rc == KILN_OK) rc = W->game_program_wrap(g_owner, KILN_WORLD_SERVER, index, KILN_WRAP_AFTER, 0, &after, nullptr, &g_after);
-    if (rc != KILN_OK || !g_before || !g_after) {
+    if (rc != KILN_OK || !g_before || !g_after || !g_progress) {
+        if (g_progress) W->game_program_unwrap(g_progress);
         if (g_before) W->game_program_unwrap(g_before);
-        g_before = g_after = 0;
+        if (g_after) W->game_program_unwrap(g_after);
+        g_before = g_after = g_progress = 0;
         g_detail = rc == KILN_ERR_UNAVAILABLE ? "kiln.world's wraps are off (native SET is loaded, or wraps do not work here)"
                                               : "kiln.world refused the stages on home_base_count (" + std::to_string(rc) + ")";
         g_off = g_detail;  // for the process: a refusal does not change
@@ -207,6 +228,8 @@ std::atomic<int32_t> g_step_after{-1};  // the count after the step's latest sli
 std::atomic<int32_t> g_last_counted{-1}, g_last_left{0};
 std::atomic<uint64_t> g_steps{0}, g_skipped{0};
 std::atomic<uint32_t> g_broken{0};  // 1: a stage found no slot view, 2: a slot too small for the offsets
+std::atomic<void*> g_bal{nullptr};  // the BalancingRegistry home_base_count's view gave (the world's)
+std::atomic<uint64_t> g_recounted{0};
 
 uint32_t room_of(int64_t limit, int64_t hard) { return limit < 0 || hard <= 0 || limit >= hard ? 0u : static_cast<uint32_t>(hard - limit); }
 
@@ -246,13 +269,19 @@ uint32_t KILN_CALL begin_each(uint64_t* iter, uint32_t, KilnEntity, void* user) 
     void* bal = W->game_slice_slot(b.slice, iter, KILN_GAME_LIST_SYS_READ, w_bal, &n, &writable);
     if (!sps || !bal) return 1;
     b.read = true;
+    g_bal.store(bal, std::memory_order_relaxed);
     b.count = *reinterpret_cast<const uint32_t*>(sps + L.count);
     b.limit = call_limit(bal, *reinterpret_cast<const uint32_t*>(sps + L.level));
     return 1;  // the singletons are the same for every entity
 }
 
 void KILN_CALL before(KilnGameSlice* slice, void*) {
-    if (!g_named.load(std::memory_order_acquire) || !slice || slice->world_kind != KILN_WORLD_SERVER) return;
+    if (!slice || slice->world_kind != KILN_WORLD_SERVER) return;
+    if (!g_named.load(std::memory_order_acquire) || !g_guarded.load(std::memory_order_acquire)) {
+        // nothing is left out in this step: the game counts every altar again (no count of Kiln's stands to correct)
+        if (g_step_left.load(std::memory_order_relaxed)) g_step_left.store(0, std::memory_order_relaxed);
+        return;
+    }
     uint64_t prev = g_step.load(std::memory_order_acquire);
     if (prev == slice->step || !g_step.compare_exchange_strong(prev, slice->step, std::memory_order_acq_rel)) return;
     close_step(prev);
@@ -311,12 +340,50 @@ uint32_t KILN_CALL after_each(uint64_t* iter, uint32_t, KilnEntity entity, void*
 void KILN_CALL after(KilnGameSlice* slice, void*) {
     if (!g_named.load(std::memory_order_acquire) || !slice || !slice->count) return;
     if (g_step.load(std::memory_order_acquire) != slice->step || !g_step_ok.load(std::memory_order_acquire)) return;
+    if (!g_guarded.load(std::memory_order_acquire)) return;
     Named named;
     if (!snapshot(&named)) return;
     After a{slice, &named};
     W->game_slice_iterate(slice, &after_each, &a);
     if (a.count) g_step_after.store(static_cast<int32_t>(std::atomic_ref<uint32_t>(*a.count).load(std::memory_order_relaxed)),
                                     std::memory_order_relaxed);
+}
+
+// The count Kiln lowered still stands and the limit rose since: the altars past the room the new limit leaves count again
+// at once. sps: ServerProgressSystem; bal: BalancingRegistry (null or a fault: no room). Only where no other writer of
+// the count runs: after server_progress (it and home_base_count both write ServerProgressSystem, so they never overlap)
+// or on the tick thread between steps. A count that is no longer the one Kiln left (the game counted again) is left alone.
+void recount_past_room(uint8_t* sps, void* bal) {
+    const uint32_t left = g_step_left.load(std::memory_order_relaxed);
+    const int32_t after_count = g_step_after.load(std::memory_order_relaxed);
+    if (!left || after_count < 0) return;
+    std::atomic_ref<uint32_t> count(*reinterpret_cast<uint32_t*>(sps + L.count));
+    uint32_t v = count.load(std::memory_order_relaxed);
+    if (v != static_cast<uint32_t>(after_count)) return;
+    const int64_t limit = bal ? call_limit(bal, *reinterpret_cast<const uint32_t*>(sps + L.level)) : -1;
+    const uint32_t room = room_of(limit, L.hard);
+    if (left <= room) return;
+    if (!count.compare_exchange_strong(v, v + (left - room), std::memory_order_acq_rel)) return;
+    g_step_left.store(room, std::memory_order_relaxed);
+    g_step_after.store(static_cast<int32_t>(v + (left - room)), std::memory_order_relaxed);
+    g_recounted.fetch_add(1, std::memory_order_relaxed);
+}
+
+uint32_t KILN_CALL progress_each(uint64_t* iter, uint32_t, KilnEntity, void* user) {
+    uint32_t n = 0;
+    uint8_t writable = 0;
+    auto* slice = static_cast<KilnGameSlice*>(user);
+    if (auto* sps = static_cast<uint8_t*>(W->game_slice_slot(slice, iter, KILN_GAME_LIST_SYS_WRITE, p_sps, &n, &writable)))
+        recount_past_room(sps, g_bal.load(std::memory_order_relaxed));
+    else
+        g_broken.store(1, std::memory_order_relaxed);
+    return 1;  // the singleton is the same for every entity
+}
+
+// After server_progress (which wrote the Flame level): a rise counts the altars past the new room again.
+void KILN_CALL progress_after(KilnGameSlice* slice, void*) {
+    if (!slice || slice->world_kind != KILN_WORLD_SERVER || !slice->count || !g_step_left.load(std::memory_order_relaxed)) return;
+    W->game_slice_iterate(slice, &progress_each, slice);
 }
 
 // ---- the tick thread ----
@@ -344,15 +411,38 @@ int64_t limit_now() {
     return call_limit(reinterpret_cast<void*>(bal), level);
 }
 
+// Between steps (none of the world's jobs run): a mod's altar limit may have risen.
+void recount_now() {
+    if (!g_step_left.load(std::memory_order_relaxed)) return;
+    const uintptr_t world = g_api->server_world();
+    if (!world || !g_api->singleton) return;
+    const uintptr_t sps = singleton(world, {"ServerProgressSystem", "keen::ecs::ServerProgressSystem", "ecs::ServerProgressSystem"});
+    const uintptr_t bal = singleton(world, {"BalancingRegistry", "keen::BalancingRegistry"});
+    if (!sps) return;
+    __try {
+        recount_past_room(reinterpret_cast<uint8_t*>(sps), reinterpret_cast<void*>(bal));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
     if (g_want && !g_before && g_off.empty()) install();
+    recount_now();
+    // lowering only while the guard on server_progress is in its chain and not disabled (kiln.world applies it in a Pre)
+    std::string why;
+    g_guarded.store(g_progress && wrap_state(g_progress, &why) == KILN_BASE_COUNT_ACTIVE ? 1u : 0u, std::memory_order_release);
 }
+
+void KILN_CALL on_post(const KilnTickInfo*, void*) { recount_now(); }
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_SERVER || e->event != KILN_WORLD_STOPPING) return;
     // entity ids of this world mean nothing in the next one: the set goes (Kiln.Rules names the altars again)
     publish_named(nullptr, 0);
     g_step.store(~0ull, std::memory_order_relaxed);
+    g_step_left.store(0, std::memory_order_relaxed);
+    g_step_after.store(-1, std::memory_order_relaxed);
+    g_bal.store(nullptr, std::memory_order_relaxed);
     g_last_counted.store(-1, std::memory_order_relaxed);
     g_last_left.store(0, std::memory_order_relaxed);
 }
@@ -399,12 +489,14 @@ KilnResult KILN_CALL t_state(KilnBaseCountState* out) {
             out->state = g_want ? KILN_BASE_COUNT_PENDING : KILN_BASE_COUNT_IDLE;
             why = g_want ? g_detail : "";
         } else {
-            std::string w1, w2;
-            const uint32_t a = wrap_state(g_before, &w1), b = wrap_state(g_after, &w2);
-            out->state = a == KILN_BASE_COUNT_STOPPED || b == KILN_BASE_COUNT_STOPPED ? KILN_BASE_COUNT_STOPPED
-                         : a == KILN_BASE_COUNT_PENDING || b == KILN_BASE_COUNT_PENDING ? KILN_BASE_COUNT_PENDING
-                                                                                         : KILN_BASE_COUNT_ACTIVE;
-            why = !w1.empty() ? w1 : w2;
+            std::string w1, w2, w3;
+            const uint32_t a = wrap_state(g_before, &w1), b = wrap_state(g_after, &w2), c = wrap_state(g_progress, &w3);
+            out->state = a == KILN_BASE_COUNT_STOPPED || b == KILN_BASE_COUNT_STOPPED || c == KILN_BASE_COUNT_STOPPED
+                             ? KILN_BASE_COUNT_STOPPED
+                         : a == KILN_BASE_COUNT_PENDING || b == KILN_BASE_COUNT_PENDING || c == KILN_BASE_COUNT_PENDING
+                             ? KILN_BASE_COUNT_PENDING
+                             : KILN_BASE_COUNT_ACTIVE;
+            why = !w1.empty() ? w1 : !w2.empty() ? w2 : w3;
             if (out->state == KILN_BASE_COUNT_PENDING) why = "the stages apply in the server world's next Pre";
         }
     } else {
@@ -428,6 +520,7 @@ KilnResult publish(const KilnApi* api, KilnOwner owner) {
         KilnHandle h = 0;
         api->subscribe_world(owner, &on_world, nullptr, &h);
         api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
+        api->subscribe_tick(owner, KILN_TICK_POST, &on_post, nullptr, &h);
         logf(KILN_LOG_INFO, "base count: altars can be left out of the game's count (%lld base structures; stages made on demand)",
              static_cast<long long>(L.hard));
     } else {

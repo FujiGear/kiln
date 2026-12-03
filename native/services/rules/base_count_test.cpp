@@ -44,7 +44,7 @@ bool tick_thread = true;
 std::vector<std::string> logs;
 const void* published = nullptr;
 KilnWorldEventFn world_fn = nullptr;
-KilnTickFn pre_fn = nullptr;
+KilnTickFn pre_fn = nullptr, post_fn = nullptr;
 
 bool KILN_CALL f_feature(KilnStr n) { return std::string(n.ptr, n.len) != feature_off; }
 KilnResult KILN_CALL f_symbol(KilnStr n, uintptr_t* out) {
@@ -72,8 +72,8 @@ KilnResult KILN_CALL f_sub_world(KilnOwner, KilnWorldEventFn fn, void*, KilnHand
     *h = 1;
     return KILN_OK;
 }
-KilnResult KILN_CALL f_sub_tick(KilnOwner, int32_t, KilnTickFn fn, void*, KilnHandle* h) {
-    pre_fn = fn;
+KilnResult KILN_CALL f_sub_tick(KilnOwner, int32_t kind, KilnTickFn fn, void*, KilnHandle* h) {
+    (kind == KILN_TICK_PRE ? pre_fn : post_fn) = fn;
     *h = 2;
     return KILN_OK;
 }
@@ -86,7 +86,10 @@ KilnResult KILN_CALL f_register(KilnOwner, KilnStr, const void* t) {
 bool directory = true;
 uint64_t count_update = 0x1000, reset_update = 0x2000;
 const char* tpl_name = "BaseIdComponent";
+bool progress_program = true;  // the directory has server_progress
+KilnResult progress_wrap_rc = KILN_OK;
 struct Stage {
+    int32_t program;
     int32_t stage;
     KilnWrapStageFn fn;
     uint32_t state = KILN_WRAP_PENDING;
@@ -97,15 +100,21 @@ KilnResult wrap_rc = KILN_OK;
 int32_t KILN_CALL w_find(uint32_t, KilnStr n) {
     if (!directory) return -1;
     const std::string s(n.ptr, n.len);
+    if (s == "server_progress") return progress_program ? 9 : -1;
     return s == "home_base_count_reset" ? 7 : s == "home_base_count" ? 8 : -1;
 }
 KilnResult KILN_CALL w_info(uint32_t, int32_t index, KilnGameProgramInfo* out) {
     out->index = index;
-    out->update_rva = index == 8 ? count_update : reset_update;
+    out->update_rva = index == 8 ? count_update : index == 9 ? 0x3000 : reset_update;
     out->flags = KILN_GAME_PROGRAM_GAME;
     return KILN_OK;
 }
 int32_t KILN_CALL w_list(uint32_t, int32_t index, int32_t list, KilnStr* names, uint32_t cap) {
+    if (index == 9 && cap >= 2) {
+        if (list == KILN_GAME_LIST_READ) return names[0] = ks("Level"), names[1] = ks("DynamicServerProgress"), 2;
+        if (list == KILN_GAME_LIST_SYS_WRITE) return names[0] = ks("ecs::ServerProgressSystem"), 1;
+        return 0;
+    }
     if (index != 8 || cap < 2) return -1;
     if (list == KILN_GAME_LIST_TPL) return names[0] = ks(tpl_name), 1;
     if (list == KILN_GAME_LIST_READ) return names[0] = ks("Level"), 1;
@@ -114,9 +123,10 @@ int32_t KILN_CALL w_list(uint32_t, int32_t index, int32_t list, KilnStr* names, 
     return 0;
 }
 KilnResult KILN_CALL w_wrap(KilnOwner, uint32_t, int32_t index, int32_t stage, int32_t, KilnWrapStageFn fn, void*, KilnHandle* out) {
-    if (index != 8) return KILN_ERR_NOT_FOUND;
+    if (index != 8 && index != 9) return KILN_ERR_NOT_FOUND;
+    if (index == 9 && progress_wrap_rc != KILN_OK) return progress_wrap_rc;
     if (wrap_rc != KILN_OK) return wrap_rc;
-    stages.push_back({stage, fn});
+    stages.push_back({index, stage, fn});
     *out = stages.size();
     return KILN_OK;
 }
@@ -130,6 +140,11 @@ struct SliceRange {
     size_t first, end;
 };
 KilnResult KILN_CALL w_iterate(KilnGameSlice* s, KilnSliceEntityFn each, void* user) {
+    if (s->program_index == 9) {  // server_progress: the progress entity
+        uint64_t iter = 0;
+        each(&iter, 0, 5, user);
+        return KILN_OK;
+    }
     const auto* r = static_cast<const SliceRange*>(s->internal);
     for (size_t i = r->first; i < r->end; ++i) {
         uint64_t iter = i;
@@ -166,6 +181,9 @@ void reset_fake() {
     tpl_name = "BaseIdComponent";
     stages.clear();
     wrap_rc = KILN_OK;
+    progress_program = true;
+    progress_wrap_rc = KILN_OK;
+    table[3] = 10;
     published = nullptr;
     sps = Sps{};
     sps.level() = 3;  // limit 10
@@ -174,7 +192,13 @@ void reset_fake() {
     g_off.clear();
     g_detail.clear();
     g_index = w_base = w_bal = w_sps = -1;
-    g_before = g_after = 0;
+    g_before = g_after = g_progress = 0;
+    p_sps = -1;
+    g_guarded.store(0);
+    g_bal.store(nullptr);
+    g_step_left.store(0);
+    g_step_after.store(-1);
+    g_recounted.store(0);
     g_want = false;
     publish_named(nullptr, 0);
     g_step.store(~0ull);
@@ -218,8 +242,9 @@ const KilnBaseCountApi* table_of() { return static_cast<const KilnBaseCountApi*>
 
 // One server step: the reset (unless `no_reset`), then home_base_count over `split` slices with Kiln's stages around each.
 void step(uint64_t n, bool no_reset = false, size_t split = 1) {
+    for (auto& s : stages)  // kiln.world applies them in the Pre
+        if (s.state == KILN_WRAP_PENDING) s.state = KILN_WRAP_ACTIVE;
     if (pre_fn) pre_fn(nullptr, nullptr);
-    for (auto& s : stages) s.state = KILN_WRAP_ACTIVE;  // kiln.world applies them in the Pre
     if (!no_reset) sps.count() = 0;
     const size_t per = (ids.size() + split - 1) / std::max<size_t>(split, 1);
     for (size_t first = 0; first < ids.size(); first += per) {
@@ -229,15 +254,32 @@ void step(uint64_t n, bool no_reset = false, size_t split = 1) {
         s.world_kind = KILN_WORLD_SERVER;
         s.count = static_cast<uint32_t>(r.end - r.first);
         s.step = n;
+        s.program_index = 8;
         s.internal = &r;
         for (auto& st : stages)
-            if (st.stage == KILN_WRAP_BEFORE) st.fn(&s, nullptr);
+            if (st.program == 8 && st.stage == KILN_WRAP_BEFORE) st.fn(&s, nullptr);
         for (size_t i = r.first; i < r.end; ++i)  // the game's update
             if (bases[i].b[kAbandoned] == 0) ++sps.count();
         for (auto& st : stages)
-            if (st.stage == KILN_WRAP_AFTER) st.fn(&s, nullptr);
+            if (st.program == 8 && st.stage == KILN_WRAP_AFTER) st.fn(&s, nullptr);
     }
 }
+
+// server_progress in step `n`: it writes the world's Flame level (here: to `level`), then Kiln's After stages run.
+void progress(uint64_t n, uint32_t level) {
+    sps.level() = level;
+    KilnGameSlice s{};
+    s.size = sizeof s;
+    s.world_kind = KILN_WORLD_SERVER;
+    s.count = 1;
+    s.step = n;
+    s.program_index = 9;
+    for (auto& st : stages)
+        if (st.program == 9 && st.stage == KILN_WRAP_AFTER && st.state == KILN_WRAP_ACTIVE) st.fn(&s, nullptr);
+}
+
+// The placement check: a new altar only while count + reservations < the limit at the world's level.
+bool may_place(uint32_t reservations = 0) { return sps.count() + reservations < fake_limit(balancing, sps.level()); }
 
 KilnBaseCountState state() {
     KilnBaseCountState s{};
@@ -258,7 +300,7 @@ void test_room_and_steps() {
     step(1);
     check(sps.count() == 5, "without named altars the game's count stands");
     const KilnEntity two[] = {601, 603};
-    check(table_of()->set(two, 2) == KILN_OK && stages.size() == 2, "naming altars makes the Before and After stages");
+    check(table_of()->set(two, 2) == KILN_OK && stages.size() == 3, "naming altars makes the Before and After stages and the level guard");
     check(state().state == KILN_BASE_COUNT_PENDING, "pending until kiln.world applies them");
     step(2);
     check(sps.count() == 3, "two named altars come off the count (5 -> 3)");
@@ -327,7 +369,71 @@ void test_arguments() {
           "before the server world's programs are read: pending, no stage");
     directory = true;
     step(1);
-    check(stages.size() == 2 && sps.count() == 1, "the next Pre makes the stages; the altar is left out (2 -> 1)");
+    step(2);
+    check(stages.size() == 3 && sps.count() == 1, "a later Pre makes the stages; once applied the altar is left out (2 -> 1)");
+}
+
+// The room is the step's; the limit may rise before the next recount. Whatever the order of server_progress, the checks
+// and home_base_count, a check never sees a count that lets the world pass the game's 16 base structures.
+void test_limit_rises() {
+    reset_fake();
+    altars(16);  // 16 altars: the most the game holds
+    publish(&api, 1);
+    std::vector<KilnEntity> named(ids.begin(), ids.begin() + 6);
+    table_of()->set(named.data(), 6);
+    sps.level() = 3;  // limit 10: room 6
+    step(1);
+    step(2);
+    check(sps.count() == 10 && !may_place(), "level 3: 16 altars, 6 left out, count 10 at the limit 10: no placement");
+    // the Flame level rises to 4 (limit 15, room 1) in server_progress after home_base_count, before the checks
+    progress(2, 4);
+    check(sps.count() == 15 && !may_place(), "the level rises after the count: the 5 past the new room count again at once (15)");
+    step(3);
+    check(sps.count() == 15, "the next step counts with the new room");
+    // a mod raises the limit between steps (the tick thread): the next Pre counts them again before any check
+    sps.level() = 3;
+    step(4);
+    check(sps.count() == 10, "back at level 3: 6 left out");
+    table[3] = 14;  // a mod's limit at level 3 (room 2)
+    if (pre_fn) pre_fn(nullptr, nullptr);
+    check(sps.count() == 14 && !may_place(), "a limit raised between steps: the Pre counts 4 again (14)");
+    table[3] = 10;
+    step(5);
+    sps.level() = 5;  // limit 16, set where Kiln has no stage (Post sees it)
+    if (post_fn) post_fn(nullptr, nullptr);
+    check(sps.count() == 16 && !may_place(), "a limit at 16 seen in the Post: every altar counts again (16)");
+    // a count the game made again since is not Kiln's: left alone
+    sps.level() = 3;
+    step(6);
+    sps.count() = 0;  // home_base_count_reset ran
+    progress(6, 4);
+    check(sps.count() == 0, "after the game's reset the guard does not touch the count");
+    // the guard's stage is refused or disabled: nothing is left out
+    reset_fake();
+    altars(16);
+    progress_wrap_rc = KILN_ERR_UNAVAILABLE;
+    publish(&api, 1);
+    check(table_of()->set(named.data(), 6) == KILN_ERR_UNAVAILABLE && state().state == KILN_BASE_COUNT_OFF,
+          "no stage on server_progress: off");
+    step(1);
+    check(sps.count() == 16, "no guard: the game's count stands");
+    reset_fake();
+    altars(16);
+    publish(&api, 1);
+    table_of()->set(named.data(), 6);
+    step(1);
+    for (auto& st : stages)
+        if (st.program == 9) st.state = KILN_WRAP_REMOVED;
+    step(2);
+    step(3);
+    check(sps.count() == 16 && state().state == KILN_BASE_COUNT_STOPPED, "the guard's stage stopped: nothing is left out, stopped");
+    reset_fake();
+    altars(16);
+    progress_program = false;
+    publish(&api, 1);
+    check(table_of()->set(named.data(), 6) == KILN_OK && stages.empty(), "no server_progress (yet): pending, no stage");
+    step(1);
+    check(sps.count() == 16, "pending: the game's count stands");
 }
 
 void off_case(const char* why, void (*change)(), const char* text) {
@@ -362,6 +468,7 @@ void test_off() {
 int main() {
     test_room_and_steps();
     test_arguments();
+    test_limit_rises();
     test_off();
     std::printf("%s: %d failure(s)\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;
