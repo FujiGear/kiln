@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "gameId": "client",
+  "id": "20261204T120000Z-1a2b3c4d5e6f",
+  "created": "2026-12-04T12:00:00Z",
+  "reason": "launch",
+  "profileId": null,
+  "fingerprint": null,
+  "note": null,
+  "files": 2,
+  "bytes": 11,
+  "newBuild": "1a2b3c4d5e6f00112233445566778899aabbccddeeff00112233445566778899",
+  "entries": [
+    {
+      "dir": "steam-12345",
+      "rel": "world0.ksd",
+      "source": "Z:\\home\\player\\.local\\share\\Steam\\userdata\\12345\\1203620\\remote\\world0.ksd",
+      "size": 6,
+      "sha256": "d38a8139dbc4e7a913ec5b77554b54b0c3c43b6fdce636264eebfe9eaa2be521"
+    },
+    {
+      "dir": "kiln-worlds",
+      "rel": "0a1b2c3d/manifests/7.json",
+      "source": "C:\\Games\\Enshrouded\\kiln\\data\\worlds\\0a1b2c3d\\manifests\\7.json",
+      "size": 5,
+      "sha256": "6064f8bc276d26ab0ba7f958f3323786ff8635ba8fb46bf4cac3466a2d8eca9d"
+    }
+  ]
+}
