@@ -28,6 +28,7 @@
 
 #include "callbacks.h"
 #include "engine.h"
+#include "transaction_layout.h"
 #include "world_program.h"
 #include "completed_results.h"
 #include "equip.h"
@@ -2324,6 +2325,9 @@ void resolve() {
     ok = ok && result > 0x7000 && result < 0x10000 && E.setup_operator < static_cast<int64_t>(kSetupBlock) &&
          E.tx_ops < 0x200;
     E.tx_size = (result + 8 + 15) & ~15ll;
+    E.tx_layout_ok = ok && resolve_transaction_layout(cst, E.tx_size, &E);
+    ok = ok && E.tx_layout_ok;
+    if (!E.tx_layout_ok) LOGW("inventory transactions held: layout captures are missing or outside the transaction/op record");
     sym("items/GuidToItemId", &E.guid_to_id);
     if (feat("items.recipe") && !(sym("items/RecipeApply", &E.recipe_apply) && sym("content/RecipeFind", &E.recipe_find)))
         E.recipe_apply = nullptr;

@@ -13,6 +13,18 @@ entity, and the change is replicated and saved like a vanilla one. Evidence and 
 | Managed | `managed/services/Kiln.Items/` → `kiln/host/Kiln.Items.dll` (namespace `Kiln`, class `Items`) |
 | Test | `mods/tests/items-test/` (PASS / FAIL lines in kiln.log; v3: `MovesTest.cs`; v5: `EquipTest.cs`); `mods/tests/equipment-sets-test/` (v6); `managed/tests/Kiln.Items.Tests` (offline); `mods/tests/craftmatch-test/` (rarity, level, perks of made items); `mods/tests/fuel-test/` (water, three boots); `native/services/items/tests/run.sh` (host tests under Wine); `mods/tests/instances-test/` (entity refs, item instances, following items) |
 
+## Build-derived transaction layout (since 0.2.0-dev.32.14)
+
+Kiln reads the transaction's attribute-registry, owner, selection and empty-state accessor locations from the game's
+initializer. The operation-record type, item, amount, item entity, emptied-slot marker and stride also come from
+sigdb captures, rather than fixed offsets in the service. Checked takes, replacement, giving, recipes and equipment
+giving use these same captured fields. Mod call shapes and supported-build behaviour are unchanged.
+
+If a required capture is missing, disagrees or falls outside its transaction/operation record, Kiln holds inventory
+transactions instead of using an older layout. Missing captures are reported by `items.transaction`; the runtime log
+also explains when its layout validation refused the transaction. This is a partial literal migration: setup-block
+layouts, other component layouts and hook qualification bytes still have separate guards and remaining backlog.
+
 ## Persistent player storage (since 0.2.0-dev.30.7)
 
 `Items.RegisterPlayerStorage` registers an independent inventory for each player, persisted by Kiln.Saves and paired

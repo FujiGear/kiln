@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Compile production transaction readers with host guards, not SEH; no game, hooks or Wine.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+out=${KILN_OUT:?set KILN_OUT}/items-host-tests
+mkdir -p "$out"
+g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -include "$here/respec_sources_host.h" \
+    -I"$here/../../content/tests/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    -ffunction-sections -fdata-sections "$here/transaction_layout_runtime_test.cpp" -Wl,--gc-sections \
+    -o "$out/transaction_layout_runtime_test"
+"$out/transaction_layout_runtime_test"

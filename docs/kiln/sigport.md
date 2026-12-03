@@ -555,6 +555,15 @@ running build**.
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
 
+Since 0.2.0-dev.32.14, the first items-service literal batch uses `@items/InventoryTxInit.accessors` to capture the
+transaction's attribute registry, owner, selection and empty-state locations, and
+`@items/InventoryRemoveItems.emptied` for the removal record's emptied-slot byte. The service shares the existing
+`items/op.*` captures with its transaction readers and station-fill ledgers. `items.transaction` lists every required
+capture/probe; a missing or disagreeing capture holds it, and the service also rejects fields outside the captured
+transaction/record size. `native/services/items/tests/transaction_layout_sigdb_test.py --exe <static-copy> ...`
+checks historical value parity and missing-probe holds without running the exes. Hook-installation literals are not
+part of this batch and must retain their existing qualification until migrated separately.
+
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
 services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game; tests, cook tools, the C ABI headers

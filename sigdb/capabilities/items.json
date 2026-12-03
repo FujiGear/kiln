@@ -107,7 +107,11 @@
             "crafting/bases.players",
             "crafting/player.stride",
             "crafting/player.permissions",
-            "players/info.handle"
+            "players/info.handle",
+            "items/tx.attributes",
+            "items/tx.owner",
+            "items/tx.slot_selection",
+            "items/tx.empty_state"
           ],
           "literals": [
             "native/services/items/stations.cpp:832 tx+0x68 bases-system word",
@@ -116,8 +120,8 @@
             "native/services/items/stations.cpp:835 tx+0xb1 stock mode byte",
             "native/services/items/stations.cpp:899 cost line stride 24, item +0x10",
             "native/services/items/stations.cpp:900 cost line count +0x14",
-            "native/services/items/engine.cpp:1190 tx accessor words w[1] items, w[2] balancing, w[0xF] attributes",
-            "native/services/items/engine.cpp:1193 tx accessor words w[7] Fuel, w[4] Inventory, w[0x14] Empty, w[3] Setup, w[5] ItemState, w[0x12] Owner, w[0x1D] SlotSelection",
+            "native/services/items/engine.cpp:1396 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1399 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
             "native/services/items/stations.cpp:944 BasicPlayerInfos array at bases+0x10 (== crafting/bases.players, checked at native/services/items/stations.cpp:6235)",
             "native/services/items/stations.cpp:946 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:948 player record session word +4 (== players/info.handle)",
@@ -244,13 +248,15 @@
             "dyes/it.bases_server",
             "items/tx.guard_flags",
             "items/tx.empty_state",
-            "items/tx.touched_count"
+            "items/tx.touched_count",
+            "items/tx.owner",
+            "items/tx.slot_selection"
           ],
           "literals": [
             "native/services/items/dyes.cpp:91 TintAction and InventoryRemoveItems prologue bytes compared before hooking",
             "native/services/items/dyes.cpp:141 tint iterator slots items +0xd8, Inventory +0x148, Empty +0x158, Setup +0x160, ItemState +0x168, Owner +0x178, SlotSelection +0x190, bases +0xc8 (== dyes/it.*, native/services/items/dyes.cpp:302)",
             "native/services/items/dyes.cpp:146 player entity id 1..1023",
-            "native/services/items/dyes.cpp:152 tx words w[1], w[3], w[4], w[5], w[0x12], w[0x14], w[0x1d]",
+            "native/services/items/dyes.cpp:154 tx words w[1], w[3], w[4], w[5]",
             "native/services/items/dyes.cpp:157 tx+0xb0 bit 0x40 and tx+0xa0 guards (== items/tx.guard_flags, items/tx.empty_state)",
             "native/services/items/dyes.cpp:159 ItemInfo category +0xcc == 16 (dye), palette set +0x748 (== items/item.category, dyes/item.palette_set)",
             "native/services/items/dyes.cpp:204 bases word tx+0x70",
@@ -451,7 +457,11 @@
             "crafting/bases.players",
             "crafting/player.stride",
             "crafting/player.permissions",
-            "players/info.handle"
+            "players/info.handle",
+            "items/tx.attributes",
+            "items/tx.owner",
+            "items/tx.slot_selection",
+            "items/tx.empty_state"
           ],
           "literals": [
             "native/services/items/stations.cpp:832 tx+0x68 bases-system word",
@@ -460,8 +470,8 @@
             "native/services/items/stations.cpp:835 tx+0xb1 stock mode byte",
             "native/services/items/stations.cpp:899 cost line stride 24, item +0x10",
             "native/services/items/stations.cpp:900 cost line count +0x14",
-            "native/services/items/engine.cpp:1190 tx accessor words w[1] items, w[2] balancing, w[0xF] attributes",
-            "native/services/items/engine.cpp:1193 tx accessor words w[7] Fuel, w[4] Inventory, w[0x14] Empty, w[3] Setup, w[5] ItemState, w[0x12] Owner, w[0x1D] SlotSelection",
+            "native/services/items/engine.cpp:1396 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1399 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
             "native/services/items/stations.cpp:944 BasicPlayerInfos array at bases+0x10 (== crafting/bases.players, checked at native/services/items/stations.cpp:6235)",
             "native/services/items/stations.cpp:946 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:948 player record session word +4 (== players/info.handle)",
@@ -602,7 +612,11 @@
             "crafting/bases.players",
             "crafting/player.stride",
             "crafting/player.permissions",
-            "players/info.handle"
+            "players/info.handle",
+            "items/tx.attributes",
+            "items/tx.owner",
+            "items/tx.slot_selection",
+            "items/tx.empty_state"
           ],
           "literals": [
             "native/services/items/stations.cpp:832 tx+0x68 bases-system word",
@@ -611,8 +625,8 @@
             "native/services/items/stations.cpp:835 tx+0xb1 stock mode byte",
             "native/services/items/stations.cpp:899 cost line stride 24, item +0x10",
             "native/services/items/stations.cpp:900 cost line count +0x14",
-            "native/services/items/engine.cpp:1190 tx accessor words w[1] items, w[2] balancing, w[0xF] attributes",
-            "native/services/items/engine.cpp:1193 tx accessor words w[7] Fuel, w[4] Inventory, w[0x14] Empty, w[3] Setup, w[5] ItemState, w[0x12] Owner, w[0x1D] SlotSelection",
+            "native/services/items/engine.cpp:1396 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1399 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
             "native/services/items/stations.cpp:944 BasicPlayerInfos array at bases+0x10 (== crafting/bases.players, checked at native/services/items/stations.cpp:6235)",
             "native/services/items/stations.cpp:946 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:948 player record session word +4 (== players/info.handle)",
@@ -2142,7 +2156,11 @@
             "players/info.handle",
             "locks/paid.result",
             "locks/paid.left",
-            "locks/paid.tx"
+            "locks/paid.tx",
+            "items/tx.attributes",
+            "items/tx.owner",
+            "items/tx.slot_selection",
+            "items/tx.empty_state"
           ],
           "literals": [
             "native/services/items/stations.cpp:4684 InteractionLock mask +0x18 bit 0 Consume",
@@ -2150,7 +2168,7 @@
             "native/services/items/stations.cpp:946 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:948 player record session word +4 (== players/info.handle)",
             "native/services/items/stations.cpp:982 player permissions byte +0x9d bit 2 CanAccessInventories (== crafting/player.permissions)",
-            "native/services/items/engine.cpp:1455 tx accessor words (access_from_tx_reads)"
+            "native/services/items/engine.cpp:1707 access_from_tx_reads fixed accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
           ],
           "at": "native/services/items/stations.cpp:4600-4696"
         },
@@ -2387,11 +2405,17 @@
             "native/services/items/engine.cpp:422 RecipeInfo happy NPCs +0x8c",
             "native/services/items/engine.cpp:423 station state NPCs +0x18, has +0x1a",
             "native/services/items/engine.h:195 RecipeInfo workshopId +0x24",
-            "native/services/items/engine.h:188 setup block 0xF0",
-            "native/services/items/engine.h:189 commit op stride 0x34",
-            "native/services/items/engine.cpp:431 op direction +0x26, amount +0x24"
+            "native/services/items/engine.h:188 setup block 0xF0"
           ],
-          "at": "native/services/items/engine.cpp:399-440"
+          "at": "native/services/items/engine.cpp:399-440",
+          "constants": [
+            "items/op.type",
+            "items/op.item",
+            "items/op.amount",
+            "items/op.pide",
+            "items/op.emptied",
+            "items/op.stride"
+          ]
         }
       ],
       "api": [
@@ -2770,7 +2794,17 @@
             "items/tx.ops",
             "items/tx.operator",
             "items/setup.operator",
-            "items/setup_c.initialized"
+            "items/setup_c.initialized",
+            "items/tx.attributes",
+            "items/tx.owner",
+            "items/tx.slot_selection",
+            "items/tx.empty_state",
+            "items/op.type",
+            "items/op.item",
+            "items/op.amount",
+            "items/op.pide",
+            "items/op.emptied",
+            "items/op.stride"
           ],
           "literals": [
             "native/services/items/engine.h:188 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)",
@@ -2786,7 +2820,8 @@
       ],
       "evidence": [
         "native/services/items/items.cpp:2173-2190",
-        "native/services/items/engine.h:188"
+        "native/services/items/engine.h:188",
+        "native/services/items/transaction_layout.h:10-26"
       ],
       "confidence": "checked"
     },
@@ -3289,7 +3324,11 @@
             "crafting/bases.players",
             "crafting/player.stride",
             "crafting/player.permissions",
-            "players/info.handle"
+            "players/info.handle",
+            "items/tx.attributes",
+            "items/tx.owner",
+            "items/tx.slot_selection",
+            "items/tx.empty_state"
           ],
           "literals": [
             "native/services/items/stations.cpp:832 tx+0x68 bases-system word",
@@ -3298,8 +3337,8 @@
             "native/services/items/stations.cpp:835 tx+0xb1 stock mode byte",
             "native/services/items/stations.cpp:899 cost line stride 24, item +0x10",
             "native/services/items/stations.cpp:900 cost line count +0x14",
-            "native/services/items/engine.cpp:1190 tx accessor words w[1] items, w[2] balancing, w[0xF] attributes",
-            "native/services/items/engine.cpp:1193 tx accessor words w[7] Fuel, w[4] Inventory, w[0x14] Empty, w[3] Setup, w[5] ItemState, w[0x12] Owner, w[0x1D] SlotSelection"
+            "native/services/items/engine.cpp:1396 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1399 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
           ],
           "at": "native/services/items/stations.cpp:5568-5579"
         }
@@ -3815,7 +3854,11 @@
           "constants": [
             "stations/stock.items",
             "stations/stock.items_count",
-            "stations/bases.stride"
+            "stations/bases.stride",
+            "items/tx.attributes",
+            "items/tx.owner",
+            "items/tx.slot_selection",
+            "items/tx.empty_state"
           ],
           "literals": [
             "native/services/items/stations.cpp:832 tx+0x68 bases-system word",
@@ -3824,8 +3867,8 @@
             "native/services/items/stations.cpp:835 tx+0xb1 stock mode byte",
             "native/services/items/stations.cpp:899 cost line stride 24, item +0x10",
             "native/services/items/stations.cpp:900 cost line count +0x14",
-            "native/services/items/engine.cpp:1190 tx accessor words w[1] items, w[2] balancing, w[0xF] attributes",
-            "native/services/items/engine.cpp:1193 tx accessor words w[7] Fuel, w[4] Inventory, w[0x14] Empty, w[3] Setup, w[5] ItemState, w[0x12] Owner, w[0x1D] SlotSelection"
+            "native/services/items/engine.cpp:1396 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1399 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
           ],
           "at": "native/services/items/stations.cpp:1120-1300"
         }
@@ -3970,7 +4013,13 @@
           ],
           "constants": [
             "stations/recipe.water_charges",
-            "items/setup.operator"
+            "items/setup.operator",
+            "items/op.type",
+            "items/op.item",
+            "items/op.amount",
+            "items/op.pide",
+            "items/op.emptied",
+            "items/op.stride"
           ],
           "literals": [
             "native/services/items/engine.h:188 InventoryTx setup block 0xF0",
@@ -3978,8 +4027,6 @@
             "native/services/items/stations.cpp:2436 setup accessor slots 0x28 Setup, 0x30 Inventory, 0x38 SlotSelection, 0x40 ItemState, 0x48 Owner, 0x58 Empty, 0x70 Fuel",
             "native/services/items/stations.cpp:211 setup bases 0xD8, position 0xE0, NetworkFuel accessor 0x68",
             "native/services/items/stations.cpp:2444 setup events 0xA0 PickupEvent, 0xA8 InventoryFull, 0xC0 knowledge",
-            "native/services/items/engine.h:189 commit op record stride 0x34",
-            "native/services/items/stations.cpp:2459 op direction +0x26, item +8, amount +0x24, pide +0x20",
             "native/services/items/stations.cpp:2651 a resolved input stack: 24 bytes, count +0x14 set to 1"
           ],
           "at": "native/services/items/stations.cpp:2427-2450"
@@ -4019,16 +4066,20 @@
             "stations/FactoryInfoInvalidate"
           ],
           "constants": [
-            "items/setup.operator"
+            "items/setup.operator",
+            "items/op.type",
+            "items/op.item",
+            "items/op.amount",
+            "items/op.pide",
+            "items/op.emptied",
+            "items/op.stride"
           ],
           "literals": [
             "native/services/items/engine.h:188 InventoryTx setup block 0xF0",
             "native/services/items/stations.cpp:2432 setup block slots 0x08 ctx, 0x10 items, 0x18 balancing, 0x20 attributes",
             "native/services/items/stations.cpp:2436 setup accessor slots 0x28 Setup, 0x30 Inventory, 0x38 SlotSelection, 0x40 ItemState, 0x48 Owner, 0x58 Empty, 0x70 Fuel",
             "native/services/items/stations.cpp:211 setup bases 0xD8, position 0xE0, NetworkFuel accessor 0x68",
-            "native/services/items/stations.cpp:2444 setup events 0xA0 PickupEvent, 0xA8 InventoryFull, 0xC0 knowledge",
-            "native/services/items/engine.h:189 commit op record stride 0x34",
-            "native/services/items/stations.cpp:2459 op direction +0x26, item +8, amount +0x24, pide +0x20"
+            "native/services/items/stations.cpp:2444 setup events 0xA0 PickupEvent, 0xA8 InventoryFull, 0xC0 knowledge"
           ],
           "at": "native/services/items/stations.cpp:2764-2767"
         }

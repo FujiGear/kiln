@@ -835,14 +835,19 @@ void tx_head_impl(void* p) {
     std::memcpy(h->pos, h->tx + 0x80, 12);
     h->mode = h->tx[0xb1];
 }
-// The transaction's first 0x20 words (a diagnostic line when the server-world test refuses one).
+// The transaction's fixed prefix and captured accessors (a diagnostic line after a server-world refusal).
 struct TxWords {
     const uint8_t* tx;
-    uint64_t w[0x20];
+    uint64_t w[8];
+    uint64_t owner = 0, empty = 0, selection = 0;
 };
 void tx_words_impl(void* p) {
     auto* t = static_cast<TxWords*>(p);
+    if (!E.tx_layout_ok) return;
     std::memcpy(t->w, t->tx, sizeof t->w);
+    t->owner = rd<uint64_t>(t->tx, E.tx_owner);
+    t->empty = rd<uint64_t>(t->tx, E.tx_empty_state);
+    t->selection = rd<uint64_t>(t->tx, E.tx_slot_selection);
 }
 struct StockJob {
     const TxHead* head;
@@ -1220,12 +1225,12 @@ int craft_pay_impl(void* tx, void* costs, uint32_t owner, uint32_t multiplier, v
             TxWords w{static_cast<const uint8_t*>(tx), {}};
             guard(&tx_words_impl, &w, &fault);
             LOGI("%s: %s payment left to the game (not the server world's transaction: bases words %p / %p, the "
-                 "server's %p, accessors %s; words 0:%p 1:%p 3:%p 4:%p 5:%p 7:%p 12:%p 14:%p 1d:%p; mode %u, payer %u)%s",
+                 "server's %p, accessors %s; words 0:%p 1:%p 3:%p 4:%p 5:%p 7:%p owner:%p empty:%p selection:%p; mode %u, payer %u)%s",
                  tag, pay_noun(kind), reinterpret_cast<void*>(head.bases), reinterpret_cast<void*>(head.arg4), srv_bases,
                  same_bases ? "refused" : "not read",
                  reinterpret_cast<void*>(w.w[0]), reinterpret_cast<void*>(w.w[1]), reinterpret_cast<void*>(w.w[3]),
                  reinterpret_cast<void*>(w.w[4]), reinterpret_cast<void*>(w.w[5]), reinterpret_cast<void*>(w.w[7]),
-                 reinterpret_cast<void*>(w.w[0x12]), reinterpret_cast<void*>(w.w[0x14]), reinterpret_cast<void*>(w.w[0x1d]),
+                 reinterpret_cast<void*>(w.owner), reinterpret_cast<void*>(w.empty), reinterpret_cast<void*>(w.selection),
                  head.mode, owner, n > 1 ? " (more held back)" : "");
         }
         return 0;
@@ -2466,14 +2471,14 @@ void ledger(const uint8_t* tx, KilnStationResult* res) {
     const uint8_t* ops = rd<const uint8_t*>(tx, E.tx_ops);
     const uint64_t n = rd<uint64_t>(tx, E.tx_ops + 8);
     for (uint64_t i = 0; i < n && ops && res->change_count < KILN_STATIONS_MAX_CHANGES; ++i) {
-        const uint8_t* op = ops + i * kOpStride;
+        const uint8_t* op = ops + i * E.op_stride;
         KilnItemsMoveChange& c = res->changes[res->change_count++];
         const uint64_t slot = rd<uint64_t>(op, 0);
-        if (op[0x26] == 0) c.to_slot = slot;
+        if (op[E.op_type] == 0) c.to_slot = slot;
         else c.from_slot = slot;
-        c.item = rd<uint32_t>(op, 8);
-        c.amount = rd<uint16_t>(op, 0x24);
-        const uint32_t pide = rd<uint32_t>(op, 0x20);
+        c.item = rd<uint32_t>(op, E.op_item);
+        c.amount = rd<uint16_t>(op, E.op_amount);
+        const uint32_t pide = rd<uint32_t>(op, E.op_pide);
         c.pide = pide == 0xFFFFFFFFu ? 0 : pide;
     }
 }

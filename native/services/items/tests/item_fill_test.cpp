@@ -324,6 +324,33 @@ int main() {
     CHECK(res.status == KILN_STATION_UNAVAILABLE && fixture::calls.empty() && unchanged());
     G.fill_items_ok = true;
 
+    // The production fill ledger uses captured fields, not the fake game's historical op layout.
+    {
+        uint8_t tx[256]{}, ops[128]{};
+        E.tx_ops = 16; E.op_stride = 64; E.op_type = 42; E.op_item = 12; E.op_amount = 20; E.op_pide = 16;
+        wr(tx, E.tx_ops, static_cast<const uint8_t*>(ops)); wr(tx, E.tx_ops + 8, uint64_t{2});
+        for (uint32_t i = 0; i < 2; ++i) {
+            uint8_t* op = ops + i * E.op_stride;
+            wr(op, 0, uint64_t{100 + i}); op[E.op_type] = static_cast<uint8_t>(i);
+            wr(op, E.op_item, uint32_t{700 + i}); wr(op, E.op_amount, uint16_t{3});
+            wr(op, E.op_pide, i == 0 ? uint32_t{123} : UINT32_MAX);
+        }
+        KilnStationResult result{};
+        ledger(tx, &result);
+        CHECK(result.change_count == 2 && result.changes[0].to_slot == 100 && result.changes[1].from_slot == 101);
+        CHECK(result.changes[0].item == 700 && result.changes[1].item == 701 && result.changes[1].amount == 3);
+        CHECK(result.changes[0].pide == 123 && result.changes[1].pide == 0);
+        E.tx_layout_ok = true; E.tx_owner = 152; E.tx_empty_state = 136; E.tx_slot_selection = 200;
+        wr(tx, E.tx_owner, uint64_t{111}); wr(tx, E.tx_empty_state, uint64_t{222}); wr(tx, E.tx_slot_selection, uint64_t{333});
+        TxWords diagnostic{tx, {}};
+        tx_words_impl(&diagnostic);
+        CHECK(diagnostic.owner == 111 && diagnostic.empty == 222 && diagnostic.selection == 333);
+        E.tx_layout_ok = false;
+        TxWords unavailable{reinterpret_cast<const uint8_t*>(1), {}};
+        tx_words_impl(&unavailable);
+        CHECK(unavailable.owner == 0 && unavailable.empty == 0 && unavailable.selection == 0);
+    }
+
     std::printf("item fill: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }
