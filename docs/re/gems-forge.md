@@ -1,4 +1,4 @@
-# The Shroud Forge's gem actions (server 26430253, exe `f0d824be…`; client 26430625, exe `5d9ef2f1…`; server 27054986, exe `d6037fd6…`: its own section) **[dis] [refl] [rt]**
+# The Shroud Forge's gem actions (server 26430253, exe `f0d824be…`; client 26430625, exe `5d9ef2f1…`; server 27054986, exe `d6037fd6…`, and client 27054636, exe `9dc2f50d…`: their own sections) **[dis] [refl] [rt]**
 
 Also: two inventories in one action, payers and the return, and the client's GEMS grid for offered chest gems (GitHub
 issue 61, sections below).
@@ -157,7 +157,37 @@ research report `/mnt/Dongus/kiln-wave/dev29/out/gemforge/REPORT.md`):
   at `0xcacfa4` that writes the offered view to rbp-0x20 and rcx = its item when state+0x10 names an offered key and the
   model found nothing; mid hooks at `0xd243dc` / `0xd246cc` that set esi to what the offer's payer group holds (plus the
   player's own count for "player first"). Patterns in `sigdb/symbols/client.d/gemforge.json`; at install each site's
-  bytes are compared with the instructions above. Static only: never run in a real client before release.
+  bytes are compared with the instructions above. Static only: never run in a real client before release. Since client
+  27054636 the price tests and the view slot differ (next section).
+
+## Client 27054636 (exe `9dc2f50d…`, 2026-12-01; the same in 27063612 `20f1d447…` and 27093864 `12360f80…`) **[dis]**
+Static only (capstone on the read-only copies, lane gcx-gemforge, 0.2.0-dev.32.14). The grid, the selection key, the
+request and the command processor are as above; two things changed that `ui.gemforge.sources` follows (sigdb
+`client.d/gemforge.json`: one strategy per shape):
+- **The selected view** is at **rbp-0x10** (was rbp-0x20). The resolve loop copies the found 0x48 bytes there (27054636
+  `0xcc5184` is the meeting point, 27093864 `0xcc5654`: the copy's last `movsd [rbp+0x30], xmm0` right before it; the item
+  is `[rbp-8]`), and the action panel's call passes `lea r9, [rbp-0x10]`. sigdb captures the slot from both places as
+  `ui/gemforge.selectedView` (a disp8, two votes that must agree); the hook writes the offered view there.
+- **The price tests count through `stations/client.UiAvailableCount`.** In the action panel (`ui/GemForgeActions`:
+  27054636 `0xd3c100`, 27063612 `0xd3bfb0`, 27093864 `0xd3c600`) the inline sum over the Generic views is gone. Each test
+  resolves the material as before (state+0xcc, `0xeb9820` on 27054636; or the fixed `[r14+4]`), then calls
+  `UiAvailableCount(ecx = material, rdx = the local model, r8 = play data + 0x2000)` (27054636 `0xd51cc0`, 27063612
+  `0xd51b70`, 27093864 `0xd52200`): the bag's stacks plus, while the play data says the player stands in a base, the
+  base's Magic-chest stock (the crafting screens' count, docs/re/stations.md; `stations.stock_ui` hooks the same
+  function). The test reads its return: Insert **`cmp eax, r15d; setae [rbp-0x4f]`** right after the call (27054636
+  `0xd3c5f9`, 27063612 `0xd3c4a9`, 27093864 `0xd3caf9`), Upgrade **`cmp r12d, [r14+8]; jae; cmp eax, r15d; jb`**
+  (`0xd3c919`, `0xd3c7c9`, `0xd3ce19`). So the game's own button now counts base storage, matching server 27054986's
+  payment (below), and a hook on the old esi would steer nothing.
+- **What Kiln does there**: sigdb's second strategy of `ui/GemForgeAffordSlot` / `ui/GemForgeAffordUpgrade` names the
+  instruction after the call, with the call's target a `{stations/client.UiAvailableCount:rel32}` hole (a call of
+  anything else disagrees with that symbol, which then fails with the features that need it). At install the core reads
+  the five bytes before each site from the exe file (`sigdb::file_bytes`): an `E8` whose target is UiAvailableCount, and
+  the live call and test equal the file's (another tool's detour or a redirected call leaves the feature off). It then
+  puts a mid hook on the call (keeps ecx, the material, for that frame's test) and one on the test (sets eax for an
+  offered row). The resolve hook uses the captured slot, and its check of the copy's last store (`+0x40` past the slot)
+  follows it. A payer group that is not the player sets eax to what it holds; a "player first" group sets eax to the
+  larger of the game's count (bag and base) and the payers', since a base chest can be in both. Picture only; the server
+  pays or refuses.
 
 ## Server 27054986 (exe `d6037fd6…`, 2026-12-01) **[dis] [refl]**
 The game update changed the handler (`0x1474a0`) in two ways Kiln follows; the request, the template, the costs, the

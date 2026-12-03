@@ -176,7 +176,8 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
   `time` (`.json`; patterns that differ on the client). The newest client build records are 27093864
   (`sigdb/builds/client/12360f80….json`, a static port from 27063612), 27063612
   (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), all verified, with 396 features declared and
-  392 on (`net.client_guard`, `net.disconnect`, `stations.stock_ui` and `ui.gemforge.sources` are off on all three). All
+  393 on (`net.client_guard`, `net.disconnect` and `stations.stock_ui` are off on all three; `ui.gemforge.sources` is on
+  since 0.2.0-dev.32.14). All
   are static ports, ported and checked from the game's code, not seen in a real game ([release notes
   0.2.0-dev.32.5](release-notes/0.2.0-dev.32.5.md) to [0.2.0-dev.32.9](release-notes/0.2.0-dev.32.9.md)). 26430625
   (`5d9ef2f1….json`, 352 features, `net.disconnect` off) is the last build seen in a real game: it booted in a real

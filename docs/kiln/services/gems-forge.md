@@ -92,7 +92,9 @@ in the payers and in `ReturnTo`. Other than the player, both need the capability
   bag first, then the Magic chests of the base the player stands in, behind the CanAccessInventories right. With the
   default `PayFrom` (the player) Kiln leaves the price to the game there: it does not refuse a code action because the
   bag alone is short (the game decides; a refusal of a player short in the bag is `NotEnough`), and `Paid` is the
-  game's price (taken from the bag and the base, one transaction). A `PayFrom` container pays alone, as before.
+  game's price (taken from the bag and the base, one transaction). A `PayFrom` container pays alone, as before. The
+  client's forge screen follows since client 27054636 (also 27063612 and 27093864): its Insert and Upgrade buttons count
+  the bag and, while the player stands in a base, the base's Magic chests, as the crafting screens do.
 
 ### Chest gems in the forge's own GEMS list (since 0.2.0-dev.29.15)
 A server mod can offer a player the loose gems of a container at the Shroud Forge: on the player's Kiln client they appear
@@ -235,7 +237,7 @@ Events.On<GemCraftedEvent>(e =>
 | `gems.craft` | sigdb feature (server; a hosting client composes it) | the four actions, their events and the forgeless return |
 | `gems.payers` | sigdb feature (`server.d/gems-forge.json`, since 0.2.0-dev.29.15) | `PayFrom` and `ReturnTo` other than the player: the call sites of the handler Kiln's mid hooks sit on (its three payments, its unslot move, Recycle's give; on server 27054986 the three payments are one `InventoryPay` call of a helper the branches share), each checked before hooking to be the call the static analysis measured. kiln-items.dll lowers it (`faulted`) when a hook cannot go in; Kiln.Abilities lowers it (`service-older`) with a kiln-items.dll before 0.2.0-dev.29.15 |
 | `gems.sources` | managed, session (Kiln.Abilities, since 0.2.0-dev.29.15) | `Gems.OfferChestGems`, `WithdrawChestGems`, `GemForgeOpenedEvent`: needs `gems.craft`, kiln.gemcraft's appended part (`service-older` before 0.2.0-dev.29.15) and kiln.net; pending until the server world runs |
-| `ui.gemforge.sources` | sigdb feature (client, since 0.2.0-dev.29.15) | the offered rows in the GEMS grid ([../ui-gemforge.md](../ui-gemforge.md#chest-gems-in-the-gems-grid)) |
+| `ui.gemforge.sources` | sigdb feature (client, since 0.2.0-dev.29.15; clients 26430625 and, since 0.2.0-dev.32.14, 27054636, 27063612 and 27093864) | the offered rows in the GEMS grid ([../ui-gemforge.md](../ui-gemforge.md#chest-gems-in-the-gems-grid)) |
 
 ## Limits
 - Server side only. On a game client that joined someone else's world, `gems.craft` is off.
