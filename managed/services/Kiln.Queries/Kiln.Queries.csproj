@@ -9,6 +9,7 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Kiln.Creatures/ReflectedEnum.cs" Link="ReflectedEnum.cs" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <ProjectReference Include="../Kiln.World/Kiln.World.csproj" Private="false" />
     <!-- a door's DisplayName: its template's name (Spawn.Inspect) -->

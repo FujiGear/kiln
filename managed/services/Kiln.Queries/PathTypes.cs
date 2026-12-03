@@ -66,6 +66,7 @@ public enum QueryPathState
 }
 
 /// <summary>How a point of a route is reached from the one before it (the game's PathMoveType).</summary>
+// kiln-game-value: not a game value: stable Kiln ids; PathMoveNames maps keen::ecs::PathMoveType by name.
 public enum QueryPathMove : byte
 {
     /// <summary>A step on the ground. The only move a <see cref="QueryPathStatus.Found"/> or <see cref="QueryPathStatus.Partial"/> route has.</summary>
@@ -97,7 +98,7 @@ public sealed record QueryPathPoint(WorldPosition Position, byte RawMove)
 {
     /// <summary>How this point is reached from the one before it; null when <see cref="RawMove"/> is not one of the known <see cref="QueryPathMove"/> values.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public QueryPathMove? Move => RawMove <= 9 ? (QueryPathMove)RawMove : null;
+    public QueryPathMove? Move => PathMoveNames.Map.TryFrom(RawMove, out var move, out _) ? move : null;
 }
 
 /// <summary>A question to the game's path search: a walking route from <paramref name="From"/> to <paramref name="To"/>,
