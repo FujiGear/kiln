@@ -111,9 +111,14 @@ inline bool load_layout(const KilnTypesApi* api, uint32_t type, Layout* out, std
     if (!field(api, t, ui ? "data" : "content", "keen::ResourceContentReference", ri.type_size, &content, why) ||
         !field(api, ref, "hash", "keen::ContentHash", sizeof(uint32_t[4]), &hash, why)) return false;
     l.hash = content + hash;
-    if (ui) {
-        if (!field(api, t, "size", "keen::uint2", sizeof(uint32_t[2]), &l.width, why)) return false;
-        l.height = l.width + sizeof(uint32_t);
+    if (ui) {  // keen::uint2 size: both lanes by name (x = width, y = height), never "width + 4"
+        const auto* lanes = api->type_by_name(name_of("keen::uint2"));
+        size_t dims = 0, x = 0, y = 0;
+        if (!field(api, t, "size", "keen::uint2", sizeof(uint32_t[2]), &dims, why) ||
+            !field(api, lanes, "x", "keen::uint32", sizeof(uint32_t), &x, why) ||
+            !field(api, lanes, "y", "keen::uint32", sizeof(uint32_t), &y, why)) return false;
+        l.width = dims + x;
+        l.height = dims + y;
     } else if (!field(api, t, "width", "keen::uint16", sizeof(uint16_t), &l.width, why) ||
                !field(api, t, "height", "keen::uint16", sizeof(uint16_t), &l.height, why)) return false;
     if (!field(api, t, "format", "keen::PixelFormat", sizeof(uint8_t), &l.format, why) ||

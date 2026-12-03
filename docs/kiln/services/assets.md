@@ -20,7 +20,9 @@ resources live only while the mod is loaded and come off cleanly. Evidence and t
 Client retextures and new item icons resolve their resource fields by name through `kiln.types`.
 Both `keen::UiTextureResource` and `keen::RenderTextureResource` use the running build's resource size,
 content-hash field, dimensions, pixel-format field and mip count. New icons also resolve `Texture2D` and
-`R8G8B8A8_unorm` by enum name. These write paths have no texture-header offset or resource-size fallback.
+`R8G8B8A8_unorm` by enum name. A UI texture's width and height are the `x` and `y` fields of its `size`.
+These write paths have no texture-header offset or resource-size fallback. A retexture key whose type is neither
+texture resource is refused as an invalid argument.
 
 If a required type or field is missing, unreadable or has an unsupported width, the operation returns
 `KILN_ERR_UNAVAILABLE`; icon creation logs the missing reflection, and retexture calls return the reason

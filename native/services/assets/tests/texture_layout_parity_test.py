@@ -22,8 +22,10 @@ EXPECTED = {
         'width': ('keen::uint16', 0), 'height': ('keen::uint16', 2), 'levelCount': ('keen::uint8', 8),
         'format': ('keen::PixelFormat', 10), 'content': ('keen::ResourceContentReference', 16)}),
     'keen::ResourceContentReference': (32, {'hash': ('keen::ContentHash', 0)}),
+    # UiTextureResource.size lanes: x = old width @0x28, y = old height @0x2c
+    'keen::uint2': (8, {'x': ('keen::uint32', 0), 'y': ('keen::uint32', 4)}),
 }
-WIDTHS = {'keen::uint8': 1, 'keen::uint16': 2, 'keen::uint2': 8, 'keen::bool': 1,
+WIDTHS = {'keen::uint8': 1, 'keen::uint16': 2, 'keen::uint32': 4, 'keen::uint2': 8, 'keen::bool': 1,
           'keen::ContentHash': 16, 'keen::TextureType': 1, 'keen::PixelFormat': 1}
 ENUMS = {'keen::TextureType': ('Texture2D', 1), 'keen::PixelFormat': ('R8G8B8A8_unorm', 37)}
 
@@ -64,10 +66,6 @@ def main():
                 continue
             vs = [v['value'] for v in types[name]['values'] if v['name'] == entry]
             assert vs == [old], (build, name, entry, vs)
-            values += 1
-        # The second lane of the reflected uint2 is the old UiTexture height location.
-        if 'keen::uint2' in types:
-            assert types['keen::uint2']['size'] == 8
             values += 1
         # Both migrated write entry points already refused a dedicated server before touching a header.
         # Keep the shared pixel decoder byte-for-byte unchanged: servers lack the UI texture type.

@@ -25,7 +25,8 @@ inline std::map<std::string, Type>& types() {
         };
         add("keen::uint8", 1, KILN_TYPE_U8);
         add("keen::uint16", 2, KILN_TYPE_U16);
-        add("keen::uint2", 8, KILN_TYPE_STRUCT);
+        add("keen::uint32", 4, KILN_TYPE_U32);
+        add("keen::uint2", 8, KILN_TYPE_STRUCT, {{"x", "keen::uint32", 0}, {"y", "keen::uint32", 4}});
         add("keen::bool", 1, KILN_TYPE_BOOL);
         add("keen::ContentHash", 16, KILN_TYPE_STRUCT);
         add("keen::ResourceContentReference", 32, KILN_TYPE_STRUCT, {{"hash", "keen::ContentHash", 0}});

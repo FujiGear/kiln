@@ -70,6 +70,17 @@ int main() {
     texture_fixture::types().at("keen::PixelFormat").size = 4;
     check(!ka::texture_layout::load_layout(types, ka::texture_layout::kUiTexture, &layout, &why), "changed format width refused");
     texture_fixture::types() = saved;
+    auto& lanes = texture_fixture::types().at("keen::uint2").fields;
+    lanes[0].offset = 4;
+    lanes[1].offset = 0;
+    check(ka::texture_layout::load_layout(types, ka::texture_layout::kUiTexture, &layout, &why) && layout.width == 44 &&
+              layout.height == 40,
+          "UI width and height come from the uint2 lanes named x and y");
+    texture_fixture::types().at("keen::uint2").fields.pop_back();
+    check(!ka::texture_layout::load_layout(types, ka::texture_layout::kUiTexture, &layout, &why) &&
+              why.find("missing field y") != std::string::npos,
+          "missing uint2 height lane has a reason");
+    texture_fixture::types() = saved;
     check(!ka::texture_layout::type_api(nullptr), "absent service provider refused");
     KilnApi api{};
     api.service = +[](KilnStr, uint32_t) -> const void* { return texture_fixture::api(); };

@@ -103,6 +103,10 @@ KilnResult texture_override_img(KilnOwner owner, const KilnAssetKey* key, const 
         return rr;
     }
     rb.resize(rn);
+    if (key->type != texture_layout::kUiTexture && key->type != texture_layout::kRenderTexture) {
+        *why = "unrecognised texture resource";  // a caller error, not a missing layout
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
     const auto* types = texture_layout::type_api(g_api);
     texture_layout::Layout layout;
     if (!texture_layout::load_layout(types, key->type, &layout, why)) return KILN_ERR_UNAVAILABLE;
