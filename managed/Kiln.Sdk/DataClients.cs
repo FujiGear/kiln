@@ -38,7 +38,7 @@ internal static class DataClients
         // rarity at creation and rarity upgrades: the server's rules (kiln.items); the rarity they give is the game's own item state
         ["rarityRolls"] = None, ["rarityUpgrades"] = None,
         // built by every player's game from the mod's own files
-        ["vfx"] = Mod, ["windows"] = Mod, ["hudLines"] = Mod, ["keyBindings"] = Mod, ["sounds"] = Mod, ["materials"] = Mod, ["talents"] = Mod, ["talentTrees"] = Mod, ["buildingMaterialPools"] = Mod, ["buildingMaterials"] = Mod, ["blueprints"] = Mod, ["npcs"] = Mod, ["terrainMaterials"] = Mod,
+        ["vfx"] = Mod, ["windows"] = Mod, ["hudLines"] = Mod, ["keyBindings"] = Mod, ["sounds"] = Mod, ["materials"] = Mod, ["talents"] = Mod, ["talentTrees"] = Mod, ["buildingMaterialPools"] = Mod, ["buildingMaterials"] = Mod, ["blueprints"] = Mod, ["scaledShapes"] = Mod, ["npcs"] = Mod, ["terrainMaterials"] = Mod,
         ["buildingTools"] = Mod, ["terrainBrushes"] = Mod, ["toolMaterialPools"] = Mod,
         // the game's own journal and NPC menu, built from the mod's files at start
         ["quests"] = Mod, ["dialogues"] = Mod,

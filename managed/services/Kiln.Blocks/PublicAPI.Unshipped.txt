@@ -1,1 +1,64 @@
 #nullable enable
+Kiln.GameShape
+Kiln.GameShape.<Clone>$() -> Kiln.GameShape!
+Kiln.GameShape.Cells.get -> int
+Kiln.GameShape.Cells.init -> void
+Kiln.GameShape.DebugName.get -> string!
+Kiln.GameShape.DebugName.init -> void
+Kiln.GameShape.Deconstruct(out string! Id, out string! DebugName, out System.Guid Item, out uint ItemId, out int SizeX, out int SizeY, out int SizeZ, out int Cells, out bool Terrain) -> void
+Kiln.GameShape.DisplayName.get -> string!
+Kiln.GameShape.Equals(Kiln.GameShape? other) -> bool
+Kiln.GameShape.GameShape(string! Id, string! DebugName, System.Guid Item, uint ItemId, int SizeX, int SizeY, int SizeZ, int Cells, bool Terrain) -> void
+Kiln.GameShape.Id.get -> string!
+Kiln.GameShape.Id.init -> void
+Kiln.GameShape.Item.get -> System.Guid
+Kiln.GameShape.Item.init -> void
+Kiln.GameShape.ItemId.get -> uint
+Kiln.GameShape.ItemId.init -> void
+Kiln.GameShape.PreviewCells.get -> int
+Kiln.GameShape.SizeX.get -> int
+Kiln.GameShape.SizeX.init -> void
+Kiln.GameShape.SizeY.get -> int
+Kiln.GameShape.SizeY.init -> void
+Kiln.GameShape.SizeZ.get -> int
+Kiln.GameShape.SizeZ.init -> void
+Kiln.GameShape.Terrain.get -> bool
+Kiln.GameShape.Terrain.init -> void
+Kiln.GameShape.WhyNotScale(int scale) -> string?
+Kiln.ScaledShapeBlock
+Kiln.ScaledShapeBlock.<Clone>$() -> Kiln.ScaledShapeBlock!
+Kiln.ScaledShapeBlock.Description.get -> string?
+Kiln.ScaledShapeBlock.Description.init -> void
+Kiln.ScaledShapeBlock.Equals(Kiln.ScaledShapeBlock? other) -> bool
+Kiln.ScaledShapeBlock.Name.get -> string?
+Kiln.ScaledShapeBlock.Name.init -> void
+Kiln.ScaledShapeBlock.Of.get -> string!
+Kiln.ScaledShapeBlock.Of.init -> void
+Kiln.ScaledShapeBlock.Recipe.get -> Kiln.RecipeBlock?
+Kiln.ScaledShapeBlock.Recipe.init -> void
+Kiln.ScaledShapeBlock.Scale.get -> int
+Kiln.ScaledShapeBlock.Scale.init -> void
+Kiln.ScaledShapeBlock.ScaledShapeBlock() -> void
+Kiln.ScaledShapeBlock.Tweak.get -> Kiln.FieldValues!
+Kiln.ScaledShapeBlock.Tweak.init -> void
+Kiln.ScaledShapeBlock.Was.get -> string?
+Kiln.ScaledShapeBlock.Was.init -> void
+const Kiln.ScaledShapeBlock.MaxPreviewCells = 4096 -> int
+const Kiln.ScaledShapeBlock.MaxScale = 4 -> int
+const Kiln.ScaledShapeBlock.MinScale = 2 -> int
+const Kiln.WorldTables.LargeShapePreviewCapability = "worldtables.shape_preview_large" -> string!
+const Kiln.WorldTables.ScaledShapesCapability = "worldtables.scaled_shapes" -> string!
+override Kiln.GameShape.Equals(object? obj) -> bool
+override Kiln.GameShape.GetHashCode() -> int
+override Kiln.GameShape.ToString() -> string!
+override Kiln.ScaledShapeBlock.Equals(object? obj) -> bool
+override Kiln.ScaledShapeBlock.GetHashCode() -> int
+override Kiln.ScaledShapeBlock.ToString() -> string!
+static Kiln.GameShape.operator !=(Kiln.GameShape? left, Kiln.GameShape? right) -> bool
+static Kiln.GameShape.operator ==(Kiln.GameShape? left, Kiln.GameShape? right) -> bool
+static Kiln.ScaledShapeBlock.operator !=(Kiln.ScaledShapeBlock? left, Kiln.ScaledShapeBlock? right) -> bool
+static Kiln.ScaledShapeBlock.operator ==(Kiln.ScaledShapeBlock? left, Kiln.ScaledShapeBlock? right) -> bool
+static Kiln.WorldTables.GameShapes.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameShape!>!
+static Kiln.WorldTables.LargeShapePreviewAvailable.get -> bool
+static Kiln.WorldTables.ScaledShapesAvailable.get -> bool
+static Kiln.WorldTables.ShapePreviewCapacity.get -> int

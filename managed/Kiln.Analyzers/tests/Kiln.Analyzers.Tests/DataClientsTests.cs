@@ -169,6 +169,7 @@ public sealed class DataClientsTests
         { "talentTrees", """{ "name": "Ember Path", "nodes": {} }""", "mod" },
         { "buildingMaterials", """{ "name": "Glass" }""", "mod" },
         { "blueprints", """{ "name": "Hut" }""", "mod" },
+        { "scaledShapes", """{ "of": "game:blueprint_voxel_block_wall_straight_4m", "scale": 2 }""", "mod" },
         { "npcs", """{ "name": "Smith" }""", "mod" },
         { "terrainMaterials", """{ "name": "Glowstone", "like": "Stone" }""", "mod" },
         { "buildingTools", """{ "name": "Terrain tool", "brushes": ["small"] }""", "mod" },
