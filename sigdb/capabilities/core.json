@@ -695,6 +695,26 @@
       "confidence": "checked",
       "note": "available when Kiln's overlay can show the confirmation dialog; opening is a Windows shell call. No game memory, code or hook"
     },
+    "client.clipboard": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 1,
+      "game": false,
+      "api": [
+        "Kiln.Client.CopyToClipboard",
+        "Kiln.Client.ClipboardAvailable"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:180-209",
+        "managed/services/Kiln.Client/Client.Clipboard.cs:37-59"
+      ],
+      "confidence": "checked",
+      "note": "available on a game client with a system clipboard (Windows, Proton or Wine); copying is a Windows clipboard call. No game memory, code or hook"
+    },
     "events.observe_marks": {
       "kind": "sigdb-feature",
       "sides": [
@@ -1707,24 +1727,30 @@
           "map.view",
           "map.view.clip",
           "map.center",
-          "map.zoom"
+          "map.zoom",
+          "map.hover"
         ]
       },
       "hooks": [
         {
           "symbol": "ui/MapCanvasDraw",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:985"
+          "at": "native/core/src/services/ui_map.cpp:1095"
         },
         {
           "symbol": "ui/MapCenteringOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:988"
+          "at": "native/core/src/services/ui_map.cpp:1098"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:994"
+          "at": "native/core/src/services/ui_map.cpp:1122"
+        },
+        {
+          "symbol": "ui/MapHoverRead",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_map.cpp:1116"
         }
       ],
       "api": [
@@ -1737,7 +1763,7 @@
         "native/core/src/services/ui_values_service.cpp:824"
       ],
       "confidence": "checked",
-      "note": "the draw and frame detours call the next link with the same arguments and copy rectangles/zoom/size through sigdb ui/* and map/* constants; kiln.map checks its sites at the first use and puts every hook in on kiln.ui's post-frame UI tick (map_ensure, on_map_tick: the map-178 review); the control's writes are map.close's, map.tabs', map.open's, map.center's and map.zoom's rows"
+      "note": "the draw and frame detours call the next link with the same arguments and copy rectangles/zoom/size through sigdb ui/* and map/* constants; kiln.map checks its sites at the first use and puts every hook in on kiln.ui's post-frame UI tick (map_ensure, on_map_tick: the map-178 review); the control's writes are map.close's, map.tabs', map.open's, map.center's and map.zoom's rows; map.hover's mid only notes rbx (the map screen) and the hover is read after the frame"
     },
     "kiln.mod-values": {
       "kind": "service",
@@ -4305,6 +4331,50 @@
       ],
       "confidence": "checked",
       "note": "map-178-center. Also what Map.State reads of the zoom (the step, the count; Kiln orders the scales, 0 the widest). Qualified for clients 26430625, 27054636, 27063612 with their measured fields."
+    },
+    "map.hover": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "map.view"
+        ],
+        "constants": [
+          "map/screen.tooltip",
+          "markers/entry.position",
+          "markers/entry.z",
+          "markers/entry.type",
+          "markers/entry.tag",
+          "map/entry.loca"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/MapHoverRead",
+          "mode": "observe",
+          "at": "native/core/src/services/ui_map.cpp:1116"
+        }
+      ],
+      "api": [
+        "MapView.GameMarker",
+        "Map.GameMarkersAvailable",
+        "Map.GameMarkersUnavailableReason"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-hover.json:1",
+        "native/core/src/services/ui_map.cpp:142-178",
+        "native/core/src/services/ui_map.cpp:235-241",
+        "native/core/src/services/ui_map.cpp:1032-1064",
+        "native/core/src/services/ui_map.cpp:1115-1132",
+        "native/core/tests/map_hover_sigdb_test.py:1",
+        "managed/services/Kiln.Map/MapGameMarker.cs:88-153"
+      ],
+      "confidence": "checked",
+      "note": "ge-map-bits (0.2.0-dev.32.12; Greeneye's gap row 5). A mid at the game's hover-card function entry (ui/MapHoverRead): rcx is the live map screen. It copies the tooltip entry's position, type, marker id and loca tag through fault-safe reads at the game's own use, registers untouched. Only copied numbers and their client session survive until frame publication; a session change drops the hover. No game pointer is retained or text pointer read. Qualified for clients 26430625, 27054636, 27063612 with their measured fields; static analysis only."
     }
   }
 }

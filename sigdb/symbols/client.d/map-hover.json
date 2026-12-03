@@ -1,0 +1,104 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.map's read of the game's own map marker under the cursor (feature map.hover, lane ge-map-bits, 0.2.0-dev.32.12; Greeneye's gap row 5). Clients 26430625 (5d9ef2f1), 27054636 (9dc2f50d), 27063612 (20f1d447); static analysis only, nothing of it run. Evidence: docs/re/map.md \"The marker under the cursor\"; proofs: native/core/tests/map_hover_sigdb_test.py. MapCanvas(mapScreen*) (26430625 0xc36070) clears the screen's hovered entry (+map/screen.hovered) and its tooltip entry (+map/screen.tooltip) and calls the map's hit test (26430625 0xd9ee20) with rcx = rbx = the screen: the hit test walks the marker layer's items (each a pointer to a list entry), the special list and the attention record, and keeps the nearest under the cursor in +map/screen.hovered; the icon pass then puts the hovered entry it drew into +map/screen.tooltip, the entry the crosshair window's hover card names (26430625 0xc2eea0 reads it first). ui/MapHoverTest remains the static hit-test anchor; Kiln's mid ui/MapHoverRead is the crosshair window's entry (rcx = the live screen), and copies +map/screen.tooltip and its entry's numbers there, before the game's own use. No screen or entry pointer survives until frame publication; a changed client session discards the copy. The entry is a MapEntry (markers/entry.*: 32.32 position, type); the name resolver (26430625 0xd3d350) takes its loca tag from +map/entry.loca (a u32 passed to the loca lookup). The same knowledge GreeneyeDS's The Worst Map Mod uses (MIT): its MarkerTitleTextHook and MapHoveredIcon export read the game's hovered marker and its position with height; Kiln reads the game's own field per build instead.",
+  "symbols": {
+    "ui/MapHoverTest": {
+      "comment": "MapCanvas's clear of the screen's tooltip and hovered entries right before its call of the map's hit test (26430625 0xc36566, 27054636 0xc43836, 27063612 0xc437c6): mov [rbx+tooltip], rsi; mov [rbx+hovered], rsi (rsi 0); call hit test; call; mov [rbx+0xd8], eax. Two whole 4-byte instructions for the mid's jump; rbx is the map screen.",
+      "find": [
+        {
+          "pattern": "48 89 73 {map/screen.tooltip:d8} 48 89 73 {map/screen.hovered:d8} E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 89 83"
+        }
+      ]
+    },
+    "ui/MapHoverRead": {
+      "comment": "The crosshair window / hover card function entry (26430625 0xc2eea0, 27054636 0xc3be90, 27063612 0xc3be20), called by MapCanvas with rcx = the map screen. Copy the tooltip entry's numbers at the game's own use, not from borrowed pointers after the frame. Position-independent entry prologue; the first three whole instructions are 5 bytes: mov rax, rsp; push rbp; push rbx.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 53 56 57 41 55 41 56 41 57 48 8D A8 48 FD FF FF 48 81 EC 80 03 00 00"
+        }
+      ]
+    },
+    "@map/EntryLoca": {
+      "comment": "The name resolver's last step (26430625 0xd3d529, 27054636 0xd55b49, 27063612 0xd559f9): an entry whose loca tag (dword +map/entry.loca) is 0 has no name; else, unless it is a hint or investigation entry (visibility byte 1, or type 0xafce0c5f, whose quest text it takes by marker id), its name is the loca text of that tag (edx = the tag, then the loca lookup).",
+      "find": [
+        {
+          "pattern": "83 7F {map/entry.loca:d8} 00 0F 84 ?? ?? ?? ?? 80 7F ?? 01 74 ?? 81 3E 5F 0C CE AF 74 ?? 8B 57 ?? 48 8D 4D ?? E8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "map/screen.tooltip": {
+      "min_votes": 1
+    },
+    "map/screen.hovered": {
+      "min_votes": 1
+    },
+    "map/entry.loca": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "map.hover": {
+      "symbols": [
+        "ui/MapHoverTest",
+        "ui/MapHoverRead",
+        "@map/EntryLoca",
+        "ui/MapCanvasDraw",
+        "ui/GameUiFrame"
+      ],
+      "constants": [
+        "map/screen.tooltip",
+        "map/entry.loca",
+        "markers/entry.position",
+        "markers/entry.z",
+        "markers/entry.type",
+        "markers/entry.tag"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "map/screen.tooltip": 40,
+              "map/entry.loca": 56,
+              "markers/entry.position": 16,
+              "markers/entry.z": 32,
+              "markers/entry.type": 48,
+              "markers/entry.tag": 8
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "map/screen.tooltip": 40,
+              "map/entry.loca": 56,
+              "markers/entry.position": 16,
+              "markers/entry.z": 32,
+              "markers/entry.type": 48,
+              "markers/entry.tag": 8
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "map/screen.tooltip": 40,
+              "map/entry.loca": 56,
+              "markers/entry.position": 16,
+              "markers/entry.z": 32,
+              "markers/entry.type": 48,
+              "markers/entry.tag": 8
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.map's hover read (ui_map.cpp plan_hover) requires one of these client SHAs (sigdb::qualified) as well as its anchors and these constants; map_hover_sigdb_test.py checks each build's hit-test anchor, the hit test's write, the icon pass, the hover-card entry's register provenance and relocation windows, the tooltip read and the loca tag."
+      }
+    }
+  }
+}

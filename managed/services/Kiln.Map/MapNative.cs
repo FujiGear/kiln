@@ -13,7 +13,10 @@ internal static unsafe class MapNative
     public const int Ok = 0, InvalidArgument = 1, Unavailable = 3;
 
     // KilnMapView.flags
-    public const uint FlagOpen = 1, FlagClip = 2, FlagPixels = 4, FlagCursor = 8;
+    public const uint FlagOpen = 1, FlagClip = 2, FlagPixels = 4, FlagCursor = 8, FlagHover = 16;
+
+    /// <summary>KILN_MAP_VIEW_V1_SIZE: a kiln-core older than 0.2.0-dev.32.12 writes these bytes of the view.</summary>
+    public const int ViewV1Size = 128;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct View
@@ -25,6 +28,9 @@ internal static unsafe class MapNative
         public float WorldWidth, WorldDepth, Zoom, CursorX, CursorZ;
         public float ViewportX, ViewportY, ViewportWidth, ViewportHeight, PixelsPerUnit, CanvasWidth, CanvasHeight;
         public uint HudScreen, Reserved;
+        // since 0.2.0-dev.32.12 (FlagHover): the game's own map entry under the cursor (feature map.hover)
+        public double HoverX, HoverY, HoverZ;
+        public uint HoverType, HoverMarker, HoverName, HoverReserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -42,7 +48,7 @@ internal static unsafe class MapNative
     public const int ReasonBytes = 160;
     public const uint OpClose = 1, OpOpen = 2, OpSwitchTab = 3, OpCenter = 4;
     public const uint ScreenNone = 0, ScreenStandalone = 1, ScreenMenuTab = 2;
-    public const uint StateOpen = 1, StateMenu = 2, StateClosing = 4, StateKilnClosing = 8, StateInGame = 16, StateZoom = 32;
+    public const uint StateOpen = 1, StateMenu = 2, StateClosing = 4, StateKilnClosing = 8, StateInGame = 16, StateZoom = 32, StateHover = 64;
     public const uint Done = 1, Refused = 2;
 
     /// <summary>The table's size with its v2 members.</summary>
@@ -160,7 +166,12 @@ internal static unsafe class MapNative
     public static MapViewData? ReadView()
     {
         if (ViewOverride is { } o) return o();
-        var t = T;
+        return ReadViewFrom(T);
+    }
+
+    // Exercises the real ABI call with old/new native writers in the host tests.
+    internal static MapViewData? ReadViewFrom(Table* t)
+    {
         if (t == null || t->ReadView == null) return null;
         View v = default;
         v.Size = (uint)sizeof(View);
@@ -168,7 +179,13 @@ internal static unsafe class MapNative
         return new MapViewData(v.Flags, v.Frame, v.Session, v.AgeMs,
             new MapRect(v.MapX, v.MapY, v.MapWidth, v.MapHeight), new MapRect(v.ClipX, v.ClipY, v.ClipWidth, v.ClipHeight),
             v.WorldWidth, v.WorldDepth, v.Zoom, v.CursorX, v.CursorZ,
-            new MapRect(v.ViewportX, v.ViewportY, v.ViewportWidth, v.ViewportHeight), v.PixelsPerUnit, v.HudScreen);
+            new MapRect(v.ViewportX, v.ViewportY, v.ViewportWidth, v.ViewportHeight), v.PixelsPerUnit, v.HudScreen)
+        {
+            // an older kiln-core writes v1 only and never sets FlagHover
+            Hover = (v.Flags & FlagHover) != 0 && v.Size >= sizeof(View)
+                ? new MapHoverData(v.HoverX, v.HoverY, v.HoverZ, v.HoverType, v.HoverMarker, v.HoverName)
+                : null,
+        };
     }
 
     /// <summary>The Kiln markers on the map at the last client step (empty without kiln.markers.map).</summary>
@@ -224,7 +241,14 @@ internal sealed record MapViewData(uint Flags, ulong Frame, ulong Session, ulong
 
     /// <summary>The screen this frame showed (kiln.map v2's generation of the same frame; 0 = not known).</summary>
     public ulong Generation { get; init; }
+
+    /// <summary>The game's own map entry under the cursor in that frame (KILN_MAP_VIEW_HOVER), else null.</summary>
+    public MapHoverData? Hover { get; init; }
 }
+
+/// <summary>kiln.map's copy of the game's map entry its hover card names (feature map.hover): the entry's position
+/// (metres), its marker type, its marker id and its name's loca tag (0: none).</summary>
+internal readonly record struct MapHoverData(double X, double Y, double Z, uint Type, uint Marker, uint NameTag);
 
 /// <summary>kiln.map v2's screen state of one UI frame (KilnMapState).</summary>
 internal sealed record MapStateData(uint Flags, ulong Frame, ulong Session, ulong Generation, uint Screen, uint Tab,
@@ -238,6 +262,9 @@ internal sealed record MapStateData(uint Flags, ulong Frame, ulong Session, ulon
 
     /// <summary>This build's zoom steps are read and a centre takes a zoom step (KILN_MAP_STATE_ZOOM).</summary>
     public bool Zoom => (Flags & MapNative.StateZoom) != 0;
+
+    /// <summary>This build's map hover is read (KILN_MAP_STATE_HOVER, feature map.hover).</summary>
+    public bool Hover => (Flags & MapNative.StateHover) != 0;
 
     /// <summary>Kiln's zoom step of that frame's map (0 the widest), -1 unknown.</summary>
     public int ZoomStep { get; init; } = -1;

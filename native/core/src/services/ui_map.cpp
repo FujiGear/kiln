@@ -39,6 +39,13 @@
 //                              behind map/view.zoom_index, map/view.zoom_mode 1, the animation from the zoom at the
 //                              focus's time), and the state's zoom step read in each frame (Kiln orders the steps by
 //                              scale: 0 the widest).
+// The game's own marker under the cursor (0.2.0-dev.32.12, lane ge-map-bits; sigdb/symbols/client.d/map-hover.json,
+// docs/re/map.md "The marker under the cursor"):
+//   mid ui/MapHoverRead        map.hover: the hover-card function's entry (rcx = the live map screen). Copy its tooltip
+//                              entry's position, type, marker id and name tag (markers/entry.*, map/entry.loca) at the
+//                              game's own use, through guarded reads. The collector keeps only numbers and their client
+//                              session until publication, never game pointers. Read only; a fault, an out-of-range value
+//                              or a changed session drops the hover of that frame.
 // The frame link above publishes the state after each frame (map drawn, menu drawn, its tab, the HUD screen, the
 // generation) and ends requests; their done() runs there, after the game's frame. Requests are made on the UI thread
 // only; owner_retired may come from another (ctl_mu). Game values: HudScreenType by name (kiln.types), the tab numbers
@@ -64,8 +71,12 @@ struct MapLayout {
     int64_t scope_node = 0, node_rect = 0, zoom = 0, size = 0, cursor = 0, centering_scope = 0;
     int64_t frame_arg = 0, viewport = 0, ppu = 0, canvas_w = 0, canvas_h = 0;
     bool clip = false;
+    // map.hover: the map screen's tooltip entry, and the list entry's fields (sigdb, per build)
+    bool hover = false;
+    int64_t tooltip = 0, e_pos = 0, e_z = 0, e_type = 0, e_marker = 0, e_loca = 0;
 };
 MapLayout g_ml;  // written by install_map only, before any link that reads it goes in
+std::atomic<bool> g_hover_on{false};  // map.hover's mid is in (install_map); state's KILN_MAP_STATE_HOVER
 
 using FrameFn = void (*)(void*, void*);
 using DrawFn = void (*)(void*, const void*);
@@ -85,6 +96,8 @@ struct MapCollect {
     bool kiln_close = false;  // Kiln set it (CLOSE)
     int32_t zoom_step = -1;   // Kiln's zoom step of the map drawn (map.zoom), -1 unknown
     uint32_t zoom_steps = 0;
+    KilnMapView hover{};      // map.hover: only copied numbers, never a borrowed screen or entry pointer
+    uint64_t hover_session = 0;
 };
 thread_local MapCollect* t_map = nullptr;
 
@@ -118,6 +131,49 @@ void KILN_CALL on_centering(KilnRegisters* r, void*) {
     float rect[4];
     c->clip = node_rect_of(r->rsp + static_cast<uintptr_t>(g_ml.centering_scope), rect);
     if (c->clip) std::memcpy(c->clip_rect, rect, sizeof rect);
+}
+
+// The world box a hovered entry's position must be in (Kiln's own bound for marker positions, kiln.markers' select.h).
+// kiln-game-value: not a game value: Kiln's bound for a marker position, metres
+constexpr double kHoverMin = -1000, kHoverMaxXZ = 12000, kHoverMaxY = 5000;
+
+// The live tooltip entry at the game's hover-card use: true with the numbers, false for none (no entry,
+// a read that faults, a position out of the world, type 0).
+bool read_hover(uintptr_t screen, KilnMapView* v) {
+    uintptr_t e = 0;
+    if (!screen || !game_read(screen + static_cast<uintptr_t>(g_ml.tooltip), &e) || !e) return false;
+    int64_t p[3] = {};
+    uint32_t type = 0, marker = 0, loca = 0;
+    if (!game_read(e + static_cast<uintptr_t>(g_ml.e_pos), &p[0]) ||
+        !game_read(e + static_cast<uintptr_t>(g_ml.e_pos + 8), &p[1]) ||
+        !game_read(e + static_cast<uintptr_t>(g_ml.e_z), &p[2]) ||
+        !game_read(e + static_cast<uintptr_t>(g_ml.e_type), &type) ||
+        !game_read(e + static_cast<uintptr_t>(g_ml.e_marker), &marker) ||
+        !game_read(e + static_cast<uintptr_t>(g_ml.e_loca), &loca) || !type)
+        return false;
+    // kiln-game-value: not a game value: 32.32 fixed point, the list entry's position format (docs/re/map.md, MapEntry)
+    constexpr double kFixed = 4294967296.0;
+    const double x = static_cast<double>(p[0]) / kFixed, y = static_cast<double>(p[1]) / kFixed,
+                 z = static_cast<double>(p[2]) / kFixed;
+    if (!(x >= kHoverMin && x <= kHoverMaxXZ && z >= kHoverMin && z <= kHoverMaxXZ && y >= kHoverMin && y <= kHoverMaxY))
+        return false;
+    v->hover_x = x, v->hover_y = y, v->hover_z = z;
+    v->hover_type = type, v->hover_marker = marker, v->hover_name = loca;
+    return true;
+}
+
+// The hover-card entry's rcx is the live screen, before its prologue changes registers (ui/MapHoverRead). Copy now:
+// screen/list storage can be retired or reused later in GameUiFrame, before publish_map. All reads use guard::copy.
+void KILN_CALL on_hover_read(KilnRegisters* r, void*) {
+    MapCollect* c = t_map;
+    if (!c || !r || !g_ml.hover) return;
+    c->hover = {};
+    c->hover_session = 0;
+    ClientNow now{};
+    if (env().client && env().client(&now) && now.session && read_hover(r->rcx, &c->hover)) {
+        c->hover.flags = KILN_MAP_VIEW_HOVER;
+        c->hover_session = now.session;
+    }
 }
 
 void map_draw_after(uintptr_t view, MapCollect& c);  // v2's part of the draw link (the control section below)
@@ -176,6 +232,12 @@ void publish_map(const MapCollect& c, uintptr_t sys10) {
             v.flags |= KILN_MAP_VIEW_CURSOR;
             v.cursor_x = c.cursor_x, v.cursor_z = c.cursor_z;
         }
+        // Only the copy made at the game's own use, and only in the same client session. No post-frame game pointer read.
+        if (g_ml.hover && (c.hover.flags & KILN_MAP_VIEW_HOVER) && c.hover_session == v.session) {
+            v.flags |= KILN_MAP_VIEW_HOVER;
+            v.hover_x = c.hover.hover_x, v.hover_y = c.hover.hover_y, v.hover_z = c.hover.hover_z;
+            v.hover_type = c.hover.hover_type, v.hover_marker = c.hover.hover_marker, v.hover_name = c.hover.hover_name;
+        }
         // the UI system's mapping (the slots' read, ui_values_slots.cpp)
         const uintptr_t sys = sys10 - static_cast<uintptr_t>(g_ml.frame_arg);
         float vp[4] = {};
@@ -203,6 +265,7 @@ constexpr const char* kTabsRow = "map.tabs";
 constexpr const char* kOpenRow = "map.open";
 constexpr const char* kCenterRow = "map.center";
 constexpr const char* kZoomRow = "map.zoom";
+constexpr const char* kHoverRow = "map.hover";
 constexpr uint32_t kOpBits = (1u << KILN_MAP_OP_CLOSE) | (1u << KILN_MAP_OP_OPEN) | (1u << KILN_MAP_OP_SWITCH_TAB);
 // The mouse buttons a CLOSE waits for (left, right, middle, the two side buttons).
 // kiln-game-value: not a game value: Win32 virtual-key codes
@@ -223,7 +286,7 @@ struct ZoomLayout {
 struct Control {
     std::atomic<uint32_t> ops{0};  // KILN_MAP_OP_* bits whose hooks are in (a fault clears one for the session)
     std::atomic<bool> zoom{false};  // map.zoom: the steps are read and CENTER takes a zoom step (a fault clears it)
-    std::string why_close, why_tabs, why_open, why_center, why_zoom;  // why_mu
+    std::string why_close, why_tabs, why_open, why_center, why_zoom, why_hover;  // why_mu
     uintptr_t focus = 0;     // ui/MapViewFocus
     int64_t focus_time = 0;  // map/view.focus_time: the UI time the focus stamps (the zoom's animation starts there)
     // The same current-HUD pointer chain kiln.ui reads after a frame, but read inside this frame before CENTER acts.
@@ -299,11 +362,11 @@ bool huds_known() {
 // The ops request() takes now and why the others are missing.
 uint32_t ops_now(std::string* why) {
     uint32_t ops = g_ctl.ops.load();
-    std::string why_close, why_tabs, why_open, why_center, why_zoom;
+    std::string why_close, why_tabs, why_open, why_center, why_zoom, why_hover;
     {
         std::lock_guard lk(why_mu());
         why_close = g_ctl.why_close, why_tabs = g_ctl.why_tabs, why_open = g_ctl.why_open;
-        why_center = g_ctl.why_center, why_zoom = g_ctl.why_zoom;
+        why_center = g_ctl.why_center, why_zoom = g_ctl.why_zoom, why_hover = g_ctl.why_hover;
     }
     std::string w;
     auto add = [&](const std::string& t) {
@@ -319,6 +382,7 @@ uint32_t ops_now(std::string* why) {
     }
     if (!(ops & (1u << KILN_MAP_OP_CENTER))) add(why_center.empty() ? "map.center is off" : why_center);
     if (!g_ctl.zoom.load()) add(why_zoom.empty() ? "map.zoom is off" : why_zoom);
+    if (!g_hover_on.load()) add(why_hover.empty() ? "map.hover is off" : why_hover);
     if (why) *why = w;
     return ops;
 }
@@ -790,7 +854,7 @@ void control_after_frame(const MapCollect& c) {
 // the tick GameUiFrame has returned and no game UI code of the frame runs. ----
 
 struct Sites {
-    uintptr_t frame = 0, draw = 0, centering = 0, close = 0, tabs = 0, insert = 0;
+    uintptr_t frame = 0, draw = 0, centering = 0, close = 0, tabs = 0, insert = 0, hover = 0;
 };
 Sites g_sites;  // plan_map's (inst_mu), read by install_map at the tick
 
@@ -963,6 +1027,40 @@ void hk_map_frame(void* sys10, void* p2) {
     control_after_frame(c);
 }
 
+// map.hover's plan (plan_map): the feature resolved and is qualified for this build, its site and the entry's fields are
+// there and sane; else off with the reason state() gives (the view and the control do not depend on it).
+void plan_hover(MapLayout* l, Sites* sites) {
+    std::string why;
+    l->hover = false;
+    std::string q;
+    if (!env().row_available || !env().row_available(kHoverRow)) {
+        why = "map.hover did not resolve on this build";
+    } else if (!env().qualified || !env().qualified(kHoverRow, &q)) {
+        why = q.empty() ? "map.hover is not qualified for this build" : q;
+    } else {
+        struct Need {
+            const char* name;
+            int64_t* out;
+            int64_t hi;
+        };
+        const Need need[] = {{"map/screen.tooltip", &l->tooltip, 0x1000},   {"markers/entry.position", &l->e_pos, 0x400},
+                             {"markers/entry.z", &l->e_z, 0x400},           {"markers/entry.type", &l->e_type, 0x400},
+                             {"markers/entry.tag", &l->e_marker, 0x400},    {"map/entry.loca", &l->e_loca, 0x400}};
+        bool ok = true;
+        for (const Need& n : need) ok = ok && env().constant(n.name, n.out) && *n.out >= 0 && *n.out <= n.hi;
+        // the entry's position is x, y at +position and z at +z (the measured MapEntry: z right after y)
+        if (!ok || l->e_z != l->e_pos + 16 || (l->tooltip & 7))
+            why = "map.hover: the map screen's tooltip entry or the list entry's fields did not resolve or look wrong";
+        else if (!env().symbol("ui/MapHoverRead", &sites->hover) || !sites->hover)
+            why = "map.hover: ui/MapHoverRead did not resolve";
+        else
+            l->hover = true;
+    }
+    if (!l->hover) sites->hover = 0;
+    std::lock_guard lk(why_mu());
+    g_ctl.why_hover = why;
+}
+
 // The view's sites and layout, and the control's plan (inst_mu; nothing patched). False: kiln.log says what is missing.
 bool plan_map() {
     MapLayout l;
@@ -994,6 +1092,7 @@ bool plan_map() {
     l.clip = env().row_available && env().row_available(kClipRow) &&
              env().symbol("ui/MapCenteringOpen", &sites.centering) &&
              env().constant("map/centering.scope", &l.centering_scope) && small(l.centering_scope, 0x1000);
+    plan_hover(&l, &sites);
     g_ml = l;
     g_sites = sites;
     plan_control();
@@ -1013,12 +1112,31 @@ bool install_map(uint32_t list) {
             g_ml.clip = false;
         }
     }
+    if (rc == KILN_OK && g_ml.hover) {
+        if (env().hook_mid(g_sites.hover, "map.hover/MapHoverRead", &on_hover_read) == KILN_OK) {
+            g_hover_on = true;
+        } else {
+            g_ml.hover = false;
+            std::lock_guard lk(why_mu());
+            g_ctl.why_hover = "map.hover: hooking the map's hover-card read failed";
+        }
+        logf(KILN_LOG_INFO, "kiln.map: the game's own marker under the cursor is %s",
+             g_hover_on.load() ? "read in each frame (map.hover)" : "not read: hooking the map's hover-card read failed");
+    } else if (rc == KILN_OK) {
+        std::string why;
+        {
+            std::lock_guard lk(why_mu());
+            why = g_ctl.why_hover;
+        }
+        logf(KILN_LOG_INFO, "kiln.map: the game's own marker under the cursor is not read (%s)", why.c_str());
+    }
     if (rc == KILN_OK)
         rc = env().hook_raw(g_sites.frame, "ui.map/GameUiFrame", 90, reinterpret_cast<void*>(&hk_map_frame),
                             reinterpret_cast<void**>(&g_map_frame_next));
     if (rc != KILN_OK || !g_map_draw_next || !g_map_frame_next) {
         logf(KILN_LOG_ERROR, "kiln.map: hooking the map screen failed (%d): no map view (the game's map is untouched)", rc);
         g_ctl.ops = 0;
+        g_hover_on = false;
         return false;
     }
     logf(KILN_LOG_INFO, "kiln.map: the world map's view is read in each UI frame (clip %s)", g_ml.clip ? "on" : "off");
@@ -1083,7 +1201,7 @@ bool map_ensure() {
 }
 
 KilnResult KILN_CALL map_view(KilnMapView* out) {
-    if (!out || out->size < sizeof(KilnMapView)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < KILN_MAP_VIEW_V1_SIZE) return KILN_ERR_INVALID_ARGUMENT;
     try {
         if (!env().client_side || !env().client_side()) return KILN_ERR_UNAVAILABLE;
         if (!map_ensure()) return KILN_ERR_UNAVAILABLE;
@@ -1093,9 +1211,12 @@ KilnResult KILN_CALL map_view(KilnMapView* out) {
             v = g_map_latest;
         }
         const uint64_t now = env().tick_ms ? env().tick_ms() : 0;
-        v.size = sizeof v;
+        // a v1 caller (128 bytes) gets v1: no hover flag without its fields
+        const uint32_t n = out->size < sizeof v ? KILN_MAP_VIEW_V1_SIZE : static_cast<uint32_t>(sizeof v);
+        if (n < KILN_MAP_VIEW_HOVER_SIZE) v.flags &= ~uint32_t{KILN_MAP_VIEW_HOVER};
+        v.size = n;
         v.age_ms = v.capture_ms && now >= v.capture_ms ? now - v.capture_ms : 0;
-        std::memcpy(out, &v, sizeof v);  // a larger caller struct keeps its tail
+        std::memcpy(out, &v, n);  // a larger caller struct keeps its tail
         return KILN_OK;
     } catch (...) {
         return KILN_ERR_INTERNAL;
@@ -1127,6 +1248,7 @@ KilnResult KILN_CALL map_state(KilnMapState* out) {
         st.size = sizeof st;
         if (st.frame == 0) st.zoom_step = -1, st.zoom_steps = 0;  // no frame published yet
         if (g_ctl.zoom.load()) st.flags |= KILN_MAP_STATE_ZOOM;
+        if (g_hover_on.load()) st.flags |= KILN_MAP_STATE_HOVER;
         std::string why;
         st.ops = ops_now(&why);
         std::snprintf(st.reason, sizeof st.reason, "%s", why.c_str());
@@ -1244,7 +1366,9 @@ void map_reset_for_tests() {
         g_ctl.why_open.clear();
         g_ctl.why_center.clear();
         g_ctl.why_zoom.clear();
+        g_ctl.why_hover.clear();
     }
+    g_hover_on = false;
     g_ctl.focus = 0;
     g_ctl.focus_time = 0;
     g_ctl.zl = ZoomLayout{};

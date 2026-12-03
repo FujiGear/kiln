@@ -27,16 +27,26 @@ struct MapHit {
 class MapHits {
 public:
     void publish(std::vector<MapHit> rows, uint64_t step);  // at most KILN_MARKERS_MAP_ROWS_MAX are kept
+    // The published rows stay and only the step moves when same(rows) says they are the rows this step would publish:
+    // a step whose map did not change copies nothing (up to the game list's room of rows at 60 Hz, ge-map-bits). False:
+    // nothing published yet, or they differ (then publish).
+    template <class Same>
+    bool restep_if(Same&& same, uint64_t step) {
+        std::lock_guard lk(mu_);
+        if (!list_ || !same(static_cast<const std::vector<MapHit>&>(list_->rows))) return false;
+        step_ = step;
+        return true;
+    }
     void clear();
     KilnResult copy(KilnMarkerMapRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step) const;
 
 private:
     struct List {
         std::vector<MapHit> rows;
-        uint64_t step = 0;
     };
     mutable std::mutex mu_;
     std::shared_ptr<const List> list_;
+    uint64_t step_ = 0;  // the client step the rows are of (mu_)
 };
 
 MapHits& map_hits();  // the process's list (never destroyed)

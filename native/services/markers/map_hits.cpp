@@ -11,9 +11,9 @@ void MapHits::publish(std::vector<MapHit> rows, uint64_t step) {
     if (rows.size() > KILN_MARKERS_MAP_ROWS_MAX) rows.resize(KILN_MARKERS_MAP_ROWS_MAX);
     auto l = std::make_shared<List>();
     l->rows = std::move(rows);
-    l->step = step;
     std::lock_guard lk(mu_);
     list_ = std::move(l);
+    step_ = step;
 }
 
 void MapHits::clear() {
@@ -24,12 +24,14 @@ void MapHits::clear() {
 KilnResult MapHits::copy(KilnMarkerMapRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step) const {
     if (!count || (capacity && (!rows || rows[0].size < sizeof(KilnMarkerMapRow)))) return KILN_ERR_INVALID_ARGUMENT;
     std::shared_ptr<const List> l;
+    uint64_t at = 0;
     {
         std::lock_guard lk(mu_);
         l = list_;
+        at = step_;
     }
     *count = l ? static_cast<uint32_t>(l->rows.size()) : 0;
-    if (step) *step = l ? l->step : 0;
+    if (step) *step = l ? at : 0;
     if (!l || !capacity) return KILN_OK;
     const uint32_t stride = rows[0].size;
     auto* base = reinterpret_cast<uint8_t*>(rows);

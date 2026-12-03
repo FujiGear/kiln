@@ -53,3 +53,9 @@ occupancy, reach and the rest, but the surface normal is the mod's to check (`Cr
 `Queries.GroundBelow` around the spot). **Not checked in a real game yet.** Native: kiln.client `building_input_submit`,
 `_status`, `_cancel` and `KilnBuildingInput` are in the SDK's `kiln_client.h` (table 80 bytes; check `header.size`). Page:
 `docs/kiln/services/client-building-input.md`; wiki `building-input`.
+0.2.0-dev.32.12+: `Client.CopyToClipboard(text)` (Kiln.Client, game client only, any thread, returns at once) puts text
+on the player's system clipboard → `ClipboardResult` (`Copied`; `Refused`: empty, over `Client.ClipboardMaxBytes` (4096
+UTF-8 bytes), a control character but tab/LF/CR, a lone surrogate, or the game window has no focus; `Busy`: another program
+holds the clipboard, try later; `Unavailable`: a dedicated server). A null text throws. `Client.ClipboardAvailable`
+(capability `client.clipboard`). Copy in answer to the player (a key, a click, a menu entry). Page: `docs/kiln/client.md`
+"The clipboard".

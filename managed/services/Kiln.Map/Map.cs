@@ -44,7 +44,8 @@ public enum MapMarkerKind
 /// <param name="Position">Where the map shows it (a marker that follows an entity: where it was at the click).</param>
 public sealed record MapMarkerRef(string Id, string Owner, MarkerSource Source, MarkerIcon Icon, WorldPosition Position)
 {
-    /// <summary>What kind of marker it is (Kiln markers only so far; the game's own markers may follow).</summary>
+    /// <summary>What kind of marker it is (Kiln markers only: the game's own marker under the cursor is
+    /// <see cref="MapView.GameMarker"/>, since 0.2.0-dev.32.12).</summary>
     public MapMarkerKind Kind { get; init; } = MapMarkerKind.Kiln;
 
     /// <summary>The marker belongs to the mod <paramref name="modId"/>.</summary>
@@ -77,7 +78,8 @@ public sealed record MapClick(MapButton Button, KeyMods Mods, Vector2 Pixel, Wor
     /// (<see cref="MapGameMenu.Rebind"/>). Since mod API 0.2.29 (dev.32).</summary>
     public bool ReachedGame { get; init; } = true;
 
-    /// <summary>The click was on empty map (no marker under the cursor).</summary>
+    /// <summary>The click was on no Kiln marker (<see cref="Marker"/> null). One of the game's own markers can be under
+    /// the cursor then: <c>View.GameMarker</c> (since 0.2.0-dev.32.12).</summary>
     public bool OnGround => Marker is null;
 }
 

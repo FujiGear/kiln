@@ -70,6 +70,9 @@ struct Appended {
     uint64_t step = 0;         // nonzero once something was appended
 };
 
+// Admission room, including a previous append's replaceable tail. The same guards as append_rows (under its caller's SEH).
+ListState read_append_room(const uint8_t* ui, const MapLayout& l, const Appended& last, uint64_t* count, uint64_t* room);
+
 // Appends up to n rows (the guards first). When the list still ends with exactly our previous rows (the game did not
 // clear it in between), they are replaced in place instead of appended again. Returns the rows written; *state says
 // whether the guards held.

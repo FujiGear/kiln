@@ -231,6 +231,13 @@ void m03_map_capacity() {
                   std::memcmp(f.mem.data() + f.l.header + 16, before.data() + f.l.header + 16, ours - (f.l.header + 16)) == 0 &&
                   std::memcmp(f.mem.data() + ours + 0xa0, before.data() + ours + 0xa0, f.mem.size() - ours - 0xa0) == 0;
     CHECK(prefix);
+    CHECK(read_append_room(f.ui(), f.l, last, &count, &room) == ListState::Ok);
+    CHECK_EQ(room, 1u);  // our unchanged tail can be replaced
+    // The game refills the same total count, but that last slot now belongs to it. A matching count alone is not proof
+    // that the tail is ours: admission and append must agree, or MapCapacity/MapHits report rows that were never written.
+    std::memset(f.entry(1023), 0xcd, f.l.entry_size);
+    CHECK(read_append_room(f.ui(), f.l, last, &count, &room) == ListState::Ok);
+    CHECK_EQ(room, 0u);
     // the next step the game cleared and refilled 1022 rows: both fit, the loser recovers with a visibility event only
     f.set_header(1022, 1024);
     CHECK(read_list(f.ui(), f.l, &count, &room) == ListState::Ok);
@@ -256,7 +263,8 @@ void m03_map_capacity() {
         CHECK(st == ListState::BadHeader);
         CHECK(g.mem == was);
     }
-    // 1024 candidates with an empty list: at most 128 map rows, the rest SURFACE_BUDGET; world 128 and compass 64 apart
+    // 1024 candidates with an empty list: all 1024 on the map (ge-map-bits: no budget of Kiln's below the list's room;
+    // it was 128), world 128 and compass 64 apart, the rest SURFACE_BUDGET there
     std::vector<std::string> keys(1024);
     std::vector<ClientRow> many;
     for (int i = 0; i < 1024; ++i) {
@@ -268,12 +276,23 @@ void m03_map_capacity() {
     with_camera(&v, 3670, 820, 1400);
     Post q;
     q.run(v, many);
-    CHECK_EQ(q.order[kSurfMap].size(), 128u);
+    CHECK_EQ(q.order[kSurfMap].size(), 1024u);
     CHECK_EQ(q.order[kSurfCompass].size(), 64u);
     CHECK_EQ(q.order[kSurfWorld].size(), 128u);
-    CHECK_EQ(q.adm[1000].reason[kSurfMap], static_cast<uint32_t>(KILN_MARKER_SURFACE_BUDGET));
+    CHECK_EQ(q.adm[1000].reason[kSurfMap], static_cast<uint32_t>(KILN_MARKER_READY));
+    CHECK_EQ(q.adm[1000].reason[kSurfWorld], static_cast<uint32_t>(KILN_MARKER_SURFACE_BUDGET));
     CHECK_EQ(q.notes.size(), 1024u);
-    kmk_test::end("M03 ordering and map capacity: one slot to the full tie order, prefix bytes unchanged, recovery without a logical change, bad headers refused, budgets 128/64/128");
+    // the game's own rows leave room for 191 (833 of 1024, a seen session): 191 on the map, the rest MAP_CAPACITY
+    View tight = view_all(191);
+    with_camera(&tight, 3670, 820, 1400);
+    Post t;
+    t.run(tight, many);
+    CHECK_EQ(t.order[kSurfMap].size(), 191u);
+    CHECK_EQ(t.adm[1000].reason[kSurfMap], static_cast<uint32_t>(KILN_MARKER_MAP_CAPACITY));
+    uint32_t on_map = 0;
+    for (const auto& a : t.adm) on_map += (a.after & KILN_MARKER_MAP) ? 1 : 0;
+    CHECK_EQ(on_map, 191u);
+    kmk_test::end("M03 ordering and map capacity: one slot to the full tie order, prefix bytes unchanged, recovery without a logical change, bad headers refused, budgets: the map the list's room, compass 64, world 128");
 }
 
 void m04_camera_range() {

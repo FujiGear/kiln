@@ -36,7 +36,45 @@ a mod cancelled or moved the game's map menu (`MapClick.ReachedGame`, below); `M
 took it.
 
 A marker is under the cursor within 14 of the game's UI units of its point (about half a map icon); the nearest wins.
-Only Kiln markers are hit-tested so far (`MapMarkerKind.Kiln`); a followed marker is hit where the map drew it.
+`MapClick.Marker` is a Kiln marker only (`MapMarkerKind.Kiln`); a followed marker is hit where the map drew it. The
+game's own marker under the cursor at the press is `click.View.GameMarker` (below).
+
+## The game's marker under the cursor (`MapView.GameMarker`, since 0.2.0-dev.32.12)
+
+`MapView.GameMarker` is the game's own map marker its hover card names in that frame (its pins, points of interest,
+quest and hint markers, fast-travel points and the rest of its map list), or null: no marker under the cursor, a Kiln
+marker there (that one is `MapClick.Marker`), or not read here. A `MapGameMarker` is a value:
+
+- `Position`: where the game keeps the marker, metres, **with its height** (`Height`: y, or null where the game keeps 0);
+  a mod can land a player on a pin's own height instead of looking for the ground.
+- `Icon`: its marker type, the same ids as `Markers.Icons`. `MarkerId`: the game's id for it (equal ids are the same
+  marker; nothing more). `NameTag`: the game's text tag of its name, 0 for none.
+- `DisplayName` (never null or empty): the game's own text of `NameTag` in the game's language
+  (`DisplayNameSource.Game`), else made from the icon's catalog alias ("Well Plant", `Derived`), else "Map marker".
+
+```csharp
+Map.Clicked += click =>
+{
+    if (click.Button == MapButton.Left && click.Mods.HasFlag(KeyMods.Alt) && click.View.GameMarker is { } pin)
+        Log.Info($"{pin.DisplayName} at {pin.Position} (height {pin.Height?.ToString() ?? "unknown"})");
+};
+```
+
+`Map.GameMarkersAvailable` (any thread) says the game's markers are read here, and `Map.GameMarkersUnavailableReason`
+why not ("" when they are): a dedicated server, another game build (sigdb feature `map.hover`, qualified for clients
+26430625, 27054636 and 27063612; static only), a kiln-core older than 0.2.0-dev.32.12, or the map's hooks are not in yet
+(the first UI frame after the first use of `Map`).
+
+How: in each UI frame the game's map hit-tests its markers under the mouse cursor and keeps the nearest as the map
+screen's hover entry; its hover card names that entry. At the hover-card function's entry, kiln.map copies the entry's
+32.32 fixed-point position, type, marker id and name tag through fault-safe reads. Only those copied numbers survive
+until the frame is published; no game pointer is retained, and a changed client session discards the hover. Kiln's own
+markers are anonymous rows in the same game list: only an entry with zero marker id and name tag, a Kiln row's icon and
+within a 0.5 m radius of that row in x/z is deduplicated. An anonymous game marker in that radius cannot be distinguished
+by this heuristic. Read only: nothing of the game's markers is shown, hidden, retyped or filtered. A
+controller-driven map has no mouse cursor and no hover card. The game's side: [docs/re/map.md](../../re/map.md) "The
+marker under the cursor". The knowledge is the same GreeneyeDS's The Worst Map Mod uses (MIT): its `MapHoveredIcon`
+export reads the game's hovered marker's position with height; Kiln reads the game's own field per build from sigdb.
 
 ## Kiln's map menu (`MapMenu`)
 
@@ -264,6 +302,7 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
 | `MapGameMenu.Rebind`, `Trigger`, `SetBy` | any |
 | `MapMenu.Add`, `AddProvider`, `Close`, `MapActions.Handle`, `MapActions.Run` | any (`Run`'s task completes on the main thread) |
 | `Map.State`, `Map.CanControl`, `Map.ControlUnavailableReason` | any |
+| `Map.GameMarkersAvailable`, `Map.GameMarkersUnavailableReason`, `MapView.GameMarker` | any |
 | `Map.Close`, `Map.Open`, `Map.SwitchTab`, `Map.CenterOn` | the game's main thread (elsewhere `WrongThread`); the task completes there after the UI frame Kiln acted in |
 | a map action's permission check and handler | the server world's tick thread |
 | the press decision, the popup | Kiln's own (the window thread, the overlay); only `Opening` handlers run there |
@@ -283,6 +322,7 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
 | `map.open` | sigdb | `Map.Open`: toggleHudScreen from GameUiFrame's insertion point (the same builds; kiln.types names the HUD screens) |
 | `map.center` | sigdb | `Map.CenterOn`: the map's own focus, called from Kiln's map-draw link (the same builds) |
 | `map.zoom` | sigdb | `Map.CenterOn`'s zoom step and `Map.State.ZoomStep`: the map's zoom buttons' fields (the same builds) |
+| `map.hover` | sigdb | `MapView.GameMarker`: the game's marker under the cursor, a mid at the game's hover-card read (the same builds; since 0.2.0-dev.32.12) |
 
 A missing symbol turns `map.view` off with the reason, and Kiln.Map's rows follow; the game's own map works as without
 Kiln. The view is read only; the control writes only what its operations say (the close decision, the tab, a zoom step).
@@ -315,5 +355,6 @@ kiln.map checks its game sites at the first use, on any thread, and puts its hoo
 
 ## Later, without an API break
 
-The game's own markers under the cursor (a new `MapMarkerKind`), the explored-map mask (fog), a minimap and canvases
-read more of the same view block; `MapView` and `MapClick` gain members, nothing changes.
+The explored-map mask (fog), a minimap and canvases read more of the same view block; `MapView` and `MapClick` gain
+members, nothing changes. Showing, hiding, retyping or filtering the game's own markers is not planned in this API
+(`MapView.GameMarker` reads only).

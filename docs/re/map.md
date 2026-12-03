@@ -613,8 +613,8 @@ ground is the map screen's own **free target** at `+0x38`, and the game opens it
   cancelled `MapGameMenu.Opening`, or `MapGameMenu.Rebind` to another trigger (Shift+right-click in the sample). That is a
   decision at the press in Kiln's listener; nothing of the game is hooked or written for it. Kiln's popup takes a plain
   right-click only where the game does not get it.
-- **Not read:** the explored-map (fog) mask, the game's own markers under the cursor (the `+0x38` target), the sub-menu
-  byte. A later minimap, fog or canvas reads more of this block; nothing in v1 has to change for that.
+- **Not read:** the explored-map (fog) mask, the sub-menu byte. A later minimap, fog or canvas reads more of this block;
+  nothing in v1 has to change for that. The game's own marker under the cursor is read since 0.2.0-dev.32.12 (section 10).
 
 ## 9. Closing, opening and the menu's tabs (GitHub issue 178; clients 26430625, 27054636, 27063612, static only)
 
@@ -703,3 +703,49 @@ The close's fade length and whether a press during the fade acts on the map; tha
 point lands in the same frame order as the game's own; the pad's B with Kiln's close; HUD Map vs InGameMenu's look; that
 the glide and a zoom step look as a marker's locate and a zoom button press do; which way the game data orders the scales
 (Kiln does not depend on it).
+
+## 10. The marker under the cursor (0.2.0-dev.32.12, lane ge-map-bits; clients 26430625, 27054636, 27063612, static only)
+
+C `5d9ef2f1…` / `9dc2f50d…` / `20f1d447…`, RVAs in that order. Capstone over each exe read as a file; nothing of it was
+run. Kiln's use: kiln.map's hover read (`native/core/src/services/ui_map.cpp`, `sigdb/symbols/client.d/map-hover.json`,
+feature `map.hover`), Kiln.Map's `MapView.GameMarker`. Proofs: `native/core/tests/map_hover_sigdb_test.py` (18 checks per
+exe). Greeneye's gap row 5 (Embervale Teleport's pin-height landing); GreeneyeDS's The Worst Map Mod (MIT) reads the same
+hovered marker (its `MarkerTitleTextHook` and `MapHoveredIcon` export: position with height, 0 for y <= 0).
+
+### The hover **[dis]**
+- **MapCanvas** `0xc36070` / `0xc43340` / `0xc432d0` (`rcx` = the map screen, kept in `rbx`; the one caller of
+  ui/MapCanvasDraw) draws the map, then clears the screen's **tooltip entry** `+0x28` and **hovered entry** `+0x20`
+  (`mov [rbx+0x28], rsi; mov [rbx+0x20], rsi`, `rsi` 0: `0xc36566` / `0xc43836` / `0xc437c6`) and calls the map's **hit
+  test** `0xd9ee20` (equivalents in the newer builds) with `rcx = rbx`. The hit test walks the marker layer's items (each
+  a pointer to a MapEntry of the list, section 7), the special list and the attention record at GameUiData `+0x14020`,
+  reads each entry's x at `+0x10` and z at `+0x20` (32.32 fixed point), and writes the nearest under the cursor to
+  `[rbx+0x20]`.
+- **The icon pass** `0xc34650` / `0xc418c0` / `0xc41850` (MapCanvas calls it five times, once per layer, `r13` = the
+  screen) compares each entry it draws with `[r13+0x20]` and writes the one it drew hovered to `[r13+0x28]`.
+- **The crosshair window** `0xc2eea0` (called with `rcx = rbx`, `0xc37b6b`; section 7's hover card) reads `[rsi+0x28]`
+  first: the entry the game's hover card names.
+- **The name** (section 7, "The tooltip's name"): the name resolver's last step tests the entry's loca tag (`dword
+  +0x38`) for 0 and passes it as `edx` to the loca lookup (`0xd3d529` / `0xd55b49` / `0xd559f9`).
+
+### What Kiln does with it
+- `ui/MapHoverTest` remains a static evidence anchor for the clear and hit test, not an installed hook. The installed
+  mid is `ui/MapHoverRead`, the crosshair window's function entry (`0xc2eea0` / `0xc3be90` / `0xc3be20`). Its caller
+  passes the live screen in `rcx`. The first three instructions (`mov rax, rsp; push rbp; push rbx`) total 5 bytes;
+  the long-jump window is also whole position-independent prologue instructions, with no branch into it. The static
+  test proves the unique pattern, caller/register provenance, tooltip read and both relocation windows on all three builds.
+- At that mid, before the game's own use: `[screen + map/screen.tooltip]`, and when it is not null the entry's x, y, z
+  (`markers/entry.position`, `markers/entry.z`), type (`markers/entry.type`), marker id (`markers/entry.tag`) and loca tag
+  (`map/entry.loca`), each a fault-safe read. No entry index is computed or walked: the game's tooltip selects a normal
+  or special list entry or the attention record. No text pointer is read; only a loca tag goes to Kiln's existing text
+  service. Type 0 or a position outside Kiln's marker bounds (x, z in [-1000, 12000], y in [-1000, 5000]) drops the hover.
+  The collector retains only copied numbers and their client session until publication; a session change discards them.
+  Closing the map or retiring/reusing a screen/list later in the frame cannot cause a post-frame pointer read. The fields
+  are measured per build (the same on all three); feature `map.hover` is qualified for the three SHAs only.
+- Kiln's own map rows have zero marker id and loca tag (`encode_entry` clears them). Kiln.Map deduplicates only an
+  anonymous entry with a Kiln row's icon within a 0.5 m x/z radius; nonzero game ids/tags are never hidden. Anonymous
+  game entries in that radius remain ambiguous.
+
+### Not proven without a game client
+That the tooltip entry is set in every frame the hover card shows (a pad-driven map has no mouse hover); that the
+attention record and the special list's entries carry the same fields as the list's (they share the MapEntry shape in the
+hit test, which reads the same offsets); the height the game keeps for each marker kind (a pin set on the map may keep 0).

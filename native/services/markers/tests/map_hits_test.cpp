@@ -67,8 +67,18 @@ int main() {
     std::vector<MapHit> many(KILN_MARKERS_MAP_ROWS_MAX + 5, MapHit{KILN_MARKER_LOCAL, 1, 0, 0, 0, "m", "k"});
     h.publish(std::move(many), 14);
     CHECK(h.copy(nullptr, 0, &count, &step) == KILN_OK && count == KILN_MARKERS_MAP_ROWS_MAX, "at most 1024 rows");
+    // ge-map-bits: a step whose map did not change keeps the rows and moves only the step; a different list does not
+    CHECK(h.restep_if([](const std::vector<MapHit>& was) { return was.size() == KILN_MARKERS_MAP_ROWS_MAX; }, 15) &&
+              h.copy(nullptr, 0, &count, &step) == KILN_OK && count == KILN_MARKERS_MAP_ROWS_MAX && step == 15,
+          "the same rows again: kept, step 15");
+    CHECK(!h.restep_if([](const std::vector<MapHit>&) { return false; }, 16) &&
+              h.copy(nullptr, 0, &count, &step) == KILN_OK && step == 15,
+          "other rows: not restepped (the caller publishes), the step stays 15");
     // the client world stops: cleared
     h.clear();
+    CHECK(!h.restep_if([](const std::vector<MapHit>&) { return true; }, 17) &&
+              h.copy(nullptr, 0, &count, &step) == KILN_OK && count == 0 && step == 0,
+          "nothing published: no restep");
     CHECK(h.copy(out, 4, &count, &step) == KILN_OK && count == 0 && step == 0, "cleared at the world's stop");
 
     // a writer against readers: every copy sees one whole step

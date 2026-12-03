@@ -18,6 +18,7 @@ pub const KILN_MAP_SCREEN_NONE: i32 = 0;
 pub const KILN_MAP_SCREEN_STANDALONE: i32 = 1;
 pub const KILN_MAP_SERVICE: &[u8] = b"kiln.map\0";
 pub const KILN_MAP_STATE_CLOSING: i32 = 4;
+pub const KILN_MAP_STATE_HOVER: i32 = 64;
 pub const KILN_MAP_STATE_IN_GAME: i32 = 16;
 pub const KILN_MAP_STATE_KILN_CLOSING: i32 = 8;
 pub const KILN_MAP_STATE_MENU: i32 = 2;
@@ -35,8 +36,11 @@ pub const KILN_MAP_TAB_SOCIAL: i32 = 7;
 pub const KILN_MAP_VERSION: u32 = 2;
 pub const KILN_MAP_VIEW_CLIP: i32 = 2;
 pub const KILN_MAP_VIEW_CURSOR: i32 = 8;
+pub const KILN_MAP_VIEW_HOVER: i32 = 16;
+pub const KILN_MAP_VIEW_HOVER_SIZE: u32 = 168;
 pub const KILN_MAP_VIEW_OPEN: i32 = 1;
 pub const KILN_MAP_VIEW_PIXELS: i32 = 4;
+pub const KILN_MAP_VIEW_V1_SIZE: u32 = 128;
 pub const KILN_MAP_WHY_BUSY: i32 = 5;
 pub const KILN_MAP_WHY_CLOSING: i32 = 8;
 pub const KILN_MAP_WHY_INPUT_HELD: i32 = 6;
@@ -79,6 +83,13 @@ pub struct KilnMapView {
     pub canvas_height: f32,
     pub hud_screen: u32,
     pub reserved: u32,
+    pub hover_x: f64,
+    pub hover_y: f64,
+    pub hover_z: f64,
+    pub hover_type: u32,
+    pub hover_marker: u32,
+    pub hover_name: u32,
+    pub hover_reserved: u32,
 }
 
 #[repr(C)]

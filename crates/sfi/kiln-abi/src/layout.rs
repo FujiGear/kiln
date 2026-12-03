@@ -3983,7 +3983,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_loot::KilnLootApi, listen) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_loot::KilnLootApi, unlisten) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_loot::KilnLootApi, status) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_map::KilnMapView>() == 128);
+    assert!(core::mem::size_of::<crate::services::kiln_map::KilnMapView>() == 168);
     assert!(core::mem::align_of::<crate::services::kiln_map::KilnMapView>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, flags) == 4);
@@ -4013,6 +4013,13 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, canvas_height) == 116);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, hud_screen) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, reserved) == 124);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, hover_x) == 128);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, hover_y) == 136);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, hover_z) == 144);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, hover_type) == 152);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, hover_marker) == 156);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, hover_name) == 160);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapView, hover_reserved) == 164);
     assert!(core::mem::size_of::<crate::services::kiln_map::KilnMapState>() == 216);
     assert!(core::mem::align_of::<crate::services::kiln_map::KilnMapState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapState, size) == 0);

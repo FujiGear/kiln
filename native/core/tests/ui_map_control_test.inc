@@ -132,6 +132,16 @@ void measured() {
     fake::constants["ui/state.ui_state"] = 0;
     fake::constants["ui/state.play"] = 8;
     fake::constants["ui/play.hud_screen"] = 0;
+    // map.hover (ge-map-bits): the hit test's site, the map screen's tooltip entry and the list entry's fields, as on all
+    // three measured clients
+    fake::rows.insert("map.hover");
+    fake::symbols["ui/MapHoverRead"] = 0x9000;
+    fake::constants["map/screen.tooltip"] = 0x28;
+    fake::constants["markers/entry.position"] = 0x10;
+    fake::constants["markers/entry.z"] = 0x20;
+    fake::constants["markers/entry.type"] = 0x30;
+    fake::constants["markers/entry.tag"] = 8;
+    fake::constants["map/entry.loca"] = 0x38;
     unqualified.clear();
 }
 
@@ -286,9 +296,9 @@ void abi_and_availability() {
     s = state_now(&rc);
     const uint32_t want = (1u << KILN_MAP_OP_CLOSE) | (1u << KILN_MAP_OP_OPEN) | (1u << KILN_MAP_OP_SWITCH_TAB) |
                           (1u << KILN_MAP_OP_CENTER);
-    CHECK(rc == KILN_OK && s.ops == want && s.flags == KILN_MAP_STATE_ZOOM && s.generation == 0 && s.zoom_step == -1 &&
+    CHECK(rc == KILN_OK && s.ops == want && s.flags == (KILN_MAP_STATE_ZOOM | KILN_MAP_STATE_HOVER) && s.generation == 0 && s.zoom_step == -1 &&
               s.zoom_steps == 0,
-          "measured: close, open, switch-tab and centre available, the zoom steps read, nothing shown yet");
+          "measured: close, open, switch-tab and centre available, the zoom steps and the hover read, nothing shown yet");
     CHECK(s.reason[0] == 0, "nothing missing: the reason is empty (%s)", s.reason);
     CHECK(mid_at(0x4000) && mid_at(0x5000) && mid_at(0x6000), "the close decision, tab read and insertion mids are in");
 
@@ -362,7 +372,7 @@ void state_and_generations() {
     g_ui.hud = kInGame;
     frame(g);
     KilnMapState s = state_now();
-    CHECK((s.flags & ~KILN_MAP_STATE_ZOOM) == KILN_MAP_STATE_IN_GAME && s.screen == KILN_MAP_SCREEN_NONE && s.tab == KILN_MAP_TAB_NONE &&
+    CHECK((s.flags & ~(KILN_MAP_STATE_ZOOM | KILN_MAP_STATE_HOVER)) == KILN_MAP_STATE_IN_GAME && s.screen == KILN_MAP_SCREEN_NONE && s.tab == KILN_MAP_TAB_NONE &&
               s.session == 3 && s.frame == g_frame,
           "in game, nothing open: flags IN_GAME only");
     g_ui = Ui{kMap, true, kTabMap};
@@ -426,7 +436,7 @@ void close_normal() {
     g_ui.hud = kInGame;
     frame(g);
     s = state_now();
-    CHECK((s.flags & ~KILN_MAP_STATE_ZOOM) == KILN_MAP_STATE_IN_GAME, "back in game: closing ends");
+    CHECK((s.flags & ~(KILN_MAP_STATE_ZOOM | KILN_MAP_STATE_HOVER)) == KILN_MAP_STATE_IN_GAME, "back in game: closing ends");
 }
 
 // Kiln's close keeps presses from the game only until the game left the menu's HUD screen: also when it returns to

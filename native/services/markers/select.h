@@ -6,9 +6,10 @@
 // Per requested surface the first reason that applies wins: NO_WORLD, CAPABILITY_OFF, ANCHOR_ENDED, FOLLOW_MISSING or
 // SOURCE_STALE, BAD_POSITION, NO_CAMERA (World and Compass always need a camera and a viewport; Map only with a finite
 // max_distance), OUT_OF_RANGE, BEHIND (World only), then the surface's room (MAP_CAPACITY when the game's list has no
-// room, SURFACE_BUDGET when Kiln's own budget is spent), else READY. Eligible rows are ordered exactly: priority
-// descending, squared 3D camera distance ascending (infinite without a camera), source (local before received),
-// namespace (byte order), publisher generation ascending, key (byte order). No insertion-order tie.
+// room, SURFACE_BUDGET when Kiln's own budget is spent: on the drawn surfaces; the map's budget is the list's room), else
+// READY. Eligible rows are ordered exactly: priority descending, squared 3D camera distance ascending (infinite without a
+// camera), source (local before received), namespace (byte order), publisher generation ascending, key (byte order). No
+// insertion-order tie.
 //
 // That order decides which rows a surface takes. The compass and world surfaces draw them in it; the map writes the rows
 // it took in slot order instead: source, namespace, generation, key (no priority, no distance). The game's marker layer
@@ -22,10 +23,15 @@
 #include <vector>
 
 #include "services/kiln_markers.h"
+#include "services/kiln_markers_map.h"
 
 namespace kmk {
 
-constexpr uint32_t kMapBudget = 128;     // mod rows added to the game's map list per step
+// Mod rows added to the game's map list per step: no budget of Kiln's own below the game's room (ge-map-bits,
+// 0.2.0-dev.32.12; it was 128). The list's free room (map_room: its sigdb capacity, 1024 on the measured builds, less the
+// game's own rows of that step) is the bound, and kiln.markers.map's hit list (KILN_MARKERS_MAP_ROWS_MAX) the ceiling.
+// Only the map list grows: nothing more is sent (received and server limits are store.h's and server.cpp's).
+constexpr uint32_t kMapBudget = KILN_MARKERS_MAP_ROWS_MAX;
 constexpr uint32_t kWorldBudget = 128;   // drawn world labels per frame
 constexpr uint32_t kCompassBudget = 64;  // drawn compass entries per frame
 
