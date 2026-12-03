@@ -149,9 +149,11 @@ public sealed class ToolInputSession : IDisposable, IKilnResult
 
     internal void Start(IDisposable? keys, IDisposable? wheel, IDisposable? hold)
     {
-        _keys = keys;
-        _wheel = wheel;
-        _hold = hold;
+        // full fences (not plain stores): End's CAS then DisposeParts on another thread must see these, or this must see
+        // its end; a plain store could pass the read of _ended below and leave a part in after the end
+        Interlocked.Exchange(ref _keys, keys);
+        Interlocked.Exchange(ref _wheel, wheel);
+        Interlocked.Exchange(ref _hold, hold);
         if (!Active) DisposeParts();  // ended while its parts went in (a screen opened): nothing stays taken
     }
 
@@ -283,16 +285,27 @@ public static class ToolInput
         // the hold first (it may refuse), then the listeners: a press can come as soon as one is in
         IDisposable? hold = null, keys = null, wheel = null;
         string? failed = null;
-        if (options.Hotbar || options.HoldActions.Count > 0)
-            hold = Host.Hold(mod, options.Hotbar, options.HoldActions, out failed);
-        if (failed == null && (options.Keys.Count > 0 || options.Chords.Count > 0 || options.Pointer))
+        try
         {
-            var flags = KeyListenFlags.Own | (options.Pointer ? KeyListenFlags.Pointer : 0) |
-                        (options.Keys.Any(MouseKeys.IsButton) || options.Chords.Any(c => MouseKeys.IsButton(c.VirtualKey)) ? KeyListenFlags.Mouse : 0);
-            keys = Host.Listen(session.OnOwned, flags, out failed);
+            if (options.Hotbar || options.HoldActions.Count > 0)
+                hold = Host.Hold(mod, options.Hotbar, options.HoldActions, out failed);
+            if (failed == null && (options.Keys.Count > 0 || options.Chords.Count > 0 || options.Pointer))
+            {
+                var flags = KeyListenFlags.Own | (options.Pointer ? KeyListenFlags.Pointer : 0) |
+                            (options.Keys.Any(MouseKeys.IsButton) || options.Chords.Any(c => MouseKeys.IsButton(c.VirtualKey)) ? KeyListenFlags.Mouse : 0);
+                keys = Host.Listen(session.OnOwned, flags, out failed);
+            }
+            if (failed == null && options.Wheel)
+                wheel = Host.Listen(session.OnPlain, KeyListenFlags.Mouse, out failed);
         }
-        if (failed == null && options.Wheel)
-            wheel = Host.Listen(session.OnPlain, KeyListenFlags.Mouse, out failed);
+        catch
+        {
+            // a piece threw (KeyInput.Listen when the mod began to unload on another thread): what went in goes again, and
+            // this session must not stay the active one (it would refuse every later Begin and keep its hold)
+            session.Start(keys, wheel, hold);
+            session.End(ToolInputEnd.Closed, notify: false);
+            throw;
+        }
         session.Start(keys, wheel, hold);
         if (failed != null)
         {

@@ -234,6 +234,21 @@ public sealed class ToolInputTests : IDisposable
         Assert.True(Begin(new ToolInputOptions { Keys = [0x52] }).Ok, "nothing stayed active");
     }
 
+    [Fact]
+    public void A_piece_that_throws_while_it_begins_leaves_nothing_taken_or_active()
+    {
+        // KeyInput.Listen throws when the mod began to unload on another thread after Begin's own check: the hold that went
+        // in must go again, and the session must not stay the game's active one (it would refuse every later Begin)
+        _host.ThrowListen = new InvalidOperationException("mod 'shaper' is unloading");
+        var ends = new List<ToolInputEnd>();
+        Assert.Throws<InvalidOperationException>(() =>
+            Begin(new ToolInputOptions { Keys = [0x52], Hotbar = true, HoldActions = [GameAction.PrimaryAttack], OnEnd = ends.Add }));
+        Assert.Equal(1, _host.Disposed);  // the hold
+        Assert.Empty(ends);
+        _host.ThrowListen = null;
+        Assert.True(Begin(new ToolInputOptions { Keys = [0x52] }).Ok, "nothing stayed active");
+    }
+
     private sealed class FakeHost : IToolInputHost
     {
         public readonly List<string> Calls = [];
@@ -241,6 +256,7 @@ public sealed class ToolInputTests : IDisposable
         public int Disposed;
         public (bool, CapabilityReason, string) Row = (true, CapabilityReason.None, "");
         public string? Hotbar, Actions, RefuseListen;
+        public Exception? ThrowListen;
         public ToolInputFacts Now = new(true, 3, Player, ScreenKind.InGame, false);
 
         public (bool Ok, CapabilityReason Reason, string Why) State() => Row;
@@ -250,6 +266,7 @@ public sealed class ToolInputTests : IDisposable
 
         public IDisposable? Listen(Func<KeyPress, bool> onKey, KeyListenFlags flags, out string? why)
         {
+            if (ThrowListen != null) throw ThrowListen;
             why = RefuseListen;
             if (why != null) return null;
             Calls.Add($"listen {flags}");
