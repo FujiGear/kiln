@@ -1,0 +1,253 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Mid-link site contracts of items (since 0.2.0-dev.32.14; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "build/CursorStockRet": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rbx": [
+          "mov ebx, dword [rsp+?]"
+        ],
+        "rbp": [
+          "mov ebp, eax"
+        ],
+        "rsi": [
+          "entry"
+        ],
+        "rdi": [
+          "entry",
+          "mov rdi, qword [rcx+?]"
+        ]
+      }
+    },
+    "gems/PaySlot": {
+      "reads": {
+        "rcx": [
+          "lea rcx, [rsp+?]",
+          "mov rcx, rsi"
+        ],
+        "rdx": [
+          "lea rdx, [rbp+?]",
+          "lea rdx, [rsp+?]"
+        ],
+        "r8": [
+          "mov r8d, dword [rax]"
+        ],
+        "r9": [
+          "mov r9d, ebx",
+          "mov r9d, ?"
+        ],
+        "[rsp+0x20]": [
+          "mov dword [rsp+?], edi",
+          "mov qword [rsp+?], rdi"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: call rel"
+        ]
+      }
+    },
+    "gems/PayUnslot": {
+      "reads": {
+        "rcx": [
+          "lea rcx, [rsp+?]",
+          "mov rcx, rsi"
+        ],
+        "rdx": [
+          "lea rdx, [rbp+?]",
+          "lea rdx, [rsp+?]"
+        ],
+        "r8": [
+          "mov r8d, dword [rax]"
+        ],
+        "r9": [
+          "mov r9d, ebx",
+          "mov r9d, ?"
+        ],
+        "[rsp+0x20]": [
+          "mov dword [rsp+?], edi",
+          "mov qword [rsp+?], rdi"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: call rel"
+        ]
+      }
+    },
+    "gems/PayUpgrade": {
+      "reads": {
+        "rcx": [
+          "lea rcx, [rsp+?]",
+          "mov rcx, rsi"
+        ],
+        "rdx": [
+          "lea rdx, [rbp+?]",
+          "lea rdx, [rsp+?]"
+        ],
+        "r8": [
+          "mov r8d, dword [rax]"
+        ],
+        "r9": [
+          "mov r9d, edi",
+          "mov r9d, ?"
+        ],
+        "[rsp+0x20]": [
+          "mov dword [rsp+?], r15d",
+          "mov qword [rsp+?], rdi"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: call rel"
+        ]
+      }
+    },
+    "gems/RecycleGive": {
+      "reads": {
+        "r8": [
+          "mov r8d, dword [rax]"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: call rel"
+        ]
+      }
+    },
+    "gems/UnslotMoveCall": {
+      "reads": {
+        "r9": [
+          "mov r9d, dword [rax]"
+        ]
+      },
+      "writes": {
+        "r9": [
+          "use: call rel"
+        ]
+      }
+    },
+    "items/ArmorSlotBase": {
+      "reads": {
+        "r14": [
+          "entry"
+        ],
+        "r15": [
+          "entry"
+        ],
+        "[rsp+{items/ArmorSlot.pide}]": [
+          "entry"
+        ]
+      }
+    },
+    "items/ArmorSlotEnd": {
+      "reads": {
+        "r15": [
+          "entry"
+        ]
+      }
+    },
+    "items/PideRarity": {
+      "reads": {
+        "rbx": [
+          "movzx ebx, word [rbx+?]"
+        ],
+        "rdi": [
+          "entry"
+        ]
+      },
+      "writes": {
+        "rbx": [
+          "use: movzx eax, bx"
+        ]
+      }
+    },
+    "items/SortPut": {
+      "reads": {
+        "rbp": [
+          "entry"
+        ],
+        "r15": [
+          "xor r15d, r15d"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: mov r8, rax"
+        ]
+      }
+    },
+    "items/SortTake": {
+      "reads": {
+        "rbx": [
+          "mov ebx, dword [rdi]"
+        ],
+        "rdi": [
+          "xor dil, dil"
+        ]
+      }
+    },
+    "items/SortTxReady": {
+      "reads": {
+        "rbp": [
+          "entry"
+        ],
+        "r14": [
+          "entry"
+        ]
+      }
+    },
+    "locks/LockCountRet": {
+      "reads": {
+        "r14": [
+          "mov r14, rax"
+        ],
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "[rbp-0x68]": [
+          "lea rcx, [rbp-?]"
+        ],
+        "[rsp+0x58]": [
+          "mov rdx, qword [rsp+?]"
+        ]
+      }
+    },
+    "locks/LockPaid": {
+      "reads": {
+        "r14": [
+          "add r14, rax"
+        ],
+        "rsi": [
+          "mov rsi, rax"
+        ],
+        "rbp": [
+          "entry"
+        ],
+        "[rsp+{locks/paid.result}]": [
+          "lea rcx, [rsp+{locks/paid.result}]"
+        ],
+        "[rsp+{locks/paid.left}]": [
+          "entry"
+        ],
+        "[rbp+{locks/paid.tx}]": [
+          "lea rdx, [rbp+{locks/paid.tx}]"
+        ]
+      }
+    },
+    "stations/AreaDepositStockRet": {
+      "reads": {
+        "rbp": [
+          "entry"
+        ],
+        "[rbp+{stations/deposit.view}]": [
+          "movdqu xmmword [rbp+{stations/deposit.view}], xmm0"
+        ]
+      }
+    }
+  }
+}
