@@ -416,8 +416,9 @@ typedef struct KilnContentApi {
      * with KILN_CONTENT_ITEM_NAME_FALLBACK in the fallback language (En_Us). UTF-8 with the game's markup, copied into
      * buffer (NUL-terminated, cut at cap); *out_len = the whole name's length (KILN_ERR_BUFFER_TOO_SMALL when it did not
      * fit). Any thread: kiln.content copies every item's names on the game client's main thread (the client world's
-     * Pre) when the client world's items, the selected language or a table change, a few hundred items a step, and
-     * answers from that copy (the row content.item_names). KILN_ERR_NOT_FOUND: no such item, or the item has no name or
+     * Pre) when the client world's items, the selected language, a table or one of Kiln's texts change, a few hundred
+     * items a step, and answers from that copy (the row content.item_names; after a text change the last copy answers
+     * until the next is made). KILN_ERR_NOT_FOUND: no such item, or the item has no name or
      * no text in that language. KILN_ERR_UNAVAILABLE: not here or not now (a dedicated server, no client world, the
      * row is off, the copy for the current tables is still being made: text_language's KILN_CONTENT_TEXT_ITEM_NAMES).
      * KILN_ERR_INVALID_ARGUMENT: unknown flags. */

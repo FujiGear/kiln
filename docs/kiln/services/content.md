@@ -1172,9 +1172,12 @@ rc = content->item_name(item_id, KILN_CONTENT_ITEM_NAME_FALLBACK, name, sizeof n
 - **A copy made on the main thread.** The game frees and loads its tables on its main thread, so `item_name` never calls
   the game: kiln.content copies every item's name (Kiln's own texts of new items first, then the game's lookup; the
   fallback text through the game's search of the fallback table alone) in the client world's Pre, a few hundred items a
-  step, whenever the client world's items, the selected language or a table change, and answers from that copy on any
-  thread. Right after a language change or a new world, `item_name` answers `KILN_ERR_UNAVAILABLE` for a few frames
-  (`KILN_CONTENT_TEXT_ITEM_NAMES` is off meanwhile); it never answers from another language's copy.
+  step, whenever the client world's items, the selected language, a table or one of Kiln's texts change, and answers
+  from that copy on any thread. Right after a language change or a new world, `item_name` answers
+  `KILN_ERR_UNAVAILABLE` for a few frames (`KILN_CONTENT_TEXT_ITEM_NAMES` is off meanwhile); it never answers from
+  another language's or another world's copy. After a text change alone (a data pack, say), the last copy answers until
+  the next one is made. The fallback name is the fallback language's own also while the selected language has no
+  table: Kiln's texts of new items follow the selected language there, as the game shows them.
 - **Rows.** `content.text_language`: pending until the game looks up its first text, then available; unavailable
   `wrong-side` on a dedicated server, `symbol-missing` without the sigdb feature `content.loca_tables` (the pool's
   layout per build: `content/loca.active_slot`, `content/loca.fallback_slot`, `content/loca.slot_table`,

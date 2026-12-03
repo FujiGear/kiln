@@ -19,7 +19,8 @@
 //    any thread; a changed table changes the generation; a pool that does not read as sigdb says is refused
 //  - item names from any thread, from the copy the client world's Pre makes (a few hundred items a step): the language
 //    shown and the fallback one, Kiln's own names per language, an item without a name, an unknown item, a language
-//    change (unavailable until the next copy), the English table still loading, a buffer too small, unknown flags
+//    change (unavailable until the next copy), the English table still loading, a buffer too small, unknown flags; Kiln's
+//    own fallback name while the selected table is missing, a changed text, a stopped world's copy (emf-w2 review)
 // Each case runs in a child process: the hook, the pool and the texts live as long as the process, as in the game.
 #include <windows.h>
 #include <sys/wait.h>
@@ -657,6 +658,12 @@ void case_item_names() {
     for (int i = 0; i < 10 && !(language().flags & KILN_CONTENT_TEXT_ITEM_NAMES); ++i) kc::item_names_step(fake::kClientWorld);
     s = name_of(10, 0, &rc);
     check(rc == KILN_OK && s == "Iron Sword", "the selected language without a table: the fallback language's name: \"" + s + "\"");
+    // Kiln's own texts still follow the selected language there (the loca hook answers in the pool's language), so the
+    // fallback name is the fallback language's own, not the shown one (since the emf-w2 review)
+    s = name_of(12, 0, &rc);
+    check(rc == KILN_OK && s == "Frostklinge", "Kiln's own item without the German table: shown as the hook answers: \"" + s + "\"");
+    s = name_of(12, KILN_CONTENT_ITEM_NAME_FALLBACK, &rc);
+    check(rc == KILN_OK && s == "Frost Edge", "and its fallback name is English: \"" + s + "\"");
     // the English table still loading: no copy is made from a half-loaded pool
     fake::set_table(fake::kSelectedSlot, true);
     fake::loading = true;
@@ -675,6 +682,26 @@ void case_item_names() {
     for (int i = 0; i < 10 && !(language().flags & KILN_CONTENT_TEXT_ITEM_NAMES); ++i) kc::item_names_step(fake::kClientWorld + 0x100);
     s = name_of(10, 0, &rc);
     check(rc == KILN_OK && s == "Eisenschwert", "then from its own");
+    // a tag's text changes with no definition change (a data pack, a boot text): the copy is made again, and the old one
+    // answers meanwhile
+    kc::set_texts(new_tag, kc::TextSet{{"en", "Frost Edge"}, {"de", "Frostklinge II"}});
+    s = name_of(12, 0, &rc);
+    check(rc == KILN_OK && s == "Frostklinge", "a changed text: the last copy answers while the next is made: \"" + s + "\"");
+    for (int i = 0; i < 10; ++i) kc::item_names_step(fake::kClientWorld + 0x100);
+    s = name_of(12, 0, &rc);
+    check(rc == KILN_OK && s == "Frostklinge II", "then the changed text: \"" + s + "\"");
+    // the client world stops and the next one gets the same address (another session): the stopped world's copy is never
+    // answered for it
+    kc::item_names_world_stops(fake::kClientWorld + 0x100);
+    name_of(10, 0, &rc);
+    check(rc == KILN_ERR_UNAVAILABLE, "the client world stopped: unavailable");
+    kc::g_ws[KILN_WORLD_CLIENT].session += 1;
+    kc::item_names_step(fake::kClientWorld + 0x100);
+    name_of(10, 0, &rc);
+    check(rc == KILN_ERR_UNAVAILABLE, "a new client world at the same address: not answered from the stopped world's copy");
+    for (int i = 0; i < 10 && !(language().flags & KILN_CONTENT_TEXT_ITEM_NAMES); ++i) kc::item_names_step(fake::kClientWorld + 0x100);
+    s = name_of(10, 0, &rc);
+    check(rc == KILN_OK && s == "Eisenschwert", "then from its own copy: \"" + s + "\"");
 }
 
 }  // namespace

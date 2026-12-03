@@ -342,10 +342,10 @@
         "KilnContentApi.item_name"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6158-6170",
-        "native/services/content/newcontent.cpp:4594-4603",
-        "native/services/content/newcontent.cpp:4670-4677",
-        "native/services/content/newcontent.cpp:4710-4717"
+        "native/services/content/newcontent.cpp:6170-6192",
+        "native/services/content/newcontent.cpp:4597-4606",
+        "native/services/content/newcontent.cpp:4673-4680",
+        "native/services/content/newcontent.cpp:4713-4720"
       ],
       "confidence": "checked",
       "note": "reads the LocaPool's selected and fallback languages and both slots' table pointers, and calls the game's per-slot search content/LocaSlotFind (a read of one table) on the fallback slot; nothing is written or hooked"
@@ -991,8 +991,8 @@
         "KilnContentApi.text_language"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:4823-4847",
-        "native/services/content/newcontent.cpp:4807-4821"
+        "native/services/content/newcontent.cpp:4834-4858",
+        "native/services/content/newcontent.cpp:4818-4832"
       ],
       "confidence": "checked",
       "note": "text_language(): the pool's languages read under SEH from any thread; refused (faulted) when the values are not languages of the build's reflection"
@@ -1018,8 +1018,8 @@
         "KilnContentApi.item_name"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:4746-4805",
-        "native/services/content/newcontent.cpp:4849-4863"
+        "native/services/content/newcontent.cpp:4753-4816",
+        "native/services/content/newcontent.cpp:4860-4874"
       ],
       "confidence": "checked",
       "note": "item_name(): a copy of every client-world item's name tag text made in the client world's Pre through the game's lookup (the hook's continuation) and per-slot search, answered from any thread; reads only"

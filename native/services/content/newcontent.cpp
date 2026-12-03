@@ -542,6 +542,8 @@ bool same_view(const TextView& v, const std::string* s) {
     return v.p && v.n == s->size() && std::memcmp(v.p, s->data(), s->size()) == 0;
 }
 
+std::atomic<uint64_t> g_text_gen{0};  // +1 per changed tag text (item_name()'s copy is made again: newcontent.cpp, "text languages")
+
 // Sets the texts of one tag (empty set: nothing). Unchanged texts keep their entry. Texts in some languages only, with no "en" or "*" (a German
 // description alone): those languages get theirs and the rest are left to the game, which has no text for the tag, so they show none.
 void set_texts(uint32_t tag, const TextSet& texts, KilnOwner boot_owner = 0) {
@@ -592,6 +594,7 @@ void set_texts(uint32_t tag, const TextSet& texts, KilnOwner boot_owner = 0) {
         }
     }
     shard.store(next.release());
+    g_text_gen.fetch_add(1, std::memory_order_release);
 }
 
 void set_text(uint32_t tag, const std::string& text, KilnOwner boot_owner = 0) {
@@ -4722,7 +4725,7 @@ struct NameBuild {
     textnames::TableKey key;
     uintptr_t world = 0;
     uint32_t session = 0, count = 0;
-    uint64_t version = 0;
+    uint64_t version = 0, texts = 0;  // g_version, g_text_gen when it began
     std::vector<std::pair<uint32_t, uintptr_t>> items;  // id, ItemInfo
     size_t next = 0;
     std::shared_ptr<textnames::NameCopy> copy;
@@ -4731,7 +4734,7 @@ struct NameBuild {
     textnames::TableKey done_key;
     uintptr_t done_world = 0;
     uint32_t done_session = 0, done_count = 0;
-    uint64_t done_version = 0;
+    uint64_t done_version = 0, done_texts = 0;
 } g_nb;
 
 }  // namespace
@@ -4739,10 +4742,15 @@ struct NameBuild {
 void item_names_world_stops(uintptr_t world) {
     uintptr_t w = world;
     g_names_world.compare_exchange_strong(w, 0, std::memory_order_acq_rel);
+    // its copy goes too: a later client world at the same address (another session, other items) must not be answered from
+    // it while its own is made
+    std::lock_guard lock(g_names_mu);
+    if (g_names && g_names->world == world) g_names.reset();
 }
 
 // The client world's Pre: makes the copy item_name() answers from, a few hundred items a step, whenever the client world's
-// items, the selected language or a table changed. Nothing is answered from a copy of other tables meanwhile.
+// items, the selected language, a table or one of Kiln's texts changed. Nothing is answered from a copy of other tables
+// or of another client world meanwhile (a text change alone keeps the last copy answering).
 void item_names_step(uintptr_t world) {
     if (!g_text_on || !LT.on || !world) return;
     void* pool = g_loca_pool.load(std::memory_order_acquire);
@@ -4755,15 +4763,17 @@ void item_names_step(uintptr_t world) {
     const textnames::TableKey key = textnames::key_of(pr);
     const uint32_t count = map_count(ws.ireg + E.items_map);
     const uint64_t version = g_version.load();
+    const uint64_t texts = g_text_gen.load(std::memory_order_acquire);  // a tag's text changed (a pack, a boot text)
     NameBuild& b = g_nb;
     if (b.done && b.done_key == key && b.done_world == world && b.done_session == ws.session && b.done_count == count &&
-        b.done_version == version)
+        b.done_version == version && b.done_texts == texts)
         return;  // the copy is current
-    if (!b.active || !(b.key == key) || b.world != world || b.session != ws.session || b.count != count || b.version != version) {
+    if (!b.active || !(b.key == key) || b.world != world || b.session != ws.session || b.count != count || b.version != version ||
+        b.texts != texts) {
         std::vector<uint32_t> ids;
         std::vector<uint64_t> infos;
         if (!map_read(ws.ireg + E.items_map, &ids, &infos)) return;
-        b.active = true, b.key = key, b.world = world, b.session = ws.session, b.count = count, b.version = version;
+        b.active = true, b.key = key, b.world = world, b.session = ws.session, b.count = count, b.version = version, b.texts = texts;
         b.items.clear();
         for (size_t i = 0; i < ids.size() && i < infos.size(); ++i) b.items.emplace_back(ids[i], static_cast<uintptr_t>(infos[i]));
         b.next = 0;
@@ -4789,18 +4799,20 @@ void item_names_step(uintptr_t world) {
         b.copy->names.emplace(id, std::move(e));
     }
     if (b.next < b.items.size()) return;
+    const std::shared_ptr<const textnames::NameCopy> made = b.copy;
     {
         std::lock_guard lock(g_names_mu);
-        g_names = b.copy;
+        g_names = made;
     }
     b.active = false;
     b.done = true, b.done_key = key, b.done_world = world, b.done_session = ws.session, b.done_count = count, b.done_version = version;
+    b.done_texts = texts;
     b.copy.reset();
     b.items.clear();
     if (!g_names_announced.exchange(true)) {
         row(kNamesRow, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, kNamesOn);
-        LOGI("new content: item names copied for item_name(): %zu of %zu items named (language %u, effective %u)",
-             g_names ? g_names->named : 0, static_cast<size_t>(count), pr.selected, textnames::effective(pr));
+        LOGI("new content: item names copied for item_name(): %zu of %zu items named (language %u, effective %u)", made->named,
+             static_cast<size_t>(count), pr.selected, textnames::effective(pr));
     }
 }
 
@@ -5941,6 +5953,7 @@ extern "C" __declspec(dllexport) KilnResult KILN_CALL kc_nc_boot_pack_v1(
                 // All tags were checked and every replacement allocated before the first shard is changed.
                 for (size_t shard = 0; shard < kShards; ++shard)
                     if (next[shard]) g_texts[shard].store(next[shard].release());
+                g_text_gen.fetch_add(1, std::memory_order_release);
             }
             nc_forget_unbound(owner);
             {
@@ -6162,8 +6175,18 @@ void nc_boot() {
         LT.selected_slot > 0 && LT.fallback_slot > 0 && LT.slot_table > 0 && LT.selected_slot != LT.fallback_slot) {
         LT.on = true;
     } else if (N.loca) {
-        LT.why = feat("content.loca_tables") ? "content.loca_tables is inconsistent on this build (kiln.log)"
-                                             : "needs content.loca_tables: the game's text pool layout did not resolve on this build";
+        if (feat("content.loca_tables")) {  // resolved, but not a layout the readers can use: nothing is guessed
+            char b[200];
+            std::snprintf(b, sizeof b, "content.loca_tables is inconsistent on this build (language +%#llx / +%#llx, fallback +%#llx, "
+                          "slots +%#llx / +%#llx, table +%#llx)", static_cast<unsigned long long>(LT.language),
+                          static_cast<unsigned long long>(g_loca_lang_off), static_cast<unsigned long long>(LT.fallback_language),
+                          static_cast<unsigned long long>(LT.selected_slot), static_cast<unsigned long long>(LT.fallback_slot),
+                          static_cast<unsigned long long>(LT.slot_table));
+            LT.why = b;
+            LT.reason = KILN_CAP_REASON_FAULTED;
+        } else {
+            LT.why = "needs content.loca_tables: the game's text pool layout did not resolve on this build";
+        }
         LOGW("new content: text_language() and item_name() off: %s", LT.why.c_str());
     } else {
         LT.why = "needs content.loca: the game's text lookup did not resolve on this build";

@@ -48,8 +48,10 @@ struct TableKey {
 };
 inline TableKey key_of(const PoolRead& r) { return {r.selected, r.fallback, r.selected_table, r.fallback_table}; }
 
-// Whether a copy needs its own fallback-language texts: the shown text is another language's.
-inline bool wants_fallback_text(const PoolRead& r) { return effective(r) != r.fallback; }
+// Whether a copy needs its own fallback-language texts: the selected language is another one. Also while the selected
+// language has no table: the game's own texts are then the fallback language's, but Kiln's texts of new items still
+// follow the selected language (the loca hook answers in the pool's language), so the shown text is not the fallback one.
+inline bool wants_fallback_text(const PoolRead& r) { return r.selected != r.fallback; }
 
 // One item's names: the text in the effective language and in the fallback one (the same text when those are one).
 struct NameEntry {
