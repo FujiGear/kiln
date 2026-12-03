@@ -158,7 +158,11 @@ Registry* setup(Block& block, Registry& reg) {
     L.data_player_map = 0;
     F.player_find = [](const void*, uint32_t) -> const uint8_t* { return nullptr; };
     F.index = [](const void*, const uint32_t*) -> uint64_t { return 0; };
-    F.apply_player = reinterpret_cast<uintptr_t>(+[](void*, void*, const void*, uint64_t) -> uint64_t { return 0; });
+    // the per-player apply queues the player's XP entry for a gain (the guard's detour cuts it back out)
+    F.apply_player = reinterpret_cast<uintptr_t>(+[](void*, void* xp, const void*, uint64_t) -> uint64_t {
+        if (xp) ++static_cast<Sink*>(xp)->list->count;
+        return 0;
+    });
     g_know_ok = g_changes_ok = g_xp_ok = g_world_ok = g_applying = true;
     g_reg_any = reinterpret_cast<uintptr_t>(&reg);
     g_res_any = reinterpret_cast<uintptr_t>(&reg);
@@ -183,6 +187,12 @@ void owner_cleanup() {
     CHECK(t_catchup_status(cu, &status) == KILN_OK && status.state == KILN_KNOW_CATCHUP_CANCELLED);
     CHECK(t_experience_guard(7, 1, &id, 1) != KILN_OK);
     CHECK(t_catchup_start(7, &req, nullptr) != KILN_OK);
+    // a release from a revoked or an unknown owner is accepted and touches only its own (owner, player) ids
+    revoke = false;
+    CHECK(t_experience_guard(8, 1, &id, 1) == KILN_OK && g_guard_count == 1);
+    revoke = true;
+    CHECK(t_experience_guard(7, 1, nullptr, 0) == KILN_OK && g_guard_count == 1);
+    CHECK(t_experience_guard(99, 1, nullptr, 0) == KILN_OK && g_guard_count == 1 && guarded(1, id));
     revoke = false;
     world_reset();
 }
@@ -264,10 +274,7 @@ void* fake_reward(void* out, void*, const uint32_t*, void*, uint32_t) {
     for (uint64_t i = 0; i < c.rax && i < 2; ++i) paid += list[i].amount;
     return out;
 }
-void quest_rewards_guarded() {
-    Block block;
-    Registry reg;
-    setup(block, reg);
+void quest_setup() {
     progression.header = {sizeof progression, KILN_PROGRESSION_INTERNAL_VERSION};
     progression.quest_reward = [](KilnEntity p, uint32_t e, const uint32_t* a, const uint8_t*, uint32_t n, uint8_t w) {
         told.player = p, told.entry = e, told.count = n, told.withheld = w, ++told.calls;
@@ -275,8 +282,15 @@ void quest_rewards_guarded() {
     };
     L.quest_amount = offsetof(RewardEntry, amount);
     L.quest_stride = sizeof(RewardEntry);
-    CHECK(g_quest_hook.install(&api, 1, reinterpret_cast<uintptr_t>(&fake_reward), reinterpret_cast<void*>(&hk_quest_reward), "test"));
+    if (!g_quest_hook)  // once: a second install revokes the first link, and the fake kiln.hooks has no revoke
+        CHECK(g_quest_hook.install(&api, 1, reinterpret_cast<uintptr_t>(&fake_reward), reinterpret_cast<void*>(&hk_quest_reward), "test"));
     g_quest_state = 1;
+}
+void quest_rewards_guarded() {
+    Block block;
+    Registry reg;
+    setup(block, reg);
+    quest_setup();
     uint8_t out[8] = {};
     const uint32_t player = 1, quest = 0x77;
     // not guarded: the game pays, kiln.progression gets the entry id for the announcements
@@ -310,6 +324,8 @@ void quest_rewards_guarded() {
     st = {};
     st.size = sizeof st;
     CHECK(t_share_status(&st) == KILN_OK && st.quest_guard == 0 && std::strstr(st.reason, "quest rewards not guarded"));
+    // the guard itself stays on: the ids stay held (their knowledge XP is still withheld), only quest rewards pay
+    CHECK(st.guard == 1 && st.guarded_ids == 1 && guarded(1, quest));
     // off: the game pays as it would, and nothing is read or told any more (QuestEntryId stays 0 while the row is off)
     hk_quest_reward(out, nullptr, &player, nullptr, quest);
     CHECK(paid == 750 && told.calls == 4);
@@ -326,6 +342,227 @@ void quest_rewards_guarded() {
     g_quest_state = 0;
     world_reset();
 }
+// guard-fault-release (Kindred Flame review): once the guard is off, whatever turned it off, nothing is withheld any more
+// (its ids go and every withholding path checks that it works), a release is always accepted and new ids are refused.
+void guard_after_faults() {
+    const uint32_t player = 1, quest = 0x77, id = 19, both[2] = {19, 0x77};
+    uint8_t out[8] = {};
+    XpList list;
+    Sink sink{&list};
+    KilnKnowledgeShareStatus st{};
+    {
+        // XP suppression faults (the pending XP list did not validate or could not be cut)
+        Block block;
+        Registry reg;
+        setup(block, reg);
+        xp_setup();
+        quest_setup();
+        CHECK(t_experience_guard(7, player, both, 2) == KILN_OK && g_guard_count == 2);
+        hk_quest_reward(out, nullptr, &player, nullptr, quest);
+        CHECK(paid == 0 && told.withheld == 1);  // working: withheld
+        xp_fault();
+        CHECK(g_guard_count == 0 && g_guard_players == 0);
+        hk_quest_reward(out, nullptr, &player, nullptr, quest);
+        CHECK(paid == 750 && told.withheld == 0);
+        CHECK(t_experience_guard(7, player, nullptr, 0) == KILN_OK);  // the mod can always clear its guard
+        CHECK(t_experience_guard(7, player, &id, 1) == KILN_ERR_UNAVAILABLE);
+        st = {};
+        st.size = sizeof st;
+        CHECK(t_share_status(&st) == KILN_OK && !st.guard && !st.quest_guard && st.guarded_ids == 0);
+        g_xp_faulted = false;
+        world_reset();
+    }
+    {
+        // the in-step apply faults (the game's apply threw under a grant): the guard goes off with it
+        Block block;
+        Registry reg;
+        setup(block, reg);
+        xp_setup();
+        quest_setup();
+        CHECK(t_experience_guard(7, player, both, 2) == KILN_OK);
+        list.count = 2;
+        const uint64_t withheld = g_xp_withheld;
+        hk_apply_player(nullptr, &sink, &id, player);
+        CHECK(list.count == 2 && g_xp_withheld == withheld + 1);  // working: the player's XP entry is cut
+        F.apply_op = [](void*, void*, const void*) { throw 1; };   // a structured exception on Windows
+        Req q;
+        q.r.op = KILN_KNOW_OP_GRANT;
+        q.r.target = player;
+        q.r.id = 0x55;
+        q.type = KILN_KNOW_BOOL;
+        Done d;
+        apply_request(reinterpret_cast<uintptr_t>(&reg), nullptr, q, d);
+        CHECK(!g_changes_ok && d.res.status == KILN_ERR_INTERNAL);
+        CHECK(g_guard_count == 0 && g_guard_players == 0);
+        hk_apply_player(nullptr, &sink, &id, player);
+        CHECK(list.count == 3 && g_xp_withheld == withheld + 1);  // paid
+        hk_quest_reward(out, nullptr, &player, nullptr, quest);
+        CHECK(paid == 750 && told.withheld == 0);
+        CHECK(t_experience_guard(7, player, nullptr, 0) == KILN_OK);
+        CHECK(t_experience_guard(7, player, &id, 1) == KILN_ERR_UNAVAILABLE);
+        world_reset();
+    }
+    {
+        // a part that is off with ids still held (the check alone, not the drop): nothing is withheld, the release clears
+        Block block;
+        Registry reg;
+        setup(block, reg);
+        xp_setup();
+        quest_setup();
+        CHECK(t_experience_guard(7, player, both, 2) == KILN_OK);
+        g_changes_ok = false;
+        list.count = 2;
+        hk_apply_player(nullptr, &sink, &id, player);
+        CHECK(list.count == 3);
+        hk_quest_reward(out, nullptr, &player, nullptr, quest);
+        CHECK(paid == 750 && told.withheld == 0);
+        CHECK(t_experience_guard(7, player, nullptr, 0) == KILN_OK && g_guard_count == 0);
+        // the per-player detour did not install: a release is accepted, ids are refused
+        g_changes_ok = true;
+        g_guard_hook_state = -1;
+        CHECK(t_experience_guard(7, player, nullptr, 0) == KILN_OK);
+        CHECK(t_experience_guard(7, player, &id, 1) == KILN_ERR_UNAVAILABLE);
+        g_guard_hook_state = 1;
+        world_reset();
+    }
+    g_quest_state = 0;
+}
+// kf-api-fixes: list_states gives each set id's type from the build's static objects (as info() reads it) and its "new"
+// markers; an id the target's objects do not have, or whose objects did not read, is KILN_KNOW_NONE with the reason.
+struct ListBlock { uint64_t capacity = 8; uintptr_t values = 0, bits = 0, keys = 0; uint8_t valid = 1; };
+struct ListReg { ListBlock* blocks; uint64_t count = 1; uint8_t single = 0; ListBlock world; };
+struct StaticObject { uint32_t id; uint8_t type; };
+static const StaticObject kPlayerObjects[] = {{0x10, KILN_KNOW_BOOL}, {0x11, KILN_KNOW_COUNTER}, {0x12, KILN_KNOW_FLAGS}};
+static const StaticObject kWorldObjects[] = {{0x20, KILN_KNOW_COUNTER}};
+const uint8_t* find_in(const StaticObject* objects, size_t n, uint32_t id) {
+    if (id == 0x14) throw 1;  // the static map faults (a structured exception on Windows)
+    for (size_t i = 0; i < n; ++i)
+        if (objects[i].id == id) return reinterpret_cast<const uint8_t*>(&objects[i]);
+    return nullptr;
+}
+void list_states_types() {
+    Block unused;
+    Registry unused_reg;
+    setup(unused, unused_reg);
+    ListBlock player;
+    ListReg reg{&player, 1, 0, {}};
+    // the player's map: 0x10..0x14 set (0x11 with a "new" marker), 0x15 present with 0 (revoked: not listed)
+    uint64_t bits = 0b111111, values[8] = {1, 7 | (0x2ull << 32), 0b101, 1, 1, 0};
+    uint32_t keys[8] = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15};
+    player.values = reinterpret_cast<uintptr_t>(values);
+    player.bits = reinterpret_cast<uintptr_t>(&bits);
+    player.keys = reinterpret_cast<uintptr_t>(keys);
+    uint64_t wbits = 0b1, wvalues[8] = {3};
+    uint32_t wkeys[8] = {0x20};
+    reg.world.values = reinterpret_cast<uintptr_t>(wvalues);
+    reg.world.bits = reinterpret_cast<uintptr_t>(&wbits);
+    reg.world.keys = reinterpret_cast<uintptr_t>(wkeys);
+    L.single = offsetof(ListReg, single);
+    L.blocks = offsetof(ListReg, blocks);
+    L.world_map = offsetof(ListReg, world);
+    L.block_valid = offsetof(ListBlock, valid);
+    L.block_cap = offsetof(ListBlock, capacity);
+    L.block_values = offsetof(ListBlock, values);
+    L.block_bits = offsetof(ListBlock, bits);
+    L.block_keys = offsetof(ListBlock, keys);
+    L.stride = sizeof(ListBlock);
+    L.static_type = offsetof(StaticObject, type);
+    L.data_player_map = 0;
+    F.player_find = [](const void*, uint32_t id) { return find_in(kPlayerObjects, 3, id); };
+    F.world_find = [](const void*, uint32_t id) { return find_in(kWorldObjects, 1, id); };
+    g_w.reg = reinterpret_cast<uintptr_t>(&reg);
+    g_reg_any = reinterpret_cast<uintptr_t>(&reg);
+    g_res_any = reinterpret_cast<uintptr_t>(&reg);
+    CHECK(kTable.header.size >= offsetof(KilnKnowledgeApi, list_states) + sizeof(void*) && kTable.list_states == &t_list_states);
+    KilnKnowledgeListState out[8] = {};
+    uint32_t n = 0;
+    CHECK(t_list_states(1, out, 8, &n) == KILN_OK && n == 5);
+    CHECK(out[0].id == 0x10 && out[0].value == 1 && out[0].type == KILN_KNOW_BOOL && out[0].type_reason == KILN_KNOW_TYPE_READ);
+    CHECK(out[1].id == 0x11 && out[1].value == 7 && out[1].type == KILN_KNOW_COUNTER && out[1].new_mask == 0x2);
+    CHECK(out[2].id == 0x12 && out[2].value == 0b101 && out[2].type == KILN_KNOW_FLAGS && out[2].new_mask == 0);
+    CHECK(out[3].id == 0x13 && out[3].type == KILN_KNOW_NONE && out[3].type_reason == KILN_KNOW_TYPE_NO_OBJECT);
+    CHECK(out[4].id == 0x14 && out[4].type == KILN_KNOW_NONE && out[4].type_reason == KILN_KNOW_TYPE_UNREAD);
+    // the same count as list(), and BUFFER_TOO_SMALL with the first cap written when more are set
+    KilnKnowledgeEntry plain[8] = {};
+    uint32_t m = 0;
+    CHECK(t_list(1, plain, 8, &m) == KILN_OK && m == n && plain[1].id == 0x11 && plain[1].value == 7);
+    KilnKnowledgeListState two[2] = {};
+    CHECK(t_list_states(1, two, 2, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 5 && two[1].type == KILN_KNOW_COUNTER);
+    CHECK(t_list_states(1, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 5);
+    // the world's map reads the world's objects
+    CHECK(t_list_states(0, out, 8, &n) == KILN_OK && n == 1 && out[0].id == 0x20 && out[0].value == 3 &&
+          out[0].type == KILN_KNOW_COUNTER && out[0].type_reason == KILN_KNOW_TYPE_READ);
+    // no static objects to read (the world's resource is not found yet): every type unread, the values still listed
+    g_res_any = 0;
+    CHECK(t_list_states(1, out, 8, &n) == KILN_OK && n == 5 && out[0].type == KILN_KNOW_NONE &&
+          out[0].type_reason == KILN_KNOW_TYPE_UNREAD && out[0].value == 1);
+    // a player who is not in game, the wrong thread, bad arguments
+    player.valid = 0;
+    CHECK(t_list_states(1, out, 8, &n) == KILN_ERR_UNAVAILABLE);
+    player.valid = 1;
+    CHECK(t_list_states(1, nullptr, 8, &n) == KILN_ERR_INVALID_ARGUMENT && t_list_states(1, out, 8, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    api.on_tick_thread = [] { return false; };
+    CHECK(t_list_states(1, out, 8, &n) == KILN_ERR_WRONG_THREAD);
+    api.on_tick_thread = [] { return true; };
+    F.world_find = nullptr;
+    g_w.reg = 0;
+    world_reset();
+}
+// kf-api-fixes: experience_guard_ex says which refusal an UNAVAILABLE is (the journal not read yet is "not ready", apart
+// from the guard being off), and share_status.guard_ready says when ids are taken.
+void guard_refusals() {
+    Block block;
+    Registry reg;
+    setup(block, reg);
+    const uint32_t id = 0x99, quest = 0x77;
+    uint32_t why = 99;
+    KilnKnowledgeShareStatus st{};
+    auto status = [&] {
+        st = {};
+        st.size = sizeof st;
+        return t_share_status(&st) == KILN_OK;
+    };
+    CHECK(kTable.header.size >= offsetof(KilnKnowledgeApi, experience_guard_ex) + sizeof(void*) &&
+          kTable.experience_guard_ex == &t_experience_guard_ex);
+    // quest rewards not guarded here and the journal not read: every id is "not ready", not "off"
+    g_quest_state = 0;
+    cat_ready = false;
+    CHECK(status() && st.size == 232 && st.guard == 1 && st.quest_guard == 0 && st.guard_ready == 0);
+    CHECK(t_experience_guard_ex(7, 1, &id, 1, &why) == KILN_ERR_UNAVAILABLE && why == KILN_KNOW_GUARD_NOT_READY &&
+          g_guard_count == 0);
+    CHECK(t_experience_guard(7, 1, &id, 1) == KILN_ERR_UNAVAILABLE);  // the same answer, without saying which
+    // the journal read: ready; ids are held, a quest's own entry id is refused for good
+    cat_ready = true;
+    CHECK(status() && st.guard_ready == 1);
+    CHECK(t_experience_guard_ex(7, 1, &id, 1, &why) == KILN_OK && why == KILN_KNOW_GUARD_OK && g_guard_count == 1);
+    CHECK(t_experience_guard_ex(7, 1, &quest, 1, &why) == KILN_ERR_UNAVAILABLE && why == KILN_KNOW_GUARD_QUEST_REWARD);
+    // the player is not in game
+    block.valid = 0;
+    CHECK(t_experience_guard_ex(7, 1, &id, 1, &why) == KILN_ERR_UNAVAILABLE && why == KILN_KNOW_GUARD_NOT_IN_GAME);
+    block.valid = 1;
+    // quest rewards guarded: ready without the journal
+    g_quest_state = 1;
+    cat_ready = false;
+    CHECK(status() && st.quest_guard == 1 && st.guard_ready == 1);
+    CHECK(t_experience_guard_ex(7, 1, &quest, 1, &why) == KILN_OK && why == KILN_KNOW_GUARD_OK);
+    // the guard off: never ready, "off"; a release is still taken; out_refusal may be null
+    g_xp_ok = false;
+    CHECK(status() && st.guard == 0 && st.guard_ready == 0);
+    CHECK(t_experience_guard_ex(7, 1, &id, 1, &why) == KILN_ERR_UNAVAILABLE && why == KILN_KNOW_GUARD_OFF);
+    CHECK(t_experience_guard_ex(7, 1, nullptr, 0, &why) == KILN_OK && why == KILN_KNOW_GUARD_OK);
+    CHECK(t_experience_guard_ex(7, 1, &id, 1, nullptr) == KILN_ERR_UNAVAILABLE);
+    // other results say nothing about a refusal
+    CHECK(t_experience_guard_ex(7, 0, &id, 1, &why) == KILN_ERR_INVALID_ARGUMENT && why == KILN_KNOW_GUARD_OK);
+    // a status asked for at the size before 0.2.0-dev.32.14 gets 224 bytes, nothing after them
+    KilnKnowledgeShareStatus old{};
+    old.size = 224;
+    old.guard_ready = 7;
+    CHECK(t_share_status(&old) == KILN_OK && old.size == 224 && old.guard_ready == 7);
+    g_xp_ok = true;
+    g_quest_state = 0;
+    cat_ready = true;
+    world_reset();
+}
 int main() {
     xp_bounds_and_refusal();
     owner_cleanup();
@@ -333,6 +570,9 @@ int main() {
     left_before_first_shadow();
     admission_world_lifetime();
     quest_rewards_guarded();
+    guard_after_faults();
+    list_states_types();
+    guard_refusals();
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

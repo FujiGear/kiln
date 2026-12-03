@@ -1,1 +1,31 @@
 #nullable enable
+Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardOutcome.Held = 0 -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardOutcome.NotReady = 1 -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardOutcome.PlayerNotInGame = 2 -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardOutcome.QuestRewardsUnavailable = 4 -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardOutcome.Unavailable = 3 -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardResult
+Kiln.KnowledgeGuardResult.<Clone>$() -> Kiln.KnowledgeGuardResult!
+Kiln.KnowledgeGuardResult.Deconstruct(out Kiln.EntityId Player, out Kiln.KnowledgeGuardOutcome Outcome, out string! Reason) -> void
+Kiln.KnowledgeGuardResult.Equals(Kiln.KnowledgeGuardResult? other) -> bool
+Kiln.KnowledgeGuardResult.KnowledgeGuardResult(Kiln.EntityId Player, Kiln.KnowledgeGuardOutcome Outcome, string! Reason) -> void
+Kiln.KnowledgeGuardResult.Ok.get -> bool
+Kiln.KnowledgeGuardResult.Outcome.get -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardResult.Outcome.init -> void
+Kiln.KnowledgeGuardResult.Player.get -> Kiln.EntityId
+Kiln.KnowledgeGuardResult.Player.init -> void
+Kiln.KnowledgeGuardResult.Reason.get -> string!
+Kiln.KnowledgeGuardResult.Reason.init -> void
+Kiln.KnowledgeScope.TryWithholdExperience(System.Collections.Generic.IReadOnlyCollection<uint>! ids) -> Kiln.KnowledgeGuardResult!
+Kiln.KnowledgeShareStatus.GuardReady.get -> bool
+Kiln.KnowledgeShareStatus.GuardReady.init -> void
+Kiln.KnowledgeState.TypeReason.get -> string!
+Kiln.KnowledgeState.TypeReason.init -> void
+Kiln.KnowledgeType.Unknown = 254 -> Kiln.KnowledgeType
+override Kiln.KnowledgeGuardResult.Equals(object? obj) -> bool
+override Kiln.KnowledgeGuardResult.GetHashCode() -> int
+override Kiln.KnowledgeGuardResult.ToString() -> string!
+static Kiln.Knowledge.WhenGuardReady(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.KnowledgeShareStatus?>!
+static Kiln.KnowledgeGuardResult.operator !=(Kiln.KnowledgeGuardResult? left, Kiln.KnowledgeGuardResult? right) -> bool
+static Kiln.KnowledgeGuardResult.operator ==(Kiln.KnowledgeGuardResult? left, Kiln.KnowledgeGuardResult? right) -> bool

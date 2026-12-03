@@ -16,6 +16,10 @@ public enum KnowledgeType : byte
     Counter = 1,
     /// <summary>A bit mask; each flag is set on its own (pickup / use / inspect of an item, ...).</summary>
     Flags = 2,
+    /// <summary>The type of an id that is set could not be read: <see cref="KnowledgeState.TypeReason"/> says why (a map
+    /// can hold an id this game build has no object for, from an older save). Kiln's own value, never the game's: a
+    /// listed id is never <see cref="None"/>. Since 0.2.0-dev.32.14.</summary>
+    Unknown = 0xfe,
     /// <summary>No such object.</summary>
     None = 0xff,
 }
@@ -125,11 +129,24 @@ public readonly record struct KnowledgeInfo(uint Id, KnowledgeObjectFlags Flags,
 /// <param name="Value">Bool 0/1, Counter n, Flags mask; 0 = not set.</param>
 /// <param name="Present">The map has an entry (it can hold 0 after a revoke).</param>
 /// <param name="Id">The knowledge id.</param>
-/// <param name="Type">The object's type in this target.</param>
+/// <param name="Type">The object's type in this target (Bool, Counter or Flags, from the game build's objects as
+/// <see cref="Knowledge.Info"/> and <see cref="Knowledge.Objects"/> read them); <see cref="KnowledgeType.Unknown"/> when it
+/// could not be read (<see cref="TypeReason"/> says why).</param>
 /// <param name="NewMask">The game's "new" markers (bits 32 to 39 of the state); 0xff for an id without an entry.</param>
 /// <param name="Step">The server-world step of the read.</param>
 public readonly record struct KnowledgeState(EntityId Target, uint Id, uint Value, KnowledgeType Type, bool Present, byte NewMask, ulong Step)
 {
+    private readonly string? _typeReason;
+
+    /// <summary>Why <see cref="Type"/> is <see cref="KnowledgeType.Unknown"/> (this game build has no object of this target
+    /// with the id, its objects did not read, or kiln.knowledge is older); empty when the type was read. Never null. Since
+    /// 0.2.0-dev.32.14.</summary>
+    public string TypeReason
+    {
+        get => _typeReason ?? "";
+        init => _typeReason = string.IsNullOrEmpty(value) ? null : value;  // "" and null alike: one state equals another
+    }
+
     /// <summary>True when the value is not 0.</summary>
     public bool IsSet => Value != 0;
     /// <summary>For a Flags object: true when flag number <paramref name="flag"/> (0 to 31) is set.</summary>
@@ -303,7 +320,8 @@ public sealed partial class KnowledgeScope
     [RequiresCapability("kiln.knowledge")]
     public bool Has(string name) => Knowledge.Has(Target, name);
 
-    /// <summary>Every set id of this target (tick thread).</summary>
+    /// <summary>Every set id of this target, each with its object's type (<see cref="KnowledgeState.Type"/>; Unknown with
+    /// <see cref="KnowledgeState.TypeReason"/> when it could not be read) and "new" markers (tick thread).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.knowledge")]
     public IReadOnlyList<KnowledgeState> List() => Knowledge.List(Target);
@@ -458,13 +476,48 @@ public static unsafe partial class Knowledge
         return Query(target, q, target.IsNone ? KnowledgeMode.Shared : KnowledgeMode.Player);
     }
 
-    /// <summary>Every set id of a target (tick thread).</summary>
+    /// <summary>Every set id of a target (tick thread), each with its object's type (Bool, Counter or Flags, from the same
+    /// per-build objects as <see cref="Info"/> and <see cref="Objects"/>) and its "new" markers. An id whose type could not
+    /// be read is <see cref="KnowledgeType.Unknown"/> with <see cref="KnowledgeState.TypeReason"/>, never
+    /// <see cref="KnowledgeType.None"/>. Throws <see cref="NotSupportedException"/> when the player is not in game.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.knowledge")]
     public static IReadOnlyList<KnowledgeState> List(EntityId target)
     {
         var t = KnowledgeNative.Require(nameof(List));
         Services.RequireTickThread("Knowledge.List");
+        var lists = KnowledgeNative.Lists(t);
+        if (lists == null || lists->ListStates == null) return ListUntyped(t, target);
+        var buf = new KnowledgeNative.ListState[2048];
+        while (true)
+        {
+            uint n = 0;
+            int rc;
+            fixed (KnowledgeNative.ListState* p = buf) rc = lists->ListStates(target.Value, p, (uint)buf.Length, &n);
+            if (rc == KnowledgeNative.BufferTooSmall && n > buf.Length)
+            {
+                buf = new KnowledgeNative.ListState[n + 256];
+                continue;
+            }
+            KnowledgeNative.Check(rc, nameof(List));
+            var step = ServiceTick.Step;
+            var list = new List<KnowledgeState>((int)n);
+            for (var i = 0; i < n; i++)
+            {
+                var e = buf[i];
+                var known = e.TypeReason == KnowledgeNative.TypeRead && e.Type != (byte)KnowledgeType.None;
+                list.Add(new KnowledgeState(target, e.Id, e.Value, known ? (KnowledgeType)e.Type : KnowledgeType.Unknown, true, e.NewMask, step)
+                {
+                    TypeReason = known ? "" : TypeNotRead(target, e.Id, e.TypeReason),
+                });
+            }
+            return list;
+        }
+    }
+
+    // kiln.knowledge before 0.2.0-dev.32.14: list() gives ids and values only
+    private static IReadOnlyList<KnowledgeState> ListUntyped(KnowledgeNative.Table* t, EntityId target)
+    {
         var buf = new KnowledgeNative.Entry[2048];
         while (true)
         {
@@ -477,12 +530,18 @@ public static unsafe partial class Knowledge
                 continue;
             }
             KnowledgeNative.Check(rc, nameof(List));
+            const string why = "this kiln.knowledge is older than 0.2.0-dev.32.14: its list has no types (Knowledge.Info(id) has them)";
             var list = new List<KnowledgeState>((int)n);
             for (var i = 0; i < n; i++)
-                list.Add(new KnowledgeState(target, buf[i].Id, buf[i].Value, KnowledgeType.None, true, 0, ServiceTick.Step));
+                list.Add(new KnowledgeState(target, buf[i].Id, buf[i].Value, KnowledgeType.Unknown, true, 0, ServiceTick.Step) { TypeReason = why });
             return list;
         }
     }
+
+    private static string TypeNotRead(EntityId target, uint id, byte why) => why == KnowledgeNative.TypeNoObject
+        ? $"0x{id:x8} is set in the {(target.IsNone ? "world's" : "player's")} map, but this game build has no " +
+          $"{(target.IsNone ? "world" : "player")} object with that id (an id from an older save or another build)"
+        : $"the game's knowledge objects did not read for 0x{id:x8} (no world's data yet, or a read fault)";
 
     /// <summary>Evaluates a requirement with the game's evaluator (named queries, NPC / inventory / flame runtime queries
     /// included) for the world (<paramref name="target"/> 0; player queries throw <see cref="ArgumentException"/>) or a

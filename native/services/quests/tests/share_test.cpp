@@ -402,11 +402,12 @@ static void book() {
 
 int main() {
     static_assert(sizeof(KilnKnowledgeCatchUpRequest) == 32 && sizeof(KilnKnowledgeCatchUpStatus) == 200 &&
-                  sizeof(KilnKnowledgeShareStatus) == 224 && sizeof(KilnKnowledgeResult) == 184);
+                  sizeof(KilnKnowledgeShareStatus) == 232 && sizeof(KilnKnowledgeResult) == 184);
     // kf-quest-xp: the managed mirror (Kiln.Quests KnowledgeNative.ShareStatus) pins the same offsets
     static_assert(offsetof(KilnKnowledgeShareStatus, quest_guard) == 28 &&
                   offsetof(KilnKnowledgeShareStatus, experience_dropped) == 32 &&
-                  offsetof(KilnKnowledgeShareStatus, quest_experience_withheld) == 216);
+                  offsetof(KilnKnowledgeShareStatus, quest_experience_withheld) == 216 &&
+                  offsetof(KilnKnowledgeShareStatus, guard_ready) == 224);  // kf-api-fixes (0.2.0-dev.32.14)
     budget();
     plans();
     catch_up();
