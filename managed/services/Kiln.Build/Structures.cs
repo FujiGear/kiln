@@ -291,9 +291,27 @@ internal static class BuildStructures
     public static readonly StructureRunner Runner = new(Book, new GameWorld());
 
     // Kiln.Build's rows are reported at its first use (Build.Rows); this one with them, apart, so that it needs no line there.
-    internal static readonly ServiceCapRows Rows = new("kiln.build structures", static () =>
-        ServiceCaps.Static(Row, Needs.All(Capabilities.Is), CapabilityReason.ServiceMissing,
-            "data-pack structures need kiln.build's writes and save regions, kiln.saves and kiln.gamedata's pack sections", Needs));
+    // The first service tick can come before an input is decided: then the row is pending and decided again every 25 steps
+    // (Tick) until every input is, never kept off for an input that was only not there yet.
+    internal static readonly ServiceCapRows Rows = new("kiln.build structures", ReportRow);
+
+    private static int _rowDecided;  // 1 once the row is on or off for good
+
+    private static void ReportRow()
+    {
+        var state = StructureRow.Decide(Needs, Capabilities.Get);
+        if (state == StructureRowState.Waiting)
+        {
+            var waiting = Needs.Where(n => !Capabilities.Is(n));
+            ServiceCaps.Report(Row, CapabilityState.Pending, CapabilityReason.Session,
+                $"waiting for {string.Join(", ", waiting)} to be decided");
+            Volatile.Write(ref _rowDecided, 0);
+            return;
+        }
+        ServiceCaps.Static(Row, state == StructureRowState.On, CapabilityReason.ServiceMissing,
+            "data-pack structures need kiln.build's writes and save regions, kiln.saves and kiln.gamedata's pack sections", Needs);
+        Volatile.Write(ref _rowDecided, 1);
+    }
 
     public static void Require(string api)
     {
@@ -313,6 +331,7 @@ internal static class BuildStructures
 
     private static void Tick(ulong step)
     {
+        if (_triedOnce && step % 25 == 5 && Volatile.Read(ref _rowDecided) == 0) Rows.Refresh();
         if (!_registered && (step % 50 == 0 || !_triedOnce))
         {
             if (!_triedOnce) Rows.Ensure();  // in kiln/state/capabilities.json from the start, not only after a first use

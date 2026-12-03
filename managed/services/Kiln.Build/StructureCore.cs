@@ -564,6 +564,36 @@ internal sealed class StructureRunner(StructureBook book, IStructureWorld world)
     }
 }
 
+/// <summary>How the row <c>build.structures</c> stands on its inputs.</summary>
+internal enum StructureRowState
+{
+    /// <summary>Every input is available.</summary>
+    On,
+    /// <summary>An input is off for good (unavailable for a reason a later tick does not change).</summary>
+    Off,
+    /// <summary>No input is off, and one is still pending or not reported yet: decide again on a later tick.</summary>
+    Waiting,
+}
+
+/// <summary>Decides the row <c>build.structures</c> from its inputs (Structures.cs reports it).</summary>
+internal static class StructureRow
+{
+    /// <summary>Off as soon as one input is unavailable with a reason (not <see cref="CapabilityReason.Unknown"/>, which
+    /// only means "no row yet"); waiting while one is pending or has no row; on when all are available.</summary>
+    public static StructureRowState Decide(IEnumerable<string> needs, Func<string, Capability> get)
+    {
+        var waiting = false;
+        foreach (var n in needs)
+        {
+            var c = get(n);
+            if (c.State == CapabilityState.Available) continue;
+            if (c.State == CapabilityState.Pending || c.Reason == CapabilityReason.Unknown) waiting = true;
+            else return StructureRowState.Off;
+        }
+        return waiting ? StructureRowState.Waiting : StructureRowState.On;
+    }
+}
+
 /// <summary>Formats for the /structure command.</summary>
 internal static class StructureText
 {

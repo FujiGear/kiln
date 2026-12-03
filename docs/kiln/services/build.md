@@ -444,7 +444,8 @@ structure's mod.
 ### The row and its limits
 - `build.structures` (managed row, reported by Kiln.Build): on when `kiln.build`, `build.write`, `build.persist`,
   `kiln.saves` and `kiln.gamedata` are (the section reaches Kiln.Build through kiln.gamedata's pack sections, the
-  records live in WorldData). Off: `service-missing`, naming them; no `"once"` structure is placed at the start and the
+  records live in WorldData). Pending (`session`) while one of them is pending or not reported yet, decided again
+  every 25 steps until each is. Off: `service-missing`, naming them; no `"once"` structure is placed at the start and the
   members throw. It turns nothing else on or off.
 - Kiln.Content starts Kiln.Build for a data-only mod that has a `"structures"` section, as it does for `creatures`
   ([gamedata](gamedata.md#pack-sections-of-other-services)).
