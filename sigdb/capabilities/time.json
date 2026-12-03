@@ -5,7 +5,8 @@
     "kiln.time": {
       "kind": "service",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "kiln.time",
       "class": 4,
@@ -99,7 +100,7 @@
         "native/services/time/time.cpp:1812-1881"
       ],
       "confidence": "checked",
-      "note": "kiln.time is off without time.read (SetTimeOfDay, GetGameTime, GameTimeToTod and the daytime offsets). Server sigdb only; the Gate's worldState hub (world_state.cpp) knows no game memory."
+      "note": "kiln.time is off without time.read (SetTimeOfDay, GetGameTime, GameTimeToTod and the daytime offsets). Client sigdb composes the server time definitions too; the Gate's worldState hub (world_state.cpp) knows no game memory."
     },
     "time.client": {
       "kind": "managed-row",
@@ -111,7 +112,8 @@
       "inputs": {
         "capabilities": [
           "kiln.time",
-          "time.read"
+          "time.read",
+          "world.lifecycle"
         ],
         "constants": [
           "time/daytime.tod",
@@ -131,12 +133,12 @@
         "ClientTime.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Time/ClientTime.cs:151-169",
-        "native/services/time/time.cpp:1747-1773",
-        "native/services/time/time.cpp:434-464"
+        "managed/services/Kiln.Time/ClientTime.cs:144-162",
+        "native/services/time/time.cpp:1755-1783",
+        "native/services/time/time.cpp:434-465"
       ],
       "confidence": "checked",
-      "note": "since 0.2.0-dev.32.12: the game client's own clock, the client world's g38_daytime::Daytime singleton, copied under SEH at the end of each client-world step (kiln.time v4 client_get); reads only. Pending on a game client without a client world or before its clock has a day phase; unavailable on a dedicated server (wrong side) and with a kiln.time older than v4. Static evidence: tools/sigport/tests/test_client_reads.py; not run in a client."
+      "note": "since 0.2.0-dev.32.12: the game client's own clock, the client world's g38_daytime::Daytime singleton, copied under SEH at the end of each client-world step (kiln.time v4 client_get); reads only. Pending on a game client without a client world or before its clock has a day phase; unavailable on a dedicated server (wrong side) and with a kiln.time older than v4. Static evidence: tools/sigport/tests/test_client_reads.py; not run in a client. Requires the installed world.lifecycle destroy hook; otherwise no clock is published and client_get drops any old copy. ClientTime.Available is a current-clock guard, not installed-service support."
     },
     "time.read": {
       "kind": "sigdb-feature",

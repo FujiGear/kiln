@@ -284,6 +284,12 @@ void client_clock_tests() {
     d.set(12.0, 6.0, 18.0, 1800, 720, NAN, 1, 1);
     check(client_clock_of(d.b, sizeof d.b, d.f, 1, &keep) != nullptr, "a speed that is not a number: refused");
     d.set(12.0, 6.0, 18.0, 1800, 720, 1.0f, 1, 1);
+    d.put64(d.f.day_length, INT64_MAX);
+    d.put64(d.f.night_length, 1);
+    check(!client_clock_of(d.b, sizeof d.b, d.f, 1, &s), "positive lengths need no overflowing signed sum");
+    d.set(12.0, 6.0, 18.0, 1800, 720, 1.0f, 2, 1);
+    check(client_clock_of(d.b, sizeof d.b, d.f, 1, &s) != nullptr, "a non-boolean day flag is refused");
+    d.set(12.0, 6.0, 18.0, 1800, 720, 1.0f, 1, 1);
     FakeDaytime far;
     far.f.is_day = 0x70;  // a layout that reaches past the copied object
     check(client_clock_of(d.b, sizeof d.b, far.f, 1, &keep) != nullptr && keep.hours == 5.0,
@@ -305,6 +311,11 @@ void client_clock_tests() {
     c.skip("the client world's clock has no day phase yet");
     check(c.get(&out) == KILN_OK && out.hours == 19.5 && out.step == 42,
           "a step without a good read keeps the last good one of the same world");
+    check(c.get(&out, false) == KILN_ERR_UNAVAILABLE && std::strstr(out.detail, "world.lifecycle"),
+          "losing the destroy hook invalidates an already published clock");
+    check(c.get(&out) == KILN_ERR_UNAVAILABLE, "restoring lifecycle cannot resurrect the old copy");
+    c.publish(fresh);
+    check(c.get(&out) == KILN_OK, "after recovery a new good read can publish again");
     c.clear("the client world stopped");
     check(c.get(&out) == KILN_ERR_UNAVAILABLE && std::strstr(out.detail, "stopped"), "a stopped client world takes its clock along");
     c.skip("no g38_daytime::Daytime in the client world");
@@ -318,6 +329,33 @@ void client_clock_tests() {
     KilnTimeClientState small{};
     small.size = 8;
     check(c.get(&small) == KILN_ERR_INVALID_ARGUMENT, "a record smaller than v4's: invalid argument");
+    struct { KilnTimeClientState state; uint64_t tail; } extended{};
+    extended.state.size = sizeof extended;
+    extended.tail = UINT64_MAX;
+    check(c.get(&extended.state) == KILN_ERR_UNAVAILABLE && extended.state.size == sizeof(KilnTimeClientState) &&
+              extended.tail == UINT64_MAX, "a larger caller keeps its tail and learns the written prefix size");
+
+    ClientClock concurrent;
+    std::atomic<bool> done{false};
+    std::thread writer([&] {
+        for (uint32_t i = 1; i <= 20'000; ++i) {
+            KilnTimeClientState next{};
+            next.size = sizeof next;
+            next.step = next.change_counter = i;
+            next.hours = next.day_length_s = static_cast<double>(i);
+            concurrent.publish(next);
+        }
+        done.store(true);
+    });
+    bool torn = false;
+    do {
+        out.size = sizeof out;
+        if (concurrent.get(&out) == KILN_OK && (out.hours != out.step || out.day_length_s != out.step ||
+                                               out.change_counter != out.step)) torn = true;
+    } while (!done.load());
+    writer.join();
+    check(!torn && concurrent.get(&out) == KILN_OK && out.step == 20'000,
+          "concurrent client reads observe one whole snapshot, never mixed fields");
 }
 }
 int main() {

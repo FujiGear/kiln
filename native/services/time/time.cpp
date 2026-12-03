@@ -446,8 +446,9 @@ const char* client_clock_of(const uint8_t* bytes, size_t n, const ClientClockFie
     std::memcpy(&counter, bytes + f.counter, 4);
     if (day < 0 || night > kClientDayNs || day >= night) return "the client world's clock has no day phase yet";
     if (tod < 0 || tod >= kClientDayNs) return "the client world's time of day is outside 0..24 h";
-    if (dl < 0 || nl < 0 || dl + nl <= 0) return "the client world's clock has no day and night lengths yet";
+    if (dl < 0 || nl < 0 || (dl == 0 && nl == 0)) return "the client world's clock has no day and night lengths yet";
     if (!std::isfinite(scale) || scale < 0.0f) return "the client world's clock speed is not a speed";
+    if (bytes[f.is_day] > 1) return "the client world's day phase flag is not a boolean";
     KilnTimeClientState s{};
     s.size = sizeof s;
     s.is_day = bytes[f.is_day] ? 1 : 0;
@@ -482,13 +483,15 @@ public:
     }
     void clear(const char* why) {
         std::lock_guard lock(mu_);
-        have_ = false;
-        last_ = KilnTimeClientState{};
-        std::snprintf(why_, sizeof why_, "%s", why);
+        clear_locked(why);
     }
-    KilnResult get(KilnTimeClientState* out) {
+    KilnResult get(KilnTimeClientState* out, bool lifecycle = true) {
         if (!out || out->size < sizeof(KilnTimeClientState)) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard lock(mu_);
+        // The destroy hook can fault after a good copy. Without it, a stopped world is indistinguishable from a
+        // running one between steps: never let that old copy become a current clock (even after the hook recovers).
+        if (game_client_.load() && !lifecycle)
+            clear_locked("world.lifecycle unavailable: cannot follow the client world's lifetime");
         if (have_) {
             *out = last_;
             out->game_client = game_client_.load();
@@ -502,6 +505,11 @@ public:
     }
 
 private:
+    void clear_locked(const char* why) {
+        have_ = false;
+        last_ = KilnTimeClientState{};
+        std::snprintf(why_, sizeof why_, "%s", why);
+    }
     std::atomic<uint8_t> game_client_{1};
     std::mutex mu_;
     KilnTimeClientState last_{};
@@ -1746,7 +1754,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
 // the game's own client_update_daytime wrote it inside the step.
 void KILN_CALL on_client_post(const KilnTickInfo* tick, void*) {
     const uintptr_t world = g_api->world(KILN_WORLD_CLIENT);
-    if (!world) return g_client_clock.skip("no client world (the main menu, or loading)");
+    if (!world) return g_client_clock.clear("no client world (the main menu, or loading)");
     const uintptr_t d = g_api->singleton(world, KilnStr{"g38_daytime::Daytime", 20});
     if (!d) return g_client_clock.skip("the client world has no g38_daytime::Daytime (yet)");
     uint8_t bytes[256];
@@ -1770,7 +1778,9 @@ void KILN_CALL on_client_post(const KilnTickInfo* tick, void*) {
     }
 }
 
-KilnResult KILN_CALL client_get(KilnTimeClientState* out) { return g_client_clock.get(out); }
+KilnResult KILN_CALL client_get(KilnTimeClientState* out) {
+    return g_client_clock.get(out, g_api->feature(KilnStr{"world.lifecycle", sizeof("world.lifecycle") - 1}));
+}
 
 const KilnTimeApi kTable = {{sizeof(KilnTimeApi), KILN_TIME_VERSION}, &get, &set_time_of_day, &reset_weather,
                             &set_time_scale, &time_scale_hold, &weather_table, &weather_layers, &weather_set,
@@ -1864,7 +1874,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         g_can_probe = hook(g_info_hook, send_info, &hk_send_server_info, "SendServerInfo", "time/SendServerInfo");
 
     KilnHandle h = 0;
-    api->subscribe_world(owner, &on_world, nullptr, &h);
+    const bool world_events = api->subscribe_world(owner, &on_world, nullptr, &h) == KILN_OK;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     // v4: the game client's own clock (the same time/daytime.* offsets time.read resolved above)
     g_client_fields = ClientClockFields{D.tod, D.day_start, D.night_start, D.day_length, D.night_length, D.scale, D.is_day,
@@ -1872,6 +1882,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_client_clock.set_game_client(api->side() == KILN_SIDE_CLIENT);
     if (api->side() != KILN_SIDE_CLIENT) {
         g_client_clock.clear("not a game client: a dedicated server has no client world (read Time.State there)");
+    } else if (!feat("world.lifecycle")) {
+        g_client_clock.clear("world.lifecycle unavailable: cannot follow the client world's lifetime");
+    } else if (!world_events) {
+        g_client_clock.clear("kiln.time could not follow the client world's lifetime");
     } else if (api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &on_client_post, nullptr, &h) != KILN_OK) {
         g_client_clock.clear("kiln.time could not follow the client world's steps");
         logf(KILN_LOG_WARN, "time: could not subscribe to client-world steps: the client's clock (client_get) is unavailable");

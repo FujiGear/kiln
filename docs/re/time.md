@@ -188,7 +188,10 @@ of day the player sees.
   the server (scale `+0x20`, counter `+0x24`, day start `+0x28`, night start `+0x30`, day length `+0x38`, night length
   `+0x40`, time of day `+0x48`, is_day `+0x58`): no new sigdb names. Kiln finds the object through the core's
   `singleton(world(KILN_WORLD_CLIENT), "g38_daytime::Daytime")` at the end of each client-world step (main thread), copies
-  the bytes under SEH and refuses a copy that is no clock (no day phase yet, a time of day outside 0..24 h, no lengths).
+  the bytes under SEH and refuses a copy that is no clock (no day phase yet, a time of day outside 0..24 h, no lengths,
+  an invalid speed or a non-boolean day flag). The snapshot is mutex-protected. `world.lifecycle` must be installed:
+  STARTED and STOPPING clear the old copy, and `client_get` invalidates it if that hook later becomes unavailable.
+  This is clock readiness, not the client's gameplay/area-loaded latch; a clock can be valid during loading.
 - Greeneye's Radiance (MIT, Copyright (c) 2026 Greeneye0) reads the same fields through a pointer to the Daytime that
   the game client holds (game client `+0x466ff0` on its 2026-11-04 build, moved with the client's player handle) with the
   same three offsets (sunrise `+0x28`, sunset `+0x30`, now `+0x48`); Kiln needs no game client pointer for it.

@@ -194,7 +194,7 @@ public sealed unsafe class ClientTimeTests : FakeTableTest
     {
         Serve(4);
         (_rc, _gameClient, _detail) = (3, 1, "no client world (the main menu, or loading)");
-        Assert.True(ClientTime.Available);
+        Assert.False(ClientTime.Available);  // a guard of time.client must not admit State in the menu
         Assert.False(ClientTime.TryGetState(out _));
         Assert.Equal(_detail, ClientTime.WhyNot());
         StartRows(typeof(Time).Assembly);
@@ -205,7 +205,46 @@ public sealed unsafe class ClientTimeTests : FakeTableTest
         Assert.Contains("main menu", e.Message);
         _rc = 0;  // a client world's clock has a day phase now
         TimeCaps.Rows.Refresh();
+        Assert.True(ClientTime.Available);
         Assert.True(Capabilities.Is("time.client"), Capabilities.Why("time.client"));
+        (_rc, _detail) = (3, "the client world stopped");
+        Assert.False(ClientTime.Available);
+        Assert.False(ClientTime.TryGetState(out _));
+        TimeCaps.Rows.Refresh();
+        Assert.Equal(CapabilityState.Pending, Capabilities.Get("time.client").State);
+        Assert.Contains("stopped", ClientTime.WhyNot());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_short_v4_table_or_missing_slot_is_an_older_service(bool shortTable)
+    {
+        Serve(shortTable ? 3 : 4);
+        var t = (byte*)Backend.Tables["kiln.time"];
+        ((ServiceHeader*)t)->Version = 4;
+        if (!shortTable) *(nint*)(t + sizeof(ServiceHeader) + 13 * sizeof(nint)) = 0;
+        Assert.False(ClientTime.Available);
+        Assert.False(ClientTime.TryGetState(out _));
+        Assert.Equal("kiln.time has no client clock (an older Kiln)", ClientTime.WhyNot());
+        StartRows(typeof(Time).Assembly);
+        Assert.Equal(CapabilityReason.ServiceOlder, Capabilities.Get("time.client").Reason);
+        AssertUnavailable("time.client", () => _ = ClientTime.State);
+    }
+
+    [Fact]
+    public void Missing_lifecycle_is_unavailable_not_pending_even_with_a_v4_table()
+    {
+        Serve(4);
+        (_rc, _gameClient, _detail) = (3, 1, "world.lifecycle unavailable: cannot follow the client world's lifetime");
+        ServiceCaps.Report("world.lifecycle", CapabilityState.Unavailable, CapabilityReason.SymbolMissing, "WorldDestroy missing");
+        StartRows(typeof(Time).Assembly);
+        Assert.False(ClientTime.Available);
+        Assert.False(ClientTime.TryGetState(out _));
+        var row = Capabilities.Get("time.client");
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.SymbolMissing), (row.State, row.Reason));
+        Assert.Contains("needs world.lifecycle", row.ReasonText);
+        Assert.Equal(_detail, ClientTime.WhyNot());
     }
 
     [Fact]

@@ -188,16 +188,21 @@ else Log.Info($"no client clock: {ClientTime.WhyNot()}");   // main menu, loadin
   `DayLength`, `NightLength` (the server's settings, as the client has them), `TimeScale` (faster while the server's
   players sleep), `ChangeCounter`, `Step` (the client-world step at whose end it was read), `Clock` ("HH:mm").
 - **When.** A clock is there once a client world runs and its clock has a day phase: a joined client, and a game that
-  hosts its own world (its client world keeps a copy of the host's clock). Not in the main menu, not while loading, never
-  on a dedicated server (read `Time.State` there). A copy is taken at the end of each client step on the game's main
-  thread; the reads answer from it on any thread.
+  hosts its own world (its client world keeps a copy of the host's clock). No clock before that first valid step or
+  after leaving the world, and never on a dedicated server (read `Time.State` there). This is clock readiness, not the
+  client's gameplay/area-loaded latch: a clock can become valid during loading. A copy is taken at the end of each
+  client step on the game's main thread; readers get one coherent, mutex-protected snapshot on any thread.
+  `world.lifecycle` must resolve so leaving the world invalidates that copy; otherwise only this client read is off.
 - **Capability** `time.client` (Kiln.Time's managed row): available while there is a clock; pending on a game client
-  without one (the reason says which: no client world, no day phase yet); unavailable on a dedicated server (wrong side)
-  and with a kiln.time older than v4. `ClientTime.Available`: this process can have one (a game client with kiln.time v4).
+  without one (the reason says which: no client world, no day phase yet); unavailable on a dedicated server (wrong side),
+  with a kiln.time older than v4, and without `world.lifecycle`. `ClientTime.Available` means there is a readable clock
+  **now**, not merely that kiln.time v4 is installed. It is an analyzer-recognized guard for `time.client`; use
+  `TryGetState` when the availability check and read should be one operation.
 - **Errors.** `ClientTime.State` throws `KilnUnavailableException` naming `time.client` when there is no clock now, with
   `WhyNot()`'s text; `TryGetState` and `WhyNot()` never throw. A Daytime that is not a clock yet (all zeros before the
   first step or the first sync, a day phase that does not start before it ends, no day and night lengths, a time of day
-  outside 0..24) is refused, never guessed; the previous good read of the same client world stays.
+  outside 0..24, a non-boolean day flag or an invalid speed) is refused, never guessed; the previous good read of the
+  same client world stays, with its original `Step`. Starting or leaving a client world clears it.
 - C: `KilnTimeApi.client_get(KilnTimeClientState*)` (v4: check `header.size >= offsetof(KilnTimeApi, client_get) +
   sizeof(void*)`; set `out->size = sizeof *out` first). `KILN_ERR_UNAVAILABLE` with `out->detail` saying why and
   `out->game_client` 0 on a dedicated server; any thread.

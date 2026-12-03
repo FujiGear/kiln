@@ -28,7 +28,9 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   server, a vanilla one too): `ClientTime.TryGetState(out ClientDayTime c)` (`c.Hours`, `c.IsDay`, `c.DayStart`,
   `c.NightStart`, `c.DayLength`, `c.TimeScale`, `c.Clock`), `ClientTime.State` (throws naming `time.client`),
   `ClientTime.WhyNot()`. Any thread; read-only; the HUD's clock (the client world's Daytime, copied each client step).
-  Capability `time.client`: pending in the menu/loading, off on a dedicated server. Page: `docs/kiln/services/time.md`.
+  `ClientTime.Available` guards `time.client`: a clock is readable now, not a gameplay-ready/area-loaded signal.
+  Pending before the first valid client step or after leaving; off on a dedicated server or without `world.lifecycle`.
+  Page: `docs/kiln/services/time.md`.
 - Settings: `Settings.Get(name)`, `Settings.Set(name, value)`, `TrySet`, `Settings.All`.
 - Combat (dev.20+): `Attributes.Get(entity, GameAttribute.Stamina)` and `Set` / `Add` (also Mana, BodyHeat, Oxygen);
   check `Available`/read results. These use the game attribute path, on the tick thread.

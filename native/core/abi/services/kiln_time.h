@@ -249,8 +249,9 @@ typedef struct KilnTimeApi {
     /* The client world's clock as of the end of its last step with a good read (out->step; a step whose read was not a
      * clock keeps the one before it). Any thread. Set out->size first. KILN_OK: out holds the clock.
      * KILN_ERR_UNAVAILABLE: no clock of this client world yet, out->detail says why (not a game client; no client world:
-     * the main menu, loading; the clock holds no day phase yet; the client world has no Daytime) and the other fields
-     * are zero. KILN_ERR_INVALID_ARGUMENT: out is null or out->size is smaller than v4's. */
+     * the main menu, loading; the clock holds no day phase yet; the client world has no Daytime; world.lifecycle is
+     * unavailable). game_client still reports the process side; the clock fields are zero. Starting or leaving a client
+     * world clears the copy. KILN_ERR_INVALID_ARGUMENT: out is null or out->size is smaller than v4's. */
     KilnResult(KILN_CALL* client_get)(KilnTimeClientState* out);
 } KilnTimeApi;
 

@@ -17,7 +17,7 @@ The catalog and dump checks need nothing. The exe checks run on the read-only co
 (paths separated by ':'; each is matched to its dump and catalog by SHA-256), and are skipped without it:
 
     KILN_CLIENT_READS_EXES=<client 26430625>:<client 27054636>:<client 27063612>:<server 26430253>:<server 27054986> \\
-        python3 -I -m unittest tools/sigport/tests/test_client_reads.py
+        python3 -I tools/sigport/tests/test_client_reads.py
 """
 import hashlib
 import json
@@ -78,6 +78,21 @@ def enum_value(types, qn, name):
 
 class Catalogs(unittest.TestCase):
     """What needs no exe: the program catalogs and the reflection dumps."""
+
+    def test_client_clock_requires_a_leave_event_and_clears_a_missing_world(self):
+        source = (ROOT / "native/services/time/time.cpp").read_text()
+        startup = source.split('extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main', 1)[1]
+        self.assertTrue('feat("world.lifecycle")' in startup,
+                        "without world.lifecycle there is no STOPPING to invalidate the last clock in the menu")
+        hook = source.split('void KILN_CALL on_client_post(', 1)[1].split('KilnResult KILN_CALL client_get', 1)[0]
+        self.assertIn('if (!world) return g_client_clock.clear(', hook)
+        self.assertIn('world(KILN_WORLD_CLIENT)', hook)
+        self.assertNotIn('world(KILN_WORLD_SERVER)', hook)
+        getter = source.split('KilnResult KILN_CALL client_get(', 1)[1].split('const KilnTimeApi kTable', 1)[0]
+        self.assertIn('"world.lifecycle"', getter, "a destroy hook lost after publication must invalidate the clock too")
+        caps = json.loads((ROOT / "sigdb/capabilities/time.json").read_text())["capabilities"]
+        self.assertIn("world.lifecycle", caps["time.client"]["inputs"]["capabilities"])
+        self.assertIn("client", caps["kiln.time"]["sides"], "the client clock's native service must declare its client side")
 
     def test_every_client_world_writes_its_daytime_each_step_and_its_hud_reads_it(self):
         cats = catalogs("client")

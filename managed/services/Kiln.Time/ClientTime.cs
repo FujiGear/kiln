@@ -55,7 +55,7 @@ public readonly record struct ClientDayTime(
 /// and reads only; nothing is sent to the server. The server's clock itself is <see cref="Time"/> (server side), which can
 /// also change it.</para>
 /// <para><b>When.</b> There is a clock while a client world runs and its clock has a day phase: not in the main menu, not
-/// while loading, not on a dedicated server (<see cref="Capability"/> is off there for good, reason wrong side).
+/// before its first valid clock, not on a dedicated server (<see cref="Capability"/> is off there for good, reason wrong side).
 /// <see cref="TryGetState"/> and <see cref="WhyNot"/> never throw.</para>
 /// <para><b>Threads.</b> Any thread: every read answers from the copy of the client world's last step.</para>
 /// </remarks>
@@ -94,18 +94,11 @@ public static unsafe class ClientTime
     private static Table* _table;
     private static Table* T => _table != null ? _table : (_table = Services.Get<Table>(TimeCaps.Service, Version));
 
-    /// <summary>This kiln.time serves the client's clock and this process is a game client: a clock can be there (now
-    /// or once a client world runs). False on a dedicated server and with an older kiln.time. Since 0.2.0-dev.32.12.</summary>
-    [AnyThread]
-    public static bool Available
-    {
-        get
-        {
-            if (T == null || T->ClientGet == null) return false;
-            Read(out var s);
-            return s.GameClient != 0;
-        }
-    }
+    /// <summary>The client's clock is readable now (capability <c>time.client</c>), not merely supported by this Kiln.
+    /// False before its first valid step, after leaving the world, on a dedicated server, without world.lifecycle or with
+    /// an older kiln.time. This is not the client's gameplay/area-loaded latch. Since 0.2.0-dev.32.12.</summary>
+    [AnyThread, CapabilityGuard(Capability)]
+    public static bool Available => Read(out _) == Ok;
 
     /// <summary>The client's clock now. Since 0.2.0-dev.32.12.</summary>
     /// <exception cref="KilnUnavailableException">There is no client clock here now (<see cref="Capability"/>; the
@@ -165,7 +158,7 @@ public static unsafe class ClientTime
             return;
         }
         ServiceCaps.Session(Capability, rc == Ok, rc == Ok ? "" : Text(s) is { Length: > 0 } t ? t : "no client clock yet",
-            TimeCaps.Service, "time.read");
+            TimeCaps.Service, "time.read", "world.lifecycle");
     }
 
     private static int Read(out NativeState s)
