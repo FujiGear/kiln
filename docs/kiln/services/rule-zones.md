@@ -96,8 +96,8 @@ volumes are computed alike), so a position is decided by one zone for every rule
 ## Respawns
 
 "No respawn here" moves a respawn that would land inside the zone, for players who are not exempt: to the player's last
-respawn point no zone refused (`LastAllowedRespawn`, recorded at every respawn Kiln did not move, kept with the world by
-SteamID), unless that point is refused now too; else to the zone's `RespawnFallback`; else the respawn stands and
+respawn point no zone refused (`LastAllowedRespawn`, recorded at every respawn Kiln did not move once the world has a
+"no respawn" zone, kept with the world by SteamID), unless that point is refused now too; else to the zone's `RespawnFallback`; else the respawn stands and
 `RuleZoneRefusedEvent.MovedTo` is null. Kiln moves the respawn's own teleport (`TeleportEvent` while the player is dead,
 after every other handler): no second loading screen. When a player is alive again away from where they fell and no such
 teleport was seen, Kiln teleports them (`Teleport.To`) instead. A player revived where they fell (within 6 m) is not
@@ -138,7 +138,7 @@ refuses taking (the zone's `Loot`/`Transfer` deny); a mod that wants such chests
 
 | Member | What |
 |---|---|
-| `AltarClasses.Available` | capability `rules.altar_classes`: a server world runs and `kiln.gameplay`, `kiln.build`, `kiln.saves` are on |
+| `AltarClasses.Available` | capability `rules.altar_classes`: a server world runs and `kiln.gameplay`, `kiln.build`, `kiln.saves` are on. When on, it starts kiln.saves, which hands back the classes kept with the altars: a mod that gates altars asks it in `OnLoad`, so its gates hold again after a restart |
 | `AltarClasses.Set(altar, class)` | marks a Flame Altar of `Build.Bases` (replacing its class, whoever set it). Ok, `NotAnAltar`, `PartUnavailable` (`Uncounted` or `Hidden` asked: the reason names the row; nothing changed) |
 | `AltarClasses.Remove(altar)`, `Get(altar)`, `All` | `NotFound` / null when it has none |
 | `AltarClass` | `Name`, `NoTeleport` (players not exempt cannot fast travel to it), `Uncounted`, `Hidden`, `Exempt` (as a zone's; the host always) |

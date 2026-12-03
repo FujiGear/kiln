@@ -462,7 +462,8 @@ internal sealed class RuleZoneCore(IRuleZoneGame game)
     public void Reconcile(IReadOnlyList<RulePlayer> players, bool bases)
     {
         Sync();
-        var list = bases ? game.Bases() : null;
+        // kiln.build is asked only for altar zones: a world where kiln.saves runs takes the zones up with none
+        var list = bases && _zones.Any(z => z.AltarCenter is not null) ? game.Bases() : null;
         var readd = false;
         foreach (var e in _zones)
         {
