@@ -111,14 +111,14 @@ public sealed class SkillTreeCanvasTests : IDisposable
         _open = false;
         var closed = SkillTreeCanvas.Highlight(0xa000u);
         Assert.Equal(SkillTreeCanvasRefusal.NotOpen, closed.Refusal);
-        Assert.Contains("not open", closed.Why);
+        Assert.Contains("not open", closed.Reason);
         Assert.Null(SkillTreeCanvas.View);
         Assert.Empty(SkillTreeCanvas.Nodes);
         Assert.True(SkillTreeCanvas.Available && !SkillTreeCanvas.IsOpen);
         _on = false;
         var off = SkillTreeCanvas.CenterOn(0xa000u);
         Assert.Equal(SkillTreeCanvasRefusal.Unavailable, off.Refusal);
-        Assert.Contains("not qualified", off.Why);
+        Assert.Contains("not qualified", off.Reason);
         Assert.False(SkillTreeCanvas.Available);
         var e = Assert.Throws<KilnUnavailableException>(() => SkillTreeCanvas.Nodes);
         Assert.Equal(SkillTreeCanvas.Capability, e.Capability);

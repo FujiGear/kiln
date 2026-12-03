@@ -55,7 +55,7 @@ Both ways need `"side": "both"`, `"clients": "mod"`. Comments allowed, trailing 
   own glide (`CenterOn(id | name | canvas point)`, `PanBy(pixels)`). Ask `SkillTreeCanvas.Available` (row `skills.canvas`,
   `SkillTreeCanvas.Capability`) first: on only for the client build of 2026-12-01; `View` and `Nodes` throw
   `KilnUnavailableException` when it is off. Every call that acts returns `SkillTreeCanvasResult` (`Ok`, `Refusal`: `NotOpen`,
-  `UnknownNode`, `Unavailable`, `NotOnClient`, `InvalidArgument`; `Why`) and never throws for the game's state; a name matches a
+  `UnknownNode`, `Unavailable`, `NotOnClient`, `InvalidArgument`; `Reason`) and never throws for the game's state; a name matches a
   node's `DisplayName` exactly (case ignored) and can be many nodes. Highlights are drawn by Kiln over the page, end with their
   mod and when the world is left; nothing is sent. Page `docs/kiln/services/skills.md` ("The game's skill-tree page"). From
   GreeneyeDS' Find (MIT). Not yet tried in a real game.

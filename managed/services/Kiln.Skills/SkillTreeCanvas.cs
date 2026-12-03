@@ -81,7 +81,7 @@ public enum SkillTreeCanvasRefusal
     /// <summary>Not refused: it was done.</summary>
     None = 0,
 
-    /// <summary><see cref="SkillTreeCanvas.Capability"/> is off here (<see cref="SkillTreeCanvasResult.Why"/> says why): a
+    /// <summary><see cref="SkillTreeCanvas.Capability"/> is off here (<see cref="SkillTreeCanvasResult.Reason"/> says why): a
     /// game build Kiln has not measured the page on, kiln-skills.dll missing, or a fault.</summary>
     Unavailable = 1,
 
@@ -101,14 +101,15 @@ public enum SkillTreeCanvasRefusal
 
 /// <summary>What a <see cref="SkillTreeCanvas"/> call did. Since 0.2.0-dev.32.13.</summary>
 /// <param name="Refusal">Why it did nothing; <see cref="SkillTreeCanvasRefusal.None"/> when it was done.</param>
-/// <param name="Why">The reason in words, for logs and players ("" when done).</param>
+/// <param name="Reason">Why it did nothing, in words for logs and players; null when it was done.</param>
 /// <param name="Highlight">The highlight a <c>Highlight</c> call made; null otherwise and on a refusal.</param>
-public sealed record SkillTreeCanvasResult(SkillTreeCanvasRefusal Refusal, string Why, SkillTreeHighlight? Highlight = null)
+public sealed record SkillTreeCanvasResult(SkillTreeCanvasRefusal Refusal, string? Reason, SkillTreeHighlight? Highlight = null)
+    : IKilnResult
 {
     /// <summary>It was done.</summary>
     public bool Ok => Refusal == SkillTreeCanvasRefusal.None;
 
-    internal static SkillTreeCanvasResult Done(SkillTreeHighlight? h = null) => new(SkillTreeCanvasRefusal.None, "", h);
+    internal static SkillTreeCanvasResult Done(SkillTreeHighlight? h = null) => new(SkillTreeCanvasRefusal.None, null, h);
     internal static SkillTreeCanvasResult No(SkillTreeCanvasRefusal r, string why) => new(r, why);
 }
 
@@ -253,7 +254,7 @@ public sealed class SkillTreeHighlight : IDisposable
 /// {
 ///     var r = SkillTreeCanvas.Highlight("Backstab");          // every node of that name
 ///     if (r.Ok) SkillTreeCanvas.CenterOn("Backstab");         // the view glides to it
-///     else Log.Info($"not shown: {r.Refusal}: {r.Why}");
+///     else Log.Info($"not shown: {r.Refusal}: {r.Reason}");
 /// }
 /// </code>
 /// </example>

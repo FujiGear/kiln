@@ -231,11 +231,11 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 enum: None, Unavailable, NotOpen, UnknownNode, NotOnClient, InvalidArgument
 
 ## SkillTreeCanvasResult `upcoming` — What a `SkillTreeCanvas` call did.
-- `SkillTreeCanvasResult(SkillTreeCanvasRefusal Refusal, string Why, SkillTreeHighlight? Highlight = null)`
+- `SkillTreeCanvasResult(SkillTreeCanvasRefusal Refusal, string? Reason, SkillTreeHighlight? Highlight = null)`
 - `Highlight { get; init; } -> SkillTreeHighlight?` — The highlight a `Highlight` call made; null otherwise and on a refusal.
 - `Ok { get; } -> bool` — It was done.
+- `Reason { get; init; } -> string?` — Why it did nothing, in words for logs and players; null when it was done.
 - `Refusal { get; init; } -> SkillTreeCanvasRefusal` — Why it did nothing; `SkillTreeCanvasRefusal.None` when it was done.
-- `Why { get; init; } -> string` — The reason in words, for logs and players ("" when done).
 
 ## SkillTreeHighlight `upcoming` — A highlight on nodes of the game's skill-tree page, made by `SkillTreeCanvas.Highlight`.
 - `Dispose() -> void` — The same as `SkillTreeHighlight.Remove`.

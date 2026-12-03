@@ -26,16 +26,16 @@ Kiln.SkillTreeCanvasRefusal.Unavailable = 1 -> Kiln.SkillTreeCanvasRefusal
 Kiln.SkillTreeCanvasRefusal.UnknownNode = 3 -> Kiln.SkillTreeCanvasRefusal
 Kiln.SkillTreeCanvasResult
 Kiln.SkillTreeCanvasResult.<Clone>$() -> Kiln.SkillTreeCanvasResult!
-Kiln.SkillTreeCanvasResult.Deconstruct(out Kiln.SkillTreeCanvasRefusal Refusal, out string! Why, out Kiln.SkillTreeHighlight? Highlight) -> void
+Kiln.SkillTreeCanvasResult.Deconstruct(out Kiln.SkillTreeCanvasRefusal Refusal, out string? Reason, out Kiln.SkillTreeHighlight? Highlight) -> void
 Kiln.SkillTreeCanvasResult.Equals(Kiln.SkillTreeCanvasResult? other) -> bool
 Kiln.SkillTreeCanvasResult.Highlight.get -> Kiln.SkillTreeHighlight?
 Kiln.SkillTreeCanvasResult.Highlight.init -> void
 Kiln.SkillTreeCanvasResult.Ok.get -> bool
+Kiln.SkillTreeCanvasResult.Reason.get -> string?
+Kiln.SkillTreeCanvasResult.Reason.init -> void
 Kiln.SkillTreeCanvasResult.Refusal.get -> Kiln.SkillTreeCanvasRefusal
 Kiln.SkillTreeCanvasResult.Refusal.init -> void
-Kiln.SkillTreeCanvasResult.SkillTreeCanvasResult(Kiln.SkillTreeCanvasRefusal Refusal, string! Why, Kiln.SkillTreeHighlight? Highlight = null) -> void
-Kiln.SkillTreeCanvasResult.Why.get -> string!
-Kiln.SkillTreeCanvasResult.Why.init -> void
+Kiln.SkillTreeCanvasResult.SkillTreeCanvasResult(Kiln.SkillTreeCanvasRefusal Refusal, string? Reason, Kiln.SkillTreeHighlight? Highlight = null) -> void
 Kiln.SkillTreeHighlight
 Kiln.SkillTreeHighlight.Dispose() -> void
 Kiln.SkillTreeHighlight.IsActive.get -> bool

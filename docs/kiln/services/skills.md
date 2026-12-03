@@ -522,8 +522,8 @@ SkillTreeCanvasResult Show(string name)
 }
 ```
 
-**Refusals.** Every call that acts returns a `SkillTreeCanvasResult` (`Ok`, `Refusal`, `Why`); none throws for a state of
-the game: `NotOnClient` (a dedicated server), `Unavailable` (the row is off; `Why` says why), `NotOpen` (the page is
+**Refusals.** Every call that acts returns a `SkillTreeCanvasResult` (`Ok`, `Refusal`, `Reason`; an `IKilnResult`); none throws for a state of
+the game: `NotOnClient` (a dedicated server), `Unavailable` (the row is off; `Reason` says why), `NotOpen` (the page is
 closed, or was not drawn since the first read: try again on the next frame), `UnknownNode` (an id or a name that is not
 on the open page), `InvalidArgument` (no nodes, an empty name, a point that is not finite). A name matches a node's
 `DisplayName` exactly, case ignored; attribute nodes share names, so one name can be many nodes. `View` and `Nodes` throw
