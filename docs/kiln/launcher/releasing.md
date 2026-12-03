@@ -399,10 +399,139 @@ counts a crate as built when none of its inputs is newer than its last build, so
 (`<work>/cargo`, `KILN_GLIBC_DIR/cargo`) that last built a later commit kept that commit's code for an older export.
 After the source tarballs (which keep the commit's time) every file of the export gets the time of the export: each
 run rebuilds the workspace crates (crates.io dependencies are not judged by file times), slower but right for a
-release. kilnctl, kiln and kiln-eml-inspect (Linux) are copied into `<work>/linux-bin` right after their build; the
-runtime bundle, the stage, the folder and the checks take those copies, never the cargo target folder. Tests:
+release. (A `--resume` with a new commit gives the time of now only to the files that changed: "The preflight, and
+resuming a build".)
+kilnctl, kiln and kiln-eml-inspect (Linux) are copied into `<work>/linux-bin` right after their build, kilnctl.exe and
+kiln.exe into `<work>/win-bin` (and signed there); the runtime bundle, the stage, the folder and the checks take those
+copies, never the cargo target folder. Tests:
 `python3 -I tools/release/test_release_locks.py` (a second run refused on a held work folder or `KILN_GLIBC_DIR`,
 before anything is changed; the file times; Cargo keeping an older-dated change and rebuilding it after the reset).
+
+## The preflight, and resuming a build
+32.14's build was lost three times: the roadmap check failed after it had started, the doc gate in the assemble step
+stopped on 8 undocumented enum members after everything had compiled, and the desktop crashed half way. Each time the
+work folder went and the release built again from nothing. Two things prevent that now.
+
+**The preflight.** Everything that can stop a release and needs no build of the release runs first, before the export
+and any compile, with the same messages as before: the roadmap entry (`roadmap.py check`), the release notes (`--notes
+FILE` must exist and not be empty; a first line other than `# Kiln <name>` and a missing `--notes` while
+`docs/kiln/release-notes/<version>.md` exists are warnings), `VERSION` in the commit, the API gate and
+`KILN_API_BASELINE`, the agent API index, and the doc gate: the managed projects with a `PublicAPI.Shipped.txt` (the
+SDK's assemblies) are built for their XML docs as `pack.sh` builds them, in `<work>/preflight` from an export of their
+own, then `tools/docs-site/build.sh --gate-only` with `KILN_DOCS_STRICT=1` judges them (about two minutes). The
+assemble step still builds the site strictly; the preflight finds the same names an hour earlier.
+`tools/release/release.sh $V --notes docs/kiln/release-notes/$V.md --preflight-only` runs the preflight alone: it needs
+no updater key, takes no `KILN_GLIBC_DIR` lock, leaves `--out` alone and does not touch a build in `--work` that
+`--resume` could go on with (its log: `<work>/preflight.log`).
+
+**Resuming.** `release.sh` runs in stages, and stamps each one when it finished. After a failure, Ctrl-C or a crash, the
+same command with `--resume` (same `--work`) goes on: the stages up to the first one whose stamp does not hold are
+reused, that one and every later one are built again. It prints the plan first:
+```
+== resume plan for 1a2b3c4 (reuse: stamped and unchanged; run: built again, and why)
+  reuse  cook-tools            built from 1a2b3c4
+  reuse  cli                   built from 1a2b3c4
+  reuse  runtime               built from 1a2b3c4
+  run    launcher-linux        interrupted (it started and never finished)
+  run    launcher-windows      after launcher-linux
+  ...
+```
+and the closing text counts the stages reused and built. Without `--resume` a run starts from nothing (the stamps,
+`<work>/out` and the export go, as before). `--resume` with `--worktree` is refused: a working tree has no commit to
+compare with.
+
+| Stage | Makes (its stamped outputs) | Its own inputs (tools/release/lib/resume.py `STAGES`) |
+|---|---|---|
+| cook-tools | `<work>/cook-helpers` (soundcook's helper, Linux and Windows, signed) | tools/soundcook, fetch-python.sh, authenticode.sh |
+| cli | `<work>/linux-bin/{kilnctl,kiln}`, `<work>/win-bin/{kilnctl,kiln}.exe` (signed) | Cargo.toml/.lock, VERSION, crates, runner/kilnctl, templates, schema, what the crates embed (launcher/src/i18n and data, native/core/gates, the cook tools, ...) |
+| eml-inspect | `<work>/linux-bin/kiln-eml-inspect` | gpl/kiln-eml |
+| runtime | `<work>/dist` (the runtime zip), `<work>/stage`, `<work>/symbols`, the runtime's notices | native, managed, mods, gpl, third_party, sigdb, regmap, runtime, services, tests, licenses, LICENSE, CREDITS.md, tools/package, sigport, typegen, emf, registrygen, notices.py, plugins.py |
+| launcher-linux | the notices with the AppImage's libraries, the deb, the rpm | launcher, branding, tools/launcher, tools/winres, lib/release.py |
+| launcher-windows | the setups (direct, Nexus) | (the stages above) |
+| launcher-linux-final | the AppImage with the complete notices, the Nexus AppImage and deb | (the stages above) |
+| sdk | `$KILN_OUT/nuget`, `$KILN_OUT/mdk-stage`, the vsix | tools/vscode, apicompat.sh, apicompat-report |
+| samples | `<work>/samples` | lib/sample-outdirs.proj, lib/remote-win1.sh |
+| folder | `--out`: assemble (modding site, MCP bundle, feed), notes, updater signatures, manifests, README.txt, SHA256SUMS | docs, agent, tools/docs-site, the release-only scripts (`RELEASE_ONLY`) |
+| checks | (the results, when all passed) | |
+
+A stage may read anything an earlier one made, so the order alone carries those dependencies: when a stage runs again,
+every later one does too. The stages that run beside each other (the SDK and the Windows launchers beside the Linux
+launcher) are marked started before they are forked; when the run stops before they are done they are killed and built
+again.
+
+A stamp, `<work>/stamps/<stage>.json`, is written after the stage's last command succeeded, to a temporary name and
+then renamed (so only a finished stage has one): `format`, `stage`, `commit` (the full hash it was built from), `key`
+and `outputs` (each output file or folder with a digest of every byte, its files' names and executable bits; symlinks as
+their target), `data` (the samples left out, the checks' results) and `finished`. The key (`<work>/stamps/key`) is what
+changes a stage's files besides its inputs: the version and name, build id, channel, `--launcher-only`,
+`--skip-windows`, `--host-build`, the Nexus build, signing, the Linux build image's id, `KILN_GLIBC_DIR`, `rustc
+--version` (the pinned toolchain), `dotnet --version`, `KILN_LAUNCHER_*`, `KILN_NEXUS_*`, `KILN_API_BASELINE`,
+`KILN_SF_CACHE`, `NO_STRIP`, `NSIS_PATH`, an overlay's digest, and `tooling`: `commit` when the checkout's
+`tools/release` is the commit's, else a digest of the difference (the release scripts run from the checkout, not the
+export). The folder's key adds the notes' digest and the feed's address. `KILN_BUILD_REMOTE*` is not in it: kiln-win1
+builds the same files. While a stage runs it has `<stage>.started`; a failure through `die` turns it into
+`<stage>.failed`.
+
+A stamp does not hold, and the stage and every later one are built again, when:
+- there is none: the stage never finished (`interrupted`, `failed in the run before`, `not built yet`);
+- the key differs (`other options or environment: rust, signing`);
+- an output is missing or is not the bytes that were stamped (`output missing: P`, `output changed since it was
+  stamped: P`): a half-written copy, a file damaged or replaced since. Nothing half-written is taken: the stamp names
+  the digest, and the files a stage wrote before it was cut off have no stamp at all;
+- with another commit: a path that changed between the stamp's commit and this one is an input of the stage or of a
+  stage before it (`inputs changed since 1a2b3c4: managed/Kiln.Api/Mods.cs`). A path no stage lists and that is not
+  release-only rebuilds everything (`... in no stage's input list: everything is rebuilt`); so do `release.sh`,
+  `resume.py`, the Linux build image's files and `version.sh`. The folder and its checks are made again for any other
+  commit.
+
+A stage cut off (it has `.started`: a signal, a crash) may have left a half-written file where an incremental build
+takes it for done, so its intermediate build folders go before it runs again: the cook tools' `$KILN_OUT/soundcook`; the
+runtime's whole `$KILN_OUT` (every later stage is built again anyway; the netcoredbg download is put back); the SDK's
+and the samples' `$KILN_OUT/dotnet`. A clean failure (`.failed`) leaves its build folders consistent: they stay, and
+the build goes on from them. Cargo, CMake and MSBuild then rebuild what changed. `--out` is this work folder's own
+(`<work>/stamps/out`), so `--resume` needs no `--force` for it; the folder stage empties it before it writes it.
+
+**A fix commit.** The usual case: the build stopped on something that needs a change in the repository. Commit it and
+run `release.sh $V --commit <the fix> --resume` (or the default `--commit HEAD`). The export in `<work>/src` is
+brought from the commit it holds to the new one file by file: a pristine export of the new commit is made beside it,
+the paths `git diff --name-only` lists are copied from it (or removed) and get the time of now, the rest keep theirs,
+so the incremental builds see exactly the change. The source tarball is made again from the pristine export. A sync
+cut off is redone (`<work>/stamps/export.pending` names its paths until the export is stamped again). ShroudForge's
+export is made again only when its pin changed. Then the plan above decides per stage. A fix in `docs/` or the release
+notes builds the folder and the checks again and nothing else (about 15 of 32.13's 52 minutes); a doc comment in
+`managed/` is an input of the runtime, so the cook tools, kilnctl/kiln and the archive inspector are reused and the rest
+is built (which is why the preflight checks the doc comments before any of it).
+
+**The commit in the files.** A reused stage keeps the commit it was built from: its files carry that commit's build stamp
+(`KILN_GIT`, `SOURCE_DATE_EPOCH`: kilnctl's and kiln's version, the runtime zip's manifest, the launchers), and that is
+the truth: nothing is restamped. It is reused only when the paths that differ between the two commits are provably
+outside its inputs and those of every stage before it, so its files are the bytes the new commit would build, but for
+those stamps. README.txt names both: `Built 2026-12-04 from commit 9f8e7d6; its stages cook-tools, cli, runtime as built
+at 1a2b3c4, since none of their inputs changed (stable channel).` (never `from commit` for the older one: github-draft.sh,
+publish.sh and nexus.py read that as the release's commit). The folder always names the new commit: README.txt, the
+notes, the source tarball, the MCP bundle and the manifests' date. Signing follows the files: Authenticode is applied in
+the stage that builds a file (the cook helper, the CLIs, the runtime's DLLs, the setups), so a rebuilt file is signed
+again and a reused one keeps its signature, which still matches its bytes; the updater signatures are made in the folder
+stage, so for every commit.
+
+**Always run** (not stamped: cheap, or the check is the point): the preflight's gates (the agent API index and the doc
+gate are reused only for the very commit that passed them, stamps `api-index` and `preflight-docs`), the environment
+and the pinned downloads, the Linux build image (Docker's cache makes it a second), `bun install` and `npm ci`, the
+pinned Python's check, the stage/bundle gate, the sample projects' output folders, the name check, the Nexus dry run.
+The API record's promote runs once per commit (stamp `api-record`): a resumed run after it says so and does not run it
+on the already promoted files.
+
+**kiln-win1** (`KILN_BUILD_REMOTE=win1`): its sample and native jobs are stamped too (`win1-samples`, `win1-native`):
+when one starts (its folder emptied, with the commit and key) and again when it is collected. The job's script writes
+`ok` last, so a resumed run at the same commit and key takes a job that finished, collected or not; a job that did not
+finish, or of another commit, starts again. Only for a stage the plan builds: a reused runtime starts no native job.
+
+When a stage reads a new path (a new `include_str!`, a new folder stage.sh packs), add it to its stage's list in
+`resume.py`: a missed input is a stale release. `test_resume.py` checks every file a Rust crate embeds
+(`include_str!`, `include_bytes!`, build.rs's `rerun-if-changed`) is an input of its crate's stage or an earlier one.
+Tests: `python3 -I tools/release/test_resume.py` (the stamps, half-written and damaged outputs, the plan with a scratch
+git repository's changed paths, the export sync, the preflight's place before any compile, release.sh's stage glue and
+its new options' first checks; nothing is built).
 
 ## Linux builds (the Ubuntu 22.04 container)
 Every Linux ELF file of a release (the launcher's AppImage, deb and rpm, `kilnctl`, `kiln`) is compiled and bundled
@@ -527,8 +656,12 @@ One-time setup (frostdev.io):
 Each release:
 1. Commit and push the release commit (`main`). For a stable release, `VERSION` is `X.Y.Z-dev`.
 2. `V=$(tools/release/version.sh dev)` (or `stable`).
-3. `tools/release/release.sh $V` → `~/Kiln-release/kiln-$V/`. All checks must say PASS. Read README.txt and
-   RELEASE-NOTES.md (or pass `--notes FILE`), try the AppImage and the setup.
+3. `tools/release/release.sh $V --notes docs/kiln/release-notes/$V.md --preflight-only` (a few minutes: the roadmap,
+   the notes, the API gate, the agent API index and the doc gate, nothing built), then the same without
+   `--preflight-only` → `~/Kiln-release/kiln-$V/`. All checks must say PASS. Read README.txt and RELEASE-NOTES.md, try
+   the AppImage and the setup. When the build stops (a failure, a crash), fix what it says, commit if the fix is in the
+   repository, and run the same command with `--resume`: it reuses what is done ("The preflight, and resuming a
+   build").
 4. `tools/release/github-draft.sh ~/Kiln-release/kiln-$V` → a draft release `v$V` with the files (flat names, its own
    SHA256SUMS). Check it on GitHub.
 5. `tools/release/publish.sh ~/Kiln-release/kiln-$V --host <the web server's ssh name>`: uploads to frostdev.io (files first, then the manifests),
@@ -634,8 +767,8 @@ the PublicAPI record, the XML docs of a Release build and the ledger above, and 
   `--release-api X.Y.Z`, the commit's `Kiln.Mods.ApiVersion`. Until that release is promoted, its unshipped lines then
   carry X.Y.Z, and `INDEX.md` says it is the release form. `--check` compares with the form the committed `INDEX.md` names
   while the tree's mod API is that one, so `tools/check.sh` passes on a release commit too.
-- `release.sh` runs the generator before the export (step "agent API index"), with `--release-api` and the mod API of the
-  commit it builds. A release builds a commit, so when the index was out of date the release stops at once, says so, and
+- `release.sh` runs the generator in its preflight, before the export (step "agent API index"), with `--release-api` and
+  the mod API of the commit it builds (a `--resume` of the same commit takes the earlier run's pass). A release builds a commit, so when the index was out of date the release stops at once, says so, and
   wants the regenerated files committed (`skill: regenerate the API index`) before it runs again. After the checks,
   `promote` moves the Unshipped lines and appends their ledger rows; release.sh then regenerates the index once more from
   the same XML docs, in the plain form (the ledger has the release's rows now: the same marks, without the release form's
@@ -652,7 +785,9 @@ parameter, and `undocumented-baseline.txt` is empty.
 - `release.sh` builds the modding site with `KILN_DOCS_STRICT=1`: `tools/docs-site/build.sh` fails before `docfx build` on a
   name that has no summary and is not in `tools/docs-site/undocumented-baseline.txt`. The baseline names nothing (it had
   4,777 names at dev.24): write the doc comment, do not add the name. `KILN_DOCS_STRICT=0` makes the gate a warning, only
-  for looking at a tree that has gaps.
+  for looking at a tree that has gaps. The preflight runs the same gate before anything is compiled (the SDK's
+  assemblies built for their XML docs in `<work>/preflight`, then `--gate-only`): a gap stops the release in its first
+  minutes, not after an hour (`--preflight-only` runs it alone).
 - Not gaps (left out by `undocumented.py`, as the compiler leaves them out): a record's `Equals`, `GetHashCode`,
   `ToString`, `==`, `Deconstruct` and copy constructor, a delegate's constructor and `Invoke`/`BeginInvoke`/`EndInvoke`, the
   generated `Kiln.Ecs` types. Experimental (`[KILNX...]`) members are checked like any other.
