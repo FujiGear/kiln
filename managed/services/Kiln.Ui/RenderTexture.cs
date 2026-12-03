@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render v5's render textures in C# (0.2.0-dev.32.13, native/core/abi/services/kiln_render.h): Render.CreateTexture,
+// kiln.render v6's render textures in C# (0.2.0-dev.32.13, native/core/abi/services/kiln_render.h): Render.CreateTexture,
 // RenderTexture and its captures of the game's picture. The idea (a picture of the game's frame, shown on a plane in the
 // world) follows GreeneyeDS' Town Portals (MIT, town-portals-enshrouded); see docs/kiln/services/render-textures.md.
 namespace Kiln;
@@ -25,7 +25,7 @@ public enum RenderTextureReason
 {
     /// <summary>Nothing is wrong. Since 0.2.0-dev.32.13.</summary>
     None = 0,
-    /// <summary>A dedicated server, or a process without Kiln's overlay or kiln.render v5. Since 0.2.0-dev.32.13.</summary>
+    /// <summary>A dedicated server, or a process without Kiln's overlay or kiln.render v6. Since 0.2.0-dev.32.13.</summary>
     NoBackend = 1,
     /// <summary>Kiln's overlay does not draw with Vulkan in this session. Since 0.2.0-dev.32.13.</summary>
     OverlayOff = 2,
@@ -111,7 +111,7 @@ public readonly record struct RenderTextureStats(bool Available, int Live, int P
 public sealed unsafe class RenderTexture : IDisposable
 {
     private readonly object _lock = new();
-    private readonly RenderNative.TableV5* _table;
+    private readonly RenderNative.TableV6* _table;
     private ulong _handle;
     private RenderNative.TextureInfo _info;
     private string _detail;
@@ -119,7 +119,7 @@ public sealed unsafe class RenderTexture : IDisposable
     internal ModContext? Owner { get; }
     internal bool Disposed => Volatile.Read(ref _disposed);
 
-    internal RenderTexture(RenderNative.TableV5* table, ulong handle, int width, int height, string displayName, ModContext? owner,
+    internal RenderTexture(RenderNative.TableV6* table, ulong handle, int width, int height, string displayName, ModContext? owner,
         string detail)
     {
         _table = table;
@@ -317,7 +317,7 @@ public static partial class Render
 
     /// <summary>Images on planes in the world (<see cref="WorldDraw.Image"/>) and four-cornered image draws
     /// (<see cref="RenderDraw.ImageQuad(UiImage, System.Numerics.Vector2, System.Numerics.Vector2, System.Numerics.Vector2, System.Numerics.Vector2, Color?)"/>):
-    /// kiln.render v5 with Kiln's overlay. A world image also needs the camera (render.camera). Since 0.2.0-dev.32.13.</summary>
+    /// kiln.render v6 with Kiln's overlay. A world image also needs the camera (render.camera). Since 0.2.0-dev.32.13.</summary>
     public const string WorldImageCapability = "ui.world_image";
 
     /// <summary><see cref="TextureCapability"/> is available now. Since 0.2.0-dev.32.13.</summary>
@@ -345,7 +345,7 @@ public static partial class Render
         UiModCalls.RequireAlive(owner);
         UiCaps.Rows.Ensure();
         var name = string.IsNullOrWhiteSpace(displayName) ? $"Render texture {width}x{height}" : displayName;
-        var table = UiNative.Available ? RenderNative.T5 : null;
+        var table = UiNative.Available ? RenderNative.T6 : null;
         ulong handle = 0;
         var detail = !UiNative.Available ? "Kiln's overlay (kiln.ui) is not here"
             : RenderNative.Available ? "kiln.render has no render textures (older than 0.2.0-dev.32.13)" : "kiln.render is not here";
@@ -364,7 +364,7 @@ public static partial class Render
         return texture;
     }
 
-    /// <summary>Every mod's render textures together, and why they are off; null without kiln.render v5. Since 0.2.0-dev.32.13.</summary>
+    /// <summary>Every mod's render textures together, and why they are off; null without kiln.render v6. Since 0.2.0-dev.32.13.</summary>
     [AnyThread]
     public static unsafe RenderTextureStats? TextureStats
     {

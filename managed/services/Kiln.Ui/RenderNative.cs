@@ -101,7 +101,72 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<uint, float, float, byte*, float, uint, int> TextStyled;
     }
 
-    // ---- render textures (v5, 0.2.0-dev.32.13) ----
+    // ---- mesh shapes of through-walls requests (v5, 0.2.0-dev.32.13) ----
+    // kiln-game-value: not a game value: Kiln's own C ABI numbers (KILN_RENDER_SHAPE_* states)
+    public const uint ShapeOk = 0, ShapeNone = 1, ShapeOff = 2, ShapeUnreadable = 3;
+
+    /// <summary>KilnRenderOutlineShape (80 bytes): the pose of a through-walls request's model instance and its model's
+    /// head (a keen::RenderModel as the game holds it).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct OutlineShape
+    {
+        public uint Size, State, Step, HeadBytes;
+        public ulong ModelKey;
+        public double X, Y, Z;
+        public float Qx, Qy, Qz, Qw;
+        public float Sx, Sy, Sz;
+        public uint Reserved;
+    }
+
+    /// <summary>KilnRenderShapeStatus (184 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ShapeStatus
+    {
+        public uint Size;
+        public byte Available, R0, R1, R2;
+        public uint Shapes, R3;
+        public ulong Reads;
+        public fixed byte Detail[160];
+    }
+
+    /// <summary>v5 (0.2.0-dev.32.13): outline_shape and outline_shape_status appended at 160.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV5
+    {
+        public TableV4 Base;
+        public delegate* unmanaged[Cdecl]<ulong, OutlineShape*, void*, uint, int> GetOutlineShape;
+        public delegate* unmanaged[Cdecl]<ShapeStatus*, int> GetShapeStatus;
+    }
+
+    /// <summary>The v5 table (mesh shapes), or null without its complete, non-null tail.</summary>
+    public static TableV5* T5
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Version >= 5 && t->Header.Size >= (uint)sizeof(TableV5) &&
+                ((TableV5*)t)->GetOutlineShape != null && ((TableV5*)t)->GetShapeStatus != null ? (TableV5*)t : null;
+        }
+    }
+
+    /// <summary>kiln.render has the mesh-shape tail (since 0.2.0-dev.32.13).</summary>
+    public static bool HasShapes => T5 != null;
+
+    /// <summary>outline_shape_status: (true, "") when mesh shapes work here, else false and why.</summary>
+    public static (bool Ok, string Why) ReadShapeStatus()
+    {
+        var t = T5;
+        if (t == null) return (false, "kiln.render has no mesh shapes (older than 0.2.0-dev.32.13)");
+        ShapeStatus s = default;
+        s.Size = (uint)sizeof(ShapeStatus);
+        if (t->GetShapeStatus(&s) != 0) return (false, "kiln.render did not answer its shape status");
+        var n = 0;
+        while (n < 160 && s.Detail[n] != 0) n++;
+        var why = System.Text.Encoding.UTF8.GetString(s.Detail, n);
+        return (s.Available != 0, s.Available != 0 ? "" : why.Length > 0 ? why : "mesh shapes are off (see kiln.log)");
+    }
+
+    // ---- render textures (v6, 0.2.0-dev.32.13) ----
     public const uint CaptureRepeat = 1, CaptureReadBack = 2, CaptureStop = 4;
     public const uint TexturePending = 1, TextureRepeating = 2, TextureCovered = 4, TexturePixels = 8;
 
@@ -132,11 +197,12 @@ internal static unsafe class RenderNative
         public fixed byte Detail[128];
     }
 
-    /// <summary>v5 (0.2.0-dev.32.13): image_quad and the render-texture functions appended at offset 160.</summary>
+    /// <summary>v6 (0.2.0-dev.32.13): image_quad and the render-texture functions appended at offset 176, after v5's
+    /// mesh shapes.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    public struct TableV5
+    public struct TableV6
     {
-        public TableV4 Base;
+        public TableV5 Base;
         public delegate* unmanaged[Cdecl]<ulong, float*, float*, uint, void> ImageQuad;
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, ulong*, int> TextureCreate;
         public delegate* unmanaged[Cdecl]<ulong, Capture*, int> TextureCapture;
@@ -185,23 +251,28 @@ internal static unsafe class RenderNative
     /// <summary>kiln.render has the styled-text tail (since 0.2.0-dev.32.2).</summary>
     public static bool HasTextStyles => T4 != null;
 
-    /// <summary>The v5 table (image_quad, render textures), or null without its complete, non-null tail.</summary>
-    public static TableV5* T5
+    /// <summary>The v6 table (image_quad, render textures), or null without its complete, non-null tail. Probed apart
+    /// from <see cref="T5"/>: each tail degrades on its own.</summary>
+    public static TableV6* T6
     {
         get
         {
             var t = T;
-            return t != null && t->Header.Size >= (uint)sizeof(TableV5) && ((TableV5*)t)->GetTextureStatus != null ? (TableV5*)t : null;
+            if (t == null || t->Header.Version < 6 || t->Header.Size < (uint)sizeof(TableV6)) return null;
+            var t6 = (TableV6*)t;
+            return t6->ImageQuad != null && t6->TextureCreate != null && t6->TextureCapture != null &&
+                t6->TextureInfoOf != null && t6->TextureImage != null && t6->TextureRead != null &&
+                t6->TextureRelease != null && t6->TextureClear != null && t6->GetTextureStatus != null ? t6 : null;
         }
     }
 
-    /// <summary>kiln.render has the v5 tail: image_quad and render textures (since 0.2.0-dev.32.13).</summary>
-    public static bool HasImageQuad => T5 != null;
+    /// <summary>kiln.render has the v6 tail: image_quad and render textures (since 0.2.0-dev.32.13).</summary>
+    public static bool HasImageQuad => T6 != null;
 
-    /// <summary>texture_status, or null without the v5 table or when it fails.</summary>
+    /// <summary>texture_status, or null without the v6 table or when it fails.</summary>
     public static TextureStatus? ReadTextureStatus()
     {
-        var t = T5;
+        var t = T6;
         if (t == null) return null;
         TextureStatus s = default;
         s.Size = (uint)sizeof(TextureStatus);

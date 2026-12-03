@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render v5's render textures and frame capture (0.2.0-dev.32.13). The core (render_texture_core.h) keeps the records,
+// kiln.render v6's render textures and frame capture (0.2.0-dev.32.13). The core (render_texture_core.h) keeps the records,
 // limits and schedule; this file owns their Vulkan images on the overlay's device and records each frame's captures into
 // the overlay's own command buffer (vk.cpp draw(), before its render pass): the swapchain image presented goes to
 // TRANSFER_SRC, a blit stretches the asked part of it into the texture's image, an optional copy puts the pixels in a

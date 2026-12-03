@@ -7411,12 +7411,14 @@
             "circle": 64,
             "header": 0,
             "image": 104,
-            "image_quad": 160,
+            "image_quad": 176,
             "line": 48,
             "outline": 112,
             "outline_clear": 136,
             "outline_info": 120,
             "outline_remove": 128,
+            "outline_shape": 160,
+            "outline_shape_status": 168,
             "outline_status": 144,
             "polyline": 80,
             "rect": 56,
@@ -7425,18 +7427,18 @@
             "text": 88,
             "text_size": 96,
             "text_styled": 152,
-            "texture_capture": 176,
-            "texture_clear": 216,
-            "texture_create": 168,
-            "texture_image": 192,
-            "texture_info": 184,
-            "texture_read": 200,
-            "texture_release": 208,
-            "texture_status": 224,
+            "texture_capture": 192,
+            "texture_clear": 232,
+            "texture_create": 184,
+            "texture_image": 208,
+            "texture_info": 200,
+            "texture_read": 216,
+            "texture_release": 224,
+            "texture_status": 240,
             "triangle": 72,
             "world_to_screen": 40
           },
-          "size": 232
+          "size": 248
         },
         "KilnRenderCamera": {
           "align": 8,
@@ -7500,6 +7502,21 @@
           },
           "size": 56
         },
+        "KilnRenderOutlineShape": {
+          "align": 8,
+          "fields": {
+            "head_bytes": 12,
+            "model_key": 16,
+            "position": 24,
+            "reserved": 76,
+            "rotation": 48,
+            "scale": 64,
+            "size": 0,
+            "state": 4,
+            "step": 8
+          },
+          "size": 80
+        },
         "KilnRenderOutlineStatus": {
           "align": 8,
           "fields": {
@@ -7518,6 +7535,19 @@
             "steps": 40
           },
           "size": 208
+        },
+        "KilnRenderShapeStatus": {
+          "align": 8,
+          "fields": {
+            "available": 4,
+            "detail": 24,
+            "reads": 16,
+            "reserved": 5,
+            "reserved2": 12,
+            "shapes": 8,
+            "size": 0
+          },
+          "size": 184
         },
         "KilnRenderStatus": {
           "align": 8,
@@ -7564,7 +7594,7 @@
           "size": 168
         }
       },
-      "sha256": "3ac6d002767ad10d74f29436352e5175e0bcd404b5f45a63fe5c7bff0986d66b"
+      "sha256": "f02d593f10314fdfae291ad5443a294a0e2514c73d315d455ef66f9a05ae7ba4"
     },
     "native/core/abi/services/kiln_repl.h": {
       "function_macros": [],
@@ -12797,7 +12827,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "15862485ca802b3a7fd4375c43028e837c0c13bff81261c11db54dc162b485b1",
+    "src/layout.rs": "c8eb4c53d7f3b34b6a9c5767496185067a17c10e83ab42936b4cb7fea5eb205d",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12869,7 +12899,7 @@
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
-    "src/services/kiln_render.rs": "3f766a69ae20f14f8b5c5cc115407e248b68fedc1494819d9a3eb10cd02ab9c9",
+    "src/services/kiln_render.rs": "fd34f4b9bd04b8bb13d0195d32785a32f2f56b33524625361acd0e58df54ddc3",
     "src/services/kiln_repl.rs": "944f080e9d7dcd2348087aaf8f46b3bba795dfd91d26e2998f7ebf027163347d",
     "src/services/kiln_routines.rs": "0fc673ffd0779da62c111ea49bd1d31c40c47edbf6a6ca6659d5f49bdf959c21",
     "src/services/kiln_rules.rs": "141864129a722bb24f93bfacd976bcbc0b0debcaf1a81831921ebee850f73f93",

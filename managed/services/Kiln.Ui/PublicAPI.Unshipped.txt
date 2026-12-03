@@ -95,3 +95,23 @@ static Kiln.RenderCaptureArea.operator ==(Kiln.RenderCaptureArea left, Kiln.Rend
 static Kiln.RenderCaptureArea.Whole.get -> Kiln.RenderCaptureArea
 static Kiln.RenderTextureStats.operator !=(Kiln.RenderTextureStats left, Kiln.RenderTextureStats right) -> bool
 static Kiln.RenderTextureStats.operator ==(Kiln.RenderTextureStats left, Kiln.RenderTextureStats right) -> bool
+Kiln.OutlineOptions.GlowIntensity.get -> float
+Kiln.OutlineOptions.GlowIntensity.init -> void
+Kiln.OutlineOptions.Silhouette.get -> Kiln.SilhouetteShape
+Kiln.OutlineOptions.Silhouette.init -> void
+Kiln.SilhouetteReason
+Kiln.SilhouetteReason.MeshUnavailable = 5 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.NoMeshShape = 4 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.None = 0 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.NotInView = 6 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.NotThroughWalls = 1 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.OutlineNotShown = 2 -> Kiln.SilhouetteReason
+Kiln.SilhouetteReason.ShapePending = 3 -> Kiln.SilhouetteReason
+Kiln.SilhouetteShape
+Kiln.SilhouetteShape.Auto = 0 -> Kiln.SilhouetteShape
+Kiln.SilhouetteShape.Box = 1 -> Kiln.SilhouetteShape
+Kiln.SilhouetteShape.Mesh = 2 -> Kiln.SilhouetteShape
+Kiln.WorldOutline.SilhouetteReason.get -> Kiln.SilhouetteReason
+Kiln.WorldOutline.SilhouetteShown.get -> Kiln.SilhouetteShape?
+const Kiln.Ui.World.MeshSilhouetteCapability = "ui.world_outline.mesh" -> string!
+static Kiln.Ui.World.MeshSilhouettesAvailable.get -> bool

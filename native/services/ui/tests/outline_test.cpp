@@ -4,6 +4,7 @@
 // palette and the player's kiln.json switch. Build: tests/run.sh.
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <string>
 
@@ -18,6 +19,25 @@ void check(bool ok, const char* what) {
         std::printf("FAIL: %s\n", what);
     }
 }
+
+// Game memory for the shapes: blocks at addresses, read like seh_copy (a miss = false).
+struct ShapeMem : kout::MemIo {
+    std::map<uintptr_t, std::vector<uint8_t>> blocks;
+    int reads = 0;
+    bool read(uintptr_t at, void* out, size_t n) override {
+        ++reads;
+        for (auto& [base, b] : blocks)
+            if (at >= base && at + n <= base + b.size()) {
+                std::memcpy(out, b.data() + (at - base), n);
+                return true;
+            }
+        return false;
+    }
+    template <class T> void put(uintptr_t at, T v) {
+        for (auto& [base, b] : blocks)
+            if (at >= base && at + sizeof v <= base + b.size()) std::memcpy(b.data() + (at - base), &v, sizeof v);
+    }
+};
 
 // The game's renderer: handle = generation << 24 | index; an instance's group byte; SetGroups writes when it differs.
 struct FakeRenderer : kout::RendererIo {
@@ -120,6 +140,110 @@ int main() {
         w.book.remove(3);
         w.book.keep_positions(w.book.wall_entities());
         check(w.book.wall_entities().empty() && info(w.book, 1).position_ok == 0, "through walls: an ended request has none");
+    }
+    // ---- mesh shapes (kiln.render v5, 0.2.0-dev.32.13): read_shape over fake memory, the Book's answer ----
+    {
+        // the layout kiln.types gives on clients 26430625..27063612 (the dump of keen::RenderModel, WorldTransform, ...)
+        kout::ShapeLayout l;
+        l.inst_resource = 0x108, l.res_model = 0x38, l.inst_pose = 0x38;
+        l.model_size = 352, l.mesh_size = 56, l.lod_size = 12, l.pose_size = 56, l.meshes = 108, l.lods = 116;
+        for (int k = 0; k < 3; ++k) l.pos[k] = 8 * k, l.scl[k] = 40 + 4 * k;
+        for (int k = 0; k < 4; ++k) l.rot[k] = 24 + 4 * k;
+        check(l.ok(), "shapes: the layout of the current builds is usable");
+        auto bad = l;
+        bad.pos[0] = UINT64_MAX;
+        check(!bad.ok(), "shapes: every component offset is checked without overflow");
+        bad = l;
+        bad.inst_resource = INT64_MAX;
+        check(!bad.ok(), "shapes: sigdb offsets have a bounded range");
+        bad = l;
+        bad.model_size = UINT32_MAX;
+        check(!bad.ok(), "shapes: allocation sizes are bounded before a read");
+        ShapeMem m;
+        const uintptr_t inst = 0x10000, res = 0x20000, model = 0x30000;
+        m.blocks[inst] = std::vector<uint8_t>(0x200);
+        m.blocks[res] = std::vector<uint8_t>(0x100);
+        m.blocks[model] = std::vector<uint8_t>(2000);
+        m.put<uint64_t>(inst + 0x108, res);
+        m.put<uint64_t>(res + 0x38, model);
+        m.put<int64_t>(inst + 0x38, int64_t(512) << 32);          // x 512 m
+        m.put<int64_t>(inst + 0x40, int64_t(41) << 32 | 1u << 31); // y 41.5 m
+        m.put<int64_t>(inst + 0x48, int64_t(2048) << 32);         // z 2048 m
+        m.put<float>(inst + 0x38 + 36, 1.0f);                     // w: no rotation
+        for (int k = 0; k < 3; ++k) m.put<float>(inst + 0x38 + 40 + 4 * k, 1.0f);
+        m.put<int32_t>(model + 108, 400 - 108), m.put<uint32_t>(model + 112, 2);  // 2 meshes at 400..512
+        m.put<int32_t>(model + 116, 512 - 116), m.put<uint32_t>(model + 120, 1);  // 1 lod at 512..524
+        m.put<uint32_t>(model + 0, 0xC0FFEE);
+        kout::HeadCache cache;
+        kout::Shape sh;
+        bool copied = false;
+        kout::read_shape(m, l, inst, cache, sh, &copied);
+        check(sh.state == KILN_RENDER_SHAPE_OK && copied && sh.head && sh.head->size() == 524 && sh.pos[0] == 512 &&
+                  sh.pos[1] == 41.5 && sh.pos[2] == 2048 && sh.rot[3] == 1 && sh.scale[1] == 1 && sh.key != 0,
+              "shapes: the pose and the model head through the end of its lods");
+        const uint64_t key = sh.key;
+        kout::read_shape(m, l, inst, cache, sh, &copied);
+        check(sh.state == KILN_RENDER_SHAPE_OK && !copied && sh.key == key, "shapes: an unchanged model is not copied again");
+        m.put<uint32_t>(model + 0, 0xBEEF);
+        kout::read_shape(m, l, inst, cache, sh, &copied);
+        check(copied && sh.key != key, "shapes: a changed model is copied again and has another key");
+        m.put<uint32_t>(model + 112, 100000);
+        kout::read_shape(m, l, inst, cache, sh, &copied);
+        check(sh.state == KILN_RENDER_SHAPE_UNREADABLE, "shapes: an array past Kiln's bounds is unreadable, not read");
+        m.put<uint32_t>(model + 112, 2);
+        m.put<float>(inst + 0x38 + 36, 3.0f);
+        kout::read_shape(m, l, inst, cache, sh, &copied);
+        check(sh.state == KILN_RENDER_SHAPE_UNREADABLE, "shapes: a pose without a unit rotation is unreadable");
+        m.put<float>(inst + 0x38 + 36, 1.0f);
+        m.put<uint64_t>(res + 0x38, 0x99990000);
+        kout::read_shape(m, l, inst, cache, sh, &copied);
+        check(sh.state == KILN_RENDER_SHAPE_UNREADABLE, "shapes: a model that cannot be read is unreadable");
+        m.put<uint64_t>(res + 0x38, model);
+        kout::read_shape(m, l, inst, cache, sh, &copied);
+
+        const int before = m.reads;
+        kout::read_shape(m, l, UINTPTR_MAX - static_cast<uintptr_t>(l.inst_resource) + 17, cache, sh);
+        check(sh.state == KILN_RENDER_SHAPE_UNREADABLE && m.reads == before,
+              "shapes: overflowing instance addresses are rejected before dereference");
+        kout::read_shape(m, l, inst, cache, sh);
+
+        // the Book: only a shown through-walls request answers; the head on request, a short buffer refused
+        World w;
+        w.models[1001] = w.r.make(7);
+        w.models[1002] = w.r.make(8);
+        w.book.add(11, 1001, opts(gold, 0, KILN_RENDER_OUTLINE_THROUGH_WALLS), 0, 1);
+        w.book.add(11, 1002, opts(gold), 0, 2);
+        w.step();
+        check(w.last.targets.size() == 2 && w.last.targets[0].wall && !w.last.targets[1].wall,
+              "shapes: the plan marks the entities a through-walls request names");
+        std::unordered_map<KilnEntity, kout::Shape> shapes;
+        shapes[1001] = sh;
+        w.book.set_shapes(shapes);
+        const auto blank = [] {
+            KilnRenderOutlineShape b{};
+            b.size = sizeof b;
+            b.state = KILN_RENDER_SHAPE_NONE;
+            return b;
+        };
+        KilnRenderOutlineShape o = blank();
+        check(w.book.shape(1, &o, nullptr, 0, false) == KILN_OK && o.state == KILN_RENDER_SHAPE_OK && o.head_bytes == 524 &&
+                  o.model_key == sh.key && o.position[1] == 41.5 && o.rotation[3] == 1,
+              "shapes: a shown through-walls request has its entity's shape");
+        std::vector<uint8_t> buf(600);
+        check(w.book.shape(1, &o, buf.data(), 100, false) == KILN_ERR_BUFFER_TOO_SMALL, "shapes: a short head buffer is refused");
+        check(w.book.shape(1, &o, buf.data(), 600, false) == KILN_OK && std::memcmp(buf.data(), sh.head->data(), 524) == 0,
+              "shapes: the head is copied");
+        o = blank();
+        check(w.book.shape(2, &o, nullptr, 0, false) == KILN_OK && o.state == KILN_RENDER_SHAPE_NONE,
+              "shapes: a plain outline has none");
+        o = blank();
+        check(w.book.shape(1, &o, nullptr, 0, true) == KILN_OK && o.state == KILN_RENDER_SHAPE_OFF, "shapes: off on this build");
+        check(w.book.shape(77, &o, nullptr, 0, false) == KILN_ERR_NOT_FOUND, "shapes: an unknown handle");
+        w.book.clear(11);
+        check(w.book.shape_count() == 0, "shapes: unloading the last owner releases cached heads without another stage");
+        o = blank();
+        check(w.book.shape(1, &o, nullptr, 0, false) == KILN_ERR_NOT_FOUND || o.state == KILN_RENDER_SHAPE_NONE,
+              "shapes: a cleared owner's request has none (its mod unloaded)");
     }
     // ---- one mod, one chest: shown, then removed and given back ----
     {

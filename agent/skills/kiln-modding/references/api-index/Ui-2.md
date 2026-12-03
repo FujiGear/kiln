@@ -48,6 +48,12 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 ## ScreenKind — What kind of screen the player looks at (a summary of `GameUiState` and `HudScreen`).
 enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal, Character, Crafting, SkillTree, Storage, Dialog, Chat, Other
 
+## SilhouetteReason `upcoming` — Why a through-walls silhouette was not drawn as asked in the latest overlay frame (`WorldOutline.SilhouetteReason`).
+enum: None, NotThroughWalls, OutlineNotShown, ShapePending, NoMeshShape, MeshUnavailable, NotInView
+
+## SilhouetteShape `upcoming` — The shape of a through-walls silhouette (`OutlineOptions.Silhouette`, `WorldOutline.SilhouetteShown`).
+enum: Auto, Box, Mesh
+
 ## SlotButton `0.2.12` — A mouse button on a slot.
 enum: Left, Right, Pad `0.2.14`
 
@@ -246,6 +252,8 @@ enum: End, AfterStats
 ## Ui.World `0.2.13` — The game's world as this player's client draws it: outlines on entities with the game's own highlight (`World.Outline`).
 - `static ClearOutlines() -> void` — Takes every outline of your mod away (their handles end with `OutlineReason.Removed`).
 - `static DefaultOutlineColor { get; } -> Color` — The colour of an outline whose options name none: gold, (255, 196, 64).
+- `const MeshSilhouetteCapability = "ui.world_outline.mesh" -> string` `upcoming` — The capability row of `SilhouetteShape.Mesh` silhouettes (and of `SilhouetteShape.Auto`'s model shape): a sigdb...
+- `static MeshSilhouettesAvailable { get; } -> bool` `upcoming` — Kiln draws through-walls silhouettes in the model's shape in this process: the row `World.MeshSilhouetteCapability`...
 - `static Outline(EntityId entity, OutlineOptions? options = null) -> WorldOutline` — Outlines `entity`'s model with the game's own highlight, in this player's game, until you dispose the handle, your...
 - `const OutlineCapability = "ui.world_outline" -> string` — The capability row of `World.Outline`: a sigdb feature of the game client (kiln.render's palette hooks); kiln.render...
 - `static OutlinesAvailable { get; } -> bool` — Outlines work in this process: the row `World.OutlineCapability` is on and kiln.render has its outline functions (v2).

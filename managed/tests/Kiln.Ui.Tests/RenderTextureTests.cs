@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render v5 in C# (0.2.0-dev.32.13): RenderTexture over a fake kiln.render table, the ABI's layouts, the owner's
+// kiln.render v6 in C# (0.2.0-dev.32.13): RenderTexture over a fake kiln.render table, the ABI's layouts, the owner's
 // unload, an older kiln.render, RenderDraw.ImageQuad and WorldDraw.Image's cells.
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -14,7 +14,7 @@ namespace RenderTextureTestSuite;
 public sealed unsafe class RenderTextureTests : IDisposable
 {
     private readonly IKilnBackend _previous = Backend.Current;
-    private static RenderNative.TableV5* _table;
+    private static RenderNative.TableV6* _table;
     private static int _created, _released, _quads;
     private static ulong _owner, _quadImage;
     private static uint _refusal, _captureFlags, _captureInterval;
@@ -25,12 +25,12 @@ public sealed unsafe class RenderTextureTests : IDisposable
     {
         FakeUi.FakeUiTable.Install();
         Backend.Current = new FakeUi.FakeUiTable.Backend();
-        _table = (RenderNative.TableV5*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableV5));
-        var t = &_table->Base.Base.Base;
-        t->Header = new() { Size = (uint)sizeof(RenderNative.TableV5), Version = 5 };
+        _table = (RenderNative.TableV6*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableV6));
+        var t = &_table->Base.Base.Base.Base;
+        t->Header = new() { Size = (uint)sizeof(RenderNative.TableV6), Version = 6 };
         t->GetStatus = &Status;
-        _table->Base.TextStyled = &TextStyled;
-        _table->Base.Base.GetOutlineStatus = &OutlineStatus;
+        _table->Base.Base.TextStyled = &TextStyled;
+        _table->Base.Base.Base.GetOutlineStatus = &OutlineStatus;
         _table->ImageQuad = &Quad;
         _table->TextureCreate = &Create;
         _table->TextureCapture = &Capture;
@@ -100,9 +100,9 @@ public sealed unsafe class RenderTextureTests : IDisposable
         Assert.Equal(176, sizeof(RenderNative.TextureInfo));
         Assert.Equal(48, Marshal.OffsetOf<RenderNative.TextureInfo>(nameof(RenderNative.TextureInfo.Detail)).ToInt32());
         Assert.Equal(168, sizeof(RenderNative.TextureStatus));
-        Assert.Equal(232, sizeof(RenderNative.TableV5));
-        Assert.Equal(160, Marshal.OffsetOf<RenderNative.TableV5>(nameof(RenderNative.TableV5.ImageQuad)).ToInt32());
-        Assert.Equal(224, Marshal.OffsetOf<RenderNative.TableV5>(nameof(RenderNative.TableV5.GetTextureStatus)).ToInt32());
+        Assert.Equal(248, sizeof(RenderNative.TableV6));
+        Assert.Equal(176, Marshal.OffsetOf<RenderNative.TableV6>(nameof(RenderNative.TableV6.ImageQuad)).ToInt32());
+        Assert.Equal(240, Marshal.OffsetOf<RenderNative.TableV6>(nameof(RenderNative.TableV6.GetTextureStatus)).ToInt32());
     }
 
     [Fact]
@@ -141,7 +141,8 @@ public sealed unsafe class RenderTextureTests : IDisposable
     [Fact]
     public void AnOlderKilnRenderGivesAnUnavailableTextureAndRow()
     {
-        _table->Base.Base.Base.Header.Size = 160;  // v4: no render textures
+        var h = &_table->Base.Base.Base.Base.Header;
+        (h->Size, h->Version) = (176, 5);  // v5 (mesh shapes only): no render textures
         RenderNative.ResetForTests();
         UiCaps.Rows.Ensure();
         using var t = Render.CreateTexture(8, 8, "probe");
@@ -153,6 +154,20 @@ public sealed unsafe class RenderTextureTests : IDisposable
         var (ok, reason, _) = UiCaps.RenderTexturesState();
         Assert.False(ok);
         Assert.Equal(CapabilityReason.ServiceOlder, reason);
+    }
+
+    [Fact]
+    public void EachKilnRenderTailDegradesOnItsOwn()
+    {
+        // v6 with v5's shape members left null: textures still work, shapes are service-older
+        RenderNative.ResetForTests();
+        Assert.False(RenderNative.HasShapes);
+        Assert.True(RenderNative.HasImageQuad);
+        // a v6 table missing one texture member is no texture table
+        _table->TextureRead = null;
+        RenderNative.ResetForTests();
+        Assert.False(RenderNative.HasImageQuad);
+        Assert.Null(RenderNative.T6);
     }
 
     [Fact]

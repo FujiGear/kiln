@@ -636,7 +636,7 @@ public sealed unsafe class RenderDraw
     /// <summary>An image over any four-cornered area (since 0.2.0-dev.32.13): its top left, top right, bottom right and
     /// bottom left corners at <paramref name="a"/>, <paramref name="b"/>, <paramref name="c"/> and <paramref name="d"/>
     /// (pixels). The picture is spread over the quad's two triangles without perspective: split a large slanted area into
-    /// cells (as <see cref="WorldDraw.Image"/> does). Draws nothing without kiln.render v5 (<see cref="Render.WorldImageCapability"/>).</summary>
+    /// cells (as <see cref="WorldDraw.Image"/> does). Draws nothing without kiln.render v6 (<see cref="Render.WorldImageCapability"/>).</summary>
     public void ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color? tint = null) =>
         ImageQuad(image, a, b, c, d, new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1), tint);
 
@@ -654,11 +654,11 @@ public sealed unsafe class RenderDraw
 
     internal void Quad(ulong handle, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD, uint rgba)
     {
-        var t5 = T != null ? RenderNative.T5 : null;
-        if (t5 == null || t5->ImageQuad == null) return;
+        var t6 = T != null ? RenderNative.T6 : null;
+        if (t6 == null || t6->ImageQuad == null) return;
         float* xy = stackalloc float[8] { a.X, a.Y, b.X, b.Y, c.X, c.Y, d.X, d.Y };
         float* uv = stackalloc float[8] { uvA.X, uvA.Y, uvB.X, uvB.Y, uvC.X, uvC.Y, uvD.X, uvD.Y };
-        t5->ImageQuad(handle, xy, uv, rgba);
+        t6->ImageQuad(handle, xy, uv, rgba);
     }
 }
 
@@ -815,7 +815,7 @@ public sealed class WorldDraw
     /// there: a window to where it was taken. It is drawn in Kiln's overlay over the game's 3D view, so nothing in the
     /// world hides it, and split into cells (up to 16 x 16) so its perspective holds; cells reaching behind the camera
     /// are left out. Returns true when any of it was drawn or would have been (a game menu hides <see cref="RenderFrameEvent.World"/>);
-    /// false without a camera, kiln.render v5 (<see cref="Render.WorldImageCapability"/>), a usable plane or anything in
+    /// false without a camera, kiln.render v6 (<see cref="Render.WorldImageCapability"/>), a usable plane or anything in
     /// front of the camera.</summary>
     public bool Image(UiImage image, WorldPosition center, Vector3 right, Vector3 up, float width, float height, Color? tint = null)
     {

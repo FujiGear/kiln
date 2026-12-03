@@ -346,7 +346,7 @@ void KILN_CALL t_image(KilnHandle img, float x0, float y0, float x1, float y1, f
     if (ImDrawList* d = dl()) d->AddImage(tex, ImVec2(x0, y0), ImVec2(x1, y1), ImVec2(u0, v0), ImVec2(u1, v1), col(tint));
 }
 
-// v5 (0.2.0-dev.32.13): an image over any four-sided area (a picture on a plane in the world: Kiln.Ui's WorldDraw.Image)
+// v6 (0.2.0-dev.32.13): an image over any four-sided area (a picture on a plane in the world: Kiln.Ui's WorldDraw.Image)
 void KILN_CALL t_image_quad(KilnHandle img, const float* xy, const float* uv, uint32_t tint) {
     if (!xy || !uv) return;
     for (int i = 0; i < 4; ++i)
@@ -367,11 +367,12 @@ const KilnRenderApi kTable = {
     // (recorded with the Gate under their caller: gate_kind.cpp, the client-owned kind localRender)
     &kui::gate_outline_add, &kui::outline_info, &kui::gate_outline_remove, &kui::gate_outline_clear, &kui::outline_status,
     &t_text_styled, // v4 (0.2.0-dev.32.2): game text styles
-    // v5 (0.2.0-dev.32.13): image_quad, render textures and frame capture (render_texture.cpp)
+    &kui::outline_shape, &kui::outline_shape_status,  // v5 (0.2.0-dev.32.13): through-walls shapes, outline.cpp
+    // v6 (0.2.0-dev.32.13): image_quad, render textures and frame capture (render_texture.cpp)
     &t_image_quad, &kui::rtex::create, &kui::rtex::capture, &kui::rtex::info, &kui::rtex::image, &kui::rtex::read,
     &kui::rtex::release, &kui::rtex::clear, &kui::rtex::status,
 };
-static_assert(sizeof(kTable) == 232 && offsetof(KilnRenderApi, texture_status) == 224, "kiln.render v5: 232 bytes");
+static_assert(sizeof(kTable) == 248 && offsetof(KilnRenderApi, texture_status) == 240, "kiln.render v6: 248 bytes");
 
 bool sym(const char* n, uintptr_t* out) { return g_api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out; }
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }

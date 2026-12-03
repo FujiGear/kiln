@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.render v5 (client only): per-frame drawing for mods on top of the game's picture, in screen space and at world
+ * kiln.render v6 (client only): per-frame drawing for mods on top of the game's picture, in screen space and at world
  * positions; v2 (0.2.0-dev.30.3, appended) outlines an entity's model with the game's own highlight. Registered by kiln-ui.dll next to kiln.ui (native/core/abi/services/kiln_ui.h), whose overlay frame it
  * draws into. Usage: docs/kiln/render.md. RE: docs/re/client-render.md ("The camera").
  *
@@ -57,9 +57,10 @@ extern "C" {
 #endif
 
 #define KILN_RENDER_SERVICE "kiln.render"
-#define KILN_RENDER_VERSION 5u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
-                                  (0.2.0-dev.30.5, no new member); v4: text_styled (0.2.0-dev.32.2); v5: image_quad and
-                                  render textures with frame capture (0.2.0-dev.32.13) */
+#define KILN_RENDER_VERSION 6u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
+                                  (0.2.0-dev.30.5, no new member); v4: text_styled (0.2.0-dev.32.2); v5: outline_shape
+                                  and outline_shape_status, the model shape of a through-walls request (0.2.0-dev.32.13);
+                                  v6: image_quad and render textures with frame capture (0.2.0-dev.32.13) */
 
 /* text flags */
 enum {
@@ -203,7 +204,43 @@ typedef struct KilnRenderOutlineStatus {
     char detail[160];   /* why outlines are off or failed, in words, NUL-terminated; "" when all works */
 } KilnRenderOutlineStatus;
 
-/* ---- render textures (v5, since 0.2.0-dev.32.13) ----
+/* ---- mesh shapes of through-walls requests (v5, since 0.2.0-dev.32.13) ----
+ * For a THROUGH_WALLS request whose outline shows (state SHOWN), kiln.render reads, once per client step inside the
+ * render program that applies the outlines, the entity's model instance as the renderer holds it: its pose and its model
+ * (the in-memory keen::RenderModel resource). The caller (Kiln.Ui) decodes the model's positions from its renderData
+ * content blob and draws a silhouette in the model's shape. The instance's model and pose are reached as GreeneyeDS'
+ * Quick Deposit and Find (MIT) reach them (sigdb client.d/outline.json, feature ui.world_outline.mesh); every layout of
+ * the model, the mesh and the pose comes from kiln.types by name on the running build. */
+/* KilnRenderOutlineShape.state */
+enum {
+    KILN_RENDER_SHAPE_OK = 0,         /* pose and head are of the entity's model instance at 'step' */
+    KILN_RENDER_SHAPE_NONE = 1,       /* nothing now: not a THROUGH_WALLS request, ended, not shown, or not read yet */
+    KILN_RENDER_SHAPE_OFF = 2,        /* mesh shapes are off on this build (outline_shape_status' detail says why) */
+    KILN_RENDER_SHAPE_UNREADABLE = 3, /* the instance's model or pose could not be read (out of range, faulted) */
+};
+typedef struct KilnRenderOutlineShape {
+    uint32_t size;        /* set to sizeof(KilnRenderOutlineShape) before calling */
+    uint32_t state;       /* KILN_RENDER_SHAPE_* */
+    uint32_t step;        /* the client step the pose is of */
+    uint32_t head_bytes;  /* the model head's length (below) */
+    uint64_t model_key;   /* changes whenever the instance's model changes (FNV-1a 64 over the head) */
+    double position[3];   /* the instance's position, metres */
+    float rotation[4];    /* quaternion x y z w: model space -> world */
+    float scale[3];
+    uint32_t reserved;
+} KilnRenderOutlineShape;
+/* The model head: the keen::RenderModel resource as the game holds it in memory, from its first byte through the end of
+ * its root struct and of its meshes and lods arrays (self-relative offsets intact; read it with kiln.types). */
+typedef struct KilnRenderShapeStatus {
+    uint32_t size;        /* set to sizeof(KilnRenderShapeStatus) before calling */
+    uint8_t available;    /* feature ui.world_outline.mesh resolved, kiln.types has the layouts, nothing faulted */
+    uint8_t reserved[3];
+    uint32_t shapes;      /* entities whose shape was read at the latest client step */
+    uint32_t reserved2;
+    uint64_t reads;       /* model heads copied since start (a head is copied again only when its model changes) */
+    char detail[160];     /* why mesh shapes are off, in words, NUL-terminated; "" when they work */
+} KilnRenderShapeStatus;
+/* ---- render textures (v6, since 0.2.0-dev.32.13) ----
  * A render texture is a GPU picture Kiln owns on the overlay's Vulkan device, of a size fixed at texture_create
  * (1..4096 a side), drawn with every kiln.ui image call through texture_image's handle (and image_quad). Its pixels come
  * from frame captures: texture_capture asks for a part of the picture the game presents (the game's 3D view and its HUD
@@ -354,7 +391,16 @@ typedef struct KilnRenderApi {
      * KILN_OK for an empty text or a plain fallback. */
     KilnResult(KILN_CALL* text_styled)(uint32_t style, float x, float y, const char* text, float size_units, uint32_t flags);
 
-    /* ---- v5 (since 0.2.0-dev.32.13; check header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*)) ----
+    /* ---- mesh shapes (v5, since 0.2.0-dev.32.13; any thread) ----
+     * Check header.size >= offsetof(KilnRenderApi, outline_shape_status) + sizeof(void*) before using this tail.
+     * outline_shape: the request's shape (KilnRenderOutlineShape; its state says whether there is one). head NULL: only
+     *   the record (cheap: call it per frame and read the head again when model_key changes). head non-NULL: also copies
+     *   the model head; KILN_ERR_BUFFER_TOO_SMALL (record filled, nothing copied) when cap < head_bytes.
+     *   KILN_ERR_NOT_FOUND: an unknown handle. KILN_ERR_INVALID_ARGUMENT: out NULL or short.
+     * outline_shape_status: whether mesh shapes work here, and why not. */
+    KilnResult(KILN_CALL* outline_shape)(KilnHandle handle, KilnRenderOutlineShape* out, void* head, uint32_t cap);
+    KilnResult(KILN_CALL* outline_shape_status)(KilnRenderShapeStatus* out);
+    /* ---- v6 (since 0.2.0-dev.32.13; check header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*)) ----
      * image_quad: inside a frame callback, a kiln.ui image (image_load, item icons, texture_image's) over any four-sided
      *   area: xy = 4 corners in pixels (x, y pairs, in order round the quad), uv = their texture coordinates (0..1). The
      *   texture is interpolated across each of the quad's two triangles (affine: split a large perspective quad into
@@ -395,8 +441,12 @@ static_assert(offsetof(KilnRenderApi, image) == 104, "v1 ends with image at 104 
 static_assert(offsetof(KilnRenderApi, outline) == 112, "v2 outlines are appended at 112");
 static_assert(offsetof(KilnRenderApi, outline_status) == 144, "v2/v3 end at 152 bytes");
 static_assert(offsetof(KilnRenderApi, text_styled) == 152, "v4 styled text is appended at 152");
-static_assert(offsetof(KilnRenderApi, image_quad) == 160, "v5 image_quad and render textures are appended at 160");
-static_assert(offsetof(KilnRenderApi, texture_status) == 224 && sizeof(KilnRenderApi) == 232, "kiln.render v5 is 232 bytes");
+static_assert(sizeof(KilnRenderOutlineShape) == 80, "KilnRenderOutlineShape is 80 bytes");
+static_assert(sizeof(KilnRenderShapeStatus) == 184, "KilnRenderShapeStatus is 184 bytes");
+static_assert(offsetof(KilnRenderApi, outline_shape) == 160, "v5 mesh shapes are appended at 160");
+static_assert(offsetof(KilnRenderApi, outline_shape_status) == 168, "v5 ends at 176 bytes");
+static_assert(offsetof(KilnRenderApi, image_quad) == 176, "v6 image_quad and render textures are appended at 176");
+static_assert(offsetof(KilnRenderApi, texture_status) == 240 && sizeof(KilnRenderApi) == 248, "kiln.render v6 is 248 bytes");
 static_assert(sizeof(KilnRenderCapture) == 32, "KilnRenderCapture is 32 bytes");
 static_assert(offsetof(KilnRenderTextureInfo, captures) == 32 && offsetof(KilnRenderTextureInfo, detail) == 48 &&
               sizeof(KilnRenderTextureInfo) == 176, "KilnRenderTextureInfo is 176 bytes");

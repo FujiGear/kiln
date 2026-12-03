@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render v5's render textures, the pure core (render_texture_core.h): limits and refusals, the capture schedule and
+// kiln.render v6's render textures, the pure core (render_texture_core.h): limits and refusals, the capture schedule and
 // its budgets, frame confirmation, the ends (release, owner, world, device), the capability row, read-back conversion.
 // Linux host only: no game, GPU or Wine.
 #include <cstdio>

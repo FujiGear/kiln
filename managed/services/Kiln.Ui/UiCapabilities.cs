@@ -100,6 +100,7 @@ internal static unsafe class UiCaps
                 RenderNative.Available ? CapabilityReason.ServiceOlder : CapabilityReason.ServiceMissing,
                 RenderNative.Available ? "kiln.render has no text_styled (older than 0.2.0-dev.32.2)" : "kiln.render is not here");
         ReportThroughWalls();
+        ReportMeshSilhouettes();
         ReportCharacterPreview();
         ReportRenderTextures();
     }
@@ -128,6 +129,29 @@ internal static unsafe class UiCaps
         Capabilities.Report(Ui.World.ThroughWallsCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
     }
 
+    /// <summary>ui.world_outline.mesh (0.2.0-dev.32.13): the sigdb feature (where a render instance keeps its model and pose)
+    /// is lowered here when the through-walls silhouette cannot draw, kiln.render has no shapes (v5), kiln.render's shape
+    /// status says they are off (kiln.types lacks a layout it reads) or Kiln.Ui cannot read the model's layout.</summary>
+    internal static (bool Ok, CapabilityReason Reason, string Why) MeshSilhouettesState()
+    {
+        if (!Capabilities.Is(Ui.World.ThroughWallsCapability))
+            return (false, CapabilityReason.ServiceOlder,
+                $"through-walls silhouettes are off: {Capabilities.Why(Ui.World.ThroughWallsCapability)}");
+        if (!RenderNative.HasShapes)
+            return (false, CapabilityReason.ServiceOlder, "kiln.render has no mesh shapes (older than 0.2.0-dev.32.13)");
+        var (ok, why) = RenderNative.ReadShapeStatus();
+        if (!ok) return (false, CapabilityReason.SymbolMissing, why);
+        if (MeshShapes.Layout(out var layoutWhy) == null) return (false, CapabilityReason.SymbolMissing, layoutWhy);
+        return (true, CapabilityReason.None, "");
+    }
+
+    private static void ReportMeshSilhouettes()
+    {
+        if (!Capabilities.Is(Ui.World.MeshSilhouetteCapability)) return;  // sigdb has it off (or no client): stays as it is
+        var (ok, reason, why) = MeshSilhouettesState();
+        if (!ok) ServiceCaps.LowerOff(Ui.World.MeshSilhouetteCapability, reason, why);
+    }
+
     // ui.character_preview (0.2.0-dev.32.2): kiln.preview's status says whether this build has the backend (installed) and,
     // in its detail, why not or that it faulted this session. kiln-ui reports the same row natively: pending until its
     // overlay draws with Vulkan on the game's device, unavailable with the reason otherwise; the worst report is shown.
@@ -145,7 +169,7 @@ internal static unsafe class UiCaps
                 string.IsNullOrEmpty(detail) ? PreviewNative.NoBackend : detail);
     }
 
-    // ui.render_texture and ui.world_image (0.2.0-dev.32.13): kiln.render v5's tail with Kiln's overlay. kiln-ui reports
+    // ui.render_texture and ui.world_image (0.2.0-dev.32.13): kiln.render v6's tail with Kiln's overlay. kiln-ui reports
     // ui.render_texture natively too (pending until its overlay draws with Vulkan on the game's device, unavailable with the
     // reason otherwise: a server, the overlay off, a swapchain that cannot be copied); the worst report is shown.
     internal static (bool Ok, CapabilityReason Reason, string Why) RenderTexturesState()

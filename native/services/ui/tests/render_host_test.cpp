@@ -34,7 +34,9 @@ KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRende
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_UNAVAILABLE; }
-// render_texture.cpp is Windows glue (its logic is render_texture_core.h, tests/render_texture_test.cpp): kTable's v5 members
+KilnResult KILN_CALL outline_shape(KilnHandle, KilnRenderOutlineShape*, void*, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus*) { return KILN_ERR_UNAVAILABLE; }
+// render_texture.cpp is Windows glue (its logic is render_texture_core.h, tests/render_texture_test.cpp): kTable's v6 members
 namespace rtex {
 KilnResult KILN_CALL create(KilnOwner, uint32_t, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL capture(KilnHandle, const KilnRenderCapture*) { return KILN_ERR_NOT_FOUND; }
@@ -108,7 +110,8 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
-    assert(kTable.header.size == 232 && kTable.header.version == 5 && kTable.text_styled && kTable.image_quad && kTable.texture_status);
+    assert(kTable.header.size == 248 && kTable.header.version == 6 && kTable.text_styled && kTable.outline_shape &&
+           kTable.outline_shape_status && kTable.image_quad && kTable.texture_status);
     const float quad[8] = {0, 0, 10, 0, 12, 10, -2, 10}, quad_uv[8] = {0, 0, 1, 0, 1, 1, 0, 1};
     kui::image_ready = true;
     t_image_quad(1, quad, quad_uv, ~0u);  // out of callback: no-op
@@ -122,7 +125,7 @@ int main() {
     t_triangle(0, 0, 10, 0, 5, 10, ~0u, inf, 0);
     float pts[] = {0, 0, 5, 5, 10, 0};
     t_polyline(pts, 3, ~0u, nan, 0, 0);
-    // v5's image_quad: NULL corners, a non-finite one, an image not uploaded: nothing; else one quad of four vertices
+    // v6's image_quad: NULL corners, a non-finite one, an image not uploaded: nothing; else one quad of four vertices
     const float bad[8] = {0, 0, nan, 0, 12, 10, -2, 10};
     t_image_quad(1, nullptr, quad_uv, ~0u);
     t_image_quad(1, bad, quad_uv, ~0u);

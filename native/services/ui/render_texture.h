@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render v5's render textures (render_texture.cpp, 0.2.0-dev.32.13): what style.cpp, render.cpp and ui.cpp call.
+// kiln.render v6's render textures (render_texture.cpp, 0.2.0-dev.32.13): what style.cpp, render.cpp and ui.cpp call.
 // vk.cpp's frame calls are in render_texture_vk.h.
 #pragma once
 #include "services/kiln_render.h"
@@ -17,7 +17,7 @@ void after_present();
 bool texture_sample(KilnHandle image, uint64_t* tex_id);
 void ready(const KilnApi* api, KilnOwner owner);  // on_ready: owner retirement, the client world, the capability
 
-// kiln.render v5's texture functions (render.cpp's table).
+// kiln.render v6's texture functions (render.cpp's table).
 KilnResult KILN_CALL create(KilnOwner owner, uint32_t width, uint32_t height, KilnHandle* out);
 KilnResult KILN_CALL capture(KilnHandle texture, const KilnRenderCapture* request);
 KilnResult KILN_CALL info(KilnHandle texture, KilnRenderTextureInfo* out);

@@ -323,8 +323,10 @@ enum: MainMenu, PauseMenu
 ## OutlineOptions `0.2.13` — How `World.Outline` outlines an entity.
 - `Color { get; init; } -> Color` — The outline's colour.
 - `Duration { get; init; } -> TimeSpan?` — How long the outline lasts; null (the default) = until you dispose it, your mod unloads, the entity despawns or the...
+- `GlowIntensity { get; init; } -> float` `upcoming` — How strongly the through-walls silhouette glows: its fill, edge and halo are drawn at this share of...
 - `Priority { get; init; } -> int` — Among mods' outlines on the same entity the highest priority shows; on a tie the newest.
 - `Pulse { get; init; } -> bool` — The colour breathes (a 1.2 s period, 40 % to 100 % brightness).
+- `Silhouette { get; init; } -> SilhouetteShape` `upcoming` — The through-walls silhouette's shape (only with `OutlineOptions.ThroughWalls`; no effect without it).
 - `ThroughWalls { get; init; } -> bool` `0.2.14` — Also seen through walls (default false; client only, like the outline).
 
 ## OutlineReason `0.2.13` — Why an outline waits or ended (`WorldOutline.Reason`).
@@ -370,7 +372,7 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.
 - `const TextureCapability = "ui.render_texture" -> string` `upcoming` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
 - `static TexturesAvailable { get; } -> bool` `upcoming` — `Render.TextureCapability` is available now.
-- `static TextureStats { get; } -> RenderTextureStats?` `upcoming` — Every mod's render textures together, and why they are off; null without kiln.render v5.
+- `static TextureStats { get; } -> RenderTextureStats?` `upcoming` — Every mod's render textures together, and why they are off; null without kiln.render v6.
 - `const WorldImageCapability = "ui.world_image" -> string` `upcoming` — Images on planes in the world (`WorldDraw.Image`) and four-cornered image draws (`RenderDraw.ImageQuad`)...
 - `static WorldImagesAvailable { get; } -> bool` `upcoming` — `Render.WorldImageCapability` is available now.
 

@@ -14,7 +14,7 @@ used, only Vulkan in Kiln's overlay. See [CREDITS.md](../../../CREDITS.md).
 | Layer | Where |
 |---|---|
 | C# | `managed/services/Kiln.Ui/RenderTexture.cs` (`Render.CreateTexture`, `RenderTexture`, `RenderCaptureArea`, `RenderTextureState`, `RenderTextureReason`, `RenderTextureStats`), `Render.cs` (`RenderDraw.ImageQuad`, `WorldDraw.Image`) |
-| C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v5: `image_quad`, `texture_*`, 232 bytes), registered by `kiln-ui.dll` |
+| C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v6: `image_quad`, `texture_*`, 248 bytes), registered by `kiln-ui.dll` |
 | Native | `native/services/ui/render_texture.cpp` (Vulkan: images, blits, read-back, cleanup), `render_texture_core.h` (state, limits, budget, pixel conversion; no Vulkan calls), the capture step in `vk.cpp`'s overlay frame |
 | Capabilities | `ui.render_texture` (native and managed), `ui.world_image` (managed): `sigdb/capabilities/ui.json` |
 | Tests | `native/services/ui/tests/render_texture_test.sh` (limits, refusals, budget, ends, conversion), `render_host_test.cpp` (`image_quad`), `style_host_test.cpp` (texture images); `managed/tests/Kiln.Ui.Tests/RenderTextureTests.cs` |
@@ -60,7 +60,7 @@ stretched over the whole texture; `Whole` is all of it, and `Centered(pictureW, 
 centred part with the texture's aspect ratio (use `e.Width` and `e.Height` of a `RenderFrameEvent` for the picture).
 
 `Render.TextureStats` gives every mod's textures together (live, pending captures, bytes, captures made, frames a capture
-waited for the budget, and why textures are off); null without kiln.render v5.
+waited for the budget, and why textures are off); null without kiln.render v6.
 
 ### What a capture holds
 The picture the game presents: its 3D view with the game's HUD and menus, and Kiln's screen effects and the blurred
@@ -81,7 +81,7 @@ two triangles.
 
 `WorldDraw.Image(image, center, right, up, width, height, tint)` draws it on a plane in the world: `center`, the plane's
 `right` and `up` directions (any length but zero; the image's top edge is on the `up` side) and its size in metres. The plane is split into up to 16 x 16
-cells so its perspective holds; cells behind the camera are skipped. It returns false without a camera, kiln.render v5, a
+cells so its perspective holds; cells behind the camera are skipped. It returns false without a camera, kiln.render v6, a
 usable plane or anything in front of the camera. It follows `e.World`'s rule over the game's menus (left out while a menu
 covers the world, the return value unchanged) and, like every render-event drawing, it is drawn over the game's picture:
 the world in front of it does not hide it. Check `Render.WorldImagesAvailable` (capability `ui.world_image`).
@@ -89,7 +89,7 @@ the world in front of it does not hide it. Check `Render.WorldImagesAvailable` (
 ## Refusals and ends
 | Reason | When |
 |---|---|
-| `NoBackend` | a dedicated server, a process without Kiln's overlay, a kiln.render older than v5 (the texture is `Unavailable`) |
+| `NoBackend` | a dedicated server, a process without Kiln's overlay, a kiln.render older than v6 (the texture is `Unavailable`) |
 | `OverlayOff` | Kiln's overlay does not draw with Vulkan in this session |
 | `Unreadable` | the game's swapchain cannot be copied from: the surface offers no TRANSFER_SRC usage |
 | `Format` | the swapchain's pixel format cannot be blitted on this GPU, or the asked area is empty at this size |
@@ -121,7 +121,7 @@ game's graphics device goes. An ended texture keeps its state and reason for rea
 overlay frame in flight uses it.
 
 ## C (native plugins)
-Appended to `kiln.render` in v5; check `header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*)`. Every
+Appended to `kiln.render` in v6 (after v5's mesh shapes); check `header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*)`. Every
 function works on any thread; `image_quad` only inside a frame callback.
 
 | Function | What |
