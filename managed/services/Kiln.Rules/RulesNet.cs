@@ -113,8 +113,9 @@ internal static unsafe class RulesNet
     internal static ClientHooks ReadClientHooks(ref NetReader r) => new(r.UInt32());
 
     /// <summary>Message 3 (since 0.2.0-dev.32.17): what the player's game read of its own landing for protected teleport
-    /// <paramref name="Trip"/> (the id message 0 carries). The rest is the game's KilnRulesLanding for its local player in
-    /// its prediction world; <paramref name="ReadySteps"/> counts its client steps in a row with the ground ready since its
+    /// <paramref name="Trip"/> (the id message 0 carries). The rest is the game's KilnRulesLanding for its local player
+    /// (readiness from its prediction world, the teleport count from its client world, the server's count replicated);
+    /// <paramref name="ReadySteps"/> counts its client steps in a row with the ground ready since its
     /// teleport count last changed (held at <see cref="ReportedReadySteps"/>).</summary>
     internal readonly record struct LandingReport(uint Trip, uint Flags, uint Teleports, uint Hooks, uint RulesFlags,
         float FallSpeed, uint ReadySteps)

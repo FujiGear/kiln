@@ -589,6 +589,18 @@ minus registry `+0x140`, filtered by `usage&0x38`. Template defaults use a **dif
 usage&1`, prediction `!no_prediction`. The can sent ItemState, NetworkFuel, **UsedItem** on client channel;
 prediction also sent Fuel, FuelSetup, OwnerRelationship. The 98 replication-bit components are not the whole wire set.
 
+Where `usage` comes from (0.2.0-dev.32.17, GitHub kiln#183) [static, all seven builds]: the scheduler sets it from the
+programs, after registration (client 26430625 `0x9f3c50` calls `0x9f3db0` once per program entry; server 26430253
+`0x68fdf0` / `0x68ff50`; the two functions are instruction for instruction the same on every pinned client and server).
+For each type a program reads (read, read_opt, with, other_read) it ORs 1 into the descriptor's `+0xb0` when the entry's
+flags (`+0x20`) have bit 0x1 (a client-world program), else 8; a template read (tpl, tpl_opt, other_tpl) 4, else 0x20; a
+write (write, write_opt, other_write, other_write_unser) 2, else 0x10. Then every type with 0x10 and 1 gets the
+registry's replication bit (`+0x190`, `world/registry.replicated`). So `usage&7` is "some client-world program uses it",
+`usage&0x38` "some other program does", and the replication bit "a server program writes it and a client program
+reads it". `TeleportCount` is 0x11 on every pinned build (`render_transform_with_teleport`, flags 0x1, reads it; the
+server's `teleport`, flags 0x10, writes it): the client world's copy is replicated, which is what kiln.rules' landing
+read relies on (sigdb `rules/ComponentUsage`, docs/kiln/services/rules.md "Protected teleport").
+
 WriteOther → WriteMark S `0x66f170` → MarkReplication marks an entity when slot mask!=0 and type has its replication
 bit. The **client channel** re-snapshots only when the entity version moves; a sent component without that bit can
 be stale. Prediction compares the **current world tick** every tick, so this staleness warning is client-channel-only.

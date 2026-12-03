@@ -267,8 +267,9 @@ typedef struct KilnRulesLanding {
     uint32_t size;        /* in: sizeof(KilnRulesLanding) */
     uint32_t flags;       /* KILN_RULES_LANDING_* */
     uint32_t entity;      /* the entity read (on a game's client thread: the local player) */
-    uint32_t world_kind;  /* KILN_WORLD_* of the world read */
-    uint32_t teleports;   /* TeleportCount.counter: the game adds one for each teleport it carries out (wraps) */
+    uint32_t world_kind;  /* KILN_WORLD_* of the world the readiness is read from */
+    uint32_t teleports;   /* TeleportCount.counter: the game adds one for each teleport it carries out (wraps). On a
+                             game's client thread the client world's copy, which the server replicates */
     uint32_t hooks;       /* KILN_RULES_HOOK_NO_GLIDER / KILN_RULES_HOOK_FALL_SPEED placed in the game's code now (not
                              merely available: both go in late, when a rule set first carries the rule) */
     uint32_t rules_flags; /* the KILN_RULES_* flags the hooks apply to this character now */
@@ -302,8 +303,10 @@ typedef struct KilnRulesApi {
     KilnResult(KILN_CALL* set_by)(KilnOwner owner, KilnEntity entity, const KilnRulesPlayer* rules);
     /* since 0.2.0-dev.32.17 (check header.size): collision readiness, the teleport count and the protection in effect for
      * one character, read from the game (KilnRulesLanding; out->size set first). On the server world's thread: player
-     * entity `entity` of the server world. On the client's world thread (a game): the local player in its prediction
-     * world (entity 0 or the local player's id; KILN_ERR_NOT_FOUND for another). KILN_ERR_WRONG_THREAD elsewhere;
+     * entity `entity` of the server world. On the client's world thread (a game): the local player (entity 0 or the
+     * local player's id; KILN_ERR_NOT_FOUND for another), its readiness in the prediction world and its teleport count
+     * in the client world (the server's count, replicated: TELEPORTS_KNOWN clear when that world or its copy is not
+     * there). KILN_ERR_WRONG_THREAD elsewhere;
      * KILN_ERR_UNAVAILABLE when the read is off on this build or side (KILN_RULES_HOOK_LANDING clear, the status detail
      * says why) or that world or the local player is not there now; KILN_ERR_NOT_FOUND when the entity has no
      * MovementCollider there. The flags say which fields were read. */

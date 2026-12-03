@@ -8,8 +8,8 @@
   "verified": true,
   "note": "Server 27094742 (Steam build of 2026-12-02 16:15 UTC, game version 8d78244d, a hotfix of 27054986): sigport port from 27054986 plus per-build strategies for world/StepPrograms, abilities/ParallelAffinity and events/PlayerMaskTest (gu-27094742). Verified by lab gu-27094742 on the anonymous SteamCMD copy (policy any, the 32.13 release Kiln with this tree's sigdb): 985/986 symbols and 1022/1022 constants resolved, SimStep hooked, the 11 self-test mods' summaries identical to a 27054986 baseline on the same Kiln, a lab bot joined, played and left. Off on this exe for want of per-build data or approvals, not sigdb: registry rows (no regmap record yet), kiln.engine readers and world ecs/named reads and writes (no engine profile), tools actions, filtered terrain and material lookup (exact-build lists), tool wear (no approved frames), the markers catalog's map pair.",
   "declared": {
-    "symbols": 1009,
-    "constants": 1059,
+    "symbols": 1012,
+    "constants": 1061,
     "features": 261
   },
   "features": {
@@ -742,6 +742,7 @@
     "rules/AmmoConsumed": "0x4348d",
     "rules/ApplyMaterials": "0x230ea0",
     "rules/BuffConsumed": "0x770fb",
+    "rules/ComponentUsage": "0x694100",
     "rules/CostConsumed": "0x4207d",
     "rules/CurrentEntityId": "0x65f620",
     "rules/CursorFlags": "0xa0e90",
@@ -1673,6 +1674,8 @@
     "rules/rot.ctx": "0x1670",
     "rules/rot.move_z": "0x194",
     "rules/rot.player_input": "0x10",
+    "rules/usage.byte": "0xb0",
+    "rules/usage.replicated": "0x190",
     "rules/velocity.y": "0x4",
     "rules/xform.rotation": "0x18",
     "saves/autosave.hi": "0x6",
@@ -4318,6 +4321,8 @@
       "symbols": {
         "@rules/AltarCursorMainLayout": "static",
         "@rules/AltarRemovalTarget": "static",
+        "@rules/ComponentUsage.bits": "static",
+        "@rules/ComponentUsage.replicated": "static",
         "@rules/FlightGravity.actor": "static",
         "@rules/FlightMover.actor": "static",
         "@rules/FlightMover.dynloco": "static",
@@ -4350,6 +4355,7 @@
         "rules/AmmoConsumed": "static",
         "rules/ApplyMaterials": "static",
         "rules/BuffConsumed": "static",
+        "rules/ComponentUsage": "static",
         "rules/CostConsumed": "static",
         "rules/CurrentEntityId": "static",
         "rules/CursorFlags": "static",
@@ -4440,6 +4446,8 @@
         "rules/rot.ctx": "static",
         "rules/rot.move_z": "static",
         "rules/rot.player_input": "static",
+        "rules/usage.byte": "static",
+        "rules/usage.replicated": "static",
         "rules/velocity.y": "static",
         "rules/xform.rotation": "static"
       },

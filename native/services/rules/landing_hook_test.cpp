@@ -16,8 +16,8 @@ namespace {
 int failures = 0;
 void check(bool ok, const char* why) { std::printf("%s %s\n", ok ? "PASS" : "FAIL", why); failures += !ok; }
 
-// ---- the game: two worlds, components by (world, hash, entity) ----
-constexpr uintptr_t kServer = 0x5000, kPrediction = 0x6000;
+// ---- the game: three worlds, components by (world, hash, entity) ----
+constexpr uintptr_t kServer = 0x5000, kPrediction = 0x6000, kClient = 0x7000;
 constexpr uint32_t kColliderHash = 0x11111111u, kTeleportHash = 0x22222222u;
 std::map<std::tuple<uintptr_t, uint32_t, uint32_t>, std::vector<uint8_t>> g_components;
 bool g_fault = false;
@@ -42,7 +42,7 @@ void teleports(uintptr_t world, uint32_t e, uint8_t count) {
 // ---- the Kiln core ----
 bool feature_on = true, has_get = true, has_ready = true;
 int thread_kind = -1;  // the world kind whose thread this is, -1: none
-uintptr_t live[3] = {kServer, kPrediction, 0x7000};
+uintptr_t live[3] = {kServer, kPrediction, kClient};
 bool KILN_CALL feature(KilnStr n) {
     const std::string s(n.ptr, n.len);
     return (s == "rules.landing" && feature_on) || s == "rules.no_glider" || s == "rules.fall_speed";
@@ -237,13 +237,16 @@ int main() {
           "after the next tick both late hooks are placed: hooks carries them");
     check(la::read(4, &r) == KILN_ERR_NOT_FOUND, "another player without a collider: NOT_FOUND, not player 3's state");
 
-    // ---- a game's client thread: the local player in the prediction world ----
+    // ---- a game's client thread: the local player, its readiness in the prediction world, its teleport count in the
+    // client world (the server's, replicated) ----
     thread_kind = KILN_WORLD_CLIENT;
     check(la::read(0, &r) == KILN_ERR_UNAVAILABLE, "a game with no local player yet: UNAVAILABLE");
     local = 5;
     check(la::read(3, &r) == KILN_ERR_NOT_FOUND, "a game reads only its own player");
     collider(kPrediction, 5, 0);
-    teleports(kPrediction, 5, 2);
+    teleports(kPrediction, 5, 9);  // the prediction world's copy: never read
+    teleports(kClient, 5, 2);
+    collider(kClient, 5, 1);       // nor the client world's readiness
     KilnRulesPlayer mine = kDefault;
     mine.flags = KILN_RULES_NO_GLIDER;
     mine.fall_speed = 0.0f;
@@ -252,9 +255,37 @@ int main() {
     check(la::read(0, &r) == KILN_OK && r.entity == 5 && r.world_kind == KILN_WORLD_PREDICTION &&
               r.flags == (KILN_RULES_LANDING_READY_KNOWN | KILN_RULES_LANDING_TELEPORTS_KNOWN) && r.teleports == 2 &&
               r.rules_flags == KILN_RULES_NO_GLIDER && r.fall_speed == 0.0f,
-          "entity 0 on a game: the local player in the prediction world, with the rules its prediction applies");
+          "entity 0 on a game: the local player's readiness from the prediction world (not ready), its teleport count "
+          "from the client world (2, not the prediction world's 9), with the rules its prediction applies");
+    {
+        // what the game reports to the server (Kiln.Rules RulesNet.NextReport / ProtectedTrips.ClientGround): it confirmed
+        // the protection at one count and has seen the trip's teleport once its count moves on from that one
+        const uint32_t confirmed = r.teleports;
+        teleports(kClient, 5, 3);  // the server's teleport, replicated into the client world
+        r = fresh();
+        check(la::read(0, &r) == KILN_OK && (r.flags & KILN_RULES_LANDING_TELEPORTS_KNOWN) && r.teleports == 3 &&
+                  r.teleports != confirmed,
+              "the counter changed on the replicated (client) world: the game's read moves on, so it reports the teleport "
+              "seen, though the prediction world's copy stayed");
+        teleports(kClient, 5, 2);
+        teleports(kPrediction, 5, 10);
+        check(la::read(0, &r) == KILN_OK && r.teleports == confirmed,
+              "only the prediction world's copy moved: the game has not seen a teleport");
+    }
     collider(kPrediction, 5, 1);
     check(la::read(5, &r) == KILN_OK && (r.flags & KILN_RULES_LANDING_READY), "the local player's id works as 0 does");
+    g_components.erase({kClient, kTeleportHash, 5});
+    r = fresh();
+    check(la::read(0, &r) == KILN_OK && (r.flags & KILN_RULES_LANDING_READY) &&
+              !(r.flags & KILN_RULES_LANDING_TELEPORTS_KNOWN) && r.teleports == 0,
+          "no TeleportCount on the client world's player: TELEPORTS_KNOWN clear, the prediction world's never stands in");
+    teleports(kClient, 5, 2);
+    live[KILN_WORLD_CLIENT] = 0;
+    r = fresh();
+    check(la::read(0, &r) == KILN_OK && (r.flags & KILN_RULES_LANDING_READY_KNOWN) &&
+              !(r.flags & KILN_RULES_LANDING_TELEPORTS_KNOWN),
+          "no client world now: readiness still read, the count unknown");
+    live[KILN_WORLD_CLIENT] = kClient;
     live[KILN_WORLD_PREDICTION] = 0;
     check(la::read(0, &r) == KILN_ERR_UNAVAILABLE, "no prediction world now (loading): UNAVAILABLE");
     live[KILN_WORLD_PREDICTION] = kPrediction;

@@ -8,8 +8,8 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1719,
-    "constants": 1768,
+    "symbols": 1722,
+    "constants": 1770,
     "features": 404
   },
   "features": {
@@ -1078,6 +1078,7 @@
     "rules/AmmoConsumed": "0x22770d",
     "rules/ApplyMaterials": "0x49b9a0",
     "rules/BuffConsumed": "0x26541b",
+    "rules/ComponentUsage": "0x9fa820",
     "rules/CostConsumed": "0x2262fd",
     "rules/CurrentEntityId": "0x9c6090",
     "rules/CursorFlags": "0x29e670",
@@ -2640,6 +2641,8 @@
     "rules/rot.ctx": "0x1670",
     "rules/rot.move_z": "0x194",
     "rules/rot.player_input": "0x10",
+    "rules/usage.byte": "0xb0",
+    "rules/usage.replicated": "0x190",
     "rules/velocity.y": "0x4",
     "rules/xform.rotation": "0x18",
     "saves/autosave.hi": "0x6",
@@ -6928,6 +6931,8 @@
       "symbols": {
         "@rules/AltarCursorMainLayout": "static",
         "@rules/AltarRemovalTarget": "static",
+        "@rules/ComponentUsage.bits": "static",
+        "@rules/ComponentUsage.replicated": "static",
         "@rules/FlightGravity.actor": "static",
         "@rules/FlightMover.actor": "static",
         "@rules/FlightMover.dynloco": "static",
@@ -6973,6 +6978,7 @@
         "rules/AmmoConsumed": "static",
         "rules/ApplyMaterials": "static",
         "rules/BuffConsumed": "static",
+        "rules/ComponentUsage": "static",
         "rules/CostConsumed": "static",
         "rules/CurrentEntityId": "static",
         "rules/CursorFlags": "static",
@@ -7101,6 +7107,8 @@
         "rules/rot.ctx": "static",
         "rules/rot.move_z": "static",
         "rules/rot.player_input": "static",
+        "rules/usage.byte": "static",
+        "rules/usage.replicated": "static",
         "rules/velocity.y": "static",
         "rules/xform.rotation": "static"
       },

@@ -788,8 +788,8 @@ A trip goes through `ProtectedTrip.Phase`:
 3. **Streaming**: the player does not fall. The trip waits until the ground round the player is loaded, read from the
    game itself: `MovementCollider.isWorldColliderReady`, the flag the game's collision step tests before it moves a
    character (0: the step holds the character where it was). On the server it must hold 12 server steps in a row; the
-   player's game must have seen the trip's teleport (its `TeleportCount` moved on) and report the flag set for 30 of its
-   own steps in a row.
+   player's game must have seen the trip's teleport (the `TeleportCount` of its client world, the server's count
+   replicated, moved on) and report the flag set in its prediction world for 30 of its own steps in a row.
 4. **Landing**: the protection becomes `NoGlider` + `NoFallDamage`: the player falls as in the game, without damage,
    until grounded for 12 server steps.
 5. **Settling**: the same for `Settle` (2 s, at most 10 s), then the rule set ends: `Landed`.
@@ -819,13 +819,21 @@ refuses or times out with a reason.
 **Builds.** The read is sigdb feature `rules.landing` (the probe `@rules/ResolveActorCollider.ready` in the collision
 step, constant `rules/collider.ready`; the `kiln.types` field offset must agree), proven on game clients 26430625,
 27054636, 27063612 and 27093864 and servers 26430253, 27054986 and 27094742. `TeleportCount.counter` comes from
-`kiln.types` by name. `ProtectedTeleport.Available` (row `rules.protected_teleport`) also needs `rules.no_glider`,
+`kiln.types` by name. A game reads it in its client world, not its prediction world: no prediction program reads or
+writes `TeleportCount`, while the client world's `render_transform_with_teleport` reads it and the server's `teleport`
+program writes it. By the game's own rule (the scheduler sets a component's usage from the programs that use it, and
+gives the replication bit to one a server program writes and a client program reads, so each write queues the entity
+for the client channel) the client world's copy follows the server's. The feature pins that rule (`rules/ComponentUsage`,
+`@rules/ComponentUsage.bits`, `@rules/ComponentUsage.replicated`, constants `rules/usage.byte` and
+`rules/usage.replicated`: the same code on all seven builds), and `rules_sigdb_test` reads both programs from each
+build's `sigdb/programs` record. A build whose rule differs turns `rules.landing` off. `ProtectedTeleport.Available` (row `rules.protected_teleport`) also needs `rules.no_glider`,
 `rules.fall_speed`, `combat.falls` (`NoFallDamage`), `world.teleport` and `kiln.playerstate`; the row's reason names
 whichever is off.
 
 **C.** `KilnRulesApi.landing(entity, KilnRulesLanding*)` (appended after `set_by`; check `header.size`;
 `KILN_RULES_HOOK_LANDING` in the status' hooks says it is on). On the server world's thread it reads a player of the
-server world; on a game's client thread its local player in the prediction world. It returns the readiness flag, the
+server world; on a game's client thread its local player: the readiness in the prediction world, the teleport count in
+the client world (the server's, replicated). It returns the readiness flag, the
 teleport count, the rule flags and fall speed the hooks apply now, and which NoGlider / FallSpeed hooks are placed.
 Read only. The rules channel (`kiln:rules`, still version 4) carries the trip's id at the end of the rules message, the
 `KILN_RULES_HOOK_LANDING` bit in the client's hooks message, and a new client message 3 (the landing report, sent
@@ -833,8 +841,9 @@ when it changes while a trip runs); older peers ignore all three.
 
 **Not yet tried in a running game.** The readiness flag and the teleport count are proven from the game's code and
 the reflection on every pinned build, and the decisions are host-tested, but no trip has run with a real player yet.
-In particular, if the player's game does not see its `TeleportCount` change in its prediction world, its trips end as
-`TimedOut` / `Recovered` with "the player's game has not seen the teleport", never as a false `Landed`.
+A game reads the count in its client world, where the game's replication rule puts the server's count (above). If a
+real game still did not see it change there, its trips end as `TimedOut` / `Recovered` with "the player's game has not
+seen the teleport", never as a false `Landed`.
 
 ## Character flight
 `PlayerRules.CharacterFlight` (`Off`, `Unlimited`, `BuildingArea`; JSON `"characterFlight": "Unlimited"`) lets the

@@ -14,9 +14,16 @@
 //  - The rules the hooks apply to the character now (its snapshot), and which of the NoGlider and FallSpeed hooks are
 //    placed in the game's code (falls.cpp places them late).
 //
-// Worlds: on the server world's thread the server world (a dedicated server, a hosting game); on the client's world
-// thread the local player in the prediction world (what the player's own game simulates and collides). Each component
-// read goes through the game's GetComponent under a structured-exception guard: a fault reads as "not there".
+// Worlds: on the server world's thread the server world (a dedicated server, a hosting game). On the client's world
+// thread the local player (KilnClientState.local_player, the id the server gave its character): its
+// readiness in the prediction world (what the player's own game simulates and collides), its teleport count in the
+// client world, the copy the server replicates. No prediction program reads or writes TeleportCount, so whether the
+// prediction world's copy follows the server's is not shown. The client world's render_transform_with_teleport reads it
+// and the server's teleport program writes it, and by the game's own rule that makes it a replicated client-channel
+// component (sigdb rules/ComponentUsage and @rules/ComponentUsage.*: a client program's read sets usage bit 1, a server
+// program's write bit 0x10, both together the registry's replication bit, which queues the entity on each write; every
+// pinned build's program record has both, rules_sigdb_test check_landing). Each component read goes through the game's
+// GetComponent under a structured-exception guard: a fault reads as "not there".
 #ifndef KILN_RULES_HOST_TEST
 #include <windows.h>
 #endif
@@ -146,10 +153,10 @@ KilnResult KILN_CALL read(KilnEntity entity, KilnRulesLanding* out) {
     if (!g_on.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
     KilnRulesLanding r{};
     r.size = sizeof r;
-    uintptr_t world = 0;
+    uintptr_t world = 0, counted = 0;  // readiness from `world`, the teleport count from `counted`
     if (g_api->on_world_thread(KILN_WORLD_SERVER)) {
         if (entity == 0) return KILN_ERR_INVALID_ARGUMENT;
-        world = g_api->world(KILN_WORLD_SERVER);
+        world = counted = g_api->world(KILN_WORLD_SERVER);
         r.world_kind = KILN_WORLD_SERVER;
     } else if (g_api->on_world_thread(KILN_WORLD_CLIENT)) {
         const uint32_t local = kiln_rules_bridge::local_entity();
@@ -157,6 +164,7 @@ KilnResult KILN_CALL read(KilnEntity entity, KilnRulesLanding* out) {
         if (entity != 0 && entity != local) return KILN_ERR_NOT_FOUND;
         entity = local;
         world = g_api->world(KILN_WORLD_PREDICTION);
+        counted = g_api->world(KILN_WORLD_CLIENT);  // the replicated count, not the prediction world's
         r.world_kind = KILN_WORLD_PREDICTION;
     } else {
         return KILN_ERR_WRONG_THREAD;
@@ -170,7 +178,7 @@ KilnResult KILN_CALL read(KilnEntity entity, KilnRulesLanding* out) {
         r.flags |= KILN_RULES_LANDING_READY_KNOWN | (ready ? static_cast<uint32_t>(KILN_RULES_LANDING_READY) : 0u);
     Slice tc{};
     uint32_t count = 0;
-    if (read_component(world, L.teleport, entity, &tc) && tc.size >= L.counter + L.counter_size &&
+    if (counted && read_component(counted, L.teleport, entity, &tc) && tc.size >= L.counter + L.counter_size &&
         read_bytes(tc.ptr + L.counter, &count, L.counter_size)) {  // little-endian: the low bytes of `count`
         r.teleports = count;
         r.flags |= KILN_RULES_LANDING_TELEPORTS_KNOWN;
