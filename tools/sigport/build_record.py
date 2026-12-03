@@ -766,6 +766,26 @@ def qualified_problems(qualified, caps):
     return out
 
 
+def qualified_twice(text):
+    """[problem] for a record's text that gives a "qualified" name, or "qualified" itself, twice: json keeps the last,
+    the core qualifies none of them (native/core/src/config.cpp build_qualifications)."""
+    twice = {}
+
+    def hook(pairs):
+        d = dict(pairs)
+        if len(d) != len(pairs):
+            seen = set()
+            twice[id(d)] = sorted({k for k, _v in pairs if k in seen or seen.add(k)})
+        return d
+
+    rec = json.loads(text, object_pairs_hook=hook)
+    if not isinstance(rec, dict):
+        return []
+    out = ["qualified is given twice"] if "qualified" in twice.get(id(rec), []) else []
+    q = rec.get("qualified")
+    return out + [f"qualified {n}: given twice" for n in twice.get(id(q), [])]
+
+
 def qualified_text(qualified):
     """'2 qualified (markers.map_pair, tools.carve)', '' for none."""
     names = sorted(qualified or {}) if isinstance(qualified, dict) else []
@@ -873,7 +893,8 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
             lines.append(f"FAIL {side}: no build record in {Path(builds_dir) / side}")
             ok = False
             continue
-        recs = [(p, json.loads(p.read_text())) for p in files]
+        texts = {p: p.read_text() for p in files}
+        recs = [(p, json.loads(texts[p])) for p in files]
         top_path, top = newest(recs)
         features = holdable_features(side, symbols_dir) if any("holds" in r for _p, r in recs) else set()
         for p, r in recs:
@@ -881,7 +902,7 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
                 # the core applies the holds and the qualifications of whichever record matches the running exe: every
                 # record's are checked
                 hp = hold_problems(r["holds"], features, caps) if "holds" in r else []
-                hp += qualified_problems(r["qualified"], caps) if "qualified" in r else []
+                hp += qualified_problems(r["qualified"], caps) + qualified_twice(texts[p]) if "qualified" in r else []
                 lines.append(f"{'FAIL' if hp else '    '} {side} {p.stem[:8]}… (steam build {r.get('steam_build', '?')}): "
                              f"superseded by {top_path.stem[:8]}…, not checked"
                              + ("; its holds and qualifications are" if hp else ""))
@@ -889,7 +910,7 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
                 ok = ok and not hp
         tag = f"{side} {top_path.stem[:8]}… (steam build {top.get('steam_build', '?')})"
         bad = hold_problems(top["holds"], features, caps) if "holds" in top else []
-        bad += qualified_problems(top["qualified"], caps) if "qualified" in top else []
+        bad += qualified_problems(top["qualified"], caps) + qualified_twice(texts[top_path]) if "qualified" in top else []
         if top.get("record") != RECORD:
             bad.append(f"record format {top.get('record', 1)}, not {RECORD}: run build_record.py {side} <exe> --refresh")
         declarer, captured = declared_split(side, symbols_dir)

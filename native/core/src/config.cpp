@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 
 #include "log.h"
 #include "nlohmann/json.hpp"
@@ -357,9 +358,24 @@ std::vector<BuildQualification> build_qualifications(uint32_t side, const std::s
     const auto file = build_record_file(side, sha256);
     std::ifstream in(file);
     if (!in) return out;
+    // JSON keeps the last of a key given twice: a name "qualified" gives twice is ambiguous and qualifies nothing, and a
+    // record that gives "qualified" itself twice qualifies nothing (the safe side). Its keys sit at depth 2.
+    std::string top;
+    std::set<std::string> seen, twice;
+    int sections = 0;
+    const nlohmann::json::parser_callback_t keys = [&](int depth, nlohmann::json::parse_event_t event, nlohmann::json& k) {
+        if (event != nlohmann::json::parse_event_t::key || !k.is_string()) return true;
+        if (depth == 1) {
+            top = k.get<std::string>();
+            sections += top == "qualified";
+        } else if (depth == 2 && top == "qualified" && !seen.insert(k.get<std::string>()).second) {
+            twice.insert(k.get<std::string>());
+        }
+        return true;
+    };
     nlohmann::json doc;
     try {
-        doc = nlohmann::json::parse(in, nullptr, true, true);
+        doc = nlohmann::json::parse(in, keys, true, true);
     } catch (const std::exception& e) {
         KLOG_W("build record %s is unreadable (%s): nothing is qualified on it", sha256.c_str(), e.what());
         return out;
@@ -381,6 +397,10 @@ std::vector<BuildQualification> build_qualifications(uint32_t side, const std::s
         KLOG_W("build record %s: \"qualified\" is not an object; nothing is qualified on it", sha256.c_str());
         return out;
     }
+    if (sections > 1) {
+        KLOG_W("build record %s gives \"qualified\" twice: nothing is qualified on it", sha256.c_str());
+        return out;
+    }
     // a name: kiln.caps' name rule without '/' (the query qualified/<name>/<value> splits at the first '/')
     const auto name_ok = [](const std::string& s) {
         return !s.empty() && s.size() <= 96 && std::all_of(s.begin(), s.end(), [](unsigned char c) {
@@ -400,6 +420,8 @@ std::vector<BuildQualification> build_qualifications(uint32_t side, const std::s
         q.name = name;
         if (!name_ok(name)) {
             why = "is no qualification name (1 to 96 bytes of A-Z a-z 0-9 . _ -)";
+        } else if (twice.count(name)) {
+            why = "is given twice";
         } else if (!e.is_object()) {
             why = "is not an object";
         } else {

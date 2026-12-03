@@ -71,8 +71,9 @@ bool qualified(std::string_view feature, std::string* why);
 // The build record's "qualified" (config.h build_qualifications; docs/kiln/sigport.md "Qualified on this build", since
 // 0.2.0-dev.32.14), after load_and_resolve, before any service reads a feature: what Kiln qualified on the running exe,
 // by name. Replaces earlier ones (none: set_qualifications({})). With them:
-//   - qualified(name) is also true for a name the record lists: a feature (as if its definition listed this build, its
-//     measured values aside) or a name that is no feature (a service's own qualification);
+//   - qualified(name) is also true for a name the record lists: a feature (as if its definition listed this build; where
+//     the definition does list this exe, the values it measured on it still have to hold) or a name that is no feature
+//     (a service's own qualification);
 //   - feature("qualified/<name>"): a feature still needs to be on and not held; a name that is no feature needs only
 //     the record (it is no feature of its own: not listed by features() or failed_features());
 //   - feature("qualified/<name>/<value>"): the same, and <value> is one of the entry's "with" values, exactly (a peer
