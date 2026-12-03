@@ -102,8 +102,9 @@ static_assert(sizeof(KilnKnowledgeInfo) == 28 && sizeof(KilnKnowledgeState) == 3
               sizeof(KilnJournalQuest) == 64 && sizeof(KilnJournalStep) == 56 && sizeof(KilnKnowledgeNpc) == 36 &&
               sizeof(KilnKnowledgeEvent) == 64 && sizeof(KilnKnowledgeOp) == 16 && sizeof(KilnKnowledgeSettings) == 20 &&
               sizeof(KilnKnowledgeStatus) == 296 && sizeof(KilnKnowledgeCatchUpRequest) == 32 &&
-              sizeof(KilnKnowledgeCatchUpStatus) == 200 && sizeof(KilnKnowledgeShareStatus) == 224 &&
-              offsetof(KilnKnowledgeResult, experience) == 41 && offsetof(KilnKnowledgeResult, step) == 48);
+              sizeof(KilnKnowledgeCatchUpStatus) == 200 && sizeof(KilnKnowledgeShareStatus) == 232 &&
+              offsetof(KilnKnowledgeShareStatus, guard_ready) == 224 && offsetof(KilnKnowledgeResult, experience) == 41 &&
+              offsetof(KilnKnowledgeResult, step) == 48);
 
 const KilnWorldApi* W = nullptr;
 
@@ -381,6 +382,26 @@ uint8_t object_type(const uint8_t* o) {
 uint32_t object_flags(const uint8_t* o) {
     uint32_t f = 0;
     return o && rd(reinterpret_cast<uintptr_t>(o) + L.static_flags, &f) ? f : 0;
+}
+// list_states (kf-api-fixes): the type of target's static object of id (the world's for target 0, else the player's, as
+// world_object / player_object find it), and why it is not known: no such object of that target in this build, or the
+// static objects (or the type) did not read.
+uint8_t listed_type(KilnEntity target, uint32_t id, uint8_t* why) {
+    *why = KILN_KNOW_TYPE_UNREAD;
+    const uintptr_t res = g_res_any.load(std::memory_order_acquire);
+    const StaticFindFn find = target ? F.player_find : F.world_find;
+    if (!res || !find) return KILN_KNOW_NONE;
+    bool fault = false;
+    const uint8_t* o = g_find(find, reinterpret_cast<const void*>(target ? res + L.data_player_map : res), id, &fault);
+    if (fault) return KILN_KNOW_NONE;
+    if (!o) {
+        *why = KILN_KNOW_TYPE_NO_OBJECT;
+        return KILN_KNOW_NONE;
+    }
+    uint8_t t = KILN_KNOW_NONE;
+    if (!rd(reinterpret_cast<uintptr_t>(o) + L.static_type, &t) || t == KILN_KNOW_NONE) return KILN_KNOW_NONE;
+    *why = KILN_KNOW_TYPE_READ;
+    return t;
 }
 
 KilnResult fill_info(uint32_t id, KilnKnowledgeInfo* out) {
@@ -1966,8 +1987,10 @@ KilnResult KILN_CALL t_get(KilnEntity target, uint32_t id, KilnKnowledgeState* o
     return KILN_OK;
 }
 
-KilnResult KILN_CALL t_list(KilnEntity target, KilnKnowledgeEntry* out, uint32_t cap, uint32_t* count) {
-    if (!count || (cap && !out)) return KILN_ERR_INVALID_ARGUMENT;
+// list and list_states: every set id of target's map; put(i, id, state) writes out[i] for the first cap of them.
+template <class Put>
+KilnResult list_map(KilnEntity target, bool out_null, uint32_t cap, uint32_t* count, Put&& put) {
+    if (!count || (cap && out_null)) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_know_ok || !g_world_ok || !g_w.reg) return KILN_ERR_UNAVAILABLE;
     MapView m = map_of(g_w.reg, target);
@@ -1975,12 +1998,31 @@ KilnResult KILN_CALL t_list(KilnEntity target, KilnKnowledgeEntry* out, uint32_t
     uint32_t n = 0;
     if (!map_each(m.base, [&](uint32_t id, uint64_t st) {
             if (!static_cast<uint32_t>(st)) return;
-            if (n < cap) out[n] = KilnKnowledgeEntry{id, static_cast<uint32_t>(st)};
+            if (n < cap) put(n, id, st);
             ++n;
         }))
         return KILN_ERR_INTERNAL;
     *count = n;
     return n > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+KilnResult KILN_CALL t_list(KilnEntity target, KilnKnowledgeEntry* out, uint32_t cap, uint32_t* count) {
+    return list_map(target, !out, cap, count, [&](uint32_t i, uint32_t id, uint64_t st) {
+        out[i] = KilnKnowledgeEntry{id, static_cast<uint32_t>(st)};
+    });
+}
+
+// since 0.2.0-dev.32.14 (kf-api-fixes): list() with each id's type (the same source as info() and get()) and "new"
+// markers. Before it a list's types were not there at all, and Kiln.Quests gave every listed state type None.
+KilnResult KILN_CALL t_list_states(KilnEntity target, KilnKnowledgeListState* out, uint32_t cap, uint32_t* count) {
+    return list_map(target, !out, cap, count, [&](uint32_t i, uint32_t id, uint64_t st) {
+        KilnKnowledgeListState e{};
+        e.id = id;
+        e.value = static_cast<uint32_t>(st);
+        e.new_mask = static_cast<uint8_t>(st >> 32);
+        e.type = listed_type(target, id, &e.type_reason);
+        out[i] = e;
+    });
 }
 
 KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnKnowledgeRequest* req, uint64_t* out_request) {
@@ -2374,6 +2416,7 @@ KilnResult KILN_CALL t_share_status(KilnKnowledgeShareStatus* out) {
     s.queue_limit = share::queue_limit(static_cast<uint32_t>(L.queue_cap));
     s.guarded_ids = g_guard_count.load();
     s.quest_guard = s.guard && quest_on();
+    s.guard_ready = s.guard && (s.quest_guard || catalog_ready());  // experience_guard's NOT_READY test (kf-api-fixes)
     s.quest_experience_withheld = g_quest_withheld.load();
     s.experience_dropped = g_xp_dropped.load();
     s.experience_withheld = g_xp_withheld.load();
@@ -2425,7 +2468,13 @@ KilnResult KILN_CALL t_catchup_cancel(uint64_t id) {
     return rc;
 }
 
-KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, const uint32_t* ids, uint32_t count) {
+// experience_guard and experience_guard_ex: why = which refusal an UNAVAILABLE is (KILN_KNOW_GUARD_*; OK otherwise).
+KilnResult experience_guard_set(KilnOwner owner, KilnEntity player, const uint32_t* ids, uint32_t count, uint32_t& why) {
+    why = KILN_KNOW_GUARD_OK;
+    auto refuse = [&why](uint32_t w) -> KilnResult {
+        why = w;
+        return KILN_ERR_UNAVAILABLE;
+    };
     if (player == 0 || player > 64 || count > share::kMaxEntries || (count && !ids)) return KILN_ERR_INVALID_ARGUMENT;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     const std::pair<KilnOwner, KilnEntity> key{owner, player};
@@ -2436,23 +2485,28 @@ KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, cons
         if (g_guard_sets.erase(key)) guard_rebuild_locked(player - 1);
         return KILN_OK;
     }
-    if (!guard_live() || !share_owner_ready()) return KILN_ERR_UNAVAILABLE;
+    if (!guard_live() || !share_owner_ready()) return refuse(KILN_KNOW_GUARD_OFF);
     const uintptr_t reg = g_reg_any.load();
-    if (!reg || !player_block(reg, player)) return KILN_ERR_UNAVAILABLE;
+    if (!reg || !player_block(reg, player)) return refuse(KILN_KNOW_GUARD_NOT_IN_GAME);
     // Quest rewards are paid outside the per-player apply (kf-quest-xp): without their hooks a guarded quest would still
-    // pay, so ids that are a quest's rewarded mark are refused then (and every id while the journal is not read yet).
+    // pay, so ids that are a quest's rewarded mark are refused then, and every id while the journal is not read yet (not
+    // ready: share_status.guard_ready turns 1 once it is, a world's first steps; kf-api-fixes).
     // The catalog names a quest's own entry id "quest:<id>"; its steps' ids ("quest:<id>.step<n>.done") are no reward.
     if (!quest_on()) {
-        const bool known = catalog_ready();
+        if (!catalog_ready()) {
+            KI("experience guard not ready for player %u: quest-reward XP cannot be withheld on this build, so the ids are "
+               "checked against the journal, which is not read yet; nothing changed", player);
+            return refuse(KILN_KNOW_GUARD_NOT_READY);
+        }
         auto quest_mark = [](uint32_t id) {
             const std::string n = catalog_name_of(id, KILN_KNOW_NAME_KNOWLEDGE);
             return n.rfind("quest:", 0) == 0 && n.find('.') == std::string::npos;
         };
         for (uint32_t i = 0; i < count; ++i)
-            if (!known || quest_mark(ids[i])) {
-                KW("experience guard refused for player %u: id 0x%08x %s, and quest-reward XP cannot be withheld on this "
-                   "build (quests.quest_reward_guard)", player, ids[i], known ? "is a quest's rewarded mark" : "may be a quest's (the journal is not read yet)");
-                return KILN_ERR_UNAVAILABLE;
+            if (quest_mark(ids[i])) {
+                KW("experience guard refused for player %u: id 0x%08x is a quest's rewarded mark, and quest-reward XP cannot "
+                   "be withheld on this build (quests.quest_reward_guard)", player, ids[i]);
+                return refuse(KILN_KNOW_GUARD_QUEST_REWARD);
             }
     }
     if (g_guard_hook_state.load() == 0) {
@@ -2462,20 +2516,35 @@ KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, cons
             guard_off("its detour did not install");  // none can be held yet (the first set installs it): kept uniform
             set_reason("detour on the per-player knowledge apply failed: no experience guard");
             report_share_rows();
-            return KILN_ERR_UNAVAILABLE;
+            return refuse(KILN_KNOW_GUARD_OFF);
         }
         g_guard_hook_state = 1;
         KI("experience guard: detour on the per-player knowledge apply installed (first use)");
     }
     std::lock_guard lock(g_guard_mu);
-    if (const KilnResult rc = share_owner_check(owner); rc != KILN_OK) return rc;
-    if (!guard_live()) return KILN_ERR_UNAVAILABLE;  // a fault since the check above: its guard_off ran or waits for us
+    if (const KilnResult rc = share_owner_check(owner); rc != KILN_OK)
+        return rc == KILN_ERR_UNAVAILABLE ? refuse(KILN_KNOW_GUARD_OFF) : rc;
+    if (!guard_live()) return refuse(KILN_KNOW_GUARD_OFF);  // a fault since the check above: its guard_off ran or waits for us
     std::vector<uint32_t> v(ids, ids + count);
     std::sort(v.begin(), v.end());
     v.erase(std::unique(v.begin(), v.end()), v.end());
     g_guard_sets[key] = std::move(v);
     guard_rebuild_locked(player - 1);
     return KILN_OK;
+}
+
+KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, const uint32_t* ids, uint32_t count) {
+    uint32_t why = KILN_KNOW_GUARD_OK;
+    return experience_guard_set(owner, player, ids, count, why);
+}
+
+// since 0.2.0-dev.32.14 (kf-api-fixes): the same, and which refusal an UNAVAILABLE was
+KilnResult KILN_CALL t_experience_guard_ex(KilnOwner owner, KilnEntity player, const uint32_t* ids, uint32_t count,
+                                           uint32_t* out_refusal) {
+    uint32_t why = KILN_KNOW_GUARD_OK;
+    const KilnResult rc = experience_guard_set(owner, player, ids, count, why);
+    if (out_refusal) *out_refusal = rc == KILN_ERR_UNAVAILABLE ? why : KILN_KNOW_GUARD_OK;
+    return rc;
 }
 
 // The native rows of shared progression (sigdb/capabilities/quests.json): quests.catch_up and quests.experience_guard.
@@ -2510,15 +2579,20 @@ const KilnKnowledgeApi kTable = {
     &roster_world, &roster_budget, &npc_unlock_at,  // since 0.2.0-dev.29
     &t_share_status, &t_object_count, &t_object_at, &t_catchup_start, &t_catchup_status, &t_catchup_cancel,
     &t_experience_guard,  // since 0.2.0-dev.32.13
+    &t_list_states, &t_experience_guard_ex,  // since 0.2.0-dev.32.14
 };
 static_assert(offsetof(KilnKnowledgeApi, flame_result) == 232 && offsetof(KilnKnowledgeApi, roster_world) == 240 &&
                   offsetof(KilnKnowledgeApi, roster_budget) == 248 && offsetof(KilnKnowledgeApi, npc_unlock_at) == 256,
               "kiln.knowledge appends roster_world, roster_budget, npc_unlock_at at 240 (0.2.0-dev.29)");
-static_assert(sizeof(KilnKnowledgeApi) == 320 && offsetof(KilnKnowledgeApi, share_status) == 264 &&
+static_assert(sizeof(KilnKnowledgeApi) >= 320 && offsetof(KilnKnowledgeApi, share_status) == 264 &&
                   offsetof(KilnKnowledgeApi, object_count) == 272 && offsetof(KilnKnowledgeApi, object_at) == 280 &&
                   offsetof(KilnKnowledgeApi, catchup_start) == 288 && offsetof(KilnKnowledgeApi, catchup_status) == 296 &&
                   offsetof(KilnKnowledgeApi, catchup_cancel) == 304 && offsetof(KilnKnowledgeApi, experience_guard) == 312,
               "kiln.knowledge appends shared progression at 264 (0.2.0-dev.32.13)");
+static_assert(sizeof(KilnKnowledgeApi) == 336 && offsetof(KilnKnowledgeApi, list_states) == 320 &&
+                  offsetof(KilnKnowledgeApi, experience_guard_ex) == 328 && sizeof(KilnKnowledgeListState) == 12 &&
+                  offsetof(KilnKnowledgeListState, new_mask) == 10,
+              "kiln.knowledge appends list_states at 320 and experience_guard_ex at 328 (0.2.0-dev.32.14)");
 static_assert(sizeof(KilnNpcUnlockReply) == 40 && offsetof(KilnNpcUnlockReply, revision) == 32, "KilnNpcUnlockReply layout");
 
 // ------------------------------------------------------------------------------------------- setup ------------

@@ -116,7 +116,7 @@ foreach (var q in Journal.States(player.Entity)) if (q.Started) Log.Info(q.ToStr
 | `Knowledge.World`, `Knowledge.For(player)` | any | `KnowledgeScope` of the world map / a player's map |
 | `scope.Get(id\|name)` | tick | `KnowledgeState {Target, Id, Value, Type, Present, NewMask, Step}`; null when the id is not an object of that kind of target; `NotSupportedException` when the player is not in game |
 | `scope.Has(id\|name)` | tick | value != 0; a name with a requirement (NPC unlock, quest step, `query:`) is evaluated with the game's evaluator |
-| `scope.List()` | tick | every set id of the map |
+| `scope.List()` | tick | every set id of the map, as `KnowledgeState`s with each object's `Type` (Bool, Counter, Flags: the same per-build objects `Knowledge.Info` and `Knowledge.Objects` read) and `NewMask`. Since 0.2.0-dev.32.14 (before, every listed `Type` was `None`): an id whose type cannot be read (the map holds an id this build has no object of that target for, or the objects did not read) is `KnowledgeType.Unknown` with `TypeReason` saying why, never `None`; `NotSupportedException` when the player is not in game |
 | `scope.Grant(id\|name, value = 1)` | any (names: tick) | the game's apply: Bool set, Counter + value, Flags flag number `value`. Player grant of a twin also sets the world object (game rule). XP: the game's |
 | `scope.Revoke(id\|name, flag = -1)` | any (names: tick) | value 0 (Flags: one flag, -1 all). Direct write; clients erase it; not saved. That id only: what the game already did because of it stays (see "Lab") |
 | `scope.Set(id\|name, value)` | any (names: tick) | exact value, direct write (no XP, no trigger event). The state keeps the save's mark, so the game's journal does not notify for it: docs/re/quests.md "Notifications" |
@@ -177,7 +177,7 @@ uint8_t holds; KilnKnowledgeQuery q = n.query; K->query(player, &q, KILN_KNOW_MO
 |---|---|---|
 | `status` | any | `KilnKnowledgeStatus` (296 B) |
 | `info(id)` | any | `KilnKnowledgeInfo`; NOT_FOUND: unknown id |
-| `get(target, id)`, `list(target, out, cap, &count)` | tick | NOT_FOUND: not an object of that target; UNAVAILABLE: no world / player not loaded |
+| `get(target, id)`, `list(target, out, cap, &count)` | tick | NOT_FOUND: not an object of that target; UNAVAILABLE: no world / player not loaded. `list` gives `KilnKnowledgeEntry {id, value}` only |
 | `submit(owner, &request, &id)`, `grant`, `revoke`, `result(id)` | any | `KilnKnowledgeRequest {op GRANT/REVOKE/SET, target, id, value, callback}`; the callback runs on the tick thread (Post of the apply step); the last 256 results are kept |
 | `query(target, &q, mode, &out)` | tick | the game's evaluator; INVALID_ARGUMENT: a player query for the world |
 | `resolve(name)`, `name_of(id, kind)`, `catalog_count/at`, `journal_quest/step`, `npc` | tick | catalog. `npc`'s `unlocked` is 0xff (unknown) for every entry of an unsupported roster (more entries than this side's maximum, 64 or 128: the game's value then holds two entries per bit), with an error line and `status.reason` "unsupported roster: …"; a collection that reads more than 4,096 entries is damaged: not listed (NOT_FOUND as for an empty roster), with an error line and `status.reason` "the NPC roster is damaged …" |
@@ -186,6 +186,8 @@ uint8_t holds; KilnKnowledgeQuery q = n.query; K->query(player, &q, KILN_KNOW_MO
 | `settings`, `configure`, `allow(ids, n)` | any | security settings (configure lasts until the file changes) |
 | `roster_world(kind, &gen, &readiness)` (+240), `roster_budget(kind, gen, &info)` (+248), `npc_unlock_at(kind, gen, id, &reply)` (+256) | any | appended in 0.2.0-dev.29 (table 264 B; check `header.size`): the roster's snapshots per world, kind 0 server / 2 client, a token = the core session's counter of that kind; `KilnCapacityInfo`, `KilnNpcUnlockReply` (40 B), readiness `KILN_NPC_UNKNOWN_ID` (7). See [npcs.md](npcs.md#the-rosters-size-since-020-dev29) |
 | `share_status`, `object_count/at(kind, …)`, `catchup_start/status/cancel`, `experience_guard(owner, player, ids, n)` (+264 .. +312) | any (`experience_guard`: tick) | appended in 0.2.0-dev.32.13 (table 320 B): [shared progression](#shared-progression-since-020-dev3213); `KILN_KNOW_REQ_NO_EXPERIENCE` on a grant request; `KilnKnowledgeResult.experience`, `experience_dropped` |
+| `list_states(target, out, cap, &count)` (+320) | tick | appended in 0.2.0-dev.32.14 (check `header.size`): `list` with each id's type and "new" markers, `KilnKnowledgeListState {id, value, type, type_reason, new_mask}` (12 B). `type` comes from the target's static object, as `info` reads it; `KILN_KNOW_NONE` with `type_reason` `KILN_KNOW_TYPE_NO_OBJECT` (no object of that target with that id in this build) or `KILN_KNOW_TYPE_UNREAD` (the objects did not read). Same count, BUFFER_TOO_SMALL and UNAVAILABLE as `list` |
+| `experience_guard_ex(owner, player, ids, n, &refusal)` (+328) | tick | appended in 0.2.0-dev.32.14 (table 336 B; check `header.size`): `experience_guard`, and which refusal a `KILN_ERR_UNAVAILABLE` was: `KILN_KNOW_GUARD_NOT_READY` (quest rewards not guarded here and the journal not read yet: a wait, it passes once `KilnKnowledgeShareStatus.guard_ready` is 1), `NOT_IN_GAME`, `OFF` (the guard does not work here), `QUEST_REWARD` (a quest's entry id without `quest_guard`); `KILN_KNOW_GUARD_OK` for every other result. `refusal` may be null. `KilnKnowledgeShareStatus` is 232 B since then (`guard_ready` at 224) |
 
 ## Security (opt-in; `kiln/config/knowledge.json`)
 ```jsonc
@@ -396,6 +398,11 @@ var done = await c.Completion;                        // Done, Cancelled, Player
 // while the mod shares, ids set for this player pay no knowledge XP, whoever sets them (play, triggers, grants);
 // a quest's entry id (JournalQuest.EntryId) among them also keeps that quest's reward XP (ShareStatus.QuestRewardGuard)
 Knowledge.For(joiner).WithholdExperience(sharedIds);  // tick thread; again at each join
+// or as a result: Held, NotReady (the journal is not read yet: a world's first steps), PlayerNotInGame, Unavailable,
+// QuestRewardsUnavailable; NotReady is a wait, not the guard being off
+var g = Knowledge.For(joiner).TryWithholdExperience(sharedIds);
+if (g.Outcome == KnowledgeGuardOutcome.NotReady && await Knowledge.WhenGuardReady() is { GuardReady: true })
+    g = Knowledge.For(joiner).TryWithholdExperience(sharedIds);   // the wait ends on the tick thread
 Events.On<PlayerExperienceGainedEvent>(e => { if (e.Withheld) Log.Info($"quest 0x{e.QuestEntryId:x8}: {e.Amount} XP withheld"); });
 
 // every static object, with its type and a name to show
@@ -405,12 +412,14 @@ foreach (var o in Knowledge.Objects(KnowledgeObjectKind.Player))
 
 | Member | Threads | Notes |
 |---|---|---|
-| `Knowledge.ShareStatus` | any | `KnowledgeShareStatus`: `GrantWithoutExperience`, `Objects`, `CatchUps`, `ExperienceGuard` (which parts work), `WorldObjects`, `PlayerObjects`, `RunningCatchUps`, `QueueLimit` (2016 of the game's 2048), `GuardedIds`, counters, `Reason`; `QuestRewardGuard` (the guard covers quest rewards), `QuestExperienceWithheld` (the XP it kept from them); null without kiln.knowledge 0.2.0-dev.32.13 |
+| `Knowledge.ShareStatus` | any | `KnowledgeShareStatus`: `GrantWithoutExperience`, `Objects`, `CatchUps`, `ExperienceGuard` (which parts work), `WorldObjects`, `PlayerObjects`, `RunningCatchUps`, `QueueLimit` (2016 of the game's 2048), `GuardedIds`, counters, `Reason`; `QuestRewardGuard` (the guard covers quest rewards), `QuestExperienceWithheld` (the XP it kept from them); `GuardReady` (since 0.2.0-dev.32.14: the guard takes ids now, false while it waits for the journal; see quest rewards below); null without kiln.knowledge 0.2.0-dev.32.13 |
 | `scope.GrantWith(id, value, KnowledgeGrantOptions)` | any | `Grant(id, value)` with options. `SuppressExperience`: the XP entries the grant queued are taken out of the step's pending XP list right after the game's apply, before the game pays them (XP the player earns in the same step for anything else stays). `KilnUnavailableException` (`quests.grant_no_xp`) when that does not work here. `KnowledgeResult.ExperienceQueued` / `ExperienceDropped` say what happened (also filled for every other grant: `ExperienceQueued`) |
 | `Knowledge.Objects(World\|Player)` | tick | `KnowledgeObjectInfo {Id, Kind, Type, Flags, ExpectedFlags, ExperienceId, SkillPoints, CatalogName, DisplayName, DisplayNameSource, PaysExperience}`: every static object of that map in the game's order (empty before a world loads). `DisplayName`: the journal quest's, step's or NPC's text when the id is one of theirs, else from the catalog name or the id (derived). `Category`, `CategoryViaQuery`, `CategoryReason`: what it is for ([below](#what-each-object-is-for-since-020-dev3213)) |
 | `Knowledge.CatchUp(player, values, options?)` | any | raises the player to at least these values (`KnowledgeValue(Id, Value)`: Bool 1, a Counter's count, a Flags mask), 1 .. 65,536 ids. Returns a `KnowledgeCatchUp` (`Id`, `Player`, `Progress` any time, `Completion` on the tick thread, `Cancel()`) |
 | `KnowledgeCatchUpOptions` | | `SuppressExperience`; `StartNow` (do not wait for the character record); `GrantsPerStep` (0 = 256); `KeepQueueBelow` (a lower limit than `QueueLimit` for this one) |
-| `scope.WithholdExperience(ids)` | tick, a player scope | replaces this mod's guarded ids for the player (empty: none). The knowledge XP of those ids is taken out whenever they are set for that player. A quest's entry id among them also withholds that quest's reward (below). The ids end when the player leaves, the world stops or this mod unloads. `KilnUnavailableException` (`quests.experience_guard`) when the guard does not work here (never for an empty list); (`quests.quest_reward_guard`) when an id is a quest's entry id and quest rewards cannot be withheld on this build (also for every id while the journal is not read yet) |
+| `scope.WithholdExperience(ids)` | tick, a player scope | replaces this mod's guarded ids for the player (empty: none). The knowledge XP of those ids is taken out whenever they are set for that player. A quest's entry id among them also withholds that quest's reward (below). The ids end when the player leaves, the world stops or this mod unloads. `KilnUnavailableException` (`quests.experience_guard`) when the guard does not work here (never for an empty list); (`quests.quest_reward_guard`) when an id is a quest's entry id and quest rewards cannot be withheld on this build. `NotSupportedException` (not the capability) when the player is not in game. Not ready yet (quest rewards cannot be withheld here and the journal is not read yet) stays the `quests.quest_reward_guard` exception of 0.2.0-dev.32.13, its message saying "not ready yet": `TryWithholdExperience` tells it apart |
+| `scope.TryWithholdExperience(ids)` | tick, a player scope | since 0.2.0-dev.32.14: `WithholdExperience` with a `KnowledgeGuardResult {Player, Outcome, Reason, Ok}` instead of those exceptions: `Held`, `NotReady` (a wait: try again once `ShareStatus.GuardReady`), `PlayerNotInGame`, `Unavailable` (`quests.experience_guard` off), `QuestRewardsUnavailable`. Nothing changes on a refusal. Against a kiln.knowledge before 0.2.0-dev.32.14 not ready cannot be told apart and comes back as `QuestRewardsUnavailable` with a reason that says so. `InvalidOperationException` for the world scope or off the tick thread |
+| `Knowledge.WhenGuardReady(timeout?)` | any | since 0.2.0-dev.32.14: completes with `ShareStatus` once `GuardReady`, or the guard does not work (`ExperienceGuard` false; null without kiln.knowledge 0.2.0-dev.32.13), or after the timeout (default 10 minutes; `TimeSpan.Zero`: now) with the status of then. Checked each service tick; completes on the tick thread (at once when settled) |
 
 **How a catch-up runs.** It waits for the world's first knowledge update and for the player's character record (it
 arrives ~3.5 s after a join and is written straight into the map, which would undo grants made before it; up to 600
@@ -447,10 +456,13 @@ step's list of amounts before they are paid: the quest counts as rewarded, no XP
 `QuestEntryId`; paid quest rewards carry their `QuestEntryId` too. This is what covers a catch-up that lands between a
 quest's last step and its rewarded mark: guard the quest ids the mod shares and the game cannot pay them again.
 `ShareStatus.QuestRewardGuard` says whether it works here (feature `quests.quest_rewards` resolved, its hooks in, no
-fault since). When it does not, `WithholdExperience` refuses ids that are a quest's entry id (and every id while the
-journal is not read yet), because their reward would still be paid; a reward list that does not read turns the part off
-(row `faulted`) and the game pays as it would. That alone does not turn the guard off (`ExperienceGuard` stays true): the
-ids already held stay and their knowledge XP is still withheld; only quest rewards pay.
+fault since). When it does not, `WithholdExperience` refuses ids that are a quest's entry id, because their reward would
+still be paid, and until the journal is read (a world's first steps; while no world runs) it cannot tell which ids those
+are: every id is then refused as not ready (`KnowledgeGuardOutcome.NotReady`, `ShareStatus.GuardReady` false; since
+0.2.0-dev.32.14 apart from the guard being off: await `Knowledge.WhenGuardReady()` and set them again); a reward list
+that does not read turns the part off (row `faulted`) and the game pays as it would. That alone does not turn the guard
+off (`ExperienceGuard` stays true): the ids already held stay and their knowledge XP is still withheld; only quest
+rewards pay.
 
 **What is not there, and why.**
 - No callback that runs inside the game's step for every XP gain (`return false` to cancel): managed code in the game's
@@ -554,14 +566,16 @@ value changed): Kiln reads the count before one apply and cuts it back after. Th
 has no hook there. Quest rewards: a detour on `quests/QuestReward` (trigger_quest_rewards' payment helper, one call
 site) and a mid hook at `quests/QuestRewardPaid` (right after its rewarded-mark push succeeded: `rax` = the resolved list's
 length, `rsi` its start; entries `quests/qreward.stride` bytes, the source in the first byte, the amount at
-`quests/qreward.amount`), installed at load; `KilnKnowledgeShareStatus.quest_guard` / `quest_experience_withheld` (224 B);
-kiln.progression gets each reward through its internal table (`quest_reward`) and posts `KILN_PROG_EVENT_EXPERIENCE_WITHHELD`.
-The object lists are the static maps' key arrays (`quests/static_map.keys`, from `StaticWorldFind` /
-`StaticPlayerFind`). Symbols: `sigdb/symbols/server.d/dev32-knowledge-share.json`; also named there for mods that read
-the game directly: `players/UpdatePlayerLevelStats`, `world/GetComponentByHash`, `world/GetComponentByHashWrite`.
+`quests/qreward.amount`), installed at load; `KilnKnowledgeShareStatus.quest_guard` / `quest_experience_withheld` (224 B;
+`guard_ready` since 0.2.0-dev.32.14, 232 B); kiln.progression gets each reward through its internal table
+(`quest_reward`) and posts `KILN_PROG_EVENT_EXPERIENCE_WITHHELD`. The object lists are the static maps' key arrays
+(`quests/static_map.keys`, from `StaticWorldFind` / `StaticPlayerFind`). Symbols:
+`sigdb/symbols/server.d/dev32-knowledge-share.json`; also named there for mods that read the game directly:
+`players/UpdatePlayerLevelStats`, `world/GetComponentByHash`, `world/GetComponentByHashWrite`.
 
 **Capabilities.** `quests.grant_no_xp` and `quests.objects` (sigdb features), `quests.catch_up` and
 `quests.experience_guard` (kiln.knowledge's rows: off without the in-step apply, the guard also when its detour failed);
 `quests.quest_rewards` (sigdb feature, `sigdb/symbols/server.d/dev32-kf-quest-xp.json`) and `quests.quest_reward_guard`
 (kiln.knowledge's row: the guard covers quest rewards); `players.xp_gained` for the event. Tests: `native/services/quests/tests/share_test.sh` (the catch-up book, the step
-budget, waits and turns), `KnowledgeShareTests` (Kiln.Quests.Tests: the layouts, the handle).
+budget, waits and turns), `KnowledgeShareTests` (Kiln.Quests.Tests: the layouts, the handle), `KnowledgeGuardTests`
+(the guard's refusals, `GuardReady`, `WhenGuardReady`), `share_runtime_test.cpp` `guard_refusals`.
