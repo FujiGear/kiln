@@ -126,6 +126,41 @@ void read_tasks(const nlohmann::json& sec, const char* where) {
         }
     }
 }
+// "new_build_backup": {...} (config.h NewBuildBackupConfig): like "tasks", key by key.
+void read_new_build_backup(const nlohmann::json& sec, const char* where) {
+    if (!sec.contains("new_build_backup")) return;
+    const auto& b = sec["new_build_backup"];
+    const NewBuildBackupConfig defaults;
+    if (!b.is_object()) {
+        KLOG_W("config: %s \"new_build_backup\" is not an object; the save backup keeps its defaults", where);
+        g_config.new_build_backup = defaults;
+        return;
+    }
+    if (b.contains("enabled")) {
+        if (b["enabled"].is_boolean()) {
+            g_config.new_build_backup.enabled = b["enabled"].get<bool>();
+        } else {
+            g_config.new_build_backup.enabled = defaults.enabled;
+            KLOG_W("config: %s new_build_backup.enabled is not true or false; the default (true) is used", where);
+        }
+    }
+    struct Knob {
+        const char* key;
+        uint32_t NewBuildBackupConfig::*field;
+        uint32_t lo, hi;
+    };
+    static constexpr Knob kKnobs[] = {{"max_mib", &NewBuildBackupConfig::max_mib, 1, 1048576}, {"keep", &NewBuildBackupConfig::keep, 1, 50}};
+    for (const Knob& k : kKnobs) {
+        if (!b.contains(k.key)) continue;
+        const auto& v = b[k.key];
+        if (v.is_number_integer() && v.get<int64_t>() >= k.lo && v.get<int64_t>() <= k.hi) {
+            g_config.new_build_backup.*k.field = static_cast<uint32_t>(v.get<int64_t>());
+        } else {
+            g_config.new_build_backup.*k.field = defaults.*k.field;
+            KLOG_W("config: %s new_build_backup.%s is not a whole number in %u..%u; the default is used", where, k.key, k.lo, k.hi);
+        }
+    }
+}
 }  // namespace
 
 const Config& config() { return g_config; }
@@ -210,6 +245,7 @@ void load_config() {
         read_preview(doc, "kiln.json");
         read_boot(doc);
         read_tasks(doc, "kiln.json");
+        read_new_build_backup(doc, "kiln.json");
         read_tooltip_probe(doc, "kiln.json");
         read_debugging(doc, "kiln.json");
         KLOG_I("config: policy=%s clr=%d plugins=%d native.policy=%s", build_policy_name(g_config.policy),
@@ -238,6 +274,7 @@ void apply_side(uint32_t side) {
         }
         read_native(sec, name);
         read_tasks(sec, name);
+        read_new_build_backup(sec, name);
         KLOG_I("config: \"%s\" section: policy=%s clr=%d plugins=%d native.policy=%s", name,
                build_policy_name(g_config.policy), g_config.clr, g_config.plugins,
                native_policy_name(g_config.native_policy));

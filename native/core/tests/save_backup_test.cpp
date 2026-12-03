@@ -492,7 +492,8 @@ static void test_backup_folder_inside_a_save_folder() {
     e.exe_sha256 = kSha2;
     r = run(e);
     CHECK(r.outcome == Outcome::Made);
-    for (const auto& en : json::parse(read(r.folder / "backup.json"))["entries"]) CHECK(en["rel"].get<std::string>().rfind("kiln/backups", 0) != 0);
+    const json m2 = json::parse(read(r.folder / "backup.json"));
+    for (const auto& en : m2["entries"]) CHECK(en["rel"].get<std::string>().rfind("kiln/backups", 0) != 0);
 }
 
 int main() {

@@ -72,7 +72,8 @@ struct Result {
     std::string why;                // TooBig, NoRoom, Failed: the reason, in words
 };
 
-// The start's backup (above). Never throws; every outcome but Off and Done is one kiln.log line through env.log.
+// The start's backup (above). Never throws; every outcome is one kiln.log line through env.log (Made, Nothing, Off,
+// Done: info; TooBig, NoRoom: warning; Failed: error), plus a warning when older backups could not be deleted.
 Result run(const Env& env);
 
 // The folders of a dedicated server in `game` (kiln-manage server_backup_dirs): its savegame folder (enshrouded_server.json
