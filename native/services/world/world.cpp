@@ -441,7 +441,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         info->on_ready = [](void*) {
             const KilnTypesApi* types = program_types();
             std::string why;
-            if (F.entities && !read_transform_source(types, "keen::ecs::CurrentTransform", "transform", kTransformMinSize,
+            // Not tied to world.entities: kiln.engine's ECS position reads (ecs_engine.cpp) and the frame binder use it too.
+            if (!read_transform_source(types, "keen::ecs::CurrentTransform", "transform", kTransformMinSize,
                                        &g_transform_source, &why)) KW_W("transform fields: %s", why.c_str());
             if (F.teleport && F.queue && F.programs && F.entities &&
                 !read_transform_source(types, "keen::ecs::Teleport", "targetTransform",
