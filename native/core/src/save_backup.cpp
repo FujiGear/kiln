@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.save_backup: the save backup at the first start of a game build Kiln has no verified record of (save_backup.h).
+// gate: exempt process plumbing (copies save files on disk before any hook; reads no game memory)
 #include "save_backup.h"
 
 #include <algorithm>
