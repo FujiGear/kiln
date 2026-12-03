@@ -21,7 +21,7 @@ public class RuleZoneTests
         public readonly SortedDictionary<uint, ProtectionZone> Native = new();
         public readonly Dictionary<EntityId, string?> Gliders = new();
         public readonly List<KilnEvent> Posted = new();
-        public int GliderCalls;
+        public int GliderCalls, BasesCalls;
         private uint _next = 1;
 
         public Capability Row(string name) =>
@@ -31,7 +31,11 @@ public class RuleZoneTests
             Rows[name] = new Capability(name, state, state == CapabilityState.Pending ? CapabilityReason.Session : CapabilityReason.SymbolMissing, text, "test");
 
         public bool ModLoaded(string owner) => Loaded.Contains(owner);
-        public IReadOnlyList<PlayerBase>? Bases() => BaseList;
+        public IReadOnlyList<PlayerBase>? Bases()
+        {
+            BasesCalls++;
+            return BaseList;
+        }
         public IReadOnlyList<RulePlayer> Players() => Online;
         public bool Exempt(RulePlayer player, RuleExemptions exempt) => ExemptBy(player, exempt);
 
@@ -518,6 +522,23 @@ public class RuleZoneTests
         var back = c2.Get("mod-a", "base")!;
         Assert.True(back.Active);
         Assert.Equal(new EntityId(812), back.Zone.Altar);
+    }
+
+    [Fact]
+    public void TheBasesAreReadOnlyForAltarZones()
+    {
+        // every world where kiln.saves runs takes the zones up: with no altar zone, kiln.build is never asked
+        var (c, g) = Make();
+        c.Reconcile(g.Online, bases: true);
+        Assert.True(c.Set("mod-a", "box", Box(0, 0, 0, 10, 10, 10, ZoneRules.NoBuilding)).Ok);
+        c.Reconcile(g.Online, bases: true);
+        Assert.Equal(0, g.BasesCalls);
+        var altar = new EntityId(700);
+        g.BaseList!.Add(new PlayerBase(altar, new WorldPosition(100, 50, 100), new Vector3(20, 20, 20), false));
+        Assert.True(c.Set("mod-a", "base", new RuleZone { Altar = altar, Rules = ZoneRules.NoBuilding }).Ok);
+        var before = g.BasesCalls;
+        c.Reconcile(g.Online, bases: true);
+        Assert.Equal(before + 1, g.BasesCalls);
     }
 
     // ---- the row: its exact inputs (S5) ----

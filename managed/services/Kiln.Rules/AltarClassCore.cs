@@ -193,7 +193,10 @@ internal static class AltarClassRuntime
     internal static bool Available()
     {
         Boot();
-        return Report().State == CapabilityState.Available;
+        if (Report().State != CapabilityState.Available) return false;
+        // the kept classes come back only once kiln.saves runs: a mod that asks this in OnLoad has its gates after a restart
+        ServiceEntityData.Ensure();
+        return true;
     }
 
     /// <summary>The rules for an API call: tick thread, the row available, kiln.saves started (a class is kept with its altar).</summary>
