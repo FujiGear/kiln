@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: MIT
+// kiln.render v7's world faces, the pure core (faces_core.h, 0.2.0-dev.32.16): argument checks, limits and refusals, the
+// ends (release, owner, world), batching into draws, the per-frame face budget, the view culling, the back-face and depth
+// math the shaders mirror, the depth tap's command and layout checks, the capability rows. Linux host only: no game, GPU
+// or Wine.
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+#include "../faces_core.h"
+
+static int checks = 0, failures = 0;
+#define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
+
+namespace {
+KilnHandle g_next = 7000;
+
+kfaces::Backend drawing() {
+    kfaces::Backend b;
+    b.overlay = 1;
+    return b;
+}
+KilnRenderFaceBatch batch_desc(double x = 0, double y = 0, double z = 0) {
+    KilnRenderFaceBatch b{};
+    b.size = sizeof b;
+    b.origin[0] = x;
+    b.origin[1] = y;
+    b.origin[2] = z;
+    b.depth_mode = KILN_RENDER_DEPTH_TESTED_OR_PLAIN;
+    b.depth_bias = 0.05f;
+    return b;
+}
+KilnRenderFace face(float x, float y, float z, uint32_t rgba = 0x30C030A0u) {
+    KilnRenderFace f{};
+    f.corner[0] = x;
+    f.corner[1] = y;
+    f.corner[2] = z;
+    f.edge_u[0] = 1;  // a 1 m square in the x-y plane, facing -z (cross(u, v) = (0, 0, 1) points away from a camera at -z)
+    f.edge_v[1] = 1;
+    f.rgba = rgba;
+    return f;
+}
+std::vector<KilnRenderFace> faces(uint32_t n, float z = 10) {
+    std::vector<KilnRenderFace> v;
+    for (uint32_t i = 0; i < n; ++i) v.push_back(face(static_cast<float>(i % 7) - 3.0f, static_cast<float>(i % 5) - 2.0f, z));
+    return v;
+}
+KilnHandle make(kfaces::Core& core, KilnOwner owner, const std::vector<KilnRenderFace>& f, const kfaces::Backend& b,
+                KilnRenderFaceBatch d = batch_desc(), uint32_t session = 1) {
+    kfaces::Options o;
+    CHECK(kfaces::read_options(&d, &o) == KILN_OK);
+    KilnHandle h = 0;
+    CHECK(core.create(++g_next, owner, o, f.data(), static_cast<uint32_t>(f.size()), session, b, &h) == KILN_OK);
+    return h;
+}
+KilnRenderFaceInfo info_of(const kfaces::Core& core, KilnHandle h) {
+    KilnRenderFaceInfo i{};
+    i.size = sizeof i;
+    CHECK(core.info(h, &i) == KILN_OK);
+    return i;
+}
+// A camera at the origin looking along +z (identity rotation), 60 degrees, 1920x1080.
+kfaces::FrameIn frame_in(bool depth = true) {
+    kfaces::FrameIn in;
+    in.camera = true;
+    in.cam = krender::Camera{{0, 0, 0}, {0, 0, 0, 1}, krender::fov_radians(60.0f), 0.1f};
+    in.width = 1920;
+    in.height = 1080;
+    in.depth = depth;
+    return in;
+}
+const kfaces::Draw* draw_of(const kfaces::Plan& p, KilnHandle h) {
+    for (const kfaces::Draw& d : p.draws)
+        if (d.handle == h) return &d;
+    return nullptr;
+}
+}  // namespace
+
+static void abi_layout() {
+    CHECK(sizeof(KilnRenderFace) == 40);
+    CHECK(sizeof(KilnRenderFaceBatch) == 64);
+    CHECK(offsetof(KilnRenderFaceBatch, origin) == 8 && offsetof(KilnRenderFaceBatch, depth_mode) == 32 &&
+          offsetof(KilnRenderFaceBatch, priority) == 48);
+    CHECK(sizeof(KilnRenderFaceInfo) == 176 && offsetof(KilnRenderFaceInfo, frame) == 40 && offsetof(KilnRenderFaceInfo, detail) == 48);
+    CHECK(sizeof(KilnRenderFacesStatus) == 312 && offsetof(KilnRenderFacesStatus, depth_frames) == 40 &&
+          offsetof(KilnRenderFacesStatus, detail) == 56 && offsetof(KilnRenderFacesStatus, depth_detail) == 184);
+    CHECK(offsetof(KilnRenderApi, faces_create) == 248 && offsetof(KilnRenderApi, faces_status) == 296 && sizeof(KilnRenderApi) == 304);
+    CHECK(KILN_RENDER_VERSION == 7u);
+}
+
+static void arguments() {
+    kfaces::Options o;
+    KilnRenderFaceBatch d = batch_desc(1e6, 50, -2e6);
+    CHECK(kfaces::read_options(&d, &o) == KILN_OK);
+    CHECK(o.origin[0] == 1e6 && o.origin[2] == -2e6 && o.depth_mode == KILN_RENDER_DEPTH_TESTED_OR_PLAIN && o.depth_bias == 0.05f);
+    CHECK(kfaces::read_options(nullptr, &o) == KILN_ERR_INVALID_ARGUMENT);
+    d = batch_desc();
+    d.size = 32;  // short
+    CHECK(kfaces::read_options(&d, &o) == KILN_ERR_INVALID_ARGUMENT);
+    d = batch_desc();
+    d.flags = 4;  // unknown flag
+    CHECK(kfaces::read_options(&d, &o) == KILN_ERR_INVALID_ARGUMENT);
+    d = batch_desc();
+    d.depth_mode = 3;
+    CHECK(kfaces::read_options(&d, &o) == KILN_ERR_INVALID_ARGUMENT);
+    d = batch_desc();
+    d.occluded_alpha = 1.5f;
+    CHECK(kfaces::read_options(&d, &o) == KILN_ERR_INVALID_ARGUMENT);
+    d = batch_desc();
+    d.depth_bias = -1;
+    CHECK(kfaces::read_options(&d, &o) == KILN_ERR_INVALID_ARGUMENT);
+    d = batch_desc();
+    d.depth_bias_rel = NAN;
+    CHECK(kfaces::read_options(&d, &o) == KILN_ERR_INVALID_ARGUMENT);
+    d = batch_desc();
+    d.origin[1] = INFINITY;
+    CHECK(kfaces::read_options(&d, &o) == KILN_ERR_INVALID_ARGUMENT);
+    d = batch_desc();
+    d.reserved[2] = 1;
+    CHECK(kfaces::read_options(&d, &o) == KILN_ERR_INVALID_ARGUMENT);
+
+    std::vector<KilnRenderFace> f = faces(3);
+    CHECK(kfaces::valid_faces(f.data(), 3));
+    CHECK(kfaces::valid_faces(nullptr, 0));
+    CHECK(!kfaces::valid_faces(nullptr, 1));
+    f[1].edge_v[2] = NAN;
+    CHECK(!kfaces::valid_faces(f.data(), 3));
+    f = faces(3);
+    f[2].corner[0] = 1e6f;  // beyond the span a batch may have around its origin
+    CHECK(!kfaces::valid_faces(f.data(), 3));
+    CHECK(!kfaces::valid_faces(f.data(), kfaces::kBatchFaces + 1));
+
+    kfaces::Core core;
+    KilnHandle h = 0;
+    kfaces::Options ok;
+    d = batch_desc();
+    CHECK(kfaces::read_options(&d, &ok) == KILN_OK);
+    f = faces(3);
+    f[0].corner[1] = NAN;
+    CHECK(core.create(++g_next, 1, ok, f.data(), 3, 1, drawing(), &h) == KILN_ERR_INVALID_ARGUMENT && h == 0);
+    CHECK(core.create(++g_next, 1, ok, nullptr, 0, 1, drawing(), nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(core.create(++g_next, 1, ok, nullptr, 0, 1, drawing(), &h) == KILN_OK && h != 0);  // an empty batch is fine
+    CHECK(info_of(core, h).state == KILN_RENDER_FACES_LIVE && info_of(core, h).faces == 0);
+    KilnRenderFaceInfo i{};
+    i.size = 8;
+    CHECK(core.info(h, &i) == KILN_ERR_INVALID_ARGUMENT);
+    i.size = sizeof i;
+    CHECK(core.info(424242, &i) == KILN_ERR_NOT_FOUND);
+}
+
+static void limits_and_refusals() {
+    kfaces::Core core;
+    // the overlay off for the session: a handle that says why
+    kfaces::Backend off = drawing();
+    off.overlay = 2;
+    std::snprintf(off.overlay_why, sizeof off.overlay_why, "the player turned it off");
+    const KilnHandle u = make(core, 1, faces(4), off);
+    KilnRenderFaceInfo i = info_of(core, u);
+    CHECK(i.state == KILN_RENDER_FACES_UNAVAILABLE && i.reason == KILN_RENDER_FACES_OVERLAY_OFF && std::strstr(i.detail, "turned it off"));
+    // a server
+    kfaces::Backend server;
+    server.client = false;
+    const KilnHandle s = make(core, 1, faces(4), server);
+    CHECK(info_of(core, s).state == KILN_RENDER_FACES_UNAVAILABLE && info_of(core, s).reason == KILN_RENDER_FACES_NO_BACKEND);
+    CHECK(core.counts().batches == 0);  // neither counts against the budgets
+
+    // per owner: 64 live batches
+    for (uint32_t n = 0; n < kfaces::kOwnerBatches; ++n) make(core, 2, faces(1), drawing());
+    const KilnHandle over = make(core, 2, faces(1), drawing());
+    i = info_of(core, over);
+    CHECK(i.state == KILN_RENDER_FACES_FAILED && i.reason == KILN_RENDER_FACES_OWNER_LIMIT && i.faces == 0);
+    CHECK(make(core, 3, faces(1), drawing()) && info_of(core, g_next).state == KILN_RENDER_FACES_LIVE);  // another owner may
+
+    // faces per owner: 262,144
+    kfaces::Core c2;
+    const std::vector<KilnRenderFace> big = faces(kfaces::kBatchFaces);
+    const KilnHandle a = make(c2, 5, big, drawing());
+    const KilnHandle b = make(c2, 5, big, drawing());
+    CHECK(info_of(c2, a).state == KILN_RENDER_FACES_LIVE && info_of(c2, b).state == KILN_RENDER_FACES_LIVE);
+    const KilnHandle c = make(c2, 5, faces(1), drawing());
+    CHECK(info_of(c2, c).state == KILN_RENDER_FACES_FAILED && info_of(c2, c).reason == KILN_RENDER_FACES_FACE_LIMIT);
+    // replacing faces counts the new set instead of the old one; a set over the limit is refused and the old one stays
+    CHECK(c2.set_faces(a, big.data(), static_cast<uint32_t>(big.size())) == KILN_OK);
+    CHECK(c2.release(b) == KILN_OK);
+    const std::vector<KilnRenderFace> small = faces(10);
+    CHECK(c2.set_faces(a, small.data(), 10) == KILN_OK && info_of(c2, a).faces == 10 && info_of(c2, a).version == 2);
+    const KilnHandle d2 = make(c2, 5, big, drawing());
+    const KilnHandle e2 = make(c2, 5, faces(100), drawing());
+    CHECK(info_of(c2, d2).state == KILN_RENDER_FACES_LIVE && info_of(c2, e2).state == KILN_RENDER_FACES_LIVE);
+    CHECK(c2.counts().faces == 10 + kfaces::kBatchFaces + 100);
+    CHECK(c2.set_faces(a, big.data(), static_cast<uint32_t>(big.size())) == KILN_ERR_UNAVAILABLE);  // 262,244 > 262,144
+    i = info_of(c2, a);
+    CHECK(i.state == KILN_RENDER_FACES_LIVE && i.faces == 10 && i.refusal == KILN_RENDER_FACES_FACE_LIMIT);
+    CHECK(c2.set_faces(a, small.data(), 5) == KILN_OK && info_of(c2, a).refusal == KILN_RENDER_FACES_OK);
+
+    // total: 512 batches over 8 owners
+    kfaces::Core c3;
+    for (KilnOwner o = 10; o < 18; ++o)
+        for (uint32_t n = 0; n < kfaces::kOwnerBatches; ++n) make(c3, o, faces(1), drawing());
+    CHECK(c3.counts().batches == kfaces::kTotalBatches);
+    const KilnHandle t = make(c3, 99, faces(1), drawing());
+    CHECK(info_of(c3, t).state == KILN_RENDER_FACES_FAILED && info_of(c3, t).reason == KILN_RENDER_FACES_TOTAL_LIMIT);
+}
+
+static void ends() {
+    kfaces::Core core;
+    const KilnHandle a = make(core, 1, faces(3), drawing());
+    const KilnHandle b = make(core, 1, faces(3), drawing());
+    const KilnHandle c = make(core, 2, faces(3), drawing());
+    CHECK(core.release(a) == KILN_OK && core.release(a) == KILN_OK);  // idempotent
+    KilnRenderFaceInfo i = info_of(core, a);
+    CHECK(i.state == KILN_RENDER_FACES_ENDED && i.reason == KILN_RENDER_FACES_RELEASED && i.faces == 0);
+    const std::vector<KilnRenderFace> f = faces(2);
+    CHECK(core.set_faces(a, f.data(), 2) == KILN_ERR_UNAVAILABLE);  // an ended batch takes nothing
+    kfaces::Options o;
+    KilnRenderFaceBatch d = batch_desc();
+    kfaces::read_options(&d, &o);
+    CHECK(core.set_options(a, o) == KILN_ERR_UNAVAILABLE);
+    CHECK(core.set_faces(123456, f.data(), 2) == KILN_ERR_NOT_FOUND);
+    // the owner retires: its batches end, others stay
+    core.owner_retired(1);
+    CHECK(info_of(core, b).state == KILN_RENDER_FACES_ENDED && info_of(core, b).reason == KILN_RENDER_FACES_OWNER);
+    CHECK(info_of(core, c).state == KILN_RENDER_FACES_LIVE);
+    // clear forgets the owner's ended handles and ends its live ones
+    core.clear(1);
+    KilnRenderFaceInfo gone{};
+    gone.size = sizeof gone;
+    CHECK(core.info(a, &gone) == KILN_ERR_NOT_FOUND && core.info(b, &gone) == KILN_ERR_NOT_FOUND);
+    core.clear(2);
+    CHECK(core.info(c, &gone) == KILN_ERR_NOT_FOUND && core.counts().batches == 0);
+
+    // worlds: a batch made without a world takes the next one; another world ends it, so does its world's end
+    kfaces::Core w;
+    const KilnHandle menu = make(w, 1, faces(1), drawing(), batch_desc(), 0);
+    const KilnHandle in1 = make(w, 1, faces(1), drawing(), batch_desc(), 1);
+    w.world(1, true);
+    CHECK(info_of(w, menu).state == KILN_RENDER_FACES_LIVE && info_of(w, in1).state == KILN_RENDER_FACES_LIVE);
+    w.world(1, false);
+    CHECK(info_of(w, menu).state == KILN_RENDER_FACES_ENDED && info_of(w, menu).reason == KILN_RENDER_FACES_WORLD);
+    CHECK(info_of(w, in1).reason == KILN_RENDER_FACES_WORLD);
+    const KilnHandle in2 = make(w, 1, faces(1), drawing(), batch_desc(), 2);
+    w.world(3, true);
+    CHECK(info_of(w, in2).state == KILN_RENDER_FACES_ENDED && info_of(w, in2).reason == KILN_RENDER_FACES_WORLD);
+    CHECK(w.counts().batches == 0 && w.counts().faces == 0);
+
+    // the ended records an owner keeps are capped (the oldest go)
+    kfaces::Core k;
+    std::vector<KilnHandle> made;
+    for (size_t n = 0; n < kfaces::kEndedKept + 3; ++n) {
+        made.push_back(make(k, 4, faces(1), drawing()));
+        k.release(made.back());
+    }
+    CHECK(k.info(made[0], &gone) == KILN_ERR_NOT_FOUND && k.info(made.back(), &gone) == KILN_OK);
+}
+
+static void batching_and_budget() {
+    kfaces::Core core;
+    // three batches in view: priority first, then the older; the budget cuts the last one partly
+    KilnRenderFaceBatch lo = batch_desc(), hi = batch_desc();
+    hi.priority = 5;
+    const KilnHandle a = make(core, 1, faces(60000), drawing(), lo);
+    const KilnHandle b = make(core, 1, faces(60000), drawing(), hi);
+    const KilnHandle c = make(core, 2, faces(60000), drawing(), lo);
+    kfaces::Plan p = core.plan(frame_in());
+    CHECK(p.faces == kfaces::kFrameFaces);
+    const kfaces::Draw* db = draw_of(p, b);
+    const kfaces::Draw* da = draw_of(p, a);
+    const kfaces::Draw* dc = draw_of(p, c);
+    CHECK(db && db->count == 60000 && da && da->count == 60000 && dc && dc->count == kfaces::kFrameFaces - 120000);
+    // drawn in budget order reversed: the highest priority last (on top)
+    CHECK(p.draws.size() == 3 && p.draws.back().handle == b);
+    core.drawn(p, 42);
+    KilnRenderFaceInfo i = info_of(core, c);
+    CHECK(i.drawn == kfaces::kFrameFaces - 120000 && i.why_not == KILN_RENDER_FACES_SHOWN_BUDGET && i.frame == 42);
+    CHECK(info_of(core, b).why_not == KILN_RENDER_FACES_SHOWN_ALL && info_of(core, b).drawn == 60000);
+    // a fourth gets nothing at all
+    const KilnHandle d = make(core, 3, faces(10), drawing(), lo);
+    p = core.plan(frame_in());
+    CHECK(!draw_of(p, d));
+    core.drawn(p, 43);
+    CHECK(info_of(core, d).drawn == 0 && info_of(core, d).why_not == KILN_RENDER_FACES_SHOWN_BUDGET);
+    // a smaller budget (a caller's): the same order
+    kfaces::FrameIn small = frame_in();
+    small.budget = 1000;
+    p = core.plan(small);
+    CHECK(p.faces == 1000 && p.draws.size() == 1 && p.draws[0].handle == b && p.draws[0].count == 1000);
+
+    // hidden, empty, untested without depth, tested without depth
+    kfaces::Core k;
+    KilnRenderFaceBatch hidden = batch_desc();
+    hidden.flags = KILN_RENDER_FACES_HIDDEN;
+    KilnRenderFaceBatch tested = batch_desc();
+    tested.depth_mode = KILN_RENDER_DEPTH_TESTED;
+    KilnRenderFaceBatch plain = batch_desc();
+    plain.depth_mode = KILN_RENDER_DEPTH_PLAIN;
+    const KilnHandle h = make(k, 1, faces(5), drawing(), hidden);
+    const KilnHandle e = make(k, 1, {}, drawing());
+    const KilnHandle t = make(k, 1, faces(5), drawing(), tested);
+    const KilnHandle o = make(k, 1, faces(5), drawing());  // TESTED_OR_PLAIN
+    const KilnHandle pl = make(k, 1, faces(5), drawing(), plain);
+    p = k.plan(frame_in(false));
+    CHECK(!draw_of(p, h) && !draw_of(p, e) && !draw_of(p, t));
+    CHECK(draw_of(p, o) && !draw_of(p, o)->test && draw_of(p, pl) && !draw_of(p, pl)->test);
+    k.drawn(p, 7);
+    CHECK(info_of(k, h).why_not == KILN_RENDER_FACES_SHOWN_HIDDEN && info_of(k, e).why_not == KILN_RENDER_FACES_SHOWN_EMPTY);
+    CHECK(info_of(k, t).why_not == KILN_RENDER_FACES_SHOWN_NO_DEPTH && info_of(k, o).tested == 0);
+    p = k.plan(frame_in(true));
+    CHECK(draw_of(p, t) && draw_of(p, t)->test && draw_of(p, o) && draw_of(p, o)->test && !draw_of(p, pl)->test);
+    k.drawn(p, 8);
+    CHECK(info_of(k, t).tested == 1 && info_of(k, t).why_not == KILN_RENDER_FACES_SHOWN_ALL);
+    // no camera: nothing draws
+    kfaces::FrameIn nocam = frame_in();
+    nocam.camera = false;
+    p = k.plan(nocam);
+    CHECK(p.draws.empty());
+    k.drawn(p, 9);
+    CHECK(info_of(k, o).why_not == KILN_RENDER_FACES_SHOWN_NO_CAMERA && info_of(k, o).drawn == 0 && info_of(k, o).frame == 8);
+    // options replace in place: hiding takes it out of the next plan, and counts as a version
+    KilnRenderFaceBatch now = batch_desc();
+    now.flags = KILN_RENDER_FACES_HIDDEN;
+    kfaces::Options opt;
+    kfaces::read_options(&now, &opt);
+    CHECK(k.set_options(o, opt) == KILN_OK && info_of(k, o).version == 1);
+    CHECK(!draw_of(k.plan(frame_in()), o));
+    // demand: whether the overlay has to draw frames for faces, and whether the depth is wanted
+    CHECK(k.demand() == 2 && k.wants_depth());  // t and pl draw; h and o are hidden, e is empty; t is TESTED
+    k.release(t);
+    CHECK(!k.wants_depth());  // pl is PLAIN, the rest hidden or empty
+}
+
+static void culling() {
+    kfaces::Core core;
+    const KilnHandle front = make(core, 1, faces(10, 10), drawing());
+    const KilnHandle behind = make(core, 1, faces(10, -10), drawing());
+    const KilnHandle side = make(core, 1, faces(10, 10), drawing(), batch_desc(500, 0, 0));  // far to the right
+    const KilnHandle far_ok = make(core, 1, faces(10, 0), drawing(), batch_desc(0, 0, 5000));  // far ahead: no far plane
+    std::vector<KilnRenderFace> deep = {face(0, 0, -1)};
+    deep[0].edge_v[1] = 0;
+    deep[0].edge_v[2] = 2;  // from 1 m behind the camera to 1 m in front: across the near plane
+    const KilnHandle straddle = make(core, 1, deep, drawing());
+    kfaces::Plan p = core.plan(frame_in());
+    CHECK(draw_of(p, front) && !draw_of(p, behind) && !draw_of(p, side) && draw_of(p, far_ok) && draw_of(p, straddle));
+    core.drawn(p, 1);
+    CHECK(info_of(core, behind).why_not == KILN_RENDER_FACES_SHOWN_OUT_OF_VIEW && info_of(core, side).why_not == KILN_RENDER_FACES_SHOWN_OUT_OF_VIEW);
+    // turn round (180 degrees about y): the one behind is in front now
+    kfaces::FrameIn back = frame_in();
+    back.cam.rot[1] = 1;
+    back.cam.rot[3] = 0;
+    p = core.plan(back);
+    CHECK(!draw_of(p, front) && draw_of(p, behind));
+
+    // bounds: every corner of every face (corner, +u, +v, +u+v)
+    std::vector<KilnRenderFace> f = {face(1, 2, 3)};
+    f[0].edge_u[0] = -4;
+    f[0].edge_v[1] = 0;
+    f[0].edge_v[2] = 2;
+    const kfaces::Bounds bb = kfaces::bounds_of(f.data(), 1);
+    CHECK(bb.any && bb.lo[0] == -3 && bb.hi[0] == 1 && bb.lo[1] == 2 && bb.hi[1] == 2 && bb.lo[2] == 3 && bb.hi[2] == 5);
+    CHECK(!kfaces::bounds_of(nullptr, 0).any);
+    // the box test itself: in the camera's view volume, or not
+    const krender::Camera cam = frame_in().cam;
+    const float lo[3] = {-1, -1, 9}, hi[3] = {1, 1, 11};
+    const double zero[3] = {0, 0, 0};
+    CHECK(kfaces::box_in_view(cam, 16.0 / 9.0, zero, lo, hi));
+    const double left[3] = {-100, 0, 0};
+    CHECK(!kfaces::box_in_view(cam, 16.0 / 9.0, left, lo, hi));
+    const double up[3] = {0, 30, 0};  // above the 30 degree half angle at 10 m (tan 30 * 11 = 6.4)
+    CHECK(!kfaces::box_in_view(cam, 16.0 / 9.0, up, lo, hi));
+}
+
+static void math() {
+    // back faces: the front is where cross(u, v) points; a camera at the origin sees the square at z = 10 from -z
+    const float u[3] = {1, 0, 0}, v[3] = {0, 1, 0};
+    const float at[3] = {0, 0, 10};  // the face's corner relative to the camera
+    CHECK(!kfaces::front_facing(at, u, v));  // cross = +z, pointing away from the camera
+    CHECK(kfaces::front_facing(at, v, u));   // swapped edges: facing the camera
+    const float beside[3] = {0, 0, -10};
+    CHECK(kfaces::front_facing(beside, u, v));
+
+    // the clip position the vertex shader makes equals render_math's projection
+    const krender::Camera cam{{10, 2, -5}, {0, 0.38268343f, 0, 0.92387953f}, krender::fov_radians(60.0f), 0.1f};  // 45 deg about y
+    const double origin[3] = {14, 3, 1};
+    const kfaces::View view = kfaces::view_of(cam, 1920, 1080, origin);
+    const float corner[3] = {0.5f, -1.0f, 2.0f};
+    float clip[4];
+    kfaces::to_clip(view, corner, clip);
+    const double world[3] = {origin[0] + corner[0], origin[1] + corner[1], origin[2] + corner[2]};
+    float px[3];
+    CHECK(krender::project(cam, world, 1920, 1080, px));
+    CHECK(clip[3] > 0);
+    const float sx = (clip[0] / clip[3] * 0.5f + 0.5f) * 1920, sy = (clip[1] / clip[3] * 0.5f + 0.5f) * 1080;
+    CHECK(std::fabs(sx - px[0]) < 0.05f && std::fabs(sy - px[1]) < 0.05f);
+    CHECK(std::fabs(clip[3] - px[2]) < 1e-3f);           // w = the camera-space distance (the face's view depth)
+    CHECK(std::fabs(clip[2] - (px[2] - 0.1f)) < 1e-3f);  // z = distance - near: clipped at the near plane only
+
+    // reverse-Z depth to metres: 1 at the near plane, 0 for the sky; the planes may come in either order
+    CHECK(std::fabs(kfaces::linear_depth(1.0f, 0.01f, 10000.0f) - 0.01f) < 1e-6f);
+    CHECK(std::fabs(kfaces::linear_depth(1.0f, 10000.0f, 0.01f) - 0.01f) < 1e-6f);
+    CHECK(std::isinf(kfaces::linear_depth(0.0f, 0.01f, 10000.0f)));
+    // a point 25 m away, encoded as the game does (reverse Z, finite far), comes back as 25 m
+    const float n = 0.01f, f = 10000.0f, z = 25.0f;
+    const float d = (n * f / z - n) / (f - n);
+    CHECK(std::fabs(kfaces::linear_depth(d, n, f) - z) < 0.01f);
+    // covered: a face behind the scene by more than the bias; the relative part grows with distance
+    CHECK(kfaces::covered(26.0f, 25.0f, 0.05f, 0.0f));
+    CHECK(!kfaces::covered(25.04f, 25.0f, 0.05f, 0.0f));
+    CHECK(!kfaces::covered(25.2f, 25.0f, 0.05f, 0.01f));  // 0.05 + 0.252
+    CHECK(!kfaces::covered(1e6f, INFINITY, 0.0f, 0.0f));   // the sky covers nothing
+    CHECK(kfaces::face_alpha(0.8f, true, 0.25f) == 0.2f && kfaces::face_alpha(0.8f, false, 0.25f) == 0.8f);
+
+    // the overlay pixel's texel in the depth copy (render size; the picture stretched over the swapchain)
+    uint32_t tx = 0, ty = 0;
+    kfaces::depth_texel(0.5f, 0.5f, 2560, 1440, 1707, 960, &tx, &ty);
+    CHECK(tx == 0 && ty == 0);
+    kfaces::depth_texel(2559.5f, 1439.5f, 2560, 1440, 1707, 960, &tx, &ty);
+    CHECK(tx == 1706 && ty == 959);
+    kfaces::depth_texel(1280.0f, 720.0f, 2560, 1440, 1707, 960, &tx, &ty);
+    CHECK(tx == 853 && ty == 480);
+}
+
+static void depth_tap() {
+    // the layout read from sigdb: every name, sane values; anything missing or odd holds the depth with a reason
+    kfaces::TapLayout l;
+    l.in_depth = 0x20;
+    l.in_render = 0x70;
+    l.in_near = 0x94;
+    l.in_far = 0x90;
+    l.input_kind = 7;
+    l.input_use = 0x8490;
+    l.flush_mask = 0x7ffffffffull;
+    l.chunk_write = 8;
+    l.chunk_end = 0x10;
+    l.chunk_count = 0x18;
+    l.type_at = 2;
+    l.cmd_last = 0x2e;
+    l.writer = 0x10;
+    l.chunk = 0x28;
+    l.tex_view = 0x38;
+    l.tex_width = 0x10;
+    l.tex_height = 0x14;
+    l.tex_format = 0x21;
+    char why[160];
+    CHECK(kfaces::tap_layout_ok(l, why));
+    kfaces::TapLayout bad = l;
+    bad.cmd_last = kfaces::kTapType;  // the game would run Kiln's command as one of its own
+    CHECK(!kfaces::tap_layout_ok(bad, why) && std::strstr(why, "command"));
+    bad = l;
+    bad.type_at = 9;  // the type must sit in the command's first 8 bytes (Kiln's fields follow)
+    CHECK(!kfaces::tap_layout_ok(bad, why));
+    bad = l;
+    bad.in_far = 0x400;  // past the input struct Kiln reads
+    CHECK(!kfaces::tap_layout_ok(bad, why));
+    bad = l;
+    bad.chunk_write = bad.chunk_end;
+    CHECK(!kfaces::tap_layout_ok(bad, why));
+
+    // the command Kiln writes: the game's header (u16 size at 0, type at type_at), Kiln's marker and the frame
+    uint8_t cmd[kfaces::kTapBytes];
+    kfaces::make_tap(l, 77, 2, cmd);
+    CHECK(cmd[0] == kfaces::kTapBytes && cmd[1] == 0 && cmd[2] == kfaces::kTapType);
+    kfaces::Tap t{};
+    CHECK(kfaces::read_tap(l, cmd, &t) && t.seq == 77 && t.slot == 2);
+    cmd[20] ^= 1;  // a stray command of the same type
+    CHECK(!kfaces::read_tap(l, cmd, &t));
+    kfaces::make_tap(l, 77, 2, cmd);
+    cmd[2] = 0xF0;  // the upscaler swap's
+    CHECK(!kfaces::read_tap(l, cmd, &t));
+    CHECK(kfaces::kTapType != 0xF0);  // never the upscaler swap's command (its executor link takes every valid 0xF0)
+
+    // the upscaler state: 0 = no upscaler pass (anti-aliasing without upscaling): no depth this frame
+    CHECK(!kfaces::upscaler_on(0) && kfaces::upscaler_on(1) && kfaces::upscaler_on(3));
+    // the planes from the inputs, either order; a frame whose planes or render size are odd is skipped
+    kfaces::DepthFrame df;
+    CHECK(kfaces::depth_frame(1707, 960, 10000.0f, 0.01f, 2560, 1440, 100, &df) && df.near_plane == 0.01f && df.far_plane == 10000.0f);
+    CHECK(!kfaces::depth_frame(0, 960, 0.01f, 10000.0f, 2560, 1440, 100, &df));
+    CHECK(!kfaces::depth_frame(3000, 960, 0.01f, 10000.0f, 2560, 1440, 100, &df));  // larger than the texture
+    CHECK(!kfaces::depth_frame(1707, 960, 0.0f, 10000.0f, 2560, 1440, 100, &df));
+    CHECK(!kfaces::depth_frame(1707, 960, 5.0f, 5.0f, 2560, 1440, 100, &df));
+    CHECK(!kfaces::depth_frame(1707, 960, 0.01f, 10000.0f, 2560, 1440, 126, &df));  // D32 (the first frame): skipped
+}
+
+static void capability_rows() {
+    kfaces::Backend b = drawing();
+    kfaces::CapRow r = kfaces::capability_row(b);
+    CHECK(r.state == KILN_CAP_AVAILABLE && r.reason == KILN_CAP_REASON_NONE);
+    b.overlay = 0;
+    r = kfaces::capability_row(b);
+    CHECK(r.state == KILN_CAP_PENDING && r.reason == KILN_CAP_REASON_SESSION);
+    b.overlay = 2;
+    r = kfaces::capability_row(b);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_FAULTED);
+    b.client = false;
+    r = kfaces::capability_row(b);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_WRONG_SIDE);
+
+    // the depth row: the sigdb feature, then the hooks, then the overlay
+    kfaces::Backend d = drawing();
+    kfaces::DepthState s;
+    s.feature = false;
+    r = kfaces::depth_row(d, s);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_SYMBOL_MISSING && std::strstr(r.text, "ui.world_faces.depth"));
+    s.feature = true;
+    s.layout_ok = false;
+    std::snprintf(s.why, sizeof s.why, "the command type is not above the game's");
+    r = kfaces::depth_row(d, s);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_SYMBOL_MISSING && std::strstr(r.text, "command type"));
+    s.layout_ok = true;
+    r = kfaces::depth_row(d, s);  // nothing asked for depth yet: available (installed on the first batch that wants it)
+    CHECK(r.state == KILN_CAP_AVAILABLE);
+    s.hook_failed = true;
+    std::snprintf(s.why, sizeof s.why, "hooking upscale/client.PassRecord failed");
+    r = kfaces::depth_row(d, s);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_FAULTED);
+    s.hook_failed = false;
+    s.faulted = true;
+    r = kfaces::depth_row(d, s);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_FAULTED);
+    s.faulted = false;
+    d.client = false;
+    r = kfaces::depth_row(d, s);
+    CHECK(r.state == KILN_CAP_UNAVAILABLE && r.reason == KILN_CAP_REASON_WRONG_SIDE);
+}
+
+int main() {
+    abi_layout();
+    arguments();
+    limits_and_refusals();
+    ends();
+    batching_and_budget();
+    culling();
+    math();
+    depth_tap();
+    capability_rows();
+    std::printf("faces_test: %d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+}
