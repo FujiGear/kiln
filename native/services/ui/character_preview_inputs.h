@@ -6,7 +6,10 @@
 #include <cstdint>
 
 namespace kpreview {
-inline constexpr size_t kPrefixBytes = 0x840;
+// The appearance prefix Kiln copies: the length the stock description's copy uses (sigdb preview/play.prefix_bytes, captured
+// from that copy's `mov r8d, imm32` on every build); install refuses a build whose copy differs (character_preview.cpp), and
+// Kiln's options record puts the camera right after it (OptionsLayout::camera).
+inline constexpr size_t kPrefixBytes = 0x840;  // kiln-game-value: sigdb preview/play.prefix_bytes (checked equal at install)
 struct InputLayout {
     uint32_t prefix = 0x8c0;
     uint32_t prefix_mask = 0x112c, selection_mask = 0x1130;

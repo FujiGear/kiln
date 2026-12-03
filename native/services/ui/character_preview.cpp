@@ -251,8 +251,17 @@ struct PreviewSites {
              texture_width = 0, texture_height = 0, texture_layers = 0, texture_type = 0, texture_format = 0,
              texture_samples = 0, texture_mips = 0, texture_usage = 0, texture_image = 0, format_max = 0;
     float degrees_to_radians = 0.0f;
+    // since 0.2.0-dev.32.14: the stock factory call's config and result and the stock target description, laid out as
+    // this build's code lays them out (sigdb preview/factory.*, preview/target.*; character_preview_backend.h)
+    kpreview::FactoryLayout factory_layout;
+    kpreview::TargetLayout target_layout;
 };
 PreviewSites g_sites;
+// Kiln's copies of the stock blocks, with room to spare: what this build's code uses (26430625 to 27093864: the config
+// through +0x28, the result through +0x10, the description through +0x2e) is captured and checked to fit at install.
+constexpr size_t kConfigRoom = 0x30;  // kiln-game-value: sigdb preview/factory.flag (the config's last field; checked to fit)
+constexpr size_t kResultRoom = 0x20;  // kiln-game-value: sigdb preview/factory.made (the result's last field; checked to fit)
+constexpr size_t kTargetRoom = 0x30;  // kiln-game-value: sigdb preview/target.zero_b1 (the description's last store; checked to fit)
 
 using FactoryFn = void*(__fastcall*)(void* result, void* allocator, const void* config);
 using DestroyFn = void(__fastcall*)(void* allocator, void* preview);
@@ -265,14 +274,6 @@ using FormatFn = uint8_t(__fastcall*)(void* renderer);
 using PendingFn = bool(__fastcall*)(const void* reference);
 using SizeFn = uint64_t(__fastcall*)(const void* reference);
 using FormatOfFn = uint8_t(__fastcall*)(const void* reference);
-
-// The stock factory config (0x14084bd50+0x186..+0x1cb), fields through +0x28.
-struct FactoryConfig {
-    uintptr_t resources, renderer, shared, color_helper;
-    uint64_t size;
-    uint8_t flag, pad[7];
-};
-static_assert(sizeof(FactoryConfig) == 0x30 && offsetof(FactoryConfig, size) == 0x20 && offsetof(FactoryConfig, flag) == 0x28);
 
 // ---- guarded game memory and calls (no C++ objects with destructors in these frames: __try) ----
 bool seh_ptr(uintptr_t at, uintptr_t* out) {
@@ -292,7 +293,7 @@ bool seh_copy(void* to, uintptr_t from, size_t bytes) {
         return false;
     }
 }
-bool seh_factory(uintptr_t fn, void* result, uintptr_t allocator, const FactoryConfig* config) {
+bool seh_factory(uintptr_t fn, void* result, uintptr_t allocator, const void* config) {
     __try {
         reinterpret_cast<FactoryFn>(fn)(result, reinterpret_cast<void*>(allocator), config);
         return true;
@@ -413,18 +414,22 @@ struct GameEngine final : kpreview::Engine {
     Call create(uintptr_t client, uintptr_t* preview) override {
         *preview = 0;
         const auto& s = g_sites;
-        uintptr_t allocator = 0;
-        FactoryConfig config{};
-        if (!seh_ptr(client, &allocator) || !seh_ptr(client + s.client_resources, &config.resources) ||
-            !seh_ptr(client + s.client_renderer, &config.renderer) || !seh_ptr(client + s.client_shared, &config.shared) ||
-            !seh_ptr(client + s.client_color_helper, &config.color_helper) || !seh_copy(&config.size, s.factory_size, 8))
+        uintptr_t allocator = 0, resources = 0, renderer = 0, shared = 0, color_helper = 0;
+        uint64_t size = 0;
+        if (!seh_ptr(client, &allocator) || !seh_ptr(client + s.client_resources, &resources) ||
+            !seh_ptr(client + s.client_renderer, &renderer) || !seh_ptr(client + s.client_shared, &shared) ||
+            !seh_ptr(client + s.client_color_helper, &color_helper) || !seh_copy(&size, s.factory_size, 8))
             return Call::failed;
-        if (!allocator || !config.resources || !config.renderer || !config.color_helper) return Call::failed;
-        alignas(16) uint8_t result[0x20] = {};
-        if (!seh_factory(s.factory, result, allocator, &config)) return Call::faulted;
+        if (!allocator || !resources || !renderer || !color_helper) return Call::failed;
+        // the config and the result where this build's stock call has them (s.factory_layout, checked at install)
+        const kpreview::FactoryLayout& l = s.factory_layout;
+        alignas(16) uint8_t config[kConfigRoom];
+        kpreview::fill_factory_config(config, sizeof config, l, resources, renderer, shared, color_helper, size);
+        alignas(16) uint8_t result[kResultRoom] = {};
+        if (!seh_factory(s.factory, result, allocator, config)) return Call::faulted;
         uintptr_t made = 0;
-        std::memcpy(&made, result + 8, sizeof made);
-        if (result[0] != 0 || !made) return Call::failed;  // status 0x4f etc.: the factory's own refusal
+        std::memcpy(&made, result + l.made, sizeof made);
+        if (result[l.status] != 0 || !made) return Call::failed;  // status 0x4f etc.: the factory's own refusal
         *preview = made;
         return Call::ok;
     }
@@ -441,17 +446,12 @@ struct GameEngine final : kpreview::Engine {
         if (!seh_ptr(app + s.app_target_renderer, &renderer) || !renderer) return Call::failed;
         if (!seh_renderer(s.owner, s.format, renderer, &owner, &format)) return Call::faulted;
         if (!owner) return Call::failed;
-        // The stock target description (0x140858710+0xdc..+0x117), at Kiln's size; usage 0x4c (no transfer source).
-        alignas(8) uint8_t d[0x30] = {};
-        const uint32_t depth = 1;
-        std::memcpy(d + 0x04, &width, 4);
-        std::memcpy(d + 0x08, &height, 4);
-        std::memcpy(d + 0x0c, &depth, 4);
-        std::memcpy(d + 0x10, &s.target_flags, 4);
-        d[0x14] = 1;
-        d[0x15] = format;
-        const auto usage = static_cast<uint16_t>(s.target_usage);
-        std::memcpy(d + 0x16, &usage, 2);
+        // The stock target description (0x140858710+0xdc..+0x117) where this build's stock call lays it out
+        // (s.target_layout, checked at install), at Kiln's size: depth 1, the stock flags, byte 1, the renderer's format
+        // and usage 0x4c (no transfer source).
+        alignas(8) uint8_t d[kTargetRoom];
+        kpreview::fill_target_description(d, sizeof d, s.target_layout, width, height, 1, s.target_flags, 1, format,
+                                          static_cast<uint16_t>(s.target_usage));
         if (!seh_allocate(s.allocate, owner, d, out)) return *out = {}, Call::faulted;
         return out->lo ? Call::ok : Call::failed;
     }
@@ -764,6 +764,27 @@ bool preview_backend_resolve(const KilnApi* api, kpreview::DescriptionConstants*
     if (s.owner_textures > 0x10000 || s.device_backend > 0x10000 || s.backend_vulkan + s.vulkan_device > 0x10000 ||
         !s.format_max || s.format_max > 0xff) return site_missing("the Vulkan texture layout");
     k->format_max = s.format_max;
+    // The stock factory call's and target description's layouts (since 0.2.0-dev.32.14 captured, not compiled in): after
+    // the names above, so a capture sigdb could not find keeps its own reason; here only fields that do not fit.
+    kpreview::FactorySlots fs;
+    kpreview::TargetSlots ts;
+    if (!cst("preview/factory.config", &fs.config) || !cst("preview/factory.resources", &fs.resources) ||
+        !cst("preview/factory.renderer", &fs.renderer) || !cst("preview/factory.shared", &fs.shared) ||
+        !cst("preview/factory.color_helper", &fs.color_helper) || !cst("preview/factory.size", &fs.size) ||
+        !cst("preview/factory.flag", &fs.flag) || !cst("preview/factory.result", &fs.result) ||
+        !cst("preview/factory.status", &fs.status) || !cst("preview/factory.made", &fs.made) ||
+        !cst("preview/target.desc", &ts.desc) || !cst("preview/target.width", &ts.width) ||
+        !cst("preview/target.height", &ts.height) || !cst("preview/target.depth", &ts.depth) ||
+        !cst("preview/target.flags_at", &ts.flags) || !cst("preview/target.kind", &ts.kind) ||
+        !cst("preview/target.format", &ts.format) || !cst("preview/target.usage_at", &ts.usage) ||
+        !cst("preview/target.zero_q0", &ts.zero_q0) || !cst("preview/target.zero_q1", &ts.zero_q1) ||
+        !cst("preview/target.zero_d", &ts.zero_d) || !cst("preview/target.zero_b0", &ts.zero_b0) ||
+        !cst("preview/target.zero_b1", &ts.zero_b1)) return false;
+    if (!kpreview::resolve_factory_layout(fs, kConfigRoom, kResultRoom, &s.factory_layout))
+        return site_missing("the stock factory call's config and result layout");
+    size_t extent = 0;
+    if (!kpreview::resolve_target_layout(ts, kTargetRoom, &s.target_layout, &extent))
+        return site_missing("the stock target description's layout");
     return true;
 }
 

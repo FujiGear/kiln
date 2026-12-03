@@ -286,6 +286,31 @@
         }
       ]
     },
+    "ui/MainMenuFooterWindowCall": {
+      "comment": "Since 0.2.0-dev.32.14: the footer's window call (window \"LegalLine\"), the function's first call: the E8 ui/MainMenuFooter's pattern ends with. menu_footer.cpp's copy sends it through Kiln's thunk (XHL-Core patches it too). Optional: no feature's input; without it the copy keeps the game's call.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MainMenuFooter",
+            "size": 76
+          },
+          "pattern": "48 89 5C 24 18 48 89 7C 24 20 55 48 8D AC 24 ?? ?? FF FF 48 81 EC ?? ?? 00 00 33 FF 48 C7 44 24 38 09 00 00 00 48 8D 05 ?? ?? ?? ?? 89 7C 24 28 41 B9 22 00 00 00 89 7C 24 20 41 B0 01 48 89 44 24 30 48 8D 54 24 30 48 8D 4D ?? E8",
+          "offset": 75
+        }
+      ]
+    },
+    "@ui/MainMenuFooter.next_line": {
+      "comment": "Since 0.2.0-dev.32.14: the footer's second text line, built right after the build-number line: the two text objects' frame slots (ui/footer.text, ui/footer.text_next) give the object's size, which menu_footer.cpp checks Kiln's fields and room against.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MainMenuFooter",
+            "size": 1024
+          },
+          "pattern": "48 8D 8D {ui/footer.text_next:d32} 0F 29 44 24 ?? F2 0F 11 4C 24 ?? E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? C6 85 ?? ?? ?? ?? 01 66 C7 85 ?? ?? ?? ?? 01 03 E8"
+        }
+      ]
+    },
     "ui/MainMenuFooterBuildLine": {
       "find": [
         {
@@ -512,6 +537,9 @@
     "ui/footer.text": {
       "min_votes": 1
     },
+    "ui/footer.text_next": {
+      "min_votes": 1
+    },
     "ui/footer.text_node": {
       "min_votes": 1
     },
@@ -699,7 +727,8 @@
         "ui/NativeTextLine",
         "ui/NativeTextDraw",
         "ui/UiNodeAlign",
-        "ui/UiApp"
+        "ui/UiApp",
+        "@ui/MainMenuFooter.next_line"
       ],
       "constants": [
         "ui/ui.config",
@@ -712,7 +741,8 @@
         "ui/footer.text_bits",
         "ui/footer.text_color2",
         "ui/footer.text_flags2",
-        "ui/footer.text_size"
+        "ui/footer.text_size",
+        "ui/footer.text_next"
       ]
     }
   }

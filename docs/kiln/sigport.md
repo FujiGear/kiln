@@ -612,6 +612,14 @@ its block, a block larger than Kiln's storage or split config halves; those chec
 a capture sigdb lost keeps sigdb's reason. When porting, run `native/services/ui/tests/menu_scroll_sigdb_test.py --exe
 <copy>` for each client: it checks that every derived value equals what 0.2.0-dev.32.13 compiled in, and that losing any
 one probe holds `ui.menu_scroll` and no other feature.
+In the same release the character preview's stock factory call and target description (`preview/factory.*`,
+`preview/target.*` in `@preview/ClientCreate.factory`, `@preview/ClientCreate.result` and `@preview/StockTarget.contract`,
+inputs of `ui.character_preview_backend` and listed in each measured build of its qualification) and the main-menu
+footer's text object (`ui/footer.text_next` in `@ui/MainMenuFooter.next_line`, an input of `ui.menu_footer`) are laid out
+from frame-slot captures the same way. The footer's window call is the named symbol `ui/MainMenuFooterWindowCall`
+(ui/MainMenuFooter's pattern with an `offset` at its last E8); it is optional and no feature's input, as Kiln keeps the
+game's window call without it. `native/services/ui/tests/ui_layouts_sigdb_test.py --exe <copy>` checks those values and
+lost probes per client.
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,

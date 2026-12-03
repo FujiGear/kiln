@@ -27,6 +27,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "hud_screens.h"
+#include "kiln_game_enum.hpp"
 #include "kiln_hook.hpp"
 #include "menu_rows.h"
 #include "menu_site.h"
@@ -191,11 +193,15 @@ struct Raw {
 // keen::HudScreenType FactoryCrafting: a production station's screen (kiln, smelter, loom). The game draws it with its
 // chest-style transfer screen (PlayStateUi -> 0xb9d0f0 mode 2 on 26430625), not with CraftingMenu (docs/re/game-ui.md
 // section 5): no builder frame names it, so Kiln.Ui reports it from the HUD screen, play.interaction and play.target.
-constexpr uint8_t kHudFactory = 28;
 // The screens PlayStateUi's switch (0xc61135) sends to the chest-style transfer screen 0xb9d0f0, which finds the other
-// inventory by play.target: 22 StorageChest (mode 0), 41 CommerceProductChest (mode 1), 28 FactoryCrafting (mode 2).
-// Since 0.2.0-dev.30 (kiln.ui.inventory's screen view: a chest's entity) for all three; before, the factory only.
-constexpr bool target_screen(uint8_t hud) { return hud == 22 || hud == 41 || hud == kHudFactory; }
+// inventory by play.target: StorageChest (mode 0), CommerceProductChest (mode 1), FactoryCrafting (mode 2). Since
+// 0.2.0-dev.30 (kiln.ui.inventory's screen view: a chest's entity) for all three; before, the factory only. Since
+// 0.2.0-dev.32.14 their numbers come from the build's reflection by name (hud_screens.h; game_ready), published once.
+hud_screens::TargetScreens g_hud_targets;
+std::atomic<bool> g_hud_targets_read{false};
+bool target_screen(uint8_t hud) {
+    return g_hud_targets_read.load(std::memory_order_acquire) && hud_screens::is_target(g_hud_targets, hud);
+}
 std::atomic<uint32_t> g_target{0};  // play.target of the last UI frame while a target_screen showed, else 0
 
 bool read_state(uintptr_t sys10, Raw* r) {
@@ -654,6 +660,15 @@ bool game_install() {
 }
 
 void game_ready() {
+    // the chest-style transfer screens' keen::HudScreenType numbers, by name from kiln.types (it answers from on_ready on)
+    const KilnTypesApi* types = kiln::game_enum::types(g_api);
+    g_hud_targets = hud_screens::target_screens(
+        [types](std::string_view type, std::string_view name) { return kiln::game_enum::value(types, type, name); });
+    g_hud_targets_read.store(true, std::memory_order_release);
+    if (const int lost = hud_screens::missing(g_hud_targets))
+        logf(KILN_LOG_WARN, "ui: %d chest-style HUD screen(s) not in this build's keen::HudScreenType (%s; kiln.types %s): Kiln.Ui "
+                            "reports them without their target entity", lost, hud_screens::first_missing(g_hud_targets),
+             types ? "loaded" : "unavailable");
     // kiln.craftmenu (kiln.content) tells which workshop the crafting menu builds
     if (const auto* cm = static_cast<const KilnCraftMenuApi*>(g_api->service(KilnStr{KILN_CRAFTMENU_SERVICE, sizeof(KILN_CRAFTMENU_SERVICE) - 1}, 1))) {
         KilnHandle h = 0;

@@ -62,9 +62,14 @@ struct Names {
     uintptr_t fn = 0, site = 0, win = 0, line = 0, draw = 0, align = 0, rect = 0, ui_app = 0;
     int64_t config = 0, font = 0, text = 0, node = 0, shown = 0, color = 0, flags = 0, bits = 0, color2 = 0, flags2 = 0,
             size = 0;
+    int64_t text_next = 0;  // the footer's second line's text object (its frame slot): the object's size is the difference
     int64_t frame_arg = 0, viewport = 0, ppu = 0;
     bool metrics = false;
 } N;
+// Kiln's room for the game's text object (draw_line's stack buffer): the object is 0x150 bytes on 26430625..27093864;
+// its size comes from the build and is checked to fit before the hook goes in.
+constexpr size_t kTextRoom = 0x200;  // kiln-game-value: sigdb ui/footer.text_next (the object's size; checked to fit)
+bool sym(const char* n, uintptr_t* out);
 
 using LineFn = void*(__fastcall*)(void* out, const GameText* text, const void* style, uint32_t mode);
 using DrawFn = void(__fastcall*)(void* text);
@@ -179,13 +184,14 @@ void* __fastcall window_thunk(void* a, void* b, uint64_t c, uint64_t d, uint64_t
 // show but not be clicked.
 bool make_copy(std::string* why) {
     code_copy::Copy c;
-    N.win = N.fn + menu_footer::kWindowCallAt;
+    // the window call: sigdb ui/MainMenuFooterWindowCall (optional; code_copy::make checks it lies inside the function)
+    std::string why2 = "the window call (sigdb ui/MainMenuFooterWindowCall) did not resolve";
+    if (!sym("ui/MainMenuFooterWindowCall", &N.win) || N.win <= N.fn) N.win = 0;
     const code_copy::Site both[] = {{N.win, reinterpret_cast<const void*>(&window_thunk)},
                                     {N.site, reinterpret_cast<const void*>(&line_thunk)}};
-    std::string why2;
-    if (code_copy::make(N.fn, both, 2, &c, &why2)) {
+    if (N.win && code_copy::make(N.fn, both, 2, &c, &why2)) {
         int32_t rel = 0;
-        std::memcpy(&rel, c.file.data() + menu_footer::kWindowCallAt + 1, 4);
+        std::memcpy(&rel, c.file.data() + (N.win - N.fn) + 1, 4);
         g_win_file = N.win + 5 + static_cast<intptr_t>(rel);
     } else {
         N.win = 0;
@@ -350,7 +356,7 @@ uint8_t* field(uint8_t* obj, int64_t f) { return obj + (f - N.text); }
 // flags and size), right before it. No C++ objects in this frame (__try).
 bool draw_line(const GameText* t, const void* style, uint32_t mode, float rect[4]) {
     __try {
-        alignas(16) uint8_t obj[0x200];  // the game's text object is 0x150 bytes (its constructor writes through +0x140)
+        alignas(16) uint8_t obj[kTextRoom];  // the game's text object (its size from the build: checked at install)
         std::memset(obj, 0, sizeof obj);
         reinterpret_cast<LineFn>(N.line)(obj, t, style, mode);
         void* node = *reinterpret_cast<void**>(field(obj, N.node));
@@ -432,17 +438,19 @@ bool footer_install() {
                        cst("ui/footer.text_shown", &N.shown) && cst("ui/footer.text_color", &N.color) &&
                        cst("ui/footer.text_flags", &N.flags) && cst("ui/footer.text_bits", &N.bits) &&
                        cst("ui/footer.text_color2", &N.color2) && cst("ui/footer.text_flags2", &N.flags2) &&
-                       cst("ui/footer.text_size", &N.size);
+                       cst("ui/footer.text_size", &N.size) && cst("ui/footer.text_next", &N.text_next);
     if (!names) {
         logf(KILN_LOG_INFO, "ui: the main menu's footer has no Kiln line on this game build (feature ui.menu_footer off)");
         return false;
     }
-    // the fields lie inside the game's 0x150-byte text object at rbp+footer.text
-    for (int64_t f : {N.node, N.shown, N.color, N.flags, N.bits, N.color2, N.flags2, N.size})
-        if (f < N.text || f + 8 > N.text + 0x150) {
-            logf(KILN_LOG_WARN, "ui: the main menu's footer has no Kiln line: the text object's fields are not where expected");
-            return false;
-        }
+    // the fields lie inside the game's text object at rbp+footer.text, and Kiln's room holds the object (since
+    // 0.2.0-dev.32.14 its size is the two lines' slots apart, not a number of Kiln's: 0x150 on 26430625..27093864)
+    const int64_t fields[] = {N.node, N.shown, N.color, N.flags, N.bits, N.color2, N.flags2, N.size};
+    if (!menu_footer::text_object_size(N.text, N.text_next, fields, sizeof fields / sizeof *fields, kTextRoom)) {
+        logf(KILN_LOG_WARN, "ui: the main menu's footer has no Kiln line: the text object's fields are not where expected, or "
+                            "the object is larger than Kiln's room for it");
+        return false;
+    }
     // the line's place for the mark (optional): UiNodeRect and the canvas metrics
     if (!sym("ui/UiNodeRect", &N.rect)) N.rect = 0;
     N.metrics = cst("ui/sys.frame_arg", &N.frame_arg) && cst("ui/sys.viewport", &N.viewport) && cst("ui/sys.px_per_unit", &N.ppu);

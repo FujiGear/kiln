@@ -128,7 +128,7 @@ static bool game() {
     }
     std::printf("code_clone: the game's footer: %zu relative fields, %zu to the outside, %zu calls\n", rels.size(), outside, calls);
     CHECK(calls >= 20 && outside >= 25);
-    // the window call (menu_footer.h kWindowCallAt, +0x4b) and the build-number call, both sent elsewhere
+    // the window call (sigdb ui/MainMenuFooterWindowCall, +0x4b on this build) and the build-number call, both sent elsewhere
     bool window_call = false;
     for (const auto& r : rels) window_call |= r.at == 0x4b && r.call;
     CHECK(window_call);

@@ -55,7 +55,10 @@ and `UiNative.TableImageState`.
   (play data `+play.target`, 0x2c50 on client 26430625: the station's entity id), else 0. Since 0.2.0-dev.30 also on the
   two other screens PlayStateUi draws with the chest-style transfer screen `0xb9d0f0`: a storage chest (22) and 41
   (CommerceProductChest), where it is the chest's entity (kiln.ui.inventory v2's `screen_view`, `GameScreen.Target`); also 0 when the constant
-  `ui/play.target` did not resolve (kiln.log says so once at start). Any thread. A factory screen runs no crafting builder, so
+  `ui/play.target` did not resolve (kiln.log says so once at start). Since 0.2.0-dev.32.14 the three screens' numbers
+  come from the build's reflection by name (`keen::HudScreenType` StorageChest, CommerceProductChest, FactoryCrafting
+  through kiln.types at start, `native/services/ui/hud_screens.h`), not from numbers in Kiln; a name the build lacks
+  leaves that screen without its target (kiln.log names it). Any thread. A factory screen runs no crafting builder, so
   `KilnUiScreen.crafting` stays 0 there; its workshop is `KilnUiScreen.interaction` (play data +0x2e48). `KilnUiScreen`
   itself does not grow: kiln.ui.values' structs embed it. A change of the target while the screen stays open counts as a
   change of the screen (subscribers are called). Kiln.Ui reports the screen as a `CraftingScreen` with `IsFactory`

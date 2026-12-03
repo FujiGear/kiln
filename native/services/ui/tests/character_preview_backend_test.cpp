@@ -49,6 +49,103 @@ template <class T> static T at(const Options& o, size_t offset) {
     return v;
 }
 
+// ---------------- the stock callers' layouts (since 0.2.0-dev.32.14 sigdb captures, not Kiln's numbers) ----------------
+// The factory call's config and result (ClientCreate, rsp slots) and the target description (StockTarget, rbp slots) as
+// the game's code lays them out: the d8 bytes every client 26430625..27093864 has there (ui_layouts_sigdb_test.py).
+static FactorySlots stock_factory() {
+    FactorySlots s;
+    s.config = 0x40, s.resources = 0x40, s.renderer = 0x48, s.shared = 0x50, s.color_helper = 0x58, s.size = 0x60;
+    s.flag = 0x68, s.result = 0x20, s.status = 0x20, s.made = 0x28;
+    return s;
+}
+static TargetSlots stock_target() {
+    TargetSlots s;
+    s.desc = 0xc8, s.width = 0xcc, s.height = 0xd0, s.depth = 0xd4, s.flags = 0xd8, s.kind = 0xdc, s.format = 0xdd;
+    s.usage = 0xde, s.zero_q0 = 0xe0, s.zero_q1 = 0xe8, s.zero_d = 0xf0, s.zero_b0 = 0xf4, s.zero_b1 = 0xf6;
+    return s;
+}
+static void captured_layouts() {
+    // the factory: the config's fields and the result's status and instance, as 0.2.0-dev.32.13 compiled them in
+    FactoryLayout f;
+    CHECK(resolve_factory_layout(stock_factory(), 0x30, 0x20, &f));
+    CHECK(f.resources == 0 && f.renderer == 8 && f.shared == 0x10 && f.color_helper == 0x18 && f.size == 0x20 && f.flag == 0x28);
+    CHECK(f.status == 0 && f.made == 8);
+    uint8_t config[0x30];
+    std::memset(config, 0xee, sizeof config);
+    fill_factory_config(config, sizeof config, f, 0x1111, 0x2222, 0x3333, 0x4444, 0x5555);
+    uint64_t q = 0;
+    std::memcpy(&q, config + 0x00, 8); CHECK(q == 0x1111);
+    std::memcpy(&q, config + 0x08, 8); CHECK(q == 0x2222);
+    std::memcpy(&q, config + 0x10, 8); CHECK(q == 0x3333);
+    std::memcpy(&q, config + 0x18, 8); CHECK(q == 0x4444);
+    std::memcpy(&q, config + 0x20, 8); CHECK(q == 0x5555);
+    CHECK(config[0x28] == 0 && config[0x2f] == 0);  // the flag and the rest: zero, as Kiln's zeroed struct had them
+    // another build's layout (size and colour helper swapped, the blocks lower in the frame): the fields follow it
+    FactorySlots moved = stock_factory();
+    moved.config = 0x30, moved.resources = 0x30, moved.renderer = 0x38, moved.shared = 0x40, moved.size = 0x48;
+    moved.color_helper = 0x50, moved.flag = 0x58, moved.result = 0x10, moved.status = 0x10, moved.made = 0x18;
+    CHECK(resolve_factory_layout(moved, 0x30, 0x20, &f) && f.size == 0x18 && f.color_helper == 0x20 && f.flag == 0x28);
+    std::memset(config, 0xee, sizeof config);
+    fill_factory_config(config, sizeof config, f, 0x1111, 0x2222, 0x3333, 0x4444, 0x5555);
+    std::memcpy(&q, config + 0x18, 8); CHECK(q == 0x5555);
+    std::memcpy(&q, config + 0x20, 8); CHECK(q == 0x4444);
+    // refusals: all or nothing, the result untouched
+    const FactoryLayout keep = f;
+    auto refused = [&](FactorySlots s, size_t config_room = 0x30, size_t result_room = 0x20) {
+        FactoryLayout out = keep;
+        return !resolve_factory_layout(s, config_room, result_room, &out) && out.size == keep.size && out.made == keep.made;
+    };
+    FactorySlots bad = stock_factory();
+    bad.resources = 0x3f;  // a field before the config
+    CHECK(refused(bad));
+    bad = stock_factory(), bad.flag = 0x70;  // the flag past Kiln's 0x30 bytes
+    CHECK(refused(bad));
+    bad = stock_factory(), bad.size = 0x6c;  // a qword that would end past the room
+    CHECK(refused(bad));
+    bad = stock_factory(), bad.status = 0x1f;  // the status before the result
+    CHECK(refused(bad));
+    bad = stock_factory(), bad.made = 0x3a;  // the instance past the result's room
+    CHECK(refused(bad));
+    bad = stock_factory(), bad.renderer = 0x44;  // two fields over each other
+    CHECK(refused(bad));
+    bad = stock_factory(), bad.made = 0x20;  // the instance on the status byte
+    CHECK(refused(bad));
+    CHECK(refused(stock_factory(), 0x28));  // a room that does not hold the flag
+    CHECK(refused(stock_factory(), 0x30, 0x0f));
+    // the description: rbp slots below zero (C8 = -0x38), the fields from there
+    TargetLayout t;
+    size_t extent = 0;
+    CHECK(resolve_target_layout(stock_target(), 0x30, &t, &extent));
+    CHECK(t.width == 4 && t.height == 8 && t.depth == 0xc && t.flags == 0x10 && t.kind == 0x14 && t.format == 0x15 &&
+          t.usage == 0x16 && extent == 0x2f);
+    uint8_t d[0x30];
+    std::memset(d, 0xee, sizeof d);
+    fill_target_description(d, sizeof d, t, 1920, 1080, 1, 0x1010001, 1, 0x2b, 0x4c);
+    uint32_t v = 0;
+    std::memcpy(&v, d + 4, 4); CHECK(v == 1920);
+    std::memcpy(&v, d + 8, 4); CHECK(v == 1080);
+    std::memcpy(&v, d + 0xc, 4); CHECK(v == 1);
+    std::memcpy(&v, d + 0x10, 4); CHECK(v == 0x1010001);
+    uint16_t u = 0;
+    std::memcpy(&u, d + 0x16, 2); CHECK(u == 0x4c);
+    CHECK(d[0] == 0 && d[0x14] == 1 && d[0x15] == 0x2b && d[0x18] == 0 && d[0x2e] == 0 && d[0x2f] == 0);
+    TargetSlots swapped = stock_target();  // width and height the other way round: followed
+    swapped.width = 0xd0, swapped.height = 0xcc;
+    CHECK(resolve_target_layout(swapped, 0x30, &t, &extent) && t.width == 8 && t.height == 4 && extent == 0x2f);
+    TargetSlots tb = stock_target();
+    tb.zero_b1 = 0x08;  // past the frame pointer: out of the description
+    CHECK(!resolve_target_layout(tb, 0x30, &t, &extent));
+    tb = stock_target(), tb.width = 0xc4;  // before the description
+    CHECK(!resolve_target_layout(tb, 0x30, &t, &extent));
+    tb = stock_target(), tb.zero_b1 = 0xf8;  // its last byte past Kiln's room
+    CHECK(!resolve_target_layout(tb, 0x30, &t, &extent));
+    tb = stock_target(), tb.format = 0xdc;  // the format on the kind byte
+    CHECK(!resolve_target_layout(tb, 0x30, &t, &extent));
+    tb = stock_target(), tb.usage = 0xdd;  // the usage over the format
+    CHECK(!resolve_target_layout(tb, 0x30, &t, &extent));
+    CHECK(!resolve_target_layout(stock_target(), 0x2e, &t, &extent));
+}
+
 // ---------------- part 0: pure rules ----------------
 static void pure_rules() {
     // the engine clock (0x140861990+0x3e8..+0x43f)
@@ -899,6 +996,15 @@ static void glue() {
         {"preview/texture.height", 0x14}, {"preview/texture.layers", 0x1e}, {"preview/texture.type", 0x20},
         {"preview/texture.format", 0x21}, {"preview/texture.samples", 0x22}, {"preview/texture.mips", 0x24},
         {"preview/texture.usage", 0x25}, {"preview/texture.image", 0x30}, {"preview/vk_format.max", 0x92},
+        // since 0.2.0-dev.32.14: the stock factory call's and target description's frame slots (stock_factory/stock_target)
+        {"preview/factory.config", 0x40}, {"preview/factory.resources", 0x40}, {"preview/factory.renderer", 0x48},
+        {"preview/factory.shared", 0x50}, {"preview/factory.color_helper", 0x58}, {"preview/factory.size", 0x60},
+        {"preview/factory.flag", 0x68}, {"preview/factory.result", 0x20}, {"preview/factory.status", 0x20},
+        {"preview/factory.made", 0x28}, {"preview/target.desc", 0xc8}, {"preview/target.width", 0xcc},
+        {"preview/target.height", 0xd0}, {"preview/target.depth", 0xd4}, {"preview/target.flags_at", 0xd8},
+        {"preview/target.kind", 0xdc}, {"preview/target.format", 0xdd}, {"preview/target.usage_at", 0xde},
+        {"preview/target.zero_q0", 0xe0}, {"preview/target.zero_q1", 0xe8}, {"preview/target.zero_d", 0xf0},
+        {"preview/target.zero_b0", 0xf4}, {"preview/target.zero_b1", 0xf6},
     };
     game::wire();
     static std::map<uintptr_t, std::pair<KilnMidFn, void*>> mids;
@@ -1258,6 +1364,7 @@ static void glue() {
 
 int main() {
     pure_rules();
+    captured_layouts();
     backend_contract();
     backend_zero_presents();
     backend_lifetime();
