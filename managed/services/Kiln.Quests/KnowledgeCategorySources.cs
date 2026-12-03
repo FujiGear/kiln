@@ -4,7 +4,10 @@
 // thread, never on the tick. The views give a list's struct elements as objects with flat dotted Kiln keys
 // ("knowledgeRequirement.knowledgeOrQueryId") and a struct of one scalar as that scalar; the readers here also take nested
 // objects and one level deeper (".id", ".value"), so a member the next build wraps differently still reads. A list a view leaves
-// out of an element is read by its index. Nothing here names a game type, member or offset: views and fields are Kiln names.
+// out of an element is read by its index. Nothing here names a game offset or value: views and fields are Kiln names. The one
+// exception is a journal collection's hints: their requirements lie deeper than a view reads (more than 8 levels), so they are
+// read from the same resource through kiln.types' reflection (ReflectedResources), by the reflection's own type and member
+// names (GameHints), and checked against the number of hints the view lists.
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -20,15 +23,21 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
     internal delegate bool ObjectsSource(out IReadOnlyList<(uint Id, KnowledgeObjectFlags Flags)>? world,
         out IReadOnlyList<(uint Id, KnowledgeObjectFlags Flags)>? player, out string? off);
 
+    /// <summary>The requirements of every journal collection hint (its state and its completion, each with its label) and how
+    /// many hints there are, or InvalidDataException with why not (tests give their own); see <see cref="GameHints"/>.</summary>
+    internal delegate IReadOnlyList<(uint Id, KnowledgeQueryType Type, string Label)> HintsSource(out int hints);
+
     private readonly PlacesSource _places;
     private readonly ObjectsSource _objects;
+    private readonly HintsSource _hints;
 
     public KnowledgeCategorySources() : this(null, null) { }
 
-    internal KnowledgeCategorySources(PlacesSource? places, ObjectsSource? objects)
+    internal KnowledgeCategorySources(PlacesSource? places, ObjectsSource? objects, HintsSource? hints = null)
     {
         _places = places ?? GamePlaces;
         _objects = objects ?? GameObjects;
+        _hints = hints ?? GameHints;
     }
 
     internal const string JournalView = "journalRegistry", TemplateView = "template", KnowledgeView = "gameKnowledge",
@@ -46,7 +55,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
         step("reading the world progress index (named queries, obelisks, spires, flame shrines)");
         Places(build, sources);
         step("reading the journal");
-        Journal(build, sources);
+        Journal(build, sources, _hints);
         step("reading the NPC dialogues");
         Guard(sources, "dialogue", () => Dialogue(build));
         step("reading the skill-point rewards");
@@ -157,7 +166,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
 
     // ---- the journal: quests, lore pages, collections ----
 
-    private static void Journal(KnowledgeCategoryBuilder build, List<KnowledgeCategorySource> sources)
+    private static void Journal(KnowledgeCategoryBuilder build, List<KnowledgeCategorySource> sources, HintsSource gameHints)
     {
         string id;
         try
@@ -166,7 +175,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
         }
         catch (InvalidDataException e)
         {
-            foreach (var n in new[] { "journal quests", "journal lore", "journal collections" }) sources.Add(new KnowledgeCategorySource(n, false, 0, e.Message));
+            foreach (var n in new[] { "journal quests", "journal lore", "journal collections", "journal hints" }) sources.Add(new KnowledgeCategorySource(n, false, 0, e.Message));
             return;
         }
         Guard(sources, "journal quests", () =>
@@ -221,6 +230,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
             return new KnowledgeCategorySource("journal lore", true, pages,
                 $"{lore} lore documents, {pages} pages ({tutorials} tutorials and {other} other collections not counted)");
         });
+        int hints = 0, hintsWithout = 0;   // the hints the view lists, and those it gives without their requirements (too deep)
         Guard(sources, "journal collections", () =>
         {
             var groups = Whole(JournalView, id, "itemSetCategories");
@@ -243,11 +253,16 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
                     {
                         items++;
                         Req(build, entries[k], "completionKnowledgeQuery.", KnowledgeCategory.JournalCollection, $"{label} entry {k + 1}");
-                        var hints = Sub(JournalView, id, entries[k], "hints", $"{path}.entries[{k}].hints");
-                        foreach (var h in hints)
+                        foreach (var h in Sub(JournalView, id, entries[k], "hints", $"{path}.entries[{k}].hints"))
                         {
+                            hints++;
+                            if (ViewJson.Get(h, "hintStateKnowledgeQuery.knowledgeOrQueryId") is null && ViewJson.Get(h, "completionStateKnowledgeQuery.knowledgeOrQueryId") is null)
+                            {
+                                hintsWithout++;
+                                continue;
+                            }
                             Req(build, h, "hintStateKnowledgeQuery.", KnowledgeCategory.JournalCollection, $"{label} entry {k + 1} hint");
-                            Req(build, h, "completionStateKnowledgeQuery.", KnowledgeCategory.JournalCollection, $"{label} entry {k + 1} hint");
+                            Req(build, h, "completionStateKnowledgeQuery.", KnowledgeCategory.JournalCollection, $"{label} entry {k + 1} hint done");
                         }
                     }
                 }
@@ -262,6 +277,79 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
             return new KnowledgeCategorySource("journal collections", true, sets,
                 $"{groups.Count} groups, {sets} sets, {items} entries, {rewards.Count} set rewards");
         });
+        if (!sources.Exists(s => s is { Name: "journal collections", Read: true })) return;   // no hints without their collections
+        if (hintsWithout == 0)
+        {
+            sources.Add(new KnowledgeCategorySource("journal hints", true, hints, "read with the collections (the journalRegistry view)"));
+            return;
+        }
+        Guard(sources, "journal hints", () =>
+        {
+            var reqs = gameHints(out var count);
+            if (count != hints)
+                throw new InvalidDataException($"the reflection lists {count} hints, the journalRegistry view {hints}: not read");
+            foreach (var (k, type, label) in reqs) build.Requirement(k, type, KnowledgeCategory.JournalCollection, label);
+            return new KnowledgeCategorySource("journal hints", true, count,
+                $"{count} hints, {reqs.Count} requirements, through kiln.types' reflection (the journalRegistry view does not read members more than 8 levels deep)");
+        });
+    }
+
+    // ---- a journal collection's hints through the reflection (the view stops 8 levels down; a hint's requirements are 9) ----
+
+    private const string JournalType = "keen::JournalRegistryResource";
+
+    private static IReadOnlyList<(uint Id, KnowledgeQueryType Type, string Label)> GameHints(out int hints)
+    {
+        hints = 0;
+        if (!ReflectedResources.Available) throw new InvalidDataException("kiln.types or kiln.assets' resources are not running (ReflectedResources)");
+        var all = ReflectedResources.All(JournalType).Take(2).ToList();
+        if (all.Count != 1) throw new InvalidDataException($"{all.Count} resources of the journal's type ({JournalType}), not one");
+        try
+        {
+            var r = all[0];
+            var d = r.Bytes;   // one snapshot: every read below is a path into it
+            var t = r.Type;
+            int Count(string p) => ResourceLayout.Count(d, ResourceLayout.Locate(d, t, p), p);
+            var reqs = new List<(uint, KnowledgeQueryType, string)>();
+            for (var i = 0; i < Count("itemSetCategories"); i++)
+                for (var s = 0; s < Count($"itemSetCategories[{i}].entries"); s++)
+                {
+                    var set = $"itemSetCategories[{i}].entries[{s}]";
+                    var label = $"collection set 0x{Id(d, t, set + ".setId"):x8}";
+                    for (var k = 0; k < Count(set + ".entries"); k++)
+                        for (var h = 0; h < Count($"{set}.entries[{k}].hints"); h++)
+                        {
+                            hints++;
+                            var hint = $"{set}.entries[{k}].hints[{h}]";
+                            foreach (var (member, what) in new[] { ("hintStateKnowledgeQuery", "hint"), ("completionStateKnowledgeQuery", "hint done") })
+                            {
+                                var id = Id(d, t, $"{hint}.{member}.knowledgeOrQueryId");
+                                if (id == 0) continue;
+                                var at = $"{hint}.{member}.type";
+                                var spot = ResourceLayout.Locate(d, t, at);
+                                var v = Convert.ToInt64(ResourceLayout.Read(d, spot, at), CultureInfo.InvariantCulture);
+                                var name = spot.Type.EnumValues.FirstOrDefault(e => e.Value == v).Name;
+                                var type = ViewJson.QueryType(name is null ? null : JsonValue.Create(name))
+                                           ?? throw new InvalidDataException($"{at}: a requirement type this build names {name ?? v.ToString(CultureInfo.InvariantCulture)}");
+                                reqs.Add((id, type, $"{label} entry {k + 1} {what}"));
+                            }
+                        }
+                }
+            return reqs;
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or OverflowException)
+        {
+            throw new InvalidDataException($"the journal's hints did not read through the reflection: {e.Message}", e);
+        }
+    }
+
+    // an id at a path: a number, or a struct of one member (an id type) entered until it is one
+    private static uint Id(byte[] d, GameType root, string path)
+    {
+        var spot = ResourceLayout.Locate(d, root, path);
+        while (spot.Type.Kind == GameTypeKind.Struct && spot.Type.Fields is [var only])
+            spot = new ResourceLayout.Spot(only.Type.Resolved, spot.Offset + only.Offset);
+        return checked((uint)Convert.ToUInt64(ResourceLayout.Read(d, spot, path), CultureInfo.InvariantCulture));
     }
 
     // a journal page (a quest step or a lore page): its visibility, completion and progress requirements

@@ -2,7 +2,8 @@
 // The knowledge objects' categories (0.2.0-dev.32.13, kf-knowledge-kinds): an invented game's data as the registry views answer
 // it (a RegistryReadsFake: Kiln names, flat dotted keys, a list a view leaves out of an element), the world progress index's
 // queries and places, and object lists; every category, the ids a named query reads, a world quest's twin, the Unknown ones and
-// their reason, a source that does not read (Partial), no objects (Off).
+// their reason, a source that does not read (Partial), no objects (Off), a collection's hints the view does not reach (read
+// through the reflection instead).
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -27,7 +28,7 @@ public sealed class KnowledgeCategoryTests : IDisposable
     }
 
     private const uint Reward = 0x110, Visible = 0x100, ViaQuery = 0x101, ViaNested = 0x102, LorePage = 0x103, Item = 0x104, Recipe = 0x105,
-        Achievement = 0x106, Root = 0x107, Well = 0x108, ObeliskRead = 0x109, SpireUnlock = 0x10a, ShrineFound = 0x10b, Collected = 0x10c,
+        Achievement = 0x106, Root = 0x107, Well = 0x108, ObeliskRead = 0x109, SpireUnlock = 0x10a, ShrineFound = 0x10b, Collected = 0x10c, Hinted = 0x10d,
         Line = 0x200, Outcome = 0x201, LineTwo = 0x202, OutcomeTwo = 0x203, Nothing = 0x999, QuestQuery = 0x5000, Nested = 0x5001;
 
     private static JsonObject Req(uint id, string type) => new()
@@ -66,7 +67,8 @@ public sealed class KnowledgeCategoryTests : IDisposable
         var set = new JsonObject { ["setId"] = 0x7777 };
         Flat(set, "completionKnowledgeQuery.", Req(0, "extern"));
         Flat(set, "unlockKnowledgeQuery.", Req(0, "extern"));
-        var entry = new JsonObject { ["hints"] = new JsonArray() };
+        // a hint's requirements are deeper than the view reads (more than 8 levels): its element comes without them
+        var entry = new JsonObject { ["hints"] = new JsonArray(new JsonObject()) };
         Flat(entry, "completionKnowledgeQuery.", Req(Collected, "simpleFlag"));
         set["entries"] = new JsonArray(entry);
         _views.Value(KnowledgeCategorySources.JournalView, j, "itemSetCategories", new JsonArray(new JsonObject { ["entries"] = new JsonArray(set) }));
@@ -131,10 +133,18 @@ public sealed class KnowledgeCategoryTests : IDisposable
         [(Visible, KnowledgeObjectFlags.World | KnowledgeObjectFlags.Twin), (Line, KnowledgeObjectFlags.World), (Nothing, KnowledgeObjectFlags.World)];
 
     private static readonly (uint, KnowledgeObjectFlags)[] Player =
-        [.. new[] { Reward, Visible, ViaQuery, ViaNested, LorePage, Item, Recipe, Achievement, Root, Well, ObeliskRead, SpireUnlock, ShrineFound, Collected,
+        [.. new[] { Reward, Visible, ViaQuery, ViaNested, LorePage, Item, Recipe, Achievement, Root, Well, ObeliskRead, SpireUnlock, ShrineFound, Collected, Hinted,
             Line, Outcome, LineTwo, OutcomeTwo, Nothing }.Select(id => (id, KnowledgeObjectFlags.Player))];
 
-    private static KnowledgeCategorySources Sources(bool objects = true) => new(
+    // the hints as the reflection reads them: the hint's own mark and its completion (the entry's item, as in the game's data)
+    private static IReadOnlyList<(uint, KnowledgeQueryType, string)> Hints(out int hints)
+    {
+        hints = 1;
+        return [(Hinted, KnowledgeQueryType.SimpleFlag, "collection set 0x00007777 entry 1 hint"),
+            (Collected, KnowledgeQueryType.SimpleFlag, "collection set 0x00007777 entry 1 hint done")];
+    }
+
+    private static KnowledgeCategorySources Sources(bool objects = true, KnowledgeCategorySources.HintsSource? hints = null) => new(
         () => (Queries, Places(), "the world progress index (test)"),
         (out IReadOnlyList<(uint, KnowledgeObjectFlags)>? w, out IReadOnlyList<(uint, KnowledgeObjectFlags)>? p, out string? off) =>
         {
@@ -142,7 +152,8 @@ public sealed class KnowledgeCategoryTests : IDisposable
             p = objects ? Player : null;
             off = objects ? null : "the object lists do not work on this build (quests.objects): test";
             return objects;
-        });
+        },
+        hints ?? Hints);
 
     private static KnowledgeCategoryReport Read(KnowledgeCategorySources sources)
     {
@@ -174,6 +185,7 @@ public sealed class KnowledgeCategoryTests : IDisposable
         Is(ViaNested, KnowledgeCategory.QuestStep, KnowledgeCategory.QuestStep);   // a nested query, its cycle walked once
         Is(LorePage, KnowledgeCategory.Lore);
         Is(Collected, KnowledgeCategory.JournalCollection);
+        Is(Hinted, KnowledgeCategory.JournalCollection);                       // a hint: through the reflection
         Is(Line, KnowledgeCategory.DialogueLine);
         Is(LineTwo, KnowledgeCategory.DialogueLine);
         Is(Outcome, KnowledgeCategory.DialogueOutcome);
@@ -205,6 +217,7 @@ public sealed class KnowledgeCategoryTests : IDisposable
         Assert.Equal(2, r.Player[KnowledgeCategory.DialogueOutcome]);
         Assert.Contains(r.Sources, s => s is { Name: "journal lore", Read: true, Entries: 1 } && s.Detail.Contains("1 tutorials", StringComparison.Ordinal));
         Assert.Contains(r.Sources, s => s is { Name: "dialogue", Read: true, Entries: 2 });
+        Assert.Contains(r.Sources, s => s is { Name: "journal hints", Read: true, Entries: 1 } && s.Detail.Contains("reflection", StringComparison.Ordinal));
         Assert.Contains("QuestStep 3", r.ToString(), StringComparison.Ordinal);
     }
 
@@ -219,6 +232,23 @@ public sealed class KnowledgeCategoryTests : IDisposable
         Assert.Null(KnowledgeCategoryIndex.Of(Line));
         Assert.Contains("not read: dialogue", KnowledgeCategoryIndex.For(Line).Reason, StringComparison.Ordinal);
         Assert.Equal(KnowledgeCategory.QuestReward, KnowledgeCategoryIndex.Of(Reward)?.Category);   // the others still read
+    }
+
+    [Fact]
+    public void Hints_the_reflection_does_not_match_are_not_read()
+    {
+        Game();
+        static IReadOnlyList<(uint, KnowledgeQueryType, string)> TwoHints(out int hints)
+        {
+            hints = 2;   // the view lists one
+            return [];
+        }
+        var r = Read(Sources(hints: TwoHints));
+        Assert.Equal(KnowledgeCategoryState.Partial, r.State);
+        Assert.Contains(r.Sources, s => s is { Name: "journal hints", Read: false } && s.Detail.Contains("2 hints", StringComparison.Ordinal));
+        Assert.Null(KnowledgeCategoryIndex.Of(Hinted));
+        Assert.Contains("not read: journal hints", KnowledgeCategoryIndex.For(Hinted).Reason, StringComparison.Ordinal);
+        Assert.Equal(KnowledgeCategory.JournalCollection, KnowledgeCategoryIndex.Of(Collected)?.Category);   // the view's part still reads
     }
 
     [Fact]

@@ -45,7 +45,7 @@ internal readonly record struct QueryData(uint Id, uint CompareValue, byte Compa
 /// <summary>An action of a named query (KnowledgeQueryActionInfo): its own name labels the knowledge it reads.</summary>
 internal sealed record QueryAction(byte Type, string Name, QueryData Query)
 {
-    public const byte Knowledge = 0;
+    public const byte Knowledge = 0, NamedQuery = 1;   // the action types (KnowledgeQueryActionType)
     public bool IsSimple => Type == Knowledge && Query.Type is 1 or 2 or 3;
 }
 

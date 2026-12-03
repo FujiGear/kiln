@@ -303,8 +303,9 @@ public static unsafe partial class Knowledge
         }
     }
 
-    /// <summary>Every static knowledge object of one list, in the game's order, with its type and a display name. Empty
-    /// before a world's knowledge is loaded. Tick thread (the names come from the catalog). Since 0.2.0-dev.32.13.</summary>
+    /// <summary>Every static knowledge object of one list, in the game's order, with its type, a display name and what it is
+    /// for (<see cref="KnowledgeObjectInfo.Category"/>, once <see cref="Categories"/> is read; <see cref="ObjectsIn"/> filters by
+    /// it). Empty before a world's knowledge is loaded. Tick thread (the names come from the catalog). Since 0.2.0-dev.32.13.</summary>
     /// <param name="kind">World or player objects.</param>
     /// <exception cref="KilnUnavailableException">The lists do not work on this build (capability <c>quests.objects</c>).</exception>
     [TickThreadOnly]

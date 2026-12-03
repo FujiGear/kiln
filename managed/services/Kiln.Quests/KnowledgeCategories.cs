@@ -416,7 +416,9 @@ internal sealed class KnowledgeCategoryBuilder
             var id = a.Query.Id;
             if (id == 0) continue;
             if (a.IsSimple) add(id);
-            else if ((a.Type == 1 || (a.Type == QueryAction.Knowledge && a.Query.Type == 0)) && _queries!.TryGetValue(id, out var inner)) Walk(inner, seen, add);
+            // a nested query: an action of type Query, or a knowledge action whose requirement is itself a named query
+            else if ((a.Type == QueryAction.NamedQuery || (a.Type == QueryAction.Knowledge && (KnowledgeQueryType)a.Query.Type == KnowledgeQueryType.Extern)) &&
+                     _queries!.TryGetValue(id, out var inner)) Walk(inner, seen, add);
         }
     }
 
