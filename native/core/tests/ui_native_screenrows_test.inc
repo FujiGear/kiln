@@ -209,8 +209,11 @@ void native_screenrows_tests() {
     huds.erase("AltarUpgrade");
     all = prepare();
     up = find(all, "AltarUpgrade");
-    CHECK(up && !up->ready && up->hud == -1 && std::strstr(up->reason, "kiln.types"),
-          "screenrows: an unknown HudScreenType name waits for kiln.types\n");
+    CHECK(up && !up->ready && up->hud == -1 && up->kinds == (V | KILN_UI_SCREENROW_NEXT | A) && up->reason[0] == 0 &&
+              mids.size() == 4,
+          "screenrows: a screen kiln.types does not know yet reports what it offers, unhooked, and waits (hud -1)\n");
+    CHECK(std::count(fake::rows_off.begin(), fake::rows_off.end(), std::string("ui.screen_rows.AltarUpgrade")) == 0,
+          "screenrows: waiting for kiln.types does not lower the screen's row\n");
     huds["AltarUpgrade"] = kAltarUpgrade;
     all = prepare();
     up = find(all, "AltarUpgrade");

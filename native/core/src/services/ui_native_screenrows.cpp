@@ -168,12 +168,6 @@ bool resolve_screen(Screen& s) {
     if (!env().layout_supported || !env().layout_supported()) return refuse(s, "this client build has no verified build record"), false;
     if (!env().feature_open || !env().feature_open(s.feature.c_str()))
         return refuse(s, "its sigdb feature did not resolve on this game build, or the client gate holds it"), false;
-    const int64_t hud = env().hud_value ? env().hud_value(s.name.c_str()) : -1;
-    if (hud < 0 || hud > 0xFF) {
-        refuse(s, "kiln.types does not know keen::HudScreenType " + s.name + " (yet)");
-        return true;
-    }
-    s.hud = static_cast<int32_t>(hud);
     if (!load_now(&why)) return refuse(s, why), false;
     for (uint32_t i = 0; i < kSites; ++i) {
         s.site[i] = 0;
@@ -191,6 +185,12 @@ bool resolve_screen(Screen& s) {
         (s.site[kActionsBefore] ? KILN_UI_SCREENROW_BEFORE : 0) | (s.site[kActionsAfter] ? KILN_UI_SCREENROW_AFTER : 0);
     s.resolved = true;
     s.reason.clear();
+    // The screen's number comes from kiln.types by name. Until kiln.types knows it the screen reports what it offers
+    // with hud -1, is not hooked and is looked at again on the next prepare (its row stays as it is: not a refusal).
+    const int64_t hud = env().hud_value ? env().hud_value(s.name.c_str()) : -1;
+    if (hud < 0) return s.hud = -1, true;
+    if (hud > 0xFF) return refuse(s, "kiln.types gives keen::HudScreenType " + s.name + " a value past the game's byte"), false;
+    s.hud = static_cast<int32_t>(hud);
     return false;
 }
 
@@ -346,7 +346,7 @@ KilnResult KILN_CALL prepare(uint32_t flags, KilnUiScreenRowsScreen* screens, ui
         for (uint32_t i = 0; i < g_count; ++i) {
             Screen& s = g_screens[i];
             if (!s.tried) s.tried = !resolve_screen(s);
-            if ((flags & KILN_UI_SCREENROWS_INSTALL) && s.resolved && !s.installed) install_screen(s);
+            if ((flags & KILN_UI_SCREENROWS_INSTALL) && s.resolved && s.hud >= 0 && !s.installed) install_screen(s);
         }
         for (uint32_t i = 0; i < g_count && i < capacity; ++i) report(g_screens[i], i, &screens[i]);
         *count = g_count;
