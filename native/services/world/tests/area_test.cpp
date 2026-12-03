@@ -306,6 +306,14 @@ void creatures() {
     kw_area::Layout bad = L;
     bad.entry_stride = 0x30;
     CHECK(!kw_area::creatures_layout_ok(bad));
+    // the hook reads the list's data pointer at +0: a build whose captured count and capacity are not the second and
+    // third fields (a field in front of them, a gap between them) is a list Kiln does not know, so creatures are off
+    bad = L;
+    bad.list_count = 0x10, bad.list_capacity = 0x18;
+    CHECK(!kw_area::creatures_layout_ok(bad));
+    bad = L;
+    bad.list_capacity = 0x18;
+    CHECK(!kw_area::creatures_layout_ok(bad));
 }
 
 // The layout sigdb captures on every pinned build (server 26430253 and 27054986, client 26430625, 27054636, 27063612:

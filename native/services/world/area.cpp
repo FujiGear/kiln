@@ -179,7 +179,7 @@ struct CreatureCtx {
 // Each CREATURES point joins the positions the despawn check compares creatures with, as a player standing there.
 void creature_body(void* c) {
     auto& x = *static_cast<CreatureCtx*>(c);
-    // kiln-game-value: sigdb @world/DespawnGather.list: the list is {data, count, capacity}; count and capacity are captured, data is the field before them
+    // kiln-game-value: sigdb @world/DespawnGather.list: the list is {data, count, capacity}; count and capacity are captured, data is the field before them (creatures_layout_ok holds them at the second and third fields)
     uint8_t* data = *reinterpret_cast<uint8_t**>(x.list);
     auto* count = reinterpret_cast<uint64_t*>(x.list + g_lay.list_count);
     const uint64_t capacity = *reinterpret_cast<uint64_t*>(x.list + g_lay.list_capacity);
@@ -470,7 +470,7 @@ void area_ready() {
             g_lay.tf_w = static_cast<int64_t>(rot + w);
             g_lay.tf_scale = static_cast<int64_t>(scale);
             if (kw_area::creatures_layout_ok(g_lay)) g_have |= kCreatures;
-            else g_why[1] = "the despawn list's entry layout this build captured does not hold a keen::WorldTransform";
+            else g_why[1] = "the despawn list this build captured is not one Kiln can use (a {data, count, capacity} list whose entries hold a keen::WorldTransform)";
         }
     }
     if (L.world_storage < 0) g_have = 0;

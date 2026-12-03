@@ -283,7 +283,12 @@ inline bool relevance_layout_ok(const Layout& L) {
            L.state_factor > 0 && L.state_factor + 4 <= L.state_stride && L.state_player < L.state_stride;
 }
 inline bool creatures_layout_ok(const Layout& L) {
-    return L.list_count > 0 && L.list_capacity > 0 && L.entry_stride > 0 && L.entry_stride <= 0x400 && L.entry_id >= 0 &&
+    // kiln-game-value: sigdb @world/DespawnGather.list: the hook reads the list's data pointer at its start, so the captured
+    // count must be the field right after it and the capacity the one after that ({data, count, capacity}); a build that
+    // moved them is a list Kiln does not know, and creatures stay off rather than guess where data is
+    const bool list_shape = L.list_count == static_cast<int64_t>(sizeof(void*)) &&
+                            L.list_capacity == L.list_count + static_cast<int64_t>(sizeof(uint64_t));
+    return list_shape && L.entry_stride > 0 && L.entry_stride <= 0x400 && L.entry_id >= 0 &&
            L.entry_id + 4 <= L.entry_stride && L.entry_transform >= 0 && L.tf_position >= 0 &&
            L.entry_transform + L.tf_position + 24 <= L.entry_stride &&
            (L.tf_w < 0 || L.entry_transform + L.tf_w + 4 <= L.entry_stride) &&

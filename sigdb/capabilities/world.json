@@ -1326,7 +1326,7 @@
         "sigdb/symbols/server.d/world-area.json:54-65",
         "sigdb/symbols/server.d/world-area.json:128-138",
         "native/services/world/area.cpp:219-247",
-        "native/services/world/area_core.h:299-318"
+        "native/services/world/area_core.h:304-323"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first lease asks for it. Server world only (the storage is compared with kiln.world's server world). Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1380,9 +1380,9 @@
             "keen::Quaternion.w"
           ],
           "literals": [
-            "native/services/world/area.cpp:183 the list's data pointer at +0, before its captured count and capacity"
+            "native/services/world/area.cpp:183 the list's data pointer at +0, before its captured count and capacity (area_core.h:285-296 creatures_layout_ok: off unless count and capacity are the second and third fields)"
           ],
-          "at": "native/services/world/area_core.h:359-372"
+          "at": "native/services/world/area_core.h:364-377"
         }
       ],
       "api": [
@@ -1445,10 +1445,10 @@
             "world/send_state.factor"
           ],
           "literals": [
-            "native/services/world/area_core.h:352 the set byte's value 1 (as the game and Town Portals 2.0.4 write it)",
-            "native/services/world/area_core.h:329 a send state's in-use byte at +0"
+            "native/services/world/area_core.h:357 the set byte's value 1 (as the game and Town Portals 2.0.4 write it)",
+            "native/services/world/area_core.h:334 a send state's in-use byte at +0"
           ],
-          "at": "native/services/world/area_core.h:346-354"
+          "at": "native/services/world/area_core.h:351-359"
         }
       ],
       "api": [
@@ -1458,7 +1458,7 @@
         "sigdb/symbols/server.d/world-area.json:6-23",
         "sigdb/symbols/server.d/world-area.json:96-113",
         "native/services/world/area.cpp:124-171",
-        "native/services/world/area_core.h:324-342"
+        "native/services/world/area_core.h:329-347"
       ],
       "confidence": "checked",
       "note": "Reads each lease's player send state in place (a state is over a megabyte); a slot seen with a player and then without ends the lease (PlayerLeft). Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
