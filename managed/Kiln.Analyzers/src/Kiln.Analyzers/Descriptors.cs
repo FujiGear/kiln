@@ -231,7 +231,8 @@ public static class Descriptors
         Tiers, DiagnosticSeverity.Info,
         "Hooks by address (Hooks.Mid(base + rva)), a hook of a game function, and writes into memory by address (Memory.Write, " +
         "Marshal.Write*) are the mod's own risk on every game update. Where a registry field covers the hooked function (a Kiln-owned " +
-        "hook behind a rule, such as limits.maxAltars), the message names it. Since 0.2.0-dev.32.");
+        "hook behind a rule, such as limits.maxAltars), the message names it. Declare native hook sites by name in the mod's sigdb " +
+        "fragment so Kiln can port their patterns, offsets and captured operands with game-build updates.");
 
     // The Gate (0.2.0-dev.32 round 3, docs/kiln/services/gate.md): hints toward the one path to game data. Info level only,
     // never an error and never a refusal (owner decision D6: the old APIs stay and become the Gate's front-ends).

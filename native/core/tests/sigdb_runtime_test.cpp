@@ -863,6 +863,91 @@ static void conflict_note_from_a_sampled_function() {
     test_query = false;
 }
 
+static void mod_build_overrides(const std::filesystem::path& dir) {
+    Loaded x;
+    const std::string sha(64, 'a');
+    kiln::test_image.sha256 = sha;
+    sigdb::init_code();
+    const auto root = dir / "mod-overrides";
+    const auto core = root / "client.json";
+    const auto file = root / "mods/client" / (sha + ".json");
+    const auto fragment = root / "fragment.json";
+    const auto report = root / "report.json";
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(core) << R"({"format":1,"symbols":{}})";
+    std::ofstream(fragment) << R"({"format":1,"symbols":{
+        "mod/Own":{"find":[{"pattern":"8B 81 34 12 00 00 C3"}]},
+        "mod/Site":{"find":[{"pattern":"CC CC CC"}]},
+        "mod/AScoped":{"find":[{"pattern":"C3","scope":{"symbol":"mod/ZParent","size":7}}]},
+        "mod/ZParent":{"find":[{"pattern":"01 23 45 67 89 AB CD EF","scope":{"symbol":"mod/NoScope","size":64}}]},
+        "@mod/Probe":{"find":[{"pattern":"DE AD FA CE E8 {mod/Captured:rel32}"}]},
+        "mod/LostContract":{"find":[{"pattern":"DE AD FA CE {mod/ownValue:d8}"}]},
+        "mod/Read":{"find":[{"pattern":"8B 81 {mod/keep:d32} C3"}]},
+        "mod/Clobber":{"find":[{"pattern":"DE AD FA CE"}]},
+        "mod/Twice":{"find":[{"pattern":"DE AD FA CE {mod/layout:d32}"}]},
+        "mod/FixedClobber":{"find":[{"pattern":"DE AD FA CE"}]},
+        "mod/Rogue":{"find":[{"pattern":"DE AD FA CE"}]},
+        "mod/Missing":{"find":[{"pattern":"01 23 45 67 89 AB CD EF"}]},
+        "mod/Invalid":{"find":[{"pattern":"01 23 45 67 89 AB CD EF"}]},
+        "mod/ForeignOperand":{"find":[{"pattern":"01 23 45 67 89 AB CD EF"}]}
+    },"constants":{"mod/layout":{"min_votes":1},"mod/fixed":{"value":7}}})";
+    auto write = [&](const char* side, const std::string& exe) {
+        std::ofstream(file) << "{\"format\":1,\"side\":\"" << side
+            << "\",\"exe_sha256\":\"" << exe << R"(","mods":{"mod":{
+                "mod/Own":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"}],
+                "mod/Site":[{"pattern":"8B 81 {mod/layout:d32} C3","offset":6}],
+                "mod/AScoped":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"}],
+                "mod/ZParent":[{"pattern":"8B 81 34 12 00 00 C3"}],
+                "mod/Captured":[{"pattern":"8B 81 34 12 00 00 C3"}],
+                "mod/LostContract":[{"pattern":"8B 81 34 12 00 00 C3"}],
+                "mod/Clobber":[{"pattern":"8B 81 34 {mod/keep:d8} 00 00 C3"}],
+                "mod/Twice":[{"pattern":"8B 81 {mod/layout:d8} {mod/layout:d8} 00 00 C3"}],
+                "mod/FixedClobber":[{"pattern":"8B 81 34 {mod/fixed:d8} 00 00 C3"}],
+                "mod/Rogue":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 {mod/Undeclared:rel32}"}],
+                "mod/Missing":[{"pattern":"CC CC CC"}],
+                "mod/Invalid":[{"pattern":"8B 81 34 12 00 00 C3","offset":9223372036854775807}],
+                "mod/ForeignOperand":[{"pattern":"8B 81 {other/layout:d32} C3"}],
+                "mod/Unshipped":[{"pattern":"8B 81 34 12 00 00 C3"}]
+            },"another-mod":{"mod/Missing":[{"pattern":"8B 81 34 12 00 00 C3"}]}}})";
+    };
+    write("server", sha);
+    CHECK(sigdb::read_mod_overrides(core, sha).is_null(), "overrides: side must match even under the correct path");
+    write("client", std::string(64, 'b'));
+    CHECK(sigdb::read_mod_overrides(core, sha).is_null(), "overrides: document and running SHA must agree");
+    write("client", sha);
+    CHECK(sigdb::load_and_resolve(core), "overrides: core and release data load");
+    sigdb::FragmentSummary summary;
+    std::string err;
+    CHECK(sigdb::load_fragment("mod", fragment, report, &summary, &err) && summary.symbols_ok == 6,
+          "overrides: valid symbols resolve while invalid and ambiguous overrides do not");
+    const uintptr_t original = kiln::test_image.base + TestPe::kFunc;
+    uintptr_t at = 0;
+    int64_t operand = 0;
+    CHECK(sigdb::any_symbol("mod/Own", &at) && at == original + 15, "overrides: mod's unique answer wins");
+    CHECK(sigdb::any_symbol("mod/Site", &at) && at == original + 21 &&
+          sigdb::any_constant("mod/layout", &operand) && operand == 0x1234,
+          "overrides: ambiguous original falls back to named mid site and reads operand");
+    CHECK(sigdb::any_symbol("mod/AScoped", &at) && at == original + 21,
+          "overrides: a shipped scoped strategy wins when the scope has been ported");
+    CHECK(sigdb::any_symbol("mod/Captured", &at) && at == original + 15,
+          "overrides: a mod-declared rel32-only symbol can be restored directly");
+    CHECK(!sigdb::any_symbol("mod/LostContract", nullptr), "overrides: missing shipped read-back operands reject the row");
+    CHECK(!sigdb::any_symbol("mod/Twice", nullptr), "overrides: each repeated operand is read at its own position");
+    CHECK(!sigdb::any_symbol("mod/Rogue", nullptr) && !sigdb::any_symbol("mod/Undeclared", nullptr),
+          "overrides: a release cannot create a name using a same-namespace branch operand");
+    CHECK(!sigdb::any_symbol("mod/Clobber", nullptr) && sigdb::any_constant("mod/keep", &operand) && operand == 0x1234 &&
+          !sigdb::any_symbol("mod/FixedClobber", nullptr) && sigdb::any_constant("mod/fixed", &operand) && operand == 7,
+          "overrides: malformed operands cannot invalidate an agreeing authored capture or fixed constant");
+    CHECK(!sigdb::any_symbol("mod/Unshipped", nullptr) && !sigdb::any_symbol("mod/Missing", nullptr) &&
+          !sigdb::any_constant("other/layout", nullptr), "overrides: name, mod and operand isolation");
+    std::ifstream in(report);
+    const auto reports = sigdb::json::parse(in);
+    CHECK(reports["symbols"]["mod/Site"]["source"] == "build override: mod/Site.find[1]" &&
+          reports["symbols"]["mod/Own"]["source"] == "mod/Own.find[0]", "overrides: reports name the winning source");
+    CHECK(sigdb::unload_fragment("mod") && !sigdb::any_symbol("mod/Site", nullptr),
+          "overrides: releasing the mod also releases the ported symbol");
+}
+
 // sigdb_runtime_test <scratch folder> [--client <enshrouded.exe>] [--sigdb <sigdb/symbols>]
 int main(int argc, char** argv) {
     if (argc < 2) return 2;
@@ -877,6 +962,7 @@ int main(int argc, char** argv) {
     relay_layouts();
     conflict_note_from_a_sampled_function();
     redirected_capture_on_file_scan(argv[1]);
+    mod_build_overrides(argv[1]);
     std::filesystem::path sigdb_dir = std::filesystem::path(__FILE__).parent_path() / "../../../sigdb/symbols";
     for (int i = 2; i + 1 < argc; i += 2) {
         const std::string opt = argv[i];

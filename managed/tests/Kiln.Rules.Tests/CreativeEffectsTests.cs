@@ -133,7 +133,8 @@ public sealed unsafe class CreativeEffectsIntegrationTests
             nameof(PlayerRules.IgnoreAreaOccupied), nameof(PlayerRules.IgnoreSurfaceAngle),
             nameof(PlayerRules.IgnoreTerrainMaterial), nameof(PlayerRules.BuildInWater),
             nameof(PlayerRules.PlayerCompassDistance), nameof(PlayerRules.PlayerNameplateDistance), nameof(PlayerRules.PlayerNearDistance),
-            nameof(PlayerRules.NoGlider), nameof(PlayerRules.FallSpeed)];
+            nameof(PlayerRules.NoGlider), nameof(PlayerRules.FallSpeed),
+            nameof(PlayerRules.ActiveAltarPlacement), nameof(PlayerRules.IgnoreActiveAltarRemovalInhibitors)];
         foreach (var name in optIn)
         {
             var property = typeof(PlayerRules).GetProperty(name)!;

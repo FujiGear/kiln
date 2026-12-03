@@ -28,6 +28,13 @@ namespace Kiln;
 /// </summary>
 public sealed record PlayerRules
 {
+    internal const ActiveAltarPlacementRules KnownActiveAltarPlacementRules = ActiveAltarPlacementRules.RequireFullCoverage |
+        ActiveAltarPlacementRules.IgnoreNoBuildZones | ActiveAltarPlacementRules.BuildInShroud |
+        ActiveAltarPlacementRules.IgnoreEnemiesNearby | ActiveAltarPlacementRules.IgnoreTooFarAway |
+        ActiveAltarPlacementRules.IgnoreAreaOccupied | ActiveAltarPlacementRules.IgnoreSurfaceAngle |
+        ActiveAltarPlacementRules.IgnoreTerrainMaterial | ActiveAltarPlacementRules.BuildInWater |
+        ActiveAltarPlacementRules.IgnoreWaterSourceLimit | ActiveAltarPlacementRules.IgnoreTameAnimalLimit;
+
     // ---- movement ----
 
     /// <summary>The game's building fly mode outside bases too (the game allows it only inside a base, for players with
@@ -73,6 +80,14 @@ public sealed record PlayerRules
 
     /// <summary>Build in water (the cursor's "cannot be placed in water"). Since 0.2.0-dev.32.2.</summary>
     public bool? BuildInWater { get; init; }
+
+    /// <summary>Rules for ordinary object and hammer placements whose entire bounds fit in one active Flame Altar's area.
+    /// A request for <see cref="ActiveAltarPlacementRules.None"/> overrides other active requests for this member.</summary>
+    public ActiveAltarPlacementRules? ActiveAltarPlacement { get; init; }
+
+    /// <summary>Permit the game's pickup or dismantle check to ignore a build inhibitor for an ordinary target
+    /// inside an active Flame Altar's area. The game's other checks still apply.</summary>
+    public bool? IgnoreActiveAltarRemovalInhibitors { get; init; }
 
     /// <summary>Keep what the player builds outside bases in the save (the game saves terrain only inside bases): Kiln
     /// adds those places to its kept regions (Kiln.Build). Default: on wherever <see cref="BuildOutsideBases"/> is.</summary>
@@ -340,6 +355,8 @@ public sealed record PlayerRules
         IgnoreTooFarAway = other.IgnoreTooFarAway ?? IgnoreTooFarAway, IgnoreAreaOccupied = other.IgnoreAreaOccupied ?? IgnoreAreaOccupied,
         IgnoreSurfaceAngle = other.IgnoreSurfaceAngle ?? IgnoreSurfaceAngle, IgnoreTerrainMaterial = other.IgnoreTerrainMaterial ?? IgnoreTerrainMaterial,
         BuildInWater = other.BuildInWater ?? BuildInWater,
+        ActiveAltarPlacement = other.ActiveAltarPlacement ?? ActiveAltarPlacement,
+        IgnoreActiveAltarRemovalInhibitors = other.IgnoreActiveAltarRemovalInhibitors ?? IgnoreActiveAltarRemovalInhibitors,
         KeepBuildsOutsideBases = other.KeepBuildsOutsideBases ?? KeepBuildsOutsideBases,
         BuildCost = other.BuildCost ?? BuildCost, BuildRefund = other.BuildRefund ?? BuildRefund,
         FreeCrafting = other.FreeCrafting ?? FreeCrafting, KeepConsumables = other.KeepConsumables ?? KeepConsumables, DigDamage = other.DigDamage ?? DigDamage,
@@ -371,6 +388,8 @@ public sealed record PlayerRules
             if (v is { } x && (!double.IsFinite(x) || x < 0 || x > 1)) p.Add($"{name}: {x} is not a fraction 0..1");
         }
         Mult("buildCost", BuildCost);
+        if (ActiveAltarPlacement is { } placement && (placement & ~KnownActiveAltarPlacementRules) != 0)
+            p.Add("activeAltarPlacement: unknown flags");
         Mult("buildRefund", BuildRefund);
         Mult("digDamage", DigDamage);
         Frac("minHealth", MinHealth);
@@ -531,6 +550,10 @@ public sealed record EffectiveRules
     public bool IgnoreTerrainMaterial { get; init; }
     /// <summary>The player may build in water (<see cref="PlayerRules.BuildInWater"/>). Since 0.2.0-dev.32.2.</summary>
     public bool BuildInWater { get; init; }
+    /// <summary>The combined flags requested through <see cref="PlayerRules.ActiveAltarPlacement"/>.</summary>
+    public ActiveAltarPlacementRules ActiveAltarPlacement { get; init; }
+    /// <summary>The scoped removal waiver requested through <see cref="PlayerRules.IgnoreActiveAltarRemovalInhibitors"/>.</summary>
+    public bool IgnoreActiveAltarRemovalInhibitors { get; init; }
     /// <summary>What the player builds outside bases is kept in the save (<see cref="PlayerRules.KeepBuildsOutsideBases"/>).</summary>
     public bool KeepBuildsOutsideBases { get; init; }
     /// <summary>The multiplier on what placing takes from the inventory (<see cref="PlayerRules.BuildCost"/>). 1 is the game's own cost.</summary>
@@ -609,7 +632,8 @@ public sealed record EffectiveRules
     /// <summary>True when nothing differs from the game's own rules.</summary>
     public bool IsDefault => !FlyAnywhere && !BuildOutsideBases && !IgnoreNoBuildZones && !IgnoreEnemiesNearby && !BuildInShroud &&
                              !IgnoreBasePermissions && !IgnoreTooFarAway && !IgnoreAreaOccupied && !IgnoreSurfaceAngle &&
-                             !IgnoreTerrainMaterial && !BuildInWater && !KeepBuildsOutsideBases && BuildCost == 1 && BuildRefund == 1 && !FreeCrafting && !KeepConsumables && DigDamage == 1 &&
+                             !IgnoreTerrainMaterial && !BuildInWater && ActiveAltarPlacement == ActiveAltarPlacementRules.None &&
+                             !IgnoreActiveAltarRemovalInhibitors && !KeepBuildsOutsideBases && BuildCost == 1 && BuildRefund == 1 && !FreeCrafting && !KeepConsumables && DigDamage == 1 &&
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
                              MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null &&
                              !NoGlider && FallSpeed == 1 && Water is null &&
@@ -623,6 +647,7 @@ public sealed record EffectiveRules
         (IgnoreTooFarAway ? RulesNative.IgnoreTooFar : 0) | (IgnoreAreaOccupied ? RulesNative.IgnoreOccupied : 0) |
         (IgnoreSurfaceAngle ? RulesNative.IgnoreSurfaceAngle : 0) | (IgnoreTerrainMaterial ? RulesNative.IgnoreTerrainMaterial : 0) |
         (BuildInWater ? RulesNative.IgnoreWater : 0) |
+        (IgnoreActiveAltarRemovalInhibitors ? RulesNative.IgnoreActiveAltarRemoval : 0) |
         (FreezeShroudTimer ? RulesNative.ShroudFreeze : 0) | (UnlimitedGliding ? RulesNative.GlideUnlimited : 0) |
         (GlideBoost is not null ? RulesNative.GlideBoost : 0) | (GlideSteer is not null ? RulesNative.GlideSteer : 0) |
         (FreeCrafting ? RulesNative.FreeCrafting : 0) | (KeepConsumables ? RulesNative.KeepConsumables : 0) |
@@ -632,7 +657,7 @@ public sealed record EffectiveRules
         (float)(GlideBoost?.Thrust ?? 0), (float)(GlideBoost?.MaxSpeed ?? 0), (float)(GlideBoost?.Lift ?? 0),
         (float)(GlideBoost?.Coast ?? 0), (float)(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0),
         (float)SkillCost, PlayerCompassDistance: PlayerCompassDistance, PlayerNameplateDistance: PlayerNameplateDistance,
-        PlayerNearDistance: PlayerNearDistance, FallSpeed: (float)FallSpeed);
+        PlayerNearDistance: PlayerNearDistance, FallSpeed: (float)FallSpeed, ActiveAltarPlacement: ActiveAltarPlacement);
 
     /// <summary>The same values, ignoring <see cref="From"/>.</summary>
     public bool SameAs(EffectiveRules o) => this with { From = o.From, Denied = o.Denied } == o;
@@ -653,6 +678,8 @@ public sealed record EffectiveRules
         if (IgnoreSurfaceAngle) parts.Add("any surface angle");
         if (IgnoreTerrainMaterial) parts.Add("any terrain material");
         if (BuildInWater) parts.Add("build in water");
+        if (ActiveAltarPlacement != ActiveAltarPlacementRules.None) parts.Add($"altar placement: {ActiveAltarPlacement}");
+        if (IgnoreActiveAltarRemovalInhibitors) parts.Add("ignore removal inhibitors in active altars");
         if (BuildCost != 1) parts.Add(BuildCost == 0 ? "free building" : $"building x{BuildCost:0.##}");
         if (BuildRefund != 1) parts.Add($"refunds x{BuildRefund:0.##}");
         if (FreeCrafting) parts.Add("free crafting");
@@ -736,6 +763,15 @@ internal static class RulesMath
 
         var fly = Switch(r => r.FlyAnywhere);
         var outside = Switch(r => r.BuildOutsideBases);
+        var altar = AltarPlacement(sets.Select(s => s.Rules.ActiveAltarPlacement));
+        if (altar != ActiveAltarPlacementRules.None)
+        {
+            // A separate scope must not circumvent a rule set that specifically refuses a placement waiver.
+            bool Allowed(Func<PlayerRules, bool?> get) => !sets.Any(s => get(s.Rules) == false);
+            altar = LimitAltarPlacement(altar, Allowed(r => r.IgnoreNoBuildZones), Allowed(r => r.BuildInShroud),
+                Allowed(r => r.IgnoreEnemiesNearby), Allowed(r => r.IgnoreTooFarAway), Allowed(r => r.IgnoreAreaOccupied),
+                Allowed(r => r.IgnoreSurfaceAngle), Allowed(r => r.IgnoreTerrainMaterial), Allowed(r => r.BuildInWater));
+        }
         var e = new EffectiveRules
         {
             Player = player,
@@ -751,6 +787,8 @@ internal static class RulesMath
             IgnoreSurfaceAngle = Switch(r => r.IgnoreSurfaceAngle),
             IgnoreTerrainMaterial = Switch(r => r.IgnoreTerrainMaterial),
             BuildInWater = Switch(r => r.BuildInWater),
+            ActiveAltarPlacement = altar,
+            IgnoreActiveAltarRemovalInhibitors = Switch(r => r.IgnoreActiveAltarRemovalInhibitors),
             KeepBuildsOutsideBases = Switch(r => r.KeepBuildsOutsideBases, fallback: outside),
             BuildCost = Product(r => r.BuildCost),
             BuildRefund = Product(r => r.BuildRefund),
@@ -780,6 +818,31 @@ internal static class RulesMath
             From = sets.Where(s => s.Set is not null).Select(s => s.Set!).ToArray(),
         };
         return limits.Hold(e);
+    }
+
+    private static ActiveAltarPlacementRules AltarPlacement(IEnumerable<ActiveAltarPlacementRules?> requests)
+    {
+        var result = ActiveAltarPlacementRules.None;
+        foreach (var request in requests)
+        {
+            if (request == ActiveAltarPlacementRules.None) return ActiveAltarPlacementRules.None;
+            result |= request.GetValueOrDefault() & PlayerRules.KnownActiveAltarPlacementRules;
+        }
+        return result;
+    }
+
+    internal static ActiveAltarPlacementRules LimitAltarPlacement(ActiveAltarPlacementRules altar, bool noBuildZones,
+        bool shroud, bool enemies, bool tooFar, bool occupied, bool angle, bool terrain, bool water)
+    {
+        if (!noBuildZones) altar &= ~ActiveAltarPlacementRules.IgnoreNoBuildZones;
+        if (!shroud) altar &= ~ActiveAltarPlacementRules.BuildInShroud;
+        if (!enemies) altar &= ~ActiveAltarPlacementRules.IgnoreEnemiesNearby;
+        if (!tooFar) altar &= ~ActiveAltarPlacementRules.IgnoreTooFarAway;
+        if (!occupied) altar &= ~ActiveAltarPlacementRules.IgnoreAreaOccupied;
+        if (!angle) altar &= ~ActiveAltarPlacementRules.IgnoreSurfaceAngle;
+        if (!terrain) altar &= ~ActiveAltarPlacementRules.IgnoreTerrainMaterial;
+        if (!water) altar &= ~ActiveAltarPlacementRules.BuildInWater;
+        return altar;
     }
 
     // An explicit Off wins; else the widest mode asked for.
@@ -853,7 +916,8 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
     bool AllowNoFallDamage = true, bool AllowFreeCrafting = true, bool AllowKeepConsumables = true, bool AllowCharacterFlight = false,
     bool AllowGlideSteer = true, double MaxGlideSteerAngle = GlideSteerRule.AngleLimit, bool AllowNoClip = false,
     double MinSkillCost = 0, bool AllowIgnoreTooFarAway = true, bool AllowIgnoreAreaOccupied = true, bool AllowIgnoreSurfaceAngle = true,
-    bool AllowIgnoreTerrainMaterial = true, bool AllowBuildInWater = true)
+    bool AllowIgnoreTerrainMaterial = true, bool AllowBuildInWater = true, bool AllowActiveAltarPlacement = true,
+    bool AllowIgnoreActiveAltarRemovalInhibitors = true)
 {
     public static readonly RulesLimits Default = new();
 
@@ -869,6 +933,12 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
             return v && allowed;
         }
         var fly = Cap(e.FlyAnywhere, AllowFlyAnywhere, "flyAnywhere");
+        var altar = AllowActiveAltarPlacement
+            ? RulesMath.LimitAltarPlacement(e.ActiveAltarPlacement, AllowIgnoreNoBuildZones, AllowBuildInShroud,
+                AllowIgnoreEnemiesNearby, AllowIgnoreTooFarAway, AllowIgnoreAreaOccupied, AllowIgnoreSurfaceAngle,
+                AllowIgnoreTerrainMaterial, AllowBuildInWater)
+            : ActiveAltarPlacementRules.None;
+        if (altar != e.ActiveAltarPlacement) denied.Add("activeAltarPlacement");
         var r = e with
         {
             FlyAnywhere = fly,
@@ -883,6 +953,9 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
             IgnoreSurfaceAngle = Cap(e.IgnoreSurfaceAngle, AllowIgnoreSurfaceAngle, "ignoreSurfaceAngle"),
             IgnoreTerrainMaterial = Cap(e.IgnoreTerrainMaterial, AllowIgnoreTerrainMaterial, "ignoreTerrainMaterial"),
             BuildInWater = Cap(e.BuildInWater, AllowBuildInWater, "buildInWater"),
+            ActiveAltarPlacement = altar,
+            IgnoreActiveAltarRemovalInhibitors = Cap(e.IgnoreActiveAltarRemovalInhibitors,
+                AllowIgnoreActiveAltarRemovalInhibitors, "ignoreActiveAltarRemovalInhibitors"),
             Invulnerable = Cap(e.Invulnerable, AllowInvulnerable, "invulnerable"),
             NoFallDamage = Cap(e.NoFallDamage, AllowNoFallDamage, "noFallDamage"),
             FreeCrafting = Cap(e.FreeCrafting, AllowFreeCrafting, "freeCrafting"),
@@ -920,6 +993,29 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
         r = r with { KeepBuildsOutsideBases = r.KeepBuildsOutsideBases && r.BuildOutsideBases };
         return denied.Count == 0 ? r : r with { Denied = denied };
     }
+}
+
+/// <summary>Optional checks on ordinary object and hammer placements within an active Flame Altar's full bounds.</summary>
+[Flags]
+[JsonConverter(typeof(JsonStringEnumConverter<ActiveAltarPlacementRules>))]
+public enum ActiveAltarPlacementRules : uint
+{
+    /// <summary>Cancel the active altar placement flags from other rule sets.</summary>
+    None = 0,
+    /// <summary>Refuse ordinary placements whose known bounds are not fully inside one active Flame Altar's area.</summary>
+    RequireFullCoverage = 1 << 0,
+    IgnoreNoBuildZones = 1 << 1,
+    BuildInShroud = 1 << 2,
+    IgnoreEnemiesNearby = 1 << 3,
+    IgnoreTooFarAway = 1 << 4,
+    IgnoreAreaOccupied = 1 << 5,
+    IgnoreSurfaceAngle = 1 << 6,
+    IgnoreTerrainMaterial = 1 << 7,
+    BuildInWater = 1 << 8,
+    /// <summary>Waive the placement refusal for the water source count.</summary>
+    IgnoreWaterSourceLimit = 1 << 9,
+    /// <summary>Waive the placement refusal for the tame animal count.</summary>
+    IgnoreTameAnimalLimit = 1 << 10,
 }
 
 /// <summary>How <see cref="PlayerRules.CharacterFlight"/> lets the character fly.</summary>

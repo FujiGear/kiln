@@ -98,7 +98,7 @@ public sealed unsafe class GlideSteerTests
         Assert.Contains("steer limit 70", part.ToString());
         var native = RulesNative.Of(part);
         Assert.Equal(70f, native.GlideSteerLimit);
-        Assert.Equal(72, Marshal.SizeOf<RulesNative.Player>());  // + the fall speed (0.2.0-dev.32.12)
+        Assert.Equal(76, Marshal.SizeOf<RulesNative.Player>());
         Assert.Equal(256, Marshal.SizeOf<RulesNative.Status>());
         Assert.Equal(52, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideSteerLimit)));
         Assert.Equal(248, (int)Marshal.OffsetOf<RulesNative.Status>(nameof(RulesNative.Status.GlideSteered)));

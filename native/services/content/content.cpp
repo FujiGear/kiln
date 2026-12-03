@@ -28,6 +28,7 @@
 #include "localtexts.h"
 #include "loot_roll.h"
 #include "menulayout.h"  // kiln.stationmenus (registered next to kiln.content)
+#include "registry/altar_ui_guard.h"
 #include "registry/stage.h"
 #include "registry_live.h"
 #include "refs.h"
@@ -1463,6 +1464,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
 // state/registry.json before the process ends (the thread is never joined; Windows ends it at exit).
 void KILN_CALL registry_exit_step(void*) { registry::stage::flush_reports(); }
 void KILN_CALL registry_ready(void*) {
+    registry::altar_ui::arm(g_api, g_owner);
     gd_boot_patches_ready();
     gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches
 }
