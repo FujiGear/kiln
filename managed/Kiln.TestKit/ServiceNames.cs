@@ -115,6 +115,7 @@ internal static class ServiceNames
         "kiln.ui.confirm",
         "kiln.ui.entitycheck",
         "kiln.ui.entityscreens",
+        "kiln.ui.gamehud",
         "kiln.ui.hudline",
         "kiln.ui.input",
         "kiln.ui.inventory",
