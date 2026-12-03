@@ -101,7 +101,7 @@
     "crafting.build_ui": true,
     "crafting.dye_sources": true,
     "crafting.dye_ui": true,
-    "crafting.respec_sources": false,
+    "crafting.respec_sources": true,
     "crafting.source_ui": true,
     "crafting.sources": true,
     "creatures.ai": true,
@@ -1029,7 +1029,9 @@
     "respec/FreeSkills": "0xe927b0",
     "respec/Payer": "0x2cdce0",
     "respec/RespecPaid": "0x2cde73",
+    "respec/client.AltarCountRet": "0xc7eeb4",
     "respec/client.HeaderCountRet": "0xcb9cb4",
+    "respec/client.NodeCountRet": "0xcb7e98",
     "routines/BaseAdoption": "0x458e90",
     "routines/DecideTask": "0x4631a0",
     "routines/FSM": "0x465d40",
@@ -2468,6 +2470,9 @@
     "repl/obj.stride": "0x125850",
     "repl/world.objects": "0x15fd2a8",
     "repl/world.tick": "0xe17e9c",
+    "respec/client.header.modrm": "0x8b",
+    "respec/client.ui.cost": "0x44b23c",
+    "respec/client.ui.item": "0x44b238",
     "respec/item": "0x41a792dc",
     "routines/common.failures": "0x68e",
     "routines/common.flags": "0x0",
@@ -2752,6 +2757,8 @@
     "stations/cfi.water": "0xa8",
     "stations/cfi.water_max": "0xa4",
     "stations/cfi.workshop": "0x4",
+    "stations/client.menu.stock_flag": "0x25",
+    "stations/client.option.menu_slot": "0x658",
     "stations/consumed.crafting_action": "0x44",
     "stations/craft.outputs_only": "0x10",
     "stations/deposit.view": "0x60",
@@ -6874,24 +6881,18 @@
         "respec/FreeSkills": "static",
         "respec/Payer": "static",
         "respec/RespecPaid": "static",
-        "respec/client.AltarCountRet": "unresolved",
+        "respec/client.AltarCountRet": "static",
         "respec/client.HeaderCountRet": "static",
-        "respec/client.NodeCountRet": "unresolved"
+        "respec/client.NodeCountRet": "static"
       },
       "constants": {
-        "respec/client.ui.cost": "unresolved",
-        "respec/client.ui.item": "unresolved",
+        "respec/client.header.modrm": "static",
+        "respec/client.ui.cost": "static",
+        "respec/client.ui.item": "static",
         "respec/item": "static"
       },
       "features": {
-        "crafting.respec_sources": "unresolved"
-      },
-      "unresolved": {
-        "crafting.respec_sources": "needs respec/client.NodeCountRet, respec/client.AltarCountRet, respec/client.ui.item, respec/client.ui.cost",
-        "respec/client.AltarCountRet": "respec/client.AltarCountRet.find[0]: 0 matches",
-        "respec/client.NodeCountRet": "respec/client.NodeCountRet.find[0]: 0 matches",
-        "respec/client.ui.cost": "0 captures, need 1",
-        "respec/client.ui.item": "1 captures, need 2"
+        "crafting.respec_sources": "static"
       }
     },
     "rules": {
@@ -7496,7 +7497,10 @@
         "stations/client.UiAvailableCount": "static",
         "stations/client.UiFixedSlotsCount": "static"
       },
-      "constants": {},
+      "constants": {
+        "stations/client.menu.stock_flag": "static",
+        "stations/client.option.menu_slot": "static"
+      },
       "features": {
         "stations.fill_ui": "static",
         "stations.stock_ui": "static"

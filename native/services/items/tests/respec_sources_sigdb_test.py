@@ -10,7 +10,11 @@ the join check's free reset (pay flag 0, so never the payer) and the action's pa
 (respec/client.NodeCountRet: the node's unlearn is offered when the count reaches its cost; respec/client.AltarCountRet:
 the altar's reskill button when the count reaches the points spent), the display-only Rune row (respec/client.HeaderCountRet,
 not part of the feature), the UI commands they lead to (0x4f unlearn, 0x4e with skill 0 = reset all), and that a changed
-byte at each site turns the feature off (the display row only that symbol)."""
+byte at each site turns the feature off (the display row only that symbol).
+
+--client-new (any of clients 27054636, 27063612, 27093864, matched by sha256; 0.2.0-dev.32.14) adds the Rune row there:
+G38UiPlayData moved from rbx to rdi, so the row's base register is captured (respec/client.header.modrm, the ModRM of its
+mov ecx,[base+ui.item]) and kiln-items reads the register it names; the feature itself resolves there as well."""
 import argparse
 import copy
 import hashlib
@@ -28,6 +32,12 @@ checks = 0
 CLIENT = '5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77'
 SERVER = 'f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2'
 RUNE = 0x41a792dc
+# the newer clients' Rune row: sha256 -> (build, stations/client.UiAvailableCount, respec/client.HeaderCountRet)
+CLIENT_NEW = {
+    '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c': (27054636, 0xd51cc0, 0xcd279c),
+    '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': (27063612, 0xd51b70, 0xcd262c),
+    '12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33': (27093864, 0xd52200, 0xcd2c6c),
+}
 
 
 def check(ok, text):
@@ -76,6 +86,7 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('--client', required=True)
     args.add_argument('--server', required=True)
+    args.add_argument('--client-new', action='append', default=[], help='a newer client (27054636, 27063612 or 27093864)')
     args = args.parse_args()
     client, server = Path(args.client), Path(args.server)
     check(hashlib.sha256(client.read_bytes()).hexdigest() == CLIENT, 'qualified client identity (26430625)')
@@ -188,6 +199,11 @@ def main():
           'client: the input copy sets resetAllSkills when the unlock command names skill 0')
     # the header row: display only, not part of the feature
     check(raw[header:header + 7] == bytes.fromhex('488D4D908945B8'), 'client: the Rune row stores the count it shows')
+    # its item: mov ecx,[rbx+ui.item] (the ModRM 0x8b names rbx, kept by the call); mov r8,r9; call
+    check(consts['respec/client.header.modrm']['value'] == 0x8b and
+          raw[header - 0xe:header - 8] == bytes.fromhex('8B8B') + struct.pack('<I', 0x44b238) and
+          raw[header - 8:header - 5] == bytes.fromhex('4D8BC1') and found_client['respec/client.HeaderCountRet']['source'].endswith('find[0]'),
+          'client: the Rune row reads its item from [rbx+0x44b238] (respec/client.header.modrm 0x8b) and keeps rbx to the return')
     names = part('client')['features']['crafting.respec_sources']['symbols']
     check('respec/client.HeaderCountRet' not in names and 'respec/client.NodeCountRet' in names and
           'respec/client.AltarCountRet' in names, 'client: the display row is not one of the feature\'s symbols; the two checks are')
@@ -212,6 +228,36 @@ def main():
           'constants': copy.deepcopy(part('client')['constants']), 'features': {'ui': {'symbols': ['respec/client.NodeCountRet',
           'respec/client.AltarCountRet', 'respec/client.HeaderCountRet']}}}
     check(not Resolver(s, ui).run()[2]['ui'], 'the respec screens\' sites are absent from the dedicated server')
+    for path in map(Path, args.client_new):
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        check(sha in CLIENT_NEW, f'a newer client identity ({sha[:8]})')
+        build, avail, header = CLIENT_NEW[sha]
+        image = Image(path)
+        raw = image.img
+        found, consts, features = Resolver(image, doc_for('client')).run()
+        check(features['respec'], f'client {build}: crafting.respec_sources resolves')
+        check(found['stations/client.UiAvailableCount']['rva'] == avail and found['respec/client.HeaderCountRet']['ok'] and
+              found['respec/client.HeaderCountRet']['rva'] == header and rel(raw, header - 5) == avail and
+              found['respec/client.HeaderCountRet']['source'].endswith('find[1]'),
+              f'client {build}: respec/client.HeaderCountRet = {header:#x}, the return of a UiAvailableCount call ({avail:#x})')
+        item = consts['respec/client.ui.item']['value']
+        check(item == 0x44e808 and consts['respec/client.ui.cost']['value'] == item + 4,
+              f'client {build}: G38UiPlayData respec item +0x44e808, cost +0x44e80c')
+        # mov ecx,[rdi+ui.item] (ModRM 0x8f: rdi, kept by the call); mov rdx,rax (the mirror); mov r8,rbx (the stock map,
+        # from the call before: rbx is not G38UiPlayData here); call UiAvailableCount
+        check(consts['respec/client.header.modrm']['value'] == 0x8f and
+              raw[header - 0x11:header - 0xb] == bytes.fromhex('8B8F') + struct.pack('<I', item) and
+              raw[header - 0xb:header - 5] == bytes.fromhex('488BD04C8BC3') and raw[header - 0x19:header - 0x16] == bytes.fromhex('488BD8'),
+              f'client {build}: the Rune row reads its item from [rdi+ui.item] (respec/client.header.modrm 0x8f), rbx is the stock map')
+        check(raw[header:header + 7] == bytes.fromhex('488D4DF0894518'), f'client {build}: the Rune row stores the count it shows')
+        altered = copy.copy(image)
+        b = bytearray(raw)
+        b[header - 5] = 0x90
+        altered.img = bytes(b)
+        altered.text = altered.img[altered.text_va:altered.text_va + len(image.text)]
+        f_alt, _, feat_alt = Resolver(altered, doc_for('client')).run()
+        check(feat_alt['respec'] and not f_alt['respec/client.HeaderCountRet']['ok'],
+              f'client {build}: a changed Rune row call leaves crafting.respec_sources on; only respec/client.HeaderCountRet does not resolve')
     print(f'respec sources sigdb: {checks} passed, 0 failed')
 
 

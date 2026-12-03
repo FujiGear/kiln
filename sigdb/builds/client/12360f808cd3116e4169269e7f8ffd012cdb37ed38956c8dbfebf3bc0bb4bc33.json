@@ -320,7 +320,7 @@
     "stations.read": true,
     "stations.stock_overlay": true,
     "stations.stock_overlay_guard": true,
-    "stations.stock_ui": false,
+    "stations.stock_ui": true,
     "steam.achievement_guard": true,
     "survivors.assignment.layout": true,
     "taming.native": true,
@@ -1041,6 +1041,7 @@
     "respec/Payer": "0x2d0bd0",
     "respec/RespecPaid": "0x2d0d5e",
     "respec/client.AltarCountRet": "0xc91214",
+    "respec/client.HeaderCountRet": "0xcd2c6c",
     "respec/client.NodeCountRet": "0xcd0fab",
     "routines/BaseAdoption": "0x45eae0",
     "routines/DecideTask": "0x468df0",
@@ -1186,6 +1187,7 @@
     "stations/ResolveRecipeInputs": "0xea6e80",
     "stations/StationWrite": "0x2c3bb0",
     "stations/client.AvailableListRet": "0xc00025",
+    "stations/client.AvailableOptionRet": "0xbfe4bc",
     "stations/client.AvailableRowRet1": "0xbbcce8",
     "stations/client.AvailableRowRet2": "0xbbdb3a",
     "stations/client.CraftAltStockRead": "0x3febe4",
@@ -2506,6 +2508,7 @@
     "repl/obj.stride": "0x125850",
     "repl/world.objects": "0x15feea8",
     "repl/world.tick": "0xe19a9c",
+    "respec/client.header.modrm": "0x8f",
     "respec/client.ui.cost": "0x44e80c",
     "respec/client.ui.item": "0x44e808",
     "respec/item": "0x41a792dc",
@@ -2752,6 +2755,8 @@
     "stations/cfi.water": "0xa8",
     "stations/cfi.water_max": "0xa4",
     "stations/cfi.workshop": "0x4",
+    "stations/client.menu.stock_flag": "0x25",
+    "stations/client.option.menu_slot": "0x658",
     "stations/consumed.crafting_action": "0x44",
     "stations/craft.outputs_only": "0x10",
     "stations/deposit.view": "0x60",
@@ -6777,19 +6782,17 @@
         "respec/Payer": "static",
         "respec/RespecPaid": "static",
         "respec/client.AltarCountRet": "static",
-        "respec/client.HeaderCountRet": "unresolved",
+        "respec/client.HeaderCountRet": "static",
         "respec/client.NodeCountRet": "static"
       },
       "constants": {
+        "respec/client.header.modrm": "static",
         "respec/client.ui.cost": "static",
         "respec/client.ui.item": "static",
         "respec/item": "static"
       },
       "features": {
         "crafting.respec_sources": "static"
-      },
-      "unresolved": {
-        "respec/client.HeaderCountRet": "respec/client.HeaderCountRet.find[0]: 0 matches"
       }
     },
     "rules": {
@@ -7381,21 +7384,20 @@
       "symbols": {
         "@stations/client.UiActionStatus.fill": "static",
         "stations/client.AvailableListRet": "static",
-        "stations/client.AvailableOptionRet": "unresolved",
+        "stations/client.AvailableOptionRet": "static",
         "stations/client.AvailableRowRet1": "static",
         "stations/client.AvailableRowRet2": "static",
         "stations/client.UiActionStatus": "static",
         "stations/client.UiAvailableCount": "static",
         "stations/client.UiFixedSlotsCount": "static"
       },
-      "constants": {},
+      "constants": {
+        "stations/client.menu.stock_flag": "static",
+        "stations/client.option.menu_slot": "static"
+      },
       "features": {
         "stations.fill_ui": "static",
-        "stations.stock_ui": "unresolved"
-      },
-      "unresolved": {
-        "stations.stock_ui": "needs stations/client.AvailableOptionRet",
-        "stations/client.AvailableOptionRet": "stations/client.AvailableOptionRet.find[0]: 0 matches"
+        "stations.stock_ui": "static"
       }
     },
     "steamguard": {

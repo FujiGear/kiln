@@ -6,7 +6,8 @@ addresses are RVAs, client `C`, server `S`. Read from the exe files only (never 
 resolver (`tools/sigport/sigdb_check.py`), the reflection dump in `sigdb/types/client/<sha>.json`, the build records. Tags
 as in the other RE pages: **[dis]** disassembly, **[refl]** reflection, **[sig]** the sigdb rows
 `sigdb/symbols/server.d/respec-sources.json` and `client.d/respec-sources.json`, qualified by
-`native/services/items/tests/respec_sources_sigdb_test.py` (61 checks on both exes). The skill tree itself:
+`native/services/items/tests/respec_sources_sigdb_test.py` (83 checks on both exes and, with `--client-new`, the Rune row
+on clients 27054636, 27063612 and 27093864: section 3). The skill tree itself:
 docs/re/progression.md section 3, docs/re/abilities.md "Expanding the skill tree".
 
 ## 1. Where the game charges the respec item **[dis]**
@@ -73,7 +74,13 @@ mov [r14+0x17d],al`, C `0x3b12ce`), for `0x4f` `unlearnSkill` = 1 (C `0x3b1399`)
   with met and a cost above 0 (C `0xc7f8f0`..`0xc7f903`); its confirmation sends command `0x4e` with skill 0 (C
   `0xc7fbaf` -> C `0xb16300`, `mov [rax+4],r12d` with r12d 0), i.e. `resetAllSkills`.
 - **The respec tree's Rune row** (C `0xcb9730`, the tree's respec mode): the same count at
-  **`respec/client.HeaderCountRet`** = C `0xcb9cb4`, `mov [rbp-0x48],eax`: the number the row shows. Display only.
+  **`respec/client.HeaderCountRet`** = C `0xcb9cb4`, `mov [rbp-0x48],eax`: the number the row shows. Display only. Its
+  item is `mov ecx,[rbx+0x44b238]` (rbx = G38UiPlayData, kept by the call). Clients 27054636, 27063612 and 27093864
+  (`0xcd279c`, `0xcd262c`, `0xcd2c6c`; same bytes in all three) take the published stock map and the mirror from two calls
+  instead of the mirror's loop inline: `call` (the stock map, `mov rbx,rax`); `call` (the mirror); `mov ecx,[rdi+0x44e808]`;
+  `mov rdx,rax; mov r8,rbx; call UiAvailableCount`; `lea rcx,[rbp-0x10]; mov [rbp+0x18],eax`. G38UiPlayData is in **rdi**
+  there and rbx holds the stock map, so the row's base register is a sigdb capture, `respec/client.header.modrm` (the
+  ModRM byte: `0x8b` = rbx on 26430625, `0x8f` = rdi on the newer clients) **[dis] [sig]** (0.2.0-dev.32.14).
 
 `player_ui` writes `G38UiPlayData+0x44b238` (the respec item, from its config, C `0x2b9763`) and `+0x44b23c` (the cost,
 C `0x2b98df`) every frame **[dis]**; the constants are `respec/client.ui.item` / `respec/client.ui.cost` **[sig]**. So
@@ -101,7 +108,9 @@ is sent. The server has no screen check of its own: a respec that reaches it is 
   respec item's row, what the player's respec links hold, without the base's Magic chests) and, while it is on, mid hooks
   at `respec/client.NodeCountRet` and `respec/client.AltarCountRet` raise `eax` to the game's count plus the row: the
   node offers its unlearn and the altar enables its reset when the server would pay. `respec/client.HeaderCountRet` does
-  the same for the shown number; it is not one of the feature's symbols and degrades alone. A hosting player gets the
+  the same for the shown number, reading the item through the register `respec/client.header.modrm` names (it must be
+  `mov ecx,[base+disp32]` with base rbx, rsi or rdi, and the return must follow a call to `UiAvailableCount`; otherwise
+  the row keeps the game's count with a `respec:` line); it is not one of the feature's symbols and degrades alone. A hosting player gets the
   message in process. A hook fault stands the feature down (`crafting.respec_sources` faulted on the next Pre); the row's
   fault only the row.
 - **A hosting client's prediction world** runs the same payer on its own transaction: its bases word is not the server

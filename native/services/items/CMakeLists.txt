@@ -103,7 +103,7 @@ add_executable(items-item-fill-test tests/item_fill_test.cpp tests/basestock_stu
 target_include_directories(items-item-fill-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-item-fill-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
-add_executable(items-stock-ui-test tests/stock_ui_native_test.cpp tests/basestock_stub.cpp)
+add_executable(items-stock-ui-test tests/stock_ui_native_test.cpp tests/basestock_stub.cpp received.cpp)
 target_include_directories(items-stock-ui-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-stock-ui-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 

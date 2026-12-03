@@ -836,6 +836,17 @@ are built on the client, from a cache of the base's Magic chests:
   craft count (`CraftableAmount`, §10.2) did. The flag `+0x25` comes from the menu's caller (`[param_1+8]+0x25` in
   C `0xc771d0`); a report from a real game (a crafting station's menu showing "the bag and the base") puts it on the
   `UiAvailableCount` side there. Static only.
+- **Clients 27054636, 27063612 and 27093864 (0.2.0-dev.32.14, lane gcx-stations; static, read 2026-12-03).** The row's
+  per-option call is gone: the compiler inlined `UiAvailableCount` there (the function itself is unchanged, C `0xd51cc0`
+  on 27054636, and the station screen's two calls and the list's call are still calls). Behind the same `+0x25` byte
+  (`mov rdx,[rbp+0x658]; cmp byte [rdx+0x25],0`, C `0xbfde84` on 27054636) the row adds the bag's stacks of the option's
+  item (`[rsi]`, the option's record) into `ebx` and, while `G38UiPlayData+0x830` is set (the in-base byte, `+0x828`
+  before), the map's `u16` for the item through the same lookup `UiAvailableCount` calls (C `0xd411b0`), into `edi`;
+  without the byte it adds the bag's stacks alone into `edi`; a missing view leaves `edi` 0. All six exits of both
+  branches jump to one join, C `0xbfdfac` (27063612 `0xbfdf4c`, 27093864 `0xbfe4bc`): `mov r12d,[r14+0x28]` (the line's
+  count); `mov rax,[r15+0xc8]`; `cmp edi,r12d; jb` (the option's colour), where `edi` is the count `UiAvailableCount`
+  would have returned; the count is compared with the line's again at C `0xbfe146` (the missing marker), and `edi` is
+  zeroed for the next option. Nothing jumps into the join's first 11 bytes.
 
 **What Kiln does (feature `stations.stock_ui`, Kiln clients).** kiln-items hooks `stations/client.UiAvailableCount` on
 demand (the same trigger as the fill query). Only for a call from the station screen's row (`stations/client.AvailableRowRet1`
@@ -852,10 +863,19 @@ slots after the call, and the snapshot already holds those stacks (the server re
 included), so at the list Kiln first calls `stations/client.UiFixedSlotsCount` with the same item and view (only when the
 snapshot is above the game's count; a fault there leaves the game's count) and answers `max(game, snapshot - fixed)`: the
 row shows `max(game + fixed, snapshot)`. The option picker's inline counts and its `0xbf423d` text stay the game's. Every
-other call and item is the game's. The cache maps are never written. `stations_logic.h` `stock_ui_site`,
-`stock_ui_site_count`, host-tested; `tests/stock_ui_native_test.cpp` runs the hook on fake functions; the sigdb rows are
-checked on both exes by `tools/sigport/tests/test_stations_stock_ui.py` (client: each once, at these RVAs; server: none,
-it has no game UI).
+other call and item is the game's. The cache maps are never written. On a build that inlined the option count
+(27054636 on), `stations/client.AvailableOptionRet` is that join (its second strategy) and kiln-items tells the shapes
+apart by whether a call to `UiAvailableCount` ends there (in the exe's own bytes); at the join a mid hook (installed with
+the count's hook) reads the list from `[rbp + stations/client.option.menu_slot]` and, only when its
+`stations/client.menu.stock_flag` byte is set (the call's site was reached only then), raises `edi` for an item the
+snapshot names, as the call's site did; a fault there stands that site down alone. The station screen's two sites and the
+list's must be returns of calls to the count on every build: a site that is not (or an option site that is neither a call
+nor, with the menu's slot and flag, a join) keeps the game's count alone, logged and the row lowered (`symbol-missing`);
+with no call site left nothing is hooked. `stations_logic.h` `stock_ui_site`,
+`stock_ui_site_count`, host-tested; `tests/stock_ui_native_test.cpp` runs the hooks on fake functions and fake registers
+(Linux: `tests/stock_ui_runtime_test.sh`); the sigdb rows are checked on the four clients and the servers by
+`tools/sigport/tests/test_stations_stock_ui.py` (clients: each once, at these RVAs, the inlined count is
+`UiAvailableCount`'s own and every path reaches the join; servers: none, they have no game UI).
 
 ### 10.4 Which transaction, which thread
 

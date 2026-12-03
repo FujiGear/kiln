@@ -1061,6 +1061,7 @@ struct RespecSites {
     uintptr_t node_ret = 0, altar_ret = 0, header_ret = 0, avail_fn = 0;  // a client's screens
     uint32_t item = 0;                                               // respec/item, the payer's own constant (Runes)
     int64_t ui_item = 0, ui_cost = 0;                                // G38UiPlayData's respec item and cost (a client)
+    uint8_t header_reg = 0;  // the item row's G38UiPlayData register at header_ret (x86 number: 3 rbx, 6 rsi, 7 rdi; 0 none)
 };
 RespecSites g_respec;
 // respec-apis (0.2.0-dev.32.11): what respec_sources reads: the item (respec/item, also without the links feature) and the
@@ -1905,22 +1906,16 @@ bool fixed_slots(uint32_t item, const void* view, uint32_t* out) {
     }
 }
 
-uint32_t __fastcall hk_avail(uint32_t item, const void* view, const void* stock) {
-    const uintptr_t ret = h_avail.caller();  // the game's call site (read before the original runs)
-    const uint32_t game = h_avail.call<uint32_t>(item, view, stock);
-    const uint32_t site = stock_ui_site(ret, g_avail_sites);
-    if (site == kAvailOther || !g_craft_on.load(std::memory_order_acquire)) return game;
-    bool named = false;
-    uint64_t have = 0;
-    {
-        std::lock_guard lock(g_craft_mu);
-        if (const auto it = g_craft_have.find(item); it != g_craft_have.end()) named = true, have = it->second;
-    }
-    uint32_t fixed = 0;
-    if (stock_ui_needs_fixed(site, named, have, game) && (!g_avail_fixed || !fixed_slots(item, view, &fixed))) {
-        g_avail_faults.fetch_add(1, std::memory_order_relaxed);
-        return game;
-    }
+// The snapshot's count of an item (the game's UI thread). False: the snapshot does not name it.
+bool avail_snapshot(uint32_t item, uint64_t* have) {
+    std::lock_guard lock(g_craft_mu);
+    const auto it = g_craft_have.find(item);
+    *have = it != g_craft_have.end() ? it->second : 0;
+    return it != g_craft_have.end();
+}
+
+// The count a raised site shows (the game's UI thread), logged once per change of an item's pair.
+uint32_t avail_shown(uint32_t item, uint32_t game, uint32_t site, bool named, uint64_t have, uint32_t fixed) {
     const uint32_t out = stock_ui_site_count(game, site, named, have, fixed);
     if (out != game) {
         g_avail_raised.fetch_add(1, std::memory_order_relaxed);
@@ -1945,19 +1940,86 @@ uint32_t __fastcall hk_avail(uint32_t item, const void* view, const void* stock)
     return out;
 }
 
-// The client world's Pre: the hook, the first time the snapshot is on.
+uint32_t __fastcall hk_avail(uint32_t item, const void* view, const void* stock) {
+    const uintptr_t ret = h_avail.caller();  // the game's call site (read before the original runs)
+    const uint32_t game = h_avail.call<uint32_t>(item, view, stock);
+    const uint32_t site = stock_ui_site(ret, g_avail_sites);
+    if (site == kAvailOther || !g_craft_on.load(std::memory_order_acquire)) return game;
+    uint64_t have = 0;
+    const bool named = avail_snapshot(item, &have);
+    uint32_t fixed = 0;
+    if (stock_ui_needs_fixed(site, named, have, game) && (!g_avail_fixed || !fixed_slots(item, view, &fixed))) {
+        g_avail_faults.fetch_add(1, std::memory_order_relaxed);
+        return game;
+    }
+    return avail_shown(item, game, site, named, have, fixed);
+}
+
+// The crafting menu's option count on a build that inlined UiAvailableCount there (clients 27054636, 27063612, 27093864):
+// a mid hook at the inlined count's join (stations/client.AvailableOptionRet, its second shape), installed with the count's
+// hook. edi is the count the call would have returned, rsi the option's record (+0 its item), rbp the row's frame: the
+// crafting menu's list at [rbp + stations/client.option.menu_slot], its flag at + stations/client.menu.stock_flag. The
+// call's site was only reached with that flag set; without it the row counts the bag alone and keeps that count here too.
+// Display only: a fault stands this site down alone (the next Pre says so on the capability row).
+kiln::MidHook2 h_avail_option;
+std::atomic<bool> g_avail_option_hooked{false}, g_avail_option_off{false}, g_avail_option_fault_report{false};
+bool g_avail_option_failed = false;        // the client world's thread only
+uintptr_t g_avail_option_at = 0;           // the join; 0: this build calls UiAvailableCount there (g_avail_sites.option)
+int64_t g_avail_option_slot = 0, g_avail_option_flag = 0;  // set once by avail_resolve, before the hook can go in
+
+void avail_option_impl(KilnRegisters& r) {
+    const auto* menu = rd<const uint8_t*>(reinterpret_cast<const void*>(r.rbp), g_avail_option_slot);
+    if (!menu || !rd<uint8_t>(menu, g_avail_option_flag)) return;  // the bag alone: the game's own count
+    const uint32_t item = rd<uint32_t>(reinterpret_cast<const void*>(r.rsi), 0), game = static_cast<uint32_t>(r.rdi);
+    uint64_t have = 0;
+    const bool named = avail_snapshot(item, &have);
+    const uint32_t out = avail_shown(item, game, kAvailMenuOption, named, have, 0);
+    if (out != game) r.rdi = out;  // a 32-bit register: the upper half is zero
+}
+void hk_avail_option(KilnRegisters& r) {
+    if (g_avail_option_off.load(std::memory_order_relaxed) || !g_craft_on.load(std::memory_order_acquire)) return;
+    __try {
+        avail_option_impl(r);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_avail_faults.fetch_add(1, std::memory_order_relaxed);
+        if (!g_avail_option_off.exchange(true)) {
+            LOGE("stations: the crafting menu's option count hook faulted (0x%08lx): its options keep the game's count; the "
+                 "station screen and the crafting menu's list still count the server's snapshot", GetExceptionCode());
+            g_avail_option_fault_report.store(true);
+        }
+    }
+}
+
+// The client world's Pre: the hooks, the first time the snapshot is on.
 void avail_hook_on_demand() {
-    if (!g_avail_feat || g_avail_failed || g_avail_hooked.load(std::memory_order_acquire) || !g_craft_on.load(std::memory_order_acquire))
+    if (g_avail_option_fault_report.exchange(false))
+        lower("stations.stock_ui", KILN_CAP_REASON_FAULTED,
+              "the crafting menu's option count hook faulted (see kiln.log): its options keep the game's count");
+    if (!g_avail_feat || !g_craft_on.load(std::memory_order_acquire)) return;
+    if (!g_avail_failed && !g_avail_hooked.load(std::memory_order_acquire)) {
+        if (!h_avail.install(g_api, g_owner, g_avail_fn, reinterpret_cast<void*>(&hk_avail), "stations/client.UiAvailableCount")) {
+            g_avail_failed = true;
+            LOGE("stations: hooking the ingredient rows' available count failed: %s", h_avail.error() ? h_avail.error() : "?");
+            lower("stations.stock_ui", KILN_CAP_REASON_FAULTED, "hooking the ingredient rows' available count failed (see kiln.log)");
+            return;
+        }
+        g_avail_hooked.store(true, std::memory_order_release);
+        LOGI("stations: the ingredient rows' available count %p hooked (the station screen and the crafting menu count what the "
+             "server's snapshot names)", reinterpret_cast<void*>(g_avail_fn));
+    }
+    if (!g_avail_option_at || g_avail_failed || g_avail_option_failed || g_avail_option_hooked.load(std::memory_order_acquire))
         return;
-    if (!h_avail.install(g_api, g_owner, g_avail_fn, reinterpret_cast<void*>(&hk_avail), "stations/client.UiAvailableCount")) {
-        g_avail_failed = true;
-        LOGE("stations: hooking the ingredient rows' available count failed: %s", h_avail.error() ? h_avail.error() : "?");
-        lower("stations.stock_ui", KILN_CAP_REASON_FAULTED, "hooking the ingredient rows' available count failed (see kiln.log)");
+    if (!h_avail_option.install(g_api, g_owner, g_avail_option_at, &hk_avail_option, "stations/client.AvailableOptionRet")) {
+        g_avail_option_failed = true;
+        LOGE("stations: hooking the crafting menu's option count failed: %s (its options keep the game's count)",
+             h_avail_option.error() ? h_avail_option.error() : "?");
+        lower("stations.stock_ui", KILN_CAP_REASON_FAULTED,
+              "hooking the crafting menu's option count failed (see kiln.log): its options keep the game's count");
         return;
     }
-    g_avail_hooked.store(true, std::memory_order_release);
-    LOGI("stations: the ingredient rows' available count %p hooked (the station screen and the crafting menu count what the "
-         "server's snapshot names)", reinterpret_cast<void*>(g_avail_fn));
+    g_avail_option_hooked.store(true, std::memory_order_release);
+    LOGI("stations: the crafting menu's inlined option count %p hooked (its options count what the server's snapshot names)",
+         reinterpret_cast<void*>(g_avail_option_at));
 }
 
 // The client world's Pre: the hook, the first time the snapshot is on.
@@ -4862,12 +4924,23 @@ void hk_respec_altar(KilnRegisters& r) {
         respec_fault("the Flame Altar's reskill check hook", GetExceptionCode());
     }
 }
-// respec/client.HeaderCountRet: eax the count the respec tree's item row shows, rbx G38UiPlayData. Display only: a fault
-// leaves only the row to the game.
+// respec/client.HeaderCountRet: eax the count the respec tree's item row shows; G38UiPlayData in the register the row's
+// mov ecx,[base+ui.item] names (g_respec.header_reg from respec/client.header.modrm: rbx on client 26430625, rdi since
+// 27054636), one the call keeps. Display only: a fault leaves only the row to the game.
+uint64_t respec_row_base(const KilnRegisters& r) {
+    switch (g_respec.header_reg) {
+    case 3: return r.rbx;
+    case 6: return r.rsi;
+    case 7: return r.rdi;
+    default: return 0;
+    }
+}
 void hk_respec_row(KilnRegisters& r) {
     if (g_respec_row_off.load(std::memory_order_relaxed) || g_respec_off.load(std::memory_order_relaxed)) return;
     __try {
-        const uint32_t item = rd<uint32_t>(reinterpret_cast<const void*>(r.rbx), static_cast<size_t>(g_respec.ui_item));
+        const uint64_t base = respec_row_base(r);
+        if (!base) return;
+        const uint32_t item = rd<uint32_t>(reinterpret_cast<const void*>(base), static_cast<size_t>(g_respec.ui_item));
         const uint32_t game = static_cast<uint32_t>(r.rax), counted = respec_check(kRespecRow, item, game, 0);
         if (counted != game) r.rax = counted, gate_answered(kEvRespec);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -5673,19 +5746,68 @@ bool sym(const char* name, F* out) {
 bool cst(const char* name, int64_t* out) { return g_api->constant(str(name), out) == KILN_OK; }
 bool feat(const char* name) { return g_api->feature(str(name)); }
 
-// stations_resolve, on a client with stations.stock_ui: the count, its four call sites and the list's fixed-slot count.
-// Each one is required; without them the feature is lowered and nothing is hooked.
+// stations_resolve, on a client with stations.stock_ui: the count, its four sites and the list's fixed-slot count. Each
+// symbol is required; without one the feature is lowered and nothing is hooked. Then each site on its own: the station
+// screen's two sites and the list's must be returns of calls to the count (checked in the exe's own bytes). The option
+// count is one too where the build calls the count there (client 26430625); where it inlined the count (clients 27054636
+// on) it is the inlined count's join, hooked mid-function with the menu's slot and flag (stations/client.option.menu_slot,
+// .menu.stock_flag). A site that does not check out keeps the game's count alone (logged, the row lowered with the reason);
+// with no call site left the count itself is not proven and nothing is hooked.
 bool avail_resolve() {
     AvailSites s;
-    uintptr_t fixed = 0;
-    g_avail_feat = sym("stations/client.UiAvailableCount", &g_avail_fn) && sym("stations/client.AvailableRowRet1", &s.row1) &&
-                   sym("stations/client.AvailableRowRet2", &s.row2) && sym("stations/client.AvailableListRet", &s.list) &&
-                   sym("stations/client.AvailableOptionRet", &s.option) && sym("stations/client.UiFixedSlotsCount", &fixed) &&
-                   g_avail_fn && s.row1 && s.row2 && s.list && s.option && fixed;
+    uintptr_t fixed = 0, row1 = 0, row2 = 0, list = 0, option = 0;
+    int64_t slot = 0, flag = 0;
+    g_avail_option_at = 0;
+    g_avail_feat = sym("stations/client.UiAvailableCount", &g_avail_fn) && sym("stations/client.AvailableRowRet1", &row1) &&
+                   sym("stations/client.AvailableRowRet2", &row2) && sym("stations/client.AvailableListRet", &list) &&
+                   sym("stations/client.AvailableOptionRet", &option) && sym("stations/client.UiFixedSlotsCount", &fixed) &&
+                   g_avail_fn && row1 && row2 && list && option && fixed;
     if (!g_avail_feat) {
         lower("stations.stock_ui", KILN_CAP_REASON_SYMBOL_MISSING,
-              "stations/client.UiAvailableCount, its call sites or the crafting menu's fixed-slot count did not resolve");
+              "stations/client.UiAvailableCount, its sites or the crafting menu's fixed-slot count did not resolve");
         return false;
+    }
+    const char* off = nullptr;  // the first site that keeps the game's count, for the capability row
+    const auto call_site = [&](uintptr_t ret, uintptr_t* into, const char* name) {
+        if (call_matches_original(ret, g_avail_fn)) {
+            *into = ret;
+            return;
+        }
+        LOGW("stations: %s %p is not the return of a call to stations/client.UiAvailableCount: that site keeps the game's count",
+             name, reinterpret_cast<void*>(ret));
+        if (!off) off = name;
+    };
+    call_site(row1, &s.row1, "stations/client.AvailableRowRet1");
+    call_site(row2, &s.row2, "stations/client.AvailableRowRet2");
+    call_site(list, &s.list, "stations/client.AvailableListRet");
+    const bool option_call = call_matches_original(option, g_avail_fn);
+    if (option_call) {
+        s.option = option;
+    } else if (cst("stations/client.option.menu_slot", &slot) && cst("stations/client.menu.stock_flag", &flag) && flag >= 0 &&
+               flag <= 0xff) {
+        g_avail_option_at = option;
+        g_avail_option_slot = slot;
+        g_avail_option_flag = flag;
+    } else {
+        LOGW("stations: stations/client.AvailableOptionRet %p is no call to the available count and stations/client.option.menu_slot "
+             "or .menu.stock_flag did not resolve: the crafting menu's options keep the game's count", reinterpret_cast<void*>(option));
+        if (!off) off = "stations/client.AvailableOptionRet";
+    }
+    if (!s.row1 && !s.row2 && !s.list && !s.option) {
+        g_avail_feat = false;
+        g_avail_option_at = 0;
+        lower("stations.stock_ui", KILN_CAP_REASON_SYMBOL_MISSING,
+              "no site of stations/client.UiAvailableCount is the return of a call to it (see kiln.log): nothing is hooked");
+        return false;
+    }
+    if (g_avail_option_at)
+        LOGI("stations: this build counts the crafting menu's options inline (no call to the available count there): its "
+             "options are raised at the count's end %p", reinterpret_cast<void*>(option));
+    if (off) {
+        char why[192];
+        std::snprintf(why, sizeof why, "%s did not check out (see kiln.log): that site keeps the game's count, the others count the "
+                      "server's snapshot", off);
+        lower("stations.stock_ui", KILN_CAP_REASON_SYMBOL_MISSING, why);
     }
     g_avail_sites = s;
     g_avail_fixed = reinterpret_cast<FixedSlotsFn>(fixed);
@@ -5913,10 +6035,23 @@ void respec_resolve() {
              sym("stations/client.UiAvailableCount", &s.avail_fn) && cst("respec/client.ui.item", &s.ui_item) &&
              cst("respec/client.ui.cost", &s.ui_cost) && s.ui_item > 0 && s.ui_cost == s.ui_item + 4 &&
              call_matches(s.node_ret, s.avail_fn) && call_matches(s.altar_ret, s.avail_fn);
-        g_respec_row_feat = ok && sym("respec/client.HeaderCountRet", &s.header_ret) && call_matches(s.header_ret, s.avail_fn);
-        if (ok && !g_respec_row_feat)
-            LOGW("respec: the respec tree's item row keeps the game's count: respec/client.HeaderCountRet did not resolve on this build "
-                 "(the unlearn and reskill checks and the payment still count linked sources)");
+        // the row (display only): its return must follow a call to UiAvailableCount, and its base register comes from the
+        // ModRM of its mov ecx,[base+disp32] (mod 10, reg ecx), a register the call keeps (rbx, rsi or rdi)
+        int64_t modrm = -1;
+        const bool row_site = ok && sym("respec/client.HeaderCountRet", &s.header_ret) && call_matches(s.header_ret, s.avail_fn);
+        const bool row_reg = row_site && cst("respec/client.header.modrm", &modrm) && modrm >= 0 && modrm <= 0xff &&
+                             (modrm >> 6) == 2 && ((modrm >> 3) & 7) == 1 &&
+                             ((modrm & 7) == 3 || (modrm & 7) == 6 || (modrm & 7) == 7);
+        if (row_reg) s.header_reg = static_cast<uint8_t>(modrm & 7);
+        else s.header_ret = 0;
+        g_respec_row_feat = row_reg;
+        if (ok && !row_site)
+            LOGW("respec: the respec tree's item row keeps the game's count: respec/client.HeaderCountRet did not resolve or check out "
+                 "on this build (the unlearn and reskill checks and the payment still count linked sources)");
+        else if (ok && !row_reg)
+            LOGW("respec: the respec tree's item row keeps the game's count: respec/client.header.modrm did not resolve or does not "
+                 "name a register the row's count call keeps (0x%llx) (the unlearn and reskill checks and the payment still count "
+                 "linked sources)", static_cast<unsigned long long>(modrm));
     }
     s.item = static_cast<uint32_t>(item);
     g_respec_feat = ok;
@@ -6003,6 +6138,8 @@ void respec_client_pre() {
     }
     bool row = false;
     if (g_respec_row_feat && !g_respec_row_off.load()) {
+        // the window covers both shapes' patterns up to the count's store (26430625's from ret-0x3d, the newer clients' from
+        // ret-0x1e, in the same function)
         if (!lock_dep_ok(g_respec.header_ret - 0x3d, 0x3d + 7, "the respec tree's item row count", &why) ||
             !h_respec_row.install(g_api, g_owner, g_respec.header_ret, &hk_respec_row, "respec/client.HeaderCountRet")) {
             g_respec_row_off.store(true);

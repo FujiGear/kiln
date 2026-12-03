@@ -419,17 +419,17 @@
         {
           "symbol": "respec/client.NodeCountRet",
           "mode": "steer",
-          "at": "native/services/items/stations.cpp:5907"
+          "at": "native/services/items/stations.cpp:6134"
         },
         {
           "symbol": "respec/client.AltarCountRet",
           "mode": "steer",
-          "at": "native/services/items/stations.cpp:5908"
+          "at": "native/services/items/stations.cpp:6135"
         },
         {
           "symbol": "respec/client.HeaderCountRet",
           "mode": "steer",
-          "at": "native/services/items/stations.cpp:5915"
+          "at": "native/services/items/stations.cpp:6144"
         },
         {
           "symbol": "rules/InventoryPay",
@@ -475,17 +475,19 @@
           "via": [
             "respec/client.NodeCountRet",
             "respec/client.AltarCountRet",
+            "respec/client.HeaderCountRet",
             "stations/client.UiAvailableCount"
           ],
           "constants": [
             "respec/client.ui.item",
-            "respec/client.ui.cost"
+            "respec/client.ui.cost",
+            "respec/client.header.modrm"
           ],
           "literals": [
-            "native/services/items/stations.cpp:5822 ui cost = ui item + 4",
-            "native/services/items/stations.cpp:4825 node cost u16 in r14"
+            "native/services/items/stations.cpp:6036 ui cost = ui item + 4",
+            "native/services/items/stations.cpp:4901 node cost u16 in r14"
           ],
-          "at": "native/services/items/stations.cpp:4823-4859"
+          "at": "native/services/items/stations.cpp:4899-4952"
         }
       ],
       "api": [
@@ -4290,7 +4292,12 @@
         {
           "symbol": "stations/client.UiAvailableCount",
           "mode": "steer",
-          "at": "native/services/items/stations.cpp:1939"
+          "at": "native/services/items/stations.cpp:2000"
+        },
+        {
+          "symbol": "stations/client.AvailableOptionRet",
+          "mode": "steer",
+          "at": "native/services/items/stations.cpp:2012"
         }
       ],
       "writes": [
@@ -4300,14 +4307,25 @@
             "stations/client.UiAvailableCount",
             "stations/client.UiFixedSlotsCount"
           ],
-          "at": "native/services/items/stations.cpp:1895-1930"
+          "at": "native/services/items/stations.cpp:1910-1956"
+        },
+        {
+          "what": "the crafting menu's per-option count (edi at the inlined count's join, clients 27054636 on) raised to the server's stock behind the menu list's stock flag",
+          "via": [
+            "stations/client.AvailableOptionRet"
+          ],
+          "constants": [
+            "stations/client.menu.stock_flag",
+            "stations/client.option.menu_slot"
+          ],
+          "at": "native/services/items/stations.cpp:1961-1991"
         }
       ],
       "evidence": [
-        "sigdb/symbols/client.d/stations-fill-ui.json:82",
-        "native/services/items/stations.cpp:5598-5613",
-        "native/services/items/stations.cpp:1895-1930",
-        "native/services/items/stations.cpp:1936-1945",
+        "sigdb/symbols/client.d/stations-fill-ui.json:96",
+        "native/services/items/stations.cpp:5749-5815",
+        "native/services/items/stations.cpp:1910-1956",
+        "native/services/items/stations.cpp:1961-2022",
         "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:193"
       ],
       "confidence": "checked"
