@@ -266,7 +266,7 @@ internal static unsafe class KnowledgeNative
 
     /// <summary>The shared-progression members, or null when kiln.knowledge is missing or older than 0.2.0-dev.32.13.</summary>
     internal static ShareTable* Share(Table* t) =>
-        t != null && sizeof(CatchUpRequest) == 32 && sizeof(CatchUpStatus) == 200 && sizeof(ShareStatus) == 216 &&
+        t != null && sizeof(CatchUpRequest) == 32 && sizeof(CatchUpStatus) == 200 && sizeof(ShareStatus) == 224 &&
         t->Header.Size >= (uint)sizeof(ShareTable) ? (ShareTable*)t : null;
 
     internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5,

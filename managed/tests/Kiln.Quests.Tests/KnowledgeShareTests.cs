@@ -87,8 +87,8 @@ public sealed unsafe class KnowledgeShareTests
         Assert.Equal(200, sizeof(KnowledgeNative.CatchUpStatus));
         Assert.Equal(224, sizeof(KnowledgeNative.ShareStatus));   // 216 before kf-quest-xp
         KnowledgeNative.ShareStatus ss = default;
-        Assert.Equal(40, (int)((byte*)&ss.QuestGuard - (byte*)&ss));
-        Assert.Equal(48, (int)((byte*)&ss.ExperienceDropped - (byte*)&ss));
+        Assert.Equal(28, (int)((byte*)&ss.QuestGuard - (byte*)&ss));
+        Assert.Equal(32, (int)((byte*)&ss.ExperienceDropped - (byte*)&ss));
         Assert.Equal(216, (int)((byte*)&ss.QuestExperienceWithheld - (byte*)&ss));
         Assert.Equal(320, sizeof(KnowledgeNative.ShareTable));
         KnowledgeNative.ShareTable t = default;

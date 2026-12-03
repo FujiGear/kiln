@@ -2,6 +2,7 @@
 // kiln.knowledge's shared progression core (share_core.h, 0.2.0-dev.32.13): the step budget, one id's plan, a
 // catch-up over a fake player map (budget split over steps, flags, skips, values gained meanwhile, faults, the player
 // leaving, the record arriving), and the book (request shapes, limits, cancel, retire, status).
+#include <cstddef>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -402,6 +403,10 @@ static void book() {
 int main() {
     static_assert(sizeof(KilnKnowledgeCatchUpRequest) == 32 && sizeof(KilnKnowledgeCatchUpStatus) == 200 &&
                   sizeof(KilnKnowledgeShareStatus) == 224 && sizeof(KilnKnowledgeResult) == 184);
+    // kf-quest-xp: the managed mirror (Kiln.Quests KnowledgeNative.ShareStatus) pins the same offsets
+    static_assert(offsetof(KilnKnowledgeShareStatus, quest_guard) == 28 &&
+                  offsetof(KilnKnowledgeShareStatus, experience_dropped) == 32 &&
+                  offsetof(KilnKnowledgeShareStatus, quest_experience_withheld) == 216);
     budget();
     plans();
     catch_up();
