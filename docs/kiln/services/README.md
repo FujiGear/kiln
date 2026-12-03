@@ -61,6 +61,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [replication.md](replication.md) | kiln.repl / Kiln.Replication: the network inspector: what the server sends each player (counters, watches on one entity, captures), read only |
 | [registry.md](registry.md) | kiln.registry / kiln.registry.live: Kiln-owned data fields, staged edits and explicit live changes with compare-before-write/revert |
 | [rules.md](rules.md) | Kiln.Rules: what players may do, and what it costs them |
+| [rule-zones.md](rule-zones.md) | Rule zones and altar classes (Kiln.Rules): areas with switchable rules (no building, no terraforming, no glider, no respawn here, visitors only), exemptions by group, the smallest zone deciding, kept with the world; a Flame Altar's class gating fast travel to it (since 0.2.0-dev.32.16) |
 | [saves.md](saves.md) | kiln.saves: save events and persistent mod data |
 | [screen.md](screen.md) | kiln.screen / ScreenEffects: full-screen effects |
 | [settings.md](settings.md) | kiln.settings: the server's game settings, live |

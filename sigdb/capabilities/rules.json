@@ -1968,6 +1968,151 @@
         "native/services/rules/rules.cpp:1467-1468"
       ],
       "note": "Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): items/JobStorage, rules/CurrentEntityId."
+    },
+    "rules.zones": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Rules",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.gameplay",
+          "gameplay.zone_overlap",
+          "kiln.players",
+          "kiln.saves"
+        ]
+      },
+      "writes": [
+        {
+          "what": "one kiln.gameplay zone per active rule zone (ZoneOverlap.SmallestWins, allowed SteamIDs = the exempt players) denying Build/Break (no building), Terraform (no terraforming) and Loot/Transfer/Craft/Altar/Break (visitors only); the game-side refusal is kiln.gameplay's",
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:404"
+        },
+        {
+          "what": "PlayerRules.NoGlider for each player inside a no-glider zone who is not exempt (kiln.rules' glider gate)",
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:428"
+        },
+        {
+          "what": "a dead player's respawn teleport moved out of a no-respawn zone (TeleportEvent.Target), else Teleport.To after the respawn",
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:257"
+        },
+        {
+          "what": "the zones and last allowed respawn points kept in Kiln.Rules' world data (kiln.saves WorldData, key rule-zones)",
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:386"
+        }
+      ],
+      "api": [
+        "RuleZones.Available",
+        "RuleZones.AvailableRules",
+        "RuleZones.Set",
+        "RuleZones.Remove",
+        "RuleZones.Get",
+        "RuleZones.All",
+        "RuleZones.At",
+        "RuleZones.RulesFor",
+        "RuleZones.LastAllowedRespawn",
+        "RuleZoneRefusedEvent",
+        "PlayerRuleZoneChangedEvent"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Rules/RuleZoneCore.cs:164-187",
+        "managed/services/Kiln.Rules/RuleZoneRuntime.cs:99-103",
+        "managed/services/Kiln.Rules/RuleZones.cs:230-240"
+      ],
+      "note": "The row rests on exactly these inputs; each rule's own rows (gameplay.build_hooks, gameplay.terraform_hooks, kiln.rules + rules.no_glider, kiln.combat + kiln.world, gameplay.intercept + gameplay.transfer + gameplay.altar_actions) are checked when a zone is set and in RuleZoneInfo.Enforced, not folded into this row (S5 scope). No game write of its own: the writes go through kiln.gameplay, kiln.rules, kiln.world and kiln.saves."
+    },
+    "rules.altar_classes": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Rules",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.gameplay",
+          "kiln.build",
+          "kiln.saves"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a fast travel of a living player who is not exempt to a gated Flame Altar canceled (kiln.gameplay's TeleportEvent)",
+          "at": "managed/services/Kiln.Rules/AltarClassCore.cs:268"
+        },
+        {
+          "what": "the class kept with the altar in kiln.saves' entity data (strict scope kiln:altarclasses)",
+          "at": "managed/services/Kiln.Rules/AltarClassCore.cs:292"
+        }
+      ],
+      "api": [
+        "AltarClasses.Available",
+        "AltarClasses.Set",
+        "AltarClasses.Remove",
+        "AltarClasses.Get",
+        "AltarClasses.All",
+        "AltarTeleportRefusedEvent"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Rules/AltarClassCore.cs:16",
+        "managed/services/Kiln.Rules/AltarClassCore.cs:28-35",
+        "managed/services/Kiln.Rules/AltarClassCore.cs:233-241",
+        "managed/services/Kiln.Rules/AltarClasses.cs:122-135"
+      ],
+      "note": "That a fast travel names the altar itself as TeleportEvent.TargetEntity is not yet seen in a running game."
+    },
+    "rules.altar_classes.uncounted": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Rules",
+      "class": 1,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "rules.altar_classes"
+        ]
+      },
+      "api": [
+        "AltarClasses.UncountedAvailable",
+        "AltarClass.Uncounted"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Rules/AltarClassCore.cs:37",
+        "managed/services/Kiln.Rules/AltarClassCore.cs:18-21"
+      ],
+      "note": "Always unavailable (symbol-missing): the base limit is the server progress' altar counter, replicated to every client's build cursor; Kiln has no sigdb name for it. A defined refusal; no game access."
+    },
+    "rules.altar_classes.hidden": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Rules",
+      "class": 1,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "rules.altar_classes"
+        ]
+      },
+      "api": [
+        "AltarClasses.HiddenAvailable",
+        "AltarClass.Hidden"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Rules/AltarClassCore.cs:39",
+        "managed/services/Kiln.Rules/AltarClassCore.cs:23-26"
+      ],
+      "note": "Always unavailable (service-older): per-entity, per-player relevance needs a kiln.net change; kiln.net withholds whole templates from games without Kiln. A defined refusal; no game access."
     }
   }
 }

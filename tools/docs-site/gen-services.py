@@ -43,6 +43,7 @@ GUIDES = {
     "Kiln.Items": ["docs/kiln/modding/item-costs.md", "docs/kiln/services/item-costs.md"],
     "Kiln.Network": ["docs/kiln/services/net-steam-messages.md"],
     "Kiln.PlayerAnim": ["docs/kiln/services/playeranim.md"],
+    "Kiln.Rules": ["docs/kiln/services/rule-zones.md"],
     "Kiln.Sigs": ["docs/kiln/services/hooks.md"],
     "Kiln.Terrain": ["docs/kiln/modding/terrain-tiles.md"],
     "Kiln.Testing": ["docs/kiln/modding/testing.md"],

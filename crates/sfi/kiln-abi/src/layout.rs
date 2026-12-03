@@ -2418,7 +2418,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, kinds) == 7);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, objects) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, objects_client) == 9);
-    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, reserved) == 10);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, ranked_zones) == 10);
+    assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, reserved) == 11);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, object_count) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, object_active) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_gameplay_protect::KilnGameplayProtectStatus, transfers_seen) == 24);

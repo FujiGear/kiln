@@ -147,6 +147,7 @@ struct Zone {
     std::string name;
     uint64_t allowed_mask = 0;  // player entities 1..64 allowed now (bit e-1)
     uint32_t kinds = KILN_GAMEPLAY_KIND_ALL;  // the hosts its INTERACT / LOOT / TRANSFER denies cover (kiln.gameplay.protect)
+    double volume = 0;  // m^3, for KILN_GAMEPLAY_ZONE_SMALLEST_WINS (zone_rank.h; since 0.2.0-dev.32.16)
 };
 // any thread; 0 = allowed. `kind`: the host's KILN_GAMEPLAY_KIND_* for INTERACT / LOOT / TRANSFER (ALL = not known / any)
 uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t action, uint32_t kind = KILN_GAMEPLAY_KIND_ALL);

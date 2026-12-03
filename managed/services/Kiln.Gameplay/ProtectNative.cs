@@ -26,7 +26,7 @@ internal static unsafe class ProtectNative
     public struct Status
     {
         public uint Size;
-        public byte Transfer, ContainerOps, AltarActions, Kinds, Objects, ObjectsClient, R0, R1;
+        public byte Transfer, ContainerOps, AltarActions, Kinds, Objects, ObjectsClient, RankedZones, R1;  // RankedZones since 0.2.0-dev.32.16
         public uint ObjectCount, ObjectActive;
         public ulong TransfersSeen, TransfersCanceled, OpsSeen, OpsCanceled, AltarSeen, AltarCanceled, ObjectDenied;
         public fixed byte Reason[256];

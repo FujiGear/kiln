@@ -28,6 +28,10 @@ internal static unsafe class RulesCaps
     {
         if (RulesNative.T == null) ServiceCaps.LowerFeatures(Service, Features);
         ReportSkillCost();
+        // rule zones and altar classes (since 0.2.0-dev.32.16): their rows from their inputs; their runtime reports again
+        // about once a second
+        RuleZoneRuntime.Report();
+        AltarClassRuntime.Report();
         var hooks = RulesNative.Hooks;
         ReportAltarHook(hooks, RulesNative.HookActiveAltarPlacement, "rules.active_altar_placement");
         ReportAltarHook(hooks, RulesNative.HookActiveAltarRemoval, "rules.active_altar_removal");

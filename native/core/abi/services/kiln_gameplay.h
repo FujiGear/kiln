@@ -278,6 +278,12 @@ enum {
 
 enum {
     KILN_GAMEPLAY_ZONE_ALLOW_ADMINS = 0x01u, /* players with the game's admin bit are allowed */
+    /* since 0.2.0-dev.32.16 (kiln.gameplay.protect status ranked_zones = 1): the zone takes part in "smallest wins". Of
+     * the flagged zones that contain a position, only the one with the smallest volume decides there (a tie: the newest,
+     * the higher id), whatever its deny bits: a flagged zone inside a bigger one lifts the bigger one's denies, and a
+     * flagged zone may deny nothing (deny 0). Zones without the flag still deny wherever they hold, as before. A table
+     * without this support (ranked_zones 0) ignores the bit: ask before relying on it. */
+    KILN_GAMEPLAY_ZONE_SMALLEST_WINS = 0x02u,
 };
 
 typedef struct KilnGameplayZone {
