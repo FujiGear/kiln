@@ -95,6 +95,8 @@ using namespace stations;
 #define LOGW(...) items_log(KILN_LOG_WARN, __VA_ARGS__)
 #define LOGE(...) items_log(KILN_LOG_ERROR, __VA_ARGS__)
 
+// 0.2.0-dev.32.14: why a fill refuses when the op record captures did not resolve (transaction_layout.h)
+constexpr const char* kNoOpLayout = "station fills are off on this build: the inventory op record's layout did not resolve";
 constexpr const char* kProgram = "kiln_items_stations";
 constexpr uint32_t kMaxPending = 1024;
 constexpr uint32_t kPerStep = 16;
@@ -835,14 +837,19 @@ void tx_head_impl(void* p) {
     std::memcpy(h->pos, h->tx + 0x80, 12);
     h->mode = h->tx[0xb1];
 }
-// The transaction's first 0x20 words (a diagnostic line when the server-world test refuses one).
+// The transaction's fixed prefix and captured accessors (a diagnostic line after a server-world refusal).
 struct TxWords {
     const uint8_t* tx;
-    uint64_t w[0x20];
+    uint64_t w[8];
+    uint64_t owner = 0, empty = 0, selection = 0;
 };
 void tx_words_impl(void* p) {
     auto* t = static_cast<TxWords*>(p);
+    if (!E.tx_layout_ok) return;
     std::memcpy(t->w, t->tx, sizeof t->w);
+    t->owner = rd<uint64_t>(t->tx, E.tx_owner);
+    t->empty = rd<uint64_t>(t->tx, E.tx_empty_state);
+    t->selection = rd<uint64_t>(t->tx, E.tx_slot_selection);
 }
 struct StockJob {
     const TxHead* head;
@@ -1221,12 +1228,12 @@ int craft_pay_impl(void* tx, void* costs, uint32_t owner, uint32_t multiplier, v
             TxWords w{static_cast<const uint8_t*>(tx), {}};
             guard(&tx_words_impl, &w, &fault);
             LOGI("%s: %s payment left to the game (not the server world's transaction: bases words %p / %p, the "
-                 "server's %p, accessors %s; words 0:%p 1:%p 3:%p 4:%p 5:%p 7:%p 12:%p 14:%p 1d:%p; mode %u, payer %u)%s",
+                 "server's %p, accessors %s; words 0:%p 1:%p 3:%p 4:%p 5:%p 7:%p owner:%p empty:%p selection:%p; mode %u, payer %u)%s",
                  tag, pay_noun(kind), reinterpret_cast<void*>(head.bases), reinterpret_cast<void*>(head.arg4), srv_bases,
                  same_bases ? "refused" : "not read",
                  reinterpret_cast<void*>(w.w[0]), reinterpret_cast<void*>(w.w[1]), reinterpret_cast<void*>(w.w[3]),
                  reinterpret_cast<void*>(w.w[4]), reinterpret_cast<void*>(w.w[5]), reinterpret_cast<void*>(w.w[7]),
-                 reinterpret_cast<void*>(w.w[0x12]), reinterpret_cast<void*>(w.w[0x14]), reinterpret_cast<void*>(w.w[0x1d]),
+                 reinterpret_cast<void*>(w.owner), reinterpret_cast<void*>(w.empty), reinterpret_cast<void*>(w.selection),
                  head.mode, owner, n > 1 ? " (more held back)" : "");
         }
         return 0;
@@ -2528,14 +2535,14 @@ void ledger(const uint8_t* tx, KilnStationResult* res) {
     const uint8_t* ops = rd<const uint8_t*>(tx, E.tx_ops);
     const uint64_t n = rd<uint64_t>(tx, E.tx_ops + 8);
     for (uint64_t i = 0; i < n && ops && res->change_count < KILN_STATIONS_MAX_CHANGES; ++i) {
-        const uint8_t* op = ops + i * kOpStride;
+        const uint8_t* op = ops + i * E.op_stride;
         KilnItemsMoveChange& c = res->changes[res->change_count++];
         const uint64_t slot = rd<uint64_t>(op, 0);
-        if (op[0x26] == 0) c.to_slot = slot;
+        if (op[E.op_type] == 0) c.to_slot = slot;
         else c.from_slot = slot;
-        c.item = rd<uint32_t>(op, 8);
-        c.amount = rd<uint16_t>(op, 0x24);
-        const uint32_t pide = rd<uint32_t>(op, 0x20);
+        c.item = rd<uint32_t>(op, E.op_item);
+        c.amount = rd<uint16_t>(op, E.op_amount);
+        const uint32_t pide = rd<uint32_t>(op, E.op_pide);
         c.pide = pide == 0xFFFFFFFFu ? 0 : pide;
     }
 }
@@ -2543,6 +2550,7 @@ void ledger(const uint8_t* tx, KilnStationResult* res) {
 void run_fill(const Run& run, const Req& q, KilnStationResult* res) {
     const KilnStationRequest& r = q.r;
     if (!G.fill_ok) return finish(res, KILN_STATION_UNAVAILABLE, "stations.fill is off on this build");
+    if (!E.op_layout_ok) return finish_text(res, KILN_STATION_UNAVAILABLE, kNoOpLayout);  // its ledger reads the op list
     const uint8_t* fsp = other(run, run.acc_factory, r.station, static_cast<uint64_t>(G.fs_size));
     if (!fsp) return finish(res, KILN_STATION_NOT_A_STATION, "entity %u has no FactoryStation", r.station);
     FsBytes fs{};
@@ -2845,6 +2853,7 @@ LogLimit g_log_item{16};
 void run_item_fill(const Run& run, const Req& q, KilnStationResult* res) {
     const KilnStationRequest& r = q.r;
     if (!G.fill_items_ok) return finish(res, KILN_STATION_UNAVAILABLE, "stations.fill_items is off on this build");
+    if (!E.op_layout_ok) return finish_text(res, KILN_STATION_UNAVAILABLE, kNoOpLayout);  // its ledger reads the op list
     const uint8_t* fsp = other(run, run.acc_factory, r.station, static_cast<uint64_t>(G.fs_size));
     if (!fsp) return finish(res, KILN_STATION_NOT_A_STATION, "entity %u has no FactoryStation", r.station);
     res->state_before = res->state_after = fsp[kFsState];
@@ -5636,7 +5645,7 @@ KilnResult KILN_CALL t_set_build_stock(uint32_t on, const KilnStationStack* rows
 
 // GitHub #132 (0.2.0-dev.31.16): the FILL flags this build takes (the managed side asks before it names FILL_ITEM).
 uint32_t KILN_CALL t_fill_flags() {
-    if (!G.fill_ok || g_off.load()) return 0;
+    if (!G.fill_ok || !E.op_layout_ok || g_off.load()) return 0;
     uint32_t f = KILN_STATION_FILL_ADD | KILN_STATION_FILL_EXACT | KILN_STATION_DRY_RUN | KILN_STATION_NO_WATER | KILN_STATION_FILL_NO_OUTPUTS;
     if (G.registered_ok) f |= KILN_STATION_FILL_LINKED;
     if (G.fill_items_ok) f |= KILN_STATION_FILL_ITEM;
@@ -6444,6 +6453,9 @@ void stations_resolve() {
     // GitHub #132 (0.2.0-dev.31.16): the per-ingredient transfer's own function, pinned by sigdb at the press's call
     // (@stations/AutoTransferAction.item: tx, list A, item, station, u16 amount, player)
     G.fill_items_ok = G.fill_ok && feat("stations.fill_items") && sym("stations/AutoTransferItem", &G.fill_item);
+    // 0.2.0-dev.32.14: a fill's change list reads the op list; without its layout only the fills refuse (run_fill,
+    // run_item_fill, t_fill_flags). fill_ok stays: crafting and lock sources build on it and read no op list.
+    if (G.fill_ok && !E.op_layout_ok) lower("stations.fill", KILN_CAP_REASON_SYMBOL_MISSING, kNoOpLayout);
     if (!G.fill_items_ok && G.fill_ok && feat("stations.fill_items"))
         lower("stations.fill_items", KILN_CAP_REASON_SYMBOL_MISSING, "the game's item transfer did not resolve on this build");
     {  // the per-item take of AutoTransferRecipe and its 24-byte input stacks (item +0x10, count +0x14), checked on this build

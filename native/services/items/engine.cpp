@@ -411,10 +411,10 @@ bool replace_take(const Access& a, const KilnItemsRequest& r, uint32_t old_item,
     uint32_t takes = 0;
     bool exact = true;
     for (uint64_t i = 0; i < ops.n && ops.p; ++i) {
-        const uint8_t* op = ops.p + i * kOpStride;
-        if (op[0x26] != 1) continue;
+        const uint8_t* op = ops.p + i * E.op_stride;
+        if (op[E.op_type] != 1) continue;
         ++takes;
-        if (rd<uint64_t>(op, 0) != r.slot || !op[0x30] || rd<uint32_t>(op, 0x20) != r.pide) exact = false;
+        if (rd<uint64_t>(op, 0) != r.slot || !op[E.op_emptied] || rd<uint32_t>(op, E.op_pide) != r.pide) exact = false;
     }
     res->game_error = out.error;
     if (out.error) return fail(res, KILN_ITEMS_REFUSED, "the game refused taking the old item (error 0x%02x)", out.error), false;
@@ -496,19 +496,19 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
     E.add_items(&out, tx, r.entity, r.slot, r.item, r.count, &level, &rarity, &fuel);
     const Ops ops = ops_of(tx);
     for (uint64_t i = 0; i < ops.n && ops.p; ++i) {
-        const uint8_t* op = ops.p + i * kOpStride;
-        if (op[0x26] == 0 && !storage_accepts(r.entity, rd<uint32_t>(op, 8), gear, rd<uint64_t>(op, 0))) {
+        const uint8_t* op = ops.p + i * E.op_stride;
+        if (op[E.op_type] == 0 && !storage_accepts(r.entity, rd<uint32_t>(op, E.op_item), gear, rd<uint64_t>(op, 0))) {
             E.rollback(tx); E.free_arrays(tx);
             return fail(res, KILN_ITEMS_FILTERED, "the add would exceed the player storage's filter or slots");
         }
     }
     uint32_t queued = 0;
     for (uint64_t i = 0; i < ops.n && ops.p; ++i) {
-        const uint8_t* op = ops.p + i * kOpStride;
-        if (op[0x26] != 0) continue;  // op 0 = stack put into slot
-        const uint32_t amount = rd<uint16_t>(op, 0x24);
+        const uint8_t* op = ops.p + i * E.op_stride;
+        if (op[E.op_type] != 0) continue;  // op 0 = stack put into slot
+        const uint32_t amount = rd<uint16_t>(op, E.op_amount);
         queued += amount;
-        add_change(res, rd<uint64_t>(op, 0), rd<uint32_t>(op, 8), amount, 0);
+        add_change(res, rd<uint64_t>(op, 0), rd<uint32_t>(op, E.op_item), amount, 0);
     }
     const uint32_t remaining = out.error ? r.count : (out.value > r.count ? r.count : out.value);
     res->done = r.count - remaining;
@@ -593,12 +593,12 @@ void run_recipe(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnIte
                                        static_cast<int32_t>(r.count));
     const Ops ops = ops_of(tx);
     for (uint64_t i = 0; i < ops.n && ops.p; ++i) {
-        const uint8_t* op = ops.p + i * kOpStride;
-        if (op[0x26] == 0) add_change(res, rd<uint64_t>(op, 0), rd<uint32_t>(op, 8), rd<uint16_t>(op, 0x24), 0);
+        const uint8_t* op = ops.p + i * E.op_stride;
+        if (op[E.op_type] == 0) add_change(res, rd<uint64_t>(op, 0), rd<uint32_t>(op, E.op_item), rd<uint16_t>(op, E.op_amount), 0);
     }
     for (uint64_t i = 0; i < ops.n && ops.p; ++i) {
-        const uint8_t* op = ops.p + i * kOpStride;
-        if (op[0x26] == 0 && !storage_accepts(r.entity, rd<uint32_t>(op, 8), false, rd<uint64_t>(op, 0))) {
+        const uint8_t* op = ops.p + i * E.op_stride;
+        if (op[E.op_type] == 0 && !storage_accepts(r.entity, rd<uint32_t>(op, E.op_item), false, rd<uint64_t>(op, 0))) {
             E.rollback(tx); E.free_arrays(tx); res->change_count = 0;
             return fail(res, KILN_ITEMS_FILTERED, "recipe outputs fail the player storage filter");
         }
@@ -669,11 +669,11 @@ void run_take(const Access& a, const KilnItemsRequest& r, uint32_t stamp, uint64
     const Ops ops = ops_of(tx);
     bool off_slot = false;
     for (uint64_t i = 0; i < ops.n && ops.p; ++i) {
-        const uint8_t* op = ops.p + i * kOpStride;
-        if (op[0x26] != 1) continue;  // op 1 = take (pide destroyed when the stack empties)
+        const uint8_t* op = ops.p + i * E.op_stride;
+        if (op[E.op_type] != 1) continue;  // op 1 = take (pide destroyed when the stack empties)
         const uint64_t slot = rd<uint64_t>(op, 0);
         if (exact && slot != r.slot) off_slot = true;
-        add_change(res, slot, rd<uint32_t>(op, 8), rd<uint16_t>(op, 0x24), op[0x30] ? rd<uint32_t>(op, 0x20) : 0);
+        add_change(res, slot, rd<uint32_t>(op, E.op_item), rd<uint16_t>(op, E.op_amount), op[E.op_emptied] ? rd<uint32_t>(op, E.op_pide) : 0);
     }
     const uint32_t missing = out.error ? r.count : (out.value > r.count ? r.count : out.value);
     res->game_error = out.error;
@@ -1383,7 +1383,7 @@ bool access_from_tx_impl(void* tx, Access* a, TxWhy* why) {
         why->accessor = accessor;
         return false;
     };
-    if (!tx || !E.job_storage || !E.component_map_find) return no(TxCheck::NoSymbols);
+    if (!tx || !E.tx_layout_ok || !E.job_storage || !E.component_map_find) return no(TxCheck::NoSymbols);
     auto* w = static_cast<void**>(tx);
     a->ctx = w[0];
     if (!a->ctx) return no(TxCheck::NoContext);
@@ -1395,14 +1395,14 @@ bool access_from_tx_impl(void* tx, Access* a, TxWhy* why) {
     if (const TxCheck world = world_check(rd<uint8_t>(a->storage, 8)); world != TxCheck::Ok) return no(world);
     a->items = w[1];
     a->balancing = w[2];
-    a->attributes = w[0xF];
+    a->attributes = rd<void*>(tx, E.tx_attributes);
     a->acc[A_FUEL] = reinterpret_cast<uint64_t>(w[7]);
     a->acc[A_INVENTORY] = reinterpret_cast<uint64_t>(w[4]);
-    a->acc[A_EMPTY] = reinterpret_cast<uint64_t>(w[0x14]);
+    a->acc[A_EMPTY] = rd<uint64_t>(tx, E.tx_empty_state);
     a->acc[A_SETUP] = reinterpret_cast<uint64_t>(w[3]);
     a->acc[A_ITEMSTATE] = reinterpret_cast<uint64_t>(w[5]);
-    a->acc[A_OWNER] = reinterpret_cast<uint64_t>(w[0x12]);
-    a->acc[A_SLOTSEL] = reinterpret_cast<uint64_t>(w[0x1D]);
+    a->acc[A_OWNER] = rd<uint64_t>(tx, E.tx_owner);
+    a->acc[A_SLOTSEL] = rd<uint64_t>(tx, E.tx_slot_selection);
     if (!a->items) return no(TxCheck::NoItems);
     void* registry = *static_cast<void**>(a->storage);
     if (!registry) return no(TxCheck::NoRegistry);
@@ -1465,6 +1465,9 @@ bool verify_access(const uint64_t* it, const int* sing, const int* accs, const i
 bool run_job(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res, unsigned long* code) {
     if (!storage_mutable(job.r.entity) || !storage_mutable(KILN_SLOT_INVENTORY(job.r.slot))) {
         fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable"); return true;
+    }
+    if (!E.op_layout_ok) {  // every job reads its op list (transaction_layout.h)
+        fail(res, KILN_ITEMS_UNAVAILABLE, "the inventory op record's layout did not resolve on this build"); return true;
     }
     __try {
         if (job.take) run_take(a, job.r, job.old_stamp, job.mark, tx, res);
@@ -1604,10 +1607,11 @@ void tx_begin(const Access& a, KilnEntity entity, uint8_t* tx) {
 }
 
 bool tx_takes_plain_only(const uint8_t* tx) {
+    if (!E.op_layout_ok) return false;  // an unread op list is never proved plain
     const Ops ops = ops_of(tx);
     for (uint64_t i = 0; i < ops.n && ops.p; ++i) {
-        const uint8_t* op = ops.p + i * kOpStride;
-        if (!upgrade::plain_take(op[0x26], op[0x30], rd<uint32_t>(op, 0x20))) return false;
+        const uint8_t* op = ops.p + i * E.op_stride;
+        if (!upgrade::plain_take(op[E.op_type], op[E.op_emptied], rd<uint32_t>(op, E.op_pide))) return false;
     }
     return true;
 }
@@ -1691,7 +1695,7 @@ bool access_from_tx_reads_impl(void* tx, Access* a, TxWhy* why) {
         why->accessor = accessor;
         return false;
     };
-    if (!tx || !E.job_storage || !E.component_map_find) return no(TxCheck::NoSymbols);
+    if (!tx || !E.tx_layout_ok || !E.job_storage || !E.component_map_find) return no(TxCheck::NoSymbols);
     auto* w = static_cast<void**>(tx);
     a->ctx = w[0];
     if (!a->ctx) return no(TxCheck::NoContext);
@@ -1702,14 +1706,14 @@ bool access_from_tx_reads_impl(void* tx, Access* a, TxWhy* why) {
     if (const TxCheck world = world_check(rd<uint8_t>(a->storage, 8)); world != TxCheck::Ok) return no(world);  // the server world only
     a->items = w[1];
     a->balancing = w[2];
-    a->attributes = w[0xF];
+    a->attributes = rd<void*>(tx, E.tx_attributes);
     a->acc[A_FUEL] = reinterpret_cast<uint64_t>(w[7]);
     a->acc[A_INVENTORY] = reinterpret_cast<uint64_t>(w[4]);
-    a->acc[A_EMPTY] = reinterpret_cast<uint64_t>(w[0x14]);
+    a->acc[A_EMPTY] = rd<uint64_t>(tx, E.tx_empty_state);
     a->acc[A_SETUP] = reinterpret_cast<uint64_t>(w[3]);
     a->acc[A_ITEMSTATE] = reinterpret_cast<uint64_t>(w[5]);
-    a->acc[A_OWNER] = reinterpret_cast<uint64_t>(w[0x12]);
-    a->acc[A_SLOTSEL] = reinterpret_cast<uint64_t>(w[0x1D]);
+    a->acc[A_OWNER] = rd<uint64_t>(tx, E.tx_owner);
+    a->acc[A_SLOTSEL] = rd<uint64_t>(tx, E.tx_slot_selection);
     if (!a->items) return no(TxCheck::NoItems);
     void* registry = *static_cast<void**>(a->storage);
     if (!registry) return no(TxCheck::NoRegistry);
@@ -2207,10 +2211,10 @@ static void give_equip_run(const Access& a, const KilnItemsGiveEquipRequest& r, 
         // A preferred-slot give may spill: every creation must be exactly the final equipped stack.
         const Ops ops=ops_of(tx); uint32_t amount=0;
         for(uint64_t i=0;i<ops.n && ops.p;++i) {
-            const auto* op=ops.p+i*kOpStride;
-            if(op[0x26]!=0) continue;
-            ok=ok && rd<uint64_t>(op,0)==target && rd<uint32_t>(op,8)==r.item;
-            amount+=rd<uint16_t>(op,0x24);
+            const auto* op=ops.p+i*E.op_stride;
+            if(op[E.op_type]!=0) continue;
+            ok=ok && rd<uint64_t>(op,0)==target && rd<uint32_t>(op,E.op_item)==r.item;
+            amount+=rd<uint16_t>(op,E.op_amount);
         }
         ok=ok && amount==r.count;
         why="the new stack could not be created entirely in its equipment slot";

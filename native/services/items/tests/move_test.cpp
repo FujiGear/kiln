@@ -89,6 +89,8 @@ using namespace kitems;
 
 namespace {
 
+constexpr uint32_t kOpStride = 0x34;  // the fake transaction format, never a runtime fallback
+
 int failures = 0;
 void check(bool ok, const char* text) {
     std::printf("%s %s\n", ok ? "PASS" : "FAIL", text);
@@ -287,6 +289,10 @@ struct FakeTx {
 };
 
 void setup_engine() {
+    E.tx_layout_ok = true;
+    E.op_layout_ok = true;
+    E.tx_attributes = 0x78; E.tx_owner = 0x90; E.tx_slot_selection = 0xe8; E.tx_empty_state = 0xa0;
+    E.op_type = 0x26; E.op_item = 8; E.op_pide = 0x20; E.op_amount = 0x24; E.op_stride = kOpStride; E.op_emptied = 0x30;
     for (int i = 0; i < 9; ++i) g_type[i] = static_cast<uint16_t>(i);  // a component's type index = its enum value
     // A_FUEL..A_SLOTSEL are in kAccNames order: Fuel, Inventory, InventoryEmptyState, InventorySetup, ItemState,
     // OwnerRelationship, SlotSelection = types 1..7 by construction of fake_component_map_find
@@ -1661,6 +1667,16 @@ void checked_take_test() {
     };
     constexpr uint32_t CHECKED = KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_TAKE_CHECKED;
 
+    // 0.2.0-dev.32.14: without the op record's layout the job refuses before its transaction (nothing read or taken)
+    {
+        put(A, 1, SWORD, 1, 0);
+        E.op_layout_ok = false;
+        const auto held = take(1, SWORD, 1, 0, KILN_ITEMS_EXACT_SLOT);
+        E.op_layout_ok = true;
+        check(held.status == KILN_ITEMS_UNAVAILABLE && g_trace.empty() && g_ops.empty() && item_at(A, 1) == SWORD &&
+                  std::strstr(held.message, "op record"),
+              "op layout held: the take is refused Unavailable with the reason before any game call");
+    }
     // the bug: the request saw an empty gem slot, a gem went in before the step it ran in
     uint32_t st = gear(1, 5100, true);
     socket(5100, 0x77, 1, 5199);

@@ -31,6 +31,21 @@
         { "scope": { "symbol": "items/InventoryTxInit", "size": 384 }, "pattern": "8B 82 {items/setup.operator:d32} 89 81 {items/tx.operator:d32} 8B 82 ?? ?? 00 00 89 81 ?? ?? 00 00 C3" }
       ]
     },
+    "@items/InventoryTxInit.accessors": {
+      "comment": "Since 0.2.0-dev.32.14: capture the transaction destinations from InventoryTxInit's setup-to-transaction copies. These are byte offsets, not historical word indices; the empty-state copy also cross-checks CommitGuards.",
+      "find": [
+        { "scope": { "symbol": "items/InventoryTxInit", "size": 384 }, "pattern": "48 8B 42 20 48 89 41 {items/tx.attributes:d8} 48 8B 42 30" },
+        { "scope": { "symbol": "items/InventoryTxInit", "size": 384 }, "pattern": "48 8B 42 38 48 89 81 {items/tx.slot_selection:d32} 0F B6 02" },
+        { "scope": { "symbol": "items/InventoryTxInit", "size": 384 }, "pattern": "48 8B 42 48 48 89 81 {items/tx.owner:d32} 48 8B 42 68" },
+        { "scope": { "symbol": "items/InventoryTxInit", "size": 384 }, "pattern": "48 8B 42 58 48 89 81 {items/tx.empty_state:d32} 48 8B 42 60" }
+      ]
+    },
+    "@items/InventoryRemoveItems.emptied": {
+      "comment": "Since 0.2.0-dev.32.14: InventoryRemoveItems records that a take emptied its source slot. The service checks this byte together with the recorded item entity before accepting a checked take. Not in items.transaction: with the items/op.* captures it gates only the op-list readers (gives, takes, recipes, equipment gives, gear upgrade payments, station fills; transaction_layout.h resolve_op_layout), so a lost op capture leaves moves, transfers and payments on.",
+      "find": [
+        { "scope": { "symbol": "items/InventoryRemoveItems", "size": 1536 }, "pattern": "41 2B EF 41 C6 46 {items/op.emptied:d8} 01 33 C0 89 6E 08" }
+      ]
+    },
     "items/InventoryAddItems": {
       "find": [
         { "pattern": "4C 89 4C 24 20 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 48 8D AC 24 60 FF FF" }
@@ -439,6 +454,10 @@
     "items/item.pid_entity": { "min_votes": 1 },
     "items/item.category": { "min_votes": 1 },
     "items/tx.result": { "min_votes": 3 },
+    "items/tx.attributes": { "min_votes": 1 },
+    "items/tx.owner": { "min_votes": 1 },
+    "items/tx.slot_selection": { "min_votes": 1 },
+    "items/op.emptied": { "min_votes": 1 },
     "items/tx.touched": { "value": 28992 },
     "items/tx.ops": { "value": 240 },
     "items/tx.ops_inline": { "value": 280 },
@@ -497,9 +516,11 @@
       "symbols": ["items/InventoryTxCtor", "items/InventoryTxInit", "items/InventoryAddItems", "items/InventoryCommit",
                   "items/InventoryRollback", "items/InventoryFreeArrays", "items/ReadOther", "items/InventoryRemoveItems",
                   "items/ItemRegistryFind", "items/JobStorage", "@items/InventoryTxCtor.fields",
-                  "@items/InventoryTxInit.fields", "@items/InventoryAddItems.fields", "@items/InventoryRemoveItems.fields"],
+                  "@items/InventoryTxInit.fields", "@items/InventoryAddItems.fields", "@items/InventoryRemoveItems.fields",
+                  "@items/InventoryTxInit.accessors"],
       "constants": ["items/tx.result", "items/tx.touched", "items/tx.ops", "items/tx.operator", "items/setup.operator",
-                    "items/tx.flags", "items/item.flags", "items/item.max_stack", "items/setup_c.initialized"]
+                    "items/tx.flags", "items/item.flags", "items/item.max_stack", "items/setup_c.initialized",
+                    "items/tx.attributes", "items/tx.owner", "items/tx.slot_selection", "items/tx.empty_state"]
     },
     "items.program": {
       "symbols": ["items/RegisterProgram", "items/RegisterAllPrograms", "items/IterBegin", "@items/RegisterProgram.fields",

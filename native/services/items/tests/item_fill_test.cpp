@@ -160,7 +160,7 @@ int main() {
     G.stock_water = 0x118; G.stock_water_count = 0x120; G.aabb_y = 0x134; G.zone_mask_rel = 0x20;
     E.get_component = &component; E.read_other = &read_other; H_FACTORY = 99;
     E.tx_ctor = &tx_ctor; E.tx_init = &tx_init; E.commit = &tx_commit; E.rollback = &tx_rollback; E.free_arrays = &tx_free;
-    E.setup_operator = 0x60;
+    E.setup_operator = 0x60; E.op_layout_ok = true;
     alignas(16) static uint8_t tx[0x100]; g_tx = tx;
     g_log_item.budget = 100000;
     // two players, both with CanAccessInventories; the base: one Magic chest (MAGIC) in its list A
@@ -213,6 +213,16 @@ int main() {
     CHECK(t_fill_flags() & KILN_STATION_FILL_ITEM);
     CHECK(t_fill_flags() & KILN_STATION_FILL_LINKED);
     G.fill_items_ok = false; CHECK(!(t_fill_flags() & KILN_STATION_FILL_ITEM) && (t_fill_flags() & KILN_STATION_FILL_ADD)); G.fill_items_ok = true;
+    // 0.2.0-dev.32.14: without the op record's layout the fill's change list cannot be read: no fill flags, and a fill
+    // refuses Unavailable before any game call (the crafting sources it shares fill_ok with stay on)
+    {
+        E.op_layout_ok = false;
+        CHECK(t_fill_flags() == 0 && G.fill_ok && G.craft_ok && G.registered_ok);
+        const KilnStationResult held = fill(2);
+        E.op_layout_ok = true;
+        CHECK(held.status == KILN_STATION_UNAVAILABLE && std::strstr(held.message, "op record") && fixture::calls.empty() &&
+              fixture::commits == 0 && unchanged());
+    }
     g_off.store(true); CHECK(t_fill_flags() == 0); g_off.store(false);
 
     // ---- t_plan: the item plan counts what run_item_fill will (the bag 2 + the Magic chest 3, links L1 10 + L2 4) ----
@@ -323,6 +333,33 @@ int main() {
     res = fill(4);
     CHECK(res.status == KILN_STATION_UNAVAILABLE && fixture::calls.empty() && unchanged());
     G.fill_items_ok = true;
+
+    // The production fill ledger uses captured fields, not the fake game's historical op layout.
+    {
+        uint8_t tx[256]{}, ops[128]{};
+        E.tx_ops = 16; E.op_stride = 64; E.op_type = 42; E.op_item = 12; E.op_amount = 20; E.op_pide = 16;
+        wr(tx, E.tx_ops, static_cast<const uint8_t*>(ops)); wr(tx, E.tx_ops + 8, uint64_t{2});
+        for (uint32_t i = 0; i < 2; ++i) {
+            uint8_t* op = ops + i * E.op_stride;
+            wr(op, 0, uint64_t{100 + i}); op[E.op_type] = static_cast<uint8_t>(i);
+            wr(op, E.op_item, uint32_t{700 + i}); wr(op, E.op_amount, uint16_t{3});
+            wr(op, E.op_pide, i == 0 ? uint32_t{123} : UINT32_MAX);
+        }
+        KilnStationResult result{};
+        ledger(tx, &result);
+        CHECK(result.change_count == 2 && result.changes[0].to_slot == 100 && result.changes[1].from_slot == 101);
+        CHECK(result.changes[0].item == 700 && result.changes[1].item == 701 && result.changes[1].amount == 3);
+        CHECK(result.changes[0].pide == 123 && result.changes[1].pide == 0);
+        E.tx_layout_ok = true; E.tx_owner = 152; E.tx_empty_state = 136; E.tx_slot_selection = 200;
+        wr(tx, E.tx_owner, uint64_t{111}); wr(tx, E.tx_empty_state, uint64_t{222}); wr(tx, E.tx_slot_selection, uint64_t{333});
+        TxWords diagnostic{tx, {}};
+        tx_words_impl(&diagnostic);
+        CHECK(diagnostic.owner == 111 && diagnostic.empty == 222 && diagnostic.selection == 333);
+        E.tx_layout_ok = false;
+        TxWords unavailable{reinterpret_cast<const uint8_t*>(1), {}};
+        tx_words_impl(&unavailable);
+        CHECK(unavailable.owner == 0 && unavailable.empty == 0 && unavailable.selection == 0);
+    }
 
     std::printf("item fill: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;

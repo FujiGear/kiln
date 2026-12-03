@@ -13,6 +13,22 @@ entity, and the change is replicated and saved like a vanilla one. Evidence and 
 | Managed | `managed/services/Kiln.Items/` → `kiln/host/Kiln.Items.dll` (namespace `Kiln`, class `Items`) |
 | Test | `mods/tests/items-test/` (PASS / FAIL lines in kiln.log; v3: `MovesTest.cs`; v5: `EquipTest.cs`); `mods/tests/equipment-sets-test/` (v6); `managed/tests/Kiln.Items.Tests` (offline); `mods/tests/craftmatch-test/` (rarity, level, perks of made items); `mods/tests/fuel-test/` (water, three boots); `native/services/items/tests/run.sh` (host tests under Wine); `mods/tests/instances-test/` (entity refs, item instances, following items) |
 
+## Build-derived transaction layout (since 0.2.0-dev.32.14)
+
+Kiln reads the transaction's attribute-registry, owner, selection and empty-state accessor locations from the game's
+initializer. The operation-record type, item, amount, item entity, emptied-slot marker and stride also come from
+sigdb captures, rather than fixed offsets in the service. Checked takes, replacement, giving, recipes and equipment
+giving use these same captured fields. Mod call shapes and supported-build behaviour are unchanged.
+
+If an accessor capture is missing, disagrees or falls outside the transaction, Kiln holds inventory transactions
+(`items.transaction`, and so everything built on it) instead of using an older layout. If an operation-record capture
+is missing or falls outside the record, only what reads a transaction's operation list is refused, with a reason:
+gives, takes, recipes and replacements (`Unavailable`; the items status reports transactions unavailable, with the
+reason in its detail), give-and-equip, gem forge actions, gear upgrade payments and stack item costs, and station fills (no fill flags;
+a fill answers `Unavailable`). Moves, transfers, sorting, and dye, craft and lock payments stay on. The runtime log
+says which captures were refused. This is a partial literal migration: setup-block layouts, other component layouts and hook
+qualification bytes still have separate guards and remaining backlog.
+
 ## Persistent player storage (since 0.2.0-dev.30.7)
 
 `Items.RegisterPlayerStorage` registers an independent inventory for each player, persisted by Kiln.Saves and paired

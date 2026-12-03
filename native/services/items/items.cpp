@@ -28,6 +28,7 @@
 
 #include "callbacks.h"
 #include "engine.h"
+#include "transaction_layout.h"
 #include "world_program.h"
 #include "completed_results.h"
 #include "equip.h"
@@ -1320,7 +1321,7 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
         if (take_stamp && !instances_on()) return KILN_ERR_UNAVAILABLE;  // the stamps are what the item is checked against
         if (take_mark && history_check(r->pide, take_mark) == 2) return KILN_ERR_UNAVAILABLE;  // no history to check against
     }
-    if (!E.tx_ok || !g_tx) return KILN_ERR_UNAVAILABLE;
+    if (!E.tx_ok || !E.op_layout_ok || !g_tx) return KILN_ERR_UNAVAILABLE;  // every job here reads its op list
     const int state = g_program.load();
     if (state == KILN_ITEMS_PROGRAM_NONE || state == KILN_ITEMS_PROGRAM_BROKEN) return KILN_ERR_UNAVAILABLE;
     Request q{};
@@ -1804,7 +1805,7 @@ KilnResult KILN_CALL t_status(KilnItemsStatus* out) {
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
     out->program = static_cast<uint8_t>(g_program.load());
-    out->transactions = E.tx_ok && out->program == KILN_ITEMS_PROGRAM_RUNNING;
+    out->transactions = E.tx_ok && E.op_layout_ok && out->program == KILN_ITEMS_PROGRAM_RUNNING;  // gives and takes
     out->read = E.read_ok && g_world.load() != 0;
     out->catalog = g_catalog.load();
     out->items = t_item_count();
@@ -1816,7 +1817,10 @@ KilnResult KILN_CALL t_status(KilnItemsStatus* out) {
         out->pending = static_cast<uint32_t>(g_pending.size());
     }
     std::lock_guard lock(g_detail_mu);
-    std::snprintf(out->detail, sizeof out->detail, "%s", E.tx_ok ? g_detail : "the inventory transaction is not available on this game build");
+    std::snprintf(out->detail, sizeof out->detail, "%s",
+                  !E.tx_ok          ? "the inventory transaction is not available on this game build"
+                  : !E.op_layout_ok ? "item gives and takes are off on this game build: the inventory op record's layout did not resolve"
+                                    : g_detail);
     return KILN_OK;
 }
 
@@ -2324,6 +2328,18 @@ void resolve() {
     ok = ok && result > 0x7000 && result < 0x10000 && E.setup_operator < static_cast<int64_t>(kSetupBlock) &&
          E.tx_ops < 0x200;
     E.tx_size = (result + 8 + 15) & ~15ll;
+    E.tx_layout_ok = ok && resolve_transaction_accessors(cst, E.tx_size, &E);
+    if (ok && !E.tx_layout_ok)
+        LOGW("inventory transactions held: the transaction's accessor captures (@items/InventoryTxInit.accessors) are missing "
+             "or outside the transaction");
+    ok = E.tx_layout_ok;
+    // Only the op-list readers need the op record (transaction_layout.h): without it they refuse with a reason and every
+    // other transaction user (moves, transfers, dye, craft and lock payments, ...) stays on.
+    E.op_layout_ok = ok && resolve_op_layout(cst, &E);
+    if (ok && !E.op_layout_ok)
+        LOGW("Kiln's item gives, takes, recipes, equipment gives, gem forge actions, gear upgrade payments and station fills "
+             "held: the op record's captures (items/op.*) are missing or outside the record; moves, transfers and payments "
+             "stay on");
     sym("items/GuidToItemId", &E.guid_to_id);
     if (feat("items.recipe") && !(sym("items/RecipeApply", &E.recipe_apply) && sym("content/RecipeFind", &E.recipe_find)))
         E.recipe_apply = nullptr;
@@ -2490,6 +2506,10 @@ void resolve() {
     }
     E.give_equip_ok=E.sets_ok && E.move_ok && feat("items.give_equip") && sym("items/SelectEquipment",&E.select_equipment) &&
         qualified_code(kiln::hooks_v2(g_api), reinterpret_cast<uintptr_t>(E.select_equipment), kSelectEquipmentCode);
+    if (E.give_equip_ok && !E.op_layout_ok) {  // a give-and-equip checks its op list (engine.cpp give_equip_run)
+        E.give_equip_ok = false;
+        LOGW("give-and-equip off: the inventory op record's layout did not resolve on this build");
+    }
     // #139 (docs/re/items.md section 22): instance-backed arrows, spells and bait (eternal spells). The feature's probes
     // are the in-place branches of EquipItem and UnequipItem and the commit's IsEquipped write; the kind leaf is called.
     E.give_equip_instance_ammo_ok=E.give_equip_ok && feat("items.give_equip.instance_ammo") &&
