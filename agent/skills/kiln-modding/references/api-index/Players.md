@@ -77,6 +77,8 @@ enum: Server, Prediction
 - `IsGrounded { get; } -> bool` — The player is on the ground (`PlayerStateId.Grounded`).
 - `IsInBase { get; } -> bool` — The player is inside a flame altar's build zone (`PlayerStateId.InBase`).
 - `IsInCombat { get; } -> bool` — The player is in combat (`PlayerStateId.InCombat`).
+- `IsInGameplay { get; init; } -> bool` `upcoming` — The player's game finished loading and plays (the game's own ready flag, read at the last server-world step).
+- `IsInGameplayKnown { get; init; } -> bool` `upcoming` — True when `Player.IsInGameplay` was read for this player at the last scan: an in-game player of the game's records...
 - `IsInShroud { get; } -> bool` — The player stands in the Shroud (`PlayerStateId.InShroud`).
 - `IsJumping { get; } -> bool` — The player is rising from a jump (`PlayerStateId.Jumping`).
 - `IsSitting { get; } -> bool` — The player is sitting on a seat (`PlayerStateId.Sitting`).
@@ -352,6 +354,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `static Find(string name) -> Player?` — The player with this name, or null.
 - `static FindBySteamId(ulong steamId) -> Player?` — The player with this SteamID64, or null.
 - `static FindPerson(PlayerRef person) -> Player?` `0.2.2` — The person `person` as a player in game now (their current session, whatever slot it has), or null while they are...
+- `static InGameplayAvailable { get; } -> bool` `upcoming` — True when kiln.players reads each in-game player's ready flag (`Player.IsInGameplay`): the capability row...
 - `static IsPlayer(EntityId entity) -> bool` — True if the entity is a player in game.
 - `static Joined -> Action<Player>` — A player logged in (their entity exists).
 - `static JoinedOrPresent -> Action<Player>` `0.2.30` — Every player in game, once: first those already in game when you subscribe (a hot reload, a mod that starts late, a...

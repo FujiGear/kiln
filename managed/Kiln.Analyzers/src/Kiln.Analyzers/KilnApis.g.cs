@@ -1098,6 +1098,7 @@ internal static partial class KilnApis
         "P:Kiln.PlayerStorage.Available=items.storage", // Is("items.storage")
         "P:Kiln.PlayerStorage.Client.Available=items.storage.client", // Is("items.storage.client")
         "P:Kiln.Players.Available=kiln.players", // T != null: Services.Get("kiln.players")
+        "P:Kiln.Players.InGameplayAvailable=kiln.players,players.gameplay", // T != null: Services.Get("kiln.players"); Is("players.gameplay")
         "P:Kiln.Progression.Available=kiln.progression", // T != null: Services.Get("kiln.progression")
         "P:Kiln.Queries.WaterAvailable=kiln.queries,queries.water", // Is("queries.water"); QueriesNative.Watered != null: Services.Get("kiln.queries")
         "P:Kiln.ReflectedResources.Available=assets.resources,kiln.assets,kiln.types", // via Kiln.GameTypes.Available; via Kiln.ResourceStore.Available
