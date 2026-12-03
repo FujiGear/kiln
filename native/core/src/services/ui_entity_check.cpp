@@ -48,13 +48,14 @@ namespace {
 constexpr const char* kFeature = "ui.entity_check";
 constexpr const char* kQueryLabel = "ui.entity_check/QueryHook";
 constexpr const char* kGeometryLabel = "ui.entity_check/Geometry";
-// ui_entity_check_sigdb_test.py checks every value below against the exe bytes.
-constexpr uint32_t kTrackStride = 0x48, kEventStride = 12;  // a sequence's tracks; a track's events
+// ui_entity_check_sigdb_test.py checks every value below against the exe bytes. The track and event layout, the
+// spark code and the helpers' enable flags are the build's sigdb values since 0.2.0-dev.32.14 (Layout below).
 constexpr uint32_t kOpenHudType = 0x30f29e01, kOpenHudScreen = 0x60;  // the OpenHudScreen event; its screen byte
-constexpr uint8_t kSparkOut = 0x1e, kRefusedOut = 6;                  // the candidate test's refusals
-constexpr int64_t kBuffEnable = 0x64, kDaytimeEnable = 0xa0;          // the helpers' own enable flags (their bodies)
+constexpr uint8_t kRefusedOut = 6;  // the candidate test's rules' refusal (ui/EntityCheckRefusal's pattern pins it)
 // bounds of the walk (data is never trusted): a longer sequence is refused, never judged on the part walked
 constexpr uint32_t kTracksMax = 64, kEventsMax = 4096;
+// the largest track or event stride the walk steps by (sigdb's are 0x48 and 12 on every measured build)
+constexpr int64_t kStrideMax = 0x1000;  // kiln-game-value: not a game value: a bound on sigdb's values
 constexpr uint8_t kHudChest = 22, kHudFactory = 28, kHudAltar = 12;
 
 // What Kiln reads from sigdb on the running build, in Layout::f's order. ui/entity_check.block is the raw disp8 of the
@@ -64,7 +65,13 @@ constexpr const char* kFieldNames[] = {
     "ui/entity_check.offer_offered",   "ui/entity_check.offer_override", "ui/entity_check.offer_default",
     "ui/entity_check.lock_item",       "ui/entity_check.dyn_used",       "ui/entity_check.lock_permission",
     "ui/entity_check.toggle_extinguished", "ui/entity_check.lock_water", "ui/entity_check.lock_success",
-    "ui/entity_check.seq_tracks",      "ui/entity_check.seq_count"};
+    "ui/entity_check.seq_tracks",      "ui/entity_check.seq_count",
+    // since 0.2.0-dev.32.14: the buff and daytime helpers' enable flags (their own bodies), the candidate test's spark
+    // code (ui/EntityCheckSpark), the sequence's track stride (fixed: only ui/EntityCheckTracks' addressing scale holds
+    // it) and the event walk's layout (ui/EntityCheckEventWalk: a track's event count, an event's payload, its stride)
+    "ui/entity_check.buff_enable",     "ui/entity_check.daytime_enable", "ui/entity_check.spark_out",
+    "ui/entity_check.track_stride",    "ui/entity_check.track_event_count", "ui/entity_check.event_payload",
+    "ui/entity_check.event_stride"};
 constexpr size_t kFieldCount = std::size(kFieldNames);
 
 // The builds the hooks' sites, the candidate test's layout and the press's rules were measured on, by static analysis
@@ -93,6 +100,24 @@ struct Layout {
     int64_t success() const { return f[11]; }
     int64_t tracks() const { return f[12]; }
     int64_t count() const { return f[13]; }
+    int64_t buff_enable() const { return f[14]; }
+    int64_t daytime_enable() const { return f[15]; }
+    int64_t spark_out() const { return f[16]; }
+    int64_t track_stride() const { return f[17]; }
+    int64_t track_event_count() const { return f[18]; }
+    int64_t event_payload() const { return f[19]; }
+    int64_t event_stride() const { return f[20]; }
+    // The walk's reads fit what it walks: a track {+0 self-relative events (4), +track_event_count count (4)}, an event
+    // {+0 type (4), +event_payload self-relative payload (4)}; flags inside the lock template's reach; a byte's spark
+    // code; each stride a record's size the walk can step by (kTracksMax / kEventsMax steps stay inside the sequence's
+    // reach, never a wrapped address). Checked after the qualification (each value is already the build's measured one).
+    bool fits() const {
+        const auto field = [](int64_t at, int64_t size, int64_t whole) { return at >= 4 && at + size <= whole; };
+        return track_stride() <= kStrideMax && event_stride() <= kStrideMax &&
+               field(track_event_count(), 4, track_stride()) && field(event_payload(), 4, event_stride()) &&
+               buff_enable() >= 0 && buff_enable() < 0x1000 && daytime_enable() >= 0 && daytime_enable() < 0x1000 &&
+               spark_out() >= 0 && spark_out() <= 0xff;
+    }
 };
 Layout g_l;  // written before the hooks are published
 
@@ -221,6 +246,8 @@ void KILN_CALL on_query(KilnRegisters* r, void*) {
             if (!c.queried && c.player == player) todo.emplace_back(c.id, c.target);
     }
     for (const auto& [id, target] : todo) {
+        // the game writes +0..+0x14 of it (ui/EntityCheckRefusal's and ui/EntityCheckSpark's patterns pin each store)
+        // kiln-game-value: not a game value: Kiln's buffer, larger than the candidate test's out record
         uint8_t out[0x20] = {};
         t_kiln = true;
         t_passed = false;
@@ -242,7 +269,8 @@ void KILN_CALL on_query(KilnRegisters* r, void*) {
             if (c.id == id) {
                 c.queried = true;
                 c.passed = passed;
-                c.spark = !passed && out[0] == kSparkOut;  // kRefusedOut (6), or any other code: a rule's refusal
+                // kRefusedOut (6), or any other code: a rule's refusal
+                c.spark = !passed && out[0] == static_cast<uint8_t>(g_l.spark_out());
             }
         refresh_waiting_locked();
     }
@@ -269,22 +297,23 @@ bool screens_of(uintptr_t res, std::vector<uint8_t>* out) {
     if (count > kTracksMax) return false;
     const uintptr_t tracks = res + static_cast<uintptr_t>(g_l.tracks()) + static_cast<intptr_t>(rel);
     for (uint32_t k = 0; k < count; ++k) {
-        const uintptr_t track = tracks + static_cast<uintptr_t>(k) * kTrackStride;
+        const uintptr_t track = tracks + static_cast<uintptr_t>(k) * static_cast<uintptr_t>(g_l.track_stride());
         int32_t erel = 0;
         uint32_t n = 0;
-        if (!rd(track, &erel) || !rd(track + 4, &n)) return false;
+        if (!rd(track, &erel) || !rd(track + static_cast<uintptr_t>(g_l.track_event_count()), &n)) return false;
         if (!erel || !n) continue;
         if (n > kEventsMax) return false;
         const uintptr_t events = track + static_cast<intptr_t>(erel);
         for (uint32_t j = 0; j < n; ++j) {
-            const uintptr_t ev = events + static_cast<uintptr_t>(j) * kEventStride;
+            const uintptr_t ev = events + static_cast<uintptr_t>(j) * static_cast<uintptr_t>(g_l.event_stride());
             uint32_t type = 0;
             int32_t prel = 0;
             uint8_t screen = 0;
             if (!rd(ev, &type)) return false;
             if (type != kOpenHudType) continue;
-            if (!rd(ev + 4, &prel) || !prel) return false;
-            if (!rd(ev + 4 + static_cast<intptr_t>(prel) + kOpenHudScreen, &screen)) return false;
+            const uintptr_t payload = ev + static_cast<uintptr_t>(g_l.event_payload());  // self-relative
+            if (!rd(payload, &prel) || !prel) return false;
+            if (!rd(payload + static_cast<intptr_t>(prel) + kOpenHudScreen, &screen)) return false;
             out->push_back(screen);
         }
     }
@@ -321,7 +350,7 @@ Verdict decide(const Check& c, uintptr_t world) {
         if (buffs) {
             if (!e.call_bool || !e.call_bool(g_l.buff, lock, buffs, &locked)) return no(0xFFFF, "the buff lock test");
         } else {
-            locked = u8at(lock + kBuffEnable) != 0;  // no container to test a buff lock against
+            locked = u8at(lock + static_cast<uintptr_t>(g_l.buff_enable())) != 0;  // no container to test it against
         }
         if (locked) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's buff lock refuses the player");
         const uint8_t req = u8at(lock + static_cast<uintptr_t>(g_l.permission()));
@@ -338,7 +367,7 @@ Verdict decide(const Check& c, uintptr_t world) {
         if (day) {
             if (!e.call_bool || !e.call_bool(g_l.daytime, lock, day, &locked)) return no(0xFFFF, "the daytime lock test");
         } else {
-            locked = u8at(lock + kDaytimeEnable) != 0;
+            locked = u8at(lock + static_cast<uintptr_t>(g_l.daytime_enable())) != 0;
         }
         if (locked) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's daytime lock refuses now");
         // the press tests the toggle lock only for an entity with a ServerToggleState (its own null test skips it)
@@ -494,6 +523,10 @@ bool ensure(std::string* why) {
     for (size_t i = 0; i < kFieldCount; ++i)  // each the running build's own measured value (the qualification above)
         if (!env().constant || !env().constant(kFieldNames[i], &l.f[i]))
             return *why = std::string(kFieldNames[i]) + " did not resolve", refuse(*why);
+    if (!l.fits())
+        return *why = "the measured layout of the press's sequences, lock flags or spark code is not one Kiln can read "
+                      "(ui/entity_check.track_*, event_*, buff_enable, daytime_enable, spark_out)",
+               refuse(*why);
     if (!g_tick) {
         if (!env().subscribe_tick || !env().subscribe_tick(&on_server_tick, nullptr))
             return *why = "no server tick for the server's check", refuse(*why);

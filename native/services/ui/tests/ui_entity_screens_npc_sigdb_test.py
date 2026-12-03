@@ -370,7 +370,7 @@ def cases(client, server):
             self.assertEqual(re.findall(r'"([^"]+)"', fields), list(CONSTANTS))
             self.assertIn('{"ui/EntityScreenDispatch", "ui/EntityNpcWindowCallee"}', source)
             self.assertIn('sig_symbol("ui/EntityNpcGate", &l.npc_gate)', source)
-            self.assertIn("npc_npc != kHudNpcCrafting", source)
+            self.assertIn("npc_npc != l.screen[KILN_UI_ENTITY_SCREEN_NPC_CRAFTING]", source)  # kiln.types NpcCrafting
             self.assertIn("npc_hud != l.hud", source)
             self.assertEqual(re.findall(r'\{"(ui/entity_npc\.[a-z_]+)", (0x[0-9a-f]+|\d+)\}', source), [])
             named = set(re.findall(r'"(ui/EntityNpc[A-Za-z]+)"', source))

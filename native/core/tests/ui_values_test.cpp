@@ -105,6 +105,10 @@ bool frames_ok = true;           // kiln.ui hands out its UI tick
 void (*frame_fn)(uint64_t, void*) = nullptr;
 void* frame_user = nullptr;
 size_t writes = 0;
+// kiln.types as every client has it (reset() sets these): keen::HudScreenType by name, and the struct fields kiln.ui's
+// services read ("Type.field" -> offset, size)
+std::map<std::string, int64_t> huds;
+std::map<std::string, std::pair<uint64_t, uint32_t>> type_fields;
 
 KilnOwner owner(const std::string& name) {
     static KilnOwner next = 1;
@@ -251,6 +255,17 @@ void install() {
         return true;
     };
     e.log = [](int, const char* text) { logs.emplace_back(text); };
+    e.hud_value = [](const char* name) -> int64_t {
+        const auto it = huds.find(name);
+        return it == huds.end() ? -1 : it->second;
+    };
+    e.type_field = [](const char* type, const char* field, uint64_t* offset, uint32_t* size) {
+        const auto it = type_fields.find(std::string(type) + "." + field);
+        if (it == type_fields.end()) return false;
+        *offset = it->second.first;
+        *size = it->second.second;
+        return true;
+    };
 }
 void end_frame(uint64_t frame) {
     if (frame_fn) frame_fn(frame, frame_user);
@@ -293,6 +308,12 @@ void reset() {
     pointer_fn = nullptr;
     pointer_user = nullptr;
     cursor_ok = true;
+    huds = {{"Invalid", 0},     {"InGame", 1},           {"FlameAltar", 12},      {"StorageChest", 22},
+            {"StationBasedCrafting", 25}, {"NpcDialog", 26}, {"NpcCrafting", 27}, {"FactoryCrafting", 28}, {"NoUi", 51}};
+    type_fields = {{"keen::ecs::ClientInteractionOffer.isOffered", {0x8, 1}},
+                   {"keen::ecs::InteractionLock.requiredItem", {0x10, 4}},
+                   {"keen::ecs::InteractionLock.requiredPermission", {0x14, 1}},
+                   {"keen::ecs::ClientInteractionLock.itemUsed", {0, 1}}};
     kiln::uivalues::clicks_reset_for_tests();
 }
 }  // namespace fake
@@ -2047,6 +2068,25 @@ void slots_basics() {
           "copy: the right frame number of another session is stale");
 }
 
+// Since 0.2.0-dev.32.14 the ItemSlot result's size is the build's (sigdb ui/slot.resultBytes), not a size of Kiln's: a
+// build with a larger result installs; state bytes that overlap the rect or leave the result refuse.
+void slots_result_from_build() {
+    prime_slots();
+    fake::constants["ui/slot.resultBytes"] = 0x30;
+    fake::constants["ui/slot.hoverCandidate"] = 0x20;
+    const KilnOwner o = fake::owner("mod:slots-result");
+    uint32_t req = 0;
+    KilnUiSlotsFrame fr{};
+    fr.size = sizeof fr;
+    CHECK(T()->copy_slots(o, 0, 0, &fr, nullptr, 0, &req) == KILN_OK && fake::mids.size() == 1 && fake::raws.size() == 2,
+          "slots: a 0x30-byte result with its state at +0x20 (the build's sizes) installs");
+    prime_slots();
+    fake::constants["ui/slot.hoverCandidate"] = 8;  // inside the rect
+    const KilnOwner p = fake::owner("mod:slots-result2");
+    CHECK(T()->copy_slots(p, 0, 0, &fr, nullptr, 0, &req) != KILN_OK || fake::raws.empty(),
+          "slots: state bytes that overlap the rect: refused, nothing hooked");
+}
+
 void slots_budget_and_nesting() {
     prime_slots();
     const KilnOwner o = fake::owner("mod:slots");
@@ -3105,6 +3145,7 @@ int main() {
     changes_eviction_and_faults();
     changes_from_the_bars();
     slots_basics();
+    slots_result_from_build();
     slots_budget_and_nesting();
     slots_holders();
     slots_chest_server_entity();

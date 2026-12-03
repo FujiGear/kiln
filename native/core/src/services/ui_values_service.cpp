@@ -800,6 +800,9 @@ void wire() {
     e.hud_value = [](const char* name) -> int64_t {
         return kiln::game_enum::value(kiln::game_enum::types(api()), "keen::HudScreenType", name);
     };
+    e.type_field = [](const char* type, const char* field, uint64_t* offset, uint32_t* size) {
+        return kiln::game_enum::field(kiln::game_enum::types(api()), type, field, offset, size);
+    };
     e.call_map_toggle = &call_map_toggle;
     e.call_map_done = &call_map_done;
     e.call_map_focus = &call_map_focus;

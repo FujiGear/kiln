@@ -191,7 +191,7 @@
             "symbol": "ui/GemForgeMenu",
             "size": 8192
           },
-          "pattern": "4C 8B 8B E0 02 00 00 4C 8B C6 48 8B 47 10 48 89 85 ?? ?? ?? ?? 4D 85 C9 74 ?? 48 8B 93 D8 02 00 00 44 0F B6 95 ?? ?? ?? ?? 90 39 02 75 ?? 44 38 52 04 74 ?? 49 FF C0 48 83 C2 48 4D 3B C1 72 ?? EB ?? 0F 10 02 0F 29 45 {ui/gemforge.selectedView:d8} 0F 10 4A 10 8B 4D ?? 0F 29 4D ?? 0F 10 42 20 0F 29 45 ?? 0F 10 4A 30 0F 29 4D ?? F2 0F 10 42 40 F2 0F 11 45 ?? 48 8B 05 {ui/UiApp:rel32}",
+          "pattern": "4C 8B 8B E0 02 00 00 4C 8B C6 48 8B 47 10 48 89 85 ?? ?? ?? ?? 4D 85 C9 74 ?? 48 8B 93 D8 02 00 00 44 0F B6 95 ?? ?? ?? ?? 90 39 02 75 ?? 44 38 52 04 74 ?? 49 FF C0 48 83 C2 48 4D 3B C1 72 ?? EB ?? 0F 10 02 0F 29 45 {ui/gemforge.selectedView:d8} 0F 10 4A 10 8B 4D ?? 0F 29 4D ?? 0F 10 42 20 0F 29 45 ?? 0F 10 4A 30 0F 29 4D ?? F2 0F 10 42 40 F2 0F 11 45 {ui/gemforge.selectedViewLast:d8} 48 8B 05 {ui/UiApp:rel32}",
           "offset": 110
         }
       ]
@@ -287,6 +287,10 @@
     "ui/gemforge.selectedView": {
       "comment": "the selected view's frame slot in ui/GemForgeMenu, rbp-relative: the raw disp8 of movaps [rbp+slot] (ui/GemForgeSelectResolve) and lea r9, [rbp+slot] (@ui/GemForgeActions.call); both must agree. 0xe0 (rbp-0x20) on client 26430625, 0xf0 (rbp-0x10) since client 27054636",
       "min_votes": 2
+    },
+    "ui/gemforge.selectedViewLast": {
+      "comment": "since 0.2.0-dev.32.14: the frame slot the resolve loop's view copy stores the view's last qword to (movsd [rbp+slot], ui/GemForgeSelectResolve, right before the hook), a raw disp8: kiln.ui.values holds ui.gemforge.sources unless it is ui/gemforge.selectedView + ui/view.stride - 8 (the whole view is in the frame when the hook runs). 0x20 (rbp+0x20) on client 26430625, 0x30 since client 27054636",
+      "min_votes": 1
     }
   },
   "features": {
@@ -373,6 +377,7 @@
       "constants": [
         "ui/gemforge.selected",
         "ui/gemforge.selectedView",
+        "ui/gemforge.selectedViewLast",
         "ui/gemforge.arrayData",
         "ui/gemforge.arrayCount",
         "ui/view.stride",

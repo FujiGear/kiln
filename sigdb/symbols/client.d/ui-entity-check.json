@@ -55,6 +55,8 @@
         "ui/EntityCheckCandidateCallee",
         "ui/EntityCheckGeometryExit",
         "ui/EntityCheckSequence",
+        "ui/EntityCheckSpark",
+        "ui/EntityCheckEventWalk",
         "ui/EntityCheckOpenHud"
       ],
       "constants": [
@@ -72,6 +74,13 @@
         "ui/entity_check.lock_success",
         "ui/entity_check.seq_tracks",
         "ui/entity_check.seq_count",
+        "ui/entity_check.buff_enable",
+        "ui/entity_check.daytime_enable",
+        "ui/entity_check.spark_out",
+        "ui/entity_check.track_stride",
+        "ui/entity_check.track_event_count",
+        "ui/entity_check.event_payload",
+        "ui/entity_check.event_stride",
         "ui/entity_check.open_hud",
         "ui/entity_check.open_hud_screen"
       ],
@@ -97,6 +106,13 @@
               "ui/entity_check.lock_success": 224,
               "ui/entity_check.seq_tracks": 16,
               "ui/entity_check.seq_count": 20,
+              "ui/entity_check.buff_enable": 100,
+              "ui/entity_check.daytime_enable": 160,
+              "ui/entity_check.spark_out": 30,
+              "ui/entity_check.track_stride": 72,
+              "ui/entity_check.track_event_count": 4,
+              "ui/entity_check.event_payload": 4,
+              "ui/entity_check.event_stride": 12,
               "ui/entity_check.open_hud": 821206529,
               "ui/entity_check.open_hud_screen": 96
             }
@@ -119,6 +135,13 @@
               "ui/entity_check.lock_success": 224,
               "ui/entity_check.seq_tracks": 16,
               "ui/entity_check.seq_count": 20,
+              "ui/entity_check.buff_enable": 100,
+              "ui/entity_check.daytime_enable": 160,
+              "ui/entity_check.spark_out": 30,
+              "ui/entity_check.track_stride": 72,
+              "ui/entity_check.track_event_count": 4,
+              "ui/entity_check.event_payload": 4,
+              "ui/entity_check.event_stride": 12,
               "ui/entity_check.open_hud": 821206529,
               "ui/entity_check.open_hud_screen": 96
             }
@@ -141,6 +164,13 @@
               "ui/entity_check.lock_success": 224,
               "ui/entity_check.seq_tracks": 16,
               "ui/entity_check.seq_count": 20,
+              "ui/entity_check.buff_enable": 100,
+              "ui/entity_check.daytime_enable": 160,
+              "ui/entity_check.spark_out": 30,
+              "ui/entity_check.track_stride": 72,
+              "ui/entity_check.track_event_count": 4,
+              "ui/entity_check.event_payload": 4,
+              "ui/entity_check.event_stride": 12,
               "ui/entity_check.open_hud": 821206529,
               "ui/entity_check.open_hud_screen": 96
             }
@@ -163,6 +193,13 @@
               "ui/entity_check.lock_success": 224,
               "ui/entity_check.seq_tracks": 16,
               "ui/entity_check.seq_count": 20,
+              "ui/entity_check.buff_enable": 100,
+              "ui/entity_check.daytime_enable": 160,
+              "ui/entity_check.spark_out": 30,
+              "ui/entity_check.track_stride": 72,
+              "ui/entity_check.track_event_count": 4,
+              "ui/entity_check.event_payload": 4,
+              "ui/entity_check.event_stride": 12,
               "ui/entity_check.open_hud": 821206529,
               "ui/entity_check.open_hud_screen": 96
             }

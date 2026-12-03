@@ -56,6 +56,10 @@ line"):
   its banners over one a frame while there is room (the game would drop one pushed into a full ring) and keeps up to eight
   waiting. A banner waits while a menu is open, like a line. While any centre message shows, the game holds its item
   pickup rows (as it does for its own banners), so a run of banners holds them that much longer.
+  Since 0.2.0-dev.32.14 the centre entry's layout (where its new flag, its two texts and its sound sit, and its size) comes
+  from the build: sigdb reads each field's offset from the game's own centre-message drawer (`@ui/CenterDraw*`), so a
+  build that moves them moves Kiln's entry with it, and one whose drawer is not found keeps `ui.hud.banner` off (lines
+  stay on).
 
 The game draws both in its own style: `kind`'s colour does not apply. Where the player's game cannot draw them, the
 notice is Kiln's toast at `TopCenter`:

@@ -71,8 +71,15 @@ std::atomic<uint32_t> g_src_unknown{0};  // rows dropped: an item the client's c
 SrcGridFn g_src_grid_next = nullptr;
 thread_local std::vector<uint8_t> t_src_buf;
 // Set before the hooks are published (g_src_active's release), read by them: the selected view's frame slot (rbp-
-// relative) and its item's offset in it (sigdb ui/gemforge.selectedView, ui/view.item).
+// relative, sigdb ui/gemforge.selectedView), the selected key's place in the forge's state (ui/gemforge.selected) and
+// the view's fields Kiln reads and writes (ui/view.*). Since 0.2.0-dev.32.14 every offset is the build's: sigdb's
+// (ui.gemforge.sources lists each), never a number of Kiln's; one that does not fit the view or the key holds the
+// feature (src_install_locked).
 int64_t g_src_view = 0, g_src_view_item = 0;
+struct SrcLayout {
+    int64_t selected = 0, page = 0, slot = 0, item = 0, count = 0, pide = 0, level = 0, rarity = 0;
+};
+SrcLayout g_srcl;
 // The call shape: the material the UiAvailableCount call before a price test was asked about (its mid hook), for the
 // hook at that call's return on the same thread; taken once.
 struct SrcCounted {
@@ -95,18 +102,32 @@ bool src_payer_valid(const KilnUiGemForgePayer& p) {
     return p.size >= sizeof(KilnUiGemForgePayer) && p.group != 0 && p.item != 0 && !p.reserved[0] && !p.reserved[1];
 }
 
-// The view the game would hold for the gem in that slot: key {page, slot}, item, count 1, item entity, level, rarity.
+// The view the game would hold for the gem in that slot: key {page, slot}, item, count 1, item entity, level, rarity,
+// each at the build's offset (g_srcl).
 SrcView src_view_of(const KilnUiGemForgeSource& r) {
     SrcView v{};
-    std::memcpy(v.data() + 0x00, &r.page, 4);
-    v[0x04] = r.slot;
-    std::memcpy(v.data() + 0x08, &r.item, 4);
+    const SrcLayout& l = g_srcl;
+    std::memcpy(v.data() + l.page, &r.page, sizeof r.page);
+    v[static_cast<size_t>(l.slot)] = r.slot;
+    std::memcpy(v.data() + l.item, &r.item, sizeof r.item);
     const uint32_t one = 1;
-    std::memcpy(v.data() + 0x10, &one, 4);
-    std::memcpy(v.data() + 0x14, &r.pide, 4);
-    std::memcpy(v.data() + 0x24, &r.level, 4);
-    v[0x2c] = r.rarity;
+    std::memcpy(v.data() + l.count, &one, sizeof one);
+    std::memcpy(v.data() + l.pide, &r.pide, sizeof r.pide);
+    std::memcpy(v.data() + l.level, &r.level, sizeof r.level);
+    v[static_cast<size_t>(l.rarity)] = r.rarity;
     return v;
+}
+// A view's key, {page, slot} at the build's offsets: the same in the player's views and Kiln's.
+bool src_same_key(const uint8_t* a, const uint8_t* b) {
+    const SrcLayout& l = g_srcl;
+    return std::memcmp(a + l.page, b + l.page, sizeof(uint32_t)) == 0 && a[l.slot] == b[l.slot];
+}
+// The selected key in the forge's state (state + ui/gemforge.selected: a clicked row's InventorySlotId, the view's own
+// first fields): its page and slot at the view's offsets.
+bool src_selected_key(uintptr_t state, uint32_t* page, uint8_t* slot) {
+    const uintptr_t key = state + static_cast<uintptr_t>(g_srcl.selected);
+    return env().read(page, key + static_cast<uintptr_t>(g_srcl.page), sizeof *page) &&
+           env().read(slot, key + static_cast<uintptr_t>(g_srcl.slot), sizeof *slot);
 }
 
 // Lock held: the rows are of this client world and live; drops them otherwise. The live rows' count.
@@ -156,7 +177,7 @@ void* src_grid_array(void* header, uint64_t* mine) {
     uint64_t n = count;
     for (const SrcView& v : extra) {
         bool dup = false;  // the player's own list holds this key already: never twice
-        for (uint64_t i = 0; i < count && !dup; ++i) dup = std::memcmp(buf.data() + i * kViewBytes, v.data(), 5) == 0;
+        for (uint64_t i = 0; i < count && !dup; ++i) dup = src_same_key(buf.data() + i * kViewBytes, v.data());
         if (dup) continue;
         std::memcpy(buf.data() + n * kViewBytes, v.data(), kViewBytes);
         ++n;
@@ -183,16 +204,16 @@ void hk_src_grid(void* state, void* header, void* rect, void* actions, float low
     g_src_grid_next(state, use, rect, actions, lower, weapons);
 }
 
-// The selected-row resolve: the key at state+0x10 found no view in the player's model (item 0 in the frame's selected
-// view, rbp + g_src_view).
+// The selected-row resolve: the selected key (rdi = state) found no view in the player's model (item 0 in the frame's
+// selected view, rbp + g_src_view).
 void KILN_CALL on_resolve(KilnRegisters* r, void*) {
     if (!r || !g_src_active.load(std::memory_order_acquire) || !g_src_live.load(std::memory_order_acquire)) return;
-    uint64_t key = 0;
-    uint32_t item = 0;
+    uint32_t page = 0, item = 0;
+    uint8_t slot = 0;
     const uintptr_t view = r->rbp + static_cast<uintptr_t>(g_src_view);
-    if (!env().read(&key, r->rdi + 0x10, 8) || !env().read(&item, view + static_cast<uintptr_t>(g_src_view_item), 4) || item != 0) return;
-    const auto page = static_cast<uint32_t>(key);
-    const auto slot = static_cast<uint8_t>(key >> 32);
+    if (!src_selected_key(r->rdi, &page, &slot) ||
+        !env().read(&item, view + static_cast<uintptr_t>(g_src_view_item), 4) || item != 0)
+        return;
     KilnUiGemForgeSource row{};
     if (!page || !src_find_row(page, slot, &row)) return;
     const SrcView v = src_view_of(row);
@@ -201,16 +222,17 @@ void KILN_CALL on_resolve(KilnRegisters* r, void*) {
     g_resolved.fetch_add(1, std::memory_order_relaxed);
 }
 
-// One price test of the selected row (state = the action panel's r13, the selected key at +0x10): `game` is what the
+// One price test of the selected row (state = the action panel's r13, the selected key in it): `game` is what the
 // game counted of `material`. True with *have when an offer's payer group answers it. The game's count is the player's
 // own pages on client 26430625 (`counted` false): a "player first" group adds it. Since client 27054636 (`counted`) it
 // is UiAvailableCount's, the bag plus, in a base, the base's Magic chests, the very containers a "player first" group
 // (PlayerThenBaseStorage) pays from after the player: that group shows the greater of the two, never both added.
 bool src_price(uintptr_t state, uint32_t material, uint32_t game, bool counted, uint32_t* have) {
-    uint64_t key = 0;
-    if (!env().read(&key, state + 0x10, 8)) return false;
+    uint32_t page = 0;
+    uint8_t slot = 0;
+    if (!src_selected_key(state, &page, &slot)) return false;
     KilnUiGemForgeSource row{};
-    if (!src_find_row(static_cast<uint32_t>(key), static_cast<uint8_t>(key >> 32), &row) || !row.group) return false;
+    if (!src_find_row(page, slot, &row) || !row.group) return false;
     SrcBook& s = src_book();
     std::lock_guard lk(s.mu);
     for (const auto& [owner, p] : s.payers)
@@ -249,28 +271,19 @@ void KILN_CALL on_price_counted(KilnRegisters* r, void*) {
     if (src_price(r->r13, c.material, static_cast<uint32_t>(r->rax), true, &have)) r->rax = have;
 }
 
-// The measured instruction bytes at each site (client 26430625): a site that differs (another build, another detour)
-// leaves the feature off. The price tests' entries apply to client 26430625's shape only; the call shape is proven
-// against the exe file instead (src_calls_avail, src_counted_live).
-struct SrcSite {
-    const char* symbol;
-    std::array<uint8_t, 12> bytes;
-    size_t n;
-};
-const SrcSite kSrcSites[] = {
-    {"ui/GemForgeSelectResolve", {0x48, 0x8B, 0x05}, 3},  // mov rax, [rip+UiApp] (the meeting point)
-    {"ui/GemForgeAffordSlot", {0x41, 0x3B, 0xF7, 0x0F, 0x93, 0x44, 0x24, 0x51}, 8},                  // cmp esi,r15d; setae [rsp+0x51]
-    {"ui/GemForgeAffordUpgrade", {0x45, 0x3B, 0x66, 0x08, 0x73, 0x09, 0x41, 0x3B, 0xF7, 0x72, 0x04}, 11},  // cmp r12d,[r14+8]; jae; cmp esi,r15d; jb
-};
-// The resolve loop's view copy right before the meeting point: movsd xmm0, [rdx+0x40]; movsd [rbp+disp8], xmm0, the
-// view's last qword into the frame's selected view (the bytes the mid hook relies on). The disp8 that follows is the
-// build's: the captured slot + 0x40 (rbp+0x20 on client 26430625, rbp+0x30 since 27054636), checked in
-// src_install_locked.
-constexpr uint8_t kSrcResolveTail[] = {0xF2, 0x0F, 0x10, 0x42, 0x40, 0xF2, 0x0F, 0x11, 0x45};
-
-bool src_site_ok(uintptr_t at, const uint8_t* want, size_t n) {
-    uint8_t got[16]{};
-    return at && n <= sizeof got && env().read && env().read(got, at, n) && std::memcmp(got, want, n) == 0;
+// The instructions each mid hook relies on are pinned by its sigdb pattern in the exe file (since 0.2.0-dev.32.14 no
+// byte of them is compiled into Kiln): the resolve's meeting point (mov rax, [rip+UiApp]) with the view copy's last
+// movsd before it, and on client 26430625's shape the price tests (cmp esi, r15d; setae / cmp r12d, [r14+8]; jae;
+// cmp esi, r15d; jb). Here the live code over each site must still be the file's: another module's detour there
+// leaves the feature off. Which shape a build has is the exe file's: a call rel32 right before both price tests (the
+// shape since client 27054636, proven to call UiAvailableCount: src_after_call, src_calls_avail, src_counted_live) or
+// none (client 26430625's, whose register contract sigdb's find[0] pattern pins).
+// kiln-game-value: not a game value: comparison windows (the bytes the 0.2.0-dev.29.15 check compared at each site)
+constexpr size_t kResolveBefore = 10, kResolveAt = 3, kSlotAt = 8, kUpgradeAt = 11;
+bool src_live_is_file(uintptr_t at, size_t n) {
+    uint8_t file[16]{}, live[16]{};
+    return at && n <= sizeof file && env().file_bytes && env().read && env().file_bytes(at, file, n) &&
+           env().read(live, at, n) && std::memcmp(file, live, n) == 0;
 }
 
 // The call shape (client 27054636 on): the exe file holds a call rel32 of `avail` (stations/client.UiAvailableCount)
@@ -286,6 +299,14 @@ bool src_calls_avail(uintptr_t at, uintptr_t avail) {
     int32_t rel = 0;
     std::memcpy(&rel, call + 1, sizeof rel);
     return static_cast<uintptr_t>(static_cast<intptr_t>(at) + rel) == avail;
+}
+// Whether the exe file has a call rel32 right before `at` (the shape since client 27054636; client 26430625's price tests
+// follow no call). False: the file's bytes are not at hand.
+bool src_after_call(uintptr_t at, bool* yes) {
+    uint8_t op = 0;
+    if (!at || at < kCallLen || !env().file_bytes || !env().file_bytes(at - kCallLen, &op, 1)) return false;
+    *yes = op == kCallRel32;
+    return true;
 }
 // ... and the live call and the test after it are the file's (no other module's detour or redirect there). The window
 // covers the call and the instructions sigdb's pattern pins after it (both tests are under 12 bytes).
@@ -315,37 +336,51 @@ bool src_install_locked(SrcBook& s) {
     if (resolve <= menu || resolve - menu >= 8192 || slot <= actions || slot - actions >= 2400 || upgrade <= actions ||
         upgrade - actions >= 2400)
         return src_off_locked(s, "a Gem Forge site is outside its function"), false;
-    int64_t stride = 0, selected = 0, view = 0, view_item = 0;
+    // the view and the selection, each the build's (sigdb ui/view.*, ui/gemforge.selected): every field inside the view
+    // Kiln copies, the key's page and slot inside the key the selection holds (the view's first fields, before item)
+    int64_t stride = 0, view = 0, last = 0;
+    SrcLayout l;
+    const auto fits = [](int64_t at, int64_t width, int64_t size) { return at >= 0 && at <= size - width; };
     if (!sig_constant("ui/view.stride", &stride) || stride != static_cast<int64_t>(kViewBytes) ||
-        !sig_constant("ui/gemforge.selected", &selected) || selected != 0x10 ||
-        !sig_constant("ui/view.item", &view_item) || view_item < 0 || view_item + 4 > stride)
+        !sig_constant("ui/gemforge.selected", &l.selected) || !sig_constant("ui/view.inventoryPage", &l.page) ||
+        !sig_constant("ui/view.slotIndex", &l.slot) || !sig_constant("ui/view.item", &l.item) ||
+        !sig_constant("ui/view.count", &l.count) || !sig_constant("ui/view.pide", &l.pide) ||
+        !sig_constant("ui/view.level", &l.level) || !sig_constant("ui/view.rarity", &l.rarity) ||
+        !fits(l.selected, sizeof(uint64_t), INT8_MAX + 1) || !fits(l.page, sizeof(uint32_t), l.item) ||
+        !fits(l.slot, sizeof(uint8_t), l.item) || !fits(l.item, sizeof(uint32_t), stride) ||
+        !fits(l.count, sizeof(uint32_t), stride) || !fits(l.pide, sizeof(uint32_t), stride) ||
+        !fits(l.level, sizeof(uint32_t), stride) || !fits(l.rarity, sizeof(uint8_t), stride))
         return src_off_locked(s, "the Gem Forge's view or selection layout changed"), false;
-    // the selected view's frame slot: sigdb captures the raw disp8 (it has no signed 8-bit capture), as
-    // ui_entity_check.cpp's iterator block
-    if (!sig_constant("ui/gemforge.selectedView", &view) || view < 0 || view > 0xff)
+    // the selected view's frame slot and the view copy's last store before the hook: sigdb captures the raw disp8s
+    // (it has no signed 8-bit capture), as ui_entity_check.cpp's iterator block
+    if (!sig_constant("ui/gemforge.selectedView", &view) || view < 0 || view > UINT8_MAX ||
+        !sig_constant("ui/gemforge.selectedViewLast", &last) || last < 0 || last > UINT8_MAX)
         return src_off_locked(s, "the Gem Forge's selected view slot was not captured on this build"), false;
     view = static_cast<int8_t>(static_cast<uint8_t>(view));
     // the price tests' shape: both right after a call of UiAvailableCount in the exe file (client 27054636 on), or
     // neither (client 26430625's measured instructions)
-    const bool have_avail = sig_symbol("stations/client.UiAvailableCount", &avail);
-    const bool slot_call = have_avail && src_calls_avail(slot, avail), upgrade_call = have_avail && src_calls_avail(upgrade, avail);
-    if (slot_call != upgrade_call)
+    bool slot_after = false, upgrade_after = false;
+    if (!src_after_call(slot, &slot_after) || !src_after_call(upgrade, &upgrade_after))
+        return src_off_locked(s, "a Gem Forge site's bytes are not the exe file's (another hook, or no exe file to compare with)"), false;
+    if (slot_after != upgrade_after)
         return src_off_locked(s, "the Gem Forge's two price tests are not of one shape (one follows a count call)"), false;
-    const bool counted = slot_call;
-    const uintptr_t at[] = {resolve, slot, upgrade};
-    for (size_t i = 0; i < (counted ? 1 : std::size(kSrcSites)); ++i)
-        if (!src_site_ok(at[i], kSrcSites[i].bytes.data(), kSrcSites[i].n))
-            return src_off_locked(s, "a Gem Forge site's bytes are not the measured instructions (another build or another hook)"), false;
+    const bool have_avail = sig_symbol("stations/client.UiAvailableCount", &avail);
+    const bool counted = slot_after;
+    if (counted && (!have_avail || !src_calls_avail(slot, avail) || !src_calls_avail(upgrade, avail)))
+        return src_off_locked(s, "the Gem Forge's price tests follow a call that is not UiAvailableCount (or it did not "
+                                 "resolve)"), false;
+    if (!src_live_is_file(resolve - kResolveBefore, kResolveBefore + kResolveAt) ||
+        (!counted && (!src_live_is_file(slot, kSlotAt) || !src_live_is_file(upgrade, kUpgradeAt))))
+        return src_off_locked(s, "a Gem Forge site's bytes are not the exe file's (another hook, or no exe file to compare with)"), false;
     if (counted && (!src_counted_live(slot) || !src_counted_live(upgrade)))
         return src_off_locked(s, "a Gem Forge price test's count call or test is not the exe file's (another hook or a redirect)"), false;
-    // the copy's last movsd stores the view's last qword (its source displacement, the tail's byte after 42) at the
-    // captured slot plus that displacement
-    const uint8_t last = static_cast<uint8_t>(view + kSrcResolveTail[4]);
-    if (!src_site_ok(resolve - sizeof kSrcResolveTail - 1, kSrcResolveTail, sizeof kSrcResolveTail) ||
-        !src_site_ok(resolve - 1, &last, 1))
+    // the copy's last movsd stores the view's last qword (sigdb's pattern pins its source, the view's last qword) at the
+    // captured slot plus that qword's offset: the whole view is in the frame when the hook runs
+    if (static_cast<int8_t>(static_cast<uint8_t>(last)) != view + stride - static_cast<int64_t>(sizeof(uint64_t)))
         return src_off_locked(s, "the selected-row resolve before the hook is not the measured copy"), false;
     g_src_view = view;
-    g_src_view_item = view_item;
+    g_src_view_item = l.item;
+    g_srcl = l;
     // The grid's entry: untouched by anyone (sigdb's fingerprint, file bytes), or already Kiln's own (the GEMS snapshot).
     if (!gemforge_grid_hooked() && (!env().gemforge_abi || !env().gemforge_abi()))
         return src_off_locked(s, "the GEMS grid's entry is not the measured function (another build or another hook)"), false;
@@ -473,6 +508,7 @@ void sources_reset_for_tests() {
     g_src_unknown = 0;
     g_src_grid_next = nullptr;
     g_src_view = g_src_view_item = 0;
+    g_srcl = {};
     t_src_counted = {};
 }
 

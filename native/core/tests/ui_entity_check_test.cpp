@@ -44,7 +44,10 @@ constexpr const char* kClient = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1
 constexpr const char* kClientNew = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c";  // 27054636
 // What sigdb resolves on each measured build (ui_entity_check_sigdb_test.py checks these against the exes): the query
 // update's player slot, permission byte and iterator block (the raw disp8 of lea rdx,[rbp+block]) moved in 27054986
-// (and client 27054636, which carries its code).
+// (and client 27054636, which carries its code). Since 0.2.0-dev.32.14 the lock helpers' enable flags, the candidate
+// test's spark code and the sequence's track and event layout are sigdb's too (the same on every measured build);
+// `g_moved` stands in for a build measured with other values (ec_moved).
+std::map<std::string, int64_t> g_moved;
 std::map<std::string, int64_t> measured_on(const std::string& build) {
     std::map<std::string, int64_t> v = {
         {"ui/entity_check.player", 0xf90},       {"ui/entity_check.perm", 0xf88},
@@ -53,7 +56,11 @@ std::map<std::string, int64_t> measured_on(const std::string& build) {
         {"ui/entity_check.lock_item", 0x10},     {"ui/entity_check.dyn_used", 0x1},
         {"ui/entity_check.lock_permission", 0x14}, {"ui/entity_check.toggle_extinguished", 0x10},
         {"ui/entity_check.lock_water", 0x19},    {"ui/entity_check.lock_success", 0xe0},
-        {"ui/entity_check.seq_tracks", 0x10},    {"ui/entity_check.seq_count", 0x14}};
+        {"ui/entity_check.seq_tracks", 0x10},    {"ui/entity_check.seq_count", 0x14},
+        {"ui/entity_check.buff_enable", 0x64},   {"ui/entity_check.daytime_enable", 0xa0},
+        {"ui/entity_check.spark_out", 0x1e},     {"ui/entity_check.track_stride", 0x48},
+        {"ui/entity_check.track_event_count", 4}, {"ui/entity_check.event_payload", 4},
+        {"ui/entity_check.event_stride", 12}};
     if (build == kServerNew || build == kClientNew) {
         v["ui/entity_check.player"] = 0xf98;
         v["ui/entity_check.block"] = 0xe0;
@@ -62,6 +69,7 @@ std::map<std::string, int64_t> measured_on(const std::string& build) {
         v["ui/entity_check.open_hud"] = 0x30f29e01;
         v["ui/entity_check.open_hud_screen"] = 0x60;
     }
+    for (const auto& [k, x] : g_moved) v[k] = x;
     return v;
 }
 constexpr uint32_t CHEST = KILN_UI_ENTITY_SCREEN_STORAGE_CHEST, FACTORY = KILN_UI_ENTITY_SCREEN_FACTORY,
@@ -141,6 +149,14 @@ uint32_t fnv16(const uint8_t* g) {
     return h;
 }
 
+// The fake game's own layout of what ui.entity_check reads (measured_on's values unless a test moves them).
+struct GameLayout {
+    size_t track = 0x48, event = 12, count = 4, payload = 4;  // track stride, event stride, a track's count, payload
+    size_t buff = 0x64, daytime = 0xa0;                        // the lock helpers' enable flags
+    uint8_t spark = 0x1e;                                      // the candidate test's spark refusal
+};
+GameLayout gl;
+
 // A sequence in the game's layout: +0x10 self-relative tracks, +0x14 count; a track (0x48) +0 self-relative events,
 // +4 count; an event (12) +0 type, +4 self-relative payload; an OpenHudScreen payload has its screen at +0x60.
 void make_sequence(uint32_t id, std::vector<std::vector<int>> tracks) {
@@ -151,14 +167,14 @@ void make_sequence(uint32_t id, std::vector<std::vector<int>> tracks) {
     put32(0x14, static_cast<uint32_t>(tracks.size()));
     size_t ev = events0, pay = payload0;
     for (size_t k = 0; k < tracks.size(); ++k) {
-        const size_t t = track0 + k * 0x48;
+        const size_t t = track0 + k * gl.track;
         put32(t, static_cast<uint32_t>(ev - t));
-        put32(t + 4, static_cast<uint32_t>(tracks[k].size()));
+        put32(t + gl.count, static_cast<uint32_t>(tracks[k].size()));
         for (int screen : tracks[k]) {
             put32(ev, screen >= 0 ? 0x30f29e01u : 0x12345678u);  // another event type when < 0
-            put32(ev + 4, static_cast<uint32_t>(pay - (ev + 4)));
+            put32(ev + gl.payload, static_cast<uint32_t>(pay - (ev + gl.payload)));
             b[pay + 0x60] = static_cast<uint8_t>(screen >= 0 ? screen : 99);
-            ev += 12;
+            ev += gl.event;
             pay += 0x80;
         }
     }
@@ -282,7 +298,7 @@ void wire_fakes() {
         const auto it = rules.find(target);
         const Rules r = it == rules.end() ? Rules::Pass : it->second;
         if (r == Rules::Spark) {
-            out[0] = 0x1e;
+            out[0] = gl.spark;
             return true;
         }
         if (r == Rules::Refuse) {
@@ -299,8 +315,8 @@ void wire_fakes() {
     };
     e.call_bool = [](uintptr_t fn, uintptr_t a, uintptr_t b, bool* out) {
         const uint8_t* lock = reinterpret_cast<const uint8_t*>(a);
-        if (fn == BUFF) *out = lock[0x64] && buff_locked && b;
-        else if (fn == DAY) *out = lock[0xa0] && day_locked && b;
+        if (fn == BUFF) *out = lock[gl.buff] && buff_locked && b;
+        else if (fn == DAY) *out = lock[gl.daytime] && day_locked && b;
         // as the game's helper (C 0x2a64d0): mode 0 locks while on, mode 1 while off, another mode never
         else if (fn == TOGGLE) *out = lock[0x3c] && (lock[0x40] == 0 ? b != 0 : lock[0x40] == 1 && b == 0);
         else return false;
@@ -345,6 +361,8 @@ void setup() {
                {"ui/EntityCheckDaytimeLockCall", DAY}, {"ui/EntityCheckPermissionsCall", PERMS},
                {"ui/EntityCheckGuidToSeqCall", GUID}, {"ui/EntityCheckCandidateCallee", CAND},
                {"ui/EntityCheckGeometryExit", REFUSAL}};
+    g_moved.clear();
+    gl = GameLayout{};
     constants = measured_on(kServer);
     player_slot = 0xf90;
     mids.clear();
@@ -843,6 +861,117 @@ void ec_wait_fault_delivery() {
 }
 }  // namespace
 
+// A build measured with another layout (0.2.0-dev.32.14): the lock helpers' enable flags, the spark code and the
+// sequence's track and event layout are each the build's own sigdb value, never a number compiled into Kiln.
+void ec_moved() {
+    auto moved_build = [] {
+        setup();
+        g_moved = {{"ui/entity_check.buff_enable", 0x68},    {"ui/entity_check.daytime_enable", 0xa4},
+                   {"ui/entity_check.spark_out", 0x1f},      {"ui/entity_check.track_stride", 0x50},
+                   {"ui/entity_check.track_event_count", 8}, {"ui/entity_check.event_payload", 8},
+                   {"ui/entity_check.event_stride", 16}};
+        gl.buff = 0x68;
+        gl.daytime = 0xa4;
+        gl.spark = 0x1f;
+        gl.track = 0x50;
+        gl.count = 8;
+        gl.payload = 8;
+        gl.event = 16;
+        constants = measured_on(sha);
+        sequences.clear();
+        make_sequence(kSeqChest, {{-1, 22}, {-1}});
+        make_sequence(kSeqFactory, {{28}});
+        make_sequence(kSeqAltar, {{12, -1}});
+    };
+    auto lock_on = [](uint32_t e) {
+        uint8_t* l = tmpl(0xfba1f222u, e, 0x100);
+        comp(0x7cd057a3u, e, 2);
+        return l;
+    };
+    moved_build();
+    CHECK(prepared(), "entity check moved: a build measured with another layout is available");
+    const uint64_t a = ask(owner(1), kChest, CHEST), al = ask(owner(1), kAltar, ALTAR, kOtherPlayer);
+    query(kPlayer);
+    step(kOtherPlayer);
+    const uint64_t f = ask(owner(1), kStation, FACTORY);  // one open check per player: the factory after the chest
+    step();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_WHY_NONE) && ended(f, KILN_UI_ENTITY_SCREEN_WHY_NONE) &&
+              ended(al, KILN_UI_ENTITY_SCREEN_WHY_NONE),
+          "entity check moved: the sequences' tracks (stride 0x50, count +8) and events (stride 16, payload +8) are "
+          "walked in the build's layout (22, 28, 12)");
+    struct Case {
+        const char* name;
+        std::function<void()> make;
+        uint32_t why;
+        const char* part;
+    };
+    const Case cases[] = {
+        {"a buff lock without a container, its flag at +0x68",
+         [=] { lock_on(kChest)[0x68] = 1; comps.erase({0x39b3d879u, kPlayer}); }, KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "buff"},
+        {"a daytime lock without the Daytime singleton, its flag at +0xa4",
+         [=] { lock_on(kChest)[0xa4] = 1; singletons.erase("g38_daytime::Daytime"); }, KILN_UI_ENTITY_SCREEN_WHY_LOCKED,
+         "daytime"},
+        {"the building spark (0x1f on this build)", [] { rules[kChest] = Rules::Spark; },
+         KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "spark"},
+    };
+    for (const auto& c : cases) {
+        moved_build();
+        prepared();
+        c.make();
+        const uint64_t id = ask(owner(1), kChest, CHEST);
+        step();
+        const Got* r = result_of(id);
+        CHECK(ended(id, c.why) && r && std::strstr(r->reason.c_str(), c.part), "entity check moved: %s -> %u ('%s')",
+              c.name, r ? r->why : 0, r ? r->reason.c_str() : "");
+    }
+    // the old flags on the moved build are not the game's: a set byte at +0x64 / +0xa0 locks nothing there
+    moved_build();
+    prepared();
+    {
+        uint8_t* l = lock_on(kChest);
+        l[0x64] = 1;
+        l[0xa0] = 1;
+        comps.erase({0x39b3d879u, kPlayer});
+        singletons.erase("g38_daytime::Daytime");
+    }
+    const uint64_t old = ask(owner(1), kChest, CHEST);
+    step();
+    CHECK(ended(old, KILN_UI_ENTITY_SCREEN_WHY_NONE),
+          "entity check moved: bytes at 0.2.0-dev.32.13's compiled-in flags (+0x64, +0xa0) lock nothing on this build");
+    // a measured layout that cannot be the walk's refuses (the qualification agrees: only the layout check stops it)
+    struct Bad {
+        const char* name;
+        std::map<std::string, int64_t> values;
+    };
+    const Bad bad[] = {
+        {"an event smaller than its payload offset", {{"ui/entity_check.event_payload", 12}}},
+        {"a track smaller than its count", {{"ui/entity_check.track_event_count", 0x48}}},
+        {"no event stride", {{"ui/entity_check.event_stride", 0}}},
+        {"a track stride past the walk's bound", {{"ui/entity_check.track_stride", int64_t{1} << 40}}},
+        {"an event stride past the walk's bound", {{"ui/entity_check.event_stride", 0x1001}}},
+        {"a negative flag", {{"ui/entity_check.buff_enable", -1}}},
+        {"a spark code wider than a byte", {{"ui/entity_check.spark_out", 0x11e}}},
+    };
+    for (const auto& b : bad) {
+        setup();
+        g_moved = b.values;
+        constants = measured_on(sha);
+        const KilnUiEntityCheckStatus s = status_now();
+        CHECK(s.available == 0 && std::strstr(s.reason, "layout") && mids.empty(),
+              "entity check moved: %s -> unavailable ('%s')", b.name, s.reason);
+    }
+    // each new value missing: off, naming it
+    for (const char* n : {"ui/entity_check.buff_enable", "ui/entity_check.daytime_enable", "ui/entity_check.spark_out",
+                          "ui/entity_check.track_stride", "ui/entity_check.track_event_count",
+                          "ui/entity_check.event_payload", "ui/entity_check.event_stride"}) {
+        setup();
+        constants.erase(n);
+        const KilnUiEntityCheckStatus s = status_now();
+        CHECK(s.available == 0 && std::strstr(s.reason, n) && mids.empty(), "entity check moved: no %s -> unavailable",
+              n);
+    }
+}
+
 int main() {
     ec_install();
     ec_unavailable();
@@ -850,6 +979,7 @@ int main() {
     ec_yes();
     ec_builds();
     ec_refusals();
+    ec_moved();
     ec_wait_fault_delivery();
     std::printf("%d passed, %d failed\n", passes, failures);
     return failures ? 1 : 0;

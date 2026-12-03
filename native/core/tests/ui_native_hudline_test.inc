@@ -73,7 +73,8 @@ void setup() {
                        {"ui/xp.textNode", 0x28}, {"ui/xp.textFlags", 0xb0}, {"ui/xp.textSize", 0x9c},
                        {"ui/center.ring", kRing}, {"ui/center.head", kHead}, {"ui/center.tail", kTail},
                        {"ui/center.capacity", 16}, {"ui/center.entryBytes", 0x58}, {"ui/center.doorType", 9},
-                       {"ui/center.doorSound", 0x50}, {"ui/frame.open", 0x14}, {"ui/textline.closed", 0x16},
+                       {"ui/center.doorSound", 0x50}, {"ui/center.new", 4}, {"ui/center.main", 8},
+                       {"ui/center.second", 0x20}, {"ui/center.sound", 0x40}, {"ui/frame.open", 0x14}, {"ui/textline.closed", 0x16},
                        {"ui/text.lastDword", 0x140}, {"ui/frame.lastByte", 0x22}};
     open = {"ui.hud.lines", "ui.hud.banner"};
     fake::rows.insert("ui.hud.lines");
@@ -94,7 +95,9 @@ void setup() {
             ++game_draws;
             *rax = 0;
         } else if (fn == kPush) {
-            pushed.emplace_back(reinterpret_cast<const uint8_t*>(a), reinterpret_cast<const uint8_t*>(a) + 0x58);
+            // the game copies the build's entry (ui/center.entryBytes) from Kiln's buffer
+            const auto n = static_cast<size_t>(fake::constants.count("ui/center.entryBytes") ? fake::constants["ui/center.entryBytes"] : 0);
+            pushed.emplace_back(reinterpret_cast<const uint8_t*>(a), reinterpret_cast<const uint8_t*>(a) + n);
             pauses.push_back(b);
             *rax = 0;
         } else {
@@ -412,6 +415,47 @@ void run() {
         const auto checked = state_now(KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER);
         CHECK(checked.ready == KILN_UI_HUDLINE_BANNER && !mid_at("ui.hudline/LootLogXpDrawCall"),
               "hudline: an absent/odd constructor extent keeps only lines off (%d)", bad);
+    }
+    // Since 0.2.0-dev.32.14 the entry's size and the fields Kiln writes are the build's (the drawers' captures,
+    // ui/center.new, main, second and sound): a build that moved them gets its own entry; one whose fields are missing,
+    // leave the entry or overlap keeps only the banner off.
+    setup();
+    fake::constants["ui/center.entryBytes"] = 0x68;
+    fake::constants["ui/center.new"] = 5;
+    fake::constants["ui/center.main"] = 0x10;
+    fake::constants["ui/center.second"] = 0x28;
+    fake::constants["ui/center.sound"] = 0x50;
+    CHECK(state_now(KILN_UI_HUDLINE_BANNER | KILN_UI_HUDLINE_LINES).ready == (KILN_UI_HUDLINE_BANNER | KILN_UI_HUDLINE_LINES),
+          "hudline (moved entry): both kinds on with the build's entry");
+    T()->post_banner(KilnStr{"moved", 5});
+    frame();
+    CHECK(pushed.size() == 1 && pushed[0].size() == 0x68, "hudline (moved entry): one entry of the build's size pushed");
+    if (pushed.size() == 1 && pushed[0].size() == 0x68) {
+        const uint8_t* e = pushed[0].data();
+        text::GameText main{}, second{};
+        std::memcpy(&main, e + 0x10, sizeof main);
+        std::memcpy(&second, e + 0x28, sizeof second);
+        CHECK(get<uint32_t>(e, 0) == 9 && e[4] == 0 && e[5] == 1 && main.p && std::string(main.p, main.n) == "moved" &&
+                  second.n == 0 && second.fnv == 0xcbf29ce484222325ull && std::memcmp(e + 0x50, cfg + 0x50, 16) == 0 &&
+                  get<uint64_t>(e, 8) == 0,
+              "hudline (moved entry): new, the texts and the sound at the build's offsets, nothing at the old ones");
+    }
+    const char* fields[] = {"ui/center.new", "ui/center.main", "ui/center.second", "ui/center.sound"};
+    for (const char* f : fields) {
+        setup();
+        fake::constants.erase(f);
+        CHECK(state_now(KILN_UI_HUDLINE_BANNER | KILN_UI_HUDLINE_LINES).ready == KILN_UI_HUDLINE_LINES,
+              "hudline: without %s the banner stays off, the lines on", f);
+    }
+    for (int bad = 0; bad < 5; ++bad) {
+        setup();
+        if (bad == 0) fake::constants["ui/center.sound"] = 0x50;        // 16 bytes past a 0x58-byte entry
+        if (bad == 1) fake::constants["ui/center.second"] = 0x10;       // over the main text
+        if (bad == 2) fake::constants["ui/center.new"] = 2;             // inside the type
+        if (bad == 3) fake::constants["ui/center.entryBytes"] = 0x400;  // larger than Kiln's buffer
+        if (bad == 4) fake::constants["ui/center.main"] = -8;
+        CHECK(state_now(KILN_UI_HUDLINE_BANNER | KILN_UI_HUDLINE_LINES).ready == KILN_UI_HUDLINE_LINES && pushed.empty(),
+              "hudline: an entry whose fields do not fit keeps only the banner off (%d)", bad);
     }
     setup();
     fake::client_side = false;

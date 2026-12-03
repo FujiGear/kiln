@@ -82,10 +82,15 @@ struct SourcesFixture {
         fake::symbols["ui/GemForgeAffordSlot"] = slot;
         fake::symbols["ui/GemForgeAffordUpgrade"] = upgrade;
         fake::symbols["stations/client.UiAvailableCount"] = avail;  // resolves on every client (the call shape uses it)
-        fake::constants["ui/view.stride"] = 0x48;
-        fake::constants["ui/view.item"] = 8;
+        // the view's fields as every client has them (sigdb ui/view.*; since 0.2.0-dev.32.14 the sources read them all)
+        const std::pair<const char*, int64_t> view_fields[] = {
+            {"ui/view.stride", 0x48}, {"ui/view.inventoryPage", 0}, {"ui/view.slotIndex", 4}, {"ui/view.item", 8},
+            {"ui/view.count", 0x10},  {"ui/view.pide", 0x14},       {"ui/view.level", 0x24},  {"ui/view.rarity", 0x2c}};
+        for (const auto& [name, at] : view_fields) fake::constants[name] = at;
         fake::constants["ui/gemforge.selected"] = 0x10;
         fake::constants["ui/gemforge.selectedView"] = static_cast<uint8_t>(view);  // the raw disp8 sigdb captures
+        // the view copy's last store before the resolve (sigdb ui/gemforge.selectedViewLast, a raw disp8): slot + 0x40
+        fake::constants["ui/gemforge.selectedViewLast"] = static_cast<uint8_t>(view + 0x40);
         env().gemforge_abi = +[] { return true; };
         // the client's catalog: 110..113 are gems (WeaponGem 15), 200 a sword (Weapons 2), anything else unknown
         env().item_category = +[](uint32_t item, uint8_t* cat) {
@@ -383,6 +388,86 @@ void sources_tests() {
         fake::constants["ui/gemforge.selectedView"] = 0xf0;  // a slot the view copy before the resolve does not fill
         CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
               "sources: a captured view slot the resolve's copy does not fill: off");
+    }
+    {
+        SourcesFixture f;
+        fake::constants.erase("ui/gemforge.selectedViewLast");
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty() &&
+                  !fake::rows_off.empty() && fake::rows_off.back() == "ui.gemforge.sources",
+              "sources: the view copy's last store not captured (sigdb ui/gemforge.selectedViewLast): off, the row reported off");
+    }
+    {
+        SourcesFixture f;
+        fake::constants["ui/gemforge.selectedViewLast"] = 0x28;  // the copy ends one qword short of the captured view
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+              "sources: a captured last store that does not end the view: off");
+    }
+    {
+        SourcesFixture f;
+        src_test::file_ok = false;  // the exe file's code is not at hand (sigdb's live fallback)
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+              "sources: client 26430625's shape: without the exe file's bytes the sites cannot be proven: off");
+    }
+    {
+        // Since 0.2.0-dev.32.14 every offset the hooks read and write is the build's: a build whose selection and view
+        // fields moved (selected key at +0x18, slot at +6, count +0x18, entity +0x1c, level +0x28, rarity +0x30) is
+        // served at its own offsets, never at client 26430625's.
+        SourcesFixture f;
+        fake::constants["ui/gemforge.selected"] = 0x18;
+        fake::constants["ui/view.slotIndex"] = 6;
+        fake::constants["ui/view.count"] = 0x18;
+        fake::constants["ui/view.pide"] = 0x1c;
+        fake::constants["ui/view.level"] = 0x28;
+        fake::constants["ui/view.rarity"] = 0x30;
+        for (size_t i = 0; i < 2; ++i) {  // the game's own two rows at the moved offsets
+            uint8_t* v = f.game.data() + i * 0x48;
+            std::memset(v, 0, 0x48);
+            put(v, 0, uint32_t{0x5000});
+            v[6] = static_cast<uint8_t>(2 + i);
+            put(v, 8, uint32_t(110 + i));
+        }
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 112, 1201, 3), SourcesFixture::row(0x5000, 3, 111, 902, 1)}) == KILN_OK &&
+                  fake::mids.size() == 3,
+              "sources (moved layout): installed with the build's offsets");
+        f.draw();
+        const bool three = src_test::seen.count == 3 && src_test::seen.rows.size() >= 3 * 0x48;
+        const uint8_t* mine = three ? src_test::seen.rows.data() + 2 * 0x48 : nullptr;
+        uint32_t page = 0, item = 0, count = 0, pide = 0, level = 0;
+        if (mine) {
+            std::memcpy(&page, mine, 4);
+            std::memcpy(&item, mine + 8, 4);
+            std::memcpy(&count, mine + 0x18, 4);
+            std::memcpy(&pide, mine + 0x1c, 4);
+            std::memcpy(&level, mine + 0x28, 4);
+        }
+        CHECK(three && page == 0x9001 && mine[6] == 1 && item == 112 && count == 1 && pide == 1201 &&
+                  level == 3 && mine[0x30] == 2 && mine[4] == 0 && mine[0x2c] == 0,
+              "sources (moved layout): the chest row is written at the build's offsets; the player's own key is not added twice");
+        std::memset(f.state, 0, sizeof f.state);
+        std::memset(f.frame, 0xEE, sizeof f.frame);
+        put(f.state, 0x18, uint32_t{0x9001});
+        f.state[0x1e] = 1;
+        put(f.state, 0x10, uint32_t{0x5000});  // the old place: never read
+        f.state[0x14] = 3;
+        put(f.selected(), 8, uint32_t{0});
+        KilnRegisters regs{};
+        regs.rdi = addr(f.state);
+        regs.rbp = addr(f.frame) + 0x40;
+        if (auto fn = f.mid("ui.values/GemForgeSelectResolve")) fn(&regs, nullptr);
+        CHECK(f.selected_u32(8) == 112 && f.selected_u32(0x1c) == 1201 && f.selected()[6] == 1 && regs.rcx == 112,
+              "sources (moved layout): the resolve reads the key at the captured selection and fills the view's own fields");
+    }
+    {
+        SourcesFixture f;
+        fake::constants["ui/view.slotIndex"] = 8;  // a key field at or after the item: not the key the selection holds
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+              "sources: a view key that does not come before the item: off");
+    }
+    {
+        SourcesFixture f;
+        fake::constants["ui/view.rarity"] = 0x48;  // outside the view
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+              "sources: a view field outside the view: off");
     }
     {
         SourcesFixture f;

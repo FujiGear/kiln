@@ -770,6 +770,21 @@ running build**.
 | "Only on the builds we measured" (an exact-SHA or link-stamp list) | The build record: the feature's level, or a hold with its reason (`sigdb/builds/README.md`). A list in the code has to be edited for every game update, and says nothing to the capability table |
 | A byte check on game code (a prologue, an instruction the hook relies on) | The symbol's sigdb pattern. The pattern is what sigport ports; bytes compared in the code are not ported |
 
+Since **0.2.0-dev.32.14** the core's own UI services take their layouts from sigdb as well. `ui.gemforge.sources`
+reads every view and selection offset (`ui/view.*`, `ui/gemforge.selected`, `ui/gemforge.selectedView` and
+`ui/gemforge.selectedViewLast`, the last captured in the hooked resolve's own pattern, so losing it holds that row
+alone) and compares the live code at its hook sites with the exe file's bytes instead of byte strings in the code; the
+inventory slot reads take the slot result's size from `ui/slot.resultBytes`.
+`tools/sigport/tests/test_gemforge.py` (`KILN_GEMFORGE_EXE=<copy>`) checks the values on each client and that a lost
+resolve holds only `ui.gemforge.sources`.
+The centre banner (`ui.hud.banner`) writes its entry at the offsets the game's own drawer reads (`ui/center.new`,
+`main`, `second`, `sound`, captured by the probes `@ui/CenterDraw*`; `tools/sigport/tests/test_xp_line.py`). The
+entity screens take each HUD screen and the client view's fields by name from kiln.types (`keen::HudScreenType`,
+`ClientInteractionOffer.isOffered`, `InteractionLock.requiredItem`/`requiredPermission`,
+`ClientInteractionLock.itemUsed`), and the server's check (`ui.entity_check`) captures the lock flags, the spark code
+and the event walk's layout (`ui/EntityCheckSpark`, `ui/EntityCheckEventWalk`); its track stride, which only an
+addressing mode's scale holds, is a fixed value pinned by `ui/EntityCheckTracks`' pattern.
+
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
 

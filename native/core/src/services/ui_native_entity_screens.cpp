@@ -91,13 +91,18 @@ constexpr const char* kRow = "ui.entity_screens";
 // (clients 26430625 and, since 0.2.0-dev.32.6, 27054636). Matching signatures alone do not qualify another build,
 // whatever the pattern policy.
 constexpr const char* kMergeLabel = "ui.entity_screens/PlayerUiMerge";
-// keen::HudScreenType values (client 26430625; ui_entity_screens_sigdb_test.py decodes 25 and 27 from the HUD
-// dispatcher's switch and 51 from PlayStateUi's check): no HUD screen yet, NoUi (PlayStateUi draws nothing), the two
-// crafting screens.
-constexpr uint8_t kHudNone = 0, kHudNoUi = 51, kHudStationCrafting = 25, kHudNpcCrafting = 27;
-// v2 (ui_entity_screens_v2_sigdb_test.py decodes 22 and 28 from PlayStateUi's jump table and 12 from the altar UI's gate;
-// 1 is InGame: the setter's back, restoring the return screen)
-constexpr uint8_t kHudStorageChest = 22, kHudFactory = 28, kHudFlameAltar = 12, kHudInGame = 1;
+// keen::HudScreenType: the screens are the running build's, by name (kiln.types; since 0.2.0-dev.32.14 no number of
+// Kiln's): NoUi (PlayStateUi draws nothing), the two crafting screens, v2's chest, factory and altar
+// (ui_entity_screens_sigdb_test.py and ui_entity_screens_v2_sigdb_test.py decode each from the game's code and check it
+// is the reflection's value of the name on every client). 0 is the play data's HUD byte before any screen; 1 (InGame) is
+// the setter's back, restoring the return screen (ui/EntityScreenSetter's pattern pins both).
+constexpr uint8_t kHudNone = 0, kHudInGame = 1;
+constexpr const char* kHudNoUiName = "NoUi";
+constexpr const char* kHudNames[] = {nullptr, "NpcCrafting", "StationBasedCrafting", "StorageChest", "FactoryCrafting",
+                                     "FlameAltar"};  // by KILN_UI_ENTITY_SCREEN_* (1..5)
+static_assert(KILN_UI_ENTITY_SCREEN_NPC_CRAFTING == 1 && KILN_UI_ENTITY_SCREEN_STATION_CRAFTING == 2 &&
+              KILN_UI_ENTITY_SCREEN_STORAGE_CHEST == 3 && KILN_UI_ENTITY_SCREEN_FACTORY == 4 &&
+              KILN_UI_ENTITY_SCREEN_FLAME_ALTAR == 5);
 // The play data's fields, as sigdb captures them; a value that is not the running build's measured one (the
 // qualification) refuses (a wrong but readable field cannot be told apart at run time).
 constexpr const char* kFields[] = {"ui/entity_screens.target", "ui/entity_screens.workshop", "ui/entity_screens.hud",
@@ -154,7 +159,16 @@ constexpr Twin kNpcTwins[] = {{"ui/EntityScreenDispatch", "ui/EntityNpcWindowCal
 constexpr uint32_t kViewOffer = 0x8598ad86u;  // keen::ecs::ClientInteractionOffer {verbId, lastAcceptionId, isOffered}
 constexpr uint32_t kViewLockState = 0xf4158d17u;  // keen::ecs::ClientInteractionLock {itemUsed}
 constexpr uint32_t kViewLock = 0xfba1f222u;       // keen::ecs::InteractionLock (template data)
-constexpr int64_t kViewOffered = 0x8, kViewItemUsed = 0x0, kViewLockItem = 0x10, kViewLockPermission = 0x14;
+// The fields the client view reads, the running build's by name (kiln.types; since 0.2.0-dev.32.14), each of the width
+// Kiln reads (a byte, the item id a u32)
+struct ViewField {
+    const char *type, *field;
+    uint32_t size;
+};
+constexpr ViewField kViewOffered{"keen::ecs::ClientInteractionOffer", "isOffered", 1};
+constexpr ViewField kViewLockItem{"keen::ecs::InteractionLock", "requiredItem", 4};
+constexpr ViewField kViewLockPermission{"keen::ecs::InteractionLock", "requiredPermission", 1};
+constexpr ViewField kViewItemUsed{"keen::ecs::ClientInteractionLock", "itemUsed", 1};
 
 struct Layout {
     int64_t target = 0, workshop = 0, hud = 0, entity = 0;
@@ -162,6 +176,9 @@ struct Layout {
     int64_t models = 0, count = 0, stride = 0, row = 0, base_valid = 0, altar_level = 0, altar_base = 0;
     uintptr_t perms = 0;  // v2: the game's PlayerPermissions (the client view)
     bool view_item = false;  // v2: ClientInteractionLock.itemUsed can be read on this build (kViewItemRow)
+    int64_t offered = 0, lock_item = 0, lock_permission = 0, item_used = 0;  // v2: the client view's fields (kiln.types)
+    uint8_t no_ui = 0;           // HudScreenType NoUi (kiln.types)
+    uint8_t screen[6] = {};      // HudScreenType of each kind (kiln.types; 0: that kind is off)
     uintptr_t npc_gate = 0;  // NPC crafting: the NPC window's gate (the hook site)
     uint8_t dialog = 0;      // NPC crafting: HudScreenType NpcDialog as the gate compares it
     uint32_t kinds = 0;  // bit (1u << kind) for each kind available
@@ -227,16 +244,7 @@ uint32_t kinds_now() {
     return k;
 }
 
-uint8_t hud_of(uint32_t kind) {
-    switch (kind) {
-        case KILN_UI_ENTITY_SCREEN_NPC_CRAFTING: return kHudNpcCrafting;
-        case KILN_UI_ENTITY_SCREEN_STATION_CRAFTING: return kHudStationCrafting;
-        case KILN_UI_ENTITY_SCREEN_STORAGE_CHEST: return kHudStorageChest;
-        case KILN_UI_ENTITY_SCREEN_FACTORY: return kHudFactory;
-        case KILN_UI_ENTITY_SCREEN_FLAME_ALTAR: return kHudFlameAltar;
-        default: return 0;
-    }
-}
+uint8_t hud_of(uint32_t kind) { return kind < std::size(g_layout.screen) ? g_layout.screen[kind] : 0; }
 bool v2(uint32_t kind) { return kind >= KILN_UI_ENTITY_SCREEN_STORAGE_CHEST && kind <= KILN_UI_ENTITY_SCREEN_FLAME_ALTAR; }
 
 const char* why_text(uint32_t why) {
@@ -432,13 +440,13 @@ bool client_view(uint32_t target, uint32_t local, uint32_t* why) {
     const uintptr_t w = e.client_world ? e.client_world() : 0;
     const uintptr_t offer = w ? e.component(w, kViewOffer, target) : 0;
     uint8_t offered = 0;
-    if (!offer || !game_read(offer + kViewOffered, &offered) || !offered)
+    if (!offer || !game_read(offer + g_layout.offered, &offered) || !offered)
         return *why = KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, true;
     const uintptr_t lock = e.template_component(w, kViewLock, target);
     if (!lock) return true;
     uint8_t required = 0;
     uint32_t item = 0;
-    if (!game_read(lock + kViewLockPermission, &required) || !game_read(lock + kViewLockItem, &item))
+    if (!game_read(lock + g_layout.lock_permission, &required) || !game_read(lock + g_layout.lock_item, &item))
         return *why = KILN_UI_ENTITY_SCREEN_WHY_LOCKED, true;
     if (required) {
         uint8_t perm = 0;
@@ -450,7 +458,7 @@ bool client_view(uint32_t target, uint32_t local, uint32_t* why) {
         if (!g_layout.view_item) return *why = KILN_UI_ENTITY_SCREEN_WHY_LOCKED, true;  // no client state of the item
         const uintptr_t state = e.component(w, kViewLockState, target);
         uint8_t used = 0;
-        if (!state || !game_read(state + kViewItemUsed, &used) || !used)
+        if (!state || !game_read(state + g_layout.item_used, &used) || !used)
             return *why = KILN_UI_ENTITY_SCREEN_WHY_LOCKED, true;
     }
     return true;
@@ -539,7 +547,7 @@ void merge(uintptr_t play) {
                 g->queue.pop_front();
                 return;
             }
-            if (hud == kHudNone || hud == kHudNoUi) {  // no HUD to open it in: it waits (bounded)
+            if (hud == kHudNone || hud == l.no_ui) {  // no HUD to open it in: it waits (bounded)
                 h.wait_why = KILN_UI_ENTITY_SCREEN_WHY_HUD_HIDDEN;
                 return;
             }
@@ -590,7 +598,7 @@ void merge(uintptr_t play) {
     std::lock_guard lk(g->mu);
     // The NPC window's gate marks the asked NPC screen in the next UI frame. The screen is the game's now: armed even when
     // its request was cancelled or revoked meanwhile (as a cancel after the ask leaves it drawn; review-npc-craft-179).
-    if (screen == kHudNpcCrafting && g->ready >= 0) {
+    if (screen == l.screen[KILN_UI_ENTITY_SCREEN_NPC_CRAFTING] && g->ready >= 0) {
         g->npc_armed = true;
         g->npc_target = want;
         g->npc_session = c.session;
@@ -646,7 +654,8 @@ void npc_gate(uintptr_t play, uintptr_t record) {
     if (!game_read(play + l.hud, &hud) || !game_read(play + l.target, &target)) return;  // no play data (its null state)
     ClientNow c{};
     const bool here = env().client && env().client(&c) && c.local_player && c.session == session;  // not another world's
-    if (here && hud == kHudNpcCrafting && target == want) {
+    if (here && l.screen[KILN_UI_ENTITY_SCREEN_NPC_CRAFTING] && hud == l.screen[KILN_UI_ENTITY_SCREEN_NPC_CRAFTING] &&
+        target == want) {
         const bool mark = game_read(record, &before) && before != l.dialog;  // not from the dialog yet (and readable)
         if (mark && (!env().write || !env().write(record, &l.dialog, sizeof l.dialog))) {
             off(KILN_UI_ENTITY_SCREEN_FAILED, "writing the game's UI record of the previous HUD screen faulted inside "
@@ -777,6 +786,23 @@ bool ensure(std::string* why) {
     for (size_t i = 0; i < std::size(kFields); ++i)  // each its build's measured value (the qualification above)
         if (!sig_constant(kFields[i], fields[i]))
             return *why = std::string(kFields[i]) + " did not resolve", refuse(*why, true);
+    // the HUD screens by name (kiln.types loads after some services: not there yet is no verdict, asked again). A kind
+    // whose screen the build does not name stays off; NoUi (no HUD to open in) every kind needs.
+    const int64_t no_ui = env().hud_value ? env().hud_value(kHudNoUiName) : -1;
+    if (no_ui <= kHudInGame || no_ui > UINT8_MAX)
+        return *why = "kiln.types does not name the game's HUD screens (keen::HudScreenType NoUi) yet", false;
+    l.no_ui = static_cast<uint8_t>(no_ui);
+    std::string unnamed;
+    for (uint32_t k = KILN_UI_ENTITY_SCREEN_NPC_CRAFTING; k < std::size(l.screen); ++k) {
+        const int64_t v = env().hud_value(kHudNames[k]);
+        if (v > kHudInGame && v <= UINT8_MAX && v != no_ui)
+            l.screen[k] = static_cast<uint8_t>(v);
+        else
+            unnamed += std::string(unnamed.empty() ? "" : ", ") + kHudNames[k];
+    }
+    if (!unnamed.empty())
+        logf(KILN_LOG_WARN, "ui.entity_screens: kiln.types does not name keen::HudScreenType %s on this build: those "
+                            "screens stay off", unnamed.c_str());
     // each other kind on its own feature, fields at their measured values and twins agreeing; one that does not
     // resolve stays off (kiln.log says why once), the others go on
     auto kind_on = [](const char* row, const char* const* f, size_t n, int64_t* const* out, const Twin* t, size_t tn,
@@ -803,12 +829,13 @@ bool ensure(std::string* why) {
         off1 = "an NPC's and a station's crafting screen need kiln.ui's view of the game's crafting menu (sigdb feature "
                "ui.crafting), which is off";
     } else {
-        l.kinds |= 1u << KILN_UI_ENTITY_SCREEN_STATION_CRAFTING;
+        if (l.screen[KILN_UI_ENTITY_SCREEN_STATION_CRAFTING]) l.kinds |= 1u << KILN_UI_ENTITY_SCREEN_STATION_CRAFTING;
         int64_t npc_hud = 0, npc_npc = 0, npc_dialog = 0;
         int64_t* npc_out[] = {&npc_hud, &npc_npc, &npc_dialog, nullptr, nullptr};
         if (!kind_on(kNpcRow, kNpcFields, std::size(kNpcFields), npc_out, kNpcTwins, std::size(kNpcTwins), &off1)) {
             off1 = "an NPC's crafting screen is not available: " + off1;
-        } else if (npc_hud != l.hud || npc_npc != kHudNpcCrafting || npc_dialog <= 0 || npc_dialog > 0xff ||
+        } else if (npc_hud != l.hud || !l.screen[KILN_UI_ENTITY_SCREEN_NPC_CRAFTING] ||
+                   npc_npc != l.screen[KILN_UI_ENTITY_SCREEN_NPC_CRAFTING] || npc_dialog <= 0 || npc_dialog > 0xff ||
                    !sig_symbol("ui/EntityNpcGate", &l.npc_gate)) {
             off1 = "an NPC's crafting screen is not available: the game's NPC window does not agree with Kiln's HUD "
                    "screens on this build, or its gate did not resolve";
@@ -827,20 +854,35 @@ bool ensure(std::string* why) {
     const bool chest = kind_on(kChestRow, kChestFields, std::size(kChestFields), chest_out, kChestTwins,
                                std::size(kChestTwins), &off2) &&
                        chest_target == l.target && chest_entity == l.entity;
-    if (chest) l.kinds |= 1u << KILN_UI_ENTITY_SCREEN_STORAGE_CHEST;
+    if (chest && l.screen[KILN_UI_ENTITY_SCREEN_STORAGE_CHEST]) l.kinds |= 1u << KILN_UI_ENTITY_SCREEN_STORAGE_CHEST;
     if (chest && kind_on(kFactoryRow, kFactoryFields, std::size(kFactoryFields), factory_out, kFactoryTwins,
-                         std::size(kFactoryTwins), &off2))
+                         std::size(kFactoryTwins), &off2) &&
+        l.screen[KILN_UI_ENTITY_SCREEN_FACTORY])
         l.kinds |= 1u << KILN_UI_ENTITY_SCREEN_FACTORY;
     if (kind_on(kAltarRow, kAltarFields, std::size(kAltarFields), altar_out, kAltarTwins, std::size(kAltarTwins),
                 &off2) &&
-        altar_hud == l.hud)
+        altar_hud == l.hud && l.screen[KILN_UI_ENTITY_SCREEN_FLAME_ALTAR])
         l.kinds |= 1u << KILN_UI_ENTITY_SCREEN_FLAME_ALTAR;
     // every v2 kind needs the client's own view of the press rules (review-es2): without it none opens
     const Env& ev = env();
     const bool readers = ev.client_world && ev.component && ev.template_component && ev.singleton && ev.call_permissions;
-    if (!readers || !kind_on(kViewRow, nullptr, 0, nullptr, kViewTwins, std::size(kViewTwins), &off2) ||
+    // the fields it reads, the build's by name (kiln.types), each of the width Kiln reads
+    const auto field_at = [](const ViewField& f, int64_t* out) {
+        uint64_t at = 0;
+        uint32_t size = 0;
+        if (!env().type_field || !env().type_field(f.type, f.field, &at, &size) || size != f.size || at > INT32_MAX)
+            return false;
+        *out = static_cast<int64_t>(at);
+        return true;
+    };
+    const bool fields_known = field_at(kViewOffered, &l.offered) && field_at(kViewLockItem, &l.lock_item) &&
+                              field_at(kViewLockPermission, &l.lock_permission);
+    if (!readers || !fields_known || !kind_on(kViewRow, nullptr, 0, nullptr, kViewTwins, std::size(kViewTwins), &off2) ||
         !sig_symbol("ui/EntityViewPermissions", &l.perms)) {
         if (!readers) off2 = "the client world's readers (GetComponent, GetTemplateComponent) did not resolve";
+        else if (!fields_known)
+            off2 = "kiln.types does not describe ClientInteractionOffer.isOffered, InteractionLock.requiredItem and "
+                   "requiredPermission as Kiln reads them on this build";
         if (l.kinds & ((1u << KILN_UI_ENTITY_SCREEN_STORAGE_CHEST) | (1u << KILN_UI_ENTITY_SCREEN_FACTORY) |
                        (1u << KILN_UI_ENTITY_SCREEN_FLAME_ALTAR)))
             off2 = "chests, factories and altars need the client's view of the press rules: " + off2;
@@ -854,6 +896,10 @@ bool ensure(std::string* why) {
         std::string q;
         l.view_item = env().feature_open && env().feature_open(kViewItemRow) && env().qualified &&
                       env().qualified(kViewItemRow, &q);
+        if (l.view_item && !field_at(kViewItemUsed, &l.item_used)) {
+            l.view_item = false;
+            q = "kiln.types does not describe ClientInteractionLock.itemUsed as Kiln reads it";
+        }
         if (!l.view_item)
             logf(KILN_LOG_INFO, "ui.entity_screens: this game build has no client state of a lock's item (%s): a chest, "
                                 "factory or altar whose lock needs an item stays closed", q.c_str());
