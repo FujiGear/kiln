@@ -91,7 +91,10 @@ the newer one (`Order`: a replaced zone keeps its place). A zone with no rule in
 rules inside it. Kiln.Rules decides the glider and respawns with the same order kiln.gameplay uses for the rest (the
 volumes are computed alike), so a position is decided by one zone for every rule. Plain `Gameplay.Protect` zones
 (`ZoneOverlap.Combine`, every mod's claims) still deny wherever they hold, inside rule zones too; another mod's
-`SmallestWins` zones take part in kiln.gameplay's decision but not in `RuleZones.At`.
+`SmallestWins` zones take part in kiln.gameplay's decision but not in `RuleZones.At`. A tool hit made larger by
+`PlayerRules.DigRadius` and the other radii ([rules.md](rules.md)) is checked over its whole sphere with the same order:
+it keeps its size only when the whole sphere lies inside a zone that allows terraforming there and ranks before every
+zone that denies it; otherwise it runs at the game's size.
 
 ## Respawns
 

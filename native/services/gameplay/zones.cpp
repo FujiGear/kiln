@@ -6,6 +6,8 @@
 // Overlaps: a zone without KILN_GAMEPLAY_ZONE_SMALLEST_WINS denies wherever it holds. The flagged zones (since
 // 0.2.0-dev.32.16) resolve among themselves: at a position only the smallest flagged zone that contains it decides (a tie:
 // the newest), whatever its deny bits, so a small flagged zone inside a big one lifts the big one's denies (zone_rank.h).
+// The sphere check (zone_check_sphere) follows the same order: a flagged zone's deny that reaches the sphere is lifted
+// only when the whole sphere lies inside a flagged zone that ranks before it and allows the action there.
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -157,10 +159,25 @@ uint32_t zone_check_sphere(KilnEntity player, KilnVec3 c, double radius, uint32_
     if (action != KILN_GAMEPLAY_DENY_SPAWN && !is_player) return 0;  // zones restrict players only (zone_check)
     if (!(radius > 0) || !std::isfinite(radius) || !std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.z))
         return kZoneUndecided;
+    // SMALLEST_WINS (as zone_check; work-49, 12-03): a flagged zone's deny that reaches the sphere is lifted only when the
+    // WHOLE sphere lies inside a flagged zone that ranks before it and does not refuse the action to the player. Only the
+    // best-ranked flagged zone holding the whole sphere can be that zone: it decides at every point of the sphere unless
+    // a still smaller flagged zone reaches in (checked in the loop on its own), and if it refuses, no holder lifts anything.
+    const Zone* holder = nullptr;
+    if (s->ranked_deny & action)
+        for (auto& zn : s->zones)
+            if ((zn.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) &&
+                (!holder || zone_rank::before(zn.volume, zn.id, holder->volume, holder->id)) &&
+                zone_rank::holds_sphere(zn.shape, zn.center, zn.radius, zn.min, zn.max, c, radius))
+                holder = &zn;
+    if (holder && zone_refuses(*holder, player, action, KILN_GAMEPLAY_KIND_ALL)) holder = nullptr;
     for (auto& zn : s->zones) {
         if (!(zn.deny & action)) continue;
         if (distance2(zn, c) > radius * radius) continue;
         if (action != KILN_GAMEPLAY_DENY_SPAWN && player <= 64 && (zn.allowed_mask & (1ull << (player - 1)))) continue;
+        if (holder && (zn.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) &&
+            zone_rank::before(holder->volume, holder->id, zn.volume, zn.id))
+            continue;  // lifted: the whole sphere is in a smaller (or as big and newer) flagged zone that allows it
         return zn.id;
     }
     return 0;

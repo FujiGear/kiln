@@ -450,9 +450,12 @@ typedef struct KilnGameplayApi {
     /* Would `action` (one KILN_GAMEPLAY_DENY_* bit) by `player` be denied anywhere in the sphere (center, radius in
      * metres)? True with *out_zone = the first zone that denies it to the player and overlaps the sphere (touching
      * counts). A radius that is not a finite positive number cannot be checked: true, *out_zone = 0. The same zones,
-     * allowed players and player list as zone_denies. Reads the published zone snapshot: the tick thread, or a game
-     * worker thread inside the step (the game's own code paths, as Kiln's hooks), never from another thread. kiln.rules'
-     * tool radius asks it so a larger hit never reaches into a zone the hit's point is outside of. */
+     * allowed players and player list as zone_denies. KILN_GAMEPLAY_ZONE_SMALLEST_WINS as in zone_denies: a flagged
+     * zone's deny is lifted only when the WHOLE sphere lies inside a flagged zone that ranks before it (smaller; a tie:
+     * newer) and does not deny the action to the player; any part outside keeps the deny. Plain zones deny wherever they
+     * reach. Reads the published zone snapshot: the tick thread, or a game worker thread inside the step (the game's own
+     * code paths, as Kiln's hooks), never from another thread. kiln.rules' tool radius asks it so a larger hit never
+     * reaches into a zone the hit's point is outside of. */
     bool(KILN_CALL* zone_denies_sphere)(KilnEntity player, KilnVec3 center, double radius, uint32_t action,
                                         uint32_t* out_zone);
 } KilnGameplayApi;

@@ -68,6 +68,17 @@ void shapes() {
     CHECK(volume(KILN_GAMEPLAY_ZONE_BOX, 0, lo, hi) == 20.0 * 10 * 20);
     CHECK(volume(KILN_GAMEPLAY_ZONE_CYLINDER, 1, lo, hi) == kPi * 10);
     CHECK(std::fabs(volume(KILN_GAMEPLAY_ZONE_SPHERE, 3, lo, hi) - 4.0 / 3.0 * kPi * 27) < 1e-9);
+    // the whole sphere inside (edges included): what may lift a deny across a sphere (zone_check_sphere)
+    CHECK(holds_sphere(KILN_GAMEPLAY_ZONE_SPHERE, c, 5, lo, hi, {12, 0, 10}, 3));
+    CHECK(!holds_sphere(KILN_GAMEPLAY_ZONE_SPHERE, c, 5, lo, hi, {12, 0, 10}, 3.01));
+    CHECK(holds_sphere(KILN_GAMEPLAY_ZONE_CYLINDER, c, 5, lo, hi, {10, 2, 13}, 2));   // touching its side from inside
+    CHECK(!holds_sphere(KILN_GAMEPLAY_ZONE_CYLINDER, c, 5, lo, hi, {10, 3.1, 13}, 2));
+    CHECK(!holds_sphere(KILN_GAMEPLAY_ZONE_CYLINDER, c, 5, lo, hi, {10, 2, 13.1}, 2));
+    CHECK(holds_sphere(KILN_GAMEPLAY_ZONE_BOX, c, 5, lo, hi, {5, 0, 15}, 5));
+    CHECK(!holds_sphere(KILN_GAMEPLAY_ZONE_BOX, c, 5, lo, hi, {5, 0, 15.1}, 5));
+    CHECK(!holds_sphere(KILN_GAMEPLAY_ZONE_BOX, c, 5, lo, hi, {5, 0, 15}, 5.1));     // too tall for the box's 10 m
+    CHECK(!holds_sphere(KILN_GAMEPLAY_ZONE_BOX, c, 5, lo, hi, {5, std::nan(""), 15}, 1));
+    CHECK(!holds_sphere(7, c, 5, lo, hi, {10, 0, 10}, 1));
     CHECK(before(1, 1, 2, 9));    // smaller first
     CHECK(before(2, 9, 2, 1));    // the same size: the newer
     CHECK(!before(2, 1, 2, 9));

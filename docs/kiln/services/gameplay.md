@@ -119,7 +119,10 @@ cylinder's pi r² times its height, a box's three sides), so a sphere and a box 
 zone's age. Capability `gameplay.zone_overlap` (`service-older` with a kiln-gameplay.dll older than 0.2.0-dev.32.16:
 `Gameplay.Protect` then throws `KilnUnavailableException` for a `SmallestWins` zone). The decision runs in kiln.gameplay's
 own zone check, so the game's building code, terraforming, interaction, loot, crafting and item moves all see it alike.
-[Rule zones](rule-zones.md) are built on it.
+A check over a sphere (kiln.rules' tool radius, see below) follows the same order: a `SmallestWins` zone's deny that
+reaches the sphere is lifted only when the whole sphere lies inside one `SmallestWins` zone that ranks before it and
+allows the player there; any part of the sphere outside such a zone keeps the deny. [Rule zones](rule-zones.md) are
+built on it.
 
 ## What is interacted with: `InteractionKinds` (since mod API 0.2.30)
 
@@ -243,8 +246,12 @@ poll), `unsubscribe`, `zone_add/update/remove`, `zone_denies`, `inject`, `watch`
 `workshop_recipes`. See the header for each event's fields. Since 0.2.0-dev.32.16 the table ends with
 `zone_denies_sphere(player, center, radius, action, out_zone)` (check `header.size`): whether any zone denying `action`
 to the player overlaps a sphere (touching counts; a radius that is not a finite positive number answers true with no
-zone). It reads the same published zone snapshot as the hooks, so it may be called on the tick thread or from a game
-worker thread inside the step. kiln.rules' tool radius uses it so a larger hit never reaches into a zone.
+zone). `SmallestWins` zones count as in `zone_denies`, for the whole sphere: such a zone's deny is lifted only when the
+whole sphere lies inside a `SmallestWins` zone that ranks before it (smaller; of two the same size, the newer) and does
+not deny the action to the player (its allowed players, the host among them for rule zones); a sphere that crosses that
+zone's edge is denied. Plain zones deny wherever they reach. It reads the same published zone snapshot as the hooks, so
+it may be called on the tick thread or from a game worker thread inside the step. kiln.rules' tool radius uses it so a
+larger hit never reaches into a zone.
 
 ## Cost
 
