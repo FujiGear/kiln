@@ -17,6 +17,9 @@
 //  3. Always: logs every DialogueLineEvent, KnowledgeRequestEvent and DialogueKnowledgeEvent (client checklist K3, K4).
 //     kiln/control/quests-test.live with a player in game: grants and revokes the first-step knowledge of a player
 //     quest for the first player (client checklist K1, K2; throwaway character only), see docs/kiln/services/knowledge.md.
+//  4. kiln/control/quests-test.share with a player in game (a lab bot; throwaway character only): shared progression
+//     (0.2.0-dev.32.13): the object lists, a grant without its XP, a grant with it, the experience guard, a catch-up
+//     without XP run twice (the second raises nothing), a cancelled catch-up, PlayerExperienceGainedEvent.
 // Output: "quests-test: PASS <what>" / "FAIL <what>: <why>" lines in kiln/logs/kiln.log, then a summary.
 using Kiln;
 
@@ -88,6 +91,18 @@ public sealed class QuestsTestMod : Mod
                 TryDelete(reset);
                 TryDelete(_statePath);
                 Note("state reset: the next start begins with the grant run");
+            }
+            var share = Path.Combine(_control, "quests-test.share");
+            if (File.Exists(share))
+            {
+                TryDelete(share);
+                _running = true;
+                _ = RunShare().ContinueWith(t =>
+                {
+                    if (t.Exception is { } e) Fail("share run", e.GetBaseException().ToString());
+                    Note($"share done: {_pass} PASS, {_fail} FAIL");
+                    _running = false;
+                }, TaskContinuationOptions.ExecuteSynchronously);
             }
             var live = Path.Combine(_control, "quests-test.live");
             if (File.Exists(live))
@@ -572,6 +587,116 @@ public sealed class QuestsTestMod : Mod
         var after = Journal.State(p, quest);
         Check(after.Steps[0].Visible == (verb != "revoke"), $"live: the server's journal state follows (step 1 visible: {after.Steps[0].Visible})", after.ToString());
         Note($"live: state after: {after}; look at the journal in the client");
+    }
+
+    // ------------------------------------------------------------------------------------------- shared progression -
+    // Player Bool objects that pay XP, the player does not have, and no catalog name (not a journal quest or step: no
+    // quest reward path), in the game's order.
+    private static List<KnowledgeObjectInfo> FreeXpObjects(Player p, IReadOnlyList<KnowledgeObjectInfo> objects) =>
+        objects.Where(o => o.PaysExperience && o.Type == KnowledgeType.Bool && o.CatalogName is null &&
+                           Knowledge.For(p).Get(o.Id)?.IsSet == false).ToList();
+
+    private static (int Level, uint Experience, uint Pending) Xp(Player p) =>
+        Progression.Get(p.Entity) is { } s ? (s.Level, s.Experience, s.ExperiencePending) : (-1, 0u, 0u);
+
+    private async Task RunShare()
+    {
+        var p = Players.All.FirstOrDefault(x => x.InGame);
+        if (p is null)
+        {
+            Fail("share", "no player in game");
+            return;
+        }
+        var gains = new List<PlayerExperienceGainedEvent>();
+        using var sub = Events.On<PlayerExperienceGainedEvent>(e => { lock (gains) gains.Add(e); });
+        var st = Knowledge.ShareStatus;
+        Note($"share: {p.Name} (entity {p.Entity}); {st}; progression {Progression.Status}");
+        Check(st is { GrantWithoutExperience: true, Objects: true, CatchUps: true, ExperienceGuard: true }, "share: every part is on", st?.ToString() ?? "null");
+        Check(st is { QueueLimit: 2016 }, "share: the queue limit is 2016 of 2048", st?.QueueLimit.ToString() ?? "null");
+        Check(Progression.Status is { ExperienceGains: true }, "share: kiln.progression sees the game's XP gains", Progression.Status?.ToString() ?? "null");
+        if (st is null) return;
+
+        var world = Knowledge.Objects(KnowledgeObjectKind.World);
+        var player = Knowledge.Objects(KnowledgeObjectKind.Player);
+        Check(world.Count > 1000 && world.Count == st.WorldObjects, $"share: {world.Count} world objects listed", st.WorldObjects.ToString());
+        Check(player.Count > 1000 && player.Count == st.PlayerObjects, $"share: {player.Count} player objects listed", st.PlayerObjects.ToString());
+        Check(player.All(o => !string.IsNullOrEmpty(o.DisplayName)) && world.All(o => !string.IsNullOrEmpty(o.DisplayName)),
+            "share: every object has a display name");
+        Check(player.All(o => Knowledge.Info(o.Id) is { IsPlayer: true }), "share: every listed player object is a player object to Knowledge.Info");
+        var named = player.Count(o => o.DisplayNameSource != DisplayNameSource.Derived);
+        Note($"share: {named} player objects named from the journal or the roster; first: {string.Join(", ", player.Take(3))}");
+        var free = FreeXpObjects(p, player);
+        Note($"share: {player.Count(o => o.PaysExperience)} player objects pay XP; {free.Count} free ones for this test");
+        if (free.Count < 40)
+        {
+            Fail("share", $"only {free.Count} free XP objects");
+            return;
+        }
+
+        // 1. a grant without its XP
+        var x0 = Xp(p);
+        int Gains() { lock (gains) return gains.Count(g => g.Entity == p.Entity); }
+        var g0 = Gains();
+        var r = await Knowledge.For(p).GrantWith(free[0].Id, 1, new KnowledgeGrantOptions { SuppressExperience = true });
+        await Steps(8);
+        var x1 = Xp(p);
+        Check(r is { Ok: true, Changed: true, ExperienceDropped: true } && r.ExperienceQueued >= 1,
+            $"share: a grant without XP applied and took {r.ExperienceQueued} XP entry out ({free[0]})", r.ToString());
+        Check(x1 == x0 && Gains() == g0, $"share: no XP paid for it (before {x0}, after {x1}, XP events {Gains() - g0})");
+
+        // 2. a grant with its XP (the control): paid, and seen as an event
+        var r2 = await Knowledge.For(p).Grant(free[1].Id);
+        await Steps(8);
+        var x2 = Xp(p);
+        PlayerExperienceGainedEvent[] seen;
+        lock (gains) seen = gains.Where(g => g.Entity == p.Entity).Skip(g0).ToArray();
+        Check(r2 is { Ok: true, Changed: true, ExperienceDropped: false } && r2.ExperienceQueued >= 1,
+            $"share: a plain grant queued {r2.ExperienceQueued} XP entry ({free[1]})", r2.ToString());
+        Check(x2 != x1, $"share: its XP was paid (before {x1}, after {x2})");
+        Check(seen.Length >= 1 && seen.All(g => g.Amount > 0), $"share: PlayerExperienceGainedEvent seen: {string.Join("; ", seen.Select(g => g.ToString()))}");
+
+        // 3. the experience guard: a plain grant of a guarded id pays nothing
+        var withheld0 = Knowledge.ShareStatus?.ExperienceWithheld ?? 0;
+        Knowledge.For(p).WithholdExperience([free[2].Id]);
+        var g3 = Gains();
+        var r3 = await Knowledge.For(p).Grant(free[2].Id);
+        await Steps(8);
+        var x3 = Xp(p);
+        var withheld = (Knowledge.ShareStatus?.ExperienceWithheld ?? 0) - withheld0;
+        Check(r3 is { Ok: true, Changed: true } && withheld >= 1 && x3 == x2 && Gains() == g3,
+            $"share: the guard withheld a plain grant's XP ({withheld} entries; before {x2}, after {x3})", r3.ToString());
+        Knowledge.For(p).WithholdExperience([]);
+        Check(Knowledge.ShareStatus is { GuardedIds: 0 }, "share: the guard's ids cleared");
+
+        // 4. a catch-up without XP over 30 ids, then the same again (nothing left to raise)
+        var values = free.Skip(3).Take(30).Select(o => new KnowledgeValue(o.Id, 1)).ToList();
+        var c = Knowledge.CatchUp(p.Entity, values, new KnowledgeCatchUpOptions { SuppressExperience = true, StartNow = true, GrantsPerStep = 7 });
+        var done = await WaitFinal(c, 600);
+        var x4 = Xp(p);
+        Check(done is { State: KnowledgeCatchUpState.Done, Reached: 30, Raised: 30, Applied: 30, Failed: 0 } && done.Steps >= 5,
+            $"share: a catch-up raised 30 ids, 7 a step ({done})");
+        Check(x4 == x3, $"share: the catch-up paid no XP (before {x3}, after {x4}; {done?.ExperienceDropped} entries taken out)");
+        Check(values.All(v => Knowledge.For(p).Get(v.Id)?.IsSet == true), "share: the 30 ids are set");
+        var again = await WaitFinal(Knowledge.CatchUp(p.Entity, values, new KnowledgeCatchUpOptions { StartNow = true }), 200);
+        Check(again is { State: KnowledgeCatchUpState.Done, Reached: 30, Raised: 0, Applied: 0 }, $"share: the same catch-up again raises nothing ({again})");
+
+        // 5. a cancelled catch-up: grants before the cancel stay, none after
+        var slow = free.Skip(33).Take(6).Select(o => new KnowledgeValue(o.Id, 1)).ToList();
+        var c5 = Knowledge.CatchUp(p.Entity, slow, new KnowledgeCatchUpOptions { SuppressExperience = true, StartNow = true, GrantsPerStep = 1 });
+        for (var i = 0; i < 40 && c5.Progress.Applied < 2; i++) await Steps(1);
+        Check(c5.Cancel(), "share: cancel answers true while it runs");
+        var cancelled = await WaitFinal(c5, 50);
+        await Steps(4);
+        var set = slow.Count(v => Knowledge.For(p).Get(v.Id)?.IsSet == true);
+        Check(cancelled is { State: KnowledgeCatchUpState.Cancelled } && cancelled.Applied >= 2 && cancelled.Applied < 6 && set == cancelled.Applied,
+            $"share: a cancelled catch-up stopped ({cancelled}; {set} of 6 set)");
+        Note($"share: {Knowledge.ShareStatus}; {Progression.Get(p.Entity)}");
+    }
+
+    private async Task<KnowledgeCatchUpProgress?> WaitFinal(KnowledgeCatchUp c, int steps)
+    {
+        for (var i = 0; i < steps && !c.Completion.IsCompleted; i++) await Steps(1);
+        return c.Completion.IsCompleted ? c.Completion.Result : null;
     }
 
     private static string SafeRead(string path)
