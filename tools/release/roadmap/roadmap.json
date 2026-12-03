@@ -5106,8 +5106,61 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.12",
       "status": "next",
+      "title": "Building Tools placement, kept map reveal and client reads",
+      "summary": "Building Tools' exact object placement works with Kiln again, the creative map reveal is kept per world and character, and saves are lighter on slow disks. Mods can read the client's own clock, the game's words for item categories and rarities, doors in line of sight, the game's map marker under the cursor, and can keep the glider closed, slow a fall and move a playing effect. Mod API 0.2.40.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Building Tools placement works again",
+          "text": "Building Tools' exact object placement, rotation and nudge work alongside Kiln's building hooks, and kiln.log names Transmog Station when it keeps Building Tools' menu off.",
+          "area": "compat",
+          "kind": "fix"
+        },
+        {
+          "title": "Map reveal kept",
+          "text": "The creative menu's map reveal is kept for each world and character and comes back every time you load in.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "Lighter saves",
+          "text": "Each autosave writes its data once and forces one file to disk, so a slow or busy drive holds the game up far less.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "Chat clicks and suggestions",
+          "text": "Clickable chat lines keep working after long pages scroll by, and command suggestions show in full in every look and UI scale.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Overlapping mods warning",
+          "text": "The launcher names two other mods that change the same game code and offers to switch one off.",
+          "area": "launcher"
+        },
+        {
+          "title": "Client reads and labels",
+          "text": "Mods on a game client read its own time of day, the game's words for item categories and rarities, the game's map marker under the cursor, and copy text to the clipboard.",
+          "area": "api"
+        },
+        {
+          "title": "Doors, safe takes and item sources",
+          "text": "Line of sight can count closed doors, item takes refuse gear that moved since it was read, and a pickup says when a mod spawned the item.",
+          "area": "api"
+        },
+        {
+          "title": "Glider, fall speed and moving effects",
+          "text": "Player rules keep the glider closed and slow a character's fall, and mods move a playing effect without restarting it.",
+          "area": "api"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
