@@ -12,14 +12,134 @@ Kiln.ActiveAltarPlacementRules.IgnoreTooFarAway = 16 -> Kiln.ActiveAltarPlacemen
 Kiln.ActiveAltarPlacementRules.IgnoreWaterSourceLimit = 512 -> Kiln.ActiveAltarPlacementRules
 Kiln.ActiveAltarPlacementRules.None = 0 -> Kiln.ActiveAltarPlacementRules
 Kiln.ActiveAltarPlacementRules.RequireFullCoverage = 1 -> Kiln.ActiveAltarPlacementRules
+Kiln.AltarClass
+Kiln.AltarClass.<Clone>$() -> Kiln.AltarClass!
+Kiln.AltarClass.AltarClass() -> void
+Kiln.AltarClass.Equals(Kiln.AltarClass? other) -> bool
+Kiln.AltarClass.Exempt.get -> Kiln.RuleExemptions!
+Kiln.AltarClass.Exempt.init -> void
+Kiln.AltarClass.Hidden.get -> bool
+Kiln.AltarClass.Hidden.init -> void
+Kiln.AltarClass.Name.get -> string!
+Kiln.AltarClass.Name.init -> void
+Kiln.AltarClass.NoTeleport.get -> bool
+Kiln.AltarClass.NoTeleport.init -> void
+Kiln.AltarClass.Uncounted.get -> bool
+Kiln.AltarClass.Uncounted.init -> void
+Kiln.AltarClassInfo
+Kiln.AltarClassInfo.<Clone>$() -> Kiln.AltarClassInfo!
+Kiln.AltarClassInfo.Active.get -> bool
+Kiln.AltarClassInfo.Altar.get -> Kiln.EntityId
+Kiln.AltarClassInfo.Class.get -> Kiln.AltarClass!
+Kiln.AltarClassInfo.DisplayName.get -> string!
+Kiln.AltarClassInfo.Equals(Kiln.AltarClassInfo? other) -> bool
+Kiln.AltarClassInfo.Kept.get -> bool
+Kiln.AltarClassInfo.Owner.get -> string!
+Kiln.AltarClassResult
+Kiln.AltarClassResult.<Clone>$() -> Kiln.AltarClassResult!
+Kiln.AltarClassResult.Altar.get -> Kiln.EntityId
+Kiln.AltarClassResult.Equals(Kiln.AltarClassResult? other) -> bool
+Kiln.AltarClassResult.Ok.get -> bool
+Kiln.AltarClassResult.Reason.get -> string?
+Kiln.AltarClassResult.Status.get -> Kiln.AltarClassStatus
+Kiln.AltarClassStatus
+Kiln.AltarClassStatus.NotAnAltar = 2 -> Kiln.AltarClassStatus
+Kiln.AltarClassStatus.NotFound = 1 -> Kiln.AltarClassStatus
+Kiln.AltarClassStatus.Ok = 0 -> Kiln.AltarClassStatus
+Kiln.AltarClassStatus.PartUnavailable = 3 -> Kiln.AltarClassStatus
+Kiln.AltarClasses
+Kiln.AltarTeleportRefusedEvent
+Kiln.AltarTeleportRefusedEvent.Altar.get -> Kiln.AltarClassInfo!
+Kiln.AltarTeleportRefusedEvent.From.get -> Kiln.WorldPosition
+Kiln.AltarTeleportRefusedEvent.Player.get -> Kiln.EntityId
 Kiln.EffectiveRules.ActiveAltarPlacement.get -> Kiln.ActiveAltarPlacementRules
 Kiln.EffectiveRules.ActiveAltarPlacement.init -> void
 Kiln.EffectiveRules.IgnoreActiveAltarRemovalInhibitors.get -> bool
 Kiln.EffectiveRules.IgnoreActiveAltarRemovalInhibitors.init -> void
+Kiln.PlayerRuleZoneChangedEvent
+Kiln.PlayerRuleZoneChangedEvent.From.get -> Kiln.RuleZoneInfo?
+Kiln.PlayerRuleZoneChangedEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerRuleZoneChangedEvent.Rules.get -> Kiln.ZoneRules
+Kiln.PlayerRuleZoneChangedEvent.To.get -> Kiln.RuleZoneInfo?
 Kiln.PlayerRules.ActiveAltarPlacement.get -> Kiln.ActiveAltarPlacementRules?
 Kiln.PlayerRules.ActiveAltarPlacement.init -> void
 Kiln.PlayerRules.IgnoreActiveAltarRemovalInhibitors.get -> bool?
 Kiln.PlayerRules.IgnoreActiveAltarRemovalInhibitors.init -> void
+Kiln.RuleExemptions
+Kiln.RuleExemptions.<Clone>$() -> Kiln.RuleExemptions!
+Kiln.RuleExemptions.Admins.get -> bool
+Kiln.RuleExemptions.Admins.init -> void
+Kiln.RuleExemptions.Equals(Kiln.RuleExemptions? other) -> bool
+Kiln.RuleExemptions.Groups.get -> System.Collections.Generic.IReadOnlyCollection<string!>!
+Kiln.RuleExemptions.Groups.init -> void
+Kiln.RuleExemptions.Permission.get -> string?
+Kiln.RuleExemptions.Permission.init -> void
+Kiln.RuleExemptions.RuleExemptions() -> void
+Kiln.RuleExemptions.SteamIds.get -> System.Collections.Generic.IReadOnlyCollection<ulong>!
+Kiln.RuleExemptions.SteamIds.init -> void
+Kiln.RuleZone
+Kiln.RuleZone.<Clone>$() -> Kiln.RuleZone!
+Kiln.RuleZone.Altar.get -> Kiln.EntityId
+Kiln.RuleZone.Altar.init -> void
+Kiln.RuleZone.Center.get -> Kiln.WorldPosition
+Kiln.RuleZone.Center.init -> void
+Kiln.RuleZone.Equals(Kiln.RuleZone? other) -> bool
+Kiln.RuleZone.Exempt.get -> Kiln.RuleExemptions!
+Kiln.RuleZone.Exempt.init -> void
+Kiln.RuleZone.Max.get -> Kiln.WorldPosition
+Kiln.RuleZone.Max.init -> void
+Kiln.RuleZone.Min.get -> Kiln.WorldPosition
+Kiln.RuleZone.Min.init -> void
+Kiln.RuleZone.Name.get -> string!
+Kiln.RuleZone.Name.init -> void
+Kiln.RuleZone.Persistent.get -> bool
+Kiln.RuleZone.Persistent.init -> void
+Kiln.RuleZone.Radius.get -> double
+Kiln.RuleZone.Radius.init -> void
+Kiln.RuleZone.RespawnFallback.get -> Kiln.WorldPosition?
+Kiln.RuleZone.RespawnFallback.init -> void
+Kiln.RuleZone.RuleZone() -> void
+Kiln.RuleZone.Rules.get -> Kiln.ZoneRules
+Kiln.RuleZone.Rules.init -> void
+Kiln.RuleZone.Shape.get -> Kiln.ZoneShape
+Kiln.RuleZone.Shape.init -> void
+Kiln.RuleZone.VisitorKinds.get -> Kiln.InteractionKinds
+Kiln.RuleZone.VisitorKinds.init -> void
+Kiln.RuleZoneInfo
+Kiln.RuleZoneInfo.<Clone>$() -> Kiln.RuleZoneInfo!
+Kiln.RuleZoneInfo.Active.get -> bool
+Kiln.RuleZoneInfo.DisplayName.get -> string!
+Kiln.RuleZoneInfo.Enforced.get -> Kiln.ZoneRules
+Kiln.RuleZoneInfo.Equals(Kiln.RuleZoneInfo? other) -> bool
+Kiln.RuleZoneInfo.Key.get -> string!
+Kiln.RuleZoneInfo.Max.get -> Kiln.WorldPosition
+Kiln.RuleZoneInfo.Min.get -> Kiln.WorldPosition
+Kiln.RuleZoneInfo.Order.get -> long
+Kiln.RuleZoneInfo.Owner.get -> string!
+Kiln.RuleZoneInfo.Reason.get -> string!
+Kiln.RuleZoneInfo.Volume.get -> double
+Kiln.RuleZoneInfo.Zone.get -> Kiln.RuleZone!
+Kiln.RuleZoneRefusedEvent
+Kiln.RuleZoneRefusedEvent.Action.get -> Kiln.GameplayActions
+Kiln.RuleZoneRefusedEvent.MovedTo.get -> Kiln.WorldPosition?
+Kiln.RuleZoneRefusedEvent.Player.get -> Kiln.EntityId
+Kiln.RuleZoneRefusedEvent.Position.get -> Kiln.WorldPosition?
+Kiln.RuleZoneRefusedEvent.Rule.get -> Kiln.ZoneRules
+Kiln.RuleZoneRefusedEvent.Zone.get -> Kiln.RuleZoneInfo!
+Kiln.RuleZoneResult
+Kiln.RuleZoneResult.<Clone>$() -> Kiln.RuleZoneResult!
+Kiln.RuleZoneResult.Equals(Kiln.RuleZoneResult? other) -> bool
+Kiln.RuleZoneResult.Key.get -> string!
+Kiln.RuleZoneResult.Ok.get -> bool
+Kiln.RuleZoneResult.Reason.get -> string?
+Kiln.RuleZoneResult.Status.get -> Kiln.RuleZoneStatus
+Kiln.RuleZoneStatus
+Kiln.RuleZoneStatus.NoAltar = 3 -> Kiln.RuleZoneStatus
+Kiln.RuleZoneStatus.NotFound = 1 -> Kiln.RuleZoneStatus
+Kiln.RuleZoneStatus.Ok = 0 -> Kiln.RuleZoneStatus
+Kiln.RuleZoneStatus.RuleUnavailable = 2 -> Kiln.RuleZoneStatus
+Kiln.RuleZoneStatus.TooMany = 4 -> Kiln.RuleZoneStatus
+Kiln.RuleZones
 Kiln.RulesPolicy.AllowActiveAltarPlacement.get -> bool
 Kiln.RulesPolicy.AllowActiveAltarPlacement.set -> void
 Kiln.RulesPolicy.AllowIgnoreActiveAltarRemovalInhibitors.get -> bool
@@ -28,3 +148,66 @@ Kiln.RulesStatus.ActiveAltarPlacement.get -> bool
 Kiln.RulesStatus.ActiveAltarPlacement.init -> void
 Kiln.RulesStatus.ActiveAltarRemoval.get -> bool
 Kiln.RulesStatus.ActiveAltarRemoval.init -> void
+Kiln.ZoneRules
+Kiln.ZoneRules.NoBuilding = 1 -> Kiln.ZoneRules
+Kiln.ZoneRules.NoGlider = 4 -> Kiln.ZoneRules
+Kiln.ZoneRules.NoRespawn = 8 -> Kiln.ZoneRules
+Kiln.ZoneRules.NoTerraforming = 2 -> Kiln.ZoneRules
+Kiln.ZoneRules.None = 0 -> Kiln.ZoneRules
+Kiln.ZoneRules.VisitorsOnly = 16 -> Kiln.ZoneRules
+const Kiln.AltarClasses.Capability = "rules.altar_classes" -> string!
+const Kiln.AltarClasses.HiddenCapability = "rules.altar_classes.hidden" -> string!
+const Kiln.AltarClasses.UncountedCapability = "rules.altar_classes.uncounted" -> string!
+const Kiln.RuleZones.Capability = "rules.zones" -> string!
+override Kiln.AltarClass.Equals(object? obj) -> bool
+override Kiln.AltarClass.GetHashCode() -> int
+override Kiln.AltarClass.ToString() -> string!
+override Kiln.AltarClassInfo.Equals(object? obj) -> bool
+override Kiln.AltarClassInfo.GetHashCode() -> int
+override Kiln.AltarClassInfo.ToString() -> string!
+override Kiln.AltarClassResult.Equals(object? obj) -> bool
+override Kiln.AltarClassResult.GetHashCode() -> int
+override Kiln.AltarClassResult.ToString() -> string!
+override Kiln.RuleExemptions.Equals(object? obj) -> bool
+override Kiln.RuleExemptions.GetHashCode() -> int
+override Kiln.RuleExemptions.ToString() -> string!
+override Kiln.RuleZone.Equals(object? obj) -> bool
+override Kiln.RuleZone.GetHashCode() -> int
+override Kiln.RuleZone.ToString() -> string!
+override Kiln.RuleZoneInfo.Equals(object? obj) -> bool
+override Kiln.RuleZoneInfo.GetHashCode() -> int
+override Kiln.RuleZoneInfo.ToString() -> string!
+override Kiln.RuleZoneResult.Equals(object? obj) -> bool
+override Kiln.RuleZoneResult.GetHashCode() -> int
+override Kiln.RuleZoneResult.ToString() -> string!
+static Kiln.AltarClass.operator !=(Kiln.AltarClass? left, Kiln.AltarClass? right) -> bool
+static Kiln.AltarClass.operator ==(Kiln.AltarClass? left, Kiln.AltarClass? right) -> bool
+static Kiln.AltarClassInfo.operator !=(Kiln.AltarClassInfo? left, Kiln.AltarClassInfo? right) -> bool
+static Kiln.AltarClassInfo.operator ==(Kiln.AltarClassInfo? left, Kiln.AltarClassInfo? right) -> bool
+static Kiln.AltarClassResult.operator !=(Kiln.AltarClassResult? left, Kiln.AltarClassResult? right) -> bool
+static Kiln.AltarClassResult.operator ==(Kiln.AltarClassResult? left, Kiln.AltarClassResult? right) -> bool
+static Kiln.AltarClasses.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.AltarClassInfo!>!
+static Kiln.AltarClasses.Available.get -> bool
+static Kiln.AltarClasses.Get(Kiln.EntityId altar) -> Kiln.AltarClassInfo?
+static Kiln.AltarClasses.HiddenAvailable.get -> bool
+static Kiln.AltarClasses.Remove(Kiln.EntityId altar) -> Kiln.AltarClassResult!
+static Kiln.AltarClasses.Set(Kiln.EntityId altar, Kiln.AltarClass! value) -> Kiln.AltarClassResult!
+static Kiln.AltarClasses.UncountedAvailable.get -> bool
+static Kiln.RuleExemptions.None.get -> Kiln.RuleExemptions!
+static Kiln.RuleExemptions.operator !=(Kiln.RuleExemptions? left, Kiln.RuleExemptions? right) -> bool
+static Kiln.RuleExemptions.operator ==(Kiln.RuleExemptions? left, Kiln.RuleExemptions? right) -> bool
+static Kiln.RuleZone.operator !=(Kiln.RuleZone? left, Kiln.RuleZone? right) -> bool
+static Kiln.RuleZone.operator ==(Kiln.RuleZone? left, Kiln.RuleZone? right) -> bool
+static Kiln.RuleZoneInfo.operator !=(Kiln.RuleZoneInfo? left, Kiln.RuleZoneInfo? right) -> bool
+static Kiln.RuleZoneInfo.operator ==(Kiln.RuleZoneInfo? left, Kiln.RuleZoneInfo? right) -> bool
+static Kiln.RuleZoneResult.operator !=(Kiln.RuleZoneResult? left, Kiln.RuleZoneResult? right) -> bool
+static Kiln.RuleZoneResult.operator ==(Kiln.RuleZoneResult? left, Kiln.RuleZoneResult? right) -> bool
+static Kiln.RuleZones.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.RuleZoneInfo!>!
+static Kiln.RuleZones.At(Kiln.WorldPosition position) -> Kiln.RuleZoneInfo?
+static Kiln.RuleZones.Available.get -> bool
+static Kiln.RuleZones.AvailableRules.get -> Kiln.ZoneRules
+static Kiln.RuleZones.Get(string! key) -> Kiln.RuleZoneInfo?
+static Kiln.RuleZones.LastAllowedRespawn(Kiln.EntityId player) -> Kiln.WorldPosition?
+static Kiln.RuleZones.Remove(string! key) -> Kiln.RuleZoneResult!
+static Kiln.RuleZones.RulesFor(Kiln.EntityId player, Kiln.WorldPosition position) -> Kiln.ZoneRules
+static Kiln.RuleZones.Set(string! key, Kiln.RuleZone! zone) -> Kiln.RuleZoneResult!

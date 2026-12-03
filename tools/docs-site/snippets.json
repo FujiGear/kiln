@@ -1,6 +1,10 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/services/rule-zones.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method" },
+      "2": { "wrap": "members" }
+    } },
     "agent/skills/kiln-modding/references/api-pets.md": { "cover": "all", "fences": {
       "1": { "wrap": "members" },
       "2": { "wrap": "method", "stubs": ["EntityId player", "EntityId enemy"] },

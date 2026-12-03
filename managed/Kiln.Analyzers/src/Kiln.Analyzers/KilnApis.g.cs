@@ -75,6 +75,10 @@ internal static partial class KilnApis
         "M:Kiln.AiAccess.Set(System.String,System.Double)", // AiAccess.Set(string, double): via AiAccess.Set(string, string)
         "M:Kiln.AiAccess.Set(System.String,System.String)", // AiAccess.Set(string, string): via Creatures.Tick(string)
         "M:Kiln.AiStats.SummonsOf(Kiln.EntityId)", // AiStats.SummonsOf(EntityId): Game.AssertTickThread
+        "M:Kiln.AltarClasses.Get(Kiln.EntityId)", // AltarClasses.Get(EntityId): via AltarClassRuntime.Require(string)
+        "M:Kiln.AltarClasses.Remove(Kiln.EntityId)", // AltarClasses.Remove(EntityId): via AltarClassRuntime.Require(string)
+        "M:Kiln.AltarClasses.Set(Kiln.EntityId,Kiln.AltarClass)", // AltarClasses.Set(EntityId, AltarClass): via AltarClassRuntime.Require(string)
+        "M:Kiln.AltarClasses.get_All", // AltarClasses.All.get: via AltarClassRuntime.Require(string)
         "M:Kiln.AreaLease.Renew(System.Nullable{System.TimeSpan})", // AreaLease.Renew(TimeSpan?): Services.RequireTickThread
         "M:Kiln.Arsenals.Define(System.String,Kiln.ArsenalSpec)", // Arsenals.Define(string, ArsenalSpec): via Arsenals.Write(Guid, ArsenalSpec, Creatures.OwnerKey, string, string)
         "M:Kiln.Arsenals.Extend(System.Guid,Kiln.ArsenalSpec)", // Arsenals.Extend(Guid, ArsenalSpec): via Arsenals.Write(Guid, ArsenalSpec, Creatures.OwnerKey, string, string)
@@ -754,6 +758,13 @@ internal static partial class KilnApis
         "M:Kiln.Routines.Remove(Kiln.Villager)", // Routines.Remove(Villager): via Routines.Table(string)
         "M:Kiln.Routines.Resume(Kiln.Villager)", // Routines.Resume(Villager): via Routines.Table(string)
         "M:Kiln.RuleSet.Update(Kiln.PlayerRules)", // RuleSet.Update(PlayerRules): Game.AssertTickThread
+        "M:Kiln.RuleZones.At(Kiln.WorldPosition)", // RuleZones.At(WorldPosition): via RuleZoneRuntime.Require(string)
+        "M:Kiln.RuleZones.Get(System.String)", // RuleZones.Get(string): via RuleZoneRuntime.Require(string)
+        "M:Kiln.RuleZones.LastAllowedRespawn(Kiln.EntityId)", // RuleZones.LastAllowedRespawn(EntityId): via RuleZoneRuntime.Require(string)
+        "M:Kiln.RuleZones.Remove(System.String)", // RuleZones.Remove(string): via RuleZoneRuntime.Require(string)
+        "M:Kiln.RuleZones.RulesFor(Kiln.EntityId,Kiln.WorldPosition)", // RuleZones.RulesFor(EntityId, WorldPosition): via RuleZoneRuntime.Require(string)
+        "M:Kiln.RuleZones.Set(System.String,Kiln.RuleZone)", // RuleZones.Set(string, RuleZone): via RuleZoneRuntime.Require(string)
+        "M:Kiln.RuleZones.get_All", // RuleZones.All.get: via RuleZoneRuntime.Require(string)
         "M:Kiln.Rules.Apply(Kiln.EntityId,Kiln.PlayerRules,System.Nullable{System.TimeSpan},System.String)", // Rules.Apply(EntityId, PlayerRules, TimeSpan?, string?): via Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?)
         "M:Kiln.Rules.Apply(Kiln.RuleScope,Kiln.PlayerRules,System.Nullable{System.TimeSpan},System.String)", // Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?): via Rules.Apply(RuleScope, PlayerRules, TimeSpan?, string?, Action<RuleSet>?)
         "M:Kiln.Rules.Of(Kiln.EntityId)", // Rules.Of(EntityId): Game.AssertTickThread
@@ -1026,6 +1037,9 @@ internal static partial class KilnApis
     internal static readonly string[] CapabilityGuards =
     {
         "P:Kiln.Abilities.Available=kiln.abilities", // AbilitiesNative.T != null: Services.Get("kiln.abilities")
+        "P:Kiln.AltarClasses.Available=rules.altar_classes", // Is("rules.altar_classes")
+        "P:Kiln.AltarClasses.HiddenAvailable=rules.altar_classes.hidden", // Is("rules.altar_classes.hidden")
+        "P:Kiln.AltarClasses.UncountedAvailable=rules.altar_classes.uncounted", // Is("rules.altar_classes.uncounted")
         "P:Kiln.Assets.Available=kiln.assets", // T != null: Services.Get("kiln.assets")
         "P:Kiln.Blocks.Available=kiln.assets,kiln.gamedata", // via Kiln.Assets.Available; via Kiln.Content.GameDataAvailable
         "P:Kiln.Build.Available=kiln.build", // T != null: Services.Get("kiln.build")
@@ -1107,6 +1121,7 @@ internal static partial class KilnApis
         "P:Kiln.Render.Available=kiln.ui", // via Kiln.UiNative.Available
         "P:Kiln.Render.TexturesAvailable=ui.render_texture", // Is("ui.render_texture")
         "P:Kiln.Render.WorldImagesAvailable=ui.world_image", // Is("ui.world_image")
+        "P:Kiln.RuleZones.Available=rules.zones", // Is("rules.zones")
         "P:Kiln.Rules.Available=kiln.rules", // RulesNative.T != null: Services.Get("kiln.rules")
         "P:Kiln.Saves.Available=kiln.saves", // SavesNative.T != null: Services.Get("kiln.saves")
         "P:Kiln.Settings.Available=kiln.settings", // T != null: Services.Get("kiln.settings")

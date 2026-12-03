@@ -17,7 +17,8 @@ internal static unsafe class GameplayNative
 
     public const uint FCancelable = 0x01, FCanceled = 0x02, FDenied = 0x04, FRetarget = 0x08, FInjected = 0x10, FReplaced = 0x20;
     public const uint Keep = 0, Cancel = 1, Allow = 2;
-    public const uint ZoneSmallestWins = 0x02;  // KILN_GAMEPLAY_ZONE_SMALLEST_WINS (since 0.2.0-dev.32.16)
+    // KILN_GAMEPLAY_ZONE_SMALLEST_WINS (since 0.2.0-dev.32.16)
+    public const uint ZoneSmallestWins = 0x02;  // kiln-game-value: not a game value: Kiln's own C ABI flag (kiln_gameplay.h)
 
     public static uint Mask(uint kind) => 1u << (int)kind;
 
