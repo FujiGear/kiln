@@ -175,9 +175,10 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
 - Overlays today: `assets`, `chat`, `content`, `emf`, `gameplay`, `pacing`, `quests`, `rules`, `saves`, `skills` and
   `time` (`.json`; patterns that differ on the client). The newest client build records are 27093864
   (`sigdb/builds/client/12360f80….json`, a static port from 27063612), 27063612
-  (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), all verified, with 396 features declared and
-  393 on (`net.disconnect`, `stations.stock_ui` and `ui.gemforge.sources` are off on all three; `net.client_guard` is
-  on since 0.2.0-dev.32.14, ported to the newer create reader: [network](../re/network.md) "The guard on a Kiln client"). All
+  (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), all verified, with 395 features declared and
+  393 on (`stations.stock_ui` and `ui.gemforge.sources` are off on all three). Since 0.2.0-dev.32.14 `net.client_guard`
+  is on there, ported to the newer create reader ([network](../re/network.md) "The guard on a Kiln client"), and the
+  client no longer declares `net.disconnect`, the dedicated server's ([network](network.md#admission)). All
   are static ports, ported and checked from the game's code, not seen in a real game ([release notes
   0.2.0-dev.32.5](release-notes/0.2.0-dev.32.5.md) to [0.2.0-dev.32.9](release-notes/0.2.0-dev.32.9.md)). 26430625
   (`5d9ef2f1….json`, 352 features, `net.disconnect` off) is the last build seen in a real game: it booted in a real

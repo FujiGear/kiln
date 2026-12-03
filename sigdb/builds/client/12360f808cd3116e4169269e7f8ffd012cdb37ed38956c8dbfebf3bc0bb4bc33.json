@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
-    "symbols": 1692,
-    "constants": 1681,
-    "features": 396
+    "symbols": 1689,
+    "constants": 1680,
+    "features": 395
   },
   "features": {
     "abilities.attributes": true,
@@ -207,7 +207,6 @@
     "net.client_ready": true,
     "net.client_take": true,
     "net.create_game_drops": true,
-    "net.disconnect": false,
     "net.gate": true,
     "net.host": true,
     "net.host_take": true,
@@ -858,7 +857,6 @@
     "net/SessionAlloc": "0xa76090",
     "net/SessionCommit": "0xa6c920",
     "net/SessionFree": "0xa6c8c0",
-    "net/SessionKickMachine": "0xa75940",
     "net/SessionRead": "0xa75f00",
     "net/SyncReturn": "0xe821c8",
     "net/SyncSockets": "0xe81a40",
@@ -2190,7 +2188,6 @@
     "net/gs.machine_count": "0x11",
     "net/gs.machines": "0x16a0",
     "net/gs.records": "0x1e0",
-    "net/gs.session": "0x10",
     "net/gs.sockets": "0x30",
     "net/machine.sockets": "0x10",
     "net/machine.stride": "0x20",
@@ -4878,26 +4875,6 @@
       "features": {
         "repl.client": "static",
         "repl.observe": "static"
-      }
-    },
-    "dev28-15a-net-admission": {
-      "level": "static",
-      "date": "2026-12-03",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "@net.account_kick": "static",
-        "@net.session_kick_command": "unresolved",
-        "net/SessionKickMachine": "static"
-      },
-      "constants": {
-        "net/gs.session": "static"
-      },
-      "features": {
-        "net.disconnect": "unresolved"
-      },
-      "unresolved": {
-        "@net.session_kick_command": "no match",
-        "net.disconnect": "needs @net.session_kick_command"
       }
     },
     "dev28-16b-tool-durability": {

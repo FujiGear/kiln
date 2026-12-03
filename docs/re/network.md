@@ -483,8 +483,11 @@ does not need the client). kiln.net uses it only when the login failure cannot r
   gives the index), the session pointer and the command reach `kickMachine`, and the server goes on. A remote machine was
   never kicked: the lab has no game connection.
 - Not traced: the session's teardown after `removePeer` down to the GameServer's machine slot (expected as for a timed-out
-  peer). The client exe has the same functions (its record resolves `net/SessionKickMachine` at `0xa6edc0`), but its
-  command layout was not checked: `net.disconnect` is off there.
+  peer). The client exe has the same functions (`net/SessionKickMachine` at `0xa6edc0` on 26430625, through
+  `@net.account_kick`), but its command layout differs and was not checked (`@net.session_kick_command` matches no client
+  build). kiln.net uses the session kick in the server exe only (a hosted world keeps a refused peer blocked), so since
+  0.2.0-dev.32.14 the client declares none of these names (`sigdb/symbols/client.d/dev28-15a-net-admission.json`) and
+  does not report `net.disconnect` as off.
 
 ## Not verified / open
 1. The per-message maximum at runtime (expected 8192 or 16384 bytes): real-client frames were small (≤ 336 bytes);
