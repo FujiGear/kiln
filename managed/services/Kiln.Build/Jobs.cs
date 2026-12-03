@@ -68,7 +68,7 @@ public sealed class BuildJob
     private DateTime _deadline;
     internal BuildJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions options)
     {
-        _box = box; _edit = edit; _transaction = new(options, commitOnRetire: false); _mod = ModContext.CurrentMod;
+        _box = box; _edit = edit; _transaction = new(options, jobOwned: true); _mod = ModContext.CurrentMod;
         Progress = new(box.Count, 0, 0, BuildJobState.Waiting, "waiting for a server tick");
         _deadline = DateTime.UtcNow + options.LoadTimeout;
         if (_mod is not null) _mod.Retiring += Cancel;
@@ -77,6 +77,10 @@ public sealed class BuildJob
     public BuildJobProgress Progress { get; private set; }
     /// <summary>Terminal outcome; failures are returned with a Reason, not thrown.</summary>
     public Task<BuildJobResult> Completed => _completed.Task;
+    /// <summary>Explicit options for additional Build calls (including props and pastes) to join this job. Those caller-driven
+    /// calls are synchronous, not scheduled/budgeted. Refused once cancel/rollback begins or the job completes; the job
+    /// alone commits this transaction. Since 0.2.0-dev.32.16.</summary>
+    public BuildOptions Options => _transaction.Options;
     /// <summary>Never-null label of the edit.</summary>
     public string DisplayName => _transaction.DisplayName;
     /// <summary>Requests compare-and-write rollback on subsequent ticks; idempotent. Tick thread.</summary>
@@ -84,7 +88,7 @@ public sealed class BuildJob
     public void Cancel()
     {
         Services.RequireTickThread("BuildJob.Cancel");
-        if (!Completed.IsCompleted) _cancel = true;
+        if (!Completed.IsCompleted) { _cancel = true; _transaction.Seal(); }
     }
     internal int Tick(int budget, bool paused)
     {
@@ -140,6 +144,7 @@ public sealed class BuildJob
     private void BeginRollback(string reason)
     {
         _reason = reason;
+        _transaction.Seal();
         _edit = null; // never retain/call a mod's kernel after cancellation or unload
         _rollback = new(_transaction.Entry);
         _deadline = DateTime.UtcNow + _transaction.Options.LoadTimeout;
@@ -149,8 +154,8 @@ public sealed class BuildJob
     {
         if (_mod is not null) _mod.Retiring -= Cancel;
         // An incomplete rollback keeps a recoverable history record, rather than losing the part that may remain.
-        var id = success || !rollbackComplete ? _transaction.Commit() : 0;
-        if (!success && rollbackComplete) _transaction.Abandon();
+        var id = _transaction.FinishJob(success || !rollbackComplete);
+        if (!rollbackComplete) _reason += "; rollback left later changes or could not restore every write";
         _edit = null;
         Set(BuildJobState.Completed, _reason);
         _completed.TrySetResult(new(success, _cancel, rollbackComplete, id, _reason));

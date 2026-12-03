@@ -487,6 +487,22 @@ public static partial class Build
             w.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
             rc = BuildNative.By(t, out var owner) is var by && by != null ? by->WriteCellsBy(owner, &w, &r) : t->WriteCells(&w, &r);
         }
+        // A native block writer can fail after committing some blocks. New grouped/job callers must retain that
+        // slice too, before ToResult throws, or a cancel would lose precisely the partially written cells.
+        if (rc == BuildNative.Internal && entry is not null && before is not null && o.Transaction is { } transaction)
+        {
+            var after = before.ToArray();
+            for (var i = 0; i < after.Length; i++)
+                if (mask.IsEmpty || mask[i]) after[i] = cells[i];
+            try { if (TryRead(box, out var observed)) after = observed; }
+            catch (BuildException) { /* tiles may have gone: reversal compares the attempted values after loading */ }
+            if (!before.AsSpan().SequenceEqual(after))
+            {
+                entry.AddCells(box, before, after);
+                transaction.Append(entry);
+                Journal.Edited(entry.Owner);
+            }
+        }
         var result = ToResult(rc, &r, box);
         if (entry is not null && before is not null && result.Changed) entry.AddCells(box, before, Read(box));
         return result;

@@ -9,17 +9,19 @@ public sealed class BuildTransaction : IDisposable
     private readonly JournalEntry _entry;
     private readonly string _caller;
     private readonly ModContext? _mod;
-    private bool _closed;
-    internal BuildTransaction(BuildOptions options, bool commitOnRetire = true)
+    private bool _closed, _sealed;
+    private readonly bool _jobOwned;
+    internal BuildTransaction(BuildOptions options, bool jobOwned = false)
     {
         if (options.Transaction is not null) throw new ArgumentException("a transaction cannot contain another transaction", nameof(options));
         if (!options.Journal) throw new ArgumentException("transactions require journaling", nameof(options));
         _caller = Build.Caller;
+        _jobOwned = jobOwned;
         _mod = ModContext.CurrentMod;
         _entry = new(BuildEditKind.Transaction, Journal.OwnerOf(options)) { Label = options.Label ?? "transaction" };
         Options = new BuildOptions { Actor = options.Actor, Flags = options.Flags, Label = options.Label,
             LoadTimeout = options.LoadTimeout, Transaction = this };
-        if (commitOnRetire && _mod is not null) _mod.Retiring += Retire;
+        if (!jobOwned && _mod is not null) _mod.Retiring += Retire;
     }
     /// <summary>Options carrying this transaction and the original actor, flags, label and timeout.</summary>
     public BuildOptions Options { get; }
@@ -33,6 +35,7 @@ public sealed class BuildTransaction : IDisposable
     internal void Validate(BuildOptions options)
     {
         if (_closed) throw new InvalidOperationException("the build transaction has already committed");
+        if (_sealed) throw new InvalidOperationException("the build job is canceling or rolling back; no more edits can join it");
         if (_caller != Build.Caller || Journal.OwnerOf(options) != Owner)
             throw new InvalidOperationException("the build transaction belongs to another caller or actor");
         if (!options.Journal) throw new ArgumentException("a transaction requires Journal=true", nameof(options));
@@ -48,6 +51,7 @@ public sealed class BuildTransaction : IDisposable
     {
         Services.RequireTickThread("BuildTransaction.Commit");
         if (_closed) return JournalId;
+        if (_jobOwned) throw new InvalidOperationException("the build job controls this transaction; await its Completed task instead");
         Validate(Options);
         return Close();
     }
@@ -58,6 +62,14 @@ public sealed class BuildTransaction : IDisposable
         return _entry.HasContent ? Journal.Commit(_entry, _entry.Label) : 0;
     }
     private void Retire() { if (!_closed) Close(); }
+    internal void Seal() => _sealed = true;
+    internal long FinishJob(bool retain)
+    {
+        if (_closed) return JournalId;
+        if (retain) return Close();
+        Abandon();
+        return 0;
+    }
     internal void Abandon()
     {
         _closed = true;

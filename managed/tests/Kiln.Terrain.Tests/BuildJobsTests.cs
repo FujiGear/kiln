@@ -124,4 +124,20 @@ public sealed class BuildJobsTests
         });
         Assert.Equal(0, FakeBuildTable.Commits);
     }
+
+    [Fact]
+    public void A_native_partial_write_failure_is_included_in_the_cancel_rollback()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness();
+        kiln.Step(2); FakeBuildTable.Reset();
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 0 }));
+        var box = new CellBox(64, 104, 64, 2, 1, 1);
+        var job = kiln.Run(() => Build.StartJob(box, (_, _) => Voxel.Of(3), new BuildOptions { Actor = new EntityId(92005) }));
+        FakeBuildTable.FailAfterFirstCell = true;
+        kiln.StepUntil(() => job.Completed.IsCompleted, 20);
+        Assert.False(job.Completed.Result.Succeeded);
+        Assert.All(kiln.Run(() => Build.Read(box)), v => Assert.Equal(Voxel.Air, v));
+        Assert.True(job.Completed.Result.RollbackComplete);
+    }
 }

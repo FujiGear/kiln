@@ -113,4 +113,16 @@ public sealed class BuildHistoryTests
             Assert.Throws<ArgumentException>(() => Build.BeginTransaction(new BuildOptions { Journal = false }));
         });
     }
+
+    [Fact]
+    public async Task Undo_does_not_call_the_writer_when_every_cell_is_already_restored()
+    {
+        using var kiln = Start();
+        kiln.Run(() => Build.Write(Box, [Voxel.Of(3), Voxel.Of(3)], Options(91008)));
+        kiln.Run(() => Build.Write(Box, [Voxel.Air, Voxel.Air], new BuildOptions { Journal = false }));
+        FakeBuildTable.FailWrites = true;
+        var undo = await kiln.Run(() => Build.Undo("player:91008"));
+        Assert.Equal(0, undo!.CellsRestored);
+        Assert.True(undo.Complete);
+    }
 }

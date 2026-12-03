@@ -188,9 +188,12 @@ internal sealed class JournalReversal(JournalEntry entry)
                 if (now[k] == c.After[offset + k]) mask[k] = now[k] != before[k];
                 else if (now[k] != before[k]) _kept++;
             }
-            var r = Build.WriteCore(box, before, mask, new BuildOptions { Flags = BuildFlags.InBases, Journal = false }, Inverse);
-            _restored += r.CellsChanged;
-            _complete &= !r.Refused && r.Verified;
+            if (mask.Contains(true))
+            {
+                var r = Build.WriteCore(box, before, mask, new BuildOptions { Flags = BuildFlags.InBases, Journal = false }, Inverse);
+                _restored += r.CellsChanged;
+                _complete &= !r.Refused && r.Verified;
+            }
             _offset += count;
             if (_offset == c.Before.Length) { _patch--; _offset = 0; }
             return count;

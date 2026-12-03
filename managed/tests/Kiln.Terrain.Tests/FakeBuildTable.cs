@@ -94,6 +94,7 @@ internal static unsafe class FakeBuildTable
     public static uint BlockRequestSize, BlockFlags, FindFlags;
     /// <summary>KilnBuildWrite.flags of the last write_cells call.</summary>
     public static uint LastWriteFlags;
+    public static bool FailAfterFirstCell, FailWrites;
     public static double TerrainScale, TerrainExpiry, SphereRadius, SphereMargin, SphereMinimum;
     public static byte SelectionFirst;
     public static uint BreakRefusalCode;
@@ -137,6 +138,7 @@ internal static unsafe class FakeBuildTable
         lock (Lock)
         {
             Cells.Clear(); Props.Clear();
+            FailAfterFirstCell = FailWrites = false;
             _loaded = true;
             _commits = 0;
         }
@@ -233,6 +235,7 @@ internal static unsafe class FakeBuildTable
         lock (Lock)
         {
             LastWriteFlags = w->Flags;
+            if (FailWrites) { r->Flags = 0; r->CellsChanged = 0; return 7; }
             if (!_loaded)
             {
                 r->Flags = 1u << 4; // KILN_BUILD_R_NOT_LOADED
@@ -250,6 +253,8 @@ internal static unsafe class FakeBuildTable
                 if (At(at.Item1, at.Item2, at.Item3) == w->Cells[i]) continue;
                 Cells[at] = w->Cells[i];
                 changed++;
+                if (FailAfterFirstCell)
+                { FailAfterFirstCell = false; r->Flags = 0; r->CellsChanged = changed; return 7; }
             }
             if (changed > 0) _commits++;
             r->Flags = changed > 0 ? RChanged | RVerified : RVerified;
