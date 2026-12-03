@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1651,
-    "constants": 1587,
-    "features": 379
+    "symbols": 1660,
+    "constants": 1594,
+    "features": 382
   },
   "features": {
     "abilities.attributes": true,
@@ -231,15 +231,18 @@
     "players.singleton_map": true,
     "players.skill_knowledge": true,
     "players.skills": true,
+    "players.xp_gained": true,
     "queries.path": true,
     "queries.voxel_ray": true,
     "quests.changes": true,
     "quests.client_input": true,
     "quests.dialogue": true,
+    "quests.grant_no_xp": true,
     "quests.journal": true,
     "quests.knowledge": true,
     "quests.npc": true,
     "quests.npc_pages": true,
+    "quests.objects": true,
     "render.camera": true,
     "repl.client": true,
     "repl.filter": true,
@@ -891,6 +894,7 @@
     "players/SkillUiRebuild": "0xe864f0",
     "players/SubSequence": "0xe8b7f0",
     "players/TypeByHash": "0x8de860",
+    "players/UpdatePlayerLevelStats": "0x350220",
     "players/UpdatePlayers": "0xe62898",
     "players/XpForLevel": "0xe976e0",
     "preview/AnimationGuidText": "0x1d8bb98",
@@ -949,6 +953,7 @@
     "quests/FindDialogLine": "0x454060",
     "quests/JournalQuests": "0xe94b10",
     "quests/KnowledgeApplyOp": "0x121b0e0",
+    "quests/KnowledgeApplyPlayer": "0x121ffa0",
     "quests/KnowledgeApplyQueue": "0x121b2a0",
     "quests/KnowledgeInputPush": "0x41be46",
     "quests/NpcEvalUnlocks": "0xf0c510",
@@ -1436,6 +1441,8 @@
     "weather/SampleAt": "0xaaa4d0",
     "world/CurrentEntityId": "0x9bf9e0",
     "world/FinalizePrograms": "0xa25c50",
+    "world/GetComponentByHash": "0x9b2da0",
+    "world/GetComponentByHashWrite": "0x9b2a60",
     "world/GetComponentByType": "0x9b2bf0",
     "world/IterBegin": "0x9c7b80",
     "world/IterNext": "0x9c2780",
@@ -2193,6 +2200,9 @@
     "players/world.singleton_map.keys": "0x746320",
     "players/world.singleton_map.values": "0x746338",
     "players/world.singletons": "0x7462d0",
+    "players/xp_event.amount": "0xc",
+    "players/xp_event.player": "0x8",
+    "players/xp_event.source": "0x10",
     "preview/AnimationGuid.word0": "0xd86c7efa",
     "preview/AnimationGuid.word1": "0x40d3d930",
     "preview/AnimationGuid.word2": "0x8434dfb1",
@@ -2346,6 +2356,10 @@
     "quests/reg.world_version": "0xc0",
     "quests/static.expected_flags": "0x8",
     "quests/static.type": "0x7",
+    "quests/static_map.keys": "0x8",
+    "quests/xp.list": "0x8",
+    "quests/xplist.capacity": "0x10",
+    "quests/xplist.count": "0x8",
     "render/client.cam.obj": "0x5c8",
     "render/client.cpi.aspect": "0x50",
     "render/client.cpi.camera": "0x20",
@@ -5043,6 +5057,36 @@
       "features": {
         "ui.hud.banner": "static",
         "ui.hud.lines": "static"
+      }
+    },
+    "dev32-knowledge-share": {
+      "level": "static",
+      "date": "2026-12-02",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@players/XpGained.fields": "static",
+        "@quests/ApplyPlayer.call": "static",
+        "@quests/ApplyPlayer.xp": "static",
+        "@quests/StaticPlayerFind.keys": "static",
+        "@quests/StaticWorldFind.keys": "static",
+        "players/UpdatePlayerLevelStats": "static",
+        "quests/KnowledgeApplyPlayer": "static",
+        "world/GetComponentByHash": "static",
+        "world/GetComponentByHashWrite": "static"
+      },
+      "constants": {
+        "players/xp_event.amount": "static",
+        "players/xp_event.player": "static",
+        "players/xp_event.source": "static",
+        "quests/static_map.keys": "static",
+        "quests/xp.list": "static",
+        "quests/xplist.capacity": "static",
+        "quests/xplist.count": "static"
+      },
+      "features": {
+        "players.xp_gained": "static",
+        "quests.grant_no_xp": "static",
+        "quests.objects": "static"
       }
     },
     "dye-sources": {

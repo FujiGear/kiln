@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-12-01 (dev32; a coordinator-approved human mark): gu-final gate round 3 (Kiln f89bdd8, policy any) GREEN against a 26430253 baseline; then gu-recheck after gu-gems and gu-engine merged: Kiln 0.2.0-dev+20261201.028a1ad built from dev32/gu-27054986 (all 55 build stamps equal; bundled ShroudForge kiln.3075807 with this exe's profile), policy verified-only, the lab base save: the gate's 11 self-test mods GREEN with PASS/FAIL counts and masked FAIL lines identical to the 26430253 baseline (the lab world's usual: world 2, chat 2, items 2, gameplay 1, combat 1, spawn 1, content 1; registry proof 4 PASS; the first run missed settings-test's real-time daytime.speed window once, the second run was identical), the core resolved 923/924 symbols and 970/970 constants, SimStep hooked; gemforge-chest-test 52/0 and gems-forge-test 42/0 as on 26430253; kiln.engine selects enshrouded-server-27054986 and ShroudForge reads ecs::GameSettings and 97 Health entities through it; gems.craft, gems.payers, gems.sources, items.pide_options, gems.sockets, items.give_equip and content.level_guard available. Still off on this exe, each with a reason: tools.actions (add, remove) and tools.build_area (TerraformImpact's entry changed, the tools impact binding is not re-qualified); Gate ai.target writes and holds, CreatureRef.PreferTarget and the shelter's aggro clear (DynamicAggro is 0xaf0 bytes, kiln.world's ai.target codec checks 0xb20); kiln-set's SET catalog target combat_xp and Features().game_build (link time stamp 1796113531 is not in its tested builds); the markers catalog's map pair pending client 27054636; fishingDifficulty, removed by the game (setting and difficultyPresets row).",
   "declared": {
-    "symbols": 971,
-    "constants": 1012,
-    "features": 248
+    "symbols": 980,
+    "constants": 1019,
+    "features": 251
   },
   "features": {
     "abilities.attributes": true,
@@ -167,15 +167,18 @@
     "players.singleton_map": true,
     "players.skill_knowledge": true,
     "players.skills": true,
+    "players.xp_gained": true,
     "queries.path": true,
     "queries.voxel_ray": true,
     "quests.changes": true,
     "quests.client_input": true,
     "quests.dialogue": true,
+    "quests.grant_no_xp": true,
     "quests.journal": true,
     "quests.knowledge": true,
     "quests.npc": true,
     "quests.npc_pages": true,
+    "quests.objects": true,
     "repl.filter": true,
     "repl.loopback": true,
     "repl.messages.server": true,
@@ -638,6 +641,7 @@
     "players/SkillUiRebuild": "0x93e960",
     "players/SubSequence": "0x943c20",
     "players/TypeByHash": "0x7eb9c0",
+    "players/UpdatePlayerLevelStats": "0x111740",
     "players/UpdatePlayers": "0x7c9288",
     "players/XpForLevel": "0x94fc20",
     "queries/CreatePathQuery": "0x5ff160",
@@ -657,6 +661,7 @@
     "quests/FindDialogLine": "0x1f4960",
     "quests/JournalQuests": "0x94cf50",
     "quests/KnowledgeApplyOp": "0x9b2000",
+    "quests/KnowledgeApplyPlayer": "0x9b6410",
     "quests/KnowledgeApplyQueue": "0x9b21c0",
     "quests/KnowledgeInputPush": "0x1bf3b6",
     "quests/NpcEvalUnlocks": "0xa40c40",
@@ -879,6 +884,8 @@
     "weather/SampleAt": "0xa33590",
     "world/CurrentEntityId": "0x65f480",
     "world/FinalizePrograms": "0x6c6080",
+    "world/GetComponentByHash": "0x652820",
+    "world/GetComponentByHashWrite": "0x6524e0",
     "world/GetComponentByType": "0x652670",
     "world/IterBegin": "0x667760",
     "world/IterNext": "0x662220",
@@ -1464,6 +1471,9 @@
     "players/world.singleton_map.keys": "0x746320",
     "players/world.singleton_map.values": "0x746338",
     "players/world.singletons": "0x7462d0",
+    "players/xp_event.amount": "0xc",
+    "players/xp_event.player": "0x8",
+    "players/xp_event.source": "0x10",
     "queries/grid.realm_count": "0x1c00",
     "queries/grid.realms": "0x1bf8",
     "queries/job.pathgrid": "0x28",
@@ -1541,6 +1551,10 @@
     "quests/reg.world_version": "0xc0",
     "quests/static.expected_flags": "0x8",
     "quests/static.type": "0x7",
+    "quests/static_map.keys": "0x8",
+    "quests/xp.list": "0x8",
+    "quests/xplist.capacity": "0x10",
+    "quests/xplist.count": "0x8",
     "repl/ctx.heap": "0x8f0",
     "repl/obj.client_ctx": "0x8",
     "repl/obj.count": "0x11",
@@ -3068,6 +3082,36 @@
       },
       "features": {
         "survivors.assignment.layout": "static"
+      }
+    },
+    "dev32-knowledge-share": {
+      "level": "static",
+      "date": "2026-12-02",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@players/XpGained.fields": "static",
+        "@quests/ApplyPlayer.call": "static",
+        "@quests/ApplyPlayer.xp": "static",
+        "@quests/StaticPlayerFind.keys": "static",
+        "@quests/StaticWorldFind.keys": "static",
+        "players/UpdatePlayerLevelStats": "static",
+        "quests/KnowledgeApplyPlayer": "static",
+        "world/GetComponentByHash": "static",
+        "world/GetComponentByHashWrite": "static"
+      },
+      "constants": {
+        "players/xp_event.amount": "static",
+        "players/xp_event.player": "static",
+        "players/xp_event.source": "static",
+        "quests/static_map.keys": "static",
+        "quests/xp.list": "static",
+        "quests/xplist.capacity": "static",
+        "quests/xplist.count": "static"
+      },
+      "features": {
+        "players.xp_gained": "static",
+        "quests.grant_no_xp": "static",
+        "quests.objects": "static"
       }
     },
     "dye-sources": {
