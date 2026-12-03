@@ -70,7 +70,7 @@ Map.Clicked += click =>
 
 `Map.GameMarkersAvailable` (any thread) says the game's markers are read here, and `Map.GameMarkersUnavailableReason`
 why not ("" when they are): a dedicated server, another game build (sigdb feature `map.hover`, qualified for clients
-26430625, 27054636 and 27063612; static only), a kiln-core older than 0.2.0-dev.32.12, or the map's hooks are not in yet
+26430625, 27054636, 27063612 and 27093864; static only), a kiln-core older than 0.2.0-dev.32.12, or the map's hooks are not in yet
 (the first UI frame after the first use of `Map`).
 
 How: in each UI frame the game's map hit-tests its markers under the mouse cursor and keeps the nearest as the map
@@ -294,7 +294,7 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
   `InputHeld`, `Closing` (also a centre on a map that fades out), `NotInGame`, `NotSeen` (the game did not do it in 120 UI
   frames), `QueueFull` (8 open requests, every mod together). Kiln acts in the game's next UI frame and checks the screen again there; the task completes on the
   game's main thread after that frame. A mod's unload cancels its open tasks, and Kiln then does nothing more for them.
-- **Builds.** Measured statically on clients 26430625, 27054636 and 27063612 (sigdb features `map.close`, `map.open`,
+- **Builds.** Measured statically on clients 26430625, 27054636, 27063612 and 27093864 (sigdb features `map.close`, `map.open`,
   `map.tabs`, `map.center` and `map.zoom`, each with its measured-build qualification): another game build keeps them off
   until Kiln is updated for it. Client 26430625 keeps its map view's centre and zoom in other places than the newer
   builds; the map's own focus and zoom buttons work on all three, and Kiln uses those. The game's side:
@@ -344,7 +344,7 @@ if (!r.Ok) Hud.Toast($"map fragment: {r.Reason}", ToastKind.Warning);   // a ref
   the mod unloads. One scale per mod (a new call replaces the mod's earlier one); the newest mod's scale wins.
   `MapFog.DiscoveryRangeScale` is the scale in force. What it revealed stays revealed.
 - **Builds.** `map.fog` (the read) and `map.fog.reveal` (the reveal and the range) are sigdb features measured statically
-  on clients 26430625, 27054636 and 27063612 (the explored map's header read from the discover's own code per build);
+  on clients 26430625, 27054636, 27063612 and 27093864 (the explored map's header read from the discover's own code per build);
   another game build keeps them off until Kiln is updated for it. The game's side: [docs/re/map.md](../../re/map.md),
   "The explored map". **Not seen in a game yet**: the reveal and the range are proven on the game's code and on Kiln's host
   fakes, not in a running client.
@@ -430,7 +430,7 @@ foreach (var m in MapGameMarkers.Current) Log.Info($"{m.DisplayName} at {m.Posit
 - **Builds.** `markers.game_rows` needs kiln-markers' map list guards and its step link (`markers.client_map`,
   `markers.client_map_steps`) and `markers.game_visibility`; writes also need `markers.game_rules` and
   `map.markers.refresh`. These features and `markers.game_hidden` are measured statically on clients 26430625,
-  27054636 and 27063612. The game's side: [docs/re/map.md](../../re/map.md), "Hidden markers". **Not seen in a game
+  27054636, 27063612 and 27093864. The game's side: [docs/re/map.md](../../re/map.md), "Hidden markers". **Not seen in a game
   yet.**
 
 The current record for client 26430625 still has its pre-existing `markers.client_map` guard unresolved, so game-row
@@ -465,7 +465,7 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `map.clicks` | Kiln.Map | the press listener (needs `map.view` and Kiln's overlay); wrong side on a server |
 | `map.menu` | Kiln.Map | Kiln's map menu (needs `map.clicks`) |
 | `map.actions` | Kiln.Map | map actions (needs `kiln.net`) |
-| `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612; static only) |
+| `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612, 27093864; static only) |
 | `map.tabs` | sigdb | `Map.SwitchTab` and the menu's tab in `Map.State` (the same builds) |
 | `map.open` | sigdb | `Map.Open`: toggleHudScreen from GameUiFrame's insertion point (the same builds; kiln.types names the HUD screens) |
 | `map.center` | sigdb | `Map.CenterOn`: the map's own focus, called from Kiln's map-draw link (the same builds) |

@@ -2427,7 +2427,7 @@ catch (KilnUnavailableException e)
   thread. Requests can queue while installation is pending; a refused install faults their tasks with the native
   reason. Native: kiln-core's `kiln.ui.confirm` v1
   (`native/core/abi/services/kiln_ui_confirm.h`, `native/core/src/services/ui_native_confirm.cpp`), on a client build whose verified build record qualifies the
-  dialog (measured: sigdb `ui.confirm`, clients 26430625, 27054636 and 27063612 as of 0.2.0-dev.32.8) only. Elsewhere `Ui.Confirm` throws `KilnUnavailableException` (a
+  dialog (measured: sigdb `ui.confirm`, clients 26430625, 27054636 and 27063612 as of 0.2.0-dev.32.8, and 27093864) only. Elsewhere `Ui.Confirm` throws `KilnUnavailableException` (a
   `NotSupportedException`) with kiln-core's reason.
 - **One at a time.** The game's dialog is one window, so one question shows at a time; the others wait in order, at
   most 64 waiting (every mod together; one more throws `InvalidOperationException`). A question waits while the game
@@ -2488,7 +2488,7 @@ catch (KilnUnavailableException e)
   update) for the next post-frame UI tick; it never patches on the caller's thread. Native: kiln-core's
   `kiln.ui.entityscreens` v1 (`native/core/abi/services/kiln_ui_entity_screens.h`,
   `native/core/src/services/ui_native_entity_screens.cpp`). It runs only on client builds it was measured on: 26430625,
-  27054636 (since 0.2.0-dev.32.6) and 27063612 (since 0.2.0-dev.32.8). The builds and each one's values are the sigdb
+  27054636 (since 0.2.0-dev.32.6), 27063612 (since 0.2.0-dev.32.8) and 27093864. The builds and each one's values are the sigdb
   qualification, checked by `sigdb::qualified`. Since 0.2.0-dev.32.11, both crafting kinds also need kiln.ui's view of
   the game's crafting menu (`ui.crafting`). `NpcCrafting` also needs its own row, `ui.entity_screens.npc`. If either is
   missing, `Ui.CanOpenEntityScreen` is false only for the kinds that need it (other kinds still open), and `kiln.log`
@@ -2604,8 +2604,8 @@ catch (KilnUnavailableException e)
   covers whatever screen they come from. A server that wants to refuse more must refuse the actions themselves.
 - **Native.** Client: `kiln.ui.entityscreens` v2 (its `link` and `answer`, Kiln.Ui's). Server: kiln-core's
   `kiln.ui.entitycheck` v1 (`native/core/abi/services/kiln_ui_entity_check.h`), on server builds 26430253 and
-  27054986 (since 0.2.0-dev.32.4) and client builds 26430625, 27054636 (since 0.2.0-dev.32.6) and 27063612
-  (since 0.2.0-dev.32.8), for hosting only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
+  27054986 (since 0.2.0-dev.32.4) and client builds 26430625, 27054636 (since 0.2.0-dev.32.6), 27063612
+  (since 0.2.0-dev.32.8) and 27093864, for hosting only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
   `sigdb::qualified`); on any other build every question is answered `NotConfirmed` with the reason, so nothing opens.
 - **Client-side capability rows:** `ui.entity_screens.view` qualifies the client's own interaction offer and permission
   checks. `ui.entity_screens.view_item` qualifies its copy of whether a lock's required item was used. Only client
@@ -2613,7 +2613,7 @@ catch (KilnUnavailableException e)
   whose lock needs an item stays closed (`Locked`), even after the server's yes.
   Evidence: `docs/re/game-ui.md` "Entity screens v2" (section 6: 27054986, section 7: client 27054636).
 
-Not verified in a real game (static analysis of clients 26430625, 27054636 and 27063612 and servers 26430253 and
+Not verified in a real game (static analysis of clients 26430625, 27054636, 27063612 and 27093864 and servers 26430253 and
 27054986, and host tests only):
 - an NPC's and a station's crafting screen opened by a mod, standing at them, now that both must draw their recipes
   (kiln#179, 0.2.0-dev.32.11): the NPC's recipes and requirements after Kiln's change to the previous-screen record,

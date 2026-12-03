@@ -6,7 +6,7 @@ host), the game runs a full server world in the same process, and all of Kiln's 
 it joins someone else's world, only the client world runs locally. RE evidence: `docs/re/client.md`.
 
 Status: first measured on client build 26404966 (`sigdb/builds/client/ce6fdba6….json`, `"verified": true`; the numbers
-below are from it). The current clients, 27063612 and 27054636, are checked from the game's code only and have not run
+below are from it). The current clients, 27093864, 27063612 and 27054636, are checked from the game's code only and have not run
 in a real game. **Runtime-verified** on 26404966: two launches through Steam (GE-Proton11-11), a new throwaway world
 hosted online (Host_Online) and offline (Host_Offline), two hosted sessions in one process, two clean exits. The server
 regression passes too: `build c5c9fe50…: verified`, all services load, tick-stats format unchanged. Not covered by
@@ -173,10 +173,11 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
     name, and `"remove": {"symbols": [], "constants": [], "features": []}` drops base entries.
   - `client.d/<name>.json` without `"extends"` is a standalone client definition (e.g. `net.json`, `ui.json`).
 - Overlays today: `assets`, `chat`, `content`, `emf`, `gameplay`, `pacing`, `quests`, `rules`, `saves`, `skills` and
-  `time` (`.json`; patterns that differ on the client). The newest client build records are 27063612
-  (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), both verified, with 360 features declared and
-  355 on (`net.client_guard`, `net.disconnect`, `stations.stock_ui`, `ui.ammo.reveal` and `ui.gemforge.sources` are off
-  on both). Both are static ports, ported and checked from the game's code, not seen in a real game ([release notes
+  `time` (`.json`; patterns that differ on the client). The newest client build records are 27093864
+  (`sigdb/builds/client/12360f80….json`, a static port from 27063612), 27063612
+  (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), all verified, with 396 features declared and
+  392 on (`net.client_guard`, `net.disconnect`, `stations.stock_ui` and `ui.gemforge.sources` are off on all three). All
+  are static ports, ported and checked from the game's code, not seen in a real game ([release notes
   0.2.0-dev.32.5](release-notes/0.2.0-dev.32.5.md) to [0.2.0-dev.32.9](release-notes/0.2.0-dev.32.9.md)). 26430625
   (`5d9ef2f1….json`, 352 features, `net.disconnect` off) is the last build seen in a real game: it booted in a real
   client on 2026-11-05 with Kiln's checks passing; on 26404966 (`ce6fdba6…`) `content.loot` was off.
