@@ -79,12 +79,12 @@ Kiln.RenderTextureStats.Pending.init -> void
 Kiln.RenderTextureStats.RenderTextureStats() -> void
 Kiln.RenderTextureStats.RenderTextureStats(bool Available, int Live, int Pending, long Bytes, long Captures, long Deferred, string! Detail) -> void
 Kiln.WorldDraw.Image(Kiln.UiImage! image, Kiln.WorldPosition center, System.Numerics.Vector3 right, System.Numerics.Vector3 up, float width, float height, Kiln.Color? tint = null) -> bool
-override Kiln.RenderCaptureArea.Equals(object? obj) -> bool
+~override Kiln.RenderCaptureArea.Equals(object obj) -> bool
 override Kiln.RenderCaptureArea.GetHashCode() -> int
-override Kiln.RenderCaptureArea.ToString() -> string!
-override Kiln.RenderTextureStats.Equals(object? obj) -> bool
+~override Kiln.RenderCaptureArea.ToString() -> string
+~override Kiln.RenderTextureStats.Equals(object obj) -> bool
 override Kiln.RenderTextureStats.GetHashCode() -> int
-override Kiln.RenderTextureStats.ToString() -> string!
+~override Kiln.RenderTextureStats.ToString() -> string
 static Kiln.Render.CreateTexture(int width, int height, string? displayName = null) -> Kiln.RenderTexture!
 static Kiln.Render.TextureStats.get -> Kiln.RenderTextureStats?
 static Kiln.Render.TexturesAvailable.get -> bool

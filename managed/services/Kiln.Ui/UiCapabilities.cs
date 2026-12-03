@@ -160,10 +160,10 @@ internal static unsafe class UiCaps
     private static void ReportRenderTextures()
     {
         var (ok, reason, why) = RenderTexturesState();
-        Capabilities.Report(Render.TextureCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
+        Capabilities.Report(Kiln.Render.TextureCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
         if (ok && UiNative.T->Status != null && UiNative.DrawingOffReason is { } drawingOff)
             (ok, reason, why) = (false, CapabilityReason.Faulted, drawingOff);
-        Capabilities.Report(Render.WorldImageCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
+        Capabilities.Report(Kiln.Render.WorldImageCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
     }
 
     // kiln.ui's screen answers "unavailable" exactly when the game-UI integration is off (feature or frame hook)
