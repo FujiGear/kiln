@@ -602,3 +602,49 @@ S `f0d824be…`, C `5d9ef2f1…`, svn 1287369. capstone over the read-only copie
   client's UI asks it twice more (`setae` sites `0x2bb572`, `0x2bb7b9`). The literal is read by one more instruction besides the
   getter, so Kiln hooks the getter (limits.giftingRange, metres, answered squared), never the literal. sigdb pins the getter by
   a `rel32` capture at the host's check (XHL Unlimited Gifting Range's resolver finds it the same way).
+
+## 14. The altar count every step, and leaving altars out of it (kiln.rules.base_count; all 7 builds)
+
+sigdb `sigdb/symbols/server.d/rules-base-count.json` (feature `rules.base_count`; the client composes the server file),
+checked by `native/services/rules/base_count_sigdb_test.py` on the 7 read-only copies. [dis] unless tagged. Server
+27094742 addresses unless noted.
+
+- **The count is made again in every server step.** Program `home_base_count_reset` (`rules/BaseCountReset`, `0xfb260`)
+  zeroes ServerProgressSystem's count (`+0x1c`, `rules/basecount.count`) and highest altar level (`+0x20`); program
+  `home_base_count` (`rules/BaseCount`, `0xfb040`) walks every `BaseIdComponent` and, when its abandoned byte
+  (`+0x28`, `rules/basecount.abandoned`, compared with `r12b` after `xor r12d, r12d`) is 0, does `inc dword [SPS+0x1c]`
+  (iterator slots `[rbp-0x41]` = BaseIdComponent, `[rbp+7]` = ServerProgressSystem). Nothing of it is saved, so a world's
+  load counts again like any step: no fix-up at load is needed, and Kiln's change to it must be made in every step.
+- **Who reads it.** Three checks call the altar limit (`limits/AltarLimit`, section 13) with the BalancingRegistry and
+  ServerProgressSystem's Flame level (`+0x14`, `rules/basecount.level`) and compare the count: the build cursor
+  (`rules/BaseLimitCursor`, `0x9fdd8`: `cmp eax, [rcx+0x1c]; ja`, else `or dword [rdi], 0x40` = MaxAltarCountReached;
+  26430253/26430625 write it through `r15`, the second strategy), a reclaim (`@rules/BaseLimit.reclaim`, `0xc27eb`:
+  `cmp [rcx+0x1c], eax; jae`), and the placement (`@rules/BaseLimit.place`, `0xc8139`), which compares the limit with
+  `rules/BaseCountReserved` (`0x20c960`) = the count + the non-empty entries of the bases system's 16 reservation slots
+  (24 bytes each, `rules/basecount.slots` = 16; section 11's peer reservations). A twin getter (`0x20d4a0`) reads `+0x18`
+  of a table at `+0x1d80` for another system; `@rules/BaseCountReserved.body` pins the right one by its body.
+  `network_server_progress` copies the count into the replicated `NetworkServerProgress` (u16 `+4`), which a joined
+  game's build cursor compares with the limit it computes itself (section 11) [dis; the joined game's side not run].
+- **Leaving altars out.** kiln.rules.base_count wraps `home_base_count` (kiln.world BEFORE and AFTER stages, made at the
+  first named altar; both programs' updates must be the sigdb functions, and the program's lists must name
+  BaseIdComponent, BalancingRegistry and ServerProgressSystem). BEFORE, at the step's first slice: the count must read 0
+  (reset in this step; otherwise the step is left alone) and room = max(0, 16 - AltarLimit(level)). AFTER, per slice: for
+  each named altar the game counted (abandoned byte 0), the count goes down by one (compare-exchange, never below 0) while
+  room lasts. So with L = the limit, the placement allows a new altar only when (altars - left out) + reservations < L,
+  that is altars + reservations < L + left out <= 16: the world never holds more than the game's 16 bases (section 12:
+  the base grouping's 16 areas). A higher Flame level shrinks the room; the altars past it count again. Host test:
+  `native/services/rules/base_count_test.cpp` (the stages over a fake world: room, skipped steps, slices, the refusals).
+- **The 7 builds** (each with `rules.base_count` on; offsets `0x28`, `0x1c`, `0x20`, `0x14`, 16 on all):
+
+| Build | home_base_count | reset | reservation getter | cursor check | AltarLimit |
+|---|---|---|---|---|---|
+| server 26430253 | `0xf9110` | `0xf9330` | `0x208df0` | `0x9e98b` | `0x93dea0` |
+| server 27054986 | `0xfb040` | `0xfb260` | `0x20c960` | `0x9fdd8` | `0x94f1b0` |
+| server 27094742 | `0xfb040` | `0xfb260` | `0x20c960` | `0x9fdd8` | `0x94f740` |
+| client 26430625 | `0x339610` | `0x339830` | `0x4705a0` | `0x29aeab` | `0xe96c80` |
+| client 27054636 | `0x33d3d0` | `0x33d5f0` | `0x476170` | `0x29d668` | `0xeb6670` |
+| client 27063612 | `0x33d3d0` | `0x33d5f0` | `0x476170` | `0x29d668` | `0xeb7150` |
+| client 27093864 | `0x33d500` | `0x33d720` | `0x4762a0` | `0x29d798` | `0xeb77e0` |
+
+- **Not seen in a running game yet:** the stage's effect on a placement at the limit, a joined game's cursor and base
+  list with an uncounted altar, and the world-selection count (section 12: it follows the save's records, not this count).

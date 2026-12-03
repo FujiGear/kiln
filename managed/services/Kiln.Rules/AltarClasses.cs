@@ -22,10 +22,10 @@ public sealed record AltarClass
     /// (16 - the altar limit at the world's Flame level) altars are left out, and <see cref="AltarClasses.Set"/> refuses
     /// one more with the reason. Capability <c>rules.altar_classes.uncounted</c> (since 0.2.0-dev.32.16).</summary>
     public bool Uncounted { get; init; }
-    /// <summary>Other players' games are not sent the altar (nor its map marker and zones): only the host's and those of
-    /// the players <see cref="Exempt"/> names. A game that has the altar already keeps it until the altar leaves its
-    /// range or the player joins again (<see cref="NetEntityHolds"/>). Capability <c>rules.altar_classes.hidden</c>
-    /// (since 0.2.0-dev.32.16).</summary>
+    /// <summary>Other players' games are not sent the altar nor its child entities (its map marker comes with the altar):
+    /// only the host's and those of the players <see cref="Exempt"/> names. A game that has the altar already keeps it
+    /// until the altar leaves its range or the player joins again (<see cref="NetEntityHolds"/>). Capability
+    /// <c>rules.altar_classes.hidden</c> (since 0.2.0-dev.32.16).</summary>
     public bool Hidden { get; init; }
     /// <summary>Who the class does not apply to (the host always).</summary>
     public RuleExemptions Exempt { get; init; } = RuleExemptions.None;

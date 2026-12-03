@@ -139,12 +139,12 @@ refuses taking (the zone's `Loot`/`Transfer` deny); a mod that wants such chests
 | Member | What |
 |---|---|
 | `AltarClasses.Available` | capability `rules.altar_classes`: a server world runs and `kiln.gameplay`, `kiln.build`, `kiln.saves` are on. When on, it starts kiln.saves, which hands back the classes kept with the altars: a mod that gates altars asks it in `OnLoad`, so its gates hold again after a restart |
-| `AltarClasses.Set(altar, class)` | marks a Flame Altar of `Build.Bases` (replacing its class, whoever set it). Ok, `NotAnAltar`, `PartUnavailable` (`Uncounted` or `Hidden` asked: the reason names the row; nothing changed) |
+| `AltarClasses.Set(altar, class)` | marks a Flame Altar of `Build.Bases` (replacing its class, whoever set it). Ok, `NotAnAltar`, `PartUnavailable` (`Uncounted` or `Hidden` asked where its row is off: the reason names the row; or `Uncounted` past the room under the game's 16 base structures: the reason says so; nothing changed) |
 | `AltarClasses.Remove(altar)`, `Get(altar)`, `All` | `NotFound` / null when it has none |
-| `AltarClass` | `Name`, `NoTeleport` (players not exempt cannot fast travel to it), `Uncounted`, `Hidden`, `Exempt` (as a zone's; the host always) |
+| `AltarClass` | `Name`, `NoTeleport` (players not exempt cannot fast travel to it), `Uncounted` (it does not count toward the base limit), `Hidden` (other players' games are not sent it), `Exempt` (as a zone's; the host always) |
 | `AltarClassInfo` | `Altar`, `Owner`, `DisplayName` (the name, else "altar" and the entity), `Class`, `Active` (its mod is loaded), `Kept` (kept with the altar for a restart) |
 | `AltarTeleportRefusedEvent` | a fast travel was refused: `Player`, `Altar`, `From` |
-| `AltarClasses.UncountedAvailable`, `HiddenAvailable` | capabilities `rules.altar_classes.uncounted` and `.hidden`: off on every build so far (below) |
+| `AltarClasses.UncountedAvailable`, `HiddenAvailable` | capabilities `rules.altar_classes.uncounted` and `.hidden` (since 0.2.0-dev.32.16, below) |
 
 A class is kept with its altar in kiln.saves' entity data (strict identity: the altar is matched by its template and
 place after a restart, never to a look-alike); `Kept` is false for an altar kiln.saves cannot keep. The teleport gate
@@ -153,17 +153,41 @@ cancels the game's teleport on the server when a living player who is not exempt
 player's respawn at the altar stands. **That a fast travel names the altar itself as its target entity, and that a
 canceled fast travel leaves a joined game's loading screen cleanly, are not yet tried in a running game.**
 
-What the game replicates, and why two parts are defined refusals on every build so far:
+A class goes with its altar. Entity ids are reused, so a class must not pass to the next entity that gets its
+altar's id: about once a second Kiln.Rules drops a kept class once kiln.saves no longer finds its altar (kiln.saves
+checks a kept altar's template and spawn every second, so a destroyed altar and a new entity with its id are told
+apart), and a class kept for the session only once its id no longer names a Flame Altar of `Build.Bases`. So for up to
+about two seconds after an altar is destroyed its class can still apply to a new altar given the same id; a session-only
+class (no saved identity) can pass to a new Flame Altar with that id. kiln.saves' own data is left to kiln.saves.
 
-- **Uncounted** (`rules.altar_classes.uncounted`, `symbol-missing`): the base limit is the game's own altar counter on
-  the server (the server's progress), raised when an altar is placed and sent to every player's game, whose build cursor
-  refuses a new altar at the limit by that count. Leaving one altar out means lowering that counter on the server (the
-  replicated count then lets every player's cursor place one more); Kiln has no sigdb name for the counter yet, and
-  whether the game counts its altars again when a world loads is not known. A follow-up.
-- **Hidden** (`rules.altar_classes.hidden`, `service-older`): an altar's relevance is the game's replication; every
-  player's game builds its base zones and map markers from the replicated altar entity. kiln.net holds back Kiln-only
-  templates from a game without Kiln, not one entity from one player; per-entity relevance needs a kiln.net change and a
-  real joined client to check what a game does with a base it never received. A follow-up.
+**Uncounted** (`rules.altar_classes.uncounted`). The base limit is the game's own altar count: in every server step the
+game zeroes ServerProgressSystem's count (program `home_base_count_reset`) and adds one per altar that is not abandoned
+(`home_base_count`); nothing of it is saved, so a world's load counts again like any step. The checks that refuse a new
+altar (the build cursor, the placement, a reclaim) compare that count with the altar limit at the world's Flame level,
+and `network_server_progress` sends it to every player's game, whose build cursor compares it again. kiln.rules.base_count
+(kiln-rules.dll; sigdb feature `rules.base_count`, all 7 builds) runs a stage right after `home_base_count` that takes
+each named altar back off the count. The game has 16 base structures (the bases system's 16 reservation slots, the base
+grouping's 16 areas; more than 16 bases break the game, docs/re/build.md sections 11 and 12), so at most
+16 - the altar limit altars are left out in a step: the placement check adds pending reservations to the count, and with
+at most that many left out the world's altars and pending placements stay within 16. `Set` refuses an `Uncounted` class
+past that room (the reason gives the limit and the room); at an altar limit of 16 (Flame level 11 and above in the game's
+table, or a mod's higher limit) there is none. When the Flame level rises later and the room shrinks, the altars past it
+count again (the first ones the game counts are left out). A step whose count was not reset first is left alone. Classes
+of a mod that is not loaded count as before. Players' games read the server's count, so the limit holds the same for
+players with Kiln or without; **what a joined game's build cursor and base list show with an uncounted altar is not yet
+seen in a running game.** Native plugins: `kiln.rules.base_count` v1 (`kiln_base_count.h`: `set` the whole list of altars
+to leave out, `state` what works and what the last step did); evidence in docs/re/build.md section 14.
+
+**Hidden** (`rules.altar_classes.hidden`). Kiln.Rules holds the altar with `NetEntityHolds` (docs/kiln/services/network.md,
+"Entity holds"): the server does not send it, nor its child entities (its no-build zone), to any player's game except
+the host's and those of the online players the class exempts (by SteamID, group,
+permission or as an admin; checked about once a second, so an exempt player who joins sees it within a second). The
+altar's map marker is on its level model, which each game spawns itself from the altar it got, so a game that never
+gets the altar has no marker for it. The base zones the game sends carry bounds only, so that game still has the base's
+zone (docs/re/network.md "Entity holds"). A game that has the altar already when it is hidden
+keeps its copy until the altar leaves that player's range or the player joins again: hide an altar before players come
+near, or ask them to join again. Classes of a mod that is not loaded are sent as before. **What a joined game without Kiln
+shows for a base whose altar it never got (map, base list, building inside the zone) is not yet seen in a running game.**
 
 ## Capability rows
 
@@ -171,6 +195,7 @@ What the game replicates, and why two parts are defined refusals on every build 
 |---|---|---|---|
 | `rules.zones` | managed | Kiln.Rules, at its first service tick and about once a second | rule zones work: a server world runs and `kiln.gameplay`, `gameplay.zone_overlap`, `kiln.players` and `kiln.saves` are on; `pending`/`session` before a server world runs, `wrong-side` on a game joined to a server, the input's reason when one is off. Each rule's own rows are checked at `Set` and in `Enforced` (table above) |
 | `rules.altar_classes` | managed | Kiln.Rules, as above | altar classes and their teleport gate work: a server world runs and `kiln.gameplay`, `kiln.build`, `kiln.saves` are on |
-| `rules.altar_classes.uncounted` | managed | Kiln.Rules | unavailable (`symbol-missing`) on every build so far, or as `rules.altar_classes` when that is off |
-| `rules.altar_classes.hidden` | managed | Kiln.Rules | unavailable (`service-older`) on every build so far, or as `rules.altar_classes` when that is off |
+| `rules.altar_classes.uncounted` | managed | Kiln.Rules, as above | `Uncounted` works: `rules.altar_classes` and `rules.base_count` are on and kiln.rules.base_count works here (`service-older` without its table, `symbol-missing` when its checks failed, `faulted` when kiln.world stopped its stage); as `rules.altar_classes` when that is off |
+| `rules.altar_classes.hidden` | managed | Kiln.Rules, as above | `Hidden` works: `rules.altar_classes` and `net.entity_hold` are on; as `rules.altar_classes` when that is off |
+| `rules.base_count` | sigdb feature | kiln.rules | the game's altar count, its reset, the three limit checks and the reservation getter resolve on this build (all 7 so far); lowered when kiln.rules.base_count is missing or its checks failed |
 | `gameplay.zone_overlap` | managed, static | Kiln.Gameplay, at its start | kiln.gameplay's zones resolve `ZoneOverlap.SmallestWins` (`service-older` with an older kiln-gameplay.dll) |

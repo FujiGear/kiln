@@ -1037,6 +1037,10 @@
       ],
       "capabilities": [
         {
+          "name": "net.entity_hold",
+          "members": 3
+        },
+        {
           "name": "players.kick",
           "members": 1
         }

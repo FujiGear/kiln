@@ -3,7 +3,7 @@
 // Uncounted: kiln.rules.base_count (native/services/rules/base_count.cpp, kiln_base_count.h) takes the named altars back
 // off the game's own altar count, at most `room` = the game's base structures (16) - the altar limit at the world's Flame
 // level, so a world never holds more than those 16; a class that would pass the room is refused. Hidden: Kiln.Network's
-// NetEntityHolds holds the altar (and its child entities: map marker, zones) back from every player's game except the
+// NetEntityHolds holds the altar (and its child entities: its no-build zone) back from every player's game except the
 // host's and the exempt players'. Entity ids are reused: a class goes when kiln.saves no longer finds its altar (it checks
 // the kept altar's template and spawn every second), or, for a class kept for the session only, when the id no longer
 // names a Flame Altar. docs/kiln/services/rule-zones.md "Altar classes"; the game's side in docs/re/build.md section 14.

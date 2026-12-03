@@ -412,6 +412,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_net.h `KilnNetApi.steam_receive` @168 `0.2.12`
 - kiln_net.h `KilnNetApi.steam_accept` @176 `0.2.12`
 
+## services/kiln_net_holds.h — service `kiln.net.holds`
+### KilnNetHoldsApi — 32 bytes
+- kiln_net_holds.h `KilnNetHoldsApi.status` @8 `upcoming`
+- kiln_net_holds.h `KilnNetHoldsApi.hold` @16 `upcoming` — Holds 'entity' back from every player's game but the local machine's and those of 'seen_by' (player...
+- kiln_net_holds.h `KilnNetHoldsApi.release` @24 `upcoming` — Lets 'entity' go: the games it was kept from get it queued again (when it is still relevant to them).
+
 ## services/kiln_npcai.h — service `kiln.npcai`
 ### KilnNpcAiApi — 104 bytes
 - kiln_npcai.h `KilnNpcAiApi.owner_open` @8 `0.2.0` — An owner for a mod's settings: the same name gives the same owner.
