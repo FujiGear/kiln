@@ -2272,25 +2272,31 @@
           "kiln.abilities",
           "kiln.spawn"
         ],
-        "literals": [
-          "managed/services/Kiln.Taming/NativeTaming.cs:464 0xb0 (sizeof keen::ecs::DynamicWildlife)",
-          "managed/services/Kiln.Taming/NativeTaming.cs:465 0x88 (DynamicWildlife bait entity), 0x8d (ate)"
+        "layouts": [
+          "keen::ecs::DynamicWildlife@size",
+          "keen::ecs::DynamicWildlife.state",
+          "keen::ecs::DynamicWildlife.foodBaitEntityId",
+          "keen::ecs::EntityId.id",
+          "keen::ecs::DynamicWildlife.tamingProgress"
         ]
       },
       "writes": [
         {
           "what": "PetStep: the animal's own pet sequence played (Abilities.PlaySequence), chosen by a read of its DynamicWildlife state and progress against the template's steps",
           "literals": [
-            "managed/services/Kiln.Taming/NativeTaming.cs:465 0x00 state, 0x8e progress (DynamicWildlife offsets)",
-            "managed/services/Kiln.Taming/NativeTaming.cs:466 state 12 dead, 14 pursue, 15 eat (wildlife::State)",
-            "managed/services/Kiln.Taming/NativeTaming.cs:470 09ad9f39-f2b6-4051-8618-f444961bf6c1 (Enemy_Wildlife_Pet_Taming sequence)",
-            "managed/services/Kiln.Taming/NativeTaming.cs:468 2e70d813-b80a-41e5-a6a2-b3ba526ebe8e (Interaction_Pet_Wildlife_Taming)"
+            "managed/services/Kiln.Taming/NativeTaming.cs:474 state 12 dead, 14 pursue, 15 eat (wildlife::State)",
+            "managed/services/Kiln.Taming/NativeTaming.cs:478 09ad9f39-f2b6-4051-8618-f444961bf6c1 (Enemy_Wildlife_Pet_Taming sequence)",
+            "managed/services/Kiln.Taming/NativeTaming.cs:476 2e70d813-b80a-41e5-a6a2-b3ba526ebe8e (Interaction_Pet_Wildlife_Taming)"
           ],
-          "at": "managed/services/Kiln.Taming/NativeTaming.cs:329"
+          "at": "managed/services/Kiln.Taming/NativeTaming.cs:329",
+          "layouts": [
+            "keen::ecs::DynamicWildlife.state",
+            "keen::ecs::DynamicWildlife.tamingProgress"
+          ]
         },
         {
           "what": "a mod's NativeTaming.Hook asks to remove the tamed animal (Spawn.Destroy)",
-          "at": "managed/services/Kiln.Taming/NativeTaming.cs:667"
+          "at": "managed/services/Kiln.Taming/NativeTaming.cs:687"
         }
       ],
       "api": [
@@ -2300,14 +2306,15 @@
         "NativeTaming.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs:461-470",
-        "managed/services/Kiln.Taming/NativeTaming.cs:514-540",
+        "managed/services/Kiln.Taming/NativeTaming.cs:464-478",
+        "managed/services/Kiln.Taming/NativeTaming.cs:522-547",
         "managed/services/Kiln.Taming/NativeTaming.cs:316-330",
-        "managed/services/Kiln.Taming/NativeTaming.cs:667",
-        "managed/services/Kiln.Taming/TamingStartup.cs:47"
+        "managed/services/Kiln.Taming/NativeTaming.cs:687",
+        "managed/services/Kiln.Taming/TamingStartup.cs:47-76",
+        "managed/services/Kiln.Creatures/ReflectedShape.cs:7-55"
       ],
       "confidence": "checked",
-      "note": "a read that steers: compiled-in DynamicWildlife offsets and state numbers decide whether PetStep plays the sequence. The sigdb taming/* constants are declared but Kiln.Taming reads its own literals (only the size is checked: 0xb0 by length). taming/EnemyTransformer, FarmTransformer, InteractionTaming, Wildlife are capture-only. PlaceBait is held off by taming.native_bait (policy)"
+      "note": "a read that steers: DynamicWildlife size and named state/bait/progress offsets come from kiln.types, cached once; only taming.native and its dependent observation are held if that layout is unavailable. The state numbers and sequence GUIDs remain as listed. The unused ate offset was deleted. PlaceBait remains held by taming.native_bait (policy)."
     },
     "taming.native_flow": {
       "kind": "sigdb-feature",
@@ -2316,29 +2323,17 @@
       ],
       "producer": "core",
       "class": 1,
-      "inputs": {
-        "capabilities": [
-          "taming.native",
-          "kiln.world"
-        ],
-        "literals": [
-          "managed/services/Kiln.Taming/NativeTaming.cs:572 3832 (sizeof Actor), 0x78 interactionHostId, 0x80 interactionHostType",
-          "managed/services/Kiln.Taming/NativeTaming.cs:573 0x38 (sizeof InteractionOfferRuntime), 0x00 lastAcceptTime, 0x18 lastAcceptGuest"
-        ]
-      },
       "api": [
         "NativeTamingProgressEvent.By",
         "NativeTamingState.TamedBy",
         "NativeTamingState.LastStepBy"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs:572-573",
-        "managed/services/Kiln.Taming/NativeTaming.cs:704-712",
-        "managed/services/Kiln.Taming/NativeTaming.cs:727-740",
-        "managed/services/Kiln.Taming/TamingStartup.cs:58-67"
+        "sigdb/symbols/server.d/taming.json:200-223",
+        "managed/services/Kiln.Taming/TamingStartup.cs:57-76"
       ],
       "confidence": "checked",
-      "note": "gates taming.native_observe only: who made a step, read from Actor and InteractionOfferRuntime bytes at compiled-in offsets (the sigdb taming/* constants are not read); attribution feeds events, no write. The flow symbols (BaitSensor, EatBait, StateTransition, ...) are capture-only: nothing hooks them"
+      "note": "capture-only natural-flow qualification, consumed by taming.native_observe; no hook or write. Actor and offer layouts are runtime reflection inputs of taming.native_observe, not this independent sigdb probe feature."
     },
     "tasks.pool": {
       "kind": "core",

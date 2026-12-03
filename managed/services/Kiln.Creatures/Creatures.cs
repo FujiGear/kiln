@@ -180,8 +180,8 @@ public static unsafe partial class Creatures
         fixed (byte* n = t.Name)
         fixed (byte* d = t.Display)
             return new CreatureTemplate(t.Guid.ToGuid(), CreaturesNative.Text(n, 128), CreaturesNative.Text(d, 64),
-                (CreatureKind)t.Kind, (CreatureFlags)t.Flags, (Faction)t.Faction, (int)t.Level, (int)t.LevelMax,
-                t.EnemyClass == 255 ? -1 : t.EnemyClass, t.Arsenal.ToGuid(), t.LootLabels.ToGuid(), t.LootSlotsMin,
+                (CreatureKind)t.Kind, (CreatureFlags)t.Flags, FactionNames.FromCatalog(t.Faction), (int)t.Level, (int)t.LevelMax,
+                t.EnemyClass == byte.MaxValue ? -1 : t.EnemyClass, t.Arsenal.ToGuid(), t.LootLabels.ToGuid(), t.LootSlotsMin,
                 t.LootSlotsMax, t.XpMod, t.Scale, t.Model.ToGuid(), t.AnimationGraph.ToGuid());
     }
 

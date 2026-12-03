@@ -38,7 +38,7 @@ public readonly unsafe struct CreatureRef
         var g = i.Template.ToGuid();
         var name = Creatures.Template(g)?.Name ?? Spawn.Template(g)?.Name ?? "";
         return new CreatureInfo(Entity, g, name, (CreatureKind)i.Kind, (i.Flags & 1) != 0, (EnemyState)i.State,
-            i.AwarenessState, i.Awareness, (Faction)i.Faction, (int)i.Level, (int)i.LevelMax, i.Health, i.HealthMax,
+            i.AwarenessState, i.Awareness, FactionNames.From(i.Faction), (int)i.Level, (int)i.LevelMax, i.Health, i.HealthMax,
             i.Scale, i.XpMod, i.SpeedFactor, i.DamageMultiplier, (EnemyFeatures)i.FeaturesTemplate,
             (EnemyFeatures)i.FeaturesEnabled, (EnemyFeatures)i.FeaturesDisabled, new EntityId(i.Target),
             new EntityId(i.Guard), new WorldPosition(i.Home.X, i.Home.Y, i.Home.Z), i.LootLabels.ToGuid(),
@@ -180,8 +180,8 @@ public readonly unsafe struct CreatureRef
     [RequiresCapability("kiln.creatures")]
     public Faction Faction
     {
-        get => (Faction)(byte)GetRaw(CreaturesNative.Faction).Number;
-        set => SetNumber(CreaturesNative.Faction, (byte)value, "Faction");
+        get => FactionNames.From((byte)GetRaw(CreaturesNative.Faction).Number);
+        set => SetNumber(CreaturesNative.Faction, FactionNames.Native(value), "Faction");
     }
 
     /// <summary>Uniform scale (ScaleComponent and the transform's scale).</summary>

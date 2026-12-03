@@ -40,6 +40,7 @@ public sealed class NativeAttributionTests : IDisposable
     {
         Kiln.Backend.Current = new Backend();
         NativeTamingRuntime.Reset();
+        NativeTamingTests.InstallLayouts();
         NativeTamingRuntime.World = _w;
         NativeTamingRuntime.Available = () => true;
         NativeTamingRuntime.Observing = () => _observe;

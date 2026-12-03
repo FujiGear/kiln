@@ -186,6 +186,8 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   tick-thread API; thread-safe handlers; a throwing handler is logged (3 times) and skipped. On the dedicated server
   the lab saw these calls on the tick thread; a client host may run them on job threads.
 
+Since 0.2.0-dev.32.14, `NativeCall` resolves the `keen::ImpactVariable` stride and named fields once through `kiln.types`. A missing `size` or `offsetInBytes` refuses that argument's byte view (empty, so typed setters write nothing); a missing type field makes `VariableType` return 0. The two readers have separate checks, so losing a data offset does not disable the type read. A warning in `kiln.log` names a missing or invalid layout. No raw access is allowed by this change; the advanced gate still applies to `Bytes`.
+
 ## Running impacts, programs and sequences
 - `RunImpact(template, position, ImpactOptions)`: spawns the template (DoNotSave, untracked unless `Track`) with
   `ImpactHierarchy {parent, root, -, permission} = Root` and the root's `Faction` (or `Faction`) as spawn components,

@@ -18,6 +18,7 @@ public sealed unsafe class NativesSyncTests
 
     sealed class Call : IDisposable
     {
+        private readonly ImpactReflection _types = new();
         public readonly AbilitiesNative.NativeCall* C;
         readonly uint* _args;
         readonly byte* _layout, _data;
@@ -51,6 +52,7 @@ public sealed unsafe class NativesSyncTests
             NativeMemory.Free(_data);
             NativeMemory.Free(_layout);
             NativeMemory.Free(_args);
+            _types.Dispose();
         }
     }
 

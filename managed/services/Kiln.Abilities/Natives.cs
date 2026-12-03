@@ -169,9 +169,11 @@ public unsafe ref struct NativeCall
         if ((h & 0xFFFF0000) != 0xFFFF0000) return Span<byte>.Empty;
         var idx = h & 0xFFFF;
         if (idx >= _c->LayoutCount) return Span<byte>.Empty;
-        var e = _c->Layout + idx * 24;
-        var size = *(ushort*)(e + 12);
-        var off = *(ushort*)(e + 14);
+        var layout = ImpactVariableLayout.Data.Get();
+        if (layout.Why is { } why) { ImpactVariableLayout.Warn(why); return Span<byte>.Empty; }
+        var e = _c->Layout + idx * layout.Size;
+        var size = *(ushort*)(e + layout.Offsets[0]);
+        var off = *(ushort*)(e + layout.Offsets[1]);
         if ((ulong)off + size > _c->DataSize) return Span<byte>.Empty;
         return new Span<byte>(_c->Data + off, size);
     }
@@ -182,7 +184,9 @@ public unsafe ref struct NativeCall
     {
         var h = Raw(i);
         if ((h & 0xFFFF0000) != 0xFFFF0000 || (h & 0xFFFF) >= _c->LayoutCount) return 0;
-        return *(uint*)(_c->Layout + (h & 0xFFFF) * 24 + 8);
+        var layout = ImpactVariableLayout.Type.Get();
+        if (layout.Why is { } why) { ImpactVariableLayout.Warn(why); return 0; }
+        return *(uint*)(_c->Layout + (h & 0xFFFF) * layout.Size + layout.Offsets[0]);
     }
 
     /// <summary>The variable's first 4 bytes as a float; 0 when the argument is not a variable of at least 4

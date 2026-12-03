@@ -14,6 +14,7 @@
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Kiln.Creatures/ReflectedShape.cs" Link="ReflectedShape.cs" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <!-- template names / kinds of the entity lifecycle events -->
     <ProjectReference Include="../Kiln.Spawn/Kiln.Spawn.csproj" Private="false" />

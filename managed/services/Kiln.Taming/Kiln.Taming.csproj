@@ -12,12 +12,14 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Taming.Tests" />
+    <InternalsVisibleTo Include="Kiln.Contract.Tests" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
     <!-- TamingBlock (Kiln.Blocks) registers its definitions as the block's mod and checks them by the engine's own rules -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Kiln.Creatures/ReflectedShape.cs" Link="ReflectedShape.cs" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <ProjectReference Include="../Kiln.World/Kiln.World.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Spawn/Kiln.Spawn.csproj" Private="false" />

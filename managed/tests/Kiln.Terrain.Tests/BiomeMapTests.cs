@@ -34,8 +34,8 @@ public sealed class BiomeMapTests
         full[b.Length] = 1;
         Assert.True(BiomeMap.Parse(full, out var m, out var problem), problem);
         Assert.Equal((0, 0, 1280, 1280, 8u), (m.OriginX, m.OriginZ, m.Width, m.Height, m.Scale));
-        Assert.Equal(Biome.Grassland, m.At(3, 5));
-        Assert.Equal(Biome.Default, m.At(9, 5));
+        Assert.Equal((byte)Biome.Grassland, m.RawAt(3, 5));
+        Assert.Equal((byte)Biome.Default, m.RawAt(9, 5));
     }
 
     [Fact]
@@ -43,16 +43,16 @@ public sealed class BiomeMapTests
     {
         Assert.True(BiomeMap.Parse(Map(), out var m, out var problem), problem);
         Assert.Equal((4, 3, 8u), (m.Width, m.Height, m.Scale));
-        Assert.Equal(Biome.Default, m.At(-16, 8));                 // row 0, column 0
-        Assert.Equal(Biome.Default, m.At(-8.5, 15.9));             // still row 0, column 0 (column 0 ends at -8)
-        Assert.Equal(Biome.Grassland, m.At(-8, 8));                // row 0, column 1
-        Assert.Equal((Biome)3, m.At(15.99, 8));                    // row 0, column 3
-        Assert.Equal((Biome)4, m.At(-16, 16));                     // row 1, column 0
-        Assert.Equal((Biome)(11 % 9), m.At(15, 31.9));             // row 2, column 3
-        Assert.Null(m.At(-16.01, 8));
-        Assert.Null(m.At(16, 8));
-        Assert.Null(m.At(0, 32));
-        Assert.Null(m.At(double.NaN, 8));
+        Assert.Equal((byte)Biome.Default, m.RawAt(-16, 8));                 // row 0, column 0
+        Assert.Equal((byte)Biome.Default, m.RawAt(-8.5, 15.9));             // still row 0, column 0 (column 0 ends at -8)
+        Assert.Equal((byte)Biome.Grassland, m.RawAt(-8, 8));                // row 0, column 1
+        Assert.Equal((byte)3, m.RawAt(15.99, 8));                    // row 0, column 3
+        Assert.Equal((byte)4, m.RawAt(-16, 16));                     // row 1, column 0
+        Assert.Equal((byte)(11 % 9), m.RawAt(15, 31.9));             // row 2, column 3
+        Assert.Null(m.RawAt(-16.01, 8));
+        Assert.Null(m.RawAt(16, 8));
+        Assert.Null(m.RawAt(0, 32));
+        Assert.Null(m.RawAt(double.NaN, 8));
     }
 
     [Theory]
@@ -74,10 +74,12 @@ public sealed class BiomeMapTests
     {
         var reads = 0;
         var old = Biomes.Read;
+        var oldName = Biomes.NameOf;
         try
         {
             Biomes.Forget();
             Biomes.Read = () => { reads++; return Map(); };
+            Biomes.NameOf = raw => ((Biome)raw, ""); // this fixture tests resource caching, not reflection
             Assert.Equal((Biome)5, Biomes.At(new WorldPosition(-8, 100, 16)));  // row 1, column 1; height does not matter
             Assert.True(Biomes.Available);
             Assert.Equal((-16d, 8d, 4, 3, 8d), Biomes.Extent);
@@ -91,6 +93,7 @@ public sealed class BiomeMapTests
         finally
         {
             Biomes.Read = old;
+            Biomes.NameOf = oldName;
             Biomes.Forget();
         }
     }

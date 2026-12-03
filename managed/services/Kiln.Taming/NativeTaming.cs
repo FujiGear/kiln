@@ -244,7 +244,7 @@ public static class NativeTaming
         + "(docs/re/taming.md 6), while a player could pick it up as a free item; a lab must show a placement the game senses first";
 
     /// <summary>True when the game's taming can be read and driven here (the capability <see cref="Capability"/> is on). Any thread.</summary>
-    public static bool Available => NativeTamingRuntime.Available();
+    public static bool Available => NativeTamingRuntime.Available() && NativeTamingRuntime.DynamicLayout().Why is null;
 
     /// <summary>The animal's taming now; null when it is no wild animal (no DynamicWildlife: a farm animal that never was
     /// wild, any other entity) or does not exist.</summary>
@@ -458,11 +458,19 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
 /// <summary>The layouts, the reads and the watch behind NativeTaming.</summary>
 internal static class NativeTamingRuntime
 {
-    // keen::ecs::DynamicWildlife (176 bytes, per entity): this build's reflection (sigdb taming/*, docs/re/taming.md 3). A
-    // build whose size differs is refused. The taming setup is the Wildlife template's (no entity has a Wildlife
+    // DynamicWildlife's size and the fields this reader uses come from the running build's reflection once.
+    // Live bytes must match that size. The taming setup is the Wildlife template's (no entity has a Wildlife
     // component: lab 11-27), read by its reflection paths through kiln.creatures and kept per template.
-    internal const int DynamicSize = 0xb0;
-    internal const int State = 0x00, Bait = 0x88, Ate = 0x8d, Progress = 0x8e;
+    private static readonly ReflectedShape DynamicShape = new("keen::ecs::DynamicWildlife",
+        ("state", sizeof(byte)), ("foodBaitEntityId.id", sizeof(uint)), ("tamingProgress", sizeof(byte)));
+    internal static Func<ReflectedShape.Layout> DynamicLayout = DynamicShape.Get;
+    internal static int DynamicSize => Need(DynamicLayout(), NativeTaming.Capability).Size;
+    internal static int State => Need(DynamicLayout(), NativeTaming.Capability).Offsets[0];
+    internal static int Bait => Need(DynamicLayout(), NativeTaming.Capability).Offsets[1];
+    internal static int Progress => Need(DynamicLayout(), NativeTaming.Capability).Offsets[2];
+
+    private static ReflectedShape.Layout Need(ReflectedShape.Layout layout, string capability) =>
+        layout.Why is { } why ? throw new KilnUnavailableException(capability, why) : layout;
     internal const byte StateDead = 12, StatePursue = 14, StateEat = 15;
     /// <summary>The player's pet interaction every tameable animal of this build has (Interaction_Pet_Wildlife_Taming).</summary>
     internal static readonly Guid PlayerPetSequence = Guid.Parse("2e70d813-b80a-41e5-a6a2-b3ba526ebe8e");
@@ -476,7 +484,8 @@ internal static class NativeTamingRuntime
 
     internal static void Require(string api)
     {
-        if (!Available()) throw new KilnUnavailableException(NativeTaming.Capability, $"{api}: the game's taming is not readable on this build");
+        if (!Available()) throw new KilnUnavailableException(NativeTaming.Capability, $"{api}: {Capabilities.Why(NativeTaming.Capability)}");
+        _ = Need(DynamicLayout(), NativeTaming.Capability);
     }
 
     /// <summary>A Wildlife template's taming setup (its steps are read again at every read: the creatures registry's
@@ -569,8 +578,19 @@ internal static class NativeTamingRuntime
     internal const double AttributionSeconds = 10;
 
     // the layouts the observation reads (sigdb taming.native_flow, this build's reflection: docs/re/taming.md 9)
-    internal const int ActorSize = 3832, ActorHost = 0x78, ActorHostType = 0x80;
-    internal const int OfferSize = 0x38, OfferAcceptTime = 0x00, OfferGuest = 0x18;
+    private static readonly ReflectedShape ActorShape = new("keen::ecs::Actor",
+        ("currentAction.triggerContext.interactionHostId.value", sizeof(ulong)),
+        ("currentAction.triggerContext.interactionHostId.type", sizeof(byte)));
+    private static readonly ReflectedShape OfferShape = new("keen::ecs::InteractionOfferRuntime",
+        ("lastAcceptTime.value", sizeof(long)), ("lastAcceptData.guestId.id", sizeof(uint)));
+    internal static Func<ReflectedShape.Layout> ActorLayout = ActorShape.Get;
+    internal static Func<ReflectedShape.Layout> OfferLayout = OfferShape.Get;
+    internal static int ActorSize => Need(ActorLayout(), NativeTaming.ObserveCapability).Size;
+    internal static int ActorHost => Need(ActorLayout(), NativeTaming.ObserveCapability).Offsets[0];
+    internal static int ActorHostType => Need(ActorLayout(), NativeTaming.ObserveCapability).Offsets[1];
+    internal static int OfferSize => Need(OfferLayout(), NativeTaming.ObserveCapability).Size;
+    internal static int OfferAcceptTime => Need(OfferLayout(), NativeTaming.ObserveCapability).Offsets[0];
+    internal static int OfferGuest => Need(OfferLayout(), NativeTaming.ObserveCapability).Offsets[1];
 
     private static readonly Dictionary<EntityId, Seen> Watched = new();
     private static readonly List<HookEntry> Hooks = new();
@@ -684,6 +704,9 @@ internal static class NativeTamingRuntime
     internal static void Reset()
     {
         World = new GameNativeTamingWorld();
+        DynamicLayout = DynamicShape.Get;
+        ActorLayout = ActorShape.Get;
+        OfferLayout = OfferShape.Get;
         Available = () => Capabilities.Is(NativeTaming.Capability);
         BaitProven = () => Capabilities.Is(NativeTaming.BaitCapability);
         Observing = () => Capabilities.Is(NativeTaming.ObserveCapability);
@@ -705,7 +728,7 @@ internal static class NativeTamingRuntime
         var map = new Dictionary<EntityId, PlayerRef>();
         foreach (var (e, p) in World.PlayersInGame())
         {
-            if (World.ReadBytes(e, "Actor") is not { Length: ActorSize } a || a[ActorHostType] != 0) continue;
+            if (World.ReadBytes(e, "Actor") is not { } a || a.Length != ActorSize || a[ActorHostType] != 0) continue;
             var host = BinaryPrimitives.ReadUInt64LittleEndian(a.AsSpan(ActorHost));
             if (host is > 0 and <= uint.MaxValue) map[new EntityId((uint)host)] = p;
         }
@@ -725,14 +748,14 @@ internal static class NativeTamingRuntime
 
     // the time of the animal's latest accepted offer; null when it has no offer this build can read
     private static long? AcceptTimeOf(EntityId e) =>
-        World.ReadBytes(e, "InteractionOfferRuntime") is { Length: OfferSize } o ? BinaryPrimitives.ReadInt64LittleEndian(o.AsSpan(OfferAcceptTime)) : null;
+        World.ReadBytes(e, "InteractionOfferRuntime") is { } o && o.Length == OfferSize ? BinaryPrimitives.ReadInt64LittleEndian(o.AsSpan(OfferAcceptTime)) : null;
 
     // the animal's petter as its own state names them: the guest whose acceptance of its offer is new, or a player whose
     // interaction host it is
     private static void Observe(EntityId e, Seen was, bool eating, ref Dictionary<EntityId, PlayerRef>? hosts)
     {
         var now = World.Now;
-        if (World.ReadBytes(e, "InteractionOfferRuntime") is { Length: OfferSize } o)
+        if (World.ReadBytes(e, "InteractionOfferRuntime") is { } o && o.Length == OfferSize)
         {
             var at = BinaryPrimitives.ReadInt64LittleEndian(o.AsSpan(OfferAcceptTime));
             var guest = new EntityId(BinaryPrimitives.ReadUInt32LittleEndian(o.AsSpan(OfferGuest)));
@@ -764,13 +787,13 @@ internal static class NativeTamingRuntime
     /// <summary>One look (the service tick calls it every step; it works every 5th).</summary>
     internal static void Tick(ulong step)
     {
-        if (step % 5 != 0 || !Available() || !Listening()) return;
+        if (step % 5 != 0 || !Available() || !Listening() || DynamicLayout().Why is not null) return;
         if (_listed == 0 || step >= _listed + 50)
         {
             _wild = World.Find("DynamicWildlife");
             _listed = step;
         }
-        var observe = Observing();
+        var observe = Observing() && ActorLayout().Why is null && OfferLayout().Why is null;
         Dictionary<EntityId, PlayerRef>? hosts = null;
         var alive = new HashSet<EntityId>();
         foreach (var e in _wild)

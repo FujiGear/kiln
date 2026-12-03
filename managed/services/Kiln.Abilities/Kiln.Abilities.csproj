@@ -22,6 +22,7 @@
     <InternalsVisibleTo Include="Kiln.Host.Tests" />
     <!-- gems: the forge actions' requests, results and event pump on a fake kiln.gemcraft (GemCraftingTests) -->
     <InternalsVisibleTo Include="Kiln.Abilities.Tests" />
+    <Compile Include="../Kiln.Creatures/ReflectedShape.cs" Link="ReflectedShape.cs" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Spawn/Kiln.Spawn.csproj" Private="false" />
     <!-- gems (Gems/GemSources.cs): a player who left loses the forge session and the chest-gem offers -->
