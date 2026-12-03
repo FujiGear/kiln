@@ -62,6 +62,7 @@
 #include "services/kiln_items_layout.h"
 #include "services/kiln_items_received.h"
 #include "services/kiln_world.h"
+#include "../world/transform_layout.h"  // kiln-items.dll keeps its own copy of the transform source
 #include "inventory_kinds_logic.h"
 #include "xfer.h"
 #include "received.h"
@@ -2529,6 +2530,15 @@ void resolve() {
 void register_main();
 
 void KILN_CALL on_ready(void*) {
+    // The transform codec (../world/transform_layout.h) reads CurrentTransform's fields by name; its source is per DLL,
+    // so kiln.items resolves its own copy once here (stations' base lookup and the client position read use positions).
+    {
+        const auto* t = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, std::strlen(KILN_TYPES_SERVICE)}, KILN_TYPES_VERSION));
+        std::string why;
+        if (!kw::read_transform_source(t, "keen::ecs::CurrentTransform", "transform", kw::kTransformMinSize, &kw::g_transform_source, &why))
+            LOGW("transform fields: %s (entity positions %s)", why.c_str(),
+                 kw::g_transform_source.positions(kw::kTransformMinSize) ? "still read" : "are not read: station bases and client positions are off");
+    }
     storage_ready();
     note_setup(kiln_component_changes_find(g_api), g_owner);  // 07 S7: this service's writes are named in component watches
     register_main();

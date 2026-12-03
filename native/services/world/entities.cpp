@@ -135,10 +135,10 @@ KilnResult transform(KilnEntity entity, KilnTransform* out) {
 }
 
 KilnResult position(KilnEntity entity, KilnVec3* out) {
-    if (!out) return KILN_ERR_INVALID_ARGUMENT;
-    if (!entity) return KILN_ERR_INVALID_ARGUMENT;
-    if (!F.entities || !g_world.load() || !g_transform_source.positions(kTransformMinSize)) return KILN_ERR_UNAVAILABLE;
-    if (!may_touch_world()) return KILN_ERR_WRONG_THREAD;
+    if (!out || !entity) return KILN_ERR_INVALID_ARGUMENT;
+    if (!F.entities || !g_transform_source.positions(kTransformMinSize)) return KILN_ERR_UNAVAILABLE;
+    if (!may_touch_world()) return KILN_ERR_WRONG_THREAD;  // the same order as transform()
+    if (!g_world.load()) return KILN_ERR_UNAVAILABLE;
     uint32_t size = 0;
     const auto* p = static_cast<const uint8_t*>(component(entity, kCurrentTransform, &size));
     return transform_position(p, size, out) ? KILN_OK : KILN_ERR_NOT_FOUND;

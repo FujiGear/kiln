@@ -1311,12 +1311,12 @@ int craft_pay_impl(void* tx, void* costs, uint32_t owner, uint32_t multiplier, v
         l.entity = e;
         FsBytes fs{};
         uint8_t tr[kw::kTransformMinSize];
-        KilnTransform t{};
+        KilnVec3 at{};
         if (e != exclude && reg && comp_read(world, H_FACTORY, e, static_cast<uint32_t>(G.fs_size), fs.b) &&
             source_recipes(fs, reg, &l.recipes)) {
             l.station = true;
-            if (comp_read(world, H_TRANSFORM, e, kw::kTransformMinSize, tr) && kw::transform_decode(tr, kw::kTransformMinSize, &t))
-                l.base = base_index_at(srv_bases, t.position);
+            if (comp_read(world, H_TRANSFORM, e, kw::kTransformMinSize, tr) && kw::transform_position(tr, kw::kTransformMinSize, &at))
+                l.base = base_index_at(srv_bases, at);
         }
         cands.push_back(std::move(l));
     }

@@ -25,7 +25,10 @@ Since **0.2.0-dev.32.14**, native transform reads, frame position/scale fields a
 `kiln.types`. There is no historical-offset fallback. The scalar kinds, widths, vector lanes and component bounds
 must fit the existing bounded byte codecs; an incompatible field refuses the operations that need it and logs why.
 A missing orientation does not disable position reads or scale writes, and a missing scale does not disable position
-reads. Raw component access, unrelated ECS reads, program registration and other services remain available.
+reads. Teleport needs every field (it copies the current orientation and scale into the payload), so a missing one
+refuses teleports rather than moving a player with an orientation that was not read. Raw component access, unrelated
+ECS reads, program registration and other services remain available. kiln.items resolves the same position fields
+for its own reads (station base lookups for crafting sources, the client-world entity position).
 The seven supported December builds have the same values and feature states as before this change.
 
 ## Managed (mods)

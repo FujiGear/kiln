@@ -60,6 +60,11 @@ void historical(aibuilds::Build build) {
     check(kw::transform_position(bytes, sizeof bytes, &position) && position.x == 1 &&
           kw::gateframe::field_set(bytes, sizeof bytes, kw::gateframe::kScaleY, 9),
           "lost orientation leaves unrelated position reads and scale writes unchanged");
+    // teleport_init() needs both sources complete: no Teleport payload is written with a rotation that was not read
+    check(!kw::read_transform_source(api, "keen::ecs::Teleport", "targetTransform", 56, &kw::g_teleport_source, &why) &&
+          !kw::g_teleport_source.complete(80) && !kw::g_transform_source.complete(kw::kTransformMinSize) &&
+          kw::g_teleport_source.positions(56),
+          "lost orientation holds teleport, not position reads");
     for (auto& f : wt->fields) if (f.name == "scale") f.name = "lostScale";
     check(!kw::read_transform_source(api, "keen::ecs::CurrentTransform", "transform", kw::kTransformMinSize,
                                     &kw::g_transform_source, &why), "lost scale refuses with a reason");
