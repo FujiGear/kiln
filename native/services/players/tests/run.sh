@@ -29,6 +29,9 @@ g++ "${flags[@]}" -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-
     "$here/progression_refresh_runtime_test.cpp" -Wl,--gc-sections -ffunction-sections -fdata-sections \
     -o "$out/progression_refresh_runtime_test"
 "$out/progression_refresh_runtime_test"
+# kiln.players' gameplay flag and its row (0.2.0-dev.32.17)
+g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/gameplay_flags_test.cpp" -o "$out/gameplay_flags_test"
+"$out/gameplay_flags_test"
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/jump_test.cpp" -o "$out/jump_test"
 "$out/jump_test"
 # These are static input files, never launched. Follow the optional exe-dependent items/skills gates.

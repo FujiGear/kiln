@@ -6894,7 +6894,7 @@
           "size": 88
         }
       },
-      "sha256": "3da5d9c519180d0be0704b505969d843640812392d4113e65a2df23d8fb22ebb"
+      "sha256": "b9b4c3919289fcc95072b32c7690e5449655f943f058041acf12440068a6d3c5"
     },
     "native/core/abi/services/kiln_playerstate.h": {
       "function_macros": [],
@@ -13215,7 +13215,7 @@
     "src/services/kiln_pets.rs": "e35d65f5f461c8b9374efab0102c0893c254850613b5d1184ba93fd04a13331d",
     "src/services/kiln_pins.rs": "ff0f5a756b7ecfdb09a6d0ec91fe4b238efbb4c14636844224221587f0f01d8d",
     "src/services/kiln_playeranim.rs": "2cdaa8b98061ae4dc267cae0d2d181c3f468f23d2ff05fd41573c002a2f81eef",
-    "src/services/kiln_players.rs": "dc3f63ebf4167a06131ce27f55bfc771f00a802eca21fe04ae2541bc5f76a5cd",
+    "src/services/kiln_players.rs": "a2117de4780a8d31e88a016d36a799097c7043326b6727940885e7ca56c21046",
     "src/services/kiln_playerstate.rs": "468998db3a9d85c2e9bb900c633a850f433f73493607c918c12498f14453e7cc",
     "src/services/kiln_preview.rs": "ac46f05d94f384aef7dda7d2fba036d73d789b5fe9325a45d87649335cffc386",
     "src/services/kiln_profile.rs": "7ef9dd4e62ad6ba9c56a88be48c9eda6c26074a6a40405f38c609c8a77d6210c",
