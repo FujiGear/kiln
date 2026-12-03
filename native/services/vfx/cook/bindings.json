@@ -118,7 +118,7 @@
     {
       "hash": "f4783aed",
       "count": 84,
-      "seen": "clients 27054636 and 27063612 (game update 2026-12-01): g_cellData added at 81, breadcrumbs moved to 82 and 83, static samplers 84-91; every slot unchanged",
+      "seen": "clients 27054636 and 27063612 (game update 2026-12-01; 27093864's vfx.gpc is the same, byte for byte): g_cellData added at 81, breadcrumbs moved to 82 and 83, static samplers 84-91; every slot unchanged",
       "sets": [
         {
           "set": 0,
@@ -233,6 +233,11 @@
     {
       "exe": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
       "steamBuild": 27063612,
+      "layout": "f4783aed"
+    },
+    {
+      "exe": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+      "steamBuild": 27093864,
       "layout": "f4783aed"
     }
   ]
