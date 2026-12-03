@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1687,
-    "constants": 1678,
-    "features": 395
+    "symbols": 1691,
+    "constants": 1680,
+    "features": 396
   },
   "features": {
     "abilities.attributes": true,

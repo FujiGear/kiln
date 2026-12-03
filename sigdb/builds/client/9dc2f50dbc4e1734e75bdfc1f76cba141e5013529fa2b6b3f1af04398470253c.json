@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1687,
-    "constants": 1678,
-    "features": 395
+    "symbols": 1691,
+    "constants": 1680,
+    "features": 396
   },
   "features": {
     "abilities.attributes": true,
