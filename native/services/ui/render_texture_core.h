@@ -37,7 +37,13 @@ inline constexpr size_t kEndedKept = 256;  // ended records an owner keeps answe
 
 inline constexpr uint32_t kKnownCaptureFlags = KILN_RENDER_CAPTURE_REPEAT | KILN_RENDER_CAPTURE_READBACK | KILN_RENDER_CAPTURE_STOP;
 
-inline void say(char (&out)[128], const char* text) { std::snprintf(out, sizeof out, "%s", text ? text : ""); }
+// Copies text into out, cut at cap - 1 bytes (always NUL-terminated).
+inline void copy_text(char* out, size_t cap, const char* text) {
+    const size_t n = text ? strnlen(text, cap - 1) : 0;
+    if (n) std::memcpy(out, text, n);
+    out[n] = 0;
+}
+inline void say(char (&out)[128], const char* text) { copy_text(out, sizeof out, text); }
 
 // What the overlay knows now (the glue fills it at each frame and when the overlay's state changes).
 struct Backend {
@@ -58,7 +64,8 @@ inline uint32_t backend_refusal(const Backend& b, char (&why)[128]) {
         return KILN_RENDER_TEXTURE_NO_BACKEND;
     }
     if (b.overlay == 2) {
-        std::snprintf(why, sizeof why, "Kiln's overlay does not draw in this session: %s", *b.overlay_why ? b.overlay_why : "its drawing is off");
+        std::snprintf(why, sizeof why, "Kiln's overlay does not draw in this session: %.78s",
+                      *b.overlay_why ? b.overlay_why : "its drawing is off");
         return KILN_RENDER_TEXTURE_OVERLAY_OFF;
     }
     if (b.swapchain && !b.readable) {
@@ -469,7 +476,7 @@ public:
         out->bytes = bytes_held;
         out->captures = captures_;
         out->deferred = deferred_;
-        std::snprintf(out->detail, sizeof out->detail, "%s", row.text);
+        copy_text(out->detail, sizeof out->detail, row.text);
         return KILN_OK;
     }
     // A capture is due now (not recorded yet).
