@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "symbols": 1725,
+    "constants": 1773,
+    "features": 405
   },
   "features": {
     "abilities.attributes": true,
@@ -57,6 +57,7 @@
     "chat.ui.offline": true,
     "chat.ui.padkeyboard": true,
     "chat.ui.rich": true,
+    "client.build_cursor_query": true,
     "client.crosshair_trace": true,
     "client.cursor_verdict": true,
     "client.game_input_sites": false,
@@ -134,6 +135,7 @@
     "gameplay.discard": true,
     "gameplay.emit": true,
     "gameplay.entities": true,
+    "gameplay.hammer_material": true,
     "gameplay.intercept": true,
     "gameplay.kinds": true,
     "gameplay.queues": true,
@@ -558,6 +560,10 @@
     "client/CrosshairTrace": "0x28caa0",
     "client/CrosshairTraceResult": "0x28d1ea",
     "client/CrosshairTraceRows": "0x28d0ba",
+    "client/CursorQuery": "0x2905c0",
+    "client/CursorQueryHit": "0x290cb3",
+    "client/CursorQueryMaterial": "0x295681",
+    "client/CursorQueryObserved": "0x29562b",
     "client/InputMessage": "0x3a8970",
     "client/InputMessageCopy": "0x3a8a03",
     "client/InputObserved": "0x3af55f",
@@ -706,6 +712,7 @@
     "gameplay/JobProgramId": "0x9c3760",
     "gameplay/PickUpProp": "0x490a30",
     "gameplay/PlaceBlueprint": "0x48e6f0",
+    "gameplay/PlaceBlueprintMaterial": "0x48ea55",
     "gameplay/PlaceProp": "0x48deb0",
     "gameplay/PlacePropBody": "0x48decb",
     "gameplay/PlacePropDone": "0x48e1a2",
@@ -1715,6 +1722,11 @@
     "client/cpi.unlock_version": "0x180",
     "client/crosshair.distance": "0x58",
     "client/crosshair.hit": "0xa90",
+    "client/cursorq.material_at": "0x374",
+    "client/cursorq.normal": "0x18",
+    "client/cursorq.result": "0x350",
+    "client/cursorq.valid": "0x28",
+    "client/cursorq.valid_at": "0x378",
     "client/input.entity": "0x65c",
     "client/input.play": "0x3da8",
     "client/input.slot": "0x658",
@@ -1937,6 +1949,7 @@
     "gameplay/events.map.count": "0xe16e0c",
     "gameplay/events.map.keys": "0xe16de0",
     "gameplay/events.map.values": "0xe16df8",
+    "gameplay/hammer.material_id": "0x454",
     "gameplay/impact.arg_base": "0x10",
     "gameplay/impact.arg_offset": "0xe",
     "gameplay/impact.arg_stride": "0x18",
@@ -3974,6 +3987,28 @@
         "chat.ui.rich": "static"
       }
     },
+    "client-build-cursor": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@client/CursorTransform.hit": "static",
+        "client/CursorQuery": "static",
+        "client/CursorQueryHit": "static",
+        "client/CursorQueryMaterial": "static",
+        "client/CursorQueryObserved": "static"
+      },
+      "constants": {
+        "client/cursorq.material_at": "static",
+        "client/cursorq.normal": "static",
+        "client/cursorq.result": "static",
+        "client/cursorq.valid": "static",
+        "client/cursorq.valid_at": "static"
+      },
+      "features": {
+        "client.build_cursor_query": "static"
+      }
+    },
     "client-crosshair": {
       "level": "static",
       "date": "2026-11-25",
@@ -5634,6 +5669,21 @@
         "gameplay.recipes": "lab",
         "gameplay.spawn": "lab",
         "gameplay.terraform": "lab"
+      }
+    },
+    "gameplay-hammer": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@gameplay/PlaceBlueprint.op": "static",
+        "gameplay/PlaceBlueprintMaterial": "static"
+      },
+      "constants": {
+        "gameplay/hammer.material_id": "static"
+      },
+      "features": {
+        "gameplay.hammer_material": "static"
       }
     },
     "gameplay-protect": {

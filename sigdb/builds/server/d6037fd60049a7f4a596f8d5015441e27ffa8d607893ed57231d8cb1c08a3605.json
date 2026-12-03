@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-12-01 (dev32; a coordinator-approved human mark): gu-final gate round 3 (Kiln f89bdd8, policy any) GREEN against a 26430253 baseline; then gu-recheck after gu-gems and gu-engine merged: Kiln 0.2.0-dev+20261201.028a1ad built from dev32/gu-27054986 (all 55 build stamps equal; bundled ShroudForge kiln.3075807 with this exe's profile), policy verified-only, the lab base save: the gate's 11 self-test mods GREEN with PASS/FAIL counts and masked FAIL lines identical to the 26430253 baseline (the lab world's usual: world 2, chat 2, items 2, gameplay 1, combat 1, spawn 1, content 1; registry proof 4 PASS; the first run missed settings-test's real-time daytime.speed window once, the second run was identical), the core resolved 923/924 symbols and 970/970 constants, SimStep hooked; gemforge-chest-test 52/0 and gems-forge-test 42/0 as on 26430253; kiln.engine selects enshrouded-server-27054986 and ShroudForge reads ecs::GameSettings and 97 Health entities through it; gems.craft, gems.payers, gems.sources, items.pide_options, gems.sockets, items.give_equip and content.level_guard available. Still off on this exe, each with a reason: tools.actions (add, remove) and tools.build_area (TerraformImpact's entry changed, the tools impact binding is not re-qualified); Gate ai.target writes and holds, CreatureRef.PreferTarget and the shelter's aggro clear (DynamicAggro is 0xaf0 bytes, kiln.world's ai.target codec checks 0xb20); kiln-set's SET catalog target combat_xp and Features().game_build (link time stamp 1796113531 is not in its tested builds); the markers catalog's map pair pending client 27054636; fishingDifficulty, removed by the game (setting and difficultyPresets row).",
   "declared": {
-    "symbols": 1008,
-    "constants": 1058,
-    "features": 260
+    "symbols": 1010,
+    "constants": 1059,
+    "features": 261
   },
   "features": {
     "abilities.attributes": true,
@@ -92,6 +92,7 @@
     "gameplay.discard": true,
     "gameplay.emit": true,
     "gameplay.entities": true,
+    "gameplay.hammer_material": true,
     "gameplay.intercept": true,
     "gameplay.kinds": true,
     "gameplay.queues": true,
@@ -458,6 +459,7 @@
     "gameplay/JobProgramId": "0x663200",
     "gameplay/PickUpProp": "0x22b7d0",
     "gameplay/PlaceBlueprint": "0x229490",
+    "gameplay/PlaceBlueprintMaterial": "0x2297f5",
     "gameplay/PlaceProp": "0x228c30",
     "gameplay/PlacePropBody": "0x228c44",
     "gameplay/PlacePropDone": "0x228f36",
@@ -1197,6 +1199,7 @@
     "gameplay/events.map.count": "0xe18a0c",
     "gameplay/events.map.keys": "0xe189e0",
     "gameplay/events.map.values": "0xe189f8",
+    "gameplay/hammer.material_id": "0x458",
     "gameplay/impact.arg_base": "0x10",
     "gameplay/impact.arg_offset": "0xe",
     "gameplay/impact.arg_stride": "0x18",
@@ -3360,6 +3363,21 @@
         "gameplay.recipes": "static",
         "gameplay.spawn": "static",
         "gameplay.terraform": "static"
+      }
+    },
+    "gameplay-hammer": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@gameplay/PlaceBlueprint.op": "static",
+        "gameplay/PlaceBlueprintMaterial": "static"
+      },
+      "constants": {
+        "gameplay/hammer.material_id": "static"
+      },
+      "features": {
+        "gameplay.hammer_material": "static"
       }
     },
     "gameplay-protect": {

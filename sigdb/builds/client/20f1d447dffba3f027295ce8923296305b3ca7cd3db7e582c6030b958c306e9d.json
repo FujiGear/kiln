@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "symbols": 1725,
+    "constants": 1773,
+    "features": 405
   },
   "features": {
     "abilities.attributes": true,
@@ -56,6 +56,7 @@
     "chat.ui.offline": true,
     "chat.ui.padkeyboard": true,
     "chat.ui.rich": true,
+    "client.build_cursor_query": true,
     "client.crosshair_trace": true,
     "client.cursor_verdict": true,
     "client.game_input_sites": true,
@@ -133,6 +134,7 @@
     "gameplay.discard": true,
     "gameplay.emit": true,
     "gameplay.entities": true,
+    "gameplay.hammer_material": true,
     "gameplay.intercept": true,
     "gameplay.kinds": true,
     "gameplay.queues": true,
@@ -558,6 +560,10 @@
     "client/CrosshairTrace": "0x28ed30",
     "client/CrosshairTraceResult": "0x28f53b",
     "client/CrosshairTraceRows": "0x28f3d6",
+    "client/CursorQuery": "0x292a60",
+    "client/CursorQueryHit": "0x29316b",
+    "client/CursorQueryMaterial": "0x297dfc",
+    "client/CursorQueryObserved": "0x297da6",
     "client/InputDigital": "0x2499a0",
     "client/InputMessage": "0x3ad230",
     "client/InputMessageCopy": "0x3ad2c0",
@@ -709,6 +715,7 @@
     "gameplay/JobProgramId": "0x9c9e10",
     "gameplay/PickUpProp": "0x496310",
     "gameplay/PlaceBlueprint": "0x493fd0",
+    "gameplay/PlaceBlueprintMaterial": "0x494335",
     "gameplay/PlaceProp": "0x493770",
     "gameplay/PlacePropBody": "0x493784",
     "gameplay/PlacePropDone": "0x493a76",
@@ -1755,6 +1762,11 @@
     "client/cpi.unlock_version": "0x180",
     "client/crosshair.distance": "0x58",
     "client/crosshair.hit": "0xb00",
+    "client/cursorq.material_at": "0x3b4",
+    "client/cursorq.normal": "0x18",
+    "client/cursorq.result": "0x390",
+    "client/cursorq.valid": "0x28",
+    "client/cursorq.valid_at": "0x3b8",
     "client/input.entity": "0x65c",
     "client/input.play": "0x3df8",
     "client/input.slot": "0x658",
@@ -1977,6 +1989,7 @@
     "gameplay/events.map.count": "0xe18a0c",
     "gameplay/events.map.keys": "0xe189e0",
     "gameplay/events.map.values": "0xe189f8",
+    "gameplay/hammer.material_id": "0x458",
     "gameplay/impact.arg_base": "0x10",
     "gameplay/impact.arg_offset": "0xe",
     "gameplay/impact.arg_stride": "0x18",
@@ -4054,6 +4067,28 @@
         "chat.ui.rich": "static"
       }
     },
+    "client-build-cursor": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@client/CursorTransform.hit": "static",
+        "client/CursorQuery": "static",
+        "client/CursorQueryHit": "static",
+        "client/CursorQueryMaterial": "static",
+        "client/CursorQueryObserved": "static"
+      },
+      "constants": {
+        "client/cursorq.material_at": "static",
+        "client/cursorq.normal": "static",
+        "client/cursorq.result": "static",
+        "client/cursorq.valid": "static",
+        "client/cursorq.valid_at": "static"
+      },
+      "features": {
+        "client.build_cursor_query": "static"
+      }
+    },
     "client-crosshair": {
       "level": "static",
       "date": "2026-12-01",
@@ -5682,6 +5717,21 @@
         "gameplay.recipes": "static",
         "gameplay.spawn": "static",
         "gameplay.terraform": "static"
+      }
+    },
+    "gameplay-hammer": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@gameplay/PlaceBlueprint.op": "static",
+        "gameplay/PlaceBlueprintMaterial": "static"
+      },
+      "constants": {
+        "gameplay/hammer.material_id": "static"
+      },
+      "features": {
+        "gameplay.hammer_material": "static"
       }
     },
     "gameplay-protect": {
