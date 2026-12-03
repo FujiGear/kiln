@@ -435,6 +435,7 @@
     "events/PickupInRangeAmount": "0x1a0165",
     "events/PickupInRangeItem": "0x19ffe1",
     "events/PickupToInventory": "0x1a0350",
+    "events/PlayerMaskTest": "0x64dbee",
     "gamedata/GetBuffType": "0x9449f0",
     "gamedata/LoadBalancingTable": "0x978510",
     "gamedata/RegisterTemplateInfo": "0x66ae30",
@@ -2817,7 +2818,6 @@
       "symbols": {
         "@events/DeathNext": "static",
         "@events/ManualPickupCall": "static",
-        "@events/PlayerMask": "static",
         "@events/RangePickupArgs": "static",
         "@events/RangePickupCall": "static",
         "events/BuildFinish": "static",
@@ -2830,7 +2830,8 @@
         "events/PickupInRange": "static",
         "events/PickupInRangeAmount": "static",
         "events/PickupInRangeItem": "static",
-        "events/PickupToInventory": "static"
+        "events/PickupToInventory": "static",
+        "events/PlayerMaskTest": "static"
       },
       "constants": {
         "events/pickup.feedback_arg": "static",
