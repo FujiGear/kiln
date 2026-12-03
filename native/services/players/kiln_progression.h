@@ -150,8 +150,15 @@ enum {
      * source sends: knowledge, quests, combat, mining, item sets, and Kiln's add_experience): old_value = the amount,
      * new_value = the source (ExperienceSourceType: 0 None, 1 Exploration, 2 Lore, 3 Quest, 4 Combat, 5 Mining,
      * 6 ItemSetCompleted), request 0. After the fact (seen in the step it was sent, or the next): it cannot be refused
-     * here; kiln.knowledge's experience_guard withholds knowledge XP before it is paid. */
+     * here; kiln.knowledge's experience_guard withholds knowledge XP before it is paid.
+     * Since 0.2.0-dev.32.13 (kf-quest-xp): for a quest's reward, request = the journal quest's entry id (the knowledge id
+     * trigger_quest_rewards marks as rewarded; kiln.knowledge tells which announcement is a quest's, matched by player,
+     * amount and source; 0 for any other XP or when kiln.knowledge could not tell). */
     KILN_PROG_EVENT_EXPERIENCE = 3, /* kiln-game-value: not a game value: Kiln's own event kind */
+    /* Since 0.2.0-dev.32.13 (kf-quest-xp, share_status.quest_guard): a quest reward kiln.knowledge's experience_guard
+     * kept from being paid (its entry id is guarded for that player): old_value = the amount the game would have paid,
+     * new_value = its source, request = the quest's entry id. The game paid and announced nothing for it. */
+    KILN_PROG_EVENT_EXPERIENCE_WITHHELD = 4, /* kiln-game-value: not a game value: Kiln's own event kind */
 };
 
 typedef struct KilnProgressionEvent {
@@ -160,7 +167,8 @@ typedef struct KilnProgressionEvent {
     KilnEntity entity;
     uint64_t step;
     uint32_t old_value, new_value;
-    uint64_t request;   /* the Kiln request that caused it, 0 = the game (or not known) */
+    uint64_t request;   /* the Kiln request that caused it, 0 = the game (or not known); for EXPERIENCE and
+                           EXPERIENCE_WITHHELD the quest's entry id (see there) */
 } KilnProgressionEvent;
 
 typedef struct KilnProgressionStatus {

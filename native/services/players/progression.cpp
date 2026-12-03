@@ -35,6 +35,7 @@
 #include "progression.h"
 #include "progression_caches.h"
 #include "progression_plan.h"
+#include "progression_xp_tags.h"
 #include "knowledge_points.h"
 #include "kiln_hook.hpp"
 #include "progression_internal.h"
@@ -1326,13 +1327,35 @@ void register_program() {
 // kiln.world's program_events) and turns each into a KILN_PROG_EVENT_EXPERIENCE event. Only reads.
 KilnHandle g_xp_prog = 0;
 const KilnStr kXpIn[] = {{"XPGainedEvent", 13}};
+// Quest rewards kiln.knowledge saw paid (kf-quest-xp): the reader gives the matching announcement the quest's entry id.
+std::mutex g_tags_mu;
+kiln::progression::XpTags g_tags;  // g_tags_mu
 void KILN_CALL xp_event(const void* data, uint32_t size, void*) {
     const auto* b = static_cast<const uint8_t*>(data);
     if (!b || size < L.xpe_player + 4 || size < L.xpe_amount + 4 || size <= L.xpe_source) return;
     uint32_t player = 0, amount = 0;
     std::memcpy(&player, b + L.xpe_player, 4);
     std::memcpy(&amount, b + L.xpe_amount, 4);
-    push_event(KILN_PROG_EVENT_EXPERIENCE, player, amount, b[L.xpe_source], 0);
+    uint32_t entry = 0;
+    {
+        std::lock_guard lock(g_tags_mu);
+        if (g_tags.size()) entry = g_tags.take(player, amount, b[L.xpe_source], g_step.load());
+    }
+    push_event(KILN_PROG_EVENT_EXPERIENCE, player, amount, b[L.xpe_source], entry);
+}
+// kiln.knowledge -> here, inside trigger_quest_rewards (a job thread): paid rewards wait for their announcement, withheld
+// ones (nothing is announced) become KILN_PROG_EVENT_EXPERIENCE_WITHHELD events now.
+void KILN_CALL quest_reward(KilnEntity player, uint32_t entry, const uint32_t* amounts, const uint8_t* sources,
+                            uint32_t count, uint8_t withheld) {
+    if (!amounts || !sources || count > KILN_PROGRESSION_QUEST_AMOUNTS) return;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (withheld) {
+            push_event(KILN_PROG_EVENT_EXPERIENCE_WITHHELD, player, amounts[i], sources[i], entry);
+        } else {
+            std::lock_guard lock(g_tags_mu);
+            g_tags.add(player, entry, amounts[i], sources[i], g_step.load());
+        }
+    }
 }
 void KILN_CALL xp_each(KilnProgramCtx* ctx, uint64_t*, KilnEntity, void*) {
     if (W) W->program_events(ctx, kXpIn[0], &xp_event, nullptr);
@@ -2086,7 +2109,7 @@ void main(const KilnApi* api, KilnOwner owner) {
     else PW("knowledge skill points: 32-bit sum unavailable (players.knowledge_points_wide)");
     static const KilnProgressionInternalApi internal = {
         {sizeof(KilnProgressionInternalApi), KILN_PROGRESSION_INTERNAL_VERSION}, &progression_balance_changed,
-        +[]() -> uint8_t { return bool(g_knowledge_hook); }};
+        +[]() -> uint8_t { return bool(g_knowledge_hook); }, &quest_reward};
     api->register_service(owner, kstr(KILN_PROGRESSION_INTERNAL_SERVICE), &internal);
     if (!available()) {
         PW("nothing of kiln.progression works on this build: public service not published");

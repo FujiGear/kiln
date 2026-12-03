@@ -20,6 +20,9 @@ g++ "${flags[@]}" "$here/progression_refresh_test.cpp" -o "$out/progression_refr
 "$out/progression_refresh_test"
 g++ "${flags[@]}" -Werror "$here/progression_plan_test.cpp" -o "$out/progression_plan_test"
 "$out/progression_plan_test"
+# quest-reward notes: the game's XP announcements matched to quest rewards (0.2.0-dev.32.13)
+g++ "${flags[@]}" -Werror "$here/progression_xp_tags_test.cpp" -o "$out/progression_xp_tags_test"
+"$out/progression_xp_tags_test"
 # Compile the production glue with host fakes; this models fault control flow, not Windows SEH.
 g++ "${flags[@]}" -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers \
     '-D__except(x)=catch(...)' -I"$here/../../content/tests/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
