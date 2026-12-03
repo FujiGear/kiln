@@ -112,6 +112,24 @@ Kiln.KnowledgeGrantOptions.Equals(Kiln.KnowledgeGrantOptions? other) -> bool
 Kiln.KnowledgeGrantOptions.KnowledgeGrantOptions() -> void
 Kiln.KnowledgeGrantOptions.SuppressExperience.get -> bool
 Kiln.KnowledgeGrantOptions.SuppressExperience.init -> void
+Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardOutcome.Held = 0 -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardOutcome.NotReady = 1 -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardOutcome.PlayerNotInGame = 2 -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardOutcome.QuestRewardsUnavailable = 4 -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardOutcome.Unavailable = 3 -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardResult
+Kiln.KnowledgeGuardResult.<Clone>$() -> Kiln.KnowledgeGuardResult!
+Kiln.KnowledgeGuardResult.Deconstruct(out Kiln.EntityId Player, out Kiln.KnowledgeGuardOutcome Outcome, out string! Reason) -> void
+Kiln.KnowledgeGuardResult.Equals(Kiln.KnowledgeGuardResult? other) -> bool
+Kiln.KnowledgeGuardResult.KnowledgeGuardResult(Kiln.EntityId Player, Kiln.KnowledgeGuardOutcome Outcome, string! Reason) -> void
+Kiln.KnowledgeGuardResult.Ok.get -> bool
+Kiln.KnowledgeGuardResult.Outcome.get -> Kiln.KnowledgeGuardOutcome
+Kiln.KnowledgeGuardResult.Outcome.init -> void
+Kiln.KnowledgeGuardResult.Player.get -> Kiln.EntityId
+Kiln.KnowledgeGuardResult.Player.init -> void
+Kiln.KnowledgeGuardResult.Reason.get -> string!
+Kiln.KnowledgeGuardResult.Reason.init -> void
 Kiln.KnowledgeObjectInfo
 Kiln.KnowledgeObjectInfo.<Clone>$() -> Kiln.KnowledgeObjectInfo!
 Kiln.KnowledgeObjectInfo.CatalogName.get -> string?
@@ -151,6 +169,7 @@ Kiln.KnowledgeResult.ExperienceDropped.init -> void
 Kiln.KnowledgeResult.ExperienceQueued.get -> int
 Kiln.KnowledgeResult.ExperienceQueued.init -> void
 Kiln.KnowledgeScope.GrantWith(uint id, uint value, Kiln.KnowledgeGrantOptions! options) -> System.Threading.Tasks.Task<Kiln.KnowledgeResult!>!
+Kiln.KnowledgeScope.TryWithholdExperience(System.Collections.Generic.IReadOnlyCollection<uint>! ids) -> Kiln.KnowledgeGuardResult!
 Kiln.KnowledgeScope.WithholdExperience(System.Collections.Generic.IReadOnlyCollection<uint>! ids) -> void
 Kiln.KnowledgeShareStatus
 Kiln.KnowledgeShareStatus.<Clone>$() -> Kiln.KnowledgeShareStatus!
@@ -168,6 +187,8 @@ Kiln.KnowledgeShareStatus.ExperienceWithheld.get -> ulong
 Kiln.KnowledgeShareStatus.ExperienceWithheld.init -> void
 Kiln.KnowledgeShareStatus.GrantWithoutExperience.get -> bool
 Kiln.KnowledgeShareStatus.GrantWithoutExperience.init -> void
+Kiln.KnowledgeShareStatus.GuardReady.get -> bool
+Kiln.KnowledgeShareStatus.GuardReady.init -> void
 Kiln.KnowledgeShareStatus.GuardedIds.get -> int
 Kiln.KnowledgeShareStatus.GuardedIds.init -> void
 Kiln.KnowledgeShareStatus.KnowledgeShareStatus(bool GrantWithoutExperience, bool Objects, bool CatchUps, bool ExperienceGuard, int WorldObjects, int PlayerObjects, int RunningCatchUps, int QueueLimit, int GuardedIds, ulong ExperienceDropped, ulong ExperienceWithheld, ulong CatchUpGrants, string! Reason) -> void
@@ -215,6 +236,9 @@ override Kiln.KnowledgeCategorySource.ToString() -> string!
 override Kiln.KnowledgeGrantOptions.Equals(object? obj) -> bool
 override Kiln.KnowledgeGrantOptions.GetHashCode() -> int
 override Kiln.KnowledgeGrantOptions.ToString() -> string!
+override Kiln.KnowledgeGuardResult.Equals(object? obj) -> bool
+override Kiln.KnowledgeGuardResult.GetHashCode() -> int
+override Kiln.KnowledgeGuardResult.ToString() -> string!
 override Kiln.KnowledgeObjectInfo.Equals(object? obj) -> bool
 override Kiln.KnowledgeObjectInfo.GetHashCode() -> int
 override Kiln.KnowledgeObjectInfo.ToString() -> string!
@@ -228,6 +252,7 @@ static Kiln.Knowledge.Objects(Kiln.KnowledgeObjectKind kind) -> System.Collectio
 static Kiln.Knowledge.ObjectsIn(Kiln.KnowledgeObjectKind kind, Kiln.KnowledgeCategory category) -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeObjectInfo!>!
 static Kiln.Knowledge.ShareStatus.get -> Kiln.KnowledgeShareStatus?
 static Kiln.Knowledge.WhenCategorized(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.KnowledgeCategoryReport!>!
+static Kiln.Knowledge.WhenGuardReady(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.KnowledgeShareStatus?>!
 static Kiln.KnowledgeCatchUpOptions.operator !=(Kiln.KnowledgeCatchUpOptions? left, Kiln.KnowledgeCatchUpOptions? right) -> bool
 static Kiln.KnowledgeCatchUpOptions.operator ==(Kiln.KnowledgeCatchUpOptions? left, Kiln.KnowledgeCatchUpOptions? right) -> bool
 static Kiln.KnowledgeCatchUpProgress.operator !=(Kiln.KnowledgeCatchUpProgress? left, Kiln.KnowledgeCatchUpProgress? right) -> bool
@@ -238,6 +263,8 @@ static Kiln.KnowledgeCategorySource.operator !=(Kiln.KnowledgeCategorySource? le
 static Kiln.KnowledgeCategorySource.operator ==(Kiln.KnowledgeCategorySource? left, Kiln.KnowledgeCategorySource? right) -> bool
 static Kiln.KnowledgeGrantOptions.operator !=(Kiln.KnowledgeGrantOptions? left, Kiln.KnowledgeGrantOptions? right) -> bool
 static Kiln.KnowledgeGrantOptions.operator ==(Kiln.KnowledgeGrantOptions? left, Kiln.KnowledgeGrantOptions? right) -> bool
+static Kiln.KnowledgeGuardResult.operator !=(Kiln.KnowledgeGuardResult? left, Kiln.KnowledgeGuardResult? right) -> bool
+static Kiln.KnowledgeGuardResult.operator ==(Kiln.KnowledgeGuardResult? left, Kiln.KnowledgeGuardResult? right) -> bool
 static Kiln.KnowledgeObjectInfo.operator !=(Kiln.KnowledgeObjectInfo? left, Kiln.KnowledgeObjectInfo? right) -> bool
 static Kiln.KnowledgeObjectInfo.operator ==(Kiln.KnowledgeObjectInfo? left, Kiln.KnowledgeObjectInfo? right) -> bool
 static Kiln.KnowledgeShareStatus.operator !=(Kiln.KnowledgeShareStatus? left, Kiln.KnowledgeShareStatus? right) -> bool

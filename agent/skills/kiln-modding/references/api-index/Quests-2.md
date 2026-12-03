@@ -73,6 +73,7 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `Set(string name, uint value) -> Task<KnowledgeResult>` — Writes an exact value for a name, as `KnowledgeScope.Set` (tick thread).
 - `Set(uint id, uint value) -> Task<KnowledgeResult>` — Writes an exact value (a direct write: no XP, no query-trigger event).
 - `Target { get; } -> EntityId` — 0 = the world.
+- `TryWithholdExperience(IReadOnlyCollection<uint> ids) -> KnowledgeGuardResult` `upcoming` — `KnowledgeScope.WithholdExperience` with its refusals as a result instead of exceptions: the ids are held for the...
 - `WithholdExperience(IReadOnlyCollection<uint> ids) -> void` `upcoming` — The XP of these ids is withheld for this player during play: when one of them is set for the player (by their own...
 
 ## KnowledgeSecurity — The opt-in checks (`Security`).
@@ -99,6 +100,7 @@ enum: Extern, SimpleBool, SimpleCount, SimpleFlag
 - `ExperienceWithheld { get; init; } -> ulong` — XP entries the experience guard took out since the start.
 - `GrantWithoutExperience { get; init; } -> bool` — Grants without their XP work (`KnowledgeGrantOptions.SuppressExperience`).
 - `GuardedIds { get; init; } -> int` — The ids the experience guard holds, all players and mods together.
+- `GuardReady { get; init; } -> bool` — The experience guard takes ids now: it works (`KnowledgeShareStatus.ExperienceGuard`), and quest rewards are covered...
 - `Objects { get; init; } -> bool` — The object lists work on this build (`Knowledge.Objects`; they fill once a world loads).
 - `PlayerObjects { get; init; } -> int` — The player objects of the loaded world.
 - `QuestExperienceWithheld { get; init; } -> ulong` — The XP the experience guard kept from quest rewards since the start (the amounts the game would have paid).
@@ -445,6 +447,3 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 - `Step { get; init; } -> int` — The current step (0-based; the last step when done); -1 when not started.
 - `StepId { get; init; } -> string?` — The current step's id: a Kiln quest's step id, or `step<n>` (1-based) for a vanilla quest; null when it has none.
 - `Steps { get; init; } -> int` — The number of steps the quest has.
-
-## QuestFailedEvent — A quest is about to fail.
-- `Reason { get; } -> string` — Why it fails (may be empty).

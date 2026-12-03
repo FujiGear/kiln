@@ -572,7 +572,24 @@ typedef struct KilnKnowledgeShareStatus {
     char reason[160];            /* why a part is off, "" when all is on */
     uint64_t quest_experience_withheld; /* since kf-quest-xp: XP experience_guard kept from quest rewards since the start
                                            (the amounts; size 224) */
-} KilnKnowledgeShareStatus;      /* 224 bytes (216 before kf-quest-xp, 0.2.0-dev.32.13) */
+    uint8_t guard_ready;         /* since 0.2.0-dev.32.14 (size 232): experience_guard takes ids now: guard is 1, and
+                                    quest_guard is 1 or the journal is read (a world's first steps; until then ids are
+                                    refused as KILN_KNOW_GUARD_NOT_READY, and also while no world runs). Whether a
+                                    player is in game is apart. */
+    uint8_t reserved_end[7];
+} KilnKnowledgeShareStatus;      /* 232 bytes since 0.2.0-dev.32.14 (224 since kf-quest-xp, 0.2.0-dev.32.13; 216 before) */
+
+/* experience_guard_ex's *out_refusal (since 0.2.0-dev.32.14): which refusal a KILN_ERR_UNAVAILABLE was. Nothing changes
+ * on any of them. */
+enum {
+    KILN_KNOW_GUARD_OK = 0,           /* not refused (also for every result other than UNAVAILABLE) */
+    KILN_KNOW_GUARD_NOT_READY = 1,    /* not yet: without share_status.quest_guard the ids are checked against the journal
+                                         (a quest's entry id would still pay its reward), and it is not read yet (a
+                                         world's first steps): try again once share_status.guard_ready is 1 */
+    KILN_KNOW_GUARD_NOT_IN_GAME = 2,  /* no world, or the player is not in game (their map is not loaded) */
+    KILN_KNOW_GUARD_OFF = 3,          /* the guard does not work on this build or turned off (share_status.guard 0) */
+    KILN_KNOW_GUARD_QUEST_REWARD = 4, /* an id is a quest's entry id, and share_status.quest_guard is 0 */
+};
 
 typedef struct KilnKnowledgeApi {
     KilnServiceHeader header; /* { sizeof(KilnKnowledgeApi), KILN_KNOWLEDGE_VERSION } */
@@ -691,7 +708,7 @@ typedef struct KilnKnowledgeApi {
      *   keeps the XP trigger_quest_rewards pays for that quest: the mark is set, nothing is paid or announced, and
      *   kiln.progression posts KILN_PROG_EVENT_EXPERIENCE_WITHHELD with the amounts. Other XP is not touched. UNAVAILABLE
      *   without quest_guard when an id is a quest's entry id (or the journal is not read yet), as its reward would still
-     *   be paid (capability quests.quest_reward_guard). The ids of every owner count; they
+     *   be paid (capability quests.quest_reward_guard); experience_guard_ex says which. The ids of every owner count; they
      *   are dropped when the player leaves, the world stops or that owner unloads. Catch-ups are cancelled on owner
      *   unload too; catchup_start and experience_guard refuse revoked owners (REVOKED) or missing owner cleanup
      *   (UNAVAILABLE). Tick thread. INVALID_ARGUMENT: player 0 or above 64, count above 65536, ids
@@ -716,7 +733,13 @@ typedef struct KilnKnowledgeApi {
      * type_reason saying why. Tick thread. */
     KilnResult(KILN_CALL* list_states)(KilnEntity target, KilnKnowledgeListState* out, uint32_t cap,
                                        uint32_t* count);                                                          /* +320 */
-} KilnKnowledgeApi; /* 328 bytes since 0.2.0-dev.32.14 (320 since 0.2.0-dev.32.13, 264 since 0.2.0-dev.29, 240 before) */
+    /* Appended in 0.2.0-dev.32.14 (check header.size covers it before calling it): experience_guard, and which refusal an
+     * UNAVAILABLE was: *out_refusal (may be null) = KILN_KNOW_GUARD_* (KILN_KNOW_GUARD_OK for every other result). The
+     * same checks, order and results as experience_guard. NOT_READY (the journal is not read yet) is a wait, not the
+     * guard being off: it passes once share_status.guard_ready is 1. Tick thread. */
+    KilnResult(KILN_CALL* experience_guard_ex)(KilnOwner owner, KilnEntity player, const uint32_t* ids, uint32_t count,
+                                               uint32_t* out_refusal);                                            /* +328 */
+} KilnKnowledgeApi; /* 336 bytes since 0.2.0-dev.32.14 (320 since 0.2.0-dev.32.13, 264 since 0.2.0-dev.29, 240 before) */
 
 #ifdef __cplusplus
 }

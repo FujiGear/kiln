@@ -235,12 +235,21 @@ public sealed record KnowledgeShareStatus(bool GrantWithoutExperience, bool Obje
     /// paid). Since 0.2.0-dev.32.13.</summary>
     public ulong QuestExperienceWithheld { get; init; }
 
+    /// <summary>The experience guard takes ids now: it works (<see cref="ExperienceGuard"/>), and quest rewards are
+    /// covered (<see cref="QuestRewardGuard"/>) or the journal is read. Without quest rewards Kiln checks the ids against
+    /// the journal (a quest's entry id would still pay its reward), and until it is read (a world's first steps, and while
+    /// no world runs) <see cref="KnowledgeScope.TryWithholdExperience"/> answers <see cref="KnowledgeGuardOutcome.NotReady"/>:
+    /// not yet, which is not the guard being off. <see cref="Knowledge.WhenGuardReady"/> waits for it. Whether a player is
+    /// in game is apart. From a kiln.knowledge older than 0.2.0-dev.32.14 (which cannot tell) the same as
+    /// <see cref="ExperienceGuard"/>. Since 0.2.0-dev.32.14.</summary>
+    public bool GuardReady { get; init; }
+
     /// <summary>Which parts are on, and the counts.</summary>
     public override string ToString() =>
         $"grants without XP {(GrantWithoutExperience ? "on" : "OFF")}, objects {(Objects ? "on" : "OFF")} ({WorldObjects} world, " +
         $"{PlayerObjects} player), catch-ups {(CatchUps ? "on" : "OFF")} ({RunningCatchUps} running, queue limit {QueueLimit}), " +
-        $"experience guard {(ExperienceGuard ? "on" : "OFF")} ({GuardedIds} ids, quest rewards {(QuestRewardGuard ? "on" : "OFF")})" +
-        (Reason.Length > 0 ? $": {Reason}" : "");
+        $"experience guard {(ExperienceGuard ? GuardReady ? "on" : "on, not ready (the journal is not read yet)" : "OFF")} " +
+        $"({GuardedIds} ids, quest rewards {(QuestRewardGuard ? "on" : "OFF")})" + (Reason.Length > 0 ? $": {Reason}" : "");
 }
 
 public sealed partial class KnowledgeScope
@@ -272,33 +281,34 @@ public sealed partial class KnowledgeScope
     /// <see cref="PlayerExperienceGainedEvent.Withheld"/> (<see cref="KnowledgeShareStatus.QuestRewardGuard"/>, capability
     /// <c>quests.quest_reward_guard</c>). Other XP is not touched. Replaces this mod's ids for the player (an empty list:
     /// none); other mods' ids count too. The ids are dropped when this mod unloads or the player leaves: set them again
-    /// at the next join. Tick thread, a player scope. Since 0.2.0-dev.32.13.</summary>
+    /// at the next join. Tick thread, a player scope. Since 0.2.0-dev.32.13. <see cref="TryWithholdExperience"/> answers
+    /// with a result instead of these exceptions (since 0.2.0-dev.32.14).</summary>
     /// <param name="ids">The knowledge ids.</param>
     /// <exception cref="InvalidOperationException">The world scope.</exception>
     /// <exception cref="KilnUnavailableException">The guard does not work on this build (capability
     /// <c>quests.experience_guard</c>), or an id is a quest's entry id and quest rewards cannot be withheld on this
     /// build (capability <c>quests.quest_reward_guard</c>).</exception>
-    /// <exception cref="NotSupportedException">The player is not in game.</exception>
+    /// <exception cref="NotSupportedException">The player is not in game, or (since 0.2.0-dev.32.14) not ready yet: quest
+    /// rewards cannot be withheld on this build and the journal is not read yet, a world's first steps (not the capability
+    /// being off: <see cref="KnowledgeShareStatus.GuardReady"/>; await <see cref="Knowledge.WhenGuardReady"/> and set the
+    /// ids again). Before 0.2.0-dev.32.14 not ready was a <see cref="KilnUnavailableException"/> of
+    /// <c>quests.quest_reward_guard</c>.</exception>
     [TickThreadOnly]
     [RequiresCapability("quests.experience_guard")]
     public unsafe void WithholdExperience(IReadOnlyCollection<uint> ids)
     {
         ArgumentNullException.ThrowIfNull(ids);
         if (IsWorld) throw new InvalidOperationException("Knowledge.World.WithholdExperience: XP is per player; use Knowledge.For(player)");
-        var s = KnowledgeNative.Share(KnowledgeNative.Require(nameof(WithholdExperience)));
-        if (s == null) throw QuestsCaps.Off("quests.experience_guard", "WithholdExperience: this kiln.knowledge is older than 0.2.0-dev.32.13");
-        var a = ids.ToArray();
-        int rc;
-        fixed (uint* p = a) rc = s->ExperienceGuard(Services.CallerOwner, Target.Value, p, (uint)a.Length);
-        if (rc == KnowledgeNative.Unavailable && Knowledge.ShareStatus is { } st)
+        KnowledgeNative.Require(nameof(WithholdExperience));
+        var r = Withhold(ids, nameof(WithholdExperience));
+        switch (r.Outcome)
         {
-            if (!st.ExperienceGuard)
-                throw QuestsCaps.Off("quests.experience_guard", "WithholdExperience: the experience guard does not work on this build (see Knowledge.ShareStatus)");
-            if (!st.QuestRewardGuard && a.Length > 0)
-                throw QuestsCaps.Off("quests.quest_reward_guard", "WithholdExperience: an id is a quest's entry id (or the journal is not read yet), and quest-reward XP cannot be withheld on this build: " +
-                    (st.Reason.Length > 0 ? st.Reason : "see Knowledge.ShareStatus"));
+            case KnowledgeGuardOutcome.Held: return;
+            case KnowledgeGuardOutcome.Unavailable: throw QuestsCaps.Off("quests.experience_guard", "WithholdExperience: " + r.Reason);
+            case KnowledgeGuardOutcome.QuestRewardsUnavailable: throw QuestsCaps.Off("quests.quest_reward_guard", "WithholdExperience: " + r.Reason);
+            // not the capability: a wait (not ready) or this player (not in game)
+            default: throw new NotSupportedException($"Knowledge.WithholdExperience ({r.Outcome}): {r.Reason}");
         }
-        KnowledgeNative.Check(rc, nameof(WithholdExperience));
     }
 }
 
@@ -319,13 +329,15 @@ public static unsafe partial class Knowledge
             KnowledgeNative.ShareStatus st = default;
             st.Size = (uint)sizeof(KnowledgeNative.ShareStatus);
             if (s->ShareStatusFn(&st) != KnowledgeNative.Ok) return null;
-            var quest = st.Size >= (uint)sizeof(KnowledgeNative.ShareStatus);  // 216 from before kf-quest-xp
+            var quest = st.Size >= KnowledgeNative.ShareStatusSize3213;  // 216 from before kf-quest-xp
+            var ready = st.Size >= (uint)sizeof(KnowledgeNative.ShareStatus);  // 224 from before 0.2.0-dev.32.14: cannot tell
             return new KnowledgeShareStatus(st.NoExperience != 0, st.Objects != 0, st.CatchUp != 0, st.Guard != 0,
                 (int)st.WorldObjects, (int)st.PlayerObjects, (int)st.CatchUps, (int)st.QueueLimit, (int)st.GuardedIds,
                 st.ExperienceDropped, st.ExperienceWithheld, st.CatchUpGrants, KnowledgeNative.Text(st.Reason, 160))
             {
                 QuestRewardGuard = quest && st.QuestGuard != 0,
                 QuestExperienceWithheld = quest ? st.QuestExperienceWithheld : 0,
+                GuardReady = ready ? st.GuardReady != 0 : st.Guard != 0,
             };
         }
     }

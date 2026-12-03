@@ -27,6 +27,12 @@
 //  6. kiln/control/quests-test.categories (no player needed): the objects' categories (0.2.0-dev.32.13): the coverage per
 //     category and source, the journal's and the roster's ids in theirs, ObjectsIn against Objects; every categorized id
 //     written to <data>/categories.tsv (id, list, categories, via query, reason) for a comparison with the game's data.
+//  7. kiln/control/quests-test.kfapi with a player in game (a lab bot; throwaway character only; 0.2.0-dev.32.14,
+//     kf-api-fixes): a player Counter and a player Flags object are granted to the bot, then every state Knowledge.List
+//     gives for the player and the world has its object's type (as Knowledge.Info reads it), Unknown only with a reason,
+//     never None, the granted ones Counter and Flags; the experience guard says it is ready
+//     (ShareStatus.GuardReady, WhenGuardReady), TryWithholdExperience holds and releases an id, and a player not in game
+//     is PlayerNotInGame.
 // Output: "quests-test: PASS <what>" / "FAIL <what>: <why>" lines in kiln/logs/kiln.log, then a summary.
 using Kiln;
 
@@ -120,6 +126,18 @@ public sealed class QuestsTestMod : Mod
                 {
                     if (t.Exception is { } e) Fail("questxp run", e.GetBaseException().ToString());
                     Note($"questxp done: {_pass} PASS, {_fail} FAIL");
+                    _running = false;
+                }, TaskContinuationOptions.ExecuteSynchronously);
+            }
+            var kfapi = Path.Combine(_control, "quests-test.kfapi");
+            if (File.Exists(kfapi))
+            {
+                TryDelete(kfapi);
+                _running = true;
+                _ = RunKfApi().ContinueWith(t =>
+                {
+                    if (t.Exception is { } e) Fail("kfapi run", e.GetBaseException().ToString());
+                    Note($"kfapi done: {_pass} PASS, {_fail} FAIL");
                     _running = false;
                 }, TaskContinuationOptions.ExecuteSynchronously);
             }
@@ -784,6 +802,70 @@ public sealed class QuestsTestMod : Mod
         Check(cancelled is { State: KnowledgeCatchUpState.Cancelled } && cancelled.Applied >= 2 && cancelled.Applied < 6 && set == cancelled.Applied,
             $"share: a cancelled catch-up stopped ({cancelled}; {set} of 6 set)");
         Note($"share: {Knowledge.ShareStatus}; {Progression.Get(p.Entity)}");
+    }
+
+    // ------------------------------------------------------------------------------------------- kf-api-fixes -------
+    private async Task RunKfApi()
+    {
+        var p = Players.All.FirstOrDefault(x => x.InGame);
+        if (p is null)
+        {
+            Fail("kfapi", "no player in game");
+            return;
+        }
+        // a player Counter and a player Flags object the bot does not have (no catalog name: no journal path), so the
+        // list holds every type
+        var objects = Knowledge.Objects(KnowledgeObjectKind.Player);
+        var expect = new Dictionary<uint, KnowledgeType>();
+        foreach (var type in new[] { KnowledgeType.Counter, KnowledgeType.Flags })
+        {
+            var o = objects.FirstOrDefault(x => x.Type == type && x.CatalogName is null && Knowledge.For(p).Get(x.Id)?.IsSet == false &&
+                (type != KnowledgeType.Flags || Knowledge.Info(x.Id) is { PlayerFlags: not 0 }));
+            if (o is null)
+            {
+                Note($"kfapi: no free player {type} object (skipped)");
+                continue;
+            }
+            var value = type == KnowledgeType.Counter ? 3u : (uint)System.Numerics.BitOperations.TrailingZeroCount(Knowledge.Info(o.Id)!.Value.PlayerFlags);
+            var g = await Knowledge.For(p).Grant(o.Id, value);
+            Check(g.Ok && g.Changed, $"kfapi: granted the player {type} {o.DisplayName} 0x{o.Id:x8} ({value})", g.ToString());
+            if (g.Ok) expect[o.Id] = type;
+        }
+        await Steps(2);
+        uint held = 0;
+        foreach (var (scope, what) in new[] { (Knowledge.For(p), "player"), (Knowledge.World, "world") })
+        {
+            var list = scope.List();
+            var unknown = list.Where(s => s.Type == KnowledgeType.Unknown).ToList();
+            Note($"kfapi: {what} list of {list.Count} states: {string.Join(", ", list.GroupBy(s => s.Type).Select(g => $"{g.Key} {g.Count()}"))}; " +
+                 $"{list.Count(s => s.NewMask != 0)} with new markers; Unknown: {string.Join("; ", unknown.Take(3).Select(s => $"0x{s.Id:x8} {s.TypeReason}"))}");
+            Check(list.Count > 0, $"kfapi: the {what} list has states");
+            var none = list.Where(s => s.Type == KnowledgeType.None).Take(3).ToList();
+            Check(none.Count == 0, $"kfapi: no {what} state is listed with Type None", string.Join("; ", none));
+            Check(unknown.All(s => s.TypeReason.Length > 0) && list.All(s => s.Type == KnowledgeType.Unknown || s.TypeReason.Length == 0),
+                $"kfapi: a {what} state has a TypeReason exactly when its type is Unknown ({unknown.Count} Unknown)");
+            var wrong = list.Where(s => s.Type != KnowledgeType.Unknown &&
+                (Knowledge.Info(s.Id) is not { } i || (what == "player" ? i.PlayerType : i.WorldType) != s.Type)).Take(3).ToList();
+            Check(wrong.Count == 0, $"kfapi: every {what} state's type is its object's (Knowledge.Info)", string.Join("; ", wrong));
+            if (what != "player") continue;
+            held = list.Select(s => s.Id).FirstOrDefault();
+            var missing = expect.Where(kv => !list.Any(s => s.Id == kv.Key && s.Type == kv.Value)).Select(kv => $"0x{kv.Key:x8} {kv.Value}").ToList();
+            Check(expect.Count == 2 && missing.Count == 0, $"kfapi: the granted Counter and Flags are listed with their types ({expect.Count} granted)",
+                string.Join("; ", missing));
+        }
+        var st = Knowledge.ShareStatus;
+        Note($"kfapi: {st}");
+        Check(st is { ExperienceGuard: true, GuardReady: true }, "kfapi: the experience guard is ready with a player in game", st?.ToString() ?? "null");
+        var ready = await Knowledge.WhenGuardReady(TimeSpan.FromSeconds(30));
+        Check(ready is { GuardReady: true }, "kfapi: WhenGuardReady completes ready", ready?.ToString() ?? "null");
+        if (held == 0) return;
+        var r = Knowledge.For(p).TryWithholdExperience([held]);
+        Check(r is { Ok: true, Outcome: KnowledgeGuardOutcome.Held } && Knowledge.ShareStatus is { GuardedIds: 1 },
+            $"kfapi: TryWithholdExperience holds 0x{held:x8} ({r})");
+        var rel = Knowledge.For(p).TryWithholdExperience([]);
+        Check(rel.Ok && Knowledge.ShareStatus is { GuardedIds: 0 }, $"kfapi: an empty list releases it ({rel})");
+        var gone = Knowledge.For(new EntityId(60)).TryWithholdExperience([held]);
+        Check(gone.Outcome == KnowledgeGuardOutcome.PlayerNotInGame, $"kfapi: a player not in game is PlayerNotInGame, not Unavailable ({gone})");
     }
 
     // ------------------------------------------------------------------------------------------- quest rewards ------

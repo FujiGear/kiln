@@ -247,7 +247,12 @@ internal static unsafe class KnowledgeNative
         public ulong ExperienceDropped, ExperienceWithheld, CatchUpGrants;
         public fixed byte Reason[160];
         public ulong QuestExperienceWithheld;  // kf-quest-xp: present when Size >= 224
+        public byte GuardReady;                // kf-api-fixes (0.2.0-dev.32.14): present when Size >= 232
+        public fixed byte ReservedEnd[7];
     }
+
+    /// <summary>The size of <see cref="ShareStatus"/> from kf-quest-xp (0.2.0-dev.32.13) up to <see cref="ShareStatus.QuestExperienceWithheld"/>.</summary>
+    internal const uint ShareStatusSize3213 = 224;
 
     /// <summary>The table with the shared-progression members appended in 0.2.0-dev.32.13 (share_status ..
     /// experience_guard at 264 .. 312). Null from <see cref="Share"/> on an older kiln.knowledge.</summary>
@@ -266,7 +271,7 @@ internal static unsafe class KnowledgeNative
 
     /// <summary>The shared-progression members, or null when kiln.knowledge is missing or older than 0.2.0-dev.32.13.</summary>
     internal static ShareTable* Share(Table* t) =>
-        t != null && sizeof(CatchUpRequest) == 32 && sizeof(CatchUpStatus) == 200 && sizeof(ShareStatus) == 224 &&
+        t != null && sizeof(CatchUpRequest) == 32 && sizeof(CatchUpStatus) == 200 && sizeof(ShareStatus) == 232 &&
         t->Header.Size >= (uint)sizeof(ShareTable) ? (ShareTable*)t : null;
 
     // list_states (appended in 0.2.0-dev.32.14, kf-api-fixes; kiln_knowledge.h KilnKnowledgeListState, 12 bytes): list()'s
@@ -294,6 +299,22 @@ internal static unsafe class KnowledgeNative
     /// <summary>list_states, or null when kiln.knowledge is missing or older than 0.2.0-dev.32.14.</summary>
     internal static ListTable* Lists(Table* t) =>
         sizeof(ListState) == 12 && Share(t) != null && t->Header.Size >= (uint)sizeof(ListTable) ? (ListTable*)t : null;
+
+    /// <summary>The table with experience_guard_ex appended in 0.2.0-dev.32.14 (at 328, kf-api-fixes): experience_guard
+    /// that says which refusal an UNAVAILABLE was. Null from <see cref="GuardEx"/> on an older kiln.knowledge.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct GuardTable
+    {
+        public ListTable V3214;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint*, uint, uint*, int> ExperienceGuardEx;
+    }
+
+    /// <summary>kiln_knowledge.h KILN_KNOW_GUARD_* (OK, NOT_READY, NOT_IN_GAME, OFF, QUEST_REWARD): experience_guard_ex's refusal.</summary>
+    internal const uint GuardOk = 0, GuardNotReady = 1, GuardNotInGame = 2, GuardUnavailable = 3, GuardQuestReward = 4;
+
+    /// <summary>experience_guard_ex, or null when kiln.knowledge is missing or older than 0.2.0-dev.32.14.</summary>
+    internal static GuardTable* GuardEx(Table* t) =>
+        Lists(t) != null && t->Header.Size >= (uint)sizeof(GuardTable) ? (GuardTable*)t : null;
 
     internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5,
         Internal = 7;

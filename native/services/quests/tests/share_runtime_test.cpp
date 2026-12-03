@@ -508,6 +508,61 @@ void list_states_types() {
     g_w.reg = 0;
     world_reset();
 }
+// kf-api-fixes: experience_guard_ex says which refusal an UNAVAILABLE is (the journal not read yet is "not ready", apart
+// from the guard being off), and share_status.guard_ready says when ids are taken.
+void guard_refusals() {
+    Block block;
+    Registry reg;
+    setup(block, reg);
+    const uint32_t id = 0x99, quest = 0x77;
+    uint32_t why = 99;
+    KilnKnowledgeShareStatus st{};
+    auto status = [&] {
+        st = {};
+        st.size = sizeof st;
+        return t_share_status(&st) == KILN_OK;
+    };
+    CHECK(kTable.header.size >= offsetof(KilnKnowledgeApi, experience_guard_ex) + sizeof(void*) &&
+          kTable.experience_guard_ex == &t_experience_guard_ex);
+    // quest rewards not guarded here and the journal not read: every id is "not ready", not "off"
+    g_quest_state = 0;
+    cat_ready = false;
+    CHECK(status() && st.size == 232 && st.guard == 1 && st.quest_guard == 0 && st.guard_ready == 0);
+    CHECK(t_experience_guard_ex(7, 1, &id, 1, &why) == KILN_ERR_UNAVAILABLE && why == KILN_KNOW_GUARD_NOT_READY &&
+          g_guard_count == 0);
+    CHECK(t_experience_guard(7, 1, &id, 1) == KILN_ERR_UNAVAILABLE);  // the same answer, without saying which
+    // the journal read: ready; ids are held, a quest's own entry id is refused for good
+    cat_ready = true;
+    CHECK(status() && st.guard_ready == 1);
+    CHECK(t_experience_guard_ex(7, 1, &id, 1, &why) == KILN_OK && why == KILN_KNOW_GUARD_OK && g_guard_count == 1);
+    CHECK(t_experience_guard_ex(7, 1, &quest, 1, &why) == KILN_ERR_UNAVAILABLE && why == KILN_KNOW_GUARD_QUEST_REWARD);
+    // the player is not in game
+    block.valid = 0;
+    CHECK(t_experience_guard_ex(7, 1, &id, 1, &why) == KILN_ERR_UNAVAILABLE && why == KILN_KNOW_GUARD_NOT_IN_GAME);
+    block.valid = 1;
+    // quest rewards guarded: ready without the journal
+    g_quest_state = 1;
+    cat_ready = false;
+    CHECK(status() && st.quest_guard == 1 && st.guard_ready == 1);
+    CHECK(t_experience_guard_ex(7, 1, &quest, 1, &why) == KILN_OK && why == KILN_KNOW_GUARD_OK);
+    // the guard off: never ready, "off"; a release is still taken; out_refusal may be null
+    g_xp_ok = false;
+    CHECK(status() && st.guard == 0 && st.guard_ready == 0);
+    CHECK(t_experience_guard_ex(7, 1, &id, 1, &why) == KILN_ERR_UNAVAILABLE && why == KILN_KNOW_GUARD_OFF);
+    CHECK(t_experience_guard_ex(7, 1, nullptr, 0, &why) == KILN_OK && why == KILN_KNOW_GUARD_OK);
+    CHECK(t_experience_guard_ex(7, 1, &id, 1, nullptr) == KILN_ERR_UNAVAILABLE);
+    // other results say nothing about a refusal
+    CHECK(t_experience_guard_ex(7, 0, &id, 1, &why) == KILN_ERR_INVALID_ARGUMENT && why == KILN_KNOW_GUARD_OK);
+    // a status asked for at the size before 0.2.0-dev.32.14 gets 224 bytes, nothing after them
+    KilnKnowledgeShareStatus old{};
+    old.size = 224;
+    old.guard_ready = 7;
+    CHECK(t_share_status(&old) == KILN_OK && old.size == 224 && old.guard_ready == 7);
+    g_xp_ok = true;
+    g_quest_state = 0;
+    cat_ready = true;
+    world_reset();
+}
 int main() {
     xp_bounds_and_refusal();
     owner_cleanup();
@@ -517,6 +572,7 @@ int main() {
     quest_rewards_guarded();
     guard_after_faults();
     list_states_types();
+    guard_refusals();
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
