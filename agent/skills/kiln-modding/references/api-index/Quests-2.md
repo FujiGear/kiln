@@ -69,6 +69,8 @@
 - `GuardedIds { get; init; } -> int` — The ids the experience guard holds, all players and mods together.
 - `Objects { get; init; } -> bool` — The object lists work on this build (`Knowledge.Objects`; they fill once a world loads).
 - `PlayerObjects { get; init; } -> int` — The player objects of the loaded world.
+- `QuestExperienceWithheld { get; init; } -> ulong` — The XP the experience guard kept from quest rewards since the start (the amounts the game would have paid).
+- `QuestRewardGuard { get; init; } -> bool` — The experience guard also covers quest rewards on this build: the XP the game pays when a journal quest is finished...
 - `QueueLimit { get; init; } -> int` — The knowledge operations a step may hold in all (the game's queue less a margin: 2016 of 2048).
 - `Reason { get; init; } -> string` — Why a part is off; empty when all is on.
 - `RunningCatchUps { get; init; } -> int` — Catch-ups that are not final.
