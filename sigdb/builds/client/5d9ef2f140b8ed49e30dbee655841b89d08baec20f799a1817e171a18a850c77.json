@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1654,
-    "constants": 1590,
-    "features": 380
+    "symbols": 1657,
+    "constants": 1592,
+    "features": 383
   },
   "features": {
     "abilities.attributes": true,
@@ -261,6 +261,7 @@
     "rules.cursor_occupied": true,
     "rules.cursor_reported": true,
     "rules.dig": true,
+    "rules.fall_speed": true,
     "rules.flight": true,
     "rules.fly": true,
     "rules.glide": true,
@@ -269,6 +270,7 @@
     "rules.glide_view": true,
     "rules.healthbar_guard": true,
     "rules.map_reveal": true,
+    "rules.no_glider": true,
     "rules.noclip": true,
     "rules.player_compass": true,
     "rules.player_nameplate": true,
@@ -377,6 +379,7 @@
     "ui.world_outline": true,
     "upscale.swap": true,
     "vfx.guard": true,
+    "vfx.move": true,
     "vfx.play": true,
     "weather.sample": true,
     "world.component_bits": true,
@@ -1016,6 +1019,7 @@
     "rules/CursorFlags": "0x29bfb0",
     "rules/CursorFlagsOccupied": "0x29c202",
     "rules/CursorReported": "0x298b58",
+    "rules/FallLimit": "0x2a3724",
     "rules/FlightGravity": "0x2a364f",
     "rules/FlightMover": "0x431130",
     "rules/FlyGate": "0x2dd74e",
@@ -1025,6 +1029,7 @@
     "rules/GlideSteerEntityId": "0x9bf9e0",
     "rules/GlideSteerInput": "0x26f4a6",
     "rules/GlideStep": "0x432a80",
+    "rules/GliderAllowed": "0x2db935",
     "rules/InventoryPay": "0x3f89e0",
     "rules/LocoNextState": "0x4259a0",
     "rules/LocoStateWrite": "0x440b7f",
@@ -1436,6 +1441,7 @@
     "vfx/RenderCreateVfx": "0xf3910",
     "vfx/Resolve": "0x1a0200",
     "vfx/SetParameter": "0x1a4d50",
+    "vfx/SetTransform": "0x1a50b0",
     "weather/SampleAt": "0xaaa4d0",
     "world/CurrentEntityId": "0x9bf9e0",
     "world/FinalizePrograms": "0xa25c50",
@@ -2430,6 +2436,7 @@
     "rules/glider.roll_speed": "0x4d8",
     "rules/glider.yaw_speed": "0x4d0",
     "rules/grav.actor": "0xaf",
+    "rules/grav.velocity": "0xcf",
     "rules/input.attack_dir": "0x5ad",
     "rules/input.camera_rot": "0x40",
     "rules/input.mask": "0x3a8",
@@ -2446,6 +2453,7 @@
     "rules/rot.ctx": "0x1670",
     "rules/rot.move_z": "0x194",
     "rules/rot.player_input": "0x10",
+    "rules/velocity.y": "0x4",
     "rules/xform.rotation": "0x18",
     "saves/autosave.hi": "0x6",
     "saves/autosave.lo": "0xfc23ac00",
@@ -6609,6 +6617,7 @@
         "rules/CursorFlagsOccupied": "static",
         "rules/CursorFlagsStored": "unresolved",
         "rules/CursorReported": "static",
+        "rules/FallLimit": "static",
         "rules/FlightGravity": "static",
         "rules/FlightMover": "static",
         "rules/FlyGate": "static",
@@ -6618,6 +6627,7 @@
         "rules/GlideSteerEntityId": "static",
         "rules/GlideSteerInput": "static",
         "rules/GlideStep": "static",
+        "rules/GliderAllowed": "static",
         "rules/InputStickRead": "unresolved",
         "rules/InventoryPay": "static",
         "rules/LocoNextState": "static",
@@ -6698,6 +6708,7 @@
         "rules/glider.roll_speed": "static",
         "rules/glider.yaw_speed": "static",
         "rules/grav.actor": "static",
+        "rules/grav.velocity": "static",
         "rules/input.attack_dir": "static",
         "rules/input.camera_rot": "static",
         "rules/input.mask": "static",
@@ -6714,6 +6725,7 @@
         "rules/rot.ctx": "static",
         "rules/rot.move_z": "static",
         "rules/rot.player_input": "static",
+        "rules/velocity.y": "static",
         "rules/xform.rotation": "static"
       },
       "features": {
@@ -6727,6 +6739,7 @@
         "rules.cursor_occupied": "static",
         "rules.cursor_reported": "static",
         "rules.dig": "static",
+        "rules.fall_speed": "static",
         "rules.flight": "static",
         "rules.fly": "static",
         "rules.glide": "static",
@@ -6735,6 +6748,7 @@
         "rules.glide_view": "static",
         "rules.healthbar_guard": "static",
         "rules.map_reveal": "static",
+        "rules.no_glider": "static",
         "rules.noclip": "static",
         "rules.player_compass": "static",
         "rules.player_nameplate": "static",
@@ -7869,7 +7883,8 @@
         "vfx/HolderCreateVfx": "static",
         "vfx/RenderCreateVfx": "static",
         "vfx/Resolve": "static",
-        "vfx/SetParameter": "static"
+        "vfx/SetParameter": "static",
+        "vfx/SetTransform": "static"
       },
       "constants": {
         "vfx/fx.end_time": "static",
@@ -7897,6 +7912,7 @@
       },
       "features": {
         "vfx.guard": "static",
+        "vfx.move": "static",
         "vfx.play": "static"
       }
     },
