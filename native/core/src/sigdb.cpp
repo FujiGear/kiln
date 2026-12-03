@@ -1708,6 +1708,12 @@ private:
         std::map<std::string, std::string, std::less<>> reasons;
 
         SessionHeld() = default;
+        // A copy (load_overlay's trial resolver) carries the holds so far; the trial is moved back when it loads.
+        SessionHeld(const SessionHeld& o) {
+            std::lock_guard lock(o.mutex);
+            reasons = o.reasons;
+            any.store(!reasons.empty(), std::memory_order_release);
+        }
         SessionHeld(SessionHeld&& o) { take(o); }
         SessionHeld& operator=(SessionHeld&& o) {
             if (this != &o) take(o);
