@@ -91,6 +91,11 @@ public sealed class CreativeAltarTests
             var jsonStart = PreviousDefault.IndexOf('{');
             var text = windows ? PreviousDefault[..jsonStart] + PreviousDefault[jsonStart..^1].Replace("\n", "\r\n") + "\n" : PreviousDefault;
             Assert.Equal(PlayerRules.Creative with { IgnoreActiveAltarRemovalInhibitors = null }, PlayerRules.FromJson(text));
+            // Byte for byte what 32.14 wrote (this preset without the new rule, its one header note): a snapshot that only
+            // parsed the same would never match a real server's file, and the fix would not reach it.
+            var glideNote = PreviousDefault.Split('\n')[2] + "\n";
+            Assert.Equal(PreviousDefault, RulesPresets.DefaultText("creative",
+                (PlayerRules.Creative with { IgnoreActiveAltarRemovalInhibitors = null }).ToJson(), glideNote));
             File.WriteAllText(file, text);
             Assert.True(RulesPresets.IsEarlierDefault("creative", file));
             Assert.True(RulesPresets.Get("creative")!.IgnoreActiveAltarRemovalInhibitors);
