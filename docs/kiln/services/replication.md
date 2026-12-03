@@ -50,10 +50,19 @@ wrong side reads `wrong-side`. [caps.md](caps.md#rows-added-in-dev28) has the ro
 
 Since **0.2.0-dev.32.14**, writer arguments, the context state map and unchanged counter, hash-map readers, snapshot
 arguments and the state-index result fields are read from the build's signature captures, rather than assumed from
-an older game version. Watches reuse the existing captured entity-template field. Missing captures hold only the
-features that need those layouts; the message codec and message-hook features do not depend on this reader batch.
-Captured state-index regions must fit the caller-owned scratch buffer before a watch can use them. These changes
-preserve the existing feature states on all seven supported game builds; hook sites and installation rules are unchanged.
+an older game version. Watches reuse the existing captured entity-template field. A missing capture turns off only
+what reads it:
+
+| Captures | Without them |
+|---|---|
+| writer arguments, unchanged counter, state-index fields | `repl.observe` (and `repl.loopback`; the state index also `repl.client`) |
+| context state map (`repl/ctx.state_map`, `repl/map.*`) | `repl.filter` and `repl.loopback`; `peer_entities` answers `KILN_ERR_UNAVAILABLE`, stats, watches and tracking stay on |
+| entity template (`spawn/record.template`) | send watches and `capture` answer `KILN_ERR_UNAVAILABLE`; stats and tracking stay on |
+| snapshot arguments, player pool | `repl.filter` |
+
+The log says which part is off and why. Captured state-index regions must fit the caller-owned scratch buffer before
+anything uses them. These changes preserve the existing feature states on all seven supported game builds; hook sites
+and installation rules are unchanged.
 
 ## API
 

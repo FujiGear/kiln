@@ -4,7 +4,7 @@
 // (repl/world.objects, repl/obj.stride, repl/obj.client_ctx, repl/obj.pred_ctx, repl/world.slot_mask, repl/world.tick,
 // repl/ctx.heap; net/gs.machines; world.storage; spawn/registry.template_map*), so they fail loudly at boot. The ones here
 // not yet migrated retain their individual game_values.tsv backlog rows. The captured reader offsets below have no
-// historical fallback; missing captures hold their feature before any game-memory access.
+// historical fallback; a missing capture turns off only what reads it (captured_layout.h), before any game-memory access.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -89,7 +89,7 @@ inline const int64_t& kWriterCtx = g_read_layout.writer_ctx;      // the (player
 constexpr size_t kWriterMaxSize = 0x30;  // u64 channel maximum (0 = none)
 inline const int64_t& kWriterTick = g_read_layout.writer_tick;     // u32 server tick
 inline const int64_t& kWriterSeq = g_read_layout.writer_seq;      // u32 this message's seq
-inline const int64_t& kWriterChannel = g_read_layout.writer_channel;  // u8 0 client, 1 prediction
+// (+0x41 u8 the channel, 0 client, 1 prediction: Kiln does not read it)
 struct WriterOut {
     uintptr_t record;
     uint8_t* state;
@@ -98,7 +98,7 @@ struct WriterOut {
 
 // ---- a replication context (one per machine and channel; the object's +repl/obj.client_ctx / +repl/obj.pred_ctx) ----
 constexpr uintptr_t kCtxHandshakeAcked = 0x1;   // u8: the type-2 handshake was acknowledged
-inline const int64_t& kCtxStateMap = g_read_layout.ctx_state_map;       // engine map u32 entity -> PerPlayerState*
+inline const int64_t& kCtxStateMap = g_map_layout.ctx_state_map;       // engine map u32 entity -> PerPlayerState* (g_map_ok)
 inline const int64_t& kCtxUnchanged = g_read_layout.ctx_unchanged;    // u64: writer skips because nothing changed
 constexpr uintptr_t kCtxNewList = 0x8dba0;      // newly relevant entities, 0x14 bytes each {u32 entity; ...; +0x10 u8 opts}
 constexpr uintptr_t kCtxNewCount = 0x92ba0;     // u16 count of that list
@@ -133,12 +133,12 @@ constexpr uintptr_t kDescUsage = 0xb0;         // u8: & 7 client channel, & 0x38
 constexpr uintptr_t kCodecStride = 0x28;
 constexpr uint32_t kMaxComponents = 640;
 
-// ---- the engine's open-addressing hash map ----
-inline const int64_t& kMapBits = g_read_layout.map_bits;
-inline const int64_t& kMapCap = g_read_layout.map_cap;
-inline const int64_t& kMapKeys = g_read_layout.map_keys;
-inline const int64_t& kMapValues = g_read_layout.map_values;
-inline const int64_t& kMapCount = g_read_layout.map_count;
+// ---- the engine's open-addressing hash map (g_map_ok) ----
+inline const int64_t& kMapBits = g_map_layout.bits;
+inline const int64_t& kMapCap = g_map_layout.cap;
+inline const int64_t& kMapKeys = g_map_layout.keys;
+inline const int64_t& kMapValues = g_map_layout.values;
+inline const int64_t& kMapCount = g_map_layout.count;
 
 // The engine's u32 key hash (docs/re/spawn.md; net and spawn read the same maps).
 inline uint64_t map_slot(uint32_t key, uint64_t cap) {

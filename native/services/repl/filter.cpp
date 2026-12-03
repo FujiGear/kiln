@@ -535,12 +535,16 @@ void filter_set_dirty() { g_dirty.store(true, std::memory_order_relaxed); }
 // ---- repl.h ----
 void filter_start() {
     auto sym = [](const char* name, uintptr_t* out) { return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK; };
-    const bool layout_ok = resolve_filter_layout([](const char* n, int64_t* v) {
-        return g_api->constant(KilnStr{n, std::strlen(n)}, v) == KILN_OK;
-    }, &g_filter_layout);
-    if (!layout_ok) report_layout_off("repl.filter");
     g_resolved = observe_on() && g_api->feature(KilnStr{"repl.filter", 11}) && sym("repl/Snapshot", &f_snapshot) &&
-                 F.state_index != 0 && layout_ok;
+                 F.state_index != 0;
+    // Its own captures and the state map (seh_relevant), checked once the feature resolved (a row sigdb already holds
+    // keeps the core's own reason).
+    if (g_resolved && !(g_map_ok && resolve_filter_layout([](const char* n, int64_t* v) {
+                            return g_api->constant(KilnStr{n, std::strlen(n)}, v) == KILN_OK;
+                        }, &g_filter_layout))) {
+        report_layout_off("repl.filter");
+        g_resolved = false;
+    }
     sym("GetComponent", &f_get_component);  // FilterContext.read answers NULL without it
     add_guard(&g_guard);
     touch_start();

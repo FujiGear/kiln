@@ -556,11 +556,14 @@ When a value cannot come from the build yet, check it against the build's own an
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
 
 Since **0.2.0-dev.32.14**, `server.d/pr-s5-repl-layout.json` captures replication reader layouts (shared with the
-client). The `@repl/literals.*` probes are dependencies of the exact features that use them; a probe's missing or
-ambiguous anchor holds those features even if another old binding still resolves. The runtime rejects invalid
-captured displacements and state-index regions outside its scratch. The watch template pointer reuses
-`spawn/record.template`. When porting, run `native/services/repl/tests/layout_sigdb_test.py --exe <copy>` for each
-supported executable; it checks historical-value parity and missing-anchor refusals without installed-game defaults.
+client). The `@repl/literals.*` probes are dependencies of the exact features that read them, and of no other; a
+probe's missing or ambiguous anchor holds those features even if another old binding still resolves. The state-map
+probes are anchored in items' hash-map readers, so they are inputs of `repl.filter` and `repl.loopback` only, never
+`repl.observe`: without them kiln.repl refuses `peer_entities` alone. The watch template pointer reuses
+`spawn/record.template`, which is no feature input either (send watches and captures refuse alone). The runtime
+rejects invalid captured displacements and state-index regions outside its scratch. When porting, run
+`native/services/repl/tests/layout_sigdb_test.py --exe <copy>` for each supported executable; it checks
+historical-value parity and that each lost anchor holds exactly its readers, without installed-game defaults.
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,

@@ -201,7 +201,8 @@
         "native/services/repl/messages.cpp:411-458",
         "native/services/repl/filter.cpp:533-543"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "peer_entities (KILN_REPL_NET_CAP_TRACK) also reads the client context's state map (repl/ctx.state_map, repl/map.*, captured in items' hash-map readers): without those captures it refuses alone (KILN_ERR_UNAVAILABLE) and tracking stays on (0.2.0-dev.32.14, track.cpp)"
     },
     "repl.client": {
       "kind": "sigdb-feature",
@@ -276,13 +277,23 @@
           "@repl/literals.ctx_pool",
           "@repl/literals.snap_registry",
           "@repl/literals.snap_tick",
-          "@repl/literals.snap_record"
+          "@repl/literals.snap_record",
+          "@repl/literals.ctx_map",
+          "@repl/literals.map",
+          "@repl/literals.map_keys",
+          "@repl/literals.map_values"
         ],
         "constants": [
           "repl/ctx.player_pool",
           "repl/snap_args.registry",
           "repl/snap_args.tick",
-          "repl/snap_args.record"
+          "repl/snap_args.record",
+          "repl/ctx.state_map",
+          "repl/map.count",
+          "repl/map.cap",
+          "repl/map.bits",
+          "repl/map.keys",
+          "repl/map.values"
         ]
       },
       "hooks": [
@@ -351,7 +362,6 @@
           "repl/writer_args.ctx",
           "repl/writer_args.tick",
           "repl/writer_args.seq",
-          "repl/writer_args.channel",
           "repl/ctx.state_map",
           "repl/ctx.unchanged",
           "repl/map.count",
@@ -360,8 +370,7 @@
           "repl/map.keys",
           "repl/map.values",
           "repl/state_index.offsets",
-          "repl/state_index.whole_set",
-          "spawn/record.template"
+          "repl/state_index.whole_set"
         ],
         "literals": [
           "native/services/repl/loopback.cpp:746 spawn/registry.template_map_cap/_values checked as template_map +0x10/+0x40",
@@ -373,7 +382,6 @@
           "@repl/literals.writer_ctx",
           "@repl/literals.writer_tick",
           "@repl/literals.writer_seq",
-          "@repl/literals.writer_channel",
           "@repl/literals.ctx_map",
           "@repl/literals.ctx_unchanged",
           "@repl/literals.map",
@@ -588,17 +596,9 @@
           "repl/writer_args.ctx",
           "repl/writer_args.tick",
           "repl/writer_args.seq",
-          "repl/writer_args.channel",
-          "repl/ctx.state_map",
           "repl/ctx.unchanged",
-          "repl/map.count",
-          "repl/map.cap",
-          "repl/map.bits",
-          "repl/map.keys",
-          "repl/map.values",
           "repl/state_index.offsets",
-          "repl/state_index.whole_set",
-          "spawn/record.template"
+          "repl/state_index.whole_set"
         ],
         "literals": [
           "native/services/repl/layout.h:112 kMachineSlotStride 8",
@@ -621,12 +621,7 @@
           "@repl/literals.writer_ctx",
           "@repl/literals.writer_tick",
           "@repl/literals.writer_seq",
-          "@repl/literals.writer_channel",
-          "@repl/literals.ctx_map",
           "@repl/literals.ctx_unchanged",
-          "@repl/literals.map",
-          "@repl/literals.map_keys",
-          "@repl/literals.map_values",
           "@repl/literals.index_offsets",
           "@repl/literals.index_whole"
         ]
@@ -680,7 +675,7 @@
         "native/services/repl/layout.h:80-149"
       ],
       "confidence": "checked",
-      "note": "every detour calls the original once and returns its result; the stats and watches only record (reads through compiled-in WriterArgs, context and registry offsets: layout.h)"
+      "note": "every detour calls the original once and returns its result; the stats and watches only record (reads through the captured WriterArgs, unchanged-counter and state-index offsets, captured_layout.h, and compiled-in registry offsets: layout.h). Send watches and captures also read the entity record's template (spawn/record.template): without it they refuse alone (KILN_ERR_UNAVAILABLE) and the row stays on (0.2.0-dev.32.14)"
     },
     "repl.schema": {
       "kind": "sigdb-feature",

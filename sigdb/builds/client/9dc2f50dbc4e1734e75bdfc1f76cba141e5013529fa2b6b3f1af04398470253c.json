@@ -8,8 +8,8 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1707,
-    "constants": 1699,
+    "symbols": 1706,
+    "constants": 1698,
     "features": 396
   },
   "features": {
@@ -2517,7 +2517,6 @@
     "repl/state_index.whole_set": "0x780",
     "repl/world.objects": "0x15feea8",
     "repl/world.tick": "0xe19a9c",
-    "repl/writer_args.channel": "0x41",
     "repl/writer_args.ctx": "0x20",
     "repl/writer_args.entry": "0x18",
     "repl/writer_args.seq": "0x3c",
@@ -6632,7 +6631,6 @@
         "@repl/literals.snap_registry": "static",
         "@repl/literals.snap_tick": "static",
         "@repl/literals.writer": "static",
-        "@repl/literals.writer_channel": "static",
         "@repl/literals.writer_ctx": "static",
         "@repl/literals.writer_seq": "static",
         "@repl/literals.writer_tick": "static"
@@ -6651,7 +6649,6 @@
         "repl/snap_args.tick": "static",
         "repl/state_index.offsets": "static",
         "repl/state_index.whole_set": "static",
-        "repl/writer_args.channel": "static",
         "repl/writer_args.ctx": "static",
         "repl/writer_args.entry": "static",
         "repl/writer_args.seq": "static",

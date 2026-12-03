@@ -727,9 +727,6 @@ bool lab_init() {
     for (Guard* g : {&g_harness_guard, &g_writer_guard, &g_delta_guard}) add_guard(g);
     auto sym = [](const char* name, uintptr_t* out) { return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK; };
     auto cst = [](const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; };
-    const bool layout_ok = resolve_read_layout(cst, &g_read_layout) &&
-                           resolve_index_layout(cst, kIndexBytes, kMaxComponents, &g_index_layout);
-    if (!layout_ok) report_layout_off("repl.loopback");
     g_resolved = g_api->feature(KilnStr{"repl.loopback", 13}) && sym("repl/Prepare", &F.prepare) &&
                  sym("repl/ResetMachine", &F.reset_machine) && sym("repl/RelevanceDriver", &F.relevance_driver) &&
                  sym("net/RelevanceStep", &F.relevance_step) && sym("repl/AckProcess", &F.ack_process) &&
@@ -741,7 +738,14 @@ bool lab_init() {
                  cst("repl/obj.client_ctx", &L.obj_client_ctx) && cst("repl/obj.pred_ctx", &L.obj_pred_ctx) &&
                  cst("repl/world.slot_mask", &L.world_slot_mask) && cst("repl/ctx.heap", &L.ctx_heap) &&
                  cst("net/gs.machines", &L.gs_machines) && cst("spawn/registry.template_map", &L.reg_template_map) &&
-                 L.world_storage > 0 && L.obj_stride > 0 && layout_ok;
+                 L.world_storage > 0 && L.obj_stride > 0;
+    // The writer's arguments, the state map and the state index (captured_layout.h), checked once the feature resolved
+    // (a row sigdb already holds keeps the core's own reason).
+    if (g_resolved && !(resolve_read_layout(cst, &g_read_layout) && g_map_ok &&
+                        resolve_index_layout(cst, kIndexBytes, kMaxComponents, &g_index_layout))) {
+        report_layout_off("repl.loopback");
+        g_resolved = false;
+    }
     if (g_resolved) {
         // the template map has the engine map's layout (spawn's own check)
         int64_t cap = -1, values = -1;

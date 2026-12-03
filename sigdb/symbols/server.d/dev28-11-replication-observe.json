@@ -216,12 +216,7 @@
     "@repl/literals.writer_ctx",
     "@repl/literals.writer_tick",
     "@repl/literals.writer_seq",
-    "@repl/literals.writer_channel",
-    "@repl/literals.ctx_map",
     "@repl/literals.ctx_unchanged",
-    "@repl/literals.map",
-    "@repl/literals.map_keys",
-    "@repl/literals.map_values",
     "@repl/literals.index_offsets",
     "@repl/literals.index_whole"
    ],
@@ -238,17 +233,9 @@
     "repl/writer_args.ctx",
     "repl/writer_args.tick",
     "repl/writer_args.seq",
-    "repl/writer_args.channel",
-    "repl/ctx.state_map",
     "repl/ctx.unchanged",
-    "repl/map.count",
-    "repl/map.cap",
-    "repl/map.bits",
-    "repl/map.keys",
-    "repl/map.values",
     "repl/state_index.offsets",
-    "repl/state_index.whole_set",
-    "spawn/record.template"
+    "repl/state_index.whole_set"
    ]
   },
   "repl.loopback": {
@@ -275,7 +262,6 @@
     "@repl/literals.writer_ctx",
     "@repl/literals.writer_tick",
     "@repl/literals.writer_seq",
-    "@repl/literals.writer_channel",
     "@repl/literals.ctx_map",
     "@repl/literals.ctx_unchanged",
     "@repl/literals.map",
@@ -302,7 +288,6 @@
     "repl/writer_args.ctx",
     "repl/writer_args.tick",
     "repl/writer_args.seq",
-    "repl/writer_args.channel",
     "repl/ctx.state_map",
     "repl/ctx.unchanged",
     "repl/map.count",
@@ -311,8 +296,7 @@
     "repl/map.keys",
     "repl/map.values",
     "repl/state_index.offsets",
-    "repl/state_index.whole_set",
-    "spawn/record.template"
+    "repl/state_index.whole_set"
    ]
   }
  }

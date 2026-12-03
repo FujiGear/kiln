@@ -36,7 +36,9 @@ namespace repl {
 namespace {
 
 constexpr uint32_t kMaxWatches = 64;
-const int64_t& kRecordTemplate = g_read_layout.record_template;  // entity record: TemplateInfo* (its +0 is the template GUID, docs/re/spawn.md)
+// entity record: TemplateInfo* (its +0 is the template GUID, docs/re/spawn.md). spawn/record.template: without it
+// (g_template_ok) send watches and captures refuse; stats and tracking stay on.
+const int64_t& kRecordTemplate = g_record_template;
 
 // ---- the watches (tick thread; remove() and an owner's revoke only set `removed`) ----
 struct Watch {
@@ -581,7 +583,7 @@ void watch_writer_after(const WriterOut* out, uint64_t result) {
     h.kind = static_cast<uint8_t>(t_w.entry_kind == 0 ? kKindCreate : kKindUpdate);  // the callback's meta has the header's
     h.tick = t_w.tick;
     h.seq = t_w.seq;
-    const uintptr_t ti = out->record ? *reinterpret_cast<const uintptr_t*>(out->record + kRecordTemplate) : 0;
+    const uintptr_t ti = out->record && g_template_ok ? *reinterpret_cast<const uintptr_t*>(out->record + kRecordTemplate) : 0;
     if (ti) std::memcpy(h.guid, reinterpret_cast<const void*>(ti), 16);
     std::memcpy(rec, &h, sizeof h);
     ws.ring.commit(t_w.rec_len);
@@ -783,7 +785,7 @@ KilnResult KILN_CALL t_watch(KilnOwner owner, KilnEntity e, uint32_t peer_or_all
                              void* user, KilnHandle* out) {
     if (out) *out = 0;
     if (direction == KILN_REPL_RECEIVE) return client_watch(owner, e, fn, user, out);
-    if (!observe_on()) return KILN_ERR_UNAVAILABLE;
+    if (!observe_on() || !g_template_ok) return KILN_ERR_UNAVAILABLE;  // a send watch reads the record's template
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!e || !fn || !out || direction != KILN_REPL_SEND) return KILN_ERR_INVALID_ARGUMENT;
     uint32_t machines = 0;
@@ -846,7 +848,7 @@ bool plain_file_name(const std::string& n) {
 }
 
 KilnResult KILN_CALL t_capture(KilnOwner owner, uint32_t peer, uint32_t seconds, KilnStr path) {
-    if (!observe_on()) return KILN_ERR_UNAVAILABLE;
+    if (!observe_on() || !g_template_ok) return KILN_ERR_UNAVAILABLE;  // its records are the send watches'
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!owner || !peer || peer == KILN_REPL_ALL_MACHINES || seconds < 1 || seconds > 600 || (path.len && !path.ptr) ||
         path.len > 200)
