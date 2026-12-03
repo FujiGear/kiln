@@ -327,7 +327,7 @@ void hk_build(void* window) {
 // The close path (DialogWindow, its NPC-layer call site and the game's leave after it, SayLine's copy of the entry, the
 // box's end-action read) is measured per client build: matching signatures alone do not qualify a build. Its build
 // record says so ("qualified": "npcspeech.close", docs/kiln/sigport.md "Qualified on this build"; since
-// 0.2.0-dev.32.14, before a hash in this file): client 26430625 today. A new build is a record entry
+// 0.2.0-dev.32.15, before a hash in this file): client 26430625 today. A new build is a record entry
 // (tools/sigport/build_record.py qualify), no code change. tools/sigport/tests/test_npcdialog_close.py checks the record.
 constexpr const char* kCloseRow = "npcspeech.close";
 constexpr const char* kCloseQualified = "qualified/npcspeech.close";

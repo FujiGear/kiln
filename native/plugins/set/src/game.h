@@ -153,7 +153,7 @@ std::string_view nameText(const Entry& e);
 }  // namespace res
 
 // Game builds this runtime was checked on (SET 0.2.0's runtime/game.h kTestedBuilds, link time stamps) are build record
-// data (since 0.2.0-dev.32.14): the record of each qualifies "set.game_build" (docs/kiln/set.md "Game builds"; the client
+// data (since 0.2.0-dev.32.15): the record of each qualifies "set.game_build" (docs/kiln/set.md "Game builds"; the client
 // build SET 0.2.0 lists that Steam still serves, 26430625, and the dedicated server builds Kiln's lab runs kiln-set on).
 // plugin.cpp asks KilnApi.feature once at start and hands the answer to rt::setGameBuild.
 inline constexpr char kTestedBuildQualified[] = "qualified/set.game_build";

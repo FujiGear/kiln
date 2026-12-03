@@ -111,7 +111,7 @@ struct BuildHold {
 // the holds were not applied). Whether a feature hold names a sigdb feature is sigdb's to say (set_holds).
 std::vector<BuildHold> build_holds(uint32_t side, const std::string& sha256);
 
-// One entry of a build record's "qualified" (docs/kiln/sigport.md "Qualified on this build", since 0.2.0-dev.32.14):
+// One entry of a build record's "qualified" (docs/kiln/sigport.md "Qualified on this build", since 0.2.0-dev.32.15):
 // something Kiln qualified on that exe beyond its names resolving (a layout read off it, a frame description checked in
 // a lab, a pairing with a peer build), by name, as data instead of a list of exe hashes in a service. `with`: the
 // values it holds with (a peer build's exe sha256 and a catalog digest, "<a>/<b>"), in the record's order; often none.

@@ -300,7 +300,7 @@ void holder_and_store() {
     CHECK_EQ(store.set_local(1, &s, &r), KILN_ERR_INVALID_ARGUMENT);
     holder.latch_changed("the registry changed");
     CHECK(!holder.map_verified() && holder.changed() && holder.map_reason() == "the registry changed");
-    // the verified pairs are build record data (since 0.2.0-dev.32.14: map_pair_test.py checks the records); the glue asks
+    // the verified pairs are build record data (since 0.2.0-dev.32.15: map_pair_test.py checks the records); the glue asks
     // the core this question
     CHECK(map_pair_query(std::string(64, '2'), std::string(64, 'c')) ==
           "qualified/markers.map_pair/" + std::string(64, '2') + "/" + std::string(64, 'c'));

@@ -2096,7 +2096,7 @@ void record_holds(const std::filesystem::path& dir) {
     t_paths.sigdb.clear();
 }
 
-// Since 0.2.0-dev.32.14 (pr-q3): kiln.hooks refused an entry detour on a symbol (sigdb::hold_at: not where a function
+// Since 0.2.0-dev.32.15 (pr-q3): kiln.hooks refused an entry detour on a symbol (sigdb::hold_at: not where a function
 // starts on this build). The features of the refused link's own definitions that name it are held for the session:
 // Kiln's when Kiln's link was refused, the mod's fragment when a mod's was (never Kiln's). Their rows follow once
 // kiln.caps is told (features_changed, fragment_rows): unavailable for policy with the hold's text, so
@@ -2199,7 +2199,7 @@ void session_holds(const std::filesystem::path& dir) {
 }
 
 // The build record's "qualified" (config.h build_qualifications, docs/kiln/sigport.md "Qualified on this build", since
-// 0.2.0-dev.32.14): what Kiln qualified on that exe, by name, as data instead of a list of exe hashes in a service.
+// 0.2.0-dev.32.15): what Kiln qualified on that exe, by name, as data instead of a list of exe hashes in a service.
 // Read whatever "verified" says; what is not as written qualifies nothing (the safe side), with a warning.
 void record_qualifications(const std::filesystem::path& dir, const std::filesystem::path& repo_sigdb) {
     const std::string sha(64, 'a');
@@ -2299,7 +2299,7 @@ void record_qualifications(const std::filesystem::path& dir, const std::filesyst
     CHECK(q.size() == 1 && q[0].name == "npcspeech.close", "qualified: a client reads its own record's");
     std::filesystem::remove_all(t_paths.sigdb);
 
-    // The repository's records: the seven exact-build lists of 0.2.0-dev.32.13 (terrain carve, tool presentation, tool
+    // The repository's records: the seven exact-build lists of 0.2.0-dev.32.15 (terrain carve, tool presentation, tool
     // wear, the markers' build pairs, SET's tested builds and catalog targets, npcspeech's close, dllmod's binding) moved
     // into them. Each build qualifies exactly what its list named, and each markers pair is the (client exe, catalog)
     // a list row paired with it; a build no list named qualifies none of these names.

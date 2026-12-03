@@ -723,7 +723,7 @@ def change_holds(holds, add, remove, features, caps):
 
 
 # ---- qualified ----
-# A record's "qualified" (docs/kiln/sigport.md "Qualified on this build", since 0.2.0-dev.32.14): what Kiln qualified on
+# A record's "qualified" (docs/kiln/sigport.md "Qualified on this build", since 0.2.0-dev.32.15): what Kiln qualified on
 # that exe beyond its names resolving, by name, as data instead of an exe-hash list in a service. {NAME: {"level",
 # "date", "evidence", "with"?}}, sorted by name, absent means none. The core answers KilnApi.feature("qualified/NAME")
 # from it (native/core/src/sigdb.cpp), and "qualified/NAME/VALUE" for each value of "with" (a peer build and a digest).

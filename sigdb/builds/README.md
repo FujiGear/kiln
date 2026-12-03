@@ -6,7 +6,7 @@ it, and how far each name in the symbol database (`sigdb/symbols/`) has been pro
 
 Under the policy `verified-only` the core installs hooks only when the record of the running exe says
 `"verified": true` (`native/core/src/config.cpp`). The core reads `verified`, `note`, `holds` (since 0.2.0-dev.32.6)
-and `qualified` (since 0.2.0-dev.32.14; `docs/kiln/sigport.md` "Holds" and "Qualified on this build"); the other fields
+and `qualified` (since 0.2.0-dev.32.15; `docs/kiln/sigport.md` "Holds" and "Qualified on this build"); the other fields
 are for people and tools. A record is written and kept up to date by `tools/sigport/build_record.py`; nobody edits
 levels, holds or qualifications by hand.
 

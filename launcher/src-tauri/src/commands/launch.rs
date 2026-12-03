@@ -14,7 +14,7 @@ use tauri::AppHandle;
 #[serde(rename_all = "camelCase")]
 pub struct BootState {
     pub boot: Option<kiln_manage::state::BootJson>,
-    /// Current run only; absent for older runtimes or unreadable/mismatched files (since 0.2.0-dev.32.14).
+    /// Current run only; absent for older runtimes or unreadable/mismatched files (since 0.2.0-dev.32.15).
     #[serde(default)]
     pub capabilities: Option<kiln_manage::state::CapabilitiesJson>,
     pub stopped_start: Option<kiln_manage::stopped_start::StoppedStart>,

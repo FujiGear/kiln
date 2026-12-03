@@ -31,7 +31,7 @@ cp "$repo/runtime/locales/"*.json "$k/locales/"
 cp "$repo/sigdb/symbols/server.json" "$k/sigdb/"
 cp -r "$repo/sigdb/symbols/server.d" "$k/sigdb/"
 cp "$repo/sigdb/builds/server/"*.json "$k/sigdb/builds/server/"
-mkdir -p "$k/sigdb/engine/server"  # kiln.engine's runtime profiles (no compiled fallback since 0.2.0-dev.32.14)
+mkdir -p "$k/sigdb/engine/server"  # kiln.engine's runtime profiles (no compiled fallback since 0.2.0-dev.32.15)
 cp "$repo/sigdb/engine/server/"*.json "$k/sigdb/engine/server/"
 cp "$repo/regmap/common/"*.json "$k/regmap/common/"
 cp "$repo/regmap/server/"*.json "$k/regmap/server/" 2>/dev/null || true

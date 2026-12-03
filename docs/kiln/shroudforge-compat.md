@@ -1043,7 +1043,7 @@ running, as above.
 
 ### 5.9 A game build ShroudForge has no profile for (0.2.0-dev.32.8, sf-guard)
 
-**Runtime profile data, since 0.2.0-dev.32.14.** Kiln's engine now reads the canonical
+**Runtime profile data, since 0.2.0-dev.32.15.** Kiln's engine now reads the canonical
 `sigdb/engine/<side>/<build>.json` files from the runtime package, rather than compiling their layouts into the DLL.
 Packaging also overlays those same files into the bundled SF runtime's `profiles/enshrouded/<side>/` catalog. The
 fork already discovers installed JSON profiles and needs no change for a new canonical profile. Engine selection still

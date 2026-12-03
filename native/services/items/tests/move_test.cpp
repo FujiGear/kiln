@@ -1667,7 +1667,7 @@ void checked_take_test() {
     };
     constexpr uint32_t CHECKED = KILN_ITEMS_EXACT_SLOT | KILN_ITEMS_TAKE_CHECKED;
 
-    // 0.2.0-dev.32.14: without the op record's layout the job refuses before its transaction (nothing read or taken)
+    // 0.2.0-dev.32.15: without the op record's layout the job refuses before its transaction (nothing read or taken)
     {
         put(A, 1, SWORD, 1, 0);
         E.op_layout_ok = false;

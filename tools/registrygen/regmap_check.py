@@ -449,7 +449,7 @@ def record_problems(root):
                 continue
             want = {"server": ("lab", "carry"), "client": ("mirror", "lab", "carry")}[side]
             if rec.get("provenBy") == "carry":
-                # Since dev.32.14: a static layout proof enables reads only, never class-4 writes or an unknown backend.
+                # Since dev.32.15: a static layout proof enables reads only, never class-4 writes or an unknown backend.
                 maps = load_regmap(root)
                 for q, state in rec.get("rows", {}).items():
                     if state != "ok":

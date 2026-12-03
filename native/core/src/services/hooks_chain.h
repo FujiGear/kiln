@@ -63,7 +63,7 @@ struct Env {
 bool init(const Env& env);   // false: no thread-local slot (the engine stays unavailable)
 bool ready();
 
-// Entry detours land where a function starts (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md). The host's check is
+// Entry detours land where a function starts (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md). The host's check is
 // asked before an entry link (raw, structured, v1 or typed; never a mid link) on a target inside the exe
 // ([Env::image_lo, image_hi)) is written. False = refused: the install returns KILN_ERR_UNAVAILABLE, nothing is
 // written, `why` is this thread's entry_refusal() and is logged once per address. `owner` is the link's. Production

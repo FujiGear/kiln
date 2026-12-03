@@ -565,7 +565,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_caps = static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
     cst("world.storage", &L.world_storage);
     cst("world/registry.replicated", &L.reg_replicated);
-    // 0.2.0-dev.32.14 (captured_layout.h): captures read by one part only; a missing one turns off that part alone
+    // 0.2.0-dev.32.15 (captured_layout.h): captures read by one part only; a missing one turns off that part alone
     g_map_ok = resolve_map_layout(cst, &g_map_layout);
     g_template_ok = resolve_record_template(cst, &g_record_template);
     add_guard(&g_send_step_guard);

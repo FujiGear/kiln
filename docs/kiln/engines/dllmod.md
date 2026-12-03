@@ -11,7 +11,7 @@ world, as the loader and its mods themselves. Kiln starts none of them on anothe
 and says so in `kiln/logs/kiln.log` and on the launcher's Engines view.
 
 Which exe kiln-dllmod's binding (the two hooked functions, their first bytes, the world slot's offsets) holds on is build
-record data since 0.2.0-dev.32.14 (before, the exe's SHA-256 compared in `package.h`): the record's `qualified` entry
+record data since 0.2.0-dev.32.15 (before, the exe's SHA-256 compared in `package.h`): the record's `qualified` entry
 `dllmod.binding` names the binding, `"with": ["26430625"]` ([sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build)).
 Client 26430625's record does. An exe with the same code (a hotfix that moved none of it) is one more record entry; a
 build whose functions moved needs a new binding in `package.h` until they are sigdb symbols (pending, GV-0105).

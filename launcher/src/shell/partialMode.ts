@@ -1,4 +1,4 @@
-// Read-only view of a current boot and its capabilities (since 0.2.0-dev.32.14).
+// Read-only view of a current boot and its capabilities (since 0.2.0-dev.32.15).
 import type { BootJson, BuildCheck, CapabilitiesJson, CapabilityRow } from "../api/commands";
 
 export interface PartialMode {

@@ -235,7 +235,7 @@ static void pool_and_resolver(const char* dir) {
     std::filesystem::remove(file);
 }
 
-// Since 0.2.0-dev.32.14 (pr-q3; tools/sigport/sigdb_check.py's rule): every strategy of a resolved symbol that matches
+// Since 0.2.0-dev.32.15 (pr-q3; tools/sigport/sigdb_check.py's rule): every strategy of a resolved symbol that matches
 // exactly once must name the address the symbol resolved to, else the symbol is not resolved, with the reason. Judged
 // once everything is settled: scoped strategies too, failures applied together (a failed symbol keeps its address for
 // the judging of a strategy scoped to it), probes and one-strategy symbols left alone. Fragments follow the same rule.
@@ -303,7 +303,7 @@ static void strategies_agree(const char* dir) {
     std::filesystem::remove(file);
 }
 
-// Since 0.2.0-dev.32.14 (pr-q3): kiln.hooks asks sigdb whether a function starts at a live address (the exe's exception
+// Since 0.2.0-dev.32.15 (pr-q3): kiln.hooks asks sigdb whether a function starts at a live address (the exe's exception
 // table: hooks_fingerprint.h entry_of), and has the features naming a symbol whose entry detour it refused held for
 // the rest of the session, beside the build record's holds.
 static void function_starts(const char* dir) {

@@ -610,7 +610,7 @@ pub fn read_boot(game_dir: &Path) -> Result<Option<BootJson>> {
     read_json(&game_dir.join(crate::paths::game::BOOT_JSON))
 }
 
-/// A capability row reported by the running core (since 0.2.0-dev.32.14).
+/// A capability row reported by the running core (since 0.2.0-dev.32.15).
 /// Keep state/reason open strings: a newer core's unknown state is not available.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -622,7 +622,7 @@ pub struct CapabilityRow {
     pub source: String,
 }
 
-/// `kiln/state/capabilities.json`, format 1 (since 0.2.0-dev.32.14).
+/// `kiln/state/capabilities.json`, format 1 (since 0.2.0-dev.32.15).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CapabilitiesJson {

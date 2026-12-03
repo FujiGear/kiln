@@ -1579,7 +1579,7 @@ private:
         return progress;
     }
 
-    // Since 0.2.0-dev.32.14 (tools/sigport/sigdb_check.py has the same rule offline): every strategy of a resolved symbol
+    // Since 0.2.0-dev.32.15 (tools/sigport/sigdb_check.py has the same rule offline): every strategy of a resolved symbol
     // that matches exactly once must name the symbol's address, else the symbol is not resolved ("strategies disagree").
     // try_resolve takes the first strategy that matches once and looks no further; a later one is the one in use when
     // the first cannot match (another engine's hook on the function's first bytes while the live code is scanned), so a

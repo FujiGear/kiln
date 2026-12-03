@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // From Shrouded Engine Tweaks 0.2.0 runtime/contracts.cpp, Copyright (c) 2026 Cacaida, MIT
 // (licenses/ShroudedEngineTweaks-LICENSE.txt). The catalog patterns, anchors, fields and notes are SET's reverse
-// engineering. The game builds an entry was checked on are build record data (since 0.2.0-dev.32.14; before, link stamps
+// engineering. The game builds an entry was checked on are build record data (since 0.2.0-dev.32.15; before, link stamps
 // here): "qualified" set.combat_xp / set.hit in sigdb/builds/<side>/<exe sha256>.json (docs/kiln/set.md "Game builds").
 // Kiln qualifies combat_xp on its dedicated-server builds after a unique scan and a headless in-process probe of its
 // field/block/return rules on that build (docs/kiln/set.md "Lab tests": tests/lab/combat_xp_static.py, then

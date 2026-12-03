@@ -2961,7 +2961,7 @@ void retire_owner(KilnOwner o) {
     for (auto& [fn, user] : g_retiring) fn(o, user);
 }
 
-// ---- since 0.2.0-dev.32.14 (pr-q3): an entry link lands where a function starts. The host (boot.cpp: sigdb's exception
+// ---- since 0.2.0-dev.32.15 (pr-q3): an entry link lands where a function starts. The host (boot.cpp: sigdb's exception
 // table) is asked before an entry link (raw, structured, v1, typed) on a target in the exe is written; a refusal is
 // KILN_ERR_UNAVAILABLE with nothing written and its reason for the thread (entry_refusal). Mid links are never asked, nor
 // targets in another module (the exe's table says nothing about them).

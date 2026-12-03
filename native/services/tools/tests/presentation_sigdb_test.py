@@ -37,7 +37,7 @@ class MaterialLookupSignatureTest(unittest.TestCase):
         side = key.split("_")[0]
         build, sha, expected = BUILDS[key]
         self.assertEqual(hashlib.sha256(Path(path).read_bytes()).hexdigest(), sha)
-        # the hook's exact-build gate is the build record (since 0.2.0-dev.32.14; before, a list in presentation.cpp): the
+        # the hook's exact-build gate is the build record (since 0.2.0-dev.32.15; before, a list in presentation.cpp): the
         # record of every build this test qualifies qualifies tools.presentation, and presentation.cpp asks for it
         source = (ROOT / "native/services/tools/hooks/presentation.cpp").read_text()
         self.assertIn('"qualified/tools.presentation"', source)

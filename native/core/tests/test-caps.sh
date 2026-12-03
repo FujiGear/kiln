@@ -53,7 +53,7 @@ need(re.search(r"for \(const auto& feature : sigdb::failed_features\(\)\)\s*if \
      is not None, "the 'unavailable on this build' lines leave out held features (named once by the gate)")
 need(re.search(r"gates::set_build_holds\(rows\);\s*caps::holds_changed\(\);", code) is not None,
      "gate_holds hands the set to the gate and has kiln.caps rebuild the gate rows")
-# Since 0.2.0-dev.32.14 (pr-q3): entry detours land where a function starts. The hooks engine asks boot's entry_check
+# Since 0.2.0-dev.32.15 (pr-q3): entry detours land where a function starts. The hooks engine asks boot's entry_check
 # from right after the resolve and its holds, before the tick hook, the services and every mod's hook; a refused symbol's
 # features are held for the session and their rows (core and fragment) follow (caps_test session_holds runs those steps).
 # Only the refused link's own definitions are held: Kiln's (the core, owner 0, and Kiln's services) or, for any other
@@ -69,7 +69,7 @@ need(fn and all(x >= 0 for x in steps) and steps == sorted(steps) and
      "caps::features_changed(held.features)" in fn and "caps::fragment_rows(id)" in fn and fn.count("return false;") == 1,
      "entry_check refuses only a sigdb symbol that is no function start and holds the features of the link's owner's "
      "definitions (Kiln's for the core and its services, else the owner's fragments), with their rows following")
-# The record's "qualified" (since 0.2.0-dev.32.14): read once, beside the holds, and handed to sigdb with the feature holds
+# The record's "qualified" (since 0.2.0-dev.32.15): read once, beside the holds, and handed to sigdb with the feature holds
 # (after the resolve, before the report and every service), under both policies
 q = at("const std::vector<BuildQualification> qualifications = build_qualifications(side, image().sha256);")
 s = at("sigdb::set_qualifications(qualifications);")

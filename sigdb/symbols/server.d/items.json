@@ -32,7 +32,7 @@
       ]
     },
     "@items/InventoryTxInit.accessors": {
-      "comment": "Since 0.2.0-dev.32.14: capture the transaction destinations from InventoryTxInit's setup-to-transaction copies. These are byte offsets, not historical word indices; the empty-state copy also cross-checks CommitGuards.",
+      "comment": "Since 0.2.0-dev.32.15: capture the transaction destinations from InventoryTxInit's setup-to-transaction copies. These are byte offsets, not historical word indices; the empty-state copy also cross-checks CommitGuards.",
       "find": [
         { "scope": { "symbol": "items/InventoryTxInit", "size": 384 }, "pattern": "48 8B 42 20 48 89 41 {items/tx.attributes:d8} 48 8B 42 30" },
         { "scope": { "symbol": "items/InventoryTxInit", "size": 384 }, "pattern": "48 8B 42 38 48 89 81 {items/tx.slot_selection:d32} 0F B6 02" },
@@ -41,7 +41,7 @@
       ]
     },
     "@items/InventoryRemoveItems.emptied": {
-      "comment": "Since 0.2.0-dev.32.14: InventoryRemoveItems records that a take emptied its source slot. The service checks this byte together with the recorded item entity before accepting a checked take. Not in items.transaction: with the items/op.* captures it gates only the op-list readers (gives, takes, recipes, equipment gives, gear upgrade payments, station fills; transaction_layout.h resolve_op_layout), so a lost op capture leaves moves, transfers and payments on.",
+      "comment": "Since 0.2.0-dev.32.15: InventoryRemoveItems records that a take emptied its source slot. The service checks this byte together with the recorded item entity before accepting a checked take. Not in items.transaction: with the items/op.* captures it gates only the op-list readers (gives, takes, recipes, equipment gives, gear upgrade payments, station fills; transaction_layout.h resolve_op_layout), so a lost op capture leaves moves, transfers and payments on.",
       "find": [
         { "scope": { "symbol": "items/InventoryRemoveItems", "size": 1536 }, "pattern": "41 2B EF 41 C6 46 {items/op.emptied:d8} 01 33 C0 89 6E 08" }
       ]

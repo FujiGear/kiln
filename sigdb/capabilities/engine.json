@@ -154,7 +154,7 @@
         "native/services/engine/profile_image.cpp:1"
       ],
       "confidence": "checked",
-      "note": "Available when the bounded runtime JSON catalog contains exactly one normal profile matching sha256, TimeDateStamp, SizeOfImage, target and KFC4, and schema/layout plus cheap PE witnesses pass. Any failed or ambiguous check holds the engine with a readable reason. No compiled fallback; since 0.2.0-dev.32.14."
+      "note": "Available when the bounded runtime JSON catalog contains exactly one normal profile matching sha256, TimeDateStamp, SizeOfImage, target and KFC4, and schema/layout plus cheap PE witnesses pass. Any failed or ambiguous check holds the engine with a readable reason. No compiled fallback; since 0.2.0-dev.32.15."
     },
     "kiln.engine": {
       "kind": "service",

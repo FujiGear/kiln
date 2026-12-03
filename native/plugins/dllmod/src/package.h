@@ -443,7 +443,7 @@ inline std::string sha256_hex(std::string_view data) {
 // Enshrouded client build 26430625: the one build the mods for this loader are made for. The two functions Kiln hooks,
 // their first bytes as the exe on disk has them (checked before hooking), and where a world slot keeps its id. Facts of
 // the game's code; where they come from: docs/kiln/engines/dllmod.md.
-// Which exe a binding holds on is build record data (since 0.2.0-dev.32.14; before, an exe SHA-256 compared here): the
+// Which exe a binding holds on is build record data (since 0.2.0-dev.32.15; before, an exe SHA-256 compared here): the
 // record's "qualified" entry "dllmod.binding" names the binding by its `name` ("with": ["26430625"]), docs/kiln/sigport.md
 // "Qualified on this build". An exe with the same code (a hotfix that moved none of it) is a record entry, no code change.
 struct GameBinding {

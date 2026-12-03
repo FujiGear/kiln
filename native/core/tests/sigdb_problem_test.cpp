@@ -176,7 +176,7 @@ void core_qualification(const std::filesystem::path& dir) {
         CHECK(sigdb::feature(f) && !sigdb::qualified(f, &why) && why == std::string(f) + "'s measured-build qualification is malformed",
               "qualified: %s qualifies no build (%s)", f, why.c_str());
     }
-    // since 0.2.0-dev.32.14 a name no feature has may still be qualified by the build record: the text says that
+    // since 0.2.0-dev.32.15 a name no feature has may still be qualified by the build record: the text says that
     CHECK(!sigdb::qualified("no.such.feature", &why) &&
               why == "no.such.feature is not qualified on this game build (its build record does not list it)",
           "qualified: an unknown feature (%s)", why.c_str());
@@ -212,7 +212,7 @@ void core_qualification(const std::filesystem::path& dir) {
     record_qualification(dir);
 }
 
-// The build record's "qualified" (config.h build_qualifications, since 0.2.0-dev.32.14): what the record of the running
+// The build record's "qualified" (config.h build_qualifications, since 0.2.0-dev.32.15): what the record of the running
 // exe qualifies, as data, each with the values it holds with (a peer build, a data digest). qualified/<name> answers a
 // name that is no feature from the record alone; qualified/<name>/<value> also needs that value in its "with" list,
 // exactly. A feature the record qualifies is qualified as if its definition listed this build, and qualified/<feature>

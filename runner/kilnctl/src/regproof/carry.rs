@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Static registry carry, since 0.2.0-dev.32.14. Layouts prove reads, never a new build's layout-dependent writes.
+//! Static registry carry, since 0.2.0-dev.32.15. Layouts prove reads, never a new build's layout-dependent writes.
 //! The wire states stay ok/unproven: Carried is a proof status, not a new state older runtimes might misread.
 use super::{Inputs, Proof, RowVerdict, refl, regmap};
 use serde_json::Value;

@@ -3,7 +3,7 @@
 // (licenses/ShroudedEngineTweaks-LICENSE.txt). The catalog entries (patterns, anchors, fields, notes) are SET's
 // reverse engineering, unchanged. Kiln's changes: an entry names the typed return-change link Kiln has for it
 // (hk::AfterThunk), anchors are compared with live memory through kiln.hooks (hk::matchAt), and the game builds an entry
-// was checked on are build record data instead of a list of link stamps (since 0.2.0-dev.32.14): the entry names the
+// was checked on are build record data instead of a list of link stamps (since 0.2.0-dev.32.15): the entry names the
 // qualification its build records carry, docs/kiln/set.md "Game builds".
 // The interception catalog: game functions SET reverse-engineered itself, with everything a rule needs to know about
 // each and what a rule may do to it. Pointer-field writes, blocking and return changes work only on these targets; a

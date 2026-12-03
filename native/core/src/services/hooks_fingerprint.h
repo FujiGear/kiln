@@ -169,7 +169,7 @@ bool pdata_init(Pdata* out, const uint8_t* image, size_t image_size);
 // the first entry behind `rva` (UINT64_MAX when none).
 bool pdata_lookup(const Pdata& p, uint64_t rva, uint64_t* primary, uint64_t* next);
 
-// Where an address stands by the exception table (since 0.2.0-dev.32.14), for kiln.hooks' rule that an entry detour (a
+// Where an address stands by the exception table (since 0.2.0-dev.32.15), for kiln.hooks' rule that an entry detour (a
 // raw, structured, v1 or typed link; never a mid link) lands where a function starts. The compiler gives every function
 // that has a prologue an entry; a leaf function (no stack frame, no calls that need unwinding) has none and sits between
 // entries, on a 16-byte boundary behind the int3 padding or the ret of the code before it.

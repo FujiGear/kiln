@@ -90,7 +90,7 @@ class CloseDefinitions(unittest.TestCase):
 
     def test_the_service_gates_on_the_measured_build_and_the_ui_tick(self):
         source = SERVICE.read_text()
-        # the measured builds are build record data (since 0.2.0-dev.32.14): no exe hash in the service
+        # the measured builds are build record data (since 0.2.0-dev.32.15): no exe hash in the service
         self.assertIn(f'kCloseQualified = "qualified/{FEATURE}"', source)
         self.assertNotRegex(source, r'"[0-9a-f]{64}"')
         self.assertIn(f'kCloseRow = "{FEATURE}"', source)

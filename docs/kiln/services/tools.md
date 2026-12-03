@@ -101,7 +101,7 @@ Which game builds: the presentation hooks (lookup, picker, preview, brush famili
 build with hooks on whose build record qualifies `tools.presentation` (a server installs only the lookup); the terrain
 carve's removal filter needs `build.filtered_terrain` the same way ([terrain-tool-carving.md](terrain-tool-carving.md)).
 Both are the records' `qualified` entries ([sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build),
-since 0.2.0-dev.32.14; before, exe hash lists in `presentation.cpp` and `terrain_carve.cpp`): today client 26430625 and
+since 0.2.0-dev.32.15; before, exe hash lists in `presentation.cpp` and `terrain_carve.cpp`): today client 26430625 and
 servers 26430253, 27054986 and 27094742. A new build is a record entry after the static read, no code change.
 
 The native client-Post observer copies the actual main-hand/action selection into an owned scalar snapshot tagged by

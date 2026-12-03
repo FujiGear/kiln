@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "Since 0.2.0-dev.32.14: REPL reader layouts captured from their consumers. Shared unchanged with the client; no fixed-value fallback. Scope anchors are existing bindings, not hook-install changes. Each probe is a dependency of the features that read it only: the writer/unchanged/state-index probes of repl.observe and repl.loopback (repl.client: the state index), the state-map probes (anchored in items' hash-map readers) of repl.filter and repl.loopback, never repl.observe (without them kiln.repl refuses peer_entities alone), the snapshot/pool probes of repl.filter.",
+  "comment": "Since 0.2.0-dev.32.15: REPL reader layouts captured from their consumers. Shared unchanged with the client; no fixed-value fallback. Scope anchors are existing bindings, not hook-install changes. Each probe is a dependency of the features that read it only: the writer/unchanged/state-index probes of repl.observe and repl.loopback (repl.client: the state index), the state-map probes (anchored in items' hash-map readers) of repl.filter and repl.loopback, never repl.observe (without them kiln.repl refuses peer_entities alone), the snapshot/pool probes of repl.filter.",
   "symbols": {
     "@repl/literals.writer": {
       "find": [

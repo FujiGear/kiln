@@ -8,7 +8,7 @@ events). Design system: [design-system.md](design-system.md).
 `nxm://` handling are off. Browser downloads and manual Library import remain available. Nexus routes below describe
 the enabled implementation; no personal API key flow is supported. See [catalog.md](catalog.md).
 
-## Build & features (since 0.2.0-dev.32.14)
+## Build & features (since 0.2.0-dev.32.15)
 
 Play shows a compact **Build & features** panel when Kiln is installed. It says **Verified**, **Unverified**,
 **Verified with holds**, or **Build status unknown**. Expand the off-feature count to see readable feature names,
@@ -27,7 +27,7 @@ change build policy, or certify a build.
 wrong-side and session requirements, not just patch compatibility. Feature names are readable versions of the core's
 stable IDs (the file has no display-name field); IDs and runtime reason text are not translated. All launcher labels
 are translated into the launcher's eleven built-in languages. Dedicated servers use the same panel on their
-[overview](servers.md#build--features-since-020-dev3214).
+[overview](servers.md#build--features-since-020-dev3215).
 
 ## Layout
 | Path | What |

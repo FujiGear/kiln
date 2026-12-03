@@ -102,7 +102,7 @@ int main() {
     std::memcpy(dur + 4, &inside_header, 2);
     CHECK(!durability_values(dur, sizeof dur, 0, 1, &cur, &max));                             // values cannot start inside the header
 
-    // the qualified builds are data: the build record's "qualified" (since 0.2.0-dev.32.14), asked for by name
+    // the qualified builds are data: the build record's "qualified" (since 0.2.0-dev.32.15), asked for by name
     CHECK(std::string_view(kQualification) == "qualified/items.tool_wear_debit");
 
     // the constants of the approved frames, and each one moved

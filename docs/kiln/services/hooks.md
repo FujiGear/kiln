@@ -538,7 +538,7 @@ if (Capabilities.Is("hooks.typed") && Capabilities.Is(GetItemVolume.Capability))
   across leaving and rejoining a world; and no lab row had a player, so the effect of a changed GetItemVolume on a real
   fuel transfer has not been seen.
 
-## Entry detours land where a function starts (since 0.2.0-dev.32.14)
+## Entry detours land where a function starts (since 0.2.0-dev.32.15)
 
 A raw link, `detour2`, a v1 `detour` and a typed link replace a function's first bytes and call your handler with the
 function's arguments, so their address has to be where a function starts. On a new game build a definition can resolve
@@ -571,7 +571,7 @@ code. Kiln checks the address against the exe's exception table (`.pdata`) befor
   site), and Kiln's link never holds a mod's. A held feature reads off everywhere
   (`sigdb::feature()`, `KilnApi.feature()`, `Capabilities.Is`), its capability row is `unavailable` for `policy` with
   `game test pending: <reason> (held on this game build)`, and `Capability.IsHeld` is true, exactly as for a hold in
-  the build record ([../sigport.md](../sigport.md#session-holds-since-020-dev3214)). The game runs as it is; the
+  the build record ([../sigport.md](../sigport.md#session-holds-since-020-dev3215)). The game runs as it is; the
   feature just turns off.
 - **Any other address is the caller's.** An address no sigdb symbol names (a mod's own pattern, an offset it computed)
   is written as asked, with one info line per address when it is no function start: `hooks: an entry detour on a place

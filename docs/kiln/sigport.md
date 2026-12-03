@@ -58,7 +58,7 @@ does too, so the patterns sigport writes match the same bytes in the game:
   into the copy.
 - The uniqueness rule (exactly one hit), constant votes, fixed values, features, build records and the
   verified-build policy are unchanged. They run on the same results.
-- **Strategies must agree** (since 0.2.0-dev.32.14; `sigdb_check.py` has had the rule offline). A symbol resolves to
+- **Strategies must agree** (since 0.2.0-dev.32.15; `sigdb_check.py` has had the rule offline). A symbol resolves to
   the first strategy that matches once, but when it has more than one, every strategy that matches exactly once must
   name that same address, or the symbol is unresolved: `strategies disagree: <name> is <rva>, <name>.find[<j>] gives
   <rva>` (in kiln.log, `sigdb-report.json` and the feature's capability row), and only the features that need it turn
@@ -200,9 +200,9 @@ python3 tools/sigport/build_record.py server <exe> --refresh --unhold capability
 python3 tools/sigport/build_record.py check                 # validates the holds of every record
 ```
 
-### Session holds (since 0.2.0-dev.32.14)
+### Session holds (since 0.2.0-dev.32.15)
 The core holds a feature for the rest of a session when kiln.hooks refuses an entry detour on a symbol it needs because
-the symbol is not where a function starts by the exe's exception table ([services/hooks.md](services/hooks.md#entry-detours-land-where-a-function-starts-since-020-dev3214)):
+the symbol is not where a function starts by the exe's exception table ([services/hooks.md](services/hooks.md#entry-detours-land-where-a-function-starts-since-020-dev3215)):
 the features of the refused link's own definitions that list a symbol at that address, and `sig/<symbol>`. Kiln's
 definitions when the link is Kiln's own (the core or one of Kiln's services), the fragments the mod loaded when it is
 a mod's; a mod's link never holds Kiln's features. A session hold reads like a record hold (`sigdb::feature()`, `KilnApi.feature()` and
@@ -236,13 +236,13 @@ and checked by the feature's own `*_sigdb_test.py` against that exe; nothing is 
 (`"exe_sha256"` without values) still qualifies its exe.
 
 ## Qualified on this build
-Since 0.2.0-dev.32.14 a build record may say what Kiln **qualified** on that exe beyond its names resolving: a layout
+Since 0.2.0-dev.32.15 a build record may say what Kiln **qualified** on that exe beyond its names resolving: a layout
 read off it, frame descriptions checked in a lab, a pairing with a peer build. It is the other half of the holds: a hold
 keeps something off where it resolves; a qualification is the per-build "yes" a service needs before it turns something
 on. Before, seven services kept their own list of exe hashes or link stamps in code; they are now these entries, so a
 new game build needs record entries for them and no code change:
 
-| Name | Service | What the entry says | Before 0.2.0-dev.32.14 |
+| Name | Service | What the entry says | Before 0.2.0-dev.32.15 |
 |---|---|---|---|
 | `build.filtered_terrain` | kiln.tools terrain carve | the carve kernel, dispatch and building removal were read on this exe | `terrain_carve.cpp` exact_build |
 | `tools.presentation` | kiln.tools presentation hooks | the hooked functions (a server: the material lookup only) were read on this exe | `presentation.cpp` hash compares |
@@ -278,7 +278,7 @@ new game build needs record entries for them and no code change:
   twice, or a record that is unreadable or for another exe or side, qualifies nothing (a warning). No record: nothing
   qualified, so on a game build Kiln has not seen every one of these services stays off with its reason ("this build's
   record does not qualify ...").
-- **Older cores** (0.2.0-dev.32.13 and before) do not read the key and answer `qualified/<name>` off for a name that is
+- **Older cores** (0.2.0-dev.32.15 and before) do not read the key and answer `qualified/<name>` off for a name that is
   no feature; their services still carry their own lists. A record and its core ship together.
 
 ```sh
@@ -294,7 +294,7 @@ python3 tools/sigport/build_record.py check   # validates every record's "qualif
 `"qualified/<name>"` literal outside tests: a typo), and keeps everything else of the record as it is; `--refresh`
 keeps the entries. `check` refuses what the core would ignore. Where each service's entry comes from (which test or
 lab) is in its own doc; `native/core/tests/caps_test.cpp` pins what the repository's records qualify (the move kept
-every recorded exe's on/off state: the 0.2.0-dev.32.14 release notes).
+every recorded exe's on/off state: the 0.2.0-dev.32.15 release notes).
 
 ## How it works
 ### 1. Function features (`exeinfo.py`, cached per exe sha in `~/.cache/kiln/sigport/`)
@@ -553,12 +553,12 @@ each base's origin, the alias check. The old build is the newest cached exe with
 section's sigport baseline); its record carries the id history. Lab files of another mapping (`regmapDigest`) are set
 aside, and a tree whose regmap/common differs from the instance's deployed one blocks.
 
-Since **0.2.0-dev.32.14**, `regproof --carry-from <previous record>` compares exact root and member-path layouts
+Since **0.2.0-dev.32.15**, `regproof --carry-from <previous record>` compares exact root and member-path layouts
 before the lab. With `--tree`, `--side`, `--old-exe`, `--new-exe` and an outside-tree `--out` (or reflection dumps and a
 candidate `--record`), it produces a read-only provisional record: a previously proven row with matching hashes carries,
 while a different or incomplete layout stays Unproven with a reason. **All layout-dependent writes remain held for the
 lab.** The record is explicitly `provenBy: carry`, never a lab claim; its proof text names the source record and hashes.
-No instance is marked. See [regmap's exact-layout carry](../../regmap/README.md#exact-layout-carry-since-020-dev3214).
+No instance is marked. See [regmap's exact-layout carry](../../regmap/README.md#exact-layout-carry-since-020-dev3215).
 
 Combine `--carry-from` with the ordinary `--evidence` lab inputs, or with `--mirror` plus that client's old exe/dump,
 to record the same carry evidence in a complete lab/mirror proof. Fresh successful samples still decide writes and a
@@ -695,7 +695,7 @@ running build**.
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
 
-Since 0.2.0-dev.32.14, the first items-service literal batch uses `@items/InventoryTxInit.accessors` to capture the
+Since 0.2.0-dev.32.15, the first items-service literal batch uses `@items/InventoryTxInit.accessors` to capture the
 transaction's attribute registry, owner, selection and empty-state locations, and
 `@items/InventoryRemoveItems.emptied` for the removal record's emptied-slot byte. The service shares the existing
 `items/op.*` captures with its transaction readers and station-fill ledgers. `items.transaction` lists the accessor
@@ -707,7 +707,7 @@ The service also rejects fields outside the captured transaction/record size.
 and both kinds of lost anchor without running the exes. Hook-installation literals are not
 part of this batch and must retain their existing qualification until migrated separately.
 
-Since **0.2.0-dev.32.14**, `server.d/pr-s5-repl-layout.json` captures replication reader layouts (shared with the
+Since **0.2.0-dev.32.15**, `server.d/pr-s5-repl-layout.json` captures replication reader layouts (shared with the
 client). The `@repl/literals.*` probes are dependencies of the exact features that read them, and of no other; a
 probe's missing or ambiguous anchor holds those features even if another old binding still resolves. The state-map
 probes are anchored in items' hash-map readers, so they are inputs of `repl.filter` and `repl.loopback` only, never

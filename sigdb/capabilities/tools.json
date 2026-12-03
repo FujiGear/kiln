@@ -64,7 +64,7 @@
         "native/services/tools/hooks/terrain_carve.h:13-15"
       ],
       "confidence": "checked",
-      "note": "on only where the running exe's build record qualifies build.filtered_terrain (KilnApi.feature(\"qualified/build.filtered_terrain\"); before 0.2.0-dev.32.14 an exact exe sha256 list compiled in); tools/carve.report(_total) are optional trace reads. The carve symbols are declared on the server only"
+      "note": "on only where the running exe's build record qualifies build.filtered_terrain (KilnApi.feature(\"qualified/build.filtered_terrain\"); before 0.2.0-dev.32.15 an exact exe sha256 list compiled in); tools/carve.report(_total) are optional trace reads. The carve symbols are declared on the server only"
     },
     "build.paid_terrain": {
       "kind": "service-row",
@@ -265,7 +265,7 @@
         "native/core/abi/services/kiln_tools.h:15"
       ],
       "confidence": "checked",
-      "note": "one DLL on both sides: define_family binds tool families into the TerraformImpact detour and the client presentation hooks (picker, preview, identity, ammo list); its table also publishes kiln.ui.ammo on the client. The carve hooks need the build record to qualify build.filtered_terrain and the client presentation hooks tools.presentation (KilnApi.feature(\"qualified/<name>\"), since 0.2.0-dev.32.14; before, exact exe sha256 lists compiled in)"
+      "note": "one DLL on both sides: define_family binds tool families into the TerraformImpact detour and the client presentation hooks (picker, preview, identity, ammo list); its table also publishes kiln.ui.ammo on the client. The carve hooks need the build record to qualify build.filtered_terrain and the client presentation hooks tools.presentation (KilnApi.feature(\"qualified/<name>\"), since 0.2.0-dev.32.15; before, exact exe sha256 lists compiled in)"
     },
     "tools.actions": {
       "kind": "service-row",
@@ -558,7 +558,7 @@
         "native/services/tools/hooks/presentation.cpp:220-236"
       ],
       "confidence": "checked",
-      "note": "on only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"); before 0.2.0-dev.32.14 an exact exe sha256 list compiled in)"
+      "note": "on only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"); before 0.2.0-dev.32.15 an exact exe sha256 list compiled in)"
     },
     "tools.material_lookup": {
       "kind": "sigdb-feature",
@@ -590,7 +590,7 @@
         "native/services/tools/hooks/presentation.cpp:135-143"
       ],
       "confidence": "checked",
-      "note": "the hook also goes in on the exact client exe (row reported on both sides, client_only false); the sigdb feature is declared on the server only. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.14; before, an exact exe sha256 list compiled in)"
+      "note": "the hook also goes in on the exact client exe (row reported on both sides, client_only false); the sigdb feature is declared on the server only. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
     },
     "tools.material_picker": {
       "kind": "sigdb-feature",
@@ -638,7 +638,7 @@
         "native/services/tools/presentation.h:146-174"
       ],
       "confidence": "checked",
-      "note": "GetComponent (declared) is used by the held-item observer; the body half only records the call, the done half writes. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.14; before, an exact exe sha256 list compiled in)"
+      "note": "GetComponent (declared) is used by the held-item observer; the body half only records the call, the done half writes. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
     },
     "tools.material_snapshot": {
       "kind": "service-row",
@@ -738,7 +738,7 @@
         "native/services/tools/hooks/presentation.cpp:211-219"
       ],
       "confidence": "checked",
-      "note": "on only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"); before 0.2.0-dev.32.14 an exact exe sha256 list compiled in)"
+      "note": "on only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"); before 0.2.0-dev.32.15 an exact exe sha256 list compiled in)"
     },
     "ui.ammo.list": {
       "kind": "sigdb-feature",
@@ -798,7 +798,7 @@
         "native/services/tools/hooks/presentation.cpp:452"
       ],
       "confidence": "checked",
-      "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.14; before, an exact exe sha256 list compiled in)"
+      "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
     },
     "ui.ammo.pick": {
       "kind": "sigdb-feature",
@@ -858,7 +858,7 @@
         "native/services/tools/hooks/presentation.cpp:452"
       ],
       "confidence": "checked",
-      "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.14; before, an exact exe sha256 list compiled in)"
+      "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
     }
   }
 }

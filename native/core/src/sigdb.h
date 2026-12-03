@@ -54,13 +54,13 @@ bool feature_problem(std::string_view feature, std::string* name, std::string* t
 std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds);
 // The reason of a hold: the build record's (set_holds), else the session's (hold_at).
 bool held(std::string_view feature, std::string* reason);
-// kiln.hooks' entry detours (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md "Entry detours land where a function
+// kiln.hooks' entry detours (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md "Entry detours land where a function
 // starts"): true when a function starts at live address `a` by the exe's exception table (services/hooks_fingerprint.h
 // entry_of: the begin of a function's first part, or where a leaf function without unwind data sits). Otherwise false,
 // with `why` in words, also when it cannot be decided: `a` not in the exe's code, or an exe without an exception table
 // (the safe side). The byte before `a` is the exe file's when its code is in use. Any thread, after load_and_resolve.
 bool function_start(uintptr_t live_addr, std::string* why);
-// Session holds (since 0.2.0-dev.32.14): kiln.hooks refused an entry detour at live address `a` (function_start said no
+// Session holds (since 0.2.0-dev.32.15): kiln.hooks refused an entry detour at live address `a` (function_start said no
 // on a sigdb symbol). Only the refused link's own definitions are held: with `kiln` (Kiln's own link: the core's or a
 // Kiln service's) the core definitions, else the fragments `owner` loaded (load_fragment's owner: a mod's link), so a
 // mod's link never holds Kiln's features and Kiln's link never holds a mod's. Of those, every feature that names a
@@ -87,7 +87,7 @@ SessionHolds hold_at(uintptr_t live_addr, const std::string& reason, bool kiln, 
 // feature of its own: not listed by features() or failed_features(), never held by that name.
 bool qualified(std::string_view feature, std::string* why);
 // The build record's "qualified" (config.h build_qualifications; docs/kiln/sigport.md "Qualified on this build", since
-// 0.2.0-dev.32.14), after load_and_resolve, before any service reads a feature: what Kiln qualified on the running exe,
+// 0.2.0-dev.32.15), after load_and_resolve, before any service reads a feature: what Kiln qualified on the running exe,
 // by name. Replaces earlier ones (none: set_qualifications({})). With them:
 //   - qualified(name) is also true for a name the record lists: a feature (as if its definition listed this build; where
 //     the definition does list this exe, the values it measured on it still have to hold) or a name that is no feature
@@ -124,7 +124,7 @@ struct FeatureRow {
     std::string name;
     bool ok = false;
     std::string problem;
-    std::string held;  // since 0.2.0-dev.32.14: not empty = held for the session (hold_at), with this reason
+    std::string held;  // since 0.2.0-dev.32.15: not empty = held for the session (hold_at), with this reason
 };
 std::vector<FeatureRow> fragment_features(std::string_view id);
 // Core first, then the fragment named by the part before the first '/'.

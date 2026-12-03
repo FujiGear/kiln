@@ -2779,7 +2779,7 @@
         "native/services/items/toolwear.cpp:229-243"
       ],
       "confidence": "checked",
-      "note": "on only where the running exe's build record qualifies items.tool_wear_debit (KilnApi.feature(\"qualified/items.tool_wear_debit\"), wear.h:80; before 0.2.0-dev.32.14 an exe SHA-256 list compiled in): a new build stays off until a lab checks its frames and its record qualifies it, whatever sigdb resolves. Sides: sigdb declares it server-only, though client 26430625's record also qualifies it."
+      "note": "on only where the running exe's build record qualifies items.tool_wear_debit (KilnApi.feature(\"qualified/items.tool_wear_debit\"), wear.h:80; before 0.2.0-dev.32.15 an exe SHA-256 list compiled in): a new build stays off until a lab checks its frames and its record qualifies it, whatever sigdb resolves. Sides: sigdb declares it server-only, though client 26430625's record also qualifies it."
     },
     "items.transaction": {
       "kind": "sigdb-feature",

@@ -431,7 +431,7 @@ void test_pdata() {
     check(!fp::pdata_init(&q, img.data(), img.size()) && !fp::pdata_init(&q, nullptr, 0), "not a PE image: no table");
 }
 
-// Since 0.2.0-dev.32.14 (pr-q3): where an entry detour may land. A function starts at the begin of an entry that is not
+// Since 0.2.0-dev.32.15 (pr-q3): where an entry detour may land. A function starts at the begin of an entry that is not
 // a chained part, or, for a leaf function (no unwind data), in no entry at a 16-byte boundary behind int3/ret padding
 // or right where the entry before it ends. Anything else is no start; no table decides nothing.
 void test_entry_of() {

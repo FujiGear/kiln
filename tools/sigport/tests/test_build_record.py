@@ -460,7 +460,7 @@ class Holds(Fixture):
 
 
 class Qualified(Fixture):
-    """The record's "qualified" (docs/kiln/sigport.md "Qualified on this build", since 0.2.0-dev.32.14): what Kiln
+    """The record's "qualified" (docs/kiln/sigport.md "Qualified on this build", since 0.2.0-dev.32.15): what Kiln
     qualified on this exe by name, as data instead of an exe-hash list in a service. Written by the qualify command (no
     exe needed: the record names it), kept by every refresh, validated by check on every record."""
 

@@ -13,7 +13,7 @@ entity, and the change is replicated and saved like a vanilla one. Evidence and 
 | Managed | `managed/services/Kiln.Items/` → `kiln/host/Kiln.Items.dll` (namespace `Kiln`, class `Items`) |
 | Test | `mods/tests/items-test/` (PASS / FAIL lines in kiln.log; v3: `MovesTest.cs`; v5: `EquipTest.cs`); `mods/tests/equipment-sets-test/` (v6); `managed/tests/Kiln.Items.Tests` (offline); `mods/tests/craftmatch-test/` (rarity, level, perks of made items); `mods/tests/fuel-test/` (water, three boots); `native/services/items/tests/run.sh` (host tests under Wine); `mods/tests/instances-test/` (entity refs, item instances, following items) |
 
-## Build-derived transaction layout (since 0.2.0-dev.32.14)
+## Build-derived transaction layout (since 0.2.0-dev.32.15)
 
 Kiln reads the transaction's attribute-registry, owner, selection and empty-state accessor locations from the game's
 initializer. The operation-record type, item, amount, item entity, emptied-slot marker and stride also come from
@@ -1641,7 +1641,7 @@ kiln-items.dll; capability `items.tool_wear_debit`.
   at 0), the break notice, save, reload and repair. The armor a hit debits and a torch's burn-down are never touched.
   Only the authoritative server world of the process is acted on (a dedicated server, or the host's own game).
 - **Which game builds:** where the build record of the running exe qualifies `items.tool_wear_debit` (its `qualified`
-  entry, [sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build), since 0.2.0-dev.32.14; before, a
+  entry, [sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build), since 0.2.0-dev.32.15; before, a
   list of exe hashes in `wear.h`): the two debit sites read compiler-specific frames, so matching signatures are not
   enough. Today: servers 26430253, 27054986 and 27094742 (lab, `toolwear-test` below) and client 26430625 (static).
   Elsewhere the capability is off with `policy` and "this game build (...) has no approved description of the debit's
@@ -1688,7 +1688,7 @@ its rule spends 6 with its durability event, and the mod's rule is back after th
 On server 27054986 (d6037fd6, lab `dev32-gurp-wear`, 2026-12-01) the same run, native owner included, is 12 of 12 PASS: the
 debit's frames read again statically first (`ToolWearUpdate` the same code but for addresses, `ActorSpawnUpdate` the same
 frames, every `items/spawn.*` capture equal, the two programs' contracts unchanged in `sigdb/programs/server/d6037fd6…`),
-then its build record qualifies the debit as well (before 0.2.0-dev.32.14: `wear.h` approved it);
+then its build record qualifies the debit as well (before 0.2.0-dev.32.15: `wear.h` approved it);
 `native/services/items/tests/wear_catalog_test.py` checks every build whose record qualifies it against its program
 catalog.
 On server hotfix 27094742 (3eda8e4e, lab `dev32-gu2709-wear` on the SteamCMD copy, 2026-12-03) the same run is 12 of 12

@@ -16,12 +16,12 @@ without Kiln for a mod that only automates stations. Listing `Blocks` (as with 0
 `Start` writes the selection without the game's write tracking; for a selection players see at once use `Select`, and
 `Read` gives all that `Status` gives and more.
 
-Since 0.2.0-dev.32.14, station-fill change lists use the inventory transaction's captured operation-record fields and
+Since 0.2.0-dev.32.15, station-fill change lists use the inventory transaction's captured operation-record fields and
 stride. Linked dye payments and crafting-source diagnostics read the captured transaction accessor locations too.
 If the operation-record captures cannot be resolved or validated, station fills are off (`stations.fill` reports why,
 no fill flags, a fill answers `Unavailable`) while crafting and lock sources stay on; if the accessor captures cannot,
 inventory transactions remain unavailable. Neither reads an older layout. This does not change station-fill or dye-payment results on supported builds, and does not
-change the existing hook qualification checks. See [items' build-derived layout](items.md#build-derived-transaction-layout-since-020-dev3214).
+change the existing hook qualification checks. See [items' build-derived layout](items.md#build-derived-transaction-layout-since-020-dev3215).
 
 Capabilities (sigdb features, `server.d/stations.json`, the client's hosted world uses the same file):
 

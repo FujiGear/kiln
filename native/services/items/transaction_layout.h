@@ -5,7 +5,7 @@
 
 namespace kitems {
 
-// Since 0.2.0-dev.32.14: no historical-offset fallback. Keep every field within the transaction or its op record;
+// Since 0.2.0-dev.32.15: no historical-offset fallback. Keep every field within the transaction or its op record;
 // subtraction, not offset + width, also rejects overflowing captures.
 inline bool layout_field_fits(int64_t offset, int64_t width, int64_t size) {
     return offset >= 0 && size >= width && offset <= size - width;

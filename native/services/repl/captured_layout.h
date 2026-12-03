@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder event (replication's captured-layout readers; no direct game access)
-// Since 0.2.0-dev.32.14: captured offsets, with no historical-layout fallback. Resolved once before use.
+// Since 0.2.0-dev.32.15: captured offsets, with no historical-layout fallback. Resolved once before use.
 // Each group holds only what reads it (a lost capture never takes the whole service with it):
 //   ReadLayout   the EntityWriter detour's reads and the context's unchanged counter, all captured in repl/EntityWriter:
 //                repl.observe (stats, send watches, tracking) and repl.loopback

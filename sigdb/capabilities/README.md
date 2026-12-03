@@ -32,7 +32,7 @@ and Kiln.Items; `core.json`: caps.cpp, kiln.boot, the in-core services). Format:
 | `game` | `false` when the row touches nothing of the game (`kiln.log`); no proof level applies to it, so it is always on: such a row names no game input, write or hook on a sigdb symbol (the checker refuses one) |
 | `inputs` | what the row rests on beyond a feature's own declaration: sigdb `features`, `symbols`, `constants`; kiln.types `enums` and `layouts` by name (`keen::ecs::PlayerInputType.Sprint`, `keen::ItemInfo.itemLevelRange`, `keen::ecs::DynamicAggro@size`); `regmap` rows (`items` or `items.maxStack`); `engineProfile` sections (`ecsWriteLayout`); other `capabilities`; `literals` a read relies on (`"<file>:<line> <value>"`, as in `writes`) |
 | `hooks` | each detour: the sigdb `symbol` (or a `site` sigdb does not name), `mode` `observe` or `steer`, `at` file:line |
-| `writes` | each write path and exactly what it relies on: `via` (sigdb symbols called or detoured on the way: their code must be byte-identical), `constants` (sigdb offsets, sizes), `layouts` and `enums` (kiln.types names), `engineProfile` (since 0.2.0-dev.32.14: runtime JSON sections checked for the exact executable), `literals` (`"<file>:<line> <value>"`: a game value compiled into Kiln with no per-build source), `at` |
+| `writes` | each write path and exactly what it relies on: `via` (sigdb symbols called or detoured on the way: their code must be byte-identical), `constants` (sigdb offsets, sizes), `layouts` and `enums` (kiln.types names), `engineProfile` (since 0.2.0-dev.32.15: runtime JSON sections checked for the exact executable), `literals` (`"<file>:<line> <value>"`: a game value compiled into Kiln with no per-build source), `at` |
 | `api` | C# members (or native table functions) that depend on the row |
 | `evidence` | `file:line` a reviewer opens to check the entry |
 | `confidence` | `checked` (read in the code at the evidence) or `guess` (the `note` says what is open) |
@@ -72,7 +72,7 @@ On a build with no lab gate, a row is on once the automatic port proves its inpu
 So `writes` must name every layout and enum a write depends on: a missing one is a write the port would let through
 unproven. A `literals` entry blocks the automatic path until the value moves to sigdb or kiln.types. A read's
 `inputs.literals` do not block it (the read reports wrong data on a build where the value moved).
-Since 0.2.0-dev.32.14, engine-profile-backed writes name their `engineProfile` sections as data rather than pretending
+Since 0.2.0-dev.32.15, engine-profile-backed writes name their `engineProfile` sections as data rather than pretending
 those JSON values are compiled literals. They still require the new build's validated, exact-image runtime profile;
 moving the data neither qualifies a new build nor enables an automatic port by itself.
 

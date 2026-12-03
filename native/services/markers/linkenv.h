@@ -31,7 +31,7 @@ struct LinkEnv {
     std::string exe;                    // this process's exe sha256, lower-case hex
     uint32_t side = KILN_SIDE_SERVER;   // KILN_SIDE_CLIENT on a game client (a hosting one runs both roles)
     // Whether this build's record pairs a client build with a catalog (catalog.h, "markers.map_pair"; since
-    // 0.2.0-dev.32.14, before a table for exe and side): what a client's HELLO and CATALOG are held against, both lower-case
+    // 0.2.0-dev.32.15, before a table for exe and side): what a client's HELLO and CATALOG are held against, both lower-case
     // hex. link.cpp asks the core (KilnApi.feature(map_pair_query(...))); host tests use a synthetic pair, no game data.
     // Empty: no pair, no client gets the native map (fail closed).
     std::function<bool(std::string_view client_exe, std::string_view catalog_sha256)> map_pair;

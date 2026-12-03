@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The catalog reader over resources dumped from a game client's install (not part of run.sh: it needs the game's files).
 // Prints the catalog's digest, the build record lines that pair it, and one row; the dumped files and the output stay out
-// of the repository. What a game update needs (the pairs are build record data since 0.2.0-dev.32.14, catalog.h): dump
+// of the repository. What a game update needs (the pairs are build record data since 0.2.0-dev.32.15, catalog.h): dump
 // the two kinds of resources of the new client, run this, review the rows, and run the printed
 // tools/sigport/build_record.py qualify lines for the client's record and for each server build it pairs with. No code
 // change.

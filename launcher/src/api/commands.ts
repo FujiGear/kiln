@@ -1100,7 +1100,7 @@ export interface NativeJson {
 export interface StoppedStart {
   kind: "roster" | "boot-mod" | "content"; reason: string; mods: string[]; names: string[]; advice: string; utc: string; exitCode: number; pid: number;
 }
-/** Read-only core snapshot, schema/state-capabilities.schema.json (since 0.2.0-dev.32.14). */
+/** Read-only core snapshot, schema/state-capabilities.schema.json (since 0.2.0-dev.32.15). */
 export interface CapabilitiesJson {
   format: number;
   kiln: string;

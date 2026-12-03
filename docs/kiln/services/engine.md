@@ -37,7 +37,7 @@ dynamic: each call says why it refused.
 ## Profiles
 
 `sigdb/engine/<side>/<steam build>.json` are game-build profiles adapted from ShroudForge (MIT), copied verbatim
-(`sigdb/engine/README.md`). **Since 0.2.0-dev.32.14**, the matching side's runtime component ships these files to
+(`sigdb/engine/README.md`). **Since 0.2.0-dev.32.15**, the matching side's runtime component ships these files to
 `<game>/kiln/sigdb/engine/<side>/`. `kiln.engine` reads that catalog once at startup, before publishing its internal
 layout. It does not read profiles from the working directory, the other side, a mod folder, or a developer discovery
 cache. Adding a build is a JSON/data change, not a DLL change. There is **no compiled-profile fallback**.
@@ -117,7 +117,7 @@ copying the old offset. The Scene entry's UUID, state and ready state come from 
 the old exe by its code (it must show every Scene field of the old profile), the client's Scene from the load before each
 call to it, and `contextItemRegistryOffset` from the store of what the ItemRegistry service's factory returns; each is
 then mapped as consumers. The tuple rule ignores a function's own stack slots. Everything else stays the old profile's. The file is written byte for byte as ShroudForge writes
-its profiles. Since 0.2.0-dev.32.14, packaging also copies that canonical file into the bundled ShroudForge catalog
+its profiles. Since 0.2.0-dev.32.15, packaging also copies that canonical file into the bundled ShroudForge catalog
 (`kiln/plugins/shroudforge/profiles/enshrouded/<side>/`), which the adapter installs into SF's configured runtime
 catalog. No fork profile commit is needed. ShroudForge already discovers installed JSON profiles; Kiln neither adds
 another discovery engine nor trusts beta/developer discovery output as a normal profile. `tools/engine/test_port.py` reproduces

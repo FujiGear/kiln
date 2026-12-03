@@ -15,7 +15,7 @@ a reason text and a source. The core fills it; services, plugins and Kiln's mana
 | File | `kiln/state/capabilities.json`, `schema/state-capabilities.schema.json`, example `schema/examples/state-capabilities.json` |
 | Tests | `native/core/tests/test-caps.sh` (host, no game), `test-caps-lab.sh <lab> [--with-mods] [--safe-idle]` (lab); `managed/tests/Kiln.Api.Tests/CapabilitiesTests.cs`, `Kiln.Host.Tests/CapabilityResolverTests.cs` |
 
-## Launcher display (since 0.2.0-dev.32.14)
+## Launcher display (since 0.2.0-dev.32.15)
 
 The launcher's Play page and dedicated server overview show the current build's verification state and runtime
 capabilities from `boot.json` and `capabilities.json`. The off count includes every unavailable row (including service,
@@ -357,7 +357,7 @@ The seven `ui.values.*` / `ui.slots.inspect` / `ui.gemforge.inspect` rows below 
 | `map.actions` | service | Kiln.Map | — | Map actions (`MapActions`): the channel `kiln:map` v1 (needs `kiln.net`); a hosted game serves them in-process |
 | `kiln.markers` | service | core | — | kiln.markers' table is here (kiln-markers.dll; `native/core/abi/services/kiln_markers.h`). `kiln.markers.bridge` is the internal table of the built-in receiver |
 | `markers.local` | service | kiln.markers | — | The local marker store on a client (`Markers.Set`, `Remove`, `Clear`); needs `world.lifecycle`; wrong side on a dedicated server. A `Set` also needs the row of every surface it asks for |
-| `markers.catalog` | service | kiln.markers | — | The icon catalog (`Markers.Icons`): on a client, the game's marker types with an icon image read through kiln.assets (needs kiln.assets' `resource_read` and `when_resources_ready`; faulted when the game's marker registry cannot be read). Whether it has warmed up is `Markers.Icons.IsReady`, not this row. A dedicated server has no marker resources: the row is on while the marker link can run, and the catalog warms up (`IsReady` false) until the first Kiln client whose catalog is the verified one of the build pair sends it (the pairs: the build records' `markers.map_pair`, since 0.2.0-dev.32.14) |
+| `markers.catalog` | service | kiln.markers | — | The icon catalog (`Markers.Icons`): on a client, the game's marker types with an icon image read through kiln.assets (needs kiln.assets' `resource_read` and `when_resources_ready`; faulted when the game's marker registry cannot be read). Whether it has warmed up is `Markers.Icons.IsReady`, not this row. A dedicated server has no marker resources: the row is on while the marker link can run, and the catalog warms up (`IsReady` false) until the first Kiln client whose catalog is the verified one of the build pair sends it (the pairs: the build records' `markers.map_pair`, since 0.2.0-dev.32.15) |
 | `markers.map` | service | kiln.markers | — | Markers as native icons on the game's map (needs `markers.client_map`, the client world's UI data (`singletons`) and an icon catalog verified for this game build; off with the reason when the catalog differs, and until a restart when the map list's header fails its guards at run time). Unconfirmed: checks `04-m15`, `04-markers.capacity_restore` |
 | `markers.compass` | service | kiln.markers | — | Markers on Kiln's drawn compass strip: kiln.render's camera (`render.camera`), kiln.ui's frame callback and screen state (`ui.screens`; drawn on the play screen only). Unconfirmed: check `04-m07` |
 | `markers.world` | service | kiln.markers | — | Markers as drawn world labels; needs the same as `markers.compass`. Unconfirmed: check `04-m07` |

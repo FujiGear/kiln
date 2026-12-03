@@ -15,7 +15,7 @@ resources live only while the mod is loaded and come off cleanly. Evidence and t
 | Sample | `mods/samples/AssetSample/` (a new item's PNG icon + a retexture of a vanilla UI image) |
 | Test | `mods/tests/assets-test/` (server-side PASS/FAIL: resources, blobs, overrides, dump) |
 
-## Texture header safety (since 0.2.0-dev.32.14)
+## Texture header safety (since 0.2.0-dev.32.15)
 
 Client retextures and new item icons resolve their resource fields by name through `kiln.types`.
 Both `keen::UiTextureResource` and `keen::RenderTextureResource` use the running build's resource size,

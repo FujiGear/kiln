@@ -235,7 +235,7 @@ the alias deltas below; the entries file and the id tables hold the game's names
 build folder; at run time kiln.content keeps the id table of the running build in its own data folder). Without
 `--entries` the previous record's aliases are carried as they are.
 
-### Exact-layout carry (since 0.2.0-dev.32.14)
+### Exact-layout carry (since 0.2.0-dev.32.15)
 
 `kilnctl regproof --tree <tree> --side <side> --carry-from <old record> --old-exe <old exe copy>
 --new-exe <new exe copy> --game-build <build> --steam-build <steam build> --out <outside-tree folder>`
@@ -308,7 +308,7 @@ folder inside a Kiln tree: tables, entries and values hold the game's names and 
    per row the members its paths walk, the leaf types and the enum values it maps. Same, carried (offsets moved, the enum
    gained values) or new (resolves only on the new build) rows go on; a changed row is reviewed by a human, with a rename
    or move proposal where one fits (`--accept <registry.field>` after the review). Virtual knowledge rows include their query
-   resource roots since dev.32.14. Before that fix, server hotfix
+   resource roots since dev.32.15. Before that fix, server hotfix
    27094742 (3eda8e4e, game build 1317040, proven against 27054986's record) needed `--accept` for knowledge.kind and
    balance.skillPoints.{shroudRoot,elixirWell}, whose `GameKnowledgeQueryResourceDb` paths are outside it (that type's
    layout is the same on both exes in regmap_check.py's records); every row ended as on 27054986.

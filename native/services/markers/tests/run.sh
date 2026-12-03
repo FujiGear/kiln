@@ -101,7 +101,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
   "$here/game_rows_test.cpp" "$src/game_rows.cpp" -o "$out/game_rows_test"
 "$out/game_rows_test"
 
-# The verified build pairs are build record data (catalog.h, since 0.2.0-dev.32.14): the records agree with each other.
+# The verified build pairs are build record data (catalog.h, since 0.2.0-dev.32.15): the records agree with each other.
 python3 -I "$here/map_pair_test.py"
 
 # Read-only static input files: neither executable is ever launched (no Wine).

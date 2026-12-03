@@ -95,7 +95,7 @@ using namespace stations;
 #define LOGW(...) items_log(KILN_LOG_WARN, __VA_ARGS__)
 #define LOGE(...) items_log(KILN_LOG_ERROR, __VA_ARGS__)
 
-// 0.2.0-dev.32.14: why a fill refuses when the op record captures did not resolve (transaction_layout.h)
+// 0.2.0-dev.32.15: why a fill refuses when the op record captures did not resolve (transaction_layout.h)
 constexpr const char* kNoOpLayout = "station fills are off on this build: the inventory op record's layout did not resolve";
 constexpr const char* kProgram = "kiln_items_stations";
 constexpr uint32_t kMaxPending = 1024;
@@ -6453,7 +6453,7 @@ void stations_resolve() {
     // GitHub #132 (0.2.0-dev.31.16): the per-ingredient transfer's own function, pinned by sigdb at the press's call
     // (@stations/AutoTransferAction.item: tx, list A, item, station, u16 amount, player)
     G.fill_items_ok = G.fill_ok && feat("stations.fill_items") && sym("stations/AutoTransferItem", &G.fill_item);
-    // 0.2.0-dev.32.14: a fill's change list reads the op list; without its layout only the fills refuse (run_fill,
+    // 0.2.0-dev.32.15: a fill's change list reads the op list; without its layout only the fills refuse (run_fill,
     // run_item_fill, t_fill_flags). fill_ok stays: crafting and lock sources build on it and read no op list.
     if (G.fill_ok && !E.op_layout_ok) lower("stations.fill", KILN_CAP_REASON_SYMBOL_MISSING, kNoOpLayout);
     if (!G.fill_items_ok && G.fill_ok && feat("stations.fill_items"))

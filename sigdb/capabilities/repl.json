@@ -202,7 +202,7 @@
         "native/services/repl/filter.cpp:533-543"
       ],
       "confidence": "checked",
-      "note": "peer_entities (KILN_REPL_NET_CAP_TRACK) also reads the client context's state map (repl/ctx.state_map, repl/map.*, captured in items' hash-map readers): without those captures it refuses alone (KILN_ERR_UNAVAILABLE) and tracking stays on (0.2.0-dev.32.14, track.cpp)"
+      "note": "peer_entities (KILN_REPL_NET_CAP_TRACK) also reads the client context's state map (repl/ctx.state_map, repl/map.*, captured in items' hash-map readers): without those captures it refuses alone (KILN_ERR_UNAVAILABLE) and tracking stays on (0.2.0-dev.32.15, track.cpp)"
     },
     "repl.client": {
       "kind": "sigdb-feature",
@@ -675,7 +675,7 @@
         "native/services/repl/layout.h:80-149"
       ],
       "confidence": "checked",
-      "note": "every detour calls the original once and returns its result; the stats and watches only record (reads through the captured WriterArgs, unchanged-counter and state-index offsets, captured_layout.h, and compiled-in registry offsets: layout.h). Send watches and captures also read the entity record's template (spawn/record.template): without it they refuse alone (KILN_ERR_UNAVAILABLE) and the row stays on (0.2.0-dev.32.14)"
+      "note": "every detour calls the original once and returns its result; the stats and watches only record (reads through the captured WriterArgs, unchanged-counter and state-index offsets, captured_layout.h, and compiled-in registry offsets: layout.h). Send watches and captures also read the entity record's template (spawn/record.template): without it they refuse alone (KILN_ERR_UNAVAILABLE) and the row stays on (0.2.0-dev.32.15)"
     },
     "repl.schema": {
       "kind": "sigdb-feature",

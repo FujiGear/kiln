@@ -213,7 +213,7 @@ int main() {
     CHECK(t_fill_flags() & KILN_STATION_FILL_ITEM);
     CHECK(t_fill_flags() & KILN_STATION_FILL_LINKED);
     G.fill_items_ok = false; CHECK(!(t_fill_flags() & KILN_STATION_FILL_ITEM) && (t_fill_flags() & KILN_STATION_FILL_ADD)); G.fill_items_ok = true;
-    // 0.2.0-dev.32.14: without the op record's layout the fill's change list cannot be read: no fill flags, and a fill
+    // 0.2.0-dev.32.15: without the op record's layout the fill's change list cannot be read: no fill flags, and a fill
     // refuses Unavailable before any game call (the crafting sources it shares fill_ok with stay on)
     {
         E.op_layout_ok = false;

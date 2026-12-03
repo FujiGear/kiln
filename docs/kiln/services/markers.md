@@ -69,7 +69,7 @@ The same marker as JSON (`MarkerSpec.FromJson`, `ToJson`), with the same default
   types are listed (`Markers.Icons.All`) but refused on the map, so a mod cannot make a fake travel point. Map icons are
   offered only on the game build whose icon catalog Kiln has verified; after a game update `markers.map` stays off until
   Kiln is updated (`CatalogChanged.Reason` says so). Compass and world markers do not need the catalog. The verified
-  pairs are build record data (since 0.2.0-dev.32.14; before, a table in `catalog.cpp`): a record's `qualified` entry
+  pairs are build record data (since 0.2.0-dev.32.15; before, a table in `catalog.cpp`): a record's `qualified` entry
   `markers.map_pair` lists `"<client exe sha256>/<catalog sha256>"` values, a client's itself, a server's every client
   build it pairs with ([sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build)). A game update is
   record entries (`native/services/markers/tests/catalog_offline.cpp` reads the new client's catalog and prints the

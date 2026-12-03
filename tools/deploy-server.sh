@@ -176,7 +176,7 @@ for override in "$repo/sigdb/mods/server/"*.json; do
   install -D -m 644 "$override" "$k/sigdb/mods/server/${override##*/}"
 done
 # Exact engine profiles, as the runtime bundle's sigdb-server has them: kiln.engine reads kiln/sigdb/engine/server at
-# start and has no compiled fallback (0.2.0-dev.32.14), so a server without them runs with every engine feature off.
+# start and has no compiled fallback (0.2.0-dev.32.15), so a server without them runs with every engine feature off.
 # The bundled ShroudForge runtime gets the same files over its catalog, both sides, as stage.sh overlays them.
 rm -rf "$k/sigdb/engine" && mkdir -p "$k/sigdb/engine/server"
 install -m 644 "$repo"/sigdb/engine/server/*.json "$k/sigdb/engine/server/"

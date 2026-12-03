@@ -89,7 +89,7 @@ void fill_icon(const IconRow& row, KilnMarkerIcon* out);
 
 // The game builds whose catalog Kiln has verified (dossier header and chapter 04 §4.3): native map icons are offered only
 // when this process's build record pairs the client build with the catalog's digest. The pairs are build record data
-// (since 0.2.0-dev.32.14; before, a table here): "qualified": {"markers.map_pair": {..., "with": ["<client exe sha256>/
+// (since 0.2.0-dev.32.15; before, a table here): "qualified": {"markers.map_pair": {..., "with": ["<client exe sha256>/
 // <catalog sha256>", ...]}} in sigdb/builds/<side>/<exe sha256>.json (docs/kiln/sigport.md "Qualified on this build"). A
 // client's record lists itself with its catalog; a server's every client build it pairs with (a client hotfix of the same
 // game build is one more value). A game update needs record entries, no code change: tests/catalog_offline.cpp reads the

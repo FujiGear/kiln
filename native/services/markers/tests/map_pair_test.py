@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""kiln.markers' verified build pairs in the build records (catalog.h; since 0.2.0-dev.32.14, before a table in catalog.cpp).
+"""kiln.markers' verified build pairs in the build records (catalog.h; since 0.2.0-dev.32.15, before a table in catalog.cpp).
 
 A record's "qualified" entry "markers.map_pair" lists "<client exe sha256>/<catalog sha256>" values: native map icons are
 offered only for a client build and catalog its record pairs. This test keeps the records consistent with each other:

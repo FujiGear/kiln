@@ -785,7 +785,7 @@ void gate_holds(const std::vector<BuildHold>& holds, const std::vector<BuildHold
     caps::holds_changed();
 }
 
-// kiln.hooks' entry rule (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md "Entry detours land where a function
+// kiln.hooks' entry rule (since 0.2.0-dev.32.15; docs/kiln/services/hooks.md "Entry detours land where a function
 // starts"), asked by the hooks engine before an entry link (raw, structured, v1 or typed; never mid) on a target in the
 // exe is written. A sigdb symbol must be where a function starts by the exe's exception table (sigdb::function_start):
 // a pattern that a game update left matching inside a function, or that names such a place, would otherwise put a detour

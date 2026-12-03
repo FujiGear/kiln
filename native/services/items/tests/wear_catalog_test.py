@@ -3,7 +3,7 @@
 """The qualified builds of kiln.toolwear against the program catalog (sigdb/programs/<side>/<exe sha256>.json).
 
 A game build's record qualifies items.tool_wear_debit (sigdb/builds/<side>/<sha>.json "qualified", since
-0.2.0-dev.32.14; before, a hash list in wear.h) because the two debit sites read compiler-specific frames. This test
+0.2.0-dev.32.15; before, a hash list in wear.h) because the two debit sites read compiler-specific frames. This test
 keeps those records honest: every qualified build has a catalog, and in it durability_loss and actor_spawn_entity
 declare what the hooks rely on:
   - durability_loss' iterator is ten slots (0x50 bytes): the context, four systems, ItemState and PlayerSkillsUi

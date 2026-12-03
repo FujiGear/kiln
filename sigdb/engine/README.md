@@ -2,7 +2,7 @@
 
 Per-build engine profiles of ShroudForge. Each file is the profile of one exact executable; kiln.engine
 (`native/services/engine/`, docs/kiln/services/engine.md) selects one only when the running exe matches it exactly.
-Since 0.2.0-dev.32.14 these JSON files ship verbatim in each side's runtime data component, at
+Since 0.2.0-dev.32.15 these JSON files ship verbatim in each side's runtime data component, at
 `kiln/sigdb/engine/<side>/`. The service reads them at startup, validates their schema/layouts and cheap static PE
 witnesses, and holds with a reason on any failed or ambiguous check. There is no compiled fallback;
 `profiles.g.h` is retained only as the host tests' generated oracle. Packaging also overlays these same files in the
@@ -49,7 +49,7 @@ same side, statically (docs/kiln/services/engine.md, "A new game build: porting 
 rebase proves the addresses and the unchanged layouts; port.py completes the fields whose consumer code changed. The old
 profile is copied whole: only the image identity and the re-derived values differ, provenance and flags stay its own, as
 ShroudForge's own ports keep them. Packaging ships the same canonical file to the bundled ShroudForge catalog;
-before 0.2.0-dev.32.14 this required committing it to the fork's
+before 0.2.0-dev.32.15 this required committing it to the fork's
 `modules/game-runtime/profiles/enshrouded/<side>/<build>.json` as well (historical fork evidence is recorded below). When ShroudForge publishes its own profile for the build,
 compare the two leaf by leaf and take ShroudForge's.
 

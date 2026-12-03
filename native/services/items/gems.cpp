@@ -2003,7 +2003,7 @@ void gems_resolve() {
     g_owner = items_owner();
     int64_t lvl = 0, cap = 0, key = 0, iter = 0;
     uintptr_t one = 0;
-    // E.op_layout_ok (0.2.0-dev.32.14): the forge's gives and takes run as kiln.items jobs, which read their op list
+    // E.op_layout_ok (0.2.0-dev.32.15): the forge's gives and takes run as kiln.items jobs, which read their op list
     bool ok = g_api->feature(str(kFeature)) && E.tx_ok && E.op_layout_ok && E.read_ok && E.attr_find && E.guid_to_id && E.component_map_find &&
               sym("gems/GemAction", &G.action) && sym("gems/ReadTemplate", &G.read_template) &&
               sym("gems/GemSlotCost", &G.slot_cost) && sym("gems/GemUnslotCost", &G.unslot_cost) &&

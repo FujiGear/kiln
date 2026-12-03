@@ -2944,7 +2944,7 @@ export function mockEmit(name: string, payload: unknown): void {
 
 // Playwright and the dev console reach the fake game through this (mock mode only).
 if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown }).__kilnMock = { community: communityMockHooks(mockEmit), crash: mockCrash, scriptStoppedStart, externalStart: mockExternalStart, stopGame: mockStopGame, emit: mockEmit, setLastServer: mockSetLastServer,
-  /** Read-only build/feature fixtures for Play and the local dedicated server (dev.32.14). */
+  /** Read-only build/feature fixtures for Play and the local dedicated server (dev.32.15). */
   setBuildFeatures: (fixture: BuildFeaturesFixture, target: "client" | "server" = "client") => {
     const f = clone(fixture);
     if (target === "client") { buildFeaturesFixture = f; emitGame("client-steam", "boot"); }
