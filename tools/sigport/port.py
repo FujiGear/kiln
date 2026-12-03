@@ -1148,7 +1148,9 @@ def main(argv=None):
     changed = [s.tag for s in P.strats if s.new_pattern and s.conf >= a.min_confidence and
                (s.new_pattern != s.pattern or (s.new_offset or 0) != s.offset or s.new_size)]
     feats_old = P.old_feats
-    partial = partial_plan(doc_new, rsyms, rconsts, a.min_confidence, must['failed'], mism)
+    # Tree's matching document omits standalone descriptor sections from .d files; review_sigs used the full
+    # composed tree. Those typed rows must be held too, not just descriptors embedded in symbol definitions.
+    partial = partial_plan(dict(doc_new, sigs=rsigs), rsyms, rconsts, a.min_confidence, must['failed'], mism)
     summary = {
         "symbols": {"resolved_old": len(need), "ported": len(ported), "low_confidence": low, "lost": lost},
         "constants": {"resolved_old": len(cneed), "ported": len(cported), "low_confidence": clow, "lost": clost},

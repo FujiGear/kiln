@@ -585,6 +585,10 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
         raise ValueError('source record identity mismatch')
     if baseline and baseline.get('verified') is not True:
         raise ValueError('source record is not verified; no record qualification may be carried')
+    if 'qualified' in baseline:
+        problems = build_record.qualified_problems(baseline['qualified'], build_record.CapabilityNames(capability_roots))
+        if problems:
+            raise ValueError('invalid source qualifications: ' + '; '.join(problems))
     specs = json.loads((Path(__file__).with_name('qualification_guards.json')).read_text())['guards']
     record_only = set(baseline.get('qualified', {})) - set(doc.get('features', {}))
     for name in sorted(record_only):
@@ -612,13 +616,29 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
             t.update(status='held', reason='later dependency evidence invalidated a relocation')
             t.pop('value', None)
     refusals = list(record['holds'])
+    # Some legacy guards are asked through core sigdb::qualified, not a "qualified/NAME" literal. Q6's writer
+    # intentionally refuses those names. Keep their legacy proposal; never bypass the writer or abort other rows.
+    import build_record
+    caps = build_record.CapabilityNames(capability_roots)
+    adapter_refusals = {}
+    for name in list(record['qualified']):
+        if not build_record.QUAL_NAME.fullmatch(name) or not caps.asked(name):
+            adapter_refusals[name] = 'record writer: name is not supported or no code asks for "qualified/' + name + '"; use the legacy adapter'
+            del record['qualified'][name]
+    selected = (set(record['qualified']) if writer in ('record', 'both') else set()) | \
+               (set(legacy) if writer in ('legacy', 'both') else set())
+    for name, row in sorted(rows.items()):
+        if name not in selected and not any(h['feature'] == name for h in refusals):
+            h = {'feature': name, 'reason': adapter_refusals.get(name, 'selected qualification writer cannot represent this guard')}
+            refusals.append(h)
+            record['holds'].append(h)
     # Absence of a record qualification already holds it. Do not emit a fake sigdb feature hold for a record-only
     # name: the core would ignore that hold. Keep the reason in the proof instead.
     record['holds'] = [h for h in record['holds'] if h['feature'] not in record_only]
     proof = {'format': 1, 'side': report['side'], 'old_sha256': old.sha, 'sha256': new.sha,
              'scope': 'declared symbols, capture bodies, required features and direct-call closure; fresh .pdata/leaf CFG bounds',
              'features': rows, 'test_features': {n: r for n, r in sorted(stage.rows.items()) if n not in rows},
-             'refusals': refusals,
+             'refusals': refusals, 'qualified_features': sorted(selected), 'adapter_refusals': adapter_refusals,
              'functions': {f'{a:x}:{b:x}': r for (a, b), r in sorted(stage.proven.items())}}
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -641,8 +661,9 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
     for name, r in rows.items():
         held = next((h['reason'] for h in refusals if h['feature'] == name), None)
         text.append(f"{'HELD' if held else 'QUALIFIED'} {name}: {held or 'every dependency identical; source qualification present'}")
+    text += [f'RECORD ADAPTER {name}: {why}' for name, why in sorted(adapter_refusals.items())]
     text += [f"TEST {t['status']} {t['file']} {t['table']}: {t.get('reason', 'row generated')}" for t in tables]
-    text.append(f"Qualified {len(record['qualified'])}/{len(rows)}; held {len(refusals)}; test rows {len(lines)}/{len(tables)}")
+    text.append(f"Qualified {len(selected)}/{len(rows)}; held {len(refusals)}; test rows {len(lines)}/{len(tables)}")
     (out/'qual-proof.txt').write_text('\n'.join(text) + '\n')
     return proof, record, tables
 
@@ -662,7 +683,7 @@ def main(argv=None):
         proof, rec, tables = run(a.report, a.defs, a.cache, a.out, a.steam_build, a.old_record, a.test, writer=a.writer)
     except (OSError, ValueError, KeyError) as e:
         ap.exit(2, f'qualify: {e}\n')
-    print(f"qualify: {len(rec['qualified'])} qualified, {len(proof['refusals'])} held, "
+    print(f"qualify: {len(proof['qualified_features'])} qualified, {len(proof['refusals'])} held, "
           f"{sum(t['status'] == 'proven' for t in tables)} test rows; {Path(a.out)/'qual-proof.txt'}")
     return 0
 

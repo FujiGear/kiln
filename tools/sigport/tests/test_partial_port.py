@@ -42,6 +42,9 @@ class BuildSpecificPort(unittest.TestCase):
             defs = root/'server.json'
             defs.write_text(json.dumps({'symbols': {'Fn': {'find': [{'pattern': 'B8 11 22 33 44 C3'}]}},
                                         'features': {'feature': {'symbols': ['Fn']}}}))
+            (root/'server.d').mkdir()
+            (root/'server.d/typed.json').write_text(json.dumps({'format': 1, 'symbols': {},
+                'sigs': {'Fn': {'ret': 'u32', 'args': [], 'invoke': 'any'}}}))
             out = root/'out'
             rc = port.main(['--old', str(old), '--new', str(new), '--defs', str(defs), '--out', str(out),
                             '--cache', str(root/'cache'), '--min-confidence', '1.01', '--quiet'])
@@ -51,6 +54,7 @@ class BuildSpecificPort(unittest.TestCase):
             self.assertFalse(report['summary']['complete'])
             self.assertTrue(report['summary']['partial']['markable'])
             self.assertEqual(record['holds'], report['summary']['partial']['holds'])
+            self.assertEqual({h['feature'] for h in record['holds']}, {'feature', 'sig/Fn'})
             self.assertFalse(record['verified'])
 
 

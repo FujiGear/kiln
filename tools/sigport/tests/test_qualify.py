@@ -36,8 +36,9 @@ class QualificationStage(unittest.TestCase):
         caps = self.d/'caps'
         caps.mkdir(exist_ok=True)
         (caps/'api.cpp').write_text('const char* q = "qualified/feature";')
+        roots = opts.pop('capability_roots', [caps])
         return qualify.run(self.report, self.defs, None, self.d/'out', 2, date='2026-12-03',
-                           capability_roots=[caps], **opts)
+                           capability_roots=roots, **opts)
 
     def test_constant_pins_are_dependencies_even_when_not_listed_on_feature(self):
         proof, record, _ = self.run_stage()
@@ -57,6 +58,17 @@ class QualificationStage(unittest.TestCase):
         self.assertEqual(record['qualified'], fragment['qualified'])
         self.assertFalse(record['verified'])
         self.assertEqual(record['record'], 2)
+
+    def test_unasked_record_name_uses_legacy_adapter_without_bypassing_validation(self):
+        caps = self.d/'unasked'
+        caps.mkdir()
+        (caps/'api.cpp').write_text('/* core uses a legacy definition qualification, not qualified/feature */')
+        _, rec, _ = self.run_stage(capability_roots=[caps])
+        self.assertNotIn('feature', rec['qualified'])
+        legacy = json.loads((self.d/'out/qualifications.legacy.json').read_text())
+        self.assertIn('feature', legacy)
+        written = json.loads((self.d/'out/builds/server'/f'{self.nsha}.json').read_text())
+        self.assertNotIn('feature', written.get('qualified', {}))
 
     def test_literal_change_holds_not_qualifies(self):
         build_pe(self.new, [([h('b8 02 00 00 00 c3')], True)])
@@ -173,6 +185,14 @@ class QualificationStage(unittest.TestCase):
         rec.write_text('{"sha256":'+json.dumps(self.osha)+',"side":"server","verified":true,'
                        '"qualified":{},"qualified":{}}')
         with self.assertRaisesRegex(ValueError, 'duplicate qualification'):
+            self.run_stage(old_record=rec)
+
+    def test_invalid_source_level_cannot_grant_a_new_qualification(self):
+        self.doc['features']['feature']['qualification']['builds'] = []
+        rec = self.d/'record.json'
+        rec.write_text(json.dumps({'sha256': self.osha, 'side': 'server', 'verified': True,
+            'qualified': {'feature': {'level': 'invalid', 'date': '2026-12-03', 'evidence': 'fixture'}}}))
+        with self.assertRaisesRegex(ValueError, 'invalid source qualifications'):
             self.run_stage(old_record=rec)
 
     def test_source_record_identity_is_checked(self):

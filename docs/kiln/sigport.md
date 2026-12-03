@@ -462,6 +462,8 @@ Outputs are proposals, not a verified record and not modifications of live defin
   `builds/<side>/<new-sha>.json` with `build_record.py` and invokes its `qualify` command for each proven entry.
   `qualification-writer.json` records those command arguments. A refused record-only qualification is absent, so it
   remains off; its reason is in the proof, not a fictitious sigdb feature hold. No repository record is edited.
+  A legacy core-only guard without a `"qualified/NAME"` literal uses the legacy adapter instead: the stage never
+  bypasses `build_record.py qualify`'s name validation. `--writer record` holds such a guard with an adapter reason.
 - `qualifications.legacy.json` and `qualifications.patch`: new entries for the existing per-feature qualification
   lists. A client patch targets only client definitions/overlays, never shared server files. `--writer record|legacy|both`
   chooses the adapter; the proof is independent of the destination format. The seven former C++ qualification lists
