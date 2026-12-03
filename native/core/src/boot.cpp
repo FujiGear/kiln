@@ -202,8 +202,9 @@ void start_proxy_chain_after_failure() noexcept {
 
 // The owner's question, then what No does to a modded world and where a backup comes from (unverified_prompt.h). Yes has
 // the focus, so Enter continues with mods (kUnverifiedPromptDefaultYes, owner 2026-12-01).
-bool ask_unverified_build(const std::string& sha256) {
-    const auto text = to_wide(unverified_prompt_text(sha256));
+// `backup`: the folder (under the game folder) of the save backup made just before the question, or empty (save_backup.h).
+bool ask_unverified_build(const std::string& sha256, const std::string& backup) {
+    const auto text = to_wide(unverified_prompt_text(sha256, backup));
     const UINT default_button = kUnverifiedPromptDefaultYes ? MB_DEFBUTTON1 : MB_DEFBUTTON2;
     return MessageBoxW(nullptr, text.c_str(), L"Kiln",
                        MB_YESNO | MB_ICONWARNING | default_button | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
@@ -726,8 +727,9 @@ std::filesystem::path saved_games() {
 // button, a server's own start), whatever the answer to the unverified-build question: the save folders this game uses
 // and Kiln's world records are copied before Kiln's proxy chain, any native mod or any hook (save_backup::run). Once
 // per exe; its outcome is boot.json "newBuildBackup"; a failure is one of boot.json's errors (the start goes on: Kiln
-// staying idle would load a modded world without its mods, which is no safer).
-void new_build_backup(uint32_t side, BootFacts& f) try {
+// staying idle would load a modded world without its mods, which is no safer). Returns the folder of the backup this start
+// made, under the game folder (kiln\backups\new-build\<id>), for the unverified-build question; else empty.
+std::string new_build_backup(uint32_t side, BootFacts& f) try {
     save_backup::Env env;
     env.root = paths().kiln / L"backups" / L"new-build";
     env.side = side_name(side);
@@ -753,6 +755,7 @@ void new_build_backup(uint32_t side, BootFacts& f) try {
                           {"reason", r.why.empty() ? nlohmann::json(nullptr) : nlohmann::json(r.why)}};
     if (r.outcome == save_backup::Outcome::Failed)
         f.errors.push_back("the save backup before this game version's first start failed (" + r.why + "); the next start tries again");
+    return r.outcome == save_backup::Outcome::Made ? "kiln\\backups\\new-build\\" + u8(r.folder.filename()) : std::string();
 } catch (...) {  // never the boot's end: an exception here (out of memory) is the backup's failure only
     try {
         KLOG_E("save backup: not made, an unexpected error; the next start tries again");
@@ -760,6 +763,7 @@ void new_build_backup(uint32_t side, BootFacts& f) try {
         f.errors.push_back("the save backup before this game version's first start failed (an unexpected error)");
     } catch (...) {
     }
+    return {};
 }
 
 // The running exe's build record holds (config.h build_holds) into the gate, as rows held like the list's: `features`
@@ -818,6 +822,9 @@ void boot() {
     // The player's Continue in the launcher for this start (kiln/unverified-start.json): read and deleted on every
     // client start, so it never answers a later one; it stands in for the dialog below, nothing else.
     const bool launcher_yes = side == KILN_SIDE_CLIENT && launcher_allowed_unverified(image().sha256, launcher_start_nonce());
+    // an unverified build: a copy of the saves it will load, before the question below, the proxy chain, native mods,
+    // early plugins and every hook (the question names it when this start made it)
+    const std::string backup = verified ? std::string() : new_build_backup(side, f);
     const bool ask = config().policy == BuildPolicy::Ask;
     const bool no_mods = g_boot_info.play_once == KILN_PLAY_ONCE_NO_MODS;
     bool allow_mods = verified || config().policy == BuildPolicy::Any;
@@ -827,7 +834,7 @@ void boot() {
         else if (!no_mods && launcher_yes) allow_mods = true;
         else if (!no_mods) {
             progress_state::step("native-early", "Waiting for your answer in Kiln's dialog");
-            allow_mods = ask_unverified_build(image().sha256);
+            allow_mods = ask_unverified_build(image().sha256, backup);
             g_chain_allowed = allow_mods;  // before progress reporting (which may itself fail)
             progress_state::step("native-early", "Checking build-record holds");
         }
@@ -844,8 +851,6 @@ void boot() {
         f.safe_idle = "build " + image().sha256 + " is not verified (" + note + ") and " + why;
         KLOG_W("safe idle: %s; the game runs without mods", f.safe_idle.c_str());
     }
-    // before the proxy chain, early native mods, early plugins and every hook: a copy of the saves this build will load
-    if (!verified) new_build_backup(side, f);
 
     // Capability holds precede native DLLs and early plugins. Feature holds join after resolution.
     const std::vector<BuildHold> holds = build_holds(side, image().sha256);
