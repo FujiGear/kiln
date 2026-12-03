@@ -11,13 +11,13 @@ API (`docs/modding/lua.md` in matenm/emf-enshrouded), with the Kiln service behi
 - **tested**: `probe` = the conformance probe (`mods/tests/emf-test/probe`, lab server), `host` = host test
   (`native/plugins/emf/tests/run.sh`), `client` = only a joined player can show it (client checklist in
   [emf.md](emf.md)), `lab-mod` = a shipped EMF mod uses it in the lab check (`tools/emf/lab-check.py`).
-- Counts: **91 full, 28 partial, 25 not yet out of 144.** The v27 prefix has 90 slots (75 full, 15 partial). v28 to
+- Counts: **91 full, 29 partial, 24 not yet out of 144.** The v27 prefix has 90 slots (75 full, 15 partial). v28 to
   v40 append 45: twelve full (`world_to_screen`; since 0.2.0-dev.31.13 `buff_types`, `buff_type`, `buffs_of`,
   `buff_remove`, `on_buff`, `marker_remove`, `marker_clear`, `marker_unsend`, `enemy_order_cancel`,
   `enemy_move_cancel` and `enemy_moving`), twelve partial (`chat_tell_ex`, `chat_broadcast_ex`, `on_hit` since
   0.2.0-dev.30.3; since 0.2.0-dev.31.13 `buff_text`, `buff_apply`, `player_view`, `marker_set`, `marker_types`,
   `marker_send`, `enemy_order`, `enemy_target` and `enemy_move`) and 21 not yet
-  ([the table below](#v28-to-v40-emf-063-to-068)). v43 to v46 append 7: two full, one partial and four not yet
+  ([the table below](#v28-to-v40-emf-063-to-068)). v43 to v46 append 7: two full, two partial and three not yet
   ([their table](#v43-to-v46-emf-0613-to-0614)). v47 appends 2, both full (`spawn_facing`,
   `find_wall_ex`; [v47](#v47-emf-0619)); v48 and v49 append none ([v48](#v48-emf-0620), [v49](#v49-emf-0622)). Counts are C table slots, not
   grouped rows or attribute constants.
@@ -166,6 +166,31 @@ not carry yet. Host tests check every answer (`tests/glue_test.cpp`, `test_v40`;
 A mod that registers a callback through a function that is not carried and ignores the `false` runs without that
 feature and without an error of its own: the one log line and `state/emf.json` `unsupported` are where it shows.
 
+### Player and language seams still needed (dev.32.17, issue #142)
+
+The glue-only audit used upstream `a47284006f0eb22240639f8870bbc5ff5fcb8ef2`, its `docs/modding/lua.md`,
+`sdk/include/emf/emf_api.h`, `src/core/api.cpp`, `player_events.cpp`, `item_text.cpp` and `game_text.cpp`.
+The following functions remain **not yet**, with their existing failure answers and once-per-mod logs. They need
+Kiln service work before the adapter can carry EMF's exact contract; no game read or hook was added here.
+
+- **`on_player`:** `kiln.players` exposes joins/leaves, but not `PlayerInput.fromClientIsReadyForGameplay`.
+  EMF waits for that flag for remote players, announces the initial roster one second after world data (host first),
+  introduces that roster to late subscribers, and includes deaths with the last hitter within ten seconds. Relaying
+  a raw Kiln JOINED would claim readiness the service has not established. A ready-player service seam is needed;
+  death/hit delivery must also be composed and tested before the whole slot can be called carried.
+- **`item_name`:** `kiln.items` exposes debug names, not localized display names. `kiln.content.text` reads the
+  current language only, on the main thread, with markup retained. It has no English lookup for EMF's screen-font
+  fallback and no any-thread localized-item-name seam. Those missing reads belong in Kiln, not in EMF glue.
+- **`game_language`:** `kiln.content.text_info` and `kiln.ui.screen` expose the selected language, but not whether its
+  active text table exists. EMF's `GameText::language` reports English when it does not (also when its selected id is
+  zero). Returning the selected id, or guessing from a compiled language list, would break that documented fallback.
+  Kiln needs to expose the effective text language and its code; the adapter can then convert `de-de` to `de_de`.
+
+The v32 buff family was already carried before this lane. The existing production-adapter host tests cover the
+Beastmaster cleanse pattern, including two removals of the same debuff type selecting different instances. No new
+buff implementation or literal reads are needed for that pattern. Its actual effect on a tamed beast remains an
+in-game check, not something a stand-in engine can prove.
+
 ### Hits on Kiln (v31)
 
 `on_hit` observes; it cannot change a hit (`const EmfHit*`, as in EMF). What it costs: the HitEvent relay is
@@ -262,7 +287,7 @@ unverified; the probe is non-destructive for these calls.
 
 | EMF function (since) | On Kiln | Status | Tested |
 |---|---|---|---|
-| `player_permissions` (43) | Answer: `false` and `*perms` 0, as for an entity that is no player. The game's own permissions (`EMF_PERM_*`) are not read; EMF's own admins (`EmfNetFrom.admin`, command senders) are not affected. | not yet | host; probe (not run yet) |
+| `player_permissions` (43) | Since 0.2.0-dev.32.17. `kiln.players.get`: the six named `KILN_PLAYER_CAN_*` rights translate to `EMF_PERM_*`; a known zero mask succeeds. Only the current server world on its own thread, an in-game player and `KILN_PLAYER_HAS_PERMISSIONS` are accepted. Unknown rights/service unavailable: `false`, `*perms` 0, once-per-mod unsupported log. No inference from the separate admin bit or EMF's chat-admin list. | partial: the last server Pre snapshot, at most one step old (EMF reads BasicPlayerInfos at the call); joining/leaving records are refused | host (`tests/permissions_test.cpp`); no in-game check |
 | `break_blocks` (44) | Adapter-owned async queue → `kiln.build.break_box` / `Build.BreakBox`: sphere/column masks, copied material list, damage table, instant/world/player-terrain flags. 64 waiting, FIFO whole columns, at most eight spheres per server step; guarded result callback on server Post, once. Short (<160-byte) requests untouched. Unsupported modes refuse synchronously with EMF's `why`, without mutation or callback. | partial: drops unavailable; exact-cell difference below | host; native Windows stand-in; in-game check pending |
 | `block_at`, `find_wall` (44) | `kiln.build.block_at` / `find_wall` (`Build.BlockAt` / `FindWall`), inside a callback on the server world. Raw building id minus 128; fill/paint retained, optional metadata unknown → hardness/health 0, damage -1. DDA in cell order, first building up to 64 m. False leaves output untouched; 40-byte v44 and 44-byte v45+ records retain their size. | full | host; native Windows stand-in; in-game check pending |
 | `villager_move` (46) | Answer: 0 with `why` "not available on Kiln yet"; no callback. The same with `hold_seconds` or `EMF_MOVE_HOLD`. An order smaller than 128 bytes, or none, is refused untouched. | not yet | host; probe (not run yet) |
@@ -414,7 +439,7 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.path_find`, `emf.path_cancel` | v37 | not yet |
 | `emf.door`, `emf.door_open`, `emf.door_close`, `emf.door_lock` | v38 | not yet |
 | `emf.enemy_order`, `emf.enemy_order_cancel`, `emf.enemy_target`, `emf.enemy_move`, `emf.enemy_move_cancel`, `emf.enemy_moving` | v39, v40 | as C (since 0.2.0-dev.31.13): cancels and `enemy_moving` full; `enemy_order` partial (no `damage`), `enemy_target` partial (server world only), `enemy_move` partial (the peaceful and clear options are refused with their reason) |
-| `world:permissions` (1.36) | v43 `player_permissions` | not yet |
+| `world:permissions` (1.36) | v43 `player_permissions` | since 0.2.0-dev.32.17: carried, partial as C (last server Pre snapshot); unknown rights return nil, never an invented admin grant |
 | `emf.break_blocks`, `emf.block_at`, `emf.find_wall` (1.37; a block's `world` and the break option `world`, 1.38) | v44, v45 | queries full; breaking partial (as C) |
 | `emf.villager_move`, `emf.villager_move_cancel`, `emf.villager_moving` (1.39) | v46 | not yet |
 | `emf.spawn(..., components, {yaw = degrees})` (1.40) | v47 `spawn_facing` through `kiln.spawn` | full |
@@ -448,6 +473,11 @@ portraits and their appearance in Beastmaster remain unchecked. See [eml.md](eml
 - EMF's own console UI, debug bridge, save backups and profile manager are EMF's tooling, not API.
 
 ## Changelog
+
+- **0.2.0-dev.32.17:** v43 `player_permissions` / Lua `world:permissions` carried on `kiln.players`, with the
+  one-Pre-snapshot timing difference documented above. Counts: 91 full, 29 partial, 24 not yet. The #142 glue audit
+  leaves player events and item/language localization blocked on the specific service seams above; it does not claim
+  Companion, Villager Jobs or Kill Counter fully work. Existing Beastmaster buff-cleansing glue is unchanged.
 
 - **0.2.0-dev.31.13:** three parts of EMF's API that Beastmaster uses, on Kiln alone:
   - v32 buffs (all seven functions) and v35 `player_view` on Kiln's services: `kiln.playerstate` reads (with the new

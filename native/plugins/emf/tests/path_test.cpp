@@ -17,6 +17,7 @@ static int checks = 0, failures = 0;
 namespace kemf {
 const KilnApi* g_api;
 uint32_t g_side = KILN_SIDE_SERVER;
+Services S;  // the carried v43 permissions slot also uses kiln.players
 static Mod mod;
 Mod* caller_mod(const void*) { return &mod; }
 int unsupported_calls = 0, refusals = 0;
