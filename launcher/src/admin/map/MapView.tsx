@@ -832,7 +832,8 @@ function RadiusForm({ initial, onSave, onCancel, onRadius }: { initial: number; 
   );
 }
 
-/** Visual samples: local fonts and the map's built-in altar flame (even without art). Choice supplies arrow keys. */
+/** Visual samples: local fonts and the map's built-in altar flame (even without art). Choice supplies arrow keys. Each
+ *  step's accessible name is its visible word; the samples are hidden from assistive tech. */
 function ReadabilityControls({ value, onChange }: { value: MapReadability; onChange: (value: MapReadability) => void }) {
   const t = useT();
   const sizes = ["s", "m", "l", "xl"] as const;
@@ -840,10 +841,10 @@ function ReadabilityControls({ value, onChange }: { value: MapReadability; onCha
     <div className="ka-map-look ka-map-readability">
       <div>{t("admin.map.labelSize")}</div>
       <Choice aria-label={t("admin.map.labelSize")} value={value.labelSize} onChange={(v) => onChange({ ...value, labelSize: v as MapSize })}
-        options={sizes.map((s) => ({ value: s, label: <span aria-label={t(`admin.map.size.${s}`)} className="ka-map-size-sample"><span aria-hidden style={{ fontSize: 15 * SIZE_SCALE[s] }}>Aa</span><small aria-hidden>{t(`admin.map.size.${s}`)}</small></span> }))} />
+        options={sizes.map((s) => ({ value: s, label: <span className="ka-map-size-sample"><span aria-hidden style={{ fontSize: 15 * SIZE_SCALE[s] }}>Aa</span><small>{t(`admin.map.size.${s}`)}</small></span> }))} />
       <div>{t("admin.map.iconSize")}</div>
       <Choice aria-label={t("admin.map.iconSize")} value={value.iconSize} onChange={(v) => onChange({ ...value, iconSize: v as MapSize })}
-        options={sizes.map((s) => ({ value: s, label: <span aria-label={t(`admin.map.size.${s}`)} className="ka-map-size-sample"><svg className="ka-map-icon-sample" viewBox="0 0 24 24" aria-hidden style={{ width: 20 * SIZE_SCALE[s], height: 20 * SIZE_SCALE[s] }}><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-3 0-6 0-8z" /></svg><small aria-hidden>{t(`admin.map.size.${s}`)}</small></span> }))} />
+        options={sizes.map((s) => ({ value: s, label: <span className="ka-map-size-sample"><svg className="ka-map-icon-sample" viewBox="0 0 24 24" aria-hidden style={{ width: 20 * SIZE_SCALE[s], height: 20 * SIZE_SCALE[s] }}><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-3 0-6 0-8z" /></svg><small>{t(`admin.map.size.${s}`)}</small></span> }))} />
       <div>{t("admin.map.labelFont")}</div>
       <Choice aria-label={t("admin.map.labelFont")} value={value.font} onChange={(v) => onChange({ ...value, font: v as MapFont })}
         options={(["original", "sans", "system"] as const).map((font) => ({ value: font, label: <span className={`ka-map-font-${font}`}>{t(`admin.map.font.${font}`)}</span> }))} />

@@ -211,10 +211,13 @@ are 80%, 130% and 160%. **Label font** offers Original (the existing place-name 
 bundled UI sans) and System (the browser's system UI sans, for clearer lettering). No extra font download is needed.
 The choices also work for live overlays when there is no map art. They do not change the in-game map.
 
-These preferences are per browser user, across servers, stored only in `localStorage` under
-`kiln.admin.map.readability.v1`. Missing, old or invalid records use Medium/Medium/Original, preserving the original
-map appearance. Changing icon size changes the canvas hit bounds and live-marker boxes as well as their drawing;
-player-name stacking measures the selected font and size. All three controls are in the shared map exported by
+These preferences belong to the browser, not the server: they are stored only in that browser's `localStorage` under
+`kiln.admin.map.readability.v1`, so they apply to every server in the launcher and, in Kilnwarden, to that Kilnwarden
+address (browser storage is per site). Each setting is read on its own: a missing or unknown one uses its default
+(Medium, Medium, Original) and the others are kept; a record that is not readable at all gives the original map. With
+nothing saved the map draws, hit-tests and stacks labels exactly as before. Changing icon size changes the canvas hit
+bounds (an item's ring counts at a chosen size) and live-marker boxes as well as their drawing; player-name stacking
+measures the selected font and size. All three controls are in the shared map exported by
 `@kiln/admin-ui`: Kilnwarden needs an admin-ui rebuild to pick them up.
 
 `launcher/unit/admin-map-readability.test.ts` covers storage and radius scaling;

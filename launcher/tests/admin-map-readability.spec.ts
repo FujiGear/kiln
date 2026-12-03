@@ -140,6 +140,10 @@ test("nearby player labels do not overlap with extra-large system lettering, eve
 test("size choices support arrow-key selection", async ({ page }) => {
   await setup(page);
   const group = page.getByRole("radiogroup", { name: "Label text size", exact: true });
+  // each step is named by its visible word (no aria-label on a plain span, which ARIA does not allow)
+  await expect(group.getByRole("radio")).toHaveCount(4);
+  await expect(group.getByRole("radio").nth(3)).toHaveAccessibleName("Extra large");
+  await expect(page.locator(".ka-map-readability [role=radio] [aria-label]")).toHaveCount(0);
   await group.getByRole("radio", { name: "Medium", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(group.getByRole("radio", { name: "Large", exact: true })).toBeChecked();
@@ -147,19 +151,55 @@ test("size choices support arrow-key selection", async ({ page }) => {
   await expect(page.locator(".ka-map")).not.toHaveAttribute("data-label-size");
 });
 
-test("without map art the controls still show their icons and a bad saved record falls back", async ({ page }) => {
+test("without map art the controls still show their icons and a bad saved setting falls back on its own", async ({ page }) => {
   await page.addInitScript((key) => {
-    localStorage.setItem(key, '{"labelSize":"huge","iconSize":"l","font":"system"}');
+    localStorage.setItem(key, '{"labelSize":"huge","iconSize":"xl","font":"system"}');
     localStorage.setItem("kiln.admin.map.v1", JSON.stringify({ tab: "layers" }));
   }, READABILITY_KEY);
   await page.route("**/assets-local/map/**", (route) => route.fulfill({ status: 404 }));
   await kapServer(page, (w) => { w.tick = () => undefined; });
   await page.goto(MAP);
+  await expect(page.getByRole("radiogroup", { name: "Label text size", exact: true }).getByRole("radio", { name: "Medium", exact: true })).toBeChecked();
   const sizes = page.getByRole("radiogroup", { name: "Icon size", exact: true });
-  await expect(sizes.getByRole("radio", { name: "Medium", exact: true })).toBeChecked();
+  await expect(sizes.getByRole("radio", { name: "Extra large", exact: true })).toBeChecked();
   await expect(sizes.locator("svg")).toHaveCount(4);
+  await expect(page.locator(".ka-map")).not.toHaveAttribute("data-label-size");
+  await expect(page.locator(".ka-altar").first()).toHaveCSS("width", "32px");
   await chooseLarge(page);
   await expect(page.locator(".ka-altar").first()).toHaveCSS("width", "26px");
+});
+
+test("at the default size an item marker's hit area is the shipped one (icon radius + 2 px), ring or not", async ({ page }) => {
+  // zoom 7: the icon is 40 px (radius 20), so the hit disk is 22 px; 23 px out is the map, 21 px out the marker
+  await page.addInitScript(() => localStorage.setItem("kiln.admin.map.v1", JSON.stringify({ view: { x: 5120, z: 5120, zoom: 7 }, tab: "layers", side: true })));
+  await setup(page, "kilnwarden", false, true);
+  await expect(page.locator(".ka-map")).not.toHaveAttribute("data-icon-size");
+  await page.locator(".ka-map-sidetoggle").click();
+  const b = (await page.locator(".ka-map").boundingBox())!;
+  await page.mouse.click(b.x + b.width / 2 + 23, b.y + b.height / 2);
+  await expect(page.locator(".ka-map-mh b")).toHaveText("This spot");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(b.x + b.width / 2 + 21, b.y + b.height / 2);
+  await expect(page.locator(".ka-map-mh b")).toHaveText("Test landmark");
+});
+
+test("the map pick dialog works with large settings: a scaled player box is a click target there", async ({ page }) => {
+  await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ labelSize: "xl", iconSize: "xl", font: "system" })), READABILITY_KEY);
+  await page.addInitScript(() => { (window as unknown as Record<string, unknown>).__kilnHarnessHost = { kind: "kilnwarden" }; });
+  await kapServer(page, (world) => { world.tick = () => undefined; });
+  await page.goto("/src/admin/harness/index.html?kap=ws://kap.test/kap#/servers/lab/admin/zones");
+  await page.getByRole("button", { name: "Pick on the map" }).click({ timeout: 30_000 });
+  const dialog = page.getByRole("dialog", { name: /Pick a spot on the map/ });
+  await expect(dialog.locator(".ka-map")).toHaveAttribute("data-icon-size", "xl", { timeout: 30_000 });
+  const player = dialog.locator(".ka-player").first();
+  await expect.poll(async () => (await player.boundingBox())?.width ?? 0, { timeout: 30_000 }).toBeCloseTo(25.6, 1);
+  await page.waitForTimeout(500); // the dialog's fade in
+  const p = (await player.boundingBox())!;
+  // inside the 25.6 px box but outside the shipped 16 px one
+  await page.mouse.click(p.x + p.width - 3, p.y + p.height / 2);
+  await dialog.locator(".ka-map-menu").getByText("Use this spot", { exact: true }).click({ timeout: 30_000 });
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("input[aria-label=x]")).not.toHaveValue("");
 });
 
 

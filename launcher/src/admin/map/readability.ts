@@ -6,15 +6,22 @@ export type MapFont = "original" | "sans" | "system";
 export interface MapReadability { labelSize: MapSize; iconSize: MapSize; font: MapFont }
 export const DEFAULT_READABILITY: Readonly<MapReadability> = { labelSize: "m", iconSize: "m", font: "original" };
 type Store = Pick<Storage, "getItem" | "setItem">;
+const FONTS: readonly MapFont[] = ["original", "sans", "system"];
 const size = (v: unknown): v is MapSize => typeof v === "string" && Object.hasOwn(SIZE_SCALE, v);
+const font = (v: unknown): v is MapFont => typeof v === "string" && (FONTS as readonly string[]).includes(v);
 
-/** Unknown formats (including partial/old records) are not migrated: the original map is always the fallback. */
+/** Each setting is read on its own (as MapView's other stored choices are): a missing or unknown one is its default, the
+ *  rest are kept, and fields the record has beyond the three are ignored. Not an object: the original map. */
 export function loadReadability(store?: Store): MapReadability {
   try {
     const v: unknown = JSON.parse((store ?? localStorage).getItem(READABILITY_KEY) ?? "null");
-    if (v && typeof v === "object" && !Array.isArray(v) && "labelSize" in v && "iconSize" in v && "font" in v
-      && size(v.labelSize) && size(v.iconSize) && typeof v.font === "string" && ["original", "sans", "system"].includes(v.font)) {
-      return { labelSize: v.labelSize, iconSize: v.iconSize, font: v.font as MapFont };
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const r = v as Partial<Record<keyof MapReadability, unknown>>;
+      return {
+        labelSize: size(r.labelSize) ? r.labelSize : DEFAULT_READABILITY.labelSize,
+        iconSize: size(r.iconSize) ? r.iconSize : DEFAULT_READABILITY.iconSize,
+        font: font(r.font) ? r.font : DEFAULT_READABILITY.font,
+      };
     }
   } catch { /* blocked storage or invalid JSON: keep the original map */ }
   return { ...DEFAULT_READABILITY };

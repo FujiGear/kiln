@@ -215,9 +215,11 @@ const ImgMarker = L.CircleMarker.extend({
   },
   _clickTolerance(this: Internal) {
     const base = (L.CircleMarker.prototype as unknown as { _clickTolerance: () => number })._clickTolerance.call(this);
-    // Item/ore rings are drawn at 0.55 × diameter, beyond the icon's half-diameter. Include that in both Leaflet's
-    // hit disk and redraw bounds, at every size (the ring's stroke is covered by the renderer's existing tolerance).
-    return base + (this.options.item || this.options.ring ? this._radius * 0.1 : 0);
+    // Item/ore rings are drawn at 0.55 × diameter, beyond the icon's half-diameter. At a chosen icon size, include that
+    // in both Leaflet's hit disk and redraw bounds (the ring's stroke is covered by the renderer's existing tolerance).
+    // Medium, the default, keeps the shipped radius + tolerance exactly.
+    const sized = (this.options.size?.() ?? "m") !== "m";
+    return base + (sized && (this.options.item || this.options.ring) ? this._radius * 0.1 : 0);
   },
   _updatePath(this: Internal) {
     const o = this.options, p = this._point, ctx = this._renderer._ctx, s = this._radius * 2;

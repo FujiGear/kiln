@@ -20,14 +20,23 @@ describe("map readability storage", () => {
     expect([...s.data.keys()]).toEqual([READABILITY_KEY]);
     expect(READABILITY_KEY).toEndWith(".v1");
   });
-  test("bad, partial, and old values fall back to the defaults", () => {
-    for (const raw of ["{", "null", "[]", "1", '"m"', "{}", '{"version":0,"labelSize":2}',
-      '{"labelSize":"huge","iconSize":"l","font":"system"}',
-      '{"labelSize":"l","iconSize":null,"font":"system"}',
-      '{"labelSize":"l","iconSize":"l","font":"url(evil)"}',
-      '{"labelSize":"l","iconSize":"l","font":["system"]}']) {
+  test("a record that is not an object, or names no known value, gives the defaults", () => {
+    for (const raw of ["{", "null", "[]", '["xl","xl","system"]', "1", '"m"', "{}", '{"version":0,"labelSize":2}',
+      '{"labelSize":"huge","iconSize":"XL","font":"Comic Sans"}', '{"labelSize":"toString","iconSize":"__proto__","font":"constructor"}']) {
       expect(loadReadability(storage(raw))).toEqual(DEFAULT_READABILITY);
     }
+  });
+  test("a partial or partly bad record keeps its good settings; each bad or missing one is its default", () => {
+    const cases: [string, MapReadability][] = [
+      ['{"labelSize":"xl"}', { labelSize: "xl", iconSize: "m", font: "original" }],
+      ['{"labelSize":"huge","iconSize":"l","font":"system"}', { labelSize: "m", iconSize: "l", font: "system" }],
+      ['{"labelSize":"l","iconSize":null,"font":"system"}', { labelSize: "l", iconSize: "m", font: "system" }],
+      ['{"labelSize":"l","iconSize":"l","font":"url(evil)"}', { labelSize: "l", iconSize: "l", font: "original" }],
+      ['{"labelSize":"l","iconSize":"l","font":["system"]}', { labelSize: "l", iconSize: "l", font: "original" }],
+      // a later version's extra field is ignored, never copied into the settings
+      ['{"labelSize":"s","iconSize":"xl","font":"sans","outline":"strong"}', { labelSize: "s", iconSize: "xl", font: "sans" }],
+    ];
+    for (const [raw, want] of cases) expect(loadReadability(storage(raw))).toEqual(want);
   });
   test("blocked storage never prevents use of the map", () => {
     const blocked = { getItem: () => { throw Error("blocked"); }, setItem: () => { throw Error("quota"); } };
