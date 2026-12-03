@@ -124,12 +124,12 @@ def main():
     args = args.parse_args()
     paths = {'server': Path(args.server), 'client': Path(args.client)}
     src = (ROOT / 'native/services/items/basestock_logic.h').read_text()
-    sizes = {k: int(v, 16) for k, v in re.findall(r'constexpr uint32_t (k(?:RebuildReach|AddReach|StockReach|DepositBefore|DepositSize)) = (0x[0-9a-f]+)', src)}
-    check(set(sizes) == {'kRebuildReach', 'kAddReach', 'kStockReach', 'kDepositBefore', 'kDepositSize'},
-          'basestock_logic.h names the patterns\' reach and the deposit range')
-    # the lengths kiln-items checks come from the loaded image's .pdata (function_extent); these are what each function's
-    # sigdb patterns reach, which the extent must cover
-    reach_of = {'stations/RebuildBaseStock': 'kRebuildReach', 'stations/AddToBaseStock': 'kAddReach', 'stations/BaseStockForPlayer': 'kStockReach'}
+    check(not re.search(r'k(?:RebuildReach|AddReach|StockReach|DepositBefore|DepositSize)\b', src),
+          'basestock_logic.h compiles in no reach or deposit range (since 0.2.0-dev.32.14 they are sigdb symbols)')
+    # the lengths kiln-items checks come from the loaded image's .pdata (function_extent); the reach each must cover is
+    # where the function's farthest sigdb pattern ends, a symbol of the build (since 0.2.0-dev.32.14)
+    reach_of = {'stations/RebuildBaseStock': 'stations/RebuildBaseStockReach', 'stations/AddToBaseStock': 'stations/AddToBaseStockReach',
+                'stations/BaseStockForPlayer': 'stations/BaseStockForPlayerReach'}
     PDATA = {'stations/RebuildBaseStock': 0x18b, 'stations/AddToBaseStock': 0x174, 'stations/BaseStockForPlayer': 0x174}
     stations = json.loads((ROOT / 'sigdb/symbols/server.d/stations.json').read_text())
     for name in OWN:
@@ -200,7 +200,7 @@ def main():
                     m = rx.search(img, at, at + (f['scope']['size'] if 'scope' in f else length))
                     if m:
                         reach = max(reach, m.start() + length - at)
-            check(reach == sizes[kname], f'{side}: {fn}\'s patterns reach {reach:#x} ({kname})')
+            check(symbols[kname]['ok'] and symbols[kname]['rva'] - at == reach, f'{side}: {fn}\'s patterns reach {reach:#x} ({kname})')
             check(unwind_covers(raw, at, PDATA[fn]) and PDATA[fn] >= reach,
                   f'{side}: {fn} is {PDATA[fn]:#x} bytes in .pdata, covering its patterns')
         if side == 'client':  # Unified Tweaks Live's known hook inside BaseStockForPlayer (docs/re/stations.md 10.2)
@@ -208,11 +208,24 @@ def main():
                   f'{side}: the checked range holds Unified Tweaks Live\'s site 0x46fb65')
         pattern = stations['symbols']['stations/AreaDepositStockRet']['find'][0]
         _, _, length = parse(pattern['pattern'])
-        check(pattern['offset'] == sizes['kDepositBefore'] and length == sizes['kDepositSize'],
-              f'{side}: the deposit range ({sizes["kDepositBefore"]:#x} before the return, {sizes["kDepositSize"]:#x} bytes) is the pattern')
-        frag = pdata_entry(raw, ret - sizes['kDepositBefore'])
-        check(frag is not None and frag[1] >= ret - sizes['kDepositBefore'] + sizes['kDepositSize'],
+        lo, hi = symbols['stations/AreaDepositStockCall'], symbols['stations/AreaDepositStockEnd']
+        check(lo['ok'] and hi['ok'] and lo['rva'] == ret - pattern['offset'] and hi['rva'] == lo['rva'] + length,
+              f'{side}: the deposit range (AreaDepositStockCall .. AreaDepositStockEnd) is stations/AreaDepositStockRet\'s pattern')
+        frag = pdata_entry(raw, lo['rva'])
+        check(frag is not None and frag[1] >= hi['rva'],
               f'{side}: the deposit range lies inside one .pdata fragment ({frag[0]:#x}..{frag[1]:#x})' if frag else f'{side}: no fragment')
+        # each range symbol is an input of the one feature whose code reads it, and a lost one holds exactly that feature
+        for name, owner in (('stations/RebuildBaseStockReach', FEATURE), ('stations/AddToBaseStockReach', FEATURE),
+                            ('stations/BaseStockForPlayerReach', GUARD), ('stations/AreaDepositStockCall', GUARD),
+                            ('stations/AreaDepositStockEnd', GUARD)):
+            users = sorted(f for f, d in feats.items() if name in d.get('symbols', []))
+            check(users == [owner], f'{side}: {name} is an input of {owner} alone ({users})')
+            if side == 'server':
+                cut = full_doc(side)
+                del cut['symbols'][name]
+                lost = Resolver(image, cut).run()[2]
+                diff = sorted(n for n in features if features[n] != lost.get(n))
+                check(diff == [owner], f'{side}: without {name} only {owner} goes off ({diff})')
         # a changed byte at any site disables the new rows (the fast subset)
         od = own_doc(side)
         check(Resolver(image, od).run()[2]['own'], f'{side}: the new rows resolve alone')

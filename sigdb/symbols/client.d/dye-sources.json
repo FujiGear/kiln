@@ -58,6 +58,18 @@
         }
       ]
     },
+    "dyes/client.PaletteBuildEnd": {
+      "comment": "Since 0.2.0-dev.32.14: the end of PaletteBuild's entry Kiln checks for another module's code before it calls PaletteBuild (pushes and frame setup; it was a byte check in kiln.items).",
+      "find": [{ "scope": { "symbol": "dyes/client.PaletteBuild", "size": 13 }, "pattern": "40 55 53 57 41 54 41 56 48 8D 6C 24 C9", "offset": 13 }]
+    },
+    "dyes/client.RowCountEnd": {
+      "comment": "Since 0.2.0-dev.32.14: the end of the row-count store the RowCount mid hook relies on (mov [rbx+0x10],eax; it was a byte check in kiln.items).",
+      "find": [{ "scope": { "symbol": "dyes/client.RowCount", "size": 3 }, "pattern": "89 43 10", "offset": 3 }]
+    },
+    "dyes/client.DetailCountEnd": {
+      "comment": "Since 0.2.0-dev.32.14: the end of the instruction the DetailCount mid hook relies on (mov dword [rbp-0x18],1; it was a byte check in kiln.items).",
+      "find": [{ "scope": { "symbol": "dyes/client.DetailCount", "size": 7 }, "pattern": "C7 45 E8 01 00 00 00", "offset": 7 }]
+    },
     "@dyes/client.TintCommandSlots": {
       "find": [
         {
@@ -74,7 +86,7 @@
   "constants": {},
   "features": {
     "crafting.dye_ui": {
-      "symbols": ["dyes/client.PaletteGrid", "dyes/client.PaletteBuild", "dyes/client.RowCount", "dyes/client.DetailCount", "dyes/client.TintCommand", "@dyes/client.PaletteFields", "@dyes/client.TintCommandSlots", "@dyes/WireRoot", "dyes/WireRoot", "ui/UiApp"],
+      "symbols": ["dyes/client.PaletteGrid", "dyes/client.PaletteBuild", "dyes/client.RowCount", "dyes/client.DetailCount", "dyes/client.TintCommand", "dyes/client.PaletteBuildEnd", "dyes/client.RowCountEnd", "dyes/client.DetailCountEnd", "@dyes/client.PaletteFields", "@dyes/client.TintCommandSlots", "@dyes/WireRoot", "dyes/WireRoot", "ui/UiApp"],
       "constants": ["dyes/ui.palettes", "dyes/ui.palette_count", "ui/play.localEntity"]
     }
   }

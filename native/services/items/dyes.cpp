@@ -34,6 +34,7 @@ kiln::MidHook2 row_hook,detail_hook;
 ActorFn actor_fn=nullptr;
 BuildFn build_fn=nullptr;
 uintptr_t pay_ret=0,grid_at=0,row_at=0,detail_at=0,app_at=0,wire_at=0;
+uintptr_t build_end=0,row_end=0,detail_end=0;  // sigdb dyes/client.*End: where the checked code ends (since 0.2.0-dev.32.14)
 uint32_t play_local=0;  // PlayStateUi's local player entity, per build (sigdb ui/play.localEntity: 0x18 on 26430625, 0x20 on 27054636)
 std::atomic<bool> server_ok{false},ui_ok{false},faulted{false};
 bool server_feature=false,ui_feature=false;
@@ -78,27 +79,24 @@ uint64_t session_id(uint32_t kind){
 bool read(void* out,const void* p,size_t n){__try {if(!p)return false;std::memcpy(out,p,n);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 bool write(void* p,const void* in,size_t n){__try {if(!p)return false;std::memcpy(p,in,n);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}
 template<class T> bool load(const void* p,size_t off,T* out){return p&&reinterpret_cast<uintptr_t>(p)<=UINTPTR_MAX-off&&read(out,static_cast<const uint8_t*>(p)+off,sizeof(T));}
-// Symbols describe the shipped executable, not another module's current edits. Compare file bytes and refuse
-// foreign/unreadable live code before installing a hook; registry-owned detours remain valid after revocation.
-template<size_t N> bool qualified(uintptr_t at,const uint8_t (&expected)[N],size_t extent=N){
+// Symbols describe the shipped executable, not another module's current edits. The exe file's bytes at each site are its
+// sigdb pattern's (since 0.2.0-dev.32.14 the pattern is the check: the dyes/* and items/InventoryRemoveItems patterns
+// start with the entries, the dyes/client.*End symbols close the checked instructions). Refuse foreign/unreadable live
+// code before installing a hook; registry-owned detours remain valid after revocation.
+bool unmodified(uintptr_t at,size_t extent){
  const auto* h=kiln::hooks_v2(api);
- if(!h||h->header.size<offsetof(KilnHooksApi,code_state)+sizeof(h->code_state)||!h->read_original||!h->code_state||!at)return false;
- uint8_t original[N]{};uint32_t state=KILN_CODE_UNKNOWN;uint64_t generation=0;
- return h->read_original(at,original,N)==KILN_OK&&std::memcmp(original,expected,N)==0&&
-  h->code_state(at,extent,&state,&generation)==KILN_OK&&(state==KILN_CODE_ORIGINAL||state==KILN_CODE_MANAGED);
+ if(!h||h->header.size<offsetof(KilnHooksApi,code_state)+sizeof(h->code_state)||!h->code_state||!at||!extent||
+    extent>KILN_HOOKS_CODE_RANGE_MAX)return false;
+ uint32_t state=KILN_CODE_UNKNOWN;uint64_t generation=0;
+ return h->code_state(at,extent,&state,&generation)==KILN_OK&&(state==KILN_CODE_ORIGINAL||state==KILN_CODE_MANAGED);
 }
+bool through(uintptr_t at,uintptr_t end){return at&&end>at&&unmodified(at,end-at);}
 bool server_code(uintptr_t entry,uintptr_t pay){
- const uint8_t tint[]{0x48,0x89,0x5c,0x24,0x18,0x48,0x89,0x74,0x24,0x20,0x55,0x41,0x56,0x41,0x57};
- const uint8_t remove[]{0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x18,0x48,0x89,0x7c,0x24,0x20};
- return qualified(entry,tint,640)&&qualified(pay,remove,0x2c0);
+ return unmodified(entry,640)&&unmodified(pay,0x2c0);
 }
 bool client_code(){
- const uint8_t grid[]{0x40,0x55,0x56,0x57,0x41,0x56,0x48,0x8d,0xac,0x24,0x18,0xf7,0xff,0xff};
- const uint8_t build[]{0x40,0x55,0x53,0x57,0x41,0x54,0x41,0x56,0x48,0x8d,0x6c,0x24,0xc9};
- const uint8_t row[]{0x89,0x43,0x10};
- const uint8_t detail[]{0xc7,0x45,0xe8,0x01,0x00,0x00,0x00};
- return qualified(grid_at,grid,3072)&&qualified(reinterpret_cast<uintptr_t>(build_fn),build)&&
-  qualified(row_at,row)&&qualified(detail_at,detail);
+ return unmodified(grid_at,3072)&&through(reinterpret_cast<uintptr_t>(build_fn),build_end)&&
+  through(row_at,row_end)&&through(detail_at,detail_end);
 }
 // Validate the very schema the input sender/receiver uses, not merely the reflected C++ type. A narrowed slot index
 // would invalidate the reserved-key protocol. All pointers and strings are read under the exception guard above.
@@ -333,6 +331,7 @@ void dyes_resolve(){
  if(api->side()==KILN_SIDE_CLIENT){
   ui_feature=api->feature(str("crafting.dye_ui"))&&layout_is("dyes/ui.palettes",0x90b80)&&layout_is("dyes/ui.palette_count",0x90b88)&&symbol("dyes/client.PaletteGrid",&grid_at)&&symbol("dyes/client.PaletteBuild",&build)&&
    symbol("dyes/client.RowCount",&row_at)&&symbol("dyes/client.DetailCount",&detail_at)&&symbol("ui/UiApp",&app_at)&&symbol("dyes/WireRoot",&wire_at)&&wire_valid()&&
+   symbol("dyes/client.PaletteBuildEnd",&build_end)&&symbol("dyes/client.RowCountEnd",&row_end)&&symbol("dyes/client.DetailCountEnd",&detail_end)&&
    [&]{int64_t v=0;if(api->constant(str("ui/play.localEntity"),&v)!=KILN_OK||v<=0||v>=0x1cd8)return false;play_local=static_cast<uint32_t>(v);return true;}();
   build_fn=reinterpret_cast<BuildFn>(build);
  }else caps.report(UiCap,KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_WRONG_SIDE,"the dye palette screen runs only in a game client");

@@ -29,7 +29,7 @@
   },
   "features": {
     "gems.sockets": {
-      "symbols": ["items/CreatePide", "items/PideSpawn", "@items/CreatePide.fields", "items/PideLevelMaxIndex", "items/PideLevelIndex",
+      "symbols": ["items/CreatePide", "items/PideSpawn", "items/PideSpawnEnd", "@items/CreatePide.fields", "items/PideLevelMaxIndex", "items/PideLevelIndex",
                   "@items/CreatePide.gemOverride",
                   "ui/GemForgeLists", "ui/GemForgeCandidates", "ui/GemForgeWeaponsMask", "ui/GemForgeCarrierMask"],
       "constants": ["items/pide.list", "items/pide.count", "items/item.category", "items/item.gem_override",

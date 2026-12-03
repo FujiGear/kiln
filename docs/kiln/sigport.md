@@ -598,6 +598,7 @@ running build**.
 | An enum number or a flag bit | kiln.types by name: `kiln::game_enum::value(t, "keen::ecs::PlayerInputType", "Sprint")` (-1: not on this build), `bit(t, "keen::ecs::CursorFlag", "NoPermissionItem")` |
 | "Only on the builds we measured" (an exact-SHA or link-stamp list) | The build record: the feature's level, or a hold with its reason (`sigdb/builds/README.md`). A list in the code has to be edited for every game update, and says nothing to the capability table |
 | A byte check on game code (a prologue, an instruction the hook relies on) | The symbol's sigdb pattern. The pattern is what sigport ports; bytes compared in the code are not ported |
+| How far the checked code reaches (a range kiln.hooks' code-state check covers, a function's reach) | An end symbol: a pattern scoped to the start symbol whose `offset` is where the checked code ends (`items/PideSpawnEnd`, `stations/RebuildBaseStockReach`). The code checks `[start, end)`; a lost end turns off only the features that list it |
 
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).

@@ -459,8 +459,21 @@ void image_ranges() {
     CHECK(!range_in_function(img, 0x1000, 0x1010));
     FakeImage empty;
     CHECK(!function_extent(empty, 0x1000, 1).ok && !range_in_function(empty, 0x1000, 0x1001));
-    // the patterns' reach on the pinned builds (basestock_sigdb_test.py checks them against sigdb)
-    CHECK(kRebuildReach == 0xde && kAddReach == 0x14a && kStockReach == 0xbc && kDepositBefore == 0x60 && kDepositSize == 0x9d);
+    // since 0.2.0-dev.32.14 the patterns' reach and the deposit range are sigdb symbols of the build
+    // (stations/*Reach, stations/AreaDepositStockCall .. stations/AreaDepositStockEnd; basestock_sigdb_test.py)
+    uint32_t reach = 0;
+    CHECK(pattern_reach(0x141000, 0x1410de, &reach) && reach == 0xde);
+    CHECK(!pattern_reach(0x141000, 0x141000, &reach) && !pattern_reach(0x141000, 0x140ff0, &reach));  // not past the start
+    CHECK(!pattern_reach(0, 0x10de, &reach) && !pattern_reach(0x141000, 0, &reach));                   // unresolved
+    CHECK(!pattern_reach(0x141000, 0x141000 + KILN_HOOKS_CODE_RANGE_MAX + 1, &reach));              // over the check's limit
+    CHECK(pattern_reach(0x141000, 0x141000 + KILN_HOOKS_CODE_RANGE_MAX, &reach) && reach == KILN_HOOKS_CODE_RANGE_MAX);
+    // the deposit range: the call's start, the hooked return inside it, the end after it
+    CallRange r{};
+    CHECK(deposit_range(0x1b2e1e, 0x1b2e7e, 0x1b2ebb, &r) && r.at == 0x1b2e1e && r.size == 0x9d);
+    CHECK(!deposit_range(0x1b2e7e, 0x1b2e7e, 0x1b2ebb, &r));  // the return must lie after the start
+    CHECK(!deposit_range(0x1b2e1e, 0x1b2ebb, 0x1b2ebb, &r));  // and before the end
+    CHECK(!deposit_range(0x1b2ebb, 0x1b2e7e, 0x1b2e1e, &r) && !deposit_range(0, 0x1b2e7e, 0x1b2ebb, &r));
+    CHECK(!deposit_range(0x1000, 0x1010, 0x1000 + KILN_HOOKS_CODE_RANGE_MAX + 1, &r));
 }
 
 // ---- kiln.internal.basestock v1: the consumer's table checks ----
