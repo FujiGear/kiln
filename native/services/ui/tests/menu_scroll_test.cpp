@@ -4,7 +4,9 @@
 #include <cmath>
 #include <cstring>
 #include <cstdio>
+#include <cstdint>
 #include <limits>
+#include <map>
 #include <string>
 
 #include "../menu_scroll.h"
@@ -20,6 +22,34 @@ int failures = 0, checks = 0;
 void check(bool ok, const char* what) {
     ++checks;
     if (!ok) { ++failures; std::printf("FAIL %s\n", what); }
+}
+
+// sigdb's captures for the pause menu's scroll view, as api->constant answers them: the recipe-info list's frame slots
+// (rbp-relative), the blocks' ends and the frame builders, as clients 26430625 to 27093864 have them (menu_scroll_sigdb_test.py
+// proves them on the exes); the UI config's scrollbar parts as 26430625 has them.
+struct Captures {
+    std::map<std::string, int64_t> values;
+    auto fn() const {
+        return [this](const char* name, int64_t* out) {
+            const auto it = values.find(name);
+            if (it == values.end()) return false;
+            *out = it->second;
+            return true;
+        };
+    }
+};
+Captures list_captures() {
+    return Captures{{
+        {"ui/list.params", 0x2b0}, {"ui/list.bar", 0xe0}, {"ui/list.bar_flag_a", 0x15c}, {"ui/list.bar_cfg_a", 0x124},
+        {"ui/list.bar_cfg_a_hi", 0x134}, {"ui/list.bar_cfg_b", 0x104}, {"ui/list.bar_cfg_b_hi", 0x114},
+        {"ui/list.bar_size24_a", 0x168}, {"ui/list.bar_size24_b", 0x160}, {"ui/list.bar_size24_c", 0x164},
+        {"ui/list.bar_size20", 0x16c}, {"ui/list.bar_cfg_c", 0xe4}, {"ui/list.params_bar", 0x2f4},
+        {"ui/list.bar_flag_b", 0x170}, {"ui/list.bar_copy_tail", 0xb0}, {"ui/list.hot_key_mask", 0x2f0},
+        {"ui/list.hot_keys", 0x18}, {"ui/list.global_focus", 0x2e2}, {"ui/params.tail", 0xf4},
+        {"ui/cfg.scrollbar_a", 0xfa84}, {"ui/cfg.scrollbar_a_hi", 0xfa94}, {"ui/cfg.scrollbar_b", 0xfac4},
+        {"ui/cfg.scrollbar_b_hi", 0xfad4}, {"ui/cfg.scrollbar_c", 0xfb04},
+        {"ui/frame.node", 8}, {"ui/frame.tail", 0x22}, {"ui/scroll.layout_tail", 0x468},
+    }};
 }
 
 // ---- a model of the game's pause menu layout, for the decision by height (dev.29) ----
@@ -693,21 +723,93 @@ int main() {
     }
 
     // ---- the parameter block: the scrollbar's look and the focus (owner's first try, 2026-11-13) ----
+    // Since 0.2.0-dev.32.14 every field is read off the game's recipe-info list (sigdb's ui/list.* frame slots, the
+    // blocks' ends) by resolve_params_layout. The captures of clients 26430625 to 27093864 (the same on all four; the
+    // UI config's own offsets are 26430625's) must give the layout the experiment was written for.
     {
-        uint8_t params[kParamsSize] = {}, bar[kScrollBarSize] = {}, cfg[0x10000] = {};
+        Captures c = list_captures();
+        ParamsLayout L;
+        check(resolve_params_layout(c.fn(), 0x200, 0x100, &L), "the captured parameter layout resolves");
+        check(L.params_size == 0x104 && L.global_focus == 0x32 && L.hot_key_mask == 0x40 && L.hot_keys == 0x18 &&
+                  L.scroll_bar == 0x44 && L.bar_size == 0xc0,
+              "parameters: 0x104 bytes, useGlobalFocus +0x32, hot keys +0x40 |= 0x18, scrollBar +0x44 (0xc0 bytes)");
+        check(L.bar_cfg_a == 0x44 && L.bar_cfg_b == 0x24 && L.bar_cfg_c == 0x4 && L.bar_flag_a == 0x7c &&
+                  L.bar_flag_b == 0x90 && L.bar_size24[0] == 0x88 && L.bar_size24[1] == 0x80 && L.bar_size24[2] == 0x84 &&
+                  L.bar_size20 == 0x8c,
+              "scrollbar: config at +0x44/+0x24/+0x4, flags +0x7c/+0x90, sizes +0x80..+0x8c");
+        check(L.cfg_a == 0xfa84 && L.cfg_b == 0xfac4 && L.cfg_c == 0xfb04, "the UI config's scrollbar parts");
+        uint8_t params[0x104] = {}, bar[0xc0] = {}, cfg[0x10000] = {};
         for (size_t i = 0; i < sizeof cfg; ++i) cfg[i] = static_cast<uint8_t>(i * 7 + 3);
-        params[kHotKeyMask] = 1;  // the game's default
-        style_params(params, bar, cfg, 0xfa84, 0xfac4, 0xfb04);
-        check(std::memcmp(params + kScrollBar + kBarFromCfgA, cfg + 0xfa84, 32) == 0, "bar +0x44: 32 bytes of the config at +0xfa84");
-        check(std::memcmp(params + kScrollBar + kBarFromCfgB, cfg + 0xfac4, 32) == 0, "bar +0x24: 32 bytes at +0xfac4");
-        check(std::memcmp(params + kScrollBar + kBarFromCfgC, cfg + 0xfb04, 8) == 0, "bar +0x4: 8 bytes at +0xfb04");
+        params[0x40] = 1;  // the game's default
+        style_params(params, bar, cfg, L);
+        check(std::memcmp(params + 0x44 + 0x44, cfg + 0xfa84, 32) == 0, "bar +0x44: 32 bytes of the config at +0xfa84");
+        check(std::memcmp(params + 0x44 + 0x24, cfg + 0xfac4, 32) == 0, "bar +0x24: 32 bytes at +0xfac4");
+        check(std::memcmp(params + 0x44 + 0x4, cfg + 0xfb04, 8) == 0, "bar +0x4: 8 bytes at +0xfb04");
         float sizes[4];
-        std::memcpy(sizes, params + kScrollBar + kBarSizes, sizeof sizes);
+        std::memcpy(sizes, params + 0x44 + 0x80, sizeof sizes);
         check(sizes[0] == 24 && sizes[1] == 24 && sizes[2] == 24 && sizes[3] == 20, "bar sizes 24, 24, 24, 20");
-        check(params[kScrollBar + kBarFlagA] == 1 && params[kScrollBar + kBarFlagB] == 1, "bar flags +0x7c and +0x90");
-        check(params[kUseGlobalFocus] == 1, "the view follows the global focus");
-        check(params[kHotKeyMask] == (1 | kHotKeys), "the scroll keys added to the default mask");
-        check(kScrollBar + kScrollBarSize == kParamsSize, "the bar block ends the parameter block");
+        check(params[0x44 + 0x7c] == 1 && params[0x44 + 0x90] == 1, "bar flags +0x7c and +0x90");
+        check(params[0x32] == 1, "the view follows the global focus");
+        check(params[0x40] == (1 | 0x18), "the scroll keys added to the default mask");
+
+        // a build whose list moved every slot and grew the blocks: Kiln follows the captures, not the old numbers
+        Captures moved = list_captures();
+        for (auto& [name, v] : moved.values)
+            if (name.rfind("ui/list.", 0) == 0 && name != "ui/list.hot_keys" && name != "ui/list.bar_copy_tail") v += 0x40;
+        moved.values["ui/list.global_focus"] += 2;
+        moved.values["ui/list.bar_flag_b"] += 0x10;
+        moved.values["ui/list.bar_copy_tail"] += 0x10;
+        moved.values["ui/params.tail"] += 0x10;
+        moved.values["ui/list.hot_keys"] = 0x38;
+        ParamsLayout M;
+        check(resolve_params_layout(moved.fn(), 0x200, 0x100, &M), "a moved list resolves");
+        check(M.global_focus == 0x34 && M.bar_flag_b == 0xa0 && M.bar_size == 0xd0 && M.params_size == 0x114 &&
+                  M.hot_keys == 0x38 && M.bar_flag_a == 0x7c,
+              "moved fields follow the captures");
+        uint8_t big[0x114] = {}, big_bar[0xd0] = {};
+        style_params(big, big_bar, cfg, M);
+        check(big[0x34] == 1 && big[0x32] == 0 && big[0x44 + 0xa0] == 1 && big[0x44 + 0x90] == 0,
+              "the moved flags are written where the captures say, the old places untouched");
+
+        // refusals: all or nothing, with nothing written
+        const auto refuses = [&](const char* name, int64_t value, size_t params_room, size_t bar_room) {
+            Captures bad = list_captures();
+            if (value == INT64_MIN) bad.values.erase(name);
+            else bad.values[name] = value;
+            ParamsLayout R;
+            R.params_size = 7;
+            return !resolve_params_layout(bad.fn(), params_room, bar_room, &R) && R.params_size == 7;
+        };
+        check(refuses("ui/list.global_focus", INT64_MIN, 0x200, 0x100), "a missing capture refuses");
+        check(refuses("ui/params.tail", 0xf4, 0x100, 0x100), "parameters larger than Kiln's storage refuse");
+        check(refuses("ui/list.bar_copy_tail", 0xb0, 0x200, 0x80), "a scrollbar larger than Kiln's storage refuses");
+        check(refuses("ui/list.global_focus", 0x2b0 + 0x104, 0x200, 0x100), "a flag outside the parameters refuses");
+        check(refuses("ui/list.bar_flag_b", 0xe0 + 0xc0, 0x200, 0x100), "a flag outside the scrollbar refuses");
+        check(refuses("ui/list.bar_cfg_a", 0xe0 - 4, 0x200, 0x100), "a field before the scrollbar refuses");
+        check(refuses("ui/list.bar_cfg_a_hi", 0x138, 0x200, 0x100), "config halves that are not one 32-byte run refuse");
+        check(refuses("ui/cfg.scrollbar_b_hi", 0xfad8, 0x200, 0x100), "config sources that are not one run refuse");
+        check(refuses("ui/list.params_bar", 0x2b0 + 0x50, 0x200, 0x100), "a scrollbar past the parameters' end refuses");
+        check(refuses("ui/list.hot_keys", 0, 0x200, 0x100), "no scroll keys refuse");
+    }
+    // ---- the frame builders and the scroll layout Kiln gives the game's calls ----
+    {
+        Captures c = list_captures();
+        FrameLayout F;
+        check(resolve_frame_layout(c.fn(), 0x80, 0x800, &F), "the captured frame layout resolves");
+        check(F.node == 8 && F.builder_size == 0x23 && F.layout_size == 0x469,
+              "a frame builder's node at +8, the builder 0x23 bytes, the scroll layout 0x469");
+        const auto refuses = [&](const char* name, int64_t value, size_t builder_room, size_t layout_room) {
+            Captures bad = c;
+            if (value == INT64_MIN) bad.values.erase(name);
+            else bad.values[name] = value;
+            FrameLayout R;
+            R.node = 99;
+            return !resolve_frame_layout(bad.fn(), builder_room, layout_room, &R) && R.node == 99;
+        };
+        check(refuses("ui/frame.node", INT64_MIN, 0x80, 0x800), "a missing node capture refuses");
+        check(refuses("ui/frame.tail", 0x22, 0x20, 0x800), "a builder larger than Kiln's storage refuses");
+        check(refuses("ui/scroll.layout_tail", 0x468, 0x80, 0x400), "a scroll layout larger than Kiln's storage refuses");
+        check(refuses("ui/frame.node", 0x20, 0x80, 0x800), "a node pointer past the builder's end refuses");
     }
     // ---- the view's height ----
     check(view_too_short(1020, 311, 1522), "the owner's first try (a view a third of its column) is caught");

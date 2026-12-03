@@ -1345,11 +1345,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/menu_scroll.cpp:159"
+          "at": "native/services/ui/menu_scroll.cpp:167"
         }
       ],
       "evidence": [
-        "native/services/ui/menu_scroll.cpp:159"
+        "native/services/ui/menu_scroll.cpp:167"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"

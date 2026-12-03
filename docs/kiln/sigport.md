@@ -602,6 +602,17 @@ running build**.
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
 
+Since **0.2.0-dev.32.14**, the scrolling pause menu (`ui.menu_scroll`, `client.d/ui.json`) takes the layout of the
+blocks it fills from the game's own list scroll view: `@ui/InfoScroller.scrollbar` captures the frame slots where the
+recipe-info list builds its scroll parameters and scrollbar (`ui/list.*`; each field is its store's slot minus its
+block's slot), `@ui/ScrollParamsInit.end` and the bar copy's last store give the two blocks' sizes, and
+`@ui/UiVStack.frame` and `@ui/ScrollLayoutBegin.frame` give a frame builder's node, the builder's size and the scroll
+layout's size. These probes and constants are inputs of `ui.menu_scroll` alone. `menu_scroll.h` refuses a field outside
+its block, a block larger than Kiln's storage or split config halves; those checks run after the feature resolved, so
+a capture sigdb lost keeps sigdb's reason. When porting, run `native/services/ui/tests/menu_scroll_sigdb_test.py --exe
+<copy>` for each client: it checks that every derived value equals what 0.2.0-dev.32.13 compiled in, and that losing any
+one probe holds `ui.menu_scroll` and no other feature.
+
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
 services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game; tests, cook tools, the C ABI headers

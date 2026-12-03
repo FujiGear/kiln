@@ -66,7 +66,7 @@ static bool fail_size = false, stop_in_size = false;
 static void* vstack(void* builder, float) {
     frames.push_back(builder);
     Node* node = builder == g_inner ? &inner_node : builder == g_probe_top ? &top_node : &end_node;
-    std::memcpy(static_cast<uint8_t*>(builder) + 8, &node, sizeof node);
+    std::memcpy(static_cast<uint8_t*>(builder) + F.frame.node, &node, sizeof node);  // the captured node offset
     return node;
 }
 static void frame_end(void* builder) {
@@ -80,7 +80,7 @@ static void size_node(void* node, uint64_t) {
 static void begin(void* layout, uint8_t, void*, void*, void*) {
     frames.push_back(layout);
     Node* node = &view_node;
-    std::memcpy(static_cast<uint8_t*>(layout) + 8, &node, sizeof node);
+    std::memcpy(static_cast<uint8_t*>(layout) + F.frame.node, &node, sizeof node);
 }
 static void end(void* layout) { frame_end(layout); }
 static float speed(void*) { return 1; }
@@ -94,9 +94,21 @@ static bool state_new(void*) { return false; }
 alignas(16) static uint8_t column[0x80], app[0x80], config[0x80];
 static void* app_ptr = app;
 static KilnRegisters registers{};
-static void setup_game(bool wrapped) {
+// The captured layouts (menu_scroll.h): a frame builder's node at `node`, the blocks as clients 26430625 to 27093864
+// have them, the UI config's parts inside this test's small config.
+static void set_layouts(size_t node) {
+    F.frame = menu_scroll::FrameLayout{node, 0x23, 0x469};
+    F.params = {};
+    F.params.params_size = 0x104, F.params.global_focus = 0x32, F.params.hot_key_mask = 0x40, F.params.hot_keys = 0x18;
+    F.params.scroll_bar = 0x44, F.params.bar_size = 0xc0;
+    F.params.bar_cfg_a = 0x44, F.params.bar_cfg_b = 0x24, F.params.bar_cfg_c = 0x4, F.params.bar_flag_a = 0x7c;
+    F.params.bar_flag_b = 0x90, F.params.bar_size24[0] = 0x88, F.params.bar_size24[1] = 0x80, F.params.bar_size24[2] = 0x84;
+    F.params.bar_size20 = 0x8c, F.params.cfg_a = 0, F.params.cfg_b = 0x20, F.params.cfg_c = 0x40;
+}
+static void setup_game(bool wrapped, size_t node = 8) {
     reset();
     F = {};
+    set_layouts(node);
     F.vstack = vstack; F.frame_end = frame_end; F.size = size_node; F.rect = rect;
     F.begin = begin; F.end = end; F.speed = speed; F.set_speed = set_speed;
     F.params_init = F.bar_init = init; F.align = align_node;
@@ -104,9 +116,9 @@ static void setup_game(bool wrapped) {
     F.ui_app = reinterpret_cast<uintptr_t>(&app_ptr);
     void* config_ptr = config;
     std::memcpy(app, &config_ptr, sizeof config_ptr);
-    F.column_node = 8;
-    Node* node = &column_node;
-    std::memcpy(column + 8, &node, sizeof node);
+    F.column_node = static_cast<int64_t>(node);
+    Node* column_node_ptr = &column_node;
+    std::memcpy(column + node, &column_node_ptr, sizeof column_node_ptr);
     registers.rbp = reinterpret_cast<uintptr_t>(column);
     column_node.rect[3] = 1020;
     inner_node.rect[3] = 1080;
@@ -215,6 +227,18 @@ int main() {
     CHECK(!scroll_on());
     on_close(registers);
     CHECK(frames.size() == 1 && frames.back() == column);
+
+    // A build whose frame builders keep their node elsewhere (sigdb ui/frame.node): the probes, the stack in the view and
+    // the view itself are read and sized there, and the wrapped menu still closes in order.
+    setup_game(true, 0x10);
+    on_open(registers);
+    CHECK(g_nest.layout && g_nest.inner && frames.size() == 3 && frames[1] == g_layout && frames[2] == g_inner);
+    scroll_entry_next();
+    scroll_entry_drawn(false);
+    CHECK(scroll_on() && frames.size() == 3);
+    on_close(registers);
+    CHECK(scroll_on() && frames.size() == 1 && frames.back() == column);
+    CHECK(g_params[0x32] == 1 && g_params[0x40] == 0x18 && g_params[0x44 + 0x7c] == 1 && g_params[0x44 + 0x90] == 1);
 
     // World-stop callbacks may run from another thread while a game call is in progress.
     setup_game(true);

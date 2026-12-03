@@ -102,6 +102,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/menu_scroll_test.cpp" -o "$out/menu_scroll_test"
 "$out/menu_scroll_test"
 bash "$here/run-menu-scroll-host.sh"
+# its layouts from sigdb's captures on read-only client copies (read as files, never run): each value as 32.13 compiled
+# in, each lost probe holds ui.menu_scroll alone (menu_scroll_sigdb_test.py; slow: one sigdb resolve per probe)
+if [[ -n ${KILN_CLIENT_EXE:-} ]]; then
+    python3 -I "$here/menu_scroll_sigdb_test.py" --exe "$KILN_CLIENT_EXE" ${KILN_CLIENT_NEW_EXE:+--exe "$KILN_CLIENT_NEW_EXE"}
+else
+    echo "SKIP menu_scroll signatures: supply KILN_CLIENT_EXE (a static client copy)"
+fi
 # the middle and side mouse buttons and the wheel as key presses: twins of raw records and messages, notches (mouse_press.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/mouse_press_test.cpp" -o "$out/mouse_press_test"
 "$out/mouse_press_test"

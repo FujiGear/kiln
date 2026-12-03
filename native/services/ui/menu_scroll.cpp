@@ -59,7 +59,9 @@ struct Fns {
     ParamsInitFn params_init = nullptr;
     BarInitFn bar_init = nullptr;
     uintptr_t ui_app = 0;                           // the global UiApp pointer's address
-    int64_t ui_config = 0, cfg_a = 0, cfg_b = 0, cfg_c = 0;  // UiApp + ui_config -> the UI config; the scrollbar's parts
+    int64_t ui_config = 0;                          // UiApp + ui_config -> the UI config
+    menu_scroll::ParamsLayout params;               // the parameter and scrollbar blocks' fields (captured)
+    menu_scroll::FrameLayout frame;                 // a frame builder's node, the builder's and the layout's sizes
     FrameStateFn state = nullptr;
     void* state_nop = nullptr;
     StateIsNewFn state_new = nullptr;
@@ -76,15 +78,21 @@ struct Fns {
 constexpr uint64_t kStateHash = 0x6a1f3c2be08d4e71ull;
 constexpr uint16_t kColumnAlign = 0x0201;  // what the builder gives the column (the pattern holds these bytes)
 
-// Storage the game's calls fill (UI thread only; one pause menu at a time). Sizes: the layout writes up to +0x468, the
-// parameters are 0x104 bytes, a frame builder 0x23.
-alignas(16) uint8_t g_layout[0x800];
-alignas(16) uint8_t g_params[0x200];
-alignas(16) uint8_t g_inner[0x80];
-alignas(16) uint8_t g_bar[0x100];
-alignas(16) uint8_t g_probe_top[0x80];    // the height probes' frame builders (the node at +8): before the first entry,
-alignas(16) uint8_t g_probe_first[0x80];  // after the first (one row's height),
-alignas(16) uint8_t g_probe_end[0x80];    // after the last
+// Storage the game's calls fill (UI thread only; one pause menu at a time), with room to spare: what the build's code
+// writes (26430625 to 27093864: the layout up to +0x468, the parameters 0x104 bytes, the scrollbar 0xc0, a frame
+// builder 0x23) is captured per build and checked to fit before any hook goes in (scroll_install; since
+// 0.2.0-dev.32.14, sizes the game's code shows, not compiled in).
+constexpr size_t kLayoutRoom = 0x800;   // kiln-game-value: sigdb ui/scroll.layout_tail (checked to fit at install)
+constexpr size_t kParamsRoom = 0x200;   // kiln-game-value: sigdb ui/params.tail (checked to fit at install)
+constexpr size_t kBarRoom = 0x100;      // kiln-game-value: sigdb ui/list.bar_copy_tail (checked to fit at install)
+constexpr size_t kBuilderRoom = 0x80;   // kiln-game-value: sigdb ui/frame.tail (checked to fit at install)
+alignas(16) uint8_t g_layout[kLayoutRoom];
+alignas(16) uint8_t g_params[kParamsRoom];
+alignas(16) uint8_t g_inner[kBuilderRoom];
+alignas(16) uint8_t g_bar[kBarRoom];
+alignas(16) uint8_t g_probe_top[kBuilderRoom];    // the height probes' frame builders: before the first entry,
+alignas(16) uint8_t g_probe_first[kBuilderRoom];  // after the first (one row's height),
+alignas(16) uint8_t g_probe_end[kBuilderRoom];    // after the last
 void* g_state = nullptr;  // this call's 4-byte state block: the scroll offset (a float; ScrollLayoutEnd reads it)
 float g_last_offset = 0.0f;
 int g_offset_lines = 0;   // kiln.log lines about the offset moving (the first few only)
@@ -168,6 +176,9 @@ void turn_off(uint32_t status, const char* why) {
                         "(at most 3 in the menu, every one on Kiln's Mods page)", why);
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
 }
+
+// The layout node of a frame builder (Kiln's or the game's), at the captured offset (sigdb ui/frame.node).
+void* node_of(const uint8_t* builder) { return *reinterpret_cast<void* const*>(builder + F.frame.node); }
 
 uint64_t pack(float a, float b) {
     uint64_t v = 0;
@@ -271,8 +282,7 @@ bool begin_scroll(uint8_t* column) {
         if (!cfg) return;
         std::memset(g_bar, 0, sizeof g_bar);
         F.bar_init(g_bar);
-        menu_scroll::style_params(g_params, g_bar, cfg, static_cast<size_t>(F.cfg_a), static_cast<size_t>(F.cfg_b),
-                                  static_cast<size_t>(F.cfg_c));
+        menu_scroll::style_params(g_params, g_bar, cfg, F.params);
         state = F.state(node, kStateHash, 4, F.state_nop, 1);
         if (state && F.state_new(state)) *static_cast<uint32_t*>(state) = 0;
     });
@@ -286,7 +296,7 @@ bool begin_scroll(uint8_t* column) {
     // (menu_scroll.h kViewWeight)
     if (!guarded([] {
             F.set_speed(g_layout, F.speed(g_layout));
-            if (void* outer = *reinterpret_cast<void**>(g_layout + 8)) F.size(outer, pack(1.0f, menu_scroll::kViewWeight));
+            if (void* outer = node_of(g_layout)) F.size(outer, pack(1.0f, menu_scroll::kViewWeight));
         })) {
         if (!unwind()) give_up("faulted, and so did closing its scroll view");
         return false;
@@ -295,7 +305,7 @@ bool begin_scroll(uint8_t* column) {
     if (!guarded([] { F.vstack(g_inner, 0.0f); })) give_up("faulted inside the game's stack");  // the column's own kind
     g_nest.inner = true;
     const bool set = guarded([] {
-        if (void* inner = *reinterpret_cast<void**>(g_inner + 8)) {
+        if (void* inner = node_of(g_inner)) {
             F.align(inner, &kColumnAlign);
             F.size(inner, pack(1.0f, 0.0f));  // full width, height from the entries
         }
@@ -386,10 +396,10 @@ bool place_probe(uint8_t* b) {
         turn_off(KILN_UI_SCROLL_OFF_FAULTED, "its crash guard could not write kiln/state/menu-scroll.trying");
         return false;
     }
-    std::memset(b, 0, 0x80);
+    std::memset(b, 0, kBuilderRoom);
     if (!guarded([b] { F.vstack(b, 0.0f); })) give_up("faulted inside the game's stack (its height probe)");
     const bool sized = guarded([b] {
-        if (void* node = *reinterpret_cast<void**>(b + 8)) F.size(node, pack(0.0f, 0.0f));
+        if (void* node = node_of(b)) F.size(node, pack(0.0f, 0.0f));
     });
     if (!guarded([b] { F.frame_end(b); })) give_up("faulted while closing its height probe");
     if (!sized) {
@@ -405,9 +415,9 @@ void decide(uint8_t* column, bool wrapped, bool probed, uint32_t entries) {
     float col[4], top[4] = {NAN, NAN, NAN, NAN}, first[4] = {NAN, NAN, NAN, NAN}, end[4] = {NAN, NAN, NAN, NAN};
     rect_of(*reinterpret_cast<void**>(column + (F.column_node - F.column)), col);
     if (probed) {
-        rect_of(*reinterpret_cast<void**>(g_probe_top + 8), top);
-        rect_of(*reinterpret_cast<void**>(g_probe_first + 8), first);
-        rect_of(*reinterpret_cast<void**>(g_probe_end + 8), end);
+        rect_of(node_of(g_probe_top), top);
+        rect_of(node_of(g_probe_first), first);
+        rect_of(node_of(g_probe_end), end);
     }
     const menu_scroll::Measured m =
         menu_scroll::measure(g_decider, wrapped, probed, g_frames_done + 1, col, top, first, end, entries);
@@ -466,8 +476,8 @@ void wrapped_frames(uint8_t* column) {
     if (++g_scrolled_frames > 8) return;
     float col[4], inner[4], outer[4];
     rect_of(*reinterpret_cast<void**>(column + (F.column_node - F.column)), col);
-    rect_of(*reinterpret_cast<void**>(g_inner + 8), inner);
-    rect_of(*reinterpret_cast<void**>(g_layout + 8), outer);
+    rect_of(node_of(g_inner), inner);
+    rect_of(node_of(g_layout), outer);
     if (g_scrolled_frames < 3) return;
     if (!finite_rect(col) || !finite_rect(inner) || !finite_rect(outer)) {
         char why[192];
@@ -556,21 +566,23 @@ bool scroll_install(bool system_menu_hooked) {
                     fn("ui/ScrollLayoutBegin", &F.begin) && fn("ui/ScrollLayoutEnd", &F.end) &&
                     fn("ui/ScrollLayoutSpeed", &F.speed) && fn("ui/ScrollLayoutSetSpeed", &F.set_speed) &&
                     fn("ui/ScrollParamsInit", &F.params_init) && fn("ui/ScrollbarParamsInit", &F.bar_init) &&
-                    sym("ui/UiApp", &F.ui_app) && cst("ui/ui.config", &F.ui_config) &&
-                    cst("ui/cfg.scrollbar_a", &F.cfg_a) && cst("ui/cfg.scrollbar_b", &F.cfg_b) &&
-                    cst("ui/cfg.scrollbar_c", &F.cfg_c) && fn("ui/UiFrameState", &F.state) &&
+                    sym("ui/UiApp", &F.ui_app) && cst("ui/ui.config", &F.ui_config) && fn("ui/UiFrameState", &F.state) &&
                     fn("ui/UiStateNop", &F.state_nop) && fn("ui/UiStateIsNew", &F.state_new) &&
                     fn("ui/UiVStack", &F.vstack) && fn("ui/UiFrameEnd", &F.frame_end) && fn("ui/UiNodeAlign", &F.align) &&
                     fn("ui/UiNodeSize", &F.size) && fn("ui/UiNodeRect", &F.rect) && cst("ui/sysmenu.column", &F.column) &&
                     cst("ui/sysmenu.column_node", &F.column_node);
-    // the constants are rbp-relative bytes of the game's code (int8): the column's builder and its node pointer at +8
+    // the blocks the game's calls fill, read off the build (menu_scroll.h; since 0.2.0-dev.32.14): after the feature's
+    // own check above, so a capture sigdb could not find keeps sigdb's reason; here only values that do not fit
+    const bool laid = ok && menu_scroll::resolve_frame_layout(cst, kBuilderRoom, kLayoutRoom, &F.frame) &&
+                      menu_scroll::resolve_params_layout(cst, kParamsRoom, kBarRoom, &F.params);
+    // the constants are rbp-relative bytes of the game's code (int8): the column's builder and its node pointer
     if (ok) {
         F.column = static_cast<int8_t>(F.column & 0xff);
         F.column_node = static_cast<int8_t>(F.column_node & 0xff);
     }
-    if (!ok || F.column_node - F.column != 8) {
+    if (!ok || !laid || F.column_node - F.column != static_cast<int64_t>(F.frame.node)) {
         logf(KILN_LOG_WARN, "ui: the pause menu cannot scroll: a name of feature ui.menu_scroll did not resolve, or the "
-                            "column's layout is not as analysed");
+                            "column's layout or the scroll view's blocks are not as analysed (or larger than Kiln's storage)");
         report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, "a symbol or constant did not resolve as analysed");
         return false;
     }
