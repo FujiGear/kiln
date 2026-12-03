@@ -567,6 +567,16 @@ The service also rejects fields outside the captured transaction/record size.
 and both kinds of lost anchor without running the exes. Hook-installation literals are not
 part of this batch and must retain their existing qualification until migrated separately.
 
+The second items batch captures station payment/fill fields from InventoryTxInit, player-source fields from
+BaseStockForPlayer and its permissions accessor, the cost-stack count from InventoryPay, and recipe-result argument
+fields from RecipeApply's requirements checker. These are independent service-local layout checks, except the recipe
+requirements, which belong only to `items.recipe`. Do not add their dependencies to `items.transaction`, `stations.read`
+or the shared `stations.fill` primitive: those also serve unrelated readers. Every capture has a reader, and every
+layout query follows that reader's own feature check. The negative tests in
+`native/services/items/tests/station_layout_sigdb_test.py` require the exact feature set held by each lost probe;
+`station_layout_runtime_test.sh` checks reader-local refusals, independent groups and that disabled features query no
+layout constants. The all-build value and existing-feature parity proof is separate from these negative cases.
+
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
 services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game; tests, cook tools, the C ABI headers

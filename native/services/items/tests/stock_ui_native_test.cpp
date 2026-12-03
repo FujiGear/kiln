@@ -4,6 +4,7 @@
 // menu's ingredient list and its row's options), the list's fixed-slot term, a fault in it, and the symbols it needs.
 // No game, no client: what the game draws is the real-client check.
 #include "../stations.cpp"
+#include "station_layout_fixture.h"
 #include <map>
 #include <string>
 namespace fixture {
@@ -77,6 +78,7 @@ KilnResult KILN_CALL symbol(KilnStr name,uintptr_t* out) {
 uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
 }
 int main() {
+    seed_station_layout(kitems::G);
     using namespace kitems;
     int checks=0,failed=0;
 #define CHECK(x) do {++checks;if(!(x)){++failed;std::printf("FAIL %d %s\n",__LINE__,#x);}}while(0)

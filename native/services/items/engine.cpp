@@ -571,6 +571,9 @@ void run_recipe(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnIte
         return fail(res, KILN_ITEMS_NO_INVENTORY, "entity %u's inventory is not initialized yet", r.entity);
     const auto* recipe = static_cast<const uint8_t*>(E.recipe_find(r.item, a.recipes));
     if (!recipe) return fail(res, KILN_ITEMS_UNKNOWN_ITEM, "recipe 0x%08x is not in the recipe registry", r.item);
+    alignas(8) uint8_t station[64] = {};
+    if (!recipe_station(E.recipe_layout, recipe, station, sizeof station))
+        return fail(res, KILN_ITEMS_UNAVAILABLE, "the recipe station-argument layout is unavailable on this build");
     uint8_t flags = 0x10;  // no inputs
     if ((r.flags & KILN_ITEMS_NOTIFY) && r.entity >= 1 && r.entity <= kMaxPlayer) flags |= 0x01;
     if (r.flags & KILN_ITEMS_NO_MERGE) flags |= 0x80;
@@ -581,15 +584,9 @@ void run_recipe(const Access& a, const KilnItemsRequest& r, uint8_t* tx, KilnIte
     const uint64_t no_inputs[2] = {};
     // The station's state, as the recipe wants it: {u32 level; bool has} x 3 (level, comfort, server progress), u16
     // happy NPCs, bool has. No station here, and these checks are not what this path is for.
-    struct { uint32_t v; uint32_t has; } st3[3];
-    alignas(8) uint8_t station[64] = {};
-    for (int i = 0; i < 3; ++i) st3[i] = {rd<uint32_t>(recipe, 0x80 + 4 * i), 1};
-    std::memcpy(station, st3, sizeof st3);
-    const auto npcs = static_cast<uint16_t>(rd<uint32_t>(recipe, 0x8c));
-    std::memcpy(station + 0x18, &npcs, 2);
-    station[0x1a] = 1;
+
     const uint32_t rc = E.recipe_apply(tx, recipe, no_inputs, ~0ull, station,
-                                       reinterpret_cast<const uint32_t*>(recipe + kRecipeWorkshopId), r.entity,
+                                       reinterpret_cast<const uint32_t*>(recipe + E.recipe_layout.workshop), r.entity,
                                        static_cast<int32_t>(r.count));
     const Ops ops = ops_of(tx);
     for (uint64_t i = 0; i < ops.n && ops.p; ++i) {

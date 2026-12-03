@@ -2,15 +2,29 @@
   "format": 1,
   "side": "server",
   "comment": "Player-bound crafting sources, since 0.2.0-dev.30.6 (#125). Access is the BasicPlayerInfos id and CanAccessInventories test inside BaseStockForPlayer (server 26430253), docs/re/stations.md section 10.1. The mod chooses containers, independent of bases.",
+  "symbols": {
+    "@crafting/BaseStockForPlayer.players": {
+      "comment": "Since 0.2.0-dev.32.14: both bases-system pointers pass their player-info arrays to the same permissions accessor.",
+      "find": [
+        { "scope": { "symbol": "stations/BaseStockForPlayer", "size": 512 }, "pattern": "4D 8B 40 {crafting/bases.players:d8} 48 8D 4C 24 60 8B 54 24 78 E8 {crafting/PlayerPermissions:rel32} F6 44 24 60 02" },
+        { "scope": { "symbol": "stations/BaseStockForPlayer", "size": 512 }, "pattern": "4D 8B 41 {crafting/bases.players:d8} 48 8D 4C 24 60 8B 54 24 78 E8 {crafting/PlayerPermissions:rel32} F6 44 24 60 02" }
+      ]
+    },
+    "@crafting/PlayerPermissions.fields": {
+      "find": [
+        { "scope": { "symbol": "crafting/PlayerPermissions", "size": 64 }, "pattern": "43 0F B6 84 01 {crafting/player.permissions:d32} 88 01 48 8B C1 C3" }
+      ]
+    }
+  },
   "constants": {
     "crafting/bases.players": {
-      "value": 16
+      "min_votes": 2
     },
     "crafting/player.stride": {
       "value": 160
     },
     "crafting/player.permissions": {
-      "value": 157
+      "min_votes": 1
     }
   },
   "features": {

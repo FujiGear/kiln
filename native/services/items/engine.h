@@ -9,6 +9,7 @@
 
 #include "kiln_api.h"
 #include "moves.h"
+#include "recipe_layout.h"
 #include "services/kiln_component_changes.h"
 #include "services/kiln_items.h"
 
@@ -103,6 +104,7 @@ struct Engine {
     RemoveItemsFn remove_items = nullptr;
     RecipeApplyFn recipe_apply = nullptr;  // optional: feature items.recipe
     RecipeFindFn recipe_find = nullptr;
+    RecipeLayout recipe_layout{};  // GiveRecipeResult only; never a shared transaction dependency
     TxFn commit = nullptr, rollback = nullptr, free_arrays = nullptr;
     ReadOtherFn read_other = nullptr;
     JobStorageFn job_storage = nullptr;
@@ -208,7 +210,6 @@ constexpr uint32_t kSetupSize = 84;     // InventorySetup
 constexpr uint32_t kSetupFlags = 0x50;  // InventorySetup: u8 flags (bit 0 a player's, bit 1 an NPC's inventory)
 constexpr uint32_t kItemStateSize = 20; // ItemState (on a pide)
 constexpr uint32_t kMaxPlayer = 1023;
-constexpr uint32_t kRecipeWorkshopId = 0x24;  // RecipeInfo.workshopId (the recipe function compares it with its argument)
 
 // Component hashes: FNV-1a-32 of "keen::ecs::<name>".
 constexpr uint32_t kHashInventory = 0xb19528a9u;

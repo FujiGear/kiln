@@ -5,6 +5,7 @@
 // the server half's code check, a Kiln client's snapshot and the unlearn / reskill / item-row mid hooks (fake registers),
 // resolve against fake symbols, and the stand-downs. No game: what the game sends and draws is the real-game check.
 #include "../stations.cpp"
+#include "station_layout_fixture.h"
 #include <cstdarg>
 #include <map>
 #include <string>
@@ -139,6 +140,7 @@ uintptr_t put_call(size_t at, uintptr_t to) {
 }
 }
 int main() {
+    seed_station_layout(kitems::G);
     using namespace kitems;
     int checks=0,failed=0;
     ReceivedTag received_tag(10, 0);  // the real dependency of stations.cpp's request paths must link in this target

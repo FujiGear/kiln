@@ -8,6 +8,7 @@
 // dry run moves nothing; that no link is the station, the player, a Magic chest of the base, another player's, a filtered
 // one or a production station. No game: the real press is the real-game check.
 #include "../stations.cpp"
+#include "station_layout_fixture.h"
 #include <cstdarg>
 #include <map>
 #include <mutex>
@@ -145,6 +146,7 @@ const void* KILN_CALL service(KilnStr name, uint32_t) {
 uint32_t KILN_CALL side() { return KILN_SIDE_SERVER; }
 }
 int main() {
+    seed_station_layout(kitems::G);
     using namespace kitems;
     using namespace kitems::stations;
     int checks = 0, failed = 0;
@@ -222,6 +224,22 @@ int main() {
         E.op_layout_ok = true;
         CHECK(held.status == KILN_STATION_UNAVAILABLE && std::strstr(held.message, "op record") && fixture::calls.empty() &&
               fixture::commits == 0 && unchanged());
+    }
+    // A lost fill-setup capture refuses only fills; a lost resolved-stack capture still allows item-only fills.
+    {
+        G.fill_layout.ok = false;
+        CHECK(t_fill_flags() == 0 && G.craft_ok && G.registered_ok && G.stock_layout.ok && G.preview_layout.ok);
+        const auto held = fill(2);
+        CHECK(held.status == KILN_STATION_UNAVAILABLE && std::strstr(held.message, "setup") && fixture::calls.empty() && unchanged());
+        G.fill_layout.ok = true;
+        G.stack_layout.ok = false;
+        CHECK((t_fill_flags() & KILN_STATION_FILL_ITEM) && !(t_fill_flags() & KILN_STATION_FILL_ADD));
+        Run no_reads{}; Req recipe_request{}; KilnStationResult recipe_result{};
+        run_fill(no_reads, recipe_request, &recipe_result);
+        CHECK(recipe_result.status == KILN_STATION_UNAVAILABLE && std::strstr(recipe_result.message, "recipe-stack") && fixture::calls.empty());
+        CHECK(fill(2).status == KILN_STATION_DONE && G.fill_ok && G.craft_ok && G.registered_ok);
+        G.stack_layout.ok = true;
+        reset();
     }
     g_off.store(true); CHECK(t_fill_flags() == 0); g_off.store(false);
 
