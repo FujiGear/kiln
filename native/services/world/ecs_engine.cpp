@@ -500,11 +500,12 @@ uint32_t Reader::position(const ContextFact& ctx, KilnEntity id, double out[3]) 
     if (cf.size < kTransformMinSize) return refuse(KILN_ECS_UNAVAILABLE, "CurrentTransform is smaller than a transform");
     uint8_t bytes[64] = {};
     if (!copy(cf.address, bytes, std::min<size_t>(cf.size, sizeof bytes))) return KILN_ECS_UNREADABLE;
-    KilnTransform t{};
-    if (!transform_decode(bytes, cf.size, &t)) return KILN_ECS_UNAVAILABLE;
-    out[0] = t.position.x;
-    out[1] = t.position.y;
-    out[2] = t.position.z;
+    KilnVec3 position{};
+    if (!transform_position(bytes, std::min<uint32_t>(cf.size, sizeof bytes), &position))
+        return refuse(KILN_ECS_UNAVAILABLE, "CurrentTransform position fields are not reflected on this build");
+    out[0] = position.x;
+    out[1] = position.y;
+    out[2] = position.z;
     return KILN_ECS_OK;
 }
 

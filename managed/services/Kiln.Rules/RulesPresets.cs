@@ -181,6 +181,41 @@ internal static class RulesPresets
                   }
                 }
                 """), // dev.15 to dev.23: before glideSteer
+            DefaultText("creative", """
+                {
+                  "flyAnywhere": true,
+                  "flightCarriesBody": true,
+                  "buildOutsideBases": true,
+                  "ignoreNoBuildZones": true,
+                  "ignoreEnemiesNearby": true,
+                  "buildInShroud": true,
+                  "keepBuildsOutsideBases": true,
+                  "buildCost": 0,
+                  "buildRefund": 0,
+                  "digDamage": 1000,
+                  "invulnerable": true,
+                  "minHealth": 1,
+                  "minStamina": 1,
+                  "minMana": 1,
+                  "freezeShroudTimer": true,
+                  "unlimitedGliding": true,
+                  "glideSink": 0,
+                  "glideBoost": {
+                    "thrust": 15,
+                    "maxSpeed": 35,
+                    "lift": 0,
+                    "coast": 8,
+                    "climb": 15
+                  },
+                  "glideSteer": {
+                    "maxClimbAngle": 85
+                  },
+                  "water": {
+                    "chargesPerSecond": "Infinity"
+                  }
+                }
+                """, "// Steered glider off: \"glideSteer\": null, or delete its block (the glide is then the plane path); for every player: " +
+                     "\"allowGlideSteer\": false in rules.json.\n"), // dev.24 to dev.32.14: before active altar removal
         ],
     };
 
@@ -205,12 +240,14 @@ internal static class RulesPresets
     }
 
     // This version's header lines after the two every version wrote. No earlier snapshot has them, so an owner's edit of
-    // this version's JSON is never taken for an earlier unedited default (without its glideSteer block the creative JSON
-    // is dev.15 to dev.23's exactly). A later version's snapshot of this default keeps them.
+    // this version's JSON is never taken for an earlier unedited default (without glideSteer or the altar removal rule
+    // the JSON would otherwise match an earlier default). A later version's snapshot of this default keeps them.
     private static readonly Dictionary<string, string> Notes = new(StringComparer.OrdinalIgnoreCase)
     {
         ["creative"] = "// Steered glider off: \"glideSteer\": null, or delete its block (the glide is then the plane path); for every player: " +
-                       "\"allowGlideSteer\": false in rules.json.\n",
+                       "\"allowGlideSteer\": false in rules.json.\n" +
+                       "// Active altar pickup/dismantle off: \"ignoreActiveAltarRemovalInhibitors\": false, or delete it; for every player: " +
+                       "\"allowIgnoreActiveAltarRemovalInhibitors\": false in rules.json.\n",
     };
 
     // LF on every OS: System.Text.Json ends indented lines with Environment.NewLine (CRLF on Windows), and a raw literal

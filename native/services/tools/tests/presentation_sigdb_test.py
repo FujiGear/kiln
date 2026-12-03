@@ -37,13 +37,14 @@ class MaterialLookupSignatureTest(unittest.TestCase):
         side = key.split("_")[0]
         build, sha, expected = BUILDS[key]
         self.assertEqual(hashlib.sha256(Path(path).read_bytes()).hexdigest(), sha)
-        # the hook's exact-build gate (presentation.cpp) names every build this test qualifies, on its side
+        # the hook's exact-build gate is the build record (since 0.2.0-dev.32.15; before, a list in presentation.cpp): the
+        # record of every build this test qualifies qualifies tools.presentation, and presentation.cpp asks for it
         source = (ROOT / "native/services/tools/hooks/presentation.cpp").read_text()
-        gate = source.split(f"const bool {side}=", 1)[1].split(";", 1)[0]
-        self.assertIn(f'"{sha}"', gate, f"presentation.cpp's {side} gate does not name {build}")
+        self.assertIn('"qualified/tools.presentation"', source)
         record = json.loads((ROOT / f"sigdb/builds/{side}/{sha}.json").read_text())
         self.assertEqual(record["sha256"], sha)
         self.assertEqual(record["steam_build"], build)
+        self.assertIn("tools.presentation", record.get("qualified", {}), f"the record of {build} does not qualify tools.presentation")
         doc = next(doc for name, doc, _ in compose(side) if name == "tools-presentation.json")
         image = Image(path)
         resolver = Resolver(image, doc)

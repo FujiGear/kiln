@@ -110,13 +110,31 @@
     "repl/EntityWriter",
     "repl/StateIndex",
     "repl/Enqueue",
-    "@repl.layout"
+    "@repl.layout",
+    "@repl/literals.ctx_pool",
+    "@repl/literals.snap_registry",
+    "@repl/literals.snap_tick",
+    "@repl/literals.snap_record",
+    "@repl/literals.ctx_map",
+    "@repl/literals.map",
+    "@repl/literals.map_keys",
+    "@repl/literals.map_values"
    ],
    "constants": [
     "repl/world.objects",
     "repl/obj.stride",
     "repl/obj.client_ctx",
-    "repl/obj.pred_ctx"
+    "repl/obj.pred_ctx",
+    "repl/ctx.player_pool",
+    "repl/snap_args.registry",
+    "repl/snap_args.tick",
+    "repl/snap_args.record",
+    "repl/ctx.state_map",
+    "repl/map.count",
+    "repl/map.cap",
+    "repl/map.bits",
+    "repl/map.keys",
+    "repl/map.values"
    ]
   },
   "repl.touch": {

@@ -529,3 +529,64 @@ fn the_docs_describe_regproof_and_its_contracts() {
     check("regmap/README.md", &["kilnctl regproof", "KILN_REGMAP_IDS", "registry-roundtrip", "registry-values", "unproven", "\"reasons\"",
                                 "rawBefore", "bytesBefore", "\"base\"", "content/registry/proof", "regmapDigest", "harvested/", "removal history"]);
 }
+
+/// An exact-layout carry is not a lab: reads may carry, layout-dependent writes must wait for new evidence.
+#[test]
+fn static_carry_keeps_writes_held() {
+    let t = scratch("static-carry");
+    let (tree, _) = setup(&t);
+    let source = tree.join(format!("regmap/server/{OLD}.json"));
+    let mut r: Value = serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+    r["regmapDigest"] = json!(digest(&tree));
+    r["provenBy"] = json!("lab");
+    r["layouts"] = json!({"demo::Gadget": "0x00000007"});
+    put(&source, &r);
+    let out = t.join("carry");
+    let i = t.join("inputs");
+    let o = kilnctl(&t, &["regproof", "--tree", tree.to_str().unwrap(), "--carry-from", source.to_str().unwrap(),
+        "--old-refl", i.join("refl-old.json").to_str().unwrap(), "--new-refl", i.join("refl-new.json").to_str().unwrap(),
+        "--record", i.join("record.json").to_str().unwrap(), "--out", out.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", text(&o));
+    let r: Value = serde_json::from_slice(&std::fs::read(out.join(format!("regmap-server-{NEW}.json"))).unwrap()).unwrap();
+    assert_eq!(r["verified"], true);
+    assert_eq!(r["provenBy"], "carry");
+    assert_eq!(r["rows"]["gadgets.label"], "ok");
+    for q in ["gadgets.size", "gadgets.cap"] {
+        assert_eq!(r["rows"][q], "unproven");
+        assert!(r["reasons"][q].as_str().unwrap().contains("lab"));
+    }
+    let p: Value = serde_json::from_slice(&std::fs::read(out.join("proof.json")).unwrap()).unwrap();
+    assert_eq!(p["refl"]["rows"]["gadgets.label"]["status"], "carried");
+    assert!(r["proof"].as_str().unwrap().contains(OLD));
+    assert!(r["proof"].as_str().unwrap().contains("0x00000007"));
+    std::fs::remove_dir_all(t).unwrap();
+}
+
+#[test]
+fn carried_writes_still_need_fresh_successful_lab_samples() {
+    let t = scratch("carry-lab");
+    let (tree, data) = setup(&t);
+    let source = tree.join(format!("regmap/server/{OLD}.json"));
+    let mut r: Value = serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+    r["regmapDigest"] = json!(digest(&tree));
+    r["provenBy"] = json!("lab");
+    r["layouts"] = json!({"demo::Gadget": "0x00000007"});
+    put(&source, &r);
+    for (name, corrupt) in [("good", false), ("bad", true)] {
+        if corrupt {
+            let path = data.join("content/registry/proof/boot.json");
+            let mut suite: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            suite["samples"][0]["readBack"] = json!(99);
+            put(&path, &suite);
+        }
+        let out = t.join(name);
+        let mut a = args(&t, &tree, &data, &out);
+        a.extend(["--carry-from".into(), source.to_string_lossy().into_owned()]);
+        let o = kilnctl(&t, &a.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(o.status.success(), "{}", text(&o));
+        let p: Value = serde_json::from_slice(&std::fs::read(out.join("proof.json")).unwrap()).unwrap();
+        assert_eq!(p["refl"]["rows"]["gadgets.cap"]["status"], "carried");
+        assert_eq!(p["rows"]["gadgets.cap"]["state"], if corrupt { "changed" } else { "ok" });
+    }
+    std::fs::remove_dir_all(t).unwrap();
+}

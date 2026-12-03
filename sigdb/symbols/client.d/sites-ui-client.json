@@ -1,0 +1,214 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Mid-link site contracts of ui-client (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "chatui/ChatOpenGate": {
+      "reads": {
+        "r15": [
+          "mov r15, rdx"
+        ]
+      }
+    },
+    "chatui/HudChatGate": {
+      "reads": {
+        "rax": [
+          "mov rax, qword [rax+?]"
+        ]
+      }
+    },
+    "chatui/HudSendCall": {
+      "reads": {
+        "rdx": [
+          "lea rdx, [rsp+?]"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "kill: call rel"
+        ]
+      }
+    },
+    "chatui/LineTextEscapeReturn": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rbp": [
+          "lea rbp, [rax-?]"
+        ],
+        "rbx": [
+          "mov rbx, rdx"
+        ]
+      }
+    },
+    "chatui/LineTextReturn": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rbp": [
+          "lea rbp, [rax-?]"
+        ],
+        "rbx": [
+          "mov rbx, rdx"
+        ]
+      }
+    },
+    "chatui/MarkupCloseMiss": {
+      "reads": {
+        "rbp": [
+          "mov rbp, rsp"
+        ]
+      }
+    },
+    "chatui/MarkupTagMiss": {
+      "reads": {
+        "rax": [
+          "lea rax, [rip]"
+        ],
+        "rbp": [
+          "mov rbp, rsp"
+        ],
+        "rbx": [
+          "xor ebx, ebx"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: mov qword [rbp-?], rax"
+        ],
+        "rbx": [
+          "use: mov qword [rbp-?], rbx"
+        ]
+      }
+    },
+    "chatui/NameStyleReturn": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rax-?]"
+        ],
+        "rbx": [
+          "mov rbx, rdx"
+        ]
+      }
+    },
+    "outline/Palette0.Group1": {
+      "reads": {
+        "rdx": [
+          "mov edx, dword [rbx+?]"
+        ]
+      },
+      "writes": {
+        "rdx": [
+          "use: call rel"
+        ]
+      }
+    },
+    "outline/Palette0.Group2": {
+      "reads": {
+        "rdx": [
+          "mov edx, dword [rbx+?]"
+        ]
+      },
+      "writes": {
+        "rdx": [
+          "use: call rel"
+        ]
+      }
+    },
+    "outline/Palette1.Group1": {
+      "reads": {
+        "rdx": [
+          "mov edx, dword [rbx+?]"
+        ]
+      },
+      "writes": {
+        "rdx": [
+          "use: call rel"
+        ]
+      }
+    },
+    "outline/Palette1.Group2": {
+      "reads": {
+        "rdx": [
+          "mov edx, dword [rbx+?]"
+        ]
+      },
+      "writes": {
+        "rdx": [
+          "use: call rel"
+        ]
+      }
+    },
+    "preview/PredicateResult": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: test al, al"
+        ]
+      }
+    },
+    "preview/RecordFrame": {
+      "reads": {
+        "rcx": [
+          "entry"
+        ]
+      }
+    },
+    "preview/RecordHook": {
+      "reads": {
+        "r14": [
+          "lea r14, [rbx+?]"
+        ],
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "[rbp+{preview/frame.context.disp8:s8}]": [
+          "mov rax, qword [rbp+{preview/frame.context.disp8}]"
+        ]
+      }
+    },
+    "preview/TeardownHook": {
+      "reads": {
+        "r14": [
+          "mov r14, rcx"
+        ]
+      }
+    },
+    "render/client.CameraWritten": {
+      "reads": {
+        "r14": [
+          "mov r14, qword [rax]"
+        ],
+        "rbp": [
+          "mov rbp, rcx"
+        ]
+      }
+    },
+    "ui/SystemMenuColumnClosing": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "[rbp+{ui/sysmenu.column:s8}]": [
+          "lea rcx, [rbp+{ui/sysmenu.column}]"
+        ]
+      }
+    },
+    "ui/SystemMenuColumnOpened": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "[rbp+{ui/sysmenu.column:s8}]": [
+          "lea rcx, [rbp+{ui/sysmenu.column}]"
+        ]
+      }
+    }
+  }
+}

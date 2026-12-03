@@ -20,6 +20,7 @@
 //! (evidence): round-trip suites, values exports and kiln.content's own id table, found by content in the given files and
 //! folders (a Kiln data folder: `content/registry/` and `content/registry/proof/`). Outputs go to a folder outside the
 //! repository; id tables and values exports are kept per build in the maintainer folder ([`ids::Store`]).
+pub mod carry;
 pub mod client_offline;
 pub mod formula;
 pub mod ids;
@@ -101,6 +102,11 @@ pub struct Proof {
     /// the regmap/common the proof judged ([`regmap::digest`]): the record carries it as `regmapDigest`, and kiln.content
     /// enables no row of a record whose digest is not the deployed common's (review2 S1)
     pub regmap_digest: String,
+    /// Static-only proofs never qualify writes and are not lab proofs a mirror can reuse.
+    pub carry_only: bool,
+    /// Exact root/member layout hashes, per carried row (proof evidence, not a new wire row state).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub carried: BTreeMap<String, BTreeMap<String, String>>,
     pub refl: Option<refl::ReflDiff>,
     pub formula: formula::Report,
     pub roundtrip: roundtrip::Report,
@@ -171,6 +177,7 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
         (None, _) => p.blockers.push("no reflection dump of the old exe (the build the regmap was last proven on)".into()),
         _ => {}
     }
+    carry::annotate(&mut p, inp);
     // 3. round trip (before the formulas: they use its samples)
     p.roundtrip = roundtrip::check(&inp.map, &inp.side, &inp.new_exe_sha, &inp.regmap_digest, &inp.suites, inp.values_new.as_ref());
     if !p.roundtrip.complete {
@@ -401,13 +408,31 @@ impl Proof {
 
     /// One line: what the proof covered (the record's "proof").
     pub fn summary(&self) -> String {
+        let mut s = self.base_summary();
+        if !self.carried.is_empty() {
+            let hashes: BTreeMap<_, _> = self.carried.values().flat_map(|h| h.iter()).collect();
+            s.push_str(&format!("; Carried from regmap/{}/{}.json: {}; identical root/member layouts {}", self.side,
+                self.old_exe_sha256.as_deref().unwrap_or_default(), self.carried.keys().cloned().collect::<Vec<_>>().join(", "),
+                hashes.iter().map(|(t, h)| format!("{t}={h}")).collect::<Vec<_>>().join(", ")));
+            for note in self.notes.iter().filter(|n| n.starts_with("layout carry source ")) { s.push_str(&format!("; {note}")); }
+        }
+        s
+    }
+
+    fn base_summary(&self) -> String {
+        if self.carry_only {
+            let (ok, n) = self.ok_rows();
+            return format!("kilnctl regproof --carry-from ({}): rows ok {ok}/{n}; writes held for a lab{}", self.when,
+                if self.verified { String::new() } else { format!("; NOT verified: {}", self.blockers.join("; ")) });
+        }
         let mut parts = Vec::new();
         if let Some(server) = &self.mirror_of {
             parts.push(format!("mirrors the server proof of {} (owner ruling: no client is run for a proof)", short(server)));
             if let Some(r) = &self.refl {
-                let n = |s: refl::Status| r.rows.iter().filter(|(q, d)| !q.ends_with(".(entries)") && d.status == s).count();
-                parts.push(format!("layout {} rows the same as the server build's, {} differ", n(refl::Status::Same),
-                                   r.rows.iter().filter(|(q, d)| !q.ends_with(".(entries)") && d.status != refl::Status::Same).count()));
+                let same = r.rows.iter().filter(|(q, d)| !q.ends_with(".(entries)")
+                    && (d.status == refl::Status::Same || self.carried.contains_key(*q))).count();
+                parts.push(format!("layout {same} rows the same as the server build's, {} differ",
+                    r.rows.keys().filter(|q| !q.ends_with(".(entries)")).count() - same));
             }
             let (ok, n) = self.ok_rows();
             let unproven = self.rows.values().filter(|r| r.state == "unproven").count();
@@ -496,7 +521,7 @@ pub fn record(p: &Proof, candidate: &Value) -> Value {
         // lab-proven server record); never carried from the candidate (the gate copy's reflection-only one claims nothing)
         o.remove("provenBy");
         if p.verified {
-            o.insert("provenBy".into(), Value::String(if p.mirror_of.is_some() { PROVEN_BY_MIRROR } else { PROVEN_BY_LAB }.into()));
+            o.insert("provenBy".into(), Value::String(if p.carry_only { carry::PROVEN_BY } else if p.mirror_of.is_some() { PROVEN_BY_MIRROR } else { PROVEN_BY_LAB }.into()));
         }
         o.insert("proof".into(), Value::String(p.summary()));
         if p.regmap_digest.is_empty() {
@@ -599,8 +624,10 @@ pub fn mark(kiln_dir: &Path, p: &Proof, record: &Value, out: &Path, replace: boo
     }
     let dst = kiln_dir.join("regmap").join(&p.side).join(format!("{}.json", p.exe_sha256));
     if let Ok(text) = std::fs::read_to_string(&dst) {
-        if serde_json::from_str::<Value>(&text).ok().and_then(|v| v.get("verified")?.as_bool()) == Some(true) {
-            if !replace {
+        if let Some(existing) = serde_json::from_str::<Value>(&text).ok().filter(|v| v["verified"] == true) {
+            let upgrade = existing["provenBy"] == carry::PROVEN_BY && !p.carry_only
+                && matches!(record["provenBy"].as_str(), Some(PROVEN_BY_LAB | PROVEN_BY_MIRROR));
+            if !replace && !upgrade {
                 return Ok(Marked::Kept(dst));
             }
             std::fs::rename(&dst, dst.with_extension("json.bak")).with_context(|| format!("keeping {} as .bak", dst.display()))?;
@@ -634,6 +661,7 @@ pub struct Gather {
     pub new_refl: Option<PathBuf>,
     pub old_refl: Option<PathBuf>,
     pub record: Option<PathBuf>,
+    pub carry_from: Option<PathBuf>,
     pub ids: Option<PathBuf>,
     pub prev_ids: Option<PathBuf>,
     /// files and folders with lab outputs (round-trip suites, values exports, kiln.content's id tables); a Kiln data
@@ -722,6 +750,11 @@ pub fn roots(map: &regmap::RegMap) -> Vec<String> {
                     }
                 }
             }
+        }
+        // Virtual knowledge rows also walk the query database; it is not reachable from the reward resource.
+        if f.rows.values().any(|r| matches!(r.conv.as_str(), "knowledgeKind" | "knowledgeRewards")) {
+            v.insert("keen::GameKnowledgeResource".into());
+            v.insert("keen::GameKnowledgeQueryResourceDb".into());
         }
         // dev.32 J1c: an impactConfig row's config kinds (the variants its value is in; refl.rs walks each to its value)
         if f.rows.values().any(|r| r.conv == "impactConfig") {
@@ -1019,7 +1052,7 @@ pub fn gather(g: &Gather) -> Result<Inputs> {
     let mut previous_path = None;
     if let Some(old) = inp.old_exe_sha.clone() {
         let rel = Path::new("regmap").join(&g.side).join(format!("{old}.json"));
-        if let Some(p) = [Some(g.tree.clone()), g.deployed.clone()].into_iter().flatten().map(|r| r.join(&rel)).find(|p| p.is_file()) {
+        if let Some(p) = g.carry_from.clone().or_else(|| [Some(g.tree.clone()), g.deployed.clone()].into_iter().flatten().map(|r| r.join(&rel)).find(|p| p.is_file())) {
             match read_json(&p) {
                 Ok(v) if v.get("exeSha256").and_then(Value::as_str).is_some_and(|s| s.eq_ignore_ascii_case(&old))
                     && v.get("side").and_then(Value::as_str) == Some(g.side.as_str()) => {
@@ -1037,6 +1070,7 @@ pub fn gather(g: &Gather) -> Result<Inputs> {
             inp.values_old = store.get_values(&g.side, &old).transpose()?;
         }
     }
+    if g.carry_from.is_some() { inp.problems.extend(carry::source_problems(&inp)); }
     // the candidate record and this build's table
     match (&g.record, &g.new_exe) {
         (Some(r), _) => inp.candidate = Some(read_json(r)?),
@@ -1195,7 +1229,7 @@ pub fn regmap_baseline(cache: &Path, kiln_dir: &Path, tree: &Path, side: &str, e
         .flatten()
         .filter_map(|e| {
             let sha = e.file_name().to_string_lossy().strip_suffix(".exe")?.to_string();
-            if sha.len() != 64 || sha.eq_ignore_ascii_case(except) || !(record_verified(kiln_dir, side, &sha) || record_verified(tree, side, &sha)) {
+            if sha.len() != 64 || sha.eq_ignore_ascii_case(except) || !(lab_record_verified(kiln_dir, side, &sha) || lab_record_verified(tree, side, &sha)) {
                 return None;
             }
             Some((e.metadata().ok()?.modified().ok()?, e.path(), sha))
@@ -1210,6 +1244,12 @@ pub fn record_verified(kiln_dir: &Path, side: &str, exe_sha256: &str) -> bool {
     read_json(&kiln_dir.join("regmap").join(side).join(format!("{exe_sha256}.json"))).ok().and_then(|v| v.get("verified")?.as_bool()) == Some(true)
 }
 
+/// A provisional carry has no lab exports/id table to reuse, and must not suppress a later full proof.
+fn lab_record_verified(kiln_dir: &Path, side: &str, exe_sha256: &str) -> bool {
+    read_json(&kiln_dir.join("regmap").join(side).join(format!("{exe_sha256}.json"))).is_ok_and(|v|
+        v["verified"] == true && v["provenBy"] != carry::PROVEN_BY)
+}
+
 /// `kilnctl regproof`'s arguments.
 #[derive(Debug, Clone, Default)]
 pub struct CliArgs {
@@ -1221,6 +1261,7 @@ pub struct CliArgs {
     pub new_refl: Option<PathBuf>,
     pub old_refl: Option<PathBuf>,
     pub record: Option<PathBuf>,
+    pub carry_from: Option<PathBuf>,
     pub ids: Option<PathBuf>,
     pub prev_ids: Option<PathBuf>,
     pub evidence: Vec<PathBuf>,
@@ -1293,6 +1334,9 @@ pub fn cli(a: CliArgs) -> Result<i32> {
     if a.side != "server" && a.side != "client" {
         bail!("--side is server or client");
     }
+    if a.carry_from.is_some() && a.mirror.is_none() && a.evidence.is_empty() {
+        return carry_cli(a);
+    }
     if a.mirror.is_some() {
         return mirror_cli(a);
     }
@@ -1306,7 +1350,7 @@ pub fn cli(a: CliArgs) -> Result<i32> {
     let tree = a.tree.clone().or_else(|| inst.as_ref().map(|i| i.kiln.source.clone())).context("which Kiln tree? pass --tree (or an instance)")?;
     let mut g = Gather {
         side: a.side.clone(), tree, deployed: inst.as_ref().map(crate::kiln::kiln_dir), out: PathBuf::new(), store: None, new_exe: a.new_exe, old_exe: a.old_exe, new_refl: a.new_refl,
-        old_refl: a.old_refl, record: a.record, ids: a.ids, prev_ids: a.prev_ids, evidence: a.evidence, game_build: a.game_build,
+        old_refl: a.old_refl, record: a.record, carry_from: a.carry_from, ids: a.ids, prev_ids: a.prev_ids, evidence: a.evidence, game_build: a.game_build,
         steam_build: a.steam_build, first_build: a.first_build, accept: a.accept, ..Default::default()
     };
     if let Some(i) = &inst {
@@ -1338,6 +1382,37 @@ pub fn cli(a: CliArgs) -> Result<i32> {
     Ok(if p.verified && (!a.mark || inst.is_some()) { 0 } else { 1 })
 }
 
+/// Static reads-only carry. Source records, dumps and candidates are explicit; outputs never enter an instance.
+fn carry_cli(a: CliArgs) -> Result<i32> {
+    let tree = a.tree.context("--carry-from needs --tree")?;
+    let source_path = a.carry_from.context("no carry source")?;
+    let source = read_json(&source_path)?;
+    let out = a.out.context("--carry-from needs --out outside the tree")?;
+    ids::guard(&out, &tree)?;
+    std::fs::create_dir_all(&out)?;
+    let map = regmap::load(&tree)?;
+    let g = Gather { side: a.side.clone(), tree, out: out.clone(), new_exe: a.new_exe, old_exe: a.old_exe,
+        new_refl: a.new_refl, old_refl: a.old_refl, game_build: a.game_build, steam_build: a.steam_build, ..Default::default() };
+    let load = |dump: &Option<PathBuf>, exe: &Option<PathBuf>, which: &str| -> Result<refl::TypeDb> {
+        let db = if let Some(p) = dump { refl::TypeDb::parse(&std::fs::read_to_string(p)?)? }
+            else { dump_refl(&g, &map, exe.as_ref().context(format!("no {which} exe or reflection dump"))?, which, &a.side)? };
+        if let Some(e) = exe { anyhow::ensure!(db.exe_sha256 == crate::util::sha256(e)?, "{which} dump is not of the supplied exe"); }
+        Ok(db)
+    };
+    let old = load(&g.old_refl, &g.old_exe, "old")?;
+    let new = load(&g.new_refl, &g.new_exe, "new")?;
+    let mut inp = Inputs { side: a.side, new_exe_sha: new.exe_sha256.clone(), old_exe_sha: Some(old.exe_sha256.clone()),
+        regmap_digest: regmap::digest(&g.tree)?, map, previous: Some(source), old_refl: Some(old), new_refl: Some(new), ..Default::default() };
+    inp.candidate = if let Some(p) = a.record { Some(read_json(&p)?) }
+        else { run_record_with(&g, g.new_exe.as_ref().context("--carry-from needs --new-exe or --record")?, &inp.new_exe_sha,
+            Some(&source_path), None, false, &mut inp.problems, &mut inp.notes)?.0 };
+    let p = carry::prove(&inp, &crate::util::fmt_utc(std::time::SystemTime::now()));
+    let rec = inp.candidate.as_ref().map(|c| record(&p, c));
+    write_outputs(&p, rec.as_ref(), &out)?;
+    println!("{}", p.summary());
+    Ok(if p.verified { 0 } else { 1 })
+}
+
 /// `kilnctl regproof --side client --mirror <server record>`: the client record from the server lab proof (owner ruling,
 /// [`mirror`]). Writes the record into `--out` (commit it as regmap/client/<exe sha256>.json); exit 0 when verified.
 fn mirror_cli(a: CliArgs) -> Result<i32> {
@@ -1348,14 +1423,26 @@ fn mirror_cli(a: CliArgs) -> Result<i32> {
     let mut g = Gather {
         side: "client".into(), tree, new_exe: a.new_exe, new_refl: a.new_refl, record: a.record, game_build: a.game_build,
         steam_build: a.steam_build, mirror: a.mirror, server_exe: a.server_exe, server_refl: a.server_refl, client_offline: a.client_offline,
-        archive: a.archive, ..Default::default()
+        archive: a.archive, carry_from: a.carry_from, old_exe: a.old_exe, old_refl: a.old_refl, ..Default::default()
     };
     g.out = match a.out {
         Some(o) => o,
         None => default_out("client-mirror", g.new_exe.as_deref()),
     };
     let inp = gather_mirror(&g)?;
-    let p = mirror::mirror(&inp, &crate::util::fmt_utc(std::time::SystemTime::now()));
+    let mut p = mirror::mirror(&inp, &crate::util::fmt_utc(std::time::SystemTime::now()));
+    if let Some(source_path) = &g.carry_from {
+        let old = if let Some(dump) = &g.old_refl { refl::TypeDb::parse(&std::fs::read_to_string(dump)?)? }
+            else { dump_refl(&g, &inp.map, g.old_exe.as_ref().context("--carry-from needs --old-exe or --old-refl")?, "old", "client")? };
+        if let Some(exe) = &g.old_exe { anyhow::ensure!(old.exe_sha256 == crate::util::sha256(exe)?, "old dump is not of the supplied exe"); }
+        let carry = Inputs { side: "client".into(), new_exe_sha: inp.client_sha.clone(), old_exe_sha: Some(old.exe_sha256.clone()),
+            map: inp.map.clone(), regmap_digest: inp.regmap_digest.clone(), previous: Some(read_json(source_path)?),
+            old_refl: Some(old), new_refl: inp.client_refl.clone(), ..Default::default() };
+        p.blockers.extend(carry::source_problems(&carry));
+        p.old_exe_sha256 = carry.old_exe_sha.clone();
+        carry::annotate(&mut p, &carry);
+        p.verified = p.blockers.is_empty();
+    }
     let rec = inp.candidate.as_ref().map(|c| record(&p, c));
     write_outputs(&p, rec.as_ref(), &g.out)?;
     println!("{}", p.summary());
@@ -1374,7 +1461,7 @@ pub fn flow(inst: &crate::config::Instance, new: &Path, mark_it: bool, dry: bool
         return ("no regmap in the Kiln tree; skipped".into(), Vec::new());
     }
     let new_sha = crate::util::sha256(new).unwrap_or_default();
-    if record_verified(&crate::kiln::kiln_dir(inst), "server", &new_sha) {
+    if lab_record_verified(&crate::kiln::kiln_dir(inst), "server", &new_sha) {
         return (format!("the instance already has a verified regmap record of {}; skipped (kilnctl regproof --mark --replace re-proves it)",
                         short(&new_sha)), Vec::new());
     }
@@ -1766,6 +1853,33 @@ mod tests {
         assert_eq!(regmap_baseline(&cache, &kiln, &tree, "server", &c).map(|(_, s)| s), Some(b.clone()));
         assert_eq!(regmap_baseline(&cache, &kiln, &tree, "server", &b).map(|(_, s)| s), Some(a.clone()), "never the new build");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn carry_records_are_not_lab_baselines_and_full_proofs_upgrade_them() {
+        let root = scratch("carry-upgrade");
+        let (cache, kiln, tree, out) = (root.join("cache"), root.join("kiln"), root.join("tree"), root.join("out"));
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        std::fs::create_dir_all(&cache).unwrap();
+        for (sha, when, proven_by) in [(&a, 1000, "lab"), (&b, 2000, "carry")] {
+            let exe = cache.join(format!("{sha}.exe"));
+            std::fs::write(&exe, "MZ").unwrap();
+            std::fs::File::options().write(true).open(&exe).unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(when)).unwrap();
+            let rec = kiln.join(format!("regmap/server/{sha}.json"));
+            std::fs::create_dir_all(rec.parent().unwrap()).unwrap();
+            ids::write_whole(&rec, &json!({"verified": true, "provenBy": proven_by}).to_string()).unwrap();
+        }
+        assert!(record_verified(&kiln, "server", &b), "the carry still qualifies its read-only rows at runtime");
+        assert!(!lab_record_verified(&kiln, "server", &b), "a later full proof must not be skipped");
+        assert_eq!(regmap_baseline(&cache, &kiln, &tree, "server", "").map(|(_, s)| s), Some(a));
+        let p = Proof { verified: true, side: "server".into(), exe_sha256: b.clone(), ..Default::default() };
+        let rec = json!({"verified": true, "provenBy": "lab"});
+        assert!(matches!(mark(&kiln, &p, &rec, &out, false).unwrap(), Marked::Written(_)));
+        let path = kiln.join(format!("regmap/server/{b}.json"));
+        assert_eq!(read_json(&path).unwrap()["provenBy"], "lab");
+        assert_eq!(read_json(&path.with_extension("json.bak")).unwrap()["provenBy"], "carry");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// A row regmap/common marks unproven (when the game reads it is not traced) stays unproven with that reason: a round

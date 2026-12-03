@@ -1,3 +1,5 @@
+import { BuildFeatures } from "../components/BuildFeatures";
+import { partialMode } from "../shell/partialMode";
 import { StoppedStartNotice } from "../shell/StoppedStartNotice";
 import { ModStartNotice } from "../shell/ModStartNotice";
 import { noticeFailures, startKey, useDismissedStart } from "../shell/startFailures";
@@ -32,7 +34,7 @@ import { channelNotice } from "../api/channel";
 import { useUpdate } from "../api/update";
 import { rich, t, useT } from "../i18n";
 import { ArchText, Banner, Button, Cones, Field, KeyValue, Modal, PathPicker, TaskProgress, errorText, toast } from "../ui";
-import { StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
+import { BuildPackNote, StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
 import { WithoutModsNote, withoutModsLines } from "../components/WithoutModsNote";
 import { OverlayAnyway, overlayAsideTools } from "../components/OverlayAnyway";
 import { SendToSupport } from "../community/parts";
@@ -276,6 +278,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
             )}
           </div>
         )}
+        {rt?.installed && <BuildFeatures key={game.id} view={partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build)} />}
         {showList && !ctl.timeline && <MainList game={game} mods={mods} running={ctl.running} />}
         <dl className="k-hero-facts">
           <div>
@@ -355,6 +358,8 @@ function Banners({ game, ctl, pending, onOffer, boot, state, nameOf }: { game: G
   }
   // (dev.29.17) the exe's build is one Kiln has no verified record of: Kiln starts with the game and stays idle
   if (s?.build && !s.build.known) out.push(<UnknownBuild key="build" build={s.build} />);
+  // (0.2.0-dev.32.15) a build pack stands in for Kiln's data of this build, or Kiln withdrew one at the last index read
+  if (s?.build?.pack) out.push(<BuildPackNote key="build-pack" pack={s.build.pack} />);
   if (direct && setup.data?.problem && !ctl.running) {
     out.push(<Banner key="start-problem" tone="err" title={t("gameStart.cannotStart")}>{setup.data.problem}</Banner>);
   }

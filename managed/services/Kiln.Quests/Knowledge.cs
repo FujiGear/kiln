@@ -545,7 +545,9 @@ public static unsafe partial class Knowledge
 
     /// <summary>Evaluates a requirement with the game's evaluator (named queries, NPC / inventory / flame runtime queries
     /// included) for the world (<paramref name="target"/> 0; player queries throw <see cref="ArgumentException"/>) or a
-    /// player. Tick thread.</summary>
+    /// player. A <see cref="KnowledgeQuery.Type"/> or <see cref="KnowledgeQuery.Compare"/> that is none of the enums' names
+    /// (a cast number) throws <see cref="ArgumentException"/> since 0.2.0-dev.32.15 (before, the number went to the game
+    /// as it was). Tick thread.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.knowledge")]
     public static bool Query(EntityId target, KnowledgeQuery query, KnowledgeMode mode = KnowledgeMode.Player)
@@ -556,6 +558,9 @@ public static unsafe partial class Knowledge
         byte r = 0;
         var rc = t->Query(target.Value, &q, (uint)mode, &r);
         if (rc == KnowledgeNative.NotFound) throw new KeyNotFoundException($"Knowledge.Query: the game does not know {query}");
+        if (rc == KnowledgeNative.InvalidArgument && (query.Type > KnowledgeQueryType.SimpleFlag || query.Compare > KnowledgeCompare.Equals))
+            throw new ArgumentException($"Knowledge.Query: {query} has a type ({(byte)query.Type}) or comparison ({(byte)query.Compare}) " +
+                                        "that is none of KnowledgeQueryType's / KnowledgeCompare's names");
         if (rc == KnowledgeNative.InvalidArgument)
             throw new ArgumentException($"Knowledge.Query: {query} cannot be evaluated for {(target.IsNone ? "the world (a player query)" : $"player {target}")}");
         KnowledgeNative.Check(rc, nameof(Query));

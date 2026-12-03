@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Real compile failures at the per-mod boundary; reuse the synthetic resource store, not the fake compiler.
 #define main memory_regression_main
+#include "quest_layout_fixture.h"
 #include "bootpack_memory_test.cpp"
 #undef main
 
@@ -60,6 +61,7 @@ void shared_reads_still_stop_everything() {
 }
 }
 int main() {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them
     missing_template_refuses_only_its_mod();
     shared_reads_still_stop_everything();
     std::printf("bootpack compile: %d checks, %d failed\n", checks, failures);

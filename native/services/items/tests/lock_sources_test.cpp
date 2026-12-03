@@ -5,6 +5,7 @@
 // InteractionLock, a fake transaction and PayMaterial. No game, no world: what the game draws and sends is the
 // real-game check.
 #include "../stations.cpp"
+#include "station_layout_fixture.h"
 #include <cstdarg>
 #include <chrono>
 #include <functional>
@@ -152,6 +153,7 @@ void put_call(size_t at, uintptr_t to) {  // an E8 at code + at calling `to`
 uint16_t* __fastcall map_find(void*, const uint32_t*) { return nullptr; }
 }
 int main() {
+    seed_station_layout(kitems::G);
     using namespace kitems;
     int checks=0,failed=0;
 #define CHECK(x) do {++checks;if(!(x)){++failed;std::printf("FAIL %d %s\n",__LINE__,#x);}}while(0)

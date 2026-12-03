@@ -432,12 +432,12 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
     hooks=kiln::hooks_v2(api);if(!hooks||hooks->header.size<offsetof(KilnHooksApi,code_state)+sizeof(hooks->code_state))return;
     KilnBuildInfo build{};build.size=sizeof build;
     if(api->build_info(&build)!=KILN_OK||!build.verified||!build.hooks_enabled)return;
-    const bool client=build.side==KILN_SIDE_CLIENT&&std::strcmp(build.exe_sha256,"5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77")==0;
-    // server 27054986 (d6037fd6): TerrainConfigLookup is the same code but for addresses (the server installs only that hook);
-    // server hotfix 27094742 (3eda8e4e): the same bytes as 27054986's, moved
-    const bool server=build.side==KILN_SIDE_SERVER&&(std::strcmp(build.exe_sha256,"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2")==0||
-        std::strcmp(build.exe_sha256,"d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605")==0||
-        std::strcmp(build.exe_sha256,"3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956")==0);
+    // The adapter's hooks are qualified per build: the running exe's build record qualifies tools.presentation
+    // (docs/kiln/sigport.md "Qualified on this build"; no hash list compiled in). A server installs only the lookup.
+    constexpr char qualification[]="qualified/tools.presentation";
+    const bool qualified=api->feature&&api->feature({qualification,sizeof qualification-1});
+    const bool client=build.side==KILN_SIDE_CLIENT&&qualified;
+    const bool server=build.side==KILN_SIDE_SERVER&&qualified;
     const bool ammo_client=build.side==KILN_SIDE_CLIENT&&ammo::setup_layout();
     if(!client&&!server&&!ammo_client)return;
     child=api->owner_create({"kiln.tools.presentation",23});

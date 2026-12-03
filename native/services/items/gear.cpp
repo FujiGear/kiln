@@ -1771,7 +1771,7 @@ bool gear_publish_internal(const KilnApi* api, KilnOwner owner) {
 KilnResult gear_upgrade(KilnOwner owner, const KilnItemsUpgradeRequest* request, KilnItemsUpgradeDoneFn done, void* user,
                         uint64_t* out_ticket, bool* caller_pending) {
     if (!request || !upgrade::request_valid(*request)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!usable() || !E.tx_ok || !g_tx) return KILN_ERR_UNAVAILABLE;
+    if (!usable() || !E.tx_ok || !E.op_layout_ok || !g_tx) return KILN_ERR_UNAVAILABLE;  // the payment checks its op list
     UpReq q{};
     q.ticket = items_next_ticket();
     q.owner = owner;
@@ -1836,6 +1836,7 @@ bool gear_costs_stacks(char* why) {
                      : g_off.load() ? "kiln_items_gear was switched off (see kiln.log)"
                      : !usable() ? "kiln_items_gear is not registered with kiln.world"
                      : (!E.tx_ok || !g_tx) ? "the game's inventory transaction is not available on this build"
+                     : !E.op_layout_ok ? "the inventory op record's layout did not resolve on this build"
                                            : nullptr;
     if (no && why) std::snprintf(why, 160, "%s", no);
     return no == nullptr;
