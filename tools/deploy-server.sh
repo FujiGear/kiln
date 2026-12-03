@@ -2,7 +2,7 @@
 # Lays Kiln out in a dedicated-server folder (the folder with enshrouded_server.exe):
 #   <server>/dinput8.dll            Kiln proxy (entry gate)
 #   <server>/kiln/kiln-core.dll     native core
-#   <server>/kiln/sigdb/            symbol definitions + verified build records
+#   <server>/kiln/sigdb/            symbol definitions + verified build records + engine/server profiles
 #   <server>/kiln/regmap/           Kiln's registries mapped onto the game (common rows + the server build records)
 #   <server>/kiln/dotnet/           private .NET runtime (win-x64)
 #   <server>/kiln/host/             Kiln.Host + Kiln.Api (+ the services, Kiln.Game, and game/<side>-<sha12>/Kiln.Game.dll
@@ -175,6 +175,17 @@ for override in "$repo/sigdb/mods/server/"*.json; do
   [[ -f "$override" ]] || continue
   install -D -m 644 "$override" "$k/sigdb/mods/server/${override##*/}"
 done
+# Exact engine profiles, as the runtime bundle's sigdb-server has them: kiln.engine reads kiln/sigdb/engine/server at
+# start and has no compiled fallback (0.2.0-dev.32.14), so a server without them runs with every engine feature off.
+# The bundled ShroudForge runtime gets the same files over its catalog, both sides, as stage.sh overlays them.
+rm -rf "$k/sigdb/engine" && mkdir -p "$k/sigdb/engine/server"
+install -m 644 "$repo"/sigdb/engine/server/*.json "$k/sigdb/engine/server/"
+if [[ -d $sfb ]]; then
+  for side in server client; do
+    mkdir -p "$k/plugins/shroudforge/profiles/enshrouded/$side"
+    install -m 644 "$repo"/sigdb/engine/"$side"/*.json "$k/plugins/shroudforge/profiles/enshrouded/$side/"
+  done
+fi
 rm -rf "$k/regmap" && mkdir -p "$k/regmap/common" "$k/regmap/server"
 install -m 644 "$repo"/regmap/common/*.json "$k/regmap/common/"
 if [ -f "$repo/regmap/views.json" ]; then install -m 644 "$repo/regmap/views.json" "$k/regmap/views.json"; fi

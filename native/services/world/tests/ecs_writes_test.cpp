@@ -1436,7 +1436,12 @@ void exact(const Profile& p) {
     g_real = native;
     KilnEngineNativeApi hooked = *native;
     hooked.copy = &failing_copy;
-    Reader reader(source_of(&hooked, worlds));
+    auto reader_source = source_of(&hooked, worlds);
+    // dialect_cases deliberately destroys/reboots the engine while keeping this reader. Its immutable layout
+    // snapshot must outlive both boots now that the engine's catalog is runtime-owned, not a static header.
+    const auto reader_layout = *reader_source.layout;
+    reader_source.layout = &reader_layout;
+    Reader reader(reader_source);
     Rig rig;
     rig.reader = &reader;
     rig.worlds = &worlds;
