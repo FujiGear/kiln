@@ -232,6 +232,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnUiItemDetailApi — 16 bytes
 - kiln_ui_item_detail.h `KilnUiItemDetailApi.copy` @8 `0.2.14` — Any thread.
 
+## services/kiln_ui_screenrows.h — service `kiln.ui.screenrows`
+### KilnUiScreenRowsApi — 32 bytes
+- kiln_ui_screenrows.h `KilnUiScreenRowsApi.prepare` @8 `upcoming` — Resolves every screen not looked at yet (any thread: sigdb and kiln.types only) and, with...
+- kiln_ui_screenrows.h `KilnUiScreenRowsApi.set_rows` @16 `upcoming` — The owner's rows on the screen whose keen::HudScreenType value is 'hud', from the next frame on, in order...
+- kiln_ui_screenrows.h `KilnUiScreenRowsApi.take_presses` @24 `upcoming` — The owner's action rows pressed since its last call, oldest first: up to 'capacity' into out[], *count how...
+
 ## services/kiln_ui_slots.h — service `kiln.ui.slots`
 ### KilnUiSlotsApi — 16 bytes
 - kiln_ui_slots.h `KilnUiSlotsApi.subscribe` @8 `0.2.14` — record_size must be sizeof(KilnUiVisibleSlotV2) = 120.

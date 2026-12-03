@@ -168,6 +168,40 @@ enum: Star, Diamond, Dot
 - `StationWorkshop { get; init; } -> uint` — The game's `keen::WorkshopId` of the crafting station the player uses; 0 when none.
 - `Target { get; init; } -> EntityId` `0.2.12` — The entity the open screen is about, on the screens the game draws as a chest-style transfer screen: a storage...
 
+## GameScreenRow `upcoming` — A mod's row on one of the game's own screens (`GameScreenRows`).
+- `GameScreenRow(HudScreen screen, UiText label)` — A row on `screen` with this label.
+- `DisplayName { get; } -> string` — The label in the game's language now; never null.
+- `Kind { get; } -> GameScreenRowKind` — `GameScreenRowKind.Action` with `GameScreenRow.OnPress`, else `GameScreenRowKind.Value`.
+- `Label { get; } -> UiText` — The label: literal (not a localization key), one per game language if you like (`UiText.Of`).
+- `Next { get; init; } -> Func<GameScreen, string?>?` — A value row's next value (what the value becomes, as the game shows on its upgrade page), drawn with the game's...
+- `OnPress { get; init; } -> Action<GameScreen>?` — Makes the row an action row: called (on the game's UI thread, as your mod) after the UI frame in which the player...
+- `Order { get; init; } -> int` — Your mod's rows on a screen are ordered by this (lower first, then in the order they were set).
+- `Place { get; init; } -> GameScreenRowPlace` — Before or after the game's own rows of its kind.
+- `Screen { get; } -> HudScreen` — The game's screen the row is on.
+- `Tooltip { get; init; } -> UiText?` — A tooltip for the row: only on a screen whose own rows have one (`GameScreenRowSupport.Tooltips`; no screen's do...
+- `Value { get; init; } -> Func<GameScreen, string?>?` — A value row's value, asked once a UI frame while the screen shows (on the game's UI thread, as your mod; keep it short).
+- `When { get; init; } -> Func<GameScreen, bool>?` — Shows the row only while this answers true (asked once a UI frame while the screen shows, as your mod).
+
+## GameScreenRowKind `upcoming` — What a row on a game screen is (`GameScreenRow.Kind`).
+enum: Value, Action
+
+## GameScreenRowPlace `upcoming` — Where a row goes on its screen, beside the game's own rows of its kind.
+enum: After, Before
+
+## GameScreenRowSupport `upcoming` — What one of the game's screens takes on this game build (`GameScreenRows.Screens`).
+- `ActionPlaces { get; } -> IReadOnlyList<GameScreenRowPlace>` — Where an action row may go.
+- `ActionRows { get; } -> bool` — It takes action rows (`GameScreenRowKind.Action`).
+- `Available { get; } -> bool` — Rows can show on it now (its capability row `GameScreenRowSupport.Capability` is on and kiln-core found its sites on...
+- `Capability { get; } -> string` — The screen's capability row: `ui.screen_rows.` and the screen's name.
+- `DisplayName { get; } -> string` — The screen's name; never null.
+- `MaxRows { get; } -> int` — Rows of one kind the screen shows at most, every mod together (the first set first).
+- `NextValues { get; } -> bool` — Its value rows can show a next value (`GameScreenRow.Next`).
+- `Screen { get; } -> HudScreen` — The screen.
+- `Tooltips { get; } -> bool` — Its rows carry a tooltip (`GameScreenRow.Tooltip`).
+- `UnavailableReason { get; } -> string` — Why `GameScreenRowSupport.Available` is false, in plain words; empty when it is true.
+- `ValuePlaces { get; } -> IReadOnlyList<GameScreenRowPlace>` — Where a value row may go.
+- `ValueRows { get; } -> bool` — It takes value rows (`GameScreenRowKind.Value`).
+
 ## GameTextStyle `0.2.35` — Named game text appearances for `RenderDraw.GameText`.
 enum: None, PlayerName, MapPlayerName, MapLabel, PlaceName, BossName, Title, Notice, Hint
 
@@ -467,15 +501,3 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Width { get; } -> float` — Screen size in pixels.
 - `World { get; } -> WorldDraw` — Drawing at world positions with `RenderFrameEvent.Camera`.
 - `WorldOverMenus { get; } -> WorldDraw` `0.2.17` — Drawing at world positions like `RenderFrameEvent.World`, but also while a game menu (map, inventory, crafting, ...)...
-
-## RenderStats — `Render.Stats`: handlers, frames posted, the time all handlers took (last frame and the slowest), handlers turned off, and the camera's state.
-- `RenderStats()`
-- `RenderStats(int Handlers, long Frames, double LastFrameMs, double MaxFrameMs, int Disabled, bool Camera, bool CameraValid, long CameraFrames)`
-- `Camera { get; init; } -> bool` — The game's camera is found on this build (`Render.CameraAvailable`).
-- `CameraFrames { get; init; } -> long` — Camera writes seen since the game started.
-- `CameraValid { get; init; } -> bool` — A camera was written lately (`RenderCamera.Valid`).
-- `Disabled { get; init; } -> int` — How many handlers were turned off (over budget, stalls or exceptions).
-- `Frames { get; init; } -> long` — Frames posted to them.
-- `Handlers { get; init; } -> int` — How many `RenderFrameEvent` handlers are subscribed.
-- `LastFrameMs { get; init; } -> double` — The time all handlers took in the last frame, in milliseconds.
-- `MaxFrameMs { get; init; } -> double` — The longest time all handlers took in one frame, in milliseconds.
