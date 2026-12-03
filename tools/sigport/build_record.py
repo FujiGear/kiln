@@ -10,6 +10,8 @@ The record lists every name sigdb declares, per service, each with a level (sigd
     python3 tools/sigport/build_record.py client <enshrouded.exe> --verified --note "lab-verified ...: ..."
     python3 tools/sigport/build_record.py server <exe> --refresh --hold feature:tools.build_area="..." \
         --hold capability:ai.target="..." --unhold feature:queries.path      # holds (docs/kiln/sigport.md "Holds")
+    python3 tools/sigport/build_record.py qualify server <sha256> tools.presentation --level lab --evidence "..." \
+        [--with <client exe>/<catalog>] [--drop NAME]       # what is qualified (sigport.md "Qualified on this build")
 """
 import argparse
 import datetime
@@ -256,6 +258,8 @@ def refresh(old, side, exe, symbols_dir=SYMBOLS, demote_changed=False, date=None
     rec["note"] = old.get("note", "")
     if "holds" in old:  # kept as they are; check (and main's warnings) say when one no longer fits
         rec["holds"] = old["holds"]
+    if "qualified" in old:  # kept as they are: a claim about this exe, not a result of the resolve
+        rec["qualified"] = old["qualified"]
     for k in ("declared", "features", "symbols", "constants"):
         rec[k] = new[k]
     report = {"added": [], "dropped": [], "changed": [], "services_added": [], "services_dropped": [],
@@ -567,17 +571,30 @@ class CapabilityNames:
     def __init__(self, roots=None):
         self.roots = [Path(r) for r in (roots or CAP_ROOTS)]
         self.texts = None
+        self.code = None
 
-    def known(self, name):
+    def _read(self):
         if self.texts is None:
-            self.texts = []
+            self.texts, self.code = [], []
             for root in self.roots:
                 for p in sorted(root.rglob("*")):
                     rel = p.relative_to(root).parts
                     if (p.suffix in CAP_SUFFIXES and p.is_file() and
                             not any(x in CAP_SKIP or x.endswith("Tests") or ".Tests" in x for x in rel[:-1])):
-                        self.texts.append(p.read_text(encoding="utf-8", errors="replace"))
+                        text = p.read_text(encoding="utf-8", errors="replace")
+                        self.texts.append(text)
+                        if p.suffix != ".md":
+                            self.code.append(text)
+
+    def known(self, name):
+        self._read()
         return any(f'"{name}"' in t or f"`{name}`" in t for t in self.texts)
+
+    def asked(self, name):
+        """Kiln's code (not a test, not a doc) asks for the qualification `name`: the string literal "qualified/<name>",
+        or a "qualified/<name>/... literal a service completes with a value (KilnApi.feature)."""
+        self._read()
+        return any(f'"qualified/{name}"' in t or f'"qualified/{name}/' in t for t in self.code)
 
 
 def hold_name_problem(kind, name, features, caps):
@@ -705,6 +722,156 @@ def change_holds(holds, add, remove, features, caps):
     return holds, lines
 
 
+# ---- qualified ----
+# A record's "qualified" (docs/kiln/sigport.md "Qualified on this build", since 0.2.0-dev.32.14): what Kiln qualified on
+# that exe beyond its names resolving, by name, as data instead of an exe-hash list in a service. {NAME: {"level",
+# "date", "evidence", "with"?}}, sorted by name, absent means none. The core answers KilnApi.feature("qualified/NAME")
+# from it (native/core/src/sigdb.cpp), and "qualified/NAME/VALUE" for each value of "with" (a peer build and a digest).
+
+QUAL_NAME = re.compile(r"[A-Za-z0-9._-]{1,96}")       # the core's rule (config.cpp build_qualifications): no '/'
+QUAL_VALUE = re.compile(r"[A-Za-z0-9._:/-]{1,256}")
+QUAL_KEYS = ("level", "date", "evidence", "with")
+
+
+def qualified_problems(qualified, caps):
+    """[problem] of a record's "qualified" (check's lines, without the record's tag)."""
+    if not isinstance(qualified, dict):
+        return ["qualified is not an object"]
+    out = []
+    for name, e in qualified.items():
+        tag = f"qualified {name}"
+        if not QUAL_NAME.fullmatch(name):
+            out.append(f"{tag}: no qualification name (1 to 96 bytes of A-Z a-z 0-9 . _ -)")
+            continue
+        if not isinstance(e, dict):
+            out.append(f"{tag}: not an object")
+            continue
+        out += [f"{tag}: unknown key {k}" for k in sorted(set(e) - set(QUAL_KEYS))]
+        if e.get("level") not in LEVELS:
+            out.append(f"{tag}: level {e.get('level')!r} is not one of {', '.join(LEVELS)}")
+        if not re.fullmatch(r"\d{4}-\d\d-\d\d", str(e.get("date", ""))):
+            out.append(f"{tag}: date {e.get('date')!r} is not YYYY-MM-DD")
+        if not isinstance(e.get("evidence"), str) or not e["evidence"].strip():
+            out.append(f"{tag}: no evidence line")
+        if "with" in e:
+            w = e["with"]
+            if not isinstance(w, list) or not all(isinstance(v, str) and QUAL_VALUE.fullmatch(v) for v in w):
+                out.append(f"{tag}: with is not a list of values (1 to 256 bytes of A-Z a-z 0-9 . _ - : /)")
+            elif not w:
+                out.append(f"{tag}: an empty with (leave the key out)")
+            elif w != sorted(set(w)):
+                out.append(f"{tag}: with is not sorted, or names a value twice")
+        if not caps.asked(name):
+            out.append(f"{tag}: not asked for in Kiln's code (no \"qualified/{name}\" outside tests: a typo?)")
+    return out
+
+
+def qualified_twice(text):
+    """[problem] for a record's text that gives a "qualified" name, or "qualified" itself, twice: json keeps the last,
+    the core qualifies none of them (native/core/src/config.cpp build_qualifications)."""
+    twice = {}
+
+    def hook(pairs):
+        d = dict(pairs)
+        if len(d) != len(pairs):
+            seen = set()
+            twice[id(d)] = sorted({k for k, _v in pairs if k in seen or seen.add(k)})
+        return d
+
+    rec = json.loads(text, object_pairs_hook=hook)
+    if not isinstance(rec, dict):
+        return []
+    out = ["qualified is given twice"] if "qualified" in twice.get(id(rec), []) else []
+    q = rec.get("qualified")
+    return out + [f"qualified {n}: given twice" for n in twice.get(id(q), [])]
+
+
+def qualified_text(qualified):
+    """'2 qualified (markers.map_pair, tools.carve)', '' for none."""
+    names = sorted(qualified or {}) if isinstance(qualified, dict) else []
+    return f"{len(names)} qualified ({', '.join(names)})" if names else ""
+
+
+def with_qualified(rec, qualified):
+    """`rec` with "qualified" right after "holds" (or "note"), sorted by name, or without the key when there is none."""
+    after = "holds" if "holds" in rec else "note"
+    out = {}
+    for k, v in rec.items():
+        if k == "qualified":
+            continue
+        out[k] = v
+        if k == after and qualified:
+            out["qualified"] = {n: qualified[n] for n in sorted(qualified)}
+    if qualified and "qualified" not in out:
+        out["qualified"] = {n: qualified[n] for n in sorted(qualified)}
+    return out
+
+
+def main_qualify(argv):
+    ap = argparse.ArgumentParser(
+        prog="build_record.py qualify",
+        description="add, replace or drop what a build record qualifies on its exe (docs/kiln/sigport.md "
+                    "\"Qualified on this build\"); no exe needed, the record names it")
+    ap.add_argument("side", choices=["server", "client"])
+    ap.add_argument("sha256", help="the exe's sha256 (the record's file name)")
+    ap.add_argument("name", nargs="?", help="what is qualified: the name its service asks for (\"qualified/NAME\")")
+    ap.add_argument("--level", help="static, lab or seen: what the qualification rests on")
+    ap.add_argument("--date", help="YYYY-MM-DD of that run (default today)")
+    ap.add_argument("--evidence", help="one line: what was measured or run on this exe, and what it showed")
+    ap.add_argument("--with", dest="values", action="append", default=[], metavar="VALUE",
+                    help="a value it holds with (a peer build and a digest, <a>/<b>); repeat")
+    ap.add_argument("--drop", action="append", default=[], metavar="NAME", help="drop an entry; repeat")
+    ap.add_argument("--builds", default=str(BUILDS), help=argparse.SUPPRESS)
+    ap.add_argument("--symbols", default=str(SYMBOLS), help=argparse.SUPPRESS)
+    ap.add_argument("--capability-root", action="append", help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    path = record_path(a.side, a.sha256, a.builds)
+    if not path.is_file():
+        ap.error(f"no record {path}")
+    rec = json.loads(path.read_text())
+    qualified = dict(rec.get("qualified") or {})
+    lines = []
+    if not a.name and not a.drop:
+        ap.error("give a name or --drop NAME")
+    if a.name:
+        caps = CapabilityNames(a.capability_root)
+        if not QUAL_NAME.fullmatch(a.name):
+            ap.error(f"{a.name}: no qualification name (1 to 96 bytes of A-Z a-z 0-9 . _ -)")
+        if not caps.asked(a.name):
+            ap.error(f"{a.name}: not asked for in Kiln's code (no \"qualified/{a.name}\" outside tests: a typo?)")
+        if a.level not in LEVELS:
+            ap.error(f"--level {a.level}: one of {', '.join(LEVELS)}")
+        if not (a.evidence or "").strip():
+            ap.error("--evidence: one line saying what was measured or run on this exe")
+        date = a.date or today()
+        if not re.fullmatch(r"\d{4}-\d\d-\d\d", date):
+            ap.error(f"--date {date}: not YYYY-MM-DD")
+        for v in a.values:
+            if not QUAL_VALUE.fullmatch(v):
+                ap.error(f"--with {v}: not a value (1 to 256 bytes of A-Z a-z 0-9 . _ - : /)")
+        if len(set(a.values)) != len(a.values):
+            ap.error("--with: a value given twice")
+        if a.name in a.drop:
+            ap.error(f"{a.name}: both qualified and dropped in one call")
+        entry = {"level": a.level, "date": date, "evidence": a.evidence.strip()}
+        if a.values:
+            entry["with"] = sorted(a.values)
+        lines.append(f"{'replace ' if a.name in qualified else 'qualify '} {a.name} ({a.level})"
+                     + (f" with {len(a.values)} value(s)" if a.values else ""))
+        qualified[a.name] = entry
+    for name in a.drop:
+        if name not in qualified:
+            ap.error(f"--drop: {name} is not qualified on this record")
+        del qualified[name]
+        lines.append(f"drop     {name}")
+    rec = with_qualified(rec, qualified)
+    write(path, rec)
+    for ln in lines:
+        print(ln)
+    print(f"{path}: {qualified_text(rec.get('qualified')) or 'nothing qualified'}")
+    return 0
+
+
 # ---- check ----
 
 def newest(records):
@@ -726,19 +893,24 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
             lines.append(f"FAIL {side}: no build record in {Path(builds_dir) / side}")
             ok = False
             continue
-        recs = [(p, json.loads(p.read_text())) for p in files]
+        texts = {p: p.read_text() for p in files}
+        recs = [(p, json.loads(texts[p])) for p in files]
         top_path, top = newest(recs)
         features = holdable_features(side, symbols_dir) if any("holds" in r for _p, r in recs) else set()
         for p, r in recs:
             if p != top_path:
-                # the core applies the holds of whichever record matches the running exe: every record's are checked
+                # the core applies the holds and the qualifications of whichever record matches the running exe: every
+                # record's are checked
                 hp = hold_problems(r["holds"], features, caps) if "holds" in r else []
+                hp += qualified_problems(r["qualified"], caps) + qualified_twice(texts[p]) if "qualified" in r else []
                 lines.append(f"{'FAIL' if hp else '    '} {side} {p.stem[:8]}… (steam build {r.get('steam_build', '?')}): "
-                             f"superseded by {top_path.stem[:8]}…, not checked" + ("; its holds are" if hp else ""))
+                             f"superseded by {top_path.stem[:8]}…, not checked"
+                             + ("; its holds and qualifications are" if hp else ""))
                 lines += [f"  {x}" for x in hp]
                 ok = ok and not hp
         tag = f"{side} {top_path.stem[:8]}… (steam build {top.get('steam_build', '?')})"
         bad = hold_problems(top["holds"], features, caps) if "holds" in top else []
+        bad += qualified_problems(top["qualified"], caps) + qualified_twice(texts[top_path]) if "qualified" in top else []
         if top.get("record") != RECORD:
             bad.append(f"record format {top.get('record', 1)}, not {RECORD}: run build_record.py {side} <exe> --refresh")
         declarer, captured = declared_split(side, symbols_dir)
@@ -779,20 +951,24 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
             ok = False
             lines.append(f"FAIL {tag}: {counts}; levels {lv or '-'}")
             lines += [f"  {b}" for b in bad + must]
-            if any(not b.startswith(("hold", "holds")) for b in bad):
+            if any(not b.startswith(("hold", "holds", "qualified")) for b in bad):
                 lines.append(f"  fix: python3 tools/sigport/build_record.py {side} <exe> --refresh")
             if any(b.startswith(("hold", "holds")) for b in bad):
                 lines.append(f"  fix: python3 tools/sigport/build_record.py {side} <exe> --refresh --hold/--unhold "
                              "(docs/kiln/sigport.md \"Holds\")")
+            if any(b.startswith("qualified") for b in bad):
+                lines.append(f"  fix: python3 tools/sigport/build_record.py qualify {side} <sha256> NAME ... / --drop NAME "
+                             "(docs/kiln/sigport.md \"Qualified on this build\")")
             if must:
                 lines.append("  fix: a must-port name (tools/sigport/must_port.json) must stay declared and resolve: port its "
                              "pattern to this build (tools/sigport/port.py), then refresh the record")
         else:
             n = len(must_port.for_side(entries, side))
             ht = hold_text(top.get("holds"))
+            qt = qualified_text(top.get("qualified"))
             lines.append(f"ok   {tag}: {counts}; each once, levels {lv}; {n - len(must_warn)} of {n} must-port name(s) resolved"
                          + (f", {len(must_warn)} warn-level one(s) not (a warning, not a failure)" if must_warn else "")
-                         + (f"; {ht}" if ht else ""))
+                         + (f"; {ht}" if ht else "") + (f"; {qt}" if qt else ""))
         # a warn-level must-port name that is dropped or unresolved: said, never a failure
         lines += [f"  warning: {w}" for w in must_warn]
     return ok, lines
@@ -812,7 +988,8 @@ def summary(rec, symbols_dir=SYMBOLS):
             f"{len(rec['features']) - len(off)}/{len(rec['features'])} features on (off: {', '.join(off) or '-'}); "
             "declared " + ", ".join(count_text(declarer, captured, s) for s in SECTIONS) +
             "; levels " + ", ".join(f"{k} {lv[k]}" for k in NAME_LEVELS if k in lv) + f"; verified={rec['verified']}"
-            + (f"; {hold_text(rec.get('holds'))}" if hold_text(rec.get("holds")) else ""))
+            + (f"; {hold_text(rec.get('holds'))}" if hold_text(rec.get("holds")) else "")
+            + (f"; {qualified_text(rec.get('qualified'))}" if qualified_text(rec.get("qualified")) else ""))
 
 
 def record_path(side, sha, builds_dir=BUILDS):
@@ -900,11 +1077,12 @@ def main_carry(argv):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    sub = {"check": main_check, "apply": main_apply, "collect": main_collect, "carry": main_carry}
+    sub = {"check": main_check, "apply": main_apply, "collect": main_collect, "carry": main_carry, "qualify": main_qualify}
     if argv and argv[0] in sub:
         return sub[argv[0]](argv[1:])
     ap = argparse.ArgumentParser(
-        epilog="other commands: check [side...], collect <server dir> ..., apply <result.json>..., carry <old record> ...")
+        epilog="other commands: check [side...], collect <server dir> ..., apply <result.json>..., carry <old record> ..., "
+               "qualify <side> <sha256> NAME --level L --evidence E [--with V] | --drop NAME")
     ap.add_argument("side", choices=["server", "client"])
     ap.add_argument("exe")
     ap.add_argument("--steam-build", type=int)
@@ -986,6 +1164,8 @@ def main(argv=None):
         ap.error(f"{out} holds lab or seen levels: use --refresh (a new record would drop them)")
     if out.is_file() and json.loads(out.read_text()).get("holds"):
         ap.error(f"{out} has holds: use --refresh (a new record would drop them and turn those features on)")
+    if out.is_file() and json.loads(out.read_text()).get("qualified"):
+        ap.error(f"{out} has qualified entries: use --refresh (a new record would drop them and turn those off)")
     holds_of({})  # a bad --hold stops here, before anything is written
     rec, hold_lines = holds_of(fresh(a.side, a.exe, a.steam_build, a.svn, a.verified, a.note, a.symbols))
     for ln in hold_lines:

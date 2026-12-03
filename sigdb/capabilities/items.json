@@ -2655,8 +2655,7 @@
           "kiln.hooks"
         ],
         "literals": [
-          "native/services/items/wear.h:83 kApproved: exe SHA-256 list (server 26430253, client 26430625, server 27054986) gates the row",
-          "native/services/items/wear.h:116 spawn iterator 0x218, ItemState slot +0x1f0, frame slots 0x390 / 0x458 (iterator +0x110 / +0x1d8), usedItem entity +0x3c, storage kind +8",
+          "native/services/items/wear.h:102 spawn iterator 0x218, ItemState slot +0x1f0, frame slots 0x390 / 0x458 (iterator +0x110 / +0x1d8), usedItem entity +0x3c, storage kind +8",
           "native/services/items/wear.h:51 kAttrDurability 0xed71dc01",
           "native/services/items/wear.h:54 Durability 16 bytes, ItemState 20 bytes, ItemState.itemId +8",
           "native/services/items/wear.h:55 kHitIterator 0x50"
@@ -2699,8 +2698,7 @@
           ],
           "literals": [
             "native/services/items/wear.h:55 kHitIterator 0x50",
-            "native/services/items/wear.h:54 Durability/ItemState sizes, ItemState.itemId +8",
-            "native/services/items/wear.h:83 approved exe SHA-256 list"
+            "native/services/items/wear.h:54 Durability/ItemState sizes, ItemState.itemId +8"
           ],
           "at": "native/services/items/toolwear.cpp:127-137"
         },
@@ -2721,10 +2719,9 @@
             "items/spawn.itemstate_slot"
           ],
           "literals": [
-            "native/services/items/wear.h:116 the approved spawn frame (0x218, +0x1f0, 0x390, 0x458, +0x3c)",
+            "native/services/items/wear.h:102 check_constants: the qualified spawn frame (0x218, +0x1f0, 0x390, 0x458, +0x3c)",
             "native/services/items/toolwear.h:331 ActionSequence triggerContext.actorEntityId +0x10",
-            "native/services/items/toolwear.h:328 the fifth argument at [rsp+0x20]",
-            "native/services/items/wear.h:83 approved exe SHA-256 list"
+            "native/services/items/toolwear.h:328 the fifth argument at [rsp+0x20]"
           ],
           "at": "native/services/items/toolwear.cpp:139-145"
         }
@@ -2735,12 +2732,12 @@
       ],
       "evidence": [
         "native/services/items/wear.cpp:48-104",
-        "native/services/items/wear.h:76-126",
+        "native/services/items/wear.h:76-112",
         "native/services/items/toolwear.cpp:125-160",
         "native/services/items/toolwear.cpp:229-243"
       ],
       "confidence": "checked",
-      "note": "the approved-build list is an exe SHA-256 list compiled in (wear.h:83): a new build stays off until a lab approves its frames, whatever sigdb resolves. Sides: sigdb declares it server-only, though kApproved also names client 26430625."
+      "note": "on only where the running exe's build record qualifies items.tool_wear_debit (KilnApi.feature(\"qualified/items.tool_wear_debit\"), wear.h:80; before 0.2.0-dev.32.14 an exe SHA-256 list compiled in): a new build stays off until a lab checks its frames and its record qualifies it, whatever sigdb resolves. Sides: sigdb declares it server-only, though client 26430625's record also qualifies it."
     },
     "items.transaction": {
       "kind": "sigdb-feature",
@@ -3032,7 +3029,7 @@
             "items/WearDelta"
           ],
           "literals": [
-            "native/services/items/wear.h:83 approved exe SHA-256 list"
+            "native/services/items/wear.h:102 check_constants: the qualified spawn frame (0x218, +0x1f0, 0x390, 0x458, +0x3c)"
           ],
           "at": "native/services/items/toolwear_table.cpp:318-340"
         }
@@ -3367,7 +3364,7 @@
             "items/WearDelta"
           ],
           "literals": [
-            "native/services/items/wear.h:83 approved exe SHA-256 list"
+            "native/services/items/wear.h:102 check_constants: the qualified spawn frame (0x218, +0x1f0, 0x390, 0x458, +0x3c)"
           ],
           "at": "native/services/items/toolwear_table.cpp:84-100"
         }

@@ -2096,9 +2096,176 @@ void record_holds(const std::filesystem::path& dir) {
     t_paths.sigdb.clear();
 }
 
+// The build record's "qualified" (config.h build_qualifications, docs/kiln/sigport.md "Qualified on this build", since
+// 0.2.0-dev.32.14): what Kiln qualified on that exe, by name, as data instead of a list of exe hashes in a service.
+// Read whatever "verified" says; what is not as written qualifies nothing (the safe side), with a warning.
+void record_qualifications(const std::filesystem::path& dir, const std::filesystem::path& repo_sigdb) {
+    const std::string sha(64, 'a');
+    t_paths.sigdb = dir / "qualified-sigdb";
+    std::filesystem::create_directories(t_paths.sigdb / "builds" / "server");
+    std::filesystem::create_directories(t_paths.sigdb / "builds" / "client");
+    const auto record = t_paths.sigdb / "builds" / "server" / (sha + ".json");
+    const auto put = [&](const std::filesystem::path& file, const std::string& side, const std::string& qualified,
+                         bool verified = true) {
+        const std::string text = R"({"sha256":")" + sha + R"(","side":")" + side + R"(","record":2,"verified":)" +
+                                 (verified ? "true" : "false") + R"(,"note":"lab-verified on this exe")" +
+                                 (qualified.empty() ? std::string() : ",\"qualified\":" + qualified) + "}";
+        write(file, text.c_str());
+    };
+    const std::string pair = std::string(64, 'c') + "/" + std::string(64, 'd');
+    put(record, "server",
+        R"({"build.filtered_terrain":{"level":"lab","date":"2026-11-11","evidence":"measured on this exe"},)"
+        R"("markers.map_pair":{"level":"static","date":"2026-12-03","evidence":"its client's catalog","with":[")" + pair +
+            R"(","c2/d1"]}})");
+    std::string note;
+    CHECK(kiln::build_verified(KILN_SIDE_SERVER, sha, &note) && note == "lab-verified on this exe",
+          "qualified: the verified reader (all an older core reads) still says verified, with the note (%s)", note.c_str());
+    clear_log();
+    auto q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    CHECK(q.size() == 2 && q[0].name == "build.filtered_terrain" && q[0].level == "lab" && q[0].with.empty() &&
+              q[1].name == "markers.map_pair" && q[1].level == "static" && q[1].with.size() == 2 && q[1].with[0] == pair &&
+              q[1].with[1] == "c2/d1" && !logged("qualified"),
+          "qualified: the record's entries, by name, each with its level and values (%zu)", q.size());
+    // under policy any an unverified record qualifies the same: the services that need a verified build ask for it
+    put(record, "server", R"({"tools.presentation":{"level":"static","date":"2026-12-03","evidence":"e"}})", false);
+    q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    CHECK(q.size() == 1 && q[0].name == "tools.presentation", "qualified: read whatever \"verified\" says");
+    // the safe side: what is not as written qualifies nothing, one warning per entry; the others stay
+    put(record, "server",
+        R"({"ok.name":{"level":"seen","date":"2026-12-03","evidence":"e"},)"
+        R"("bad.level":{"level":"great","date":"2026-12-03","evidence":"e"},)"
+        R"("no.level":{"date":"2026-12-03","evidence":"e"},)"
+        R"("bad.with":{"level":"lab","with":"c2/d1"},)"
+        R"("bad.value":{"level":"lab","with":["c2/d1",7]},)"
+        R"("empty.value":{"level":"lab","with":[""]},)"
+        R"("slash/name":{"level":"lab"},)"
+        R"("bare.level":"lab",)"
+        R"("":{"level":"lab"}})");
+    clear_log();
+    q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    CHECK(q.size() == 1 && q[0].name == "ok.name" && q[0].level == "seen",
+          "qualified: an entry that is not as written qualifies nothing; a good one still does (%zu)", q.size());
+    size_t n = 0;
+    CHECK(logged("qualifies nothing", &n) && n == 8 && logged("bad.level") && logged("bad.value") && logged("slash/name"),
+          "qualified: each such entry is one kiln.log warning naming it (%zu)", n);
+    // a name given twice (JSON would keep the last) is ambiguous: neither qualifies, one warning; the others still do
+    put(record, "server",
+        R"({"twice.name":{"level":"lab","date":"2026-12-03","evidence":"e"},)"
+        R"("ok.name":{"level":"seen","date":"2026-12-03","evidence":"e"},)"
+        R"("twice.name":{"level":"static","date":"2026-12-03","evidence":"e"}})");
+    clear_log();
+    q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    n = 0;
+    CHECK(q.size() == 1 && q[0].name == "ok.name" && logged("given twice", &n) && n == 1 && logged("twice.name"),
+          "qualified: a name given twice qualifies nothing, one warning; the others still do (%zu, %zu)", q.size(), n);
+    // "qualified" itself given twice: nothing at all
+    write(record, (R"({"sha256":")" + sha + R"(","side":"server","qualified":{"ok.name":{"level":"lab"}},)"
+                   R"("qualified":{"other.name":{"level":"lab"}}})").c_str());
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("gives \"qualified\" twice"),
+          "qualified: a record that gives \"qualified\" twice qualifies nothing, with a warning");
+    // the same names elsewhere in the record (another section's keys, an entry's own) are no duplicates
+    write(record, (R"({"sha256":")" + sha + R"(","side":"server","features":{"ok.name":true},)"
+                   R"("qualified":{"ok.name":{"level":"lab","with":["a/b"]},"level":{"level":"lab"}}})").c_str());
+    clear_log();
+    q = kiln::build_qualifications(KILN_SIDE_SERVER, sha);
+    CHECK(q.size() == 2 && !logged("twice"), "qualified: a name used in another section is no duplicate (%zu)", q.size());
+    put(record, "server", R"([{"name":"ok.name","level":"lab"}])");
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("not an object"),
+          "qualified: a \"qualified\" that is not an object qualifies nothing, with a warning");
+    put(record, "server", "");
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && !logged("qualif"),
+          "qualified: a record without it qualifies nothing, silently");
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, std::string(64, 'b')).empty() && !logged("qualif"),
+          "qualified: no record for the exe qualifies nothing, silently");
+    put(record, "client", R"({"ok.name":{"level":"lab"}})");
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("other side"),
+          "qualified: a record for the other side qualifies nothing, with a warning");
+    write(record, R"({"sha256":"bbbb","side":"server","qualified":{"ok.name":{"level":"lab"}}})");
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("another exe"),
+          "qualified: a record naming another exe qualifies nothing, with a warning");
+    write(record, "{ not json");
+    clear_log();
+    CHECK(kiln::build_qualifications(KILN_SIDE_SERVER, sha).empty() && logged("unreadable"),
+          "qualified: an unreadable record qualifies nothing, with a warning");
+    put(t_paths.sigdb / "builds" / "client" / (sha + ".json"), "client", R"({"npcspeech.close":{"level":"lab"}})");
+    q = kiln::build_qualifications(KILN_SIDE_CLIENT, sha);
+    CHECK(q.size() == 1 && q[0].name == "npcspeech.close", "qualified: a client reads its own record's");
+    std::filesystem::remove_all(t_paths.sigdb);
+
+    // The repository's records: the seven exact-build lists of 0.2.0-dev.32.13 (terrain carve, tool presentation, tool
+    // wear, the markers' build pairs, SET's tested builds and catalog targets, npcspeech's close, dllmod's binding) moved
+    // into them. Each build qualifies exactly what its list named, and each markers pair is the (client exe, catalog)
+    // a list row paired with it; a build no list named qualifies none of these names.
+    if (repo_sigdb.empty()) return;
+    t_paths.sigdb = repo_sigdb;
+    const std::string s26430253 = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+                      s27054986 = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+                      s27094742 = "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+                      c26430625 = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+                      c27054636 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+                      c27063612 = "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+                      c27093864 = "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+                      catalog = "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9";
+    static const char* const names[] = {"build.filtered_terrain", "tools.presentation", "items.tool_wear_debit",
+                                        "markers.map_pair",      "set.game_build",     "set.combat_xp",
+                                        "set.hit",               "npcspeech.close",    "dllmod.binding"};
+    struct Want {
+        uint32_t side;
+        std::string sha;
+        std::set<std::string> on;
+        std::vector<std::string> pairs;  // markers.map_pair's "with"
+    };
+    const std::set<std::string> server_on = {"build.filtered_terrain", "tools.presentation", "items.tool_wear_debit",
+                                             "markers.map_pair", "set.game_build", "set.combat_xp"};
+    const std::vector<std::string> new_clients = {c27054636 + "/" + catalog, c27063612 + "/" + catalog,
+                                                  c27093864 + "/" + catalog};
+    const std::vector<Want> want = {
+        {KILN_SIDE_SERVER, s26430253, server_on, {c26430625 + "/" + catalog}},
+        {KILN_SIDE_SERVER, s27054986, server_on, new_clients},
+        {KILN_SIDE_SERVER, s27094742, server_on, new_clients},
+        {KILN_SIDE_CLIENT, c26430625,
+         {"build.filtered_terrain", "tools.presentation", "items.tool_wear_debit", "markers.map_pair", "set.game_build",
+          "set.combat_xp", "set.hit", "npcspeech.close", "dllmod.binding"},
+         {c26430625 + "/" + catalog}},
+        {KILN_SIDE_CLIENT, c27054636, {"markers.map_pair"}, {c27054636 + "/" + catalog}},
+        {KILN_SIDE_CLIENT, c27063612, {"markers.map_pair"}, {c27063612 + "/" + catalog}},
+        {KILN_SIDE_CLIENT, c27093864, {"markers.map_pair"}, {c27093864 + "/" + catalog}},
+    };
+    for (const Want& w : want) {
+        clear_log();
+        const auto got = kiln::build_qualifications(w.side, w.sha);
+        sigdb::set_qualifications(got);
+        for (const char* name : names) {
+            const bool on = w.on.count(name) > 0;
+            CHECK(sigdb::feature(std::string("qualified/") + name) == on, "repo records: %s %.8s: %s is %s as its list had it",
+                  w.side == KILN_SIDE_CLIENT ? "client" : "server", w.sha.c_str(), name, on ? "on" : "off");
+        }
+        std::vector<std::string> with;
+        for (const auto& b : got)
+            if (b.name == "markers.map_pair") with = b.with;
+        // as sets: build_record.py writes the values sorted, the list had its own row order
+        std::set<std::string> with_set(with.begin(), with.end()), want_set(w.pairs.begin(), w.pairs.end());
+        CHECK(with.size() == w.pairs.size() && with_set == want_set,
+              "repo records: %.8s pairs with exactly its list's (client exe, catalog) rows (%zu)", w.sha.c_str(), with.size());
+        for (const std::string& p : w.pairs)
+            CHECK(sigdb::feature("qualified/markers.map_pair/" + p), "repo records: %.8s answers its pair %.8s", w.sha.c_str(),
+                  p.c_str());
+        CHECK(!logged("qualifies nothing") && !logged("unreadable"), "repo records: %.8s reads without a warning",
+              w.sha.c_str());
+    }
+    sigdb::set_qualifications({});
+    t_paths.sigdb.clear();
+}
+
 int main(int argc, char** argv) {
-    if (argc != 2) return 2;
+    if (argc != 2 && argc != 3) return 2;
     const std::filesystem::path dir = argv[1];
+    const std::filesystem::path repo_sigdb = argc == 3 ? argv[2] : "";  // the repository's sigdb/ (its build records)
     static const kiln::gates::Gate empty_gates[] = {{nullptr, nullptr, 0}};
     kiln::gates::use_list_for_tests(empty_gates);  // the registry tests below supply their own rows
     rules();
@@ -2108,6 +2275,7 @@ int main(int argc, char** argv) {
     fragment_rows(dir);
     client_gate(dir);
     record_holds(dir);
+    record_qualifications(dir, repo_sigdb);
     client_gate_threads();
     client_preview(dir);
     build_policy_config(dir);

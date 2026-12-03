@@ -215,6 +215,67 @@ not held and qualified (an older core knows no such name and answers off). A new
 and checked by the feature's own `*_sigdb_test.py` against that exe; nothing is compiled in. The older one-build form
 (`"exe_sha256"` without values) still qualifies its exe.
 
+## Qualified on this build
+Since 0.2.0-dev.32.14 a build record may say what Kiln **qualified** on that exe beyond its names resolving: a layout
+read off it, frame descriptions checked in a lab, a pairing with a peer build. It is the other half of the holds: a hold
+keeps something off where it resolves; a qualification is the per-build "yes" a service needs before it turns something
+on. Before, seven services kept their own list of exe hashes or link stamps in code; they are now these entries, so a
+new game build needs record entries for them and no code change:
+
+| Name | Service | What the entry says | Before 0.2.0-dev.32.14 |
+|---|---|---|---|
+| `build.filtered_terrain` | kiln.tools terrain carve | the carve kernel, dispatch and building removal were read on this exe | `terrain_carve.cpp` exact_build |
+| `tools.presentation` | kiln.tools presentation hooks | the hooked functions (a server: the material lookup only) were read on this exe | `presentation.cpp` hash compares |
+| `items.tool_wear_debit` | kiln.toolwear | the debit's producer frames hold on this exe | `wear.h` kApproved |
+| `npcspeech.close` | kiln.npcspeech | the close path was measured on this exe | `npcspeech.cpp` kCloseMeasuredClient |
+| `markers.map_pair` | kiln.markers | with `"<client exe sha256>/<catalog sha256>"` values: the client builds and icon catalog this exe pairs with for the native map (a client: itself) | `markers/catalog.cpp` kPairs |
+| `set.game_build`, `set.combat_xp`, `set.hit` | kiln-set | Features().game_build, and the catalog targets checked on this exe | `set/src/game.h` kTestedBuilds, `contracts.cpp` link stamps |
+| `dllmod.binding` | kiln-dllmod | with the binding's name (`"26430625"`): which compiled binding holds on this exe | `dllmod/src/package.h` exe SHA |
+
+```json
+"qualified": {
+  "items.tool_wear_debit": {"level": "lab", "date": "2026-12-01", "evidence": "lab dev32-gurp-wear: toolwear-test 12 PASS 0 FAIL"},
+  "markers.map_pair": {"level": "static", "date": "2026-12-03", "evidence": "...",
+                       "with": ["9dc2f50d…/a9d93909…", "20f1d447…/a9d93909…"]}
+}
+```
+
+- An object keyed by name (`[A-Za-z0-9._-]`, at most 96 bytes, never a `/`), each entry `level` (`static`, `lab` or
+  `seen`, as for names: `sigdb/builds/README.md`), `date`, a one-line `evidence`, and optionally `with`: the values it
+  holds with (1 to 256 bytes of `A-Z a-z 0-9 . _ - : /`). Sorted by name, right after `holds` (or `note`). Absent: none.
+- The core reads it at boot under every policy, verified record or not (like the holds; a service that also needs a
+  verified build asks for that itself), and answers through `KilnApi.feature`:
+  - `"qualified/<name>"`: for a sigdb feature, on, not held, and qualified here (this record, or its definition's
+    measured-build qualification above; where the definition lists this exe, the values it measured still have to
+    hold, whatever the record says); for a name that is no feature (a service's own), the record lists it;
+  - `"qualified/<name>/<value>"`: the same, and `<value>` is exactly one of the entry's `with` values (a definition's
+    qualification has none).
+  The record never turns anything on by itself: the service still checks its own symbols, bytes and policy, and a hold
+  still wins. `sigdb-report.json` lists the entries under `qualified`; kiln.log has one `build record: qualified on
+  this game build: ...` line.
+- Fail closed, the safe side as for holds: an entry with a bad name, level or `with`, or a name given twice, qualifies
+  nothing (a kiln.log warning naming it; the others still count); a `qualified` that is not an object or is given
+  twice, or a record that is unreadable or for another exe or side, qualifies nothing (a warning). No record: nothing
+  qualified, so on a game build Kiln has not seen every one of these services stays off with its reason ("this build's
+  record does not qualify ...").
+- **Older cores** (0.2.0-dev.32.13 and before) do not read the key and answer `qualified/<name>` off for a name that is
+  no feature; their services still carry their own lists. A record and its core ship together.
+
+```sh
+python3 tools/sigport/build_record.py qualify server <sha256> items.tool_wear_debit --level lab --date 2026-12-03 \
+    --evidence "lab dev32-gu2709-wear: toolwear-test 12 PASS 0 FAIL"
+python3 tools/sigport/build_record.py qualify client <sha256> markers.map_pair --with <client sha256>/<catalog sha256> \
+    --level static --evidence "..."            # repeat --with; an entry is replaced whole, so repeat the values it kept
+python3 tools/sigport/build_record.py qualify server <sha256> --drop set.combat_xp
+python3 tools/sigport/build_record.py check   # validates every record's "qualified"
+```
+
+`qualify` works on an existing record (no exe needed: the record names it), refuses a name no Kiln code asks for (no
+`"qualified/<name>"` literal outside tests: a typo), and keeps everything else of the record as it is; `--refresh`
+keeps the entries. `check` refuses what the core would ignore. Where each service's entry comes from (which test or
+lab) is in its own doc; `native/core/tests/caps_test.cpp` pins what the repository's records qualify (the move kept
+every recorded exe's on/off state: the 0.2.0-dev.32.14 release notes).
+
 ## How it works
 ### 1. Function features (`exeinfo.py`, cached per exe sha in `~/.cache/kiln/sigport/`)
 Functions from `.pdata` with chained unwind entries folded into their primary function, plus leaf functions found as

@@ -1634,7 +1634,7 @@
       "evidence": [
         "native/core/src/tasks_host.h:37-61",
         "native/core/src/services/tasks.cpp:236-260",
-        "native/core/src/api.cpp:354"
+        "native/core/src/api.cpp:356"
       ],
       "confidence": "checked",
       "note": "the managed host's lease/hop table over the same pool (tick hops, menu frame); no game memory of its own"

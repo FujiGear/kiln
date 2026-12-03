@@ -8,6 +8,43 @@
   "svn": 1313305,
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-12-01 (dev32; a coordinator-approved human mark): gu-final gate round 3 (Kiln f89bdd8, policy any) GREEN against a 26430253 baseline; then gu-recheck after gu-gems and gu-engine merged: Kiln 0.2.0-dev+20261201.028a1ad built from dev32/gu-27054986 (all 55 build stamps equal; bundled ShroudForge kiln.3075807 with this exe's profile), policy verified-only, the lab base save: the gate's 11 self-test mods GREEN with PASS/FAIL counts and masked FAIL lines identical to the 26430253 baseline (the lab world's usual: world 2, chat 2, items 2, gameplay 1, combat 1, spawn 1, content 1; registry proof 4 PASS; the first run missed settings-test's real-time daytime.speed window once, the second run was identical), the core resolved 923/924 symbols and 970/970 constants, SimStep hooked; gemforge-chest-test 52/0 and gems-forge-test 42/0 as on 26430253; kiln.engine selects enshrouded-server-27054986 and ShroudForge reads ecs::GameSettings and 97 Health entities through it; gems.craft, gems.payers, gems.sources, items.pide_options, gems.sockets, items.give_equip and content.level_guard available. Still off on this exe, each with a reason: tools.actions (add, remove) and tools.build_area (TerraformImpact's entry changed, the tools impact binding is not re-qualified); Gate ai.target writes and holds, CreatureRef.PreferTarget and the shelter's aggro clear (DynamicAggro is 0xaf0 bytes, kiln.world's ai.target codec checks 0xb20); kiln-set's SET catalog target combat_xp and Features().game_build (link time stamp 1796113531 is not in its tested builds); the markers catalog's map pair pending client 27054636; fishingDifficulty, removed by the game (setting and difficultyPresets row).",
+  "qualified": {
+    "build.filtered_terrain": {
+      "level": "static",
+      "date": "2026-12-01",
+      "evidence": "kernel and dispatch 26430253's code but for addresses, RemoveBuildingVoxels differs only in its operation's own offsets (never read), prologues byte-equal, report constants equal (29949d7f)"
+    },
+    "items.tool_wear_debit": {
+      "level": "lab",
+      "date": "2026-12-01",
+      "evidence": "frames read again statically, then lab dev32-gurp-wear: toolwear-test 12 PASS 0 FAIL, native owner included (b4ea9e1f)"
+    },
+    "markers.map_pair": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "pairs with that game build's clients 27054636, 27063612 and 27093864 and their catalog (each read with tests/catalog_offline.cpp)",
+      "with": [
+        "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9",
+        "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9",
+        "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
+      ]
+    },
+    "set.combat_xp": {
+      "level": "lab",
+      "date": "2026-12-01",
+      "evidence": "unique pattern at 0x948570, anchors match; setxplab 29 PASS 0 FAIL (ae109692)"
+    },
+    "set.game_build": {
+      "level": "lab",
+      "date": "2026-12-01",
+      "evidence": "setxplab 29 PASS 0 FAIL (docs/kiln/set.md Lab tests; ae109692)"
+    },
+    "tools.presentation": {
+      "level": "static",
+      "date": "2026-12-01",
+      "evidence": "TerrainConfigLookup the same code as 26430253's but for addresses, one match at 0x9578c0 (29949d7f)"
+    }
+  },
   "declared": {
     "symbols": 1008,
     "constants": 1058,

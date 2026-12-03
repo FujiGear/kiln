@@ -4,6 +4,7 @@ repository's own records (a sigdb name added without a refresh turns this red).
 
     python3 -m unittest discover -s tools/sigport/tests -v
 """
+import contextlib
 import copy
 import io
 import json
@@ -456,6 +457,172 @@ class Holds(Fixture):
         rc, out = self.check()
         self.assertEqual(rc, 1, out)
         self.assertIn("hold feature gone.feature: no feature of this side", out)
+
+
+class Qualified(Fixture):
+    """The record's "qualified" (docs/kiln/sigport.md "Qualified on this build", since 0.2.0-dev.32.14): what Kiln
+    qualified on this exe by name, as data instead of an exe-hash list in a service. Written by the qualify command (no
+    exe needed: the record names it), kept by every refresh, validated by check on every record."""
+
+    def setUp(self):
+        super().setUp()
+        # the code a qualification must be asked for in: KilnApi.feature("qualified/<name>"), or a "qualified/<name>/"
+        # prefix a service completes with a value; a test file or a doc does not count
+        self.src = self.d / "src"
+        (self.src / "services").mkdir(parents=True)
+        (self.src / "services" / "tools.cpp").write_text(
+            'api->feature(str("qualified/tools.carve")); api->feature(str("qualified/markers.map_pair/" + pair));\n'
+            'report("ai.target", ...);\n')
+        (self.src / "tests").mkdir()
+        (self.src / "tests" / "only_in_a_test.cpp").write_text('feature("qualified/test.only");\n')
+        (self.src / "doc.md").write_text("`qualified/doc.only`\n")
+        self.common += ["--capability-root", str(self.src)]
+
+    def qualify(self, *extra):
+        return run(["qualify", "server", self.sha] + self.common + list(extra))
+
+    def refused(self, argv):
+        before = self.path.read_text()
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            br.main(argv)
+        self.assertEqual(self.path.read_text(), before, "nothing is written")
+        return err.getvalue()
+
+    def check(self):
+        empty = self.d / "no-must-port.json"
+        empty.write_text(json.dumps({"format": 1, "names": []}))
+        return run(["check", "server", "--symbols", str(self.symbols), "--builds", str(self.builds),
+                    "--capability-root", str(self.src), "--must-port", str(empty)])
+
+    def edit(self, change):
+        rec = json.loads(self.path.read_text())
+        change(rec)
+        self.path.write_text(json.dumps(rec, indent=2) + "\n")
+
+    def new(self, *extra):
+        rec = self.new_record(*extra)
+        self.sha = rec["sha256"]
+        return rec
+
+    def test_qualify_adds_replaces_and_drops_entries(self):
+        self.new("--verified", "--note", "ran things", "--hold", "feature:thing=why")
+        pair = "c" * 64 + "/" + "d" * 64
+        rc, out = self.qualify("tools.carve", "--level", "lab", "--date", "2026-11-11", "--evidence", "measured here")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("qualify  tools.carve (lab)", out)
+        rc, out = self.qualify("markers.map_pair", "--level", "static", "--date", "2026-12-03", "--evidence", "its client",
+                               "--with", pair, "--with", "1" * 64 + "/" + "d" * 64)
+        self.assertEqual(rc, 0, out)
+        rec = json.loads(self.path.read_text())
+        self.assertEqual(list(rec["qualified"]), ["markers.map_pair", "tools.carve"], "sorted by name")
+        self.assertEqual(rec["qualified"]["tools.carve"], {"level": "lab", "date": "2026-11-11", "evidence": "measured here"})
+        self.assertEqual(rec["qualified"]["markers.map_pair"]["with"], ["1" * 64 + "/" + "d" * 64, pair], "values sorted")
+        keys = list(rec)
+        self.assertEqual(keys.index("qualified"), keys.index("holds") + 1, "right after the holds (after the note without)")
+        self.assertTrue(rec["verified"] and rec["note"] == "ran things", "nothing else changes")
+        rc, out = self.qualify("tools.carve", "--level", "static", "--date", "2026-12-03", "--evidence", "re-read")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("replace  tools.carve (static)", out)
+        self.assertEqual(json.loads(self.path.read_text())["qualified"]["tools.carve"]["level"], "static")
+        rc, out = self.qualify("--drop", "tools.carve", "--drop", "markers.map_pair")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("drop     tools.carve", out)
+        self.assertNotIn("qualified", json.loads(self.path.read_text()), "none left: no key (absent = none)")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_without_holds_it_sits_after_the_note(self):
+        self.new()
+        self.assertEqual(self.qualify("tools.carve", "--level", "lab", "--evidence", "e")[0], 0)
+        keys = list(json.loads(self.path.read_text()))
+        self.assertEqual(keys.index("qualified"), keys.index("note") + 1)
+
+    def test_refresh_and_apply_keep_them_and_a_plain_write_refuses(self):
+        self.new()
+        self.assertEqual(self.qualify("tools.carve", "--level", "lab", "--date", "2026-11-11", "--evidence", "e")[0], 0)
+        rc, out = run(["server", str(self.exe), "--refresh"] + self.common)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("1 qualified (tools.carve)", out)
+        self.assertEqual(json.loads(self.path.read_text())["qualified"]["tools.carve"]["evidence"], "e")
+        self.assertIn("has qualified entries", self.refused(["server", str(self.exe)] + self.common))
+        rec = json.loads(self.path.read_text())
+        self.assertEqual(self.apply(self.lab_result(rec, ["core"]))[0], 0)
+        self.assertIn("tools.carve", json.loads(self.path.read_text())["qualified"])
+
+    def test_bad_arguments_are_refused_and_nothing_is_written(self):
+        self.new()
+        q = ["qualify", "server", self.sha] + self.common
+        ok = ["--level", "lab", "--evidence", "e"]
+        self.assertIn("not asked for in Kiln's code", self.refused(q + ["test.only"] + ok))
+        self.assertIn("not asked for in Kiln's code", self.refused(q + ["doc.only"] + ok))
+        self.assertIn("not asked for in Kiln's code", self.refused(q + ["tools.carv"] + ok))
+        self.assertIn("no qualification name", self.refused(q + ["tools/carve"] + ok))
+        self.assertIn("--level", self.refused(q + ["tools.carve", "--level", "great", "--evidence", "e"]))
+        self.assertIn("--evidence", self.refused(q + ["tools.carve", "--level", "lab"]))
+        self.assertIn("--evidence", self.refused(q + ["tools.carve", "--level", "lab", "--evidence", " "]))
+        self.assertIn("--date", self.refused(q + ["tools.carve"] + ok + ["--date", "12/03/2026"]))
+        self.assertIn("not a value", self.refused(q + ["markers.map_pair"] + ok + ["--with", "a b"]))
+        self.assertIn("twice", self.refused(q + ["markers.map_pair"] + ok + ["--with", "a/b", "--with", "a/b"]))
+        self.assertIn("tools.carve is not qualified", self.refused(q + ["--drop", "tools.carve"]))
+        self.assertIn("a name or --drop", self.refused(q))
+        self.assertIn("no record", self.refused(["qualify", "server", "0" * 64] + self.common + ["tools.carve"] + ok))
+
+    def test_check_refuses_malformed_entries(self):
+        self.new()
+        good = {"level": "lab", "date": "2026-12-03", "evidence": "e"}
+        cases = [
+            ([], "qualified is not an object"),
+            ({"tools.carve": "lab"}, "qualified tools.carve: not an object"),
+            ({"tools/carve": good}, "qualified tools/carve: no qualification name"),
+            ({"tools.carv": good}, "qualified tools.carv: not asked for in Kiln's code"),
+            ({"tools.carve": dict(good, level="great")}, "qualified tools.carve: level 'great'"),
+            ({"tools.carve": dict(good, date="today")}, "qualified tools.carve: date 'today'"),
+            ({"tools.carve": dict(good, evidence=" ")}, "qualified tools.carve: no evidence"),
+            ({"tools.carve": dict(good, side="client")}, "qualified tools.carve: unknown key side"),
+            ({"markers.map_pair": dict(good, **{"with": "a/b"})}, "qualified markers.map_pair: with is not a list of values"),
+            ({"markers.map_pair": dict(good, **{"with": ["a b"]})}, "qualified markers.map_pair: with is not a list of values"),
+            ({"markers.map_pair": dict(good, **{"with": []})}, "qualified markers.map_pair: an empty with"),
+            ({"markers.map_pair": dict(good, **{"with": ["b/c", "a/b"]})}, "qualified markers.map_pair: with is not sorted"),
+            ({"markers.map_pair": dict(good, **{"with": ["a/b", "a/b"]})}, "qualified markers.map_pair: with is not sorted"),
+        ]
+        for qualified, line in cases:
+            with self.subTest(line=line):
+                self.edit(lambda r: r.__setitem__("qualified", qualified))
+                rc, out = self.check()
+                self.assertEqual(rc, 1, out)
+                self.assertIn(line, out)
+        self.edit(lambda r: r.__setitem__("qualified", {"tools.carve": good}))
+        rc, out = self.check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("1 qualified (tools.carve)", out)
+
+    def test_check_refuses_a_name_given_twice(self):
+        """json (here and in the core) keeps the last of a key given twice: the core qualifies neither, check says so."""
+        self.new()
+        text = self.path.read_text().rstrip().rstrip("}")
+        entry = '{"level": "lab", "date": "2026-12-03", "evidence": "e"}'
+        self.path.write_text(text + f', "qualified": {{"tools.carve": {entry}, "tools.carve": {entry}}}}}\n')
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("qualified tools.carve: given twice", out)
+        self.path.write_text(text + f', "qualified": {{"tools.carve": {entry}}}, "qualified": {{"tools.carve": {entry}}}}}\n')
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("qualified is given twice", out)
+        # a name that is also a key elsewhere (another section, an entry's own key) is no duplicate
+        self.path.write_text(text + f', "qualified": {{"tools.carve": {entry}}}}}\n')
+        self.assertEqual(self.check()[0], 0)
+
+    def test_check_validates_superseded_records_too(self):
+        """The core reads the "qualified" of whichever record matches the running exe, also an older build's."""
+        self.new()
+        old = self.builds / "server" / ("0" * 64 + ".json")
+        old.write_text(json.dumps({"sha256": "0" * 64, "steam_build": 5, "verified": True, "note": "",
+                                   "qualified": {"tools.carv": {"level": "lab", "date": "2026-12-03", "evidence": "e"}},
+                                   "features": {}, "symbols": {}, "constants": {}}))
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("qualified tools.carv: not asked for in Kiln's code", out)
 
 
 class Collect(unittest.TestCase):
