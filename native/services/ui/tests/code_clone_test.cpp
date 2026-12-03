@@ -86,12 +86,15 @@ static void synthetic() {
 // The game's footer function (client build 26430625, sha256 5d9ef2f1...): RVA 0xc189e0, 0x3f5 bytes, build-number call
 // at +0x234. Copied 300 MB below the image: every outside reference still points where the game's does.
 static bool game() {
-    const char* home = std::getenv("HOME");
-    std::string path = std::getenv("KILN_CLIENT_EXE") ? std::getenv("KILN_CLIENT_EXE")
-                                                      : std::string(home ? home : "") +
-                                                            "/.local/share/Steam/steamapps/common/Enshrouded/enshrouded.exe";
+    // a read-only copy of that build (KILN_CLIENT_EXE, else the wave's static copy); never the installed game
+    const char* given = std::getenv("KILN_CLIENT_EXE");
+    const std::string path = given && *given ? given : "/mnt/Dongus/kiln-wave/sfi/out/binaries/client-26430625/enshrouded.exe";
     std::ifstream f(path, std::ios::binary);
-    if (!f) return false;
+    if (!f) {
+        std::printf("code_clone: SKIP the game's footer: no client 26430625 copy at %s (set KILN_CLIENT_EXE to one)\n",
+                    path.c_str());
+        return false;
+    }
     // PE: section of RVA 0xc189e0
     auto u16 = [&](uint64_t off) { uint16_t v = 0; f.seekg(off); f.read(reinterpret_cast<char*>(&v), 2); return v; };
     auto u32 = [&](uint64_t off) { uint32_t v = 0; f.seekg(off); f.read(reinterpret_cast<char*>(&v), 4); return v; };

@@ -97,8 +97,11 @@ def main(argv=None):
     ap.add_argument("--with", dest="other", help="a cooked MODEL.bin on the game model's skeleton, drawn next to it")
     ap.add_argument("--with-title", default="cooked")
     ap.add_argument("--yaw", type=float, default=20.0)
-    ap.add_argument("--game", default=str(Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"))
+    ap.add_argument("--game", default=os.environ.get("KILN_GAME"),
+                    help="a copy of the game folder (or KILN_GAME); no installed-game default")
     a = ap.parse_args(argv)
+    if a.game_model and not a.game:
+        ap.error("--game-model needs --game (or KILN_GAME): a copy of the game folder")
     types = TypeDb.load(TYPES)
     mt = TypeDb.load(MODEL_TYPES)
     panels = []

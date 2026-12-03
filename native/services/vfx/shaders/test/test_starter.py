@@ -690,10 +690,11 @@ class Light(unittest.TestCase):
         self.assertEqual(w.counter(w.draw_counters["light"]), 1, "1e30 is clamped, and still one light")
 
 
-GAME = Path(os.environ.get("KILN_GAME", str(Path.home() / ".local/share/Steam/steamapps/common/Enshrouded")))
+GAME = Path(os.environ["KILN_GAME"]) if os.environ.get("KILN_GAME") else None  # a game folder copy; no installed-game default
 
 
-@unittest.skipUnless((GAME / "enshrouded.kfc").exists(), "needs the installed client's files")
+@unittest.skipUnless(GAME is not None and (GAME / "enshrouded.kfc").exists(),
+                     "needs a copy of the client's files: set KILN_GAME (no installed-game default)")
 class GameTest(unittest.TestCase):
     """Validates the harness on the game's own modules, and the header's numbers on the game's reflection."""
 

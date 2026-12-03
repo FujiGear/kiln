@@ -10,6 +10,7 @@ the research build). Also the palette rule the writer follows (every chain joint
 relations the writer keeps. Exit 0 when every chain agrees, 1 otherwise, 2 without a game.
 """
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -21,12 +22,12 @@ from kfc.archive import Kfc  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
-GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+GAME = os.environ.get("KILN_GAME")  # a game folder copy (or --game); no installed-game default
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--game", default=str(GAME))
+    ap.add_argument("--game", default=GAME, required=GAME is None, help="a copy of the game folder (or KILN_GAME)")
     a = ap.parse_args(argv)
     game = Path(a.game)
     if not (game / "enshrouded.kfc").exists():

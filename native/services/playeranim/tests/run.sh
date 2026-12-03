@@ -4,7 +4,7 @@
 #   native/services/playeranim/tests/run.sh
 # gen_cases.py runs the Python side and writes its inputs and outputs to $KILN_OUT/playeranim-host-test/cases (nothing generated is in
 # the repository). With the game's player graph (set KILN_PLAYER_GRAPH to its file) the real-graph cases run too; with the
-# installed game (KILN_GAME) the clips' facts come from it and the exe's type table is checked against the bundled layouts (the exe is
+# game folder copy (KILN_GAME; no default) the clips' facts come from it and the exe's type table is checked against the bundled layouts (the exe is
 # only read as a file). Without them those parts print SKIP.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,9 +15,13 @@ graph=${KILN_PLAYER_GRAPH-}
 if [[ -z $graph ]]; then
   printf '%s\n' 'SKIP real-graph cases: KILN_PLAYER_GRAPH is unset'
 fi
-game=${KILN_GAME-$HOME/.local/share/Steam/steamapps/common/Enshrouded}
-exe="$game/enshrouded.exe"
-[[ -f $exe ]] || exe=""
+# a game folder only when KILN_GAME names one (a copy): never a default into the installed game
+game=${KILN_GAME-}
+exe=${game:+$game/enshrouded.exe}
+[[ -n $exe && -f $exe ]] || exe=""
+if [[ -z $game ]]; then
+  printf '%s\n' 'SKIP game-folder cases: KILN_GAME is unset'
+fi
 
 # The service's header is C: it compiles as C11, and its structs have the sizes x64 gives them.
 printf '#include "services/kiln_playeranim.h"\n_Static_assert(sizeof(KilnPaGameState) == 48, "KilnPaGameState");\n_Static_assert(sizeof(KilnPaState) == 112, "KilnPaState");\n' |

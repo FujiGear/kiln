@@ -38,8 +38,8 @@ from kfc import vfx as checks  # noqa: E402
 from spvsim import Sim  # noqa: E402
 from vfxcook.layouts import types  # noqa: E402
 
-GAME = Path(os.environ.get("KILN_TEST_GAME", Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"))
-HAS_GAME = (GAME / "enshrouded.kfc").exists()
+GAME = Path(os.environ["KILN_TEST_GAME"]) if os.environ.get("KILN_TEST_GAME") else None  # a game folder copy; no installed-game default
+HAS_GAME = GAME is not None and (GAME / "enshrouded.kfc").exists()
 T = types()
 DEC = Decoder(T, max_array=1 << 26)
 ENC = Encoder(T)
@@ -1265,7 +1265,7 @@ class Layouts(unittest.TestCase):
             self.assertEqual(T.get(name)["hash"], h)
 
 
-@unittest.skipUnless(HAS_GAME, "the installed client is not here")
+@unittest.skipUnless(HAS_GAME, "no client folder copy: set KILN_TEST_GAME")
 class WithTheGame(Base):
     """Read-only against the installed client. Nothing from it goes into the repo."""
 

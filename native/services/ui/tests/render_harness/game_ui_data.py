@@ -16,6 +16,7 @@ harness (native/services/ui/tests/render_harness/README.md), with tools/kfc, int
 
 Prints OUT when done; prints nothing and exits 1 when the game is not there (the harness then uses its placeholders).
 """
+import os
 import struct
 import sys
 from pathlib import Path
@@ -36,8 +37,13 @@ def main():
         return 2
     out = Path(sys.argv[1])
     want = [l.split(None, 1) for l in Path(sys.argv[2]).read_text().splitlines() if l.strip()]
-    game = Path(sys.argv[sys.argv.index("--game") + 1]) if "--game" in sys.argv else \
-        Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
+    # a copy of the game folder (--game or KILN_GAME); never a default into the installed game
+    given = sys.argv[sys.argv.index("--game") + 1] if "--game" in sys.argv else os.environ.get("KILN_GAME")
+    if not given:
+        print("game_ui_data: no game folder (pass --game DIR or set KILN_GAME): the harness uses its placeholders",
+              file=sys.stderr)
+        return 1
+    game = Path(given)
     exe = game / "enshrouded.exe"
     if not exe.is_file():
         return 1

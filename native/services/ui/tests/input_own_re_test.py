@@ -3,7 +3,7 @@
 """Offline checks of the game input paths kiln.ui.input relies on (docs/re/input-ownership.md, 0.2.0-dev.31.13); no game
 process. kiln.ui.input adds no game hook of its own (no sigdb entry): it keeps an owned press's release from the game
 through kiln.ui's window subclass, its hook on the game's GetRawInputData import slot and its XInput hooks. With
-the client exe installed (KILN_CLIENT_EXE, or Steam's default folder; read as a file, never run) and on 26430625
+a client exe copy (KILN_CLIENT_EXE, else the wave's static 26430625 copy; read as a file, never run) and on 26430625
 (5d9ef2f1), this checks that those are the game's only ways to learn a key or button went up or is held:
 
 1. USER32!GetRawInputData is imported (slot RVA 0x13CFB38) and both of the game's calls go through that slot; no
@@ -38,13 +38,13 @@ def check(ok, text):
 
 
 exe = Path(os.environ.get('KILN_CLIENT_EXE') or
-           Path.home() / '.local/share/Steam/steamapps/common/Enshrouded/enshrouded.exe')
+           '/mnt/Dongus/kiln-wave/sfi/out/binaries/client-26430625/enshrouded.exe')  # a static copy, never the installed game
 if not exe.is_file():
-    print('input ownership RE: no client exe, checks skipped')
+    print(f'input ownership RE: no client exe at {exe} (set KILN_CLIENT_EXE to a static copy), checks skipped')
     sys.exit(0)
 raw = exe.read_bytes()
 if hashlib.sha256(raw).hexdigest() != '5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77':
-    print('input ownership RE: the installed client is not 26430625, checks skipped')
+    print('input ownership RE: the client exe is not 26430625, checks skipped')
     sys.exit(0)
 image = Image(exe)
 img = image.img

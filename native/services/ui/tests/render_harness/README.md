@@ -31,7 +31,7 @@ the four toasts, frozen), `mod-window` (an existing mod's plain ImGui window in 
 title row, a wrapped toast, a HUD line at the right). Add one by writing a `scene_*` function and listing it. `--check` also runs kiln.ui.widgets' checks (`widgets_check` in
 `scene_components.h`: what a mod leaves open or unused, the drop-down's placement, a 300-widget page's cost).
 
-Game data: when the game is installed, `game_ui_data.py` reads what kiln.ui would read at run time with `tools/kfc` (the
+Game data: when `KILN_GAME` names a copy of the game folder (there is no installed-game default), `game_ui_data.py` reads what kiln.ui would read at run time with `tools/kfc` (the
 UI configuration `keen::FbUiBundle`, the reflection of its types, the texture resources and pixel blobs of the art the
 harness asks for, the UI font resource and its fonts) into `$KILN_OUT/ui-harness/game/`, outside the tree; never commit
 it. `fake_game.h` serves it through fake kiln.types / kiln.assets (`texture_rgba` decodes as kiln.assets does) /

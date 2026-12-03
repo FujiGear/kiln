@@ -25,8 +25,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools" / "kfc"))
 TOOL = REPO / "tools" / "surfacecook"
-GAME = Path(os.environ.get("KILN_TEST_GAME", Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"))
-HAS_GAME = (GAME / "enshrouded.kfc").exists()
+GAME = Path(os.environ["KILN_TEST_GAME"]) if os.environ.get("KILN_TEST_GAME") else None  # a game folder copy; no installed-game default
+HAS_GAME = GAME is not None and (GAME / "enshrouded.kfc").exists()
 NS = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")
 
 SLOT, LAYER, GI_SLOT, GI_FACE = 392, 60, 180, 60
@@ -138,7 +138,7 @@ class Parser(unittest.TestCase):
         self.assertNotEqual(a["normal"], c["normal"])
 
 
-@unittest.skipUnless(HAS_GAME, "the installed client is not here")
+@unittest.skipUnless(HAS_GAME, "no client folder copy: set KILN_TEST_GAME")
 class WithTheGame(unittest.TestCase):
     """Read-only against the installed client."""
 

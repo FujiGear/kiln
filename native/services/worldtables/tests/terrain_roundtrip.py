@@ -11,6 +11,7 @@ to the same bytes again. Prints PASS/FAIL lines; exit status 1 on a FAIL.
 """
 import argparse
 import copy
+import os
 import struct
 import sys
 from pathlib import Path
@@ -37,7 +38,8 @@ ORE, SOIL = ("frost-ore", 26, 115), ("frost-soil", 1, 1)
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("res")
-    ap.add_argument("--game", default=str(Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"))
+    ap.add_argument("--game", default=os.environ.get("KILN_GAME"), required=not os.environ.get("KILN_GAME"),
+                    help="a copy of the game folder (or KILN_GAME); no installed-game default")
     a = ap.parse_args()
     res = Path(a.res)
     types = TypeDb.from_exe(Path(a.game) / "enshrouded.exe")
