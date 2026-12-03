@@ -1,11 +1,1 @@
 #nullable enable
-Kiln.InventorySlot.MoveMark.get -> ulong
-Kiln.InventorySlot.MoveMark.init -> void
-Kiln.ItemsReceivedEvent.SourceMod.get -> string?
-Kiln.ItemsReceivedEvent.SourceOrigin.get -> Kiln.SourceOrigin
-Kiln.SourceOrigin
-Kiln.SourceOrigin.Game = 1 -> Kiln.SourceOrigin
-Kiln.SourceOrigin.Mod = 2 -> Kiln.SourceOrigin
-Kiln.SourceOrigin.Unknown = 0 -> Kiln.SourceOrigin
-static Kiln.Items.MoveMarksAvailable.get -> bool
-static Kiln.Items.SourceOriginsAvailable.get -> bool

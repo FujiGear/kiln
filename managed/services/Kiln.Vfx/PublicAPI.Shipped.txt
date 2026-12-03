@@ -207,6 +207,13 @@ Kiln.VfxInfo.Thread.init -> void
 Kiln.VfxInfo.Unmatched.get -> bool
 Kiln.VfxInfo.Unmatched.init -> void
 Kiln.VfxInfo.VfxInfo(Kiln.VfxHandle Handle, Kiln.VfxState State, Kiln.VfxEndReason Reason, uint FxHandle, uint Instance, int Thread, Kiln.EntityId Entity, bool Attached, bool Unmatched, System.TimeSpan? StartDelay, System.TimeSpan? Lifetime, Kiln.WorldPosition Position) -> void
+Kiln.VfxMoveResult
+Kiln.VfxMoveResult.Attached = 3 -> Kiln.VfxMoveResult
+Kiln.VfxMoveResult.Invalid = 4 -> Kiln.VfxMoveResult
+Kiln.VfxMoveResult.Moved = 0 -> Kiln.VfxMoveResult
+Kiln.VfxMoveResult.NotFound = 2 -> Kiln.VfxMoveResult
+Kiln.VfxMoveResult.Sent = 1 -> Kiln.VfxMoveResult
+Kiln.VfxMoveResult.Unavailable = 5 -> Kiln.VfxMoveResult
 Kiln.VfxParams
 Kiln.VfxParams.Set(string! name, Kiln.Color value) -> Kiln.VfxParams!
 Kiln.VfxParams.Set(string! name, System.Numerics.Vector3 value) -> Kiln.VfxParams!
@@ -320,6 +327,8 @@ static Kiln.Vfx.Available.get -> bool
 static Kiln.Vfx.Info(Kiln.VfxHandle h) -> Kiln.VfxInfo?
 static Kiln.Vfx.IsKnown(Kiln.VfxId vfx) -> bool
 static Kiln.Vfx.IsPlaying(Kiln.VfxHandle h) -> bool
+static Kiln.Vfx.Move(Kiln.VfxHandle h, Kiln.WorldPosition to, System.Numerics.Quaternion? rotation = null) -> Kiln.VfxMoveResult
+static Kiln.Vfx.MoveAvailable.get -> bool
 static Kiln.Vfx.PlayAt(Kiln.VfxId vfx, Kiln.WorldPosition at, System.Numerics.Quaternion? rotation = null, float scale = 1, Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null, float radius = 0) -> Kiln.VfxHandle
 static Kiln.Vfx.PlayFor(Kiln.EntityId player, Kiln.VfxId vfx, Kiln.WorldPosition at, Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null) -> Kiln.VfxHandle
 static Kiln.Vfx.PlayOn(Kiln.VfxId vfx, Kiln.EntityId entity, Kiln.Slot slot = Kiln.Slot.Root, Kiln.Offset offset = default(Kiln.Offset), Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null, float radius = 0) -> Kiln.VfxHandle

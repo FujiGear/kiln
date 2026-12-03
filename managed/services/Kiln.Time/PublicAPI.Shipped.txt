@@ -1,4 +1,29 @@
 #nullable enable
+Kiln.ClientDayTime
+Kiln.ClientDayTime.ChangeCounter.get -> uint
+Kiln.ClientDayTime.ChangeCounter.init -> void
+Kiln.ClientDayTime.ClientDayTime() -> void
+Kiln.ClientDayTime.ClientDayTime(double Hours, bool IsDay, double DayStart, double NightStart, System.TimeSpan DayLength, System.TimeSpan NightLength, float TimeScale, uint ChangeCounter, ulong Step) -> void
+Kiln.ClientDayTime.Clock.get -> string!
+Kiln.ClientDayTime.DayLength.get -> System.TimeSpan
+Kiln.ClientDayTime.DayLength.init -> void
+Kiln.ClientDayTime.DayStart.get -> double
+Kiln.ClientDayTime.DayStart.init -> void
+Kiln.ClientDayTime.Deconstruct(out double Hours, out bool IsDay, out double DayStart, out double NightStart, out System.TimeSpan DayLength, out System.TimeSpan NightLength, out float TimeScale, out uint ChangeCounter, out ulong Step) -> void
+Kiln.ClientDayTime.Equals(Kiln.ClientDayTime other) -> bool
+Kiln.ClientDayTime.Hours.get -> double
+Kiln.ClientDayTime.Hours.init -> void
+Kiln.ClientDayTime.IsDay.get -> bool
+Kiln.ClientDayTime.IsDay.init -> void
+Kiln.ClientDayTime.NightLength.get -> System.TimeSpan
+Kiln.ClientDayTime.NightLength.init -> void
+Kiln.ClientDayTime.NightStart.get -> double
+Kiln.ClientDayTime.NightStart.init -> void
+Kiln.ClientDayTime.Step.get -> ulong
+Kiln.ClientDayTime.Step.init -> void
+Kiln.ClientDayTime.TimeScale.get -> float
+Kiln.ClientDayTime.TimeScale.init -> void
+Kiln.ClientTime
 Kiln.DayStartedEvent
 Kiln.DayStartedEvent.Hours.get -> double
 Kiln.DayStartedEvent.State.get -> Kiln.DayTimeState
@@ -119,7 +144,10 @@ Kiln.WeatherResult.Ok.init -> void
 Kiln.WeatherResult.Reason.get -> string?
 Kiln.WeatherResult.Reason.init -> void
 Kiln.WeatherResult.WeatherResult(bool Ok, string? Reason, System.Collections.Generic.IReadOnlyList<Kiln.WeatherLayer!>! Layers) -> void
+const Kiln.ClientTime.Capability = "time.client" -> string!
 const Kiln.WeatherPhenomenon.NothingName = "none" -> string!
+override Kiln.ClientDayTime.GetHashCode() -> int
+override Kiln.ClientDayTime.ToString() -> string!
 override Kiln.DayTimeState.GetHashCode() -> int
 override Kiln.DayTimeState.ToString() -> string!
 override Kiln.TimeSetEvent.ToString() -> string!
@@ -134,6 +162,12 @@ override Kiln.WeatherPhenomenon.ToString() -> string!
 override Kiln.WeatherResult.Equals(object? obj) -> bool
 override Kiln.WeatherResult.GetHashCode() -> int
 override Kiln.WeatherResult.ToString() -> string!
+static Kiln.ClientDayTime.operator !=(Kiln.ClientDayTime left, Kiln.ClientDayTime right) -> bool
+static Kiln.ClientDayTime.operator ==(Kiln.ClientDayTime left, Kiln.ClientDayTime right) -> bool
+static Kiln.ClientTime.Available.get -> bool
+static Kiln.ClientTime.State.get -> Kiln.ClientDayTime
+static Kiln.ClientTime.TryGetState(out Kiln.ClientDayTime state) -> bool
+static Kiln.ClientTime.WhyNot() -> string?
 static Kiln.DayTimeState.operator !=(Kiln.DayTimeState left, Kiln.DayTimeState right) -> bool
 static Kiln.DayTimeState.operator ==(Kiln.DayTimeState left, Kiln.DayTimeState right) -> bool
 static Kiln.Time.Available.get -> bool
@@ -171,4 +205,5 @@ static Kiln.WeatherResult.operator !=(Kiln.WeatherResult? left, Kiln.WeatherResu
 static Kiln.WeatherResult.operator ==(Kiln.WeatherResult? left, Kiln.WeatherResult? right) -> bool
 static readonly Kiln.Time.FastCycle -> System.TimeSpan
 static readonly Kiln.Time.MaxWeatherDuration -> System.TimeSpan
+~override Kiln.ClientDayTime.Equals(object obj) -> bool
 ~override Kiln.DayTimeState.Equals(object obj) -> bool

@@ -113,6 +113,16 @@ Kiln.MapEntryState.Reason.get -> string?
 Kiln.MapEntryState.Reason.init -> void
 Kiln.MapEntryState.Visible.get -> bool
 Kiln.MapEntryState.Visible.init -> void
+Kiln.MapGameMarker
+Kiln.MapGameMarker.<Clone>$() -> Kiln.MapGameMarker!
+Kiln.MapGameMarker.DisplayName.get -> string!
+Kiln.MapGameMarker.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.MapGameMarker.Equals(Kiln.MapGameMarker? other) -> bool
+Kiln.MapGameMarker.Height.get -> double?
+Kiln.MapGameMarker.Icon.get -> Kiln.MarkerIcon
+Kiln.MapGameMarker.MarkerId.get -> uint
+Kiln.MapGameMarker.NameTag.get -> uint
+Kiln.MapGameMarker.Position.get -> Kiln.WorldPosition
 Kiln.MapGameMenu
 Kiln.MapGameMenuBinding
 Kiln.MapGameMenuBinding.Dispose() -> void
@@ -275,6 +285,7 @@ Kiln.MapView.ClientSize.get -> System.Numerics.Vector2
 Kiln.MapView.Equals(Kiln.MapView? other) -> bool
 Kiln.MapView.Frame.get -> ulong
 Kiln.MapView.GameCursor.get -> Kiln.WorldPosition?
+Kiln.MapView.GameMarker.get -> Kiln.MapGameMarker?
 Kiln.MapView.HasVisibleFrame.get -> bool
 Kiln.MapView.InMenuTab.get -> bool
 Kiln.MapView.IsOnMap(System.Numerics.Vector2 pixel) -> bool
@@ -314,6 +325,9 @@ override Kiln.MapControlResult.Equals(object? obj) -> bool
 override Kiln.MapControlResult.GetHashCode() -> int
 override Kiln.MapControlResult.ToString() -> string!
 override Kiln.MapEntryState.GetHashCode() -> int
+override Kiln.MapGameMarker.Equals(object? obj) -> bool
+override Kiln.MapGameMarker.GetHashCode() -> int
+override Kiln.MapGameMarker.ToString() -> string!
 override Kiln.MapMarkerRef.Equals(object? obj) -> bool
 override Kiln.MapMarkerRef.GetHashCode() -> int
 override Kiln.MapMarkerRef.ToString() -> string!
@@ -344,6 +358,8 @@ static Kiln.Map.Clicked -> System.Action<Kiln.MapClick!>?
 static Kiln.Map.Close() -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.Close(Kiln.MapScreen screen) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.ControlUnavailableReason(Kiln.MapOperation operation) -> string!
+static Kiln.Map.GameMarkersAvailable.get -> bool
+static Kiln.Map.GameMarkersUnavailableReason.get -> string!
 static Kiln.Map.IsOpen.get -> bool
 static Kiln.Map.Open(Kiln.MapScreenKind kind = Kiln.MapScreenKind.Standalone) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.State.get -> Kiln.MapState!
@@ -368,6 +384,8 @@ static Kiln.MapEntryState.Hidden.get -> Kiln.MapEntryState
 static Kiln.MapEntryState.Shown.get -> Kiln.MapEntryState
 static Kiln.MapEntryState.operator !=(Kiln.MapEntryState left, Kiln.MapEntryState right) -> bool
 static Kiln.MapEntryState.operator ==(Kiln.MapEntryState left, Kiln.MapEntryState right) -> bool
+static Kiln.MapGameMarker.operator !=(Kiln.MapGameMarker? left, Kiln.MapGameMarker? right) -> bool
+static Kiln.MapGameMarker.operator ==(Kiln.MapGameMarker? left, Kiln.MapGameMarker? right) -> bool
 static Kiln.MapGameMenu.Opening -> System.Action<Kiln.MapGameMenuOpening!>?
 static Kiln.MapGameMenu.Rebind(Kiln.MapTrigger! trigger) -> Kiln.MapGameMenuBinding!
 static Kiln.MapGameMenu.SetBy.get -> string?

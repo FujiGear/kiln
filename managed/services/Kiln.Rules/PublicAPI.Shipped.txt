@@ -55,6 +55,8 @@ Kiln.EffectiveRules.DigDamage.get -> double
 Kiln.EffectiveRules.DigDamage.init -> void
 Kiln.EffectiveRules.EffectiveRules() -> void
 Kiln.EffectiveRules.Equals(Kiln.EffectiveRules? other) -> bool
+Kiln.EffectiveRules.FallSpeed.get -> double
+Kiln.EffectiveRules.FallSpeed.init -> void
 Kiln.EffectiveRules.FlightCarriesBody.get -> bool
 Kiln.EffectiveRules.FlightCarriesBody.init -> void
 Kiln.EffectiveRules.FlyAnywhere.get -> bool
@@ -104,6 +106,8 @@ Kiln.EffectiveRules.NoClip.get -> bool
 Kiln.EffectiveRules.NoClip.init -> void
 Kiln.EffectiveRules.NoFallDamage.get -> bool
 Kiln.EffectiveRules.NoFallDamage.init -> void
+Kiln.EffectiveRules.NoGlider.get -> bool
+Kiln.EffectiveRules.NoGlider.init -> void
 Kiln.EffectiveRules.Player.get -> Kiln.EntityId
 Kiln.EffectiveRules.Player.init -> void
 Kiln.EffectiveRules.PlayerCompassDistance.get -> float?
@@ -196,6 +200,8 @@ Kiln.PlayerRules.CharacterFlight.init -> void
 Kiln.PlayerRules.DigDamage.get -> double?
 Kiln.PlayerRules.DigDamage.init -> void
 Kiln.PlayerRules.Equals(Kiln.PlayerRules? other) -> bool
+Kiln.PlayerRules.FallSpeed.get -> double?
+Kiln.PlayerRules.FallSpeed.init -> void
 Kiln.PlayerRules.FlightCarriesBody.get -> bool?
 Kiln.PlayerRules.FlightCarriesBody.init -> void
 Kiln.PlayerRules.FlyAnywhere.get -> bool?
@@ -242,6 +248,8 @@ Kiln.PlayerRules.NoClip.get -> bool?
 Kiln.PlayerRules.NoClip.init -> void
 Kiln.PlayerRules.NoFallDamage.get -> bool?
 Kiln.PlayerRules.NoFallDamage.init -> void
+Kiln.PlayerRules.NoGlider.get -> bool?
+Kiln.PlayerRules.NoGlider.init -> void
 Kiln.PlayerRules.PlayerCompassDistance.get -> float?
 Kiln.PlayerRules.PlayerCompassDistance.init -> void
 Kiln.PlayerRules.PlayerNameplateDistance.get -> float?
@@ -379,6 +387,8 @@ Kiln.RulesStatus.Detail.init -> void
 Kiln.RulesStatus.DigsScaled.get -> ulong
 Kiln.RulesStatus.DigsScaled.init -> void
 Kiln.RulesStatus.Equals(Kiln.RulesStatus? other) -> bool
+Kiln.RulesStatus.FallSpeed.get -> bool
+Kiln.RulesStatus.FallSpeed.init -> void
 Kiln.RulesStatus.Faults.get -> ulong
 Kiln.RulesStatus.Faults.init -> void
 Kiln.RulesStatus.Flight.get -> bool
@@ -405,6 +415,8 @@ Kiln.RulesStatus.Mining.get -> bool
 Kiln.RulesStatus.Mining.init -> void
 Kiln.RulesStatus.NoClip.get -> bool
 Kiln.RulesStatus.NoClip.init -> void
+Kiln.RulesStatus.NoGlider.get -> bool
+Kiln.RulesStatus.NoGlider.init -> void
 Kiln.RulesStatus.Placement.get -> bool
 Kiln.RulesStatus.Placement.init -> void
 Kiln.RulesStatus.Players.get -> int
@@ -435,6 +447,7 @@ const Kiln.GlideBoostRule.SpeedLimit = 120 -> double
 const Kiln.GlideSteerRule.AngleLimit = 85 -> double
 const Kiln.NoClip.Capability = "rules.noclip" -> string!
 const Kiln.NoClip.PermissionNode = "kiln.command.noclip" -> string!
+const Kiln.PlayerRules.FallSpeedLimit = 10 -> double
 const Kiln.Rules.ChannelName = "kiln:rules" -> string!
 override Kiln.CreativeEffectState.Equals(object? obj) -> bool
 override Kiln.CreativeEffectState.GetHashCode() -> int

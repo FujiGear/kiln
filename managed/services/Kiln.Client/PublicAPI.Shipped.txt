@@ -54,6 +54,11 @@ Kiln.ClientState.DedicatedServer = 1 -> Kiln.ClientState
 Kiln.ClientState.Hosting = 2 -> Kiln.ClientState
 Kiln.ClientState.Menu = 0 -> Kiln.ClientState
 Kiln.ClientState.Remote = 3 -> Kiln.ClientState
+Kiln.ClipboardResult
+Kiln.ClipboardResult.Busy = 2 -> Kiln.ClipboardResult
+Kiln.ClipboardResult.Copied = 0 -> Kiln.ClipboardResult
+Kiln.ClipboardResult.Refused = 1 -> Kiln.ClipboardResult
+Kiln.ClipboardResult.Unavailable = 3 -> Kiln.ClipboardResult
 Kiln.Crosshair
 Kiln.CrosshairHit
 Kiln.CrosshairHit.Age.get -> System.TimeSpan
@@ -143,6 +148,7 @@ Kiln.UrlOpenResult.Unavailable = 3 -> Kiln.UrlOpenResult
 const Kiln.BuildingInput.Capability = "client.building_input" -> string!
 const Kiln.BuildingInput.MaxScale = 1024 -> float
 const Kiln.BuildingInput.QueueTimeoutMilliseconds = 5000 -> int
+const Kiln.Client.ClipboardMaxBytes = 4096 -> int
 const Kiln.Crosshair.BusyRetries = 3 -> int
 const Kiln.Crosshair.Capability = "client.crosshair" -> string!
 override Kiln.BuildingInputRequest.ToString() -> string!
@@ -161,6 +167,8 @@ static Kiln.BuildingInputResult.operator ==(Kiln.BuildingInputResult? left, Kiln
 static Kiln.Client.Available.get -> bool
 static Kiln.Client.ClientWorldSession.get -> uint
 static Kiln.Client.ClientWorldSteps.get -> ulong
+static Kiln.Client.ClipboardAvailable.get -> bool
+static Kiln.Client.CopyToClipboard(string! text) -> Kiln.ClipboardResult
 static Kiln.Client.HasLocalPlayer.get -> bool
 static Kiln.Client.InGame.get -> bool
 static Kiln.Client.IsClient.get -> bool

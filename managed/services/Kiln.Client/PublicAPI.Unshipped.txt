@@ -1,9 +1,1 @@
 #nullable enable
-const Kiln.Client.ClipboardMaxBytes = 4096 -> int
-Kiln.ClipboardResult
-Kiln.ClipboardResult.Busy = 2 -> Kiln.ClipboardResult
-Kiln.ClipboardResult.Copied = 0 -> Kiln.ClipboardResult
-Kiln.ClipboardResult.Refused = 1 -> Kiln.ClipboardResult
-Kiln.ClipboardResult.Unavailable = 3 -> Kiln.ClipboardResult
-static Kiln.Client.ClipboardAvailable.get -> bool
-static Kiln.Client.CopyToClipboard(string! text) -> Kiln.ClipboardResult

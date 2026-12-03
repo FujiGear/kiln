@@ -538,6 +538,21 @@ Kiln.GameDataTexts.Equals(Kiln.GameDataTexts? other) -> bool
 Kiln.GameDataTexts.GameDataTexts(string? Name = null, string? Description = null) -> void
 Kiln.GameDataTexts.Name.get -> string?
 Kiln.GameDataTexts.Name.init -> void
+Kiln.GameLabel
+Kiln.GameLabel.<Clone>$() -> Kiln.GameLabel!
+Kiln.GameLabel.Deconstruct(out string! DisplayName, out Kiln.DisplayNameSource DisplayNameSource, out uint LocaId, out string! Language, out string! Reason) -> void
+Kiln.GameLabel.DisplayName.get -> string!
+Kiln.GameLabel.DisplayName.init -> void
+Kiln.GameLabel.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.GameLabel.DisplayNameSource.init -> void
+Kiln.GameLabel.Equals(Kiln.GameLabel? other) -> bool
+Kiln.GameLabel.GameLabel(string! DisplayName, Kiln.DisplayNameSource DisplayNameSource, uint LocaId, string! Language, string! Reason) -> void
+Kiln.GameLabel.Language.get -> string!
+Kiln.GameLabel.Language.init -> void
+Kiln.GameLabel.LocaId.get -> uint
+Kiln.GameLabel.LocaId.init -> void
+Kiln.GameLabel.Reason.get -> string!
+Kiln.GameLabel.Reason.init -> void
 Kiln.GameTextSource
 Kiln.GameTextSource.Game = 1 -> Kiln.GameTextSource
 Kiln.GameTextSource.KilnCatalog = 2 -> Kiln.GameTextSource
@@ -905,6 +920,7 @@ Kiln.VoxelMaterialLabelSource.None = 0 -> Kiln.VoxelMaterialLabelSource
 Kiln.VoxelMaterialLabelSource.PlacingItem = 1 -> Kiln.VoxelMaterialLabelSource
 const Kiln.Content.GameTextsCapability = "content.game_texts" -> string!
 const Kiln.Content.GearCapability = "content.gear" -> string!
+const Kiln.Content.ItemLabelsCapability = "content.item_labels" -> string!
 const Kiln.Content.TextCapability = "content.text" -> string!
 const Kiln.Content.VoxelMaterialsCapability = "content.voxel_materials" -> string!
 const Kiln.ContentSync.ChannelName = "kiln:content" -> string!
@@ -1079,6 +1095,9 @@ override Kiln.GameDataField.ToString() -> string!
 override Kiln.GameDataTexts.Equals(object? obj) -> bool
 override Kiln.GameDataTexts.GetHashCode() -> int
 override Kiln.GameDataTexts.ToString() -> string!
+override Kiln.GameLabel.Equals(object? obj) -> bool
+override Kiln.GameLabel.GetHashCode() -> int
+override Kiln.GameLabel.ToString() -> string!
 override Kiln.GameTextTable.ToString() -> string!
 override Kiln.GearStats.ToString() -> string!
 override Kiln.ItemDefinition.Equals(object? obj) -> bool
@@ -1117,6 +1136,7 @@ static Kiln.Content.ApplyFile(string! path) -> Kiln.ContentReport!
 static Kiln.Content.Arsenals.get -> Kiln.GameDataRegistry!
 static Kiln.Content.Available.get -> bool
 static Kiln.Content.Buffs.get -> Kiln.GameDataRegistry!
+static Kiln.Content.CategoryLabel(Kiln.ItemCategory category, string? language = null) -> Kiln.GameLabel!
 static Kiln.Content.ConfigVocabulary() -> string!
 static Kiln.Content.Drops.get -> Kiln.ContentRegistry!
 static Kiln.Content.Dump(string? path = null) -> string!
@@ -1136,6 +1156,7 @@ static Kiln.Content.OnReady(System.Action<Kiln.ContentReadyEvent!>! handler) -> 
 static Kiln.Content.OnRoll(Kiln.LootRollHandler! handler) -> System.IDisposable!
 static Kiln.Content.PackReport() -> string!
 static Kiln.Content.Perks.get -> Kiln.GameDataRegistry!
+static Kiln.Content.RarityLabel(Kiln.ItemRarity rarity, string? language = null) -> Kiln.GameLabel!
 static Kiln.Content.Ready.get -> bool
 static Kiln.Content.Recipes.get -> Kiln.ContentRegistry!
 static Kiln.Content.RegisterSection(string! name, System.Func<Kiln.ContentSectionCall!, Kiln.ContentSectionResult!>! apply, System.Action<string!, string?>! revert) -> void
@@ -1217,6 +1238,8 @@ static Kiln.GameDataItemExtensions.Config(this Kiln.ContentEntry! item, string! 
 static Kiln.GameDataItemExtensions.Data(this Kiln.ContentEntry! item) -> Kiln.GameDataEntry!
 static Kiln.GameDataTexts.operator !=(Kiln.GameDataTexts? left, Kiln.GameDataTexts? right) -> bool
 static Kiln.GameDataTexts.operator ==(Kiln.GameDataTexts? left, Kiln.GameDataTexts? right) -> bool
+static Kiln.GameLabel.operator !=(Kiln.GameLabel? left, Kiln.GameLabel? right) -> bool
+static Kiln.GameLabel.operator ==(Kiln.GameLabel? left, Kiln.GameLabel? right) -> bool
 static Kiln.ItemDefinition.operator !=(Kiln.ItemDefinition? left, Kiln.ItemDefinition? right) -> bool
 static Kiln.ItemDefinition.operator ==(Kiln.ItemDefinition? left, Kiln.ItemDefinition? right) -> bool
 static Kiln.ItemDrop.operator !=(Kiln.ItemDrop? left, Kiln.ItemDrop? right) -> bool

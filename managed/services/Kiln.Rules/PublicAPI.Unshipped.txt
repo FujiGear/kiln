@@ -1,14 +1,1 @@
 #nullable enable
-const Kiln.PlayerRules.FallSpeedLimit = 10 -> double
-Kiln.EffectiveRules.FallSpeed.get -> double
-Kiln.EffectiveRules.FallSpeed.init -> void
-Kiln.EffectiveRules.NoGlider.get -> bool
-Kiln.EffectiveRules.NoGlider.init -> void
-Kiln.PlayerRules.FallSpeed.get -> double?
-Kiln.PlayerRules.FallSpeed.init -> void
-Kiln.PlayerRules.NoGlider.get -> bool?
-Kiln.PlayerRules.NoGlider.init -> void
-Kiln.RulesStatus.FallSpeed.get -> bool
-Kiln.RulesStatus.FallSpeed.init -> void
-Kiln.RulesStatus.NoGlider.get -> bool
-Kiln.RulesStatus.NoGlider.init -> void
