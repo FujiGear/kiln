@@ -556,7 +556,7 @@ bool apply_map_locked(const Key& k, Carry& c, const Map& served_map) {
     for (size_t ci = 0; ci < chunks_of(c.span); ++ci) {
         size_t lo = SIZE_MAX, hi = 0;
         for (size_t w = ci * kChunk / kWord; w < words && w < (ci + 1) * kChunk / kWord; ++w)
-            if (c.scalar[w]) {
+            if (c.scalar[w] || c.structural[w]) {
                 bytes += static_cast<size_t>(std::popcount(c.scalar[w]));
                 lo = std::min(lo, w * kWord), hi = (w + 1) * kWord;
             }
@@ -909,10 +909,9 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
             size_t claimed = 0, took = 0;
             std::vector<size_t> resync;  // words to bring in step with the game's copy once the map is known
             if (newer) {
-                // The read `now` was composed over: this thread's open read of the key, else every open read of it (a layer
-                // that read on another thread), else the copy served now. A word as such a read could see it (the copy's
-                // bytes now, or a value the journal says it held since the read) is the layer's unedited word; only what the
-                // layer changed is its claim.
+                // The read `now` was composed over: this thread's open read of the key, else the copy served now.
+                // Another thread's unrelated read cannot identify this layer's baseline: matching it could erase an
+                // explicit edit. Cross-thread compositions use the documented fallback, not guessed provenance.
                 struct Base {
                     const uint8_t* copy;
                     size_t size;
@@ -921,16 +920,15 @@ void carry_served_locked(const Key& key, uint32_t handle, const uint8_t* served,
                 const std::thread::id me = std::this_thread::get_id();
                 std::vector<Base> bases;
                 const uint8_t* mine = nullptr;
-                for (int pass = 0; pass < 2 && bases.empty(); ++pass)
-                    for (const OpenRead& x : g_reads) {
-                        if (x.key != key || (pass == 0 && x.thread != me)) continue;
-                        Base b{x.copy, x.size, {}};
-                        if (const auto j = g_journal.find(x.copy); j != g_journal.end())
-                            for (const Change& ch : j->second)
-                                if (ch.rev > x.rev) b.since.emplace(ch.word, ch.old);
-                        bases.push_back(std::move(b));
-                        if (pass == 0) mine = x.copy;
-                    }
+                for (const OpenRead& x : g_reads) {
+                    if (x.key != key || x.thread != me) continue;
+                    Base b{x.copy, x.size, {}};
+                    if (const auto j = g_journal.find(x.copy); j != g_journal.end())
+                        for (const Change& ch : j->second)
+                            if (ch.rev > x.rev) b.since.emplace(ch.word, ch.old);
+                    bases.push_back(std::move(b));
+                    mine = x.copy;
+                }
                 if (bases.empty()) bases.push_back({old, old_size, {}});
                 const bool same = std::all_of(bases.begin(), bases.end(), [&](const Base& b) { return b.copy == old; });
                 for (size_t w = 0; w < c.claimed.size(); ++w) {
@@ -1043,9 +1041,11 @@ size_t carry_poll() {
                 g_cursor_key = (g_cursor_key + 1) % n, g_cursor_chunk = 0;
                 continue;
             }
-            const auto [lo, hi] = c.chunks[g_cursor_chunk++];
+            const auto [lo, hi] = c.chunks[g_cursor_chunk];
+            if (hi - lo > budget) break;  // leave the whole chunk for the next pass; never overshoot a sparse remainder
+            ++g_cursor_chunk;
             plan.push_back({g_order[g_cursor_key], c.handle, lo, hi});
-            budget -= std::min(budget, hi - lo);
+            budget -= hi - lo;
             ++planned;
         }
     }

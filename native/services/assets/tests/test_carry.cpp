@@ -361,7 +361,7 @@ int main() {
     check(served(reput)[8] == '2' && served(reput)[16] == 'K' && served(reput)[24] == 'L',
           "a re-put of the same layer claims its edits only; the word carried between its read and put stays the other writer's");
     remove(content, reput);
-    // a layer that read on another thread: its read is the one compared with
+    // Documented limit: a layer that read on another thread falls back to the copy served at its put.
     const Key elsewhere = key("bb000004-1111-2222-3333-444444444444", kCarryType);
     g_game[elsewhere] = {323, pattern(32, 'A')};
     put(content, elsewhere, game_bytes(elsewhere), layout);
@@ -373,7 +373,8 @@ int main() {
     put(quests, elsewhere, theirs, layout);
     game_bytes(elsewhere)[8] = '2';
     carry_poll();
-    check(served(elsewhere)[8] == '2' && served(elsewhere)[16] == 'K', "a layer that read on another thread: its unedited word is not claimed either");
+    check(served(elsewhere)[8] == theirs[8] && served(elsewhere)[16] == 'K',
+          "a cross-thread composition uses the documented put-time fallback, so a stale word can be claimed");
     remove(quests, elsewhere);
     remove(content, elsewhere);
 
@@ -515,6 +516,55 @@ int main() {
     remove(content, big2);
     remove(content, big3);
     g_game.erase(big1), g_game.erase(big2), g_game.erase(big3);
+
+    // Focused re-review: a different thread's unrelated read must not swallow a later explicit edit.
+    const Key unrelated = key("dd000001-1111-2222-3333-444444444444", kCarryType);
+    const std::string original = pattern(32, 'A');
+    g_game[unrelated] = {340, original};
+    put(content, unrelated, original, layout);
+    std::thread([&] { (void)served(unrelated); }).join();
+    game_bytes(unrelated)[8] = '1';
+    carry_poll();
+    std::string explicit_layer = original;  // deliberately restore the old value, not the game's current '1'
+    explicit_layer[16] = 'K';
+    put(quests, unrelated, explicit_layer, layout);
+    check(served(unrelated)[8] == original[8], "an unrelated cross-thread read cannot erase an explicit layer edit");
+    game_bytes(unrelated)[8] = '2';
+    carry_poll();
+    check(served(unrelated)[8] == original[8], "the explicit edit stays claimed after an unrelated cross-thread read");
+    remove(quests, unrelated);
+    remove(content, unrelated);
+
+    // A header before the first numeric scalar still determines which bytes the map reaches.
+    constexpr uint32_t only_array_type = 0x5ca1ab1fu;
+    fake_type(KILN_TYPE_STRUCT, 8, nullptr, "test::OnlyArray", only_array_type, {{0, rewards}});
+    const Key header_only = key("dd000002-1111-2222-3333-444444444444", only_array_type);
+    std::string array_bytes(64, '\0');
+    put_at<int32_t>(array_bytes, 0, 32);
+    put_at<uint32_t>(array_bytes, 4, 1);
+    array_bytes[36] = 'A';
+    g_game[header_only] = {341, array_bytes};
+    put(content, header_only, array_bytes, layout);
+    put_at<int32_t>(game_bytes(header_only), 0, 40);
+    game_bytes(header_only)[36] = 'X';
+    mark = g_log.size();
+    carry_poll();
+    check(!carry_tracked(header_only) && logged(mark, "no longer", "layout") && served(header_only)[36] == 'A',
+          "a structural-only word before the scalar range is checked and stops carrying");
+    remove(content, header_only);
+
+    // A small first resource leaves a budget that is not a multiple of the next resource's 64 KiB chunks.
+    const Key tiny_budget = key("dd000003-1111-2222-3333-444444444444", kCarryType);
+    const Key full_budget = key("dd000004-1111-2222-3333-444444444444", kCarryType);
+    g_game[tiny_budget] = {342, std::string(8, 's')};
+    g_game[full_budget] = {343, std::string(size_t{1} << 20, 'l')};
+    put(content, tiny_budget, game_bytes(tiny_budget), layout);
+    put(content, full_budget, game_bytes(full_budget), layout);
+    g_fake_copied = 0;
+    carry_poll();
+    check(g_fake_copied <= (size_t{1} << 20), "a sparse final chunk never overshoots the 1 MiB pass budget (" + std::to_string(g_fake_copied) + ")");
+    remove(content, tiny_budget);
+    remove(content, full_budget);
 
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

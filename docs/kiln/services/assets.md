@@ -442,8 +442,9 @@ each mod's boot pack), and kiln.skills' tree. kiln.assets then keeps the served 
   not carried, and kiln.log says so with the sizes. A pass reads at most 1 MiB of the game's copies, in chunks of at most
   64 KiB, round robin over the keys; the next pass goes on where the last one stopped. A copy over 64 MiB is refused.
 - **Lifetime.** Every read of the game's copy holds a lease. A stopping server or client world and the process's exit
-  (kiln.assets' unload) park carrying: the park waits for the reads in flight (at most 250 ms), then no game copy is read
-  until a world starts again. Without world events (an older core), a read needs a running world, asked of the core
+  (kiln.assets' unload) park carrying: no new read lease is issued until a world starts again. The park waits at most
+  250 ms for in-flight reads; a timeout logs a warning but does not cancel or pin those reads. Without world events
+  (an older core), a read needs a running world, asked of the core
   before each read. A scalar write into a served copy re-checks the caller's session after it took the carry lock, and
   answers `STALE` while carrying is parked.
 - **When it stops.** A game copy that moved (the game loaded it again), changed handle or changed size ends carrying
@@ -464,8 +465,18 @@ each mod's boot pack), and kiln.skills' tree. kiln.assets then keeps the served 
 yet. Only independent numeric values are carried, never a pointer, offset or count, so no reader follows a half-carried
 structure. A layer that composes on one thread and puts on another, or from a copy it kept across a carry, is compared
 with the copy served at the put: a carried value it copied unchanged is then still taken as its own if a carry changed
-that word between. The game-copy read is fault-guarded and its address and size are checked before and after; it runs
-only while a world runs and the lease is held.
+that word between. A different thread's unrelated read is never guessed to be the putting thread's baseline.
+
+Read tracking also has bounds: at most 64 open reads and 65,536 journaled stores per copy. An evicted read falls back
+to comparison with the copy served at put time. Journal exhaustion can therefore reinstate the false-claim race even
+for a same-thread composition; that remains a release blocker, not a cross-thread-only limitation. A safe fix must
+retain the composition baseline or reject an expired composition before publishing it, not silently discard its history.
+
+The 1 MiB pass budget currently covers planned chunks of resources that already have a base. If a resource was unreadable
+when first served, a later pass establishes its base with a whole-copy read (up to 64 MiB), outside that budget. This also
+remains a release blocker for the stated per-pass bound. The game-copy read is fault-guarded and its address and size are
+checked before and after. A lease is a drain counter, not an engine allocation pin; the bounded stop wait alone does not
+prove the original allocation stays resident after a timeout.
 
 ## Limits
 - **Client only** for anything drawn (icons, textures, meshes). The dedicated server verifies the resource/content
