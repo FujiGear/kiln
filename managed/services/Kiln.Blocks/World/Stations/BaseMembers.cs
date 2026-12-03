@@ -238,11 +238,11 @@ public enum BaseBuildAnswer
     /// <summary>The base has an owner or members, and the player is none of them (refused). Also a player whose Steam id is not
     /// known.</summary>
     NotMember = 4,
-    /// <summary>The player's user group may not edit bases (the game's CanEditBase, <see cref="PlayerPermissions.EditBase"/>;
-    /// refused, whatever the members).</summary>
+    /// <summary>The player's user group may not edit bases (its base right, the game's CanEditBase; refused, whatever the
+    /// members).</summary>
     NoGroupRight = 5,
-    /// <summary>The player's user group rights cannot be read on this server (<see cref="Player.PermissionsKnown"/> false):
-    /// refused, never guessed.</summary>
+    /// <summary>The player's user group rights cannot be read on this server (the player's rights are not known): refused,
+    /// never guessed.</summary>
     GroupRightUnknown = 6,
 }
 
