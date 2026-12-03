@@ -759,6 +759,8 @@ void boot() {
 
     // Capability holds precede native DLLs and early plugins. Feature holds join after resolution.
     const std::vector<BuildHold> holds = build_holds(side, image().sha256);
+    // What the record qualifies on this exe (docs/kiln/sigport.md "Qualified on this build"): to sigdb with the holds
+    const std::vector<BuildQualification> qualifications = build_qualifications(side, image().sha256);
     gate_holds(holds, {});
     start_proxy_chain(allow_mods);
     progress_state::step("native-early");
@@ -782,6 +784,12 @@ void boot() {
     const bool resolved = sigdb::load_and_resolve(definitions);
     if (resolved) {
         gate_holds(holds, sigdb::set_holds(holds));  // before the report, the rows and every service
+        sigdb::set_qualifications(qualifications);
+        if (!qualifications.empty()) {
+            std::string names;
+            for (const BuildQualification& q : qualifications) names += (names.empty() ? "" : ", ") + q.name + " (" + q.level + ")";
+            KLOG_I("build record: qualified on this game build: %s", names.c_str());
+        }
         sigdb::write_report(paths().logs / L"sigdb-report.json");
     }
 

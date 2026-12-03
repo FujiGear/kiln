@@ -69,6 +69,7 @@ Problem problem(std::string_view feature) {
 }
 
 void core_qualification(const std::filesystem::path& dir);
+void record_qualification(const std::filesystem::path& dir);
 
 void core_features(const std::filesystem::path& dir) {
     Loaded x;
@@ -175,7 +176,9 @@ void core_qualification(const std::filesystem::path& dir) {
         CHECK(sigdb::feature(f) && !sigdb::qualified(f, &why) && why == std::string(f) + "'s measured-build qualification is malformed",
               "qualified: %s qualifies no build (%s)", f, why.c_str());
     }
-    CHECK(!sigdb::qualified("no.such.feature", &why) && why == "no.such.feature is not defined",
+    // since 0.2.0-dev.32.14 a name no feature has may still be qualified by the build record: the text says that
+    CHECK(!sigdb::qualified("no.such.feature", &why) &&
+              why == "no.such.feature is not qualified on this game build (its build record does not list it)",
           "qualified: an unknown feature (%s)", why.c_str());
     CHECK(!sigdb::qualified("q.value", nullptr) && sigdb::qualified("q.ok", nullptr), "qualified: why is optional");
     // the name a service asks through KilnApi.feature: on, not held and qualified
@@ -204,6 +207,97 @@ void core_qualification(const std::filesystem::path& dir) {
     CHECK(sigdb::qualified("q.gone", nullptr) && !sigdb::feature("qualified/q.gone"),
           "qualified: qualified/<feature> is off when the feature did not resolve on a measured build");
     std::filesystem::remove(u);
+    std::filesystem::remove(a);
+    sigdb::g_core = sigdb::Resolver();
+    record_qualification(dir);
+}
+
+// The build record's "qualified" (config.h build_qualifications, since 0.2.0-dev.32.14): what the record of the running
+// exe qualifies, as data, each with the values it holds with (a peer build, a data digest). qualified/<name> answers a
+// name that is no feature from the record alone; qualified/<name>/<value> also needs that value in its "with" list,
+// exactly. A feature the record qualifies is qualified as if its definition listed this build, and qualified/<feature>
+// still needs it on and not held. The record never turns a feature on, and nothing else of sigdb changes.
+void record_qualification(const std::filesystem::path& dir) {
+    const std::string mine(64, 'a'), other(64, 'b');
+    kiln::test_image.sha256 = mine;
+    const auto a = dir / "qualified-r.json";
+    write(a, (R"({"format":1,
+      "symbols":{"tail":{"find":[{"pattern":"8B 81 {field:d32} C3"}]},"gone":{"find":[{"pattern":"0F 0B 0F 0B"}]}},
+      "features":{"r.feature":{"symbols":["tail"]},"r.gone":{"symbols":["gone"]},
+        "r.defined":{"symbols":["tail"],"qualification":{"exe_sha256":")" + other + R"("}}}})").c_str());
+    sigdb::g_core = sigdb::Resolver();
+    CHECK(sigdb::g_core.load(a, ""), "record qualified: definitions load");
+    sigdb::g_core.resolve();
+    std::string why;
+    CHECK(!sigdb::feature("qualified/tools.thing") && !sigdb::qualified("tools.thing", &why) &&
+              why == "tools.thing is not qualified on this game build (its build record does not list it)",
+          "record qualified: before any record, a name no feature has is not qualified (%s)", why.c_str());
+    CHECK(sigdb::feature("r.feature") && !sigdb::feature("qualified/r.feature") && !sigdb::qualified("r.feature", &why) &&
+              why == "r.feature names no build it was measured on",
+          "record qualified: a feature neither its definition nor the record qualifies (%s)", why.c_str());
+    sigdb::set_qualifications({{"tools.thing", "lab", {}},
+                               {"markers.pair", "static", {std::string(64, 'c') + "/" + std::string(64, 'd'), "c2/d1"}},
+                               {"r.feature", "static", {}},
+                               {"r.gone", "lab", {}},
+                               {"r.defined", "static", {}}});
+    why = "unset";
+    CHECK(sigdb::feature("qualified/tools.thing") && sigdb::qualified("tools.thing", &why) && why == "unset",
+          "record qualified: a name the record lists is qualified, also when no feature has that name");
+    CHECK(!sigdb::feature("tools.thing") && !sigdb::feature("markers.pair"),
+          "record qualified: a record qualification is no feature of its own");
+    const std::string pair = std::string(64, 'c') + "/" + std::string(64, 'd');
+    CHECK(sigdb::feature("qualified/markers.pair") && sigdb::feature("qualified/markers.pair/" + pair) &&
+              sigdb::feature("qualified/markers.pair/c2/d1"),
+          "record qualified: qualified/<name>/<value> for each value of its \"with\" list");
+    CHECK(!sigdb::feature("qualified/markers.pair/c2/d2") && !sigdb::feature("qualified/markers.pair/c2") &&
+              !sigdb::feature("qualified/markers.pair/c2/d1/") && !sigdb::feature("qualified/markers.pair/") &&
+              !sigdb::feature("qualified/markers.pair/" + std::string(64, 'c')) &&
+              !sigdb::feature("qualified/tools.thing/c2/d1"),
+          "record qualified: a value the list does not have, exactly, is not qualified (no prefix, no empty value)");
+    CHECK(!sigdb::feature("qualified/other.name") && !sigdb::qualified("other.name", &why) &&
+              why == "other.name is not qualified on this game build (its build record does not list it)",
+          "record qualified: a name the record does not list (%s)", why.c_str());
+    CHECK(sigdb::feature("qualified/r.feature") && sigdb::qualified("r.feature", nullptr),
+          "record qualified: the record qualifies a feature whose definition names no build");
+    CHECK(sigdb::feature("qualified/r.defined") && sigdb::qualified("r.defined", nullptr),
+          "record qualified: the record qualifies a feature whose definition lists only other builds");
+    CHECK(!sigdb::feature("r.gone") && sigdb::qualified("r.gone", nullptr) && !sigdb::feature("qualified/r.gone"),
+          "record qualified: a qualified feature that did not resolve stays off under qualified/");
+    sigdb::set_holds({{"r.feature", "test", false}});
+    CHECK(!sigdb::feature("qualified/r.feature") && sigdb::qualified("r.feature", nullptr),
+          "record qualified: a held feature stays off under qualified/ whatever the record qualifies");
+    sigdb::set_holds({});
+    CHECK(!sigdb::feature("qualified/qualified/tools.thing") && !sigdb::feature("qualified/") &&
+              !sigdb::feature("qualified//c2/d1"),
+          "record qualified: no nested or empty names");
+    const auto listed = sigdb::features();
+    CHECK(std::find(listed.begin(), listed.end(), "tools.thing") == listed.end() &&
+              std::find(listed.begin(), listed.end(), "qualified/tools.thing") == listed.end(),
+          "record qualified: not listed as features");
+    const auto failed = sigdb::failed_features();
+    CHECK(std::find(failed.begin(), failed.end(), "tools.thing") == failed.end(),
+          "record qualified: not listed as failed features either");
+    // the report lists them, with their values
+    const auto report = dir / "qualified-report.json";
+    sigdb::write_report(report);
+    {
+        std::ifstream in(report);
+        const auto doc = nlohmann::json::parse(in);
+        CHECK(doc.contains("qualified") && doc["qualified"].size() == 5 && doc["qualified"]["tools.thing"]["level"] == "lab" &&
+                  doc["qualified"]["markers.pair"]["with"].size() == 2 && !doc["qualified"]["tools.thing"].contains("with"),
+              "record qualified: sigdb-report.json lists them under \"qualified\" with their level and values");
+    }
+    std::filesystem::remove(report);
+    // replaced as a whole: none
+    sigdb::set_qualifications({});
+    CHECK(!sigdb::feature("qualified/tools.thing") && !sigdb::feature("qualified/markers.pair/c2/d1") &&
+              !sigdb::feature("qualified/r.feature") && !sigdb::feature("qualified/r.defined"),
+          "record qualified: set again without them, nothing is qualified");
+    // a name with a '/' is no record qualification (its value would be ambiguous)
+    sigdb::set_qualifications({{"bad/name", "lab", {}}, {"ok.name", "lab", {}}});
+    CHECK(!sigdb::feature("qualified/bad/name") && !sigdb::feature("qualified/bad") && sigdb::feature("qualified/ok.name"),
+          "record qualified: a name with '/' qualifies nothing; the others still do");
+    sigdb::set_qualifications({});
     std::filesystem::remove(a);
     sigdb::g_core = sigdb::Resolver();
 }
