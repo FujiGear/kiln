@@ -69,7 +69,7 @@ public static class LootChests
     /// <see cref="LocksCapability"/> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
-    [RequiresCapability(Capability)]
+    [RequiresCapability("world.loot_chests")]
     public static LootChestResult Set(EntityId chest, LootChestPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(policy);
@@ -83,14 +83,14 @@ public static class LootChests
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
-    [RequiresCapability(Capability)]
+    [RequiresCapability("world.loot_chests")]
     public static LootChestInfo? Get(EntityId chest) => LootChestRuntime.Require("LootChests.Get").Get(chest);
 
     /// <summary>Every loot chest of the world that is loaded now, whichever mod set it.</summary>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
-    [RequiresCapability(Capability)]
+    [RequiresCapability("world.loot_chests")]
     public static IReadOnlyList<LootChestInfo> All => LootChestRuntime.Require("LootChests.All").All();
 
     /// <summary>Saved policies not matched to their chest yet: the world loads its props for some seconds after it starts
@@ -98,7 +98,7 @@ public static class LootChests
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
-    [RequiresCapability(Capability)]
+    [RequiresCapability("world.loot_chests")]
     public static int Waiting => LootChestRuntime.Require("LootChests.Waiting").Waiting;
 
     /// <summary>Takes the policy off the chest: it is an ordinary chest again (what it holds stays, a lock is gone).</summary>
@@ -107,7 +107,7 @@ public static class LootChests
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
-    [RequiresCapability(Capability)]
+    [RequiresCapability("world.loot_chests")]
     public static LootChestResult Clear(EntityId chest) => LootChestRuntime.Require("LootChests.Clear").Clear(chest);
 
     /// <summary>Fills the chest at the next check (within a second) whatever its timer says, adding to what it holds. A
@@ -117,7 +117,7 @@ public static class LootChests
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
-    [RequiresCapability(Capability)]
+    [RequiresCapability("world.loot_chests")]
     public static LootChestResult RefillNow(EntityId chest) => LootChestRuntime.Require("LootChests.RefillNow").RefillNow(chest);
 
     /// <summary>Locks or unlocks the chest's lock without a payment (an admin's reset).</summary>
@@ -126,7 +126,7 @@ public static class LootChests
     /// <exception cref="KilnUnavailableException"><see cref="LocksCapability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
-    [RequiresCapability(LocksCapability)]
+    [RequiresCapability("world.loot_chests.locks")]
     public static LootChestResult SetLocked(EntityId chest, bool locked)
     {
         var core = LootChestRuntime.Require("LootChests.SetLocked");
