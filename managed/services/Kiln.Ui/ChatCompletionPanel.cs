@@ -24,21 +24,82 @@ internal static class ChatCompletionDisplayRules
         return (selected + count + (backwards ? -1 : 1)) % count;
     }
 
-    internal static float PopupHeight(float scale, int visible) =>
-        (42f + 24f + 40f * Math.Clamp(visible, 0, 10)) * scale;
+    // Layout of the native-chat popups (completion, history search), in pixels at the look's scale. The popups push
+    // their own window padding and item spacing (these constants), so a look's large or zero WindowPadding/ItemSpacing
+    // never breaks the math; text heights are measured at the popup's font sizes, so a theme's text scale is included.
+    // Before 32.12 the rows child ignored its own padding and the gaps between rows (one match was cut in half under a
+    // scrollbar) and the window ignored the look's padding.
+    internal const int MaxVisible = 10;
+    internal const float PadX = 12f, PadY = 10f, Gap = 4f, RowsPadX = 8f, RowsPadY = 4f, MinRowHeight = 40f;
+
+    // A candidate row: 40 px, or the measured text and a small margin when a look's text is larger.
+    internal static float RowHeight(float scale, float textHeight) =>
+        MathF.Ceiling(MathF.Max(MinRowHeight * scale, textHeight + 8f * scale));
+
+    // Header text lines over the rows, with the item spacing between them.
+    internal static float HeaderHeight(float scale, float lineHeight, int lines)
+    {
+        lines = Math.Max(1, lines);
+        return lines * lineHeight + (lines - 1) * Gap * scale;
+    }
+
+    // The rows child: up to ten rows, the gaps between them and the child's own padding above and below; one pixel of
+    // slack absorbs ImGui's rounding so no scrollbar appears for ten or fewer rows. More matches scroll.
+    internal static float RowsHeight(float scale, float rowHeight, int visible)
+    {
+        var n = Math.Clamp(visible, 1, MaxVisible);
+        return MathF.Ceiling(n * rowHeight + (n - 1) * Gap * scale + 2f * RowsPadY * scale) + 1f;
+    }
+
+    // The window: its padding above and below, the header, the gap and the rows child.
+    internal static float PopupHeight(float scale, float headerHeight, float rowsHeight) =>
+        MathF.Ceiling(2f * PadY * scale + headerHeight + Gap * scale + rowsHeight);
+
+    internal static (float X, float Y, float Width, float Height) PopupRect(
+        UiDraw ui, float fieldX, float fieldY, float fieldWidth, float fieldHeight, float height) =>
+        PopupRect(ui.Width, ui.Height, ui.Scale, fieldX, fieldY, fieldWidth, fieldHeight, height);
 
     // Native-chat overlays all use the same field rect and edge clamping.
     internal static (float X, float Y, float Width, float Height) PopupRect(
-        UiDraw ui, float fieldX, float fieldY, float fieldWidth, float fieldHeight, int visible,
-        float extraHeaderHeight = 0)
+        float screenWidth, float screenHeight, float scale, float fieldX, float fieldY, float fieldWidth, float fieldHeight,
+        float height)
     {
-        var width = MathF.Min(MathF.Max(fieldWidth, 320 * ui.Scale), MathF.Min(620 * ui.Scale, ui.Width - 8));
-        var height = PopupHeight(ui.Scale, visible) + extraHeaderHeight * ui.Scale;
-        var x = Math.Clamp(fieldX, 4, Math.Max(4, ui.Width - width - 4));
-        var y = fieldY >= height + 12
-            ? fieldY - height - 5
-            : Math.Min(ui.Height - height - 4, fieldY + fieldHeight + 5);
-        return (x, Math.Max(4, y), width, height);
+        var width = MathF.Min(MathF.Max(fieldWidth, 320 * scale), MathF.Min(620 * scale, screenWidth - 8));
+        var x = Math.Clamp(fieldX, 4, Math.Max(4, screenWidth - width - 4));
+        // Prefer above, then below. If neither side fits (large UI scale/small display), use the larger side and
+        // shrink the rows child with the popup, rather than letting the list leave the screen or cover the editor.
+        var available = Math.Max(1, screenHeight - 8);
+        var above = Math.Clamp(fieldY - 5 - 4, 0, available);
+        var below = Math.Clamp(screenHeight - 4 - (fieldY + fieldHeight + 5), 0, available);
+        var useAbove = height <= above || (height > below && above >= below);
+        height = Math.Min(height, Math.Max(1, useAbove ? above : below));
+        var y = useAbove ? fieldY - height - 5 : fieldY + fieldHeight + 5;
+        return (x, Math.Clamp(y, 4, Math.Max(4, screenHeight - height - 4)), width, height);
+    }
+}
+
+// The measured font metrics and the rows child the native-chat popups share.
+internal static class ChatPopupMetrics
+{
+    internal const float HintFont = 20f, RowFont = 26f;
+
+    // The hint and a candidate row's text height in the look's font at the popup's sizes (a theme's text scale
+    // included); the nominal scaled size when kiln.ui cannot measure.
+    internal static (float Hint, float Row) Measure(UiDraw ui, string hint)
+    {
+        float h, r;
+        using (ui.FontSize(HintFont)) h = ui.MeasureText(hint.Length == 0 ? "Ag" : hint).Height;
+        using (ui.FontSize(RowFont)) r = ui.MeasureText("Ag").Height;
+        return (h > 0 ? h : HintFont * ui.Scale, r > 0 ? r : RowFont * ui.Scale);
+    }
+
+    // The rows child with the popup's own padding (Padding: the same whether or not the look draws a child border),
+    // so RowsHeight's padding is the one ImGui uses. Call EndChild always.
+    internal static bool BeginRows(UiDraw ui, string id, float height)
+    {
+        using var pad = ui.PushVar(UiStyleVar.WindowPadding,
+            ChatCompletionDisplayRules.RowsPadX * ui.Scale, ChatCompletionDisplayRules.RowsPadY * ui.Scale);
+        return ui.BeginChild(id, 0, height, UiChildFlags.Border | UiChildFlags.Padding);
     }
 }
 
@@ -57,12 +118,15 @@ internal static unsafe class ChatCompletionPanel
         return true;
     }
 
-    private const int MaxVisible = 10;
+    private const int MaxVisible = ChatCompletionDisplayRules.MaxVisible;
     private const long DebounceMs = 90;
     private static string _line = "";
     private static string _requestText = "", _prefix = "";
     private static string? _expectedEdit;
     private static string[] _suggestions = [];
+    private static string[]? _drawnSuggestions;
+    private static int _drawnSelected = -1;
+    private static (float Row, float Child) _drawnLayout;
     private static uint _requestId;
     private static int _selected;
     private static long _changedAt, _lastAttempt;
@@ -74,6 +138,8 @@ internal static unsafe class ChatCompletionPanel
         _line = _requestText = _prefix = "";
         _expectedEdit = null;
         _suggestions = [];
+        _drawnSuggestions = null;
+        _drawnSelected = -1;
         _requestId = 0;
         _selected = 0;
         _active = _dismissed = _askedForLine = false;
@@ -248,29 +314,44 @@ internal static unsafe class ChatCompletionPanel
         ui.PushStyleRaw(UiStyle.Player);  // first: the sizes below are at the look's scale, as its text (Ui.Scale is the look's)
         try
         {
-            var (x, y, width, height) = ChatCompletionDisplayRules.PopupRect(
-                ui, input.X, input.Y, input.Width, input.Height, count);
-            var rowHeight = 40f * ui.Scale;
+            var s = ui.Scale;
+            // The controller's buttons when it was used last (lane chat-pad: RB completes, B closes).
+            var hint = ChatPadHints.Completion(UiWidgets.Input);
+            var (hintHeight, rowText) = ChatPopupMetrics.Measure(ui, hint);
+            var rowHeight = ChatCompletionDisplayRules.RowHeight(s, rowText);
+            var rowsHeight = ChatCompletionDisplayRules.RowsHeight(s, rowHeight, count);
+            var height = ChatCompletionDisplayRules.PopupHeight(
+                s, ChatCompletionDisplayRules.HeaderHeight(s, hintHeight, 1), rowsHeight);
+            var (x, y, width, popupHeight) = ChatCompletionDisplayRules.PopupRect(
+                ui, input.X, input.Y, input.Width, input.Height, height);
+            rowsHeight = Math.Max(4f, rowsHeight - (height - popupHeight));
+            // The popup's own padding and spacing: the rows math above holds for every look (the player look's large
+            // WindowPadding inset the list ~40 px and pushed the only match under a scrollbar).
+            using var pad = ui.PushVar(UiStyleVar.WindowPadding, ChatCompletionDisplayRules.PadX * s, ChatCompletionDisplayRules.PadY * s);
+            using var gap = ui.PushVar(UiStyleVar.ItemSpacing, 8f * s, ChatCompletionDisplayRules.Gap * s);
             ui.NextWindowPos(x, y, 1);
-            ui.NextWindowSize(width, height, 1);
-            if (ui.BeginWindowNoClose(KilnText.T("chat.completion.title") + "###kiln.chat.complete", flags))
+            ui.NextWindowSize(width, popupHeight, 1);
+            var visible = ui.BeginWindowNoClose(KilnText.T("chat.completion.title") + "###kiln.chat.complete", flags);
+            try
             {
-                // The native chat look can have almost zero window padding.
-                // Keep the hint's glyphs clear of the top border at all UI scales.
-                var top = ui.Cursor;
-                ui.SetCursor(top.X, top.Y + 8f * ui.Scale);
+                if (!visible) return;
                 // Use the same game font through Kiln's v3 font-size API.
                 // Keep the hint fully legible and candidates comparable to
                 // the original native chat edit, instead of tiny defaults.
-                // The controller's buttons when it was used last (lane chat-pad: RB completes, B closes).
-                using (ui.FontSize(20))
-                    ui.Text(ChatPadHints.Completion(UiWidgets.Input));
+                using (ui.FontSize(ChatPopupMetrics.HintFont))
+                    ui.Text(hint);
 
                 // Show at most ten rows, with enough height for the larger
                 // game font; additional candidates remain scrollable.
-                if (ui.BeginChild("##kiln.chat.completion.rows", 0, count * rowHeight + 4 * ui.Scale))
+                var rowsVisible = ChatPopupMetrics.BeginRows(ui, "##kiln.chat.completion.rows", rowsHeight);
+                try
                 {
-                    using (ui.FontSize(26))
+                    if (!rowsVisible) return;
+                    // Scroll only when the selection/reply changes, not every frame: mouse-wheel scrolling stays free.
+                    var layout = (rowHeight, rowsHeight);
+                    var scrollSelection = _drawnSuggestions != _suggestions || _drawnSelected != _selected ||
+                                          _drawnLayout != layout;
+                    using (ui.FontSize(ChatPopupMetrics.RowFont))
                     {
                         for (var i = 0; i < _suggestions.Length; ++i)
                         {
@@ -280,13 +361,17 @@ internal static unsafe class ChatCompletionPanel
                                 _active = true;
                                 Accept(input, text, i, keyboard: false);
                             }
+                            if (scrollSelection && i == _selected) ui.ScrollHere();
                             if (ui.ItemHovered) hovered = true;
                         }
                     }
+                    _drawnSuggestions = _suggestions;
+                    _drawnSelected = _selected;
+                    _drawnLayout = layout;
                 }
-                ui.EndChild();
+                finally { ui.EndChild(); }
             }
-            ui.EndWindow();
+            finally { ui.EndWindow(); }
         }
         finally { UiNative.ChatHover(hovered); ui.PopStyleRaw(); }
     }

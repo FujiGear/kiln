@@ -22,9 +22,13 @@ internal static unsafe class QueriesCaps
     public const string Path = "queries.path";
     /// <summary><see cref="Queries.CanReach"/>: the same path search, asked only whether it arrives.</summary>
     public const string Reachability = "queries.reachability";
+    /// <summary><see cref="Kiln.Doors"/> and <see cref="VoxelSightOptions.SeeDoors"/>: the game's doors through kiln.world,
+    /// their state found by name in kiln.types. Needs no kiln.queries table.</summary>
+    public const string Doors = "queries.doors";
 
     private const string World = "kiln.world";
     private const string WorldEntities = "world.entities", WorldFind = "world.find";
+    private const string Types = "kiln.types";
 
     internal static readonly ServiceCapRows Rows = new(Service, Report, everySteps: 25, refreshOnlyWithService: true);
 
@@ -38,10 +42,15 @@ internal static unsafe class QueriesCaps
         ServiceCaps.Static(LineOfSight, here && Capabilities.Is(VoxelRay) && Capabilities.Is(World) && Capabilities.Is(WorldEntities), CapabilityReason.ServiceMissing, missing, Service, VoxelRay, World, WorldEntities);
         ServiceCaps.Static(Reachability, here && Capabilities.Is(Path), CapabilityReason.ServiceMissing, missing, Service, Path);
         ServiceCaps.Static(OverlapOrigins, here && Capabilities.Is(World) && Capabilities.Is(WorldEntities) && Capabilities.Is(WorldFind), CapabilityReason.ServiceMissing, missing, Service, World, WorldEntities, WorldFind);
+        ServiceCaps.Static(Doors, DoorsOn(), CapabilityReason.SymbolMissing, DoorReads.Why, World, WorldEntities, WorldFind, Types);
     }
 
+    // the doors read kiln.world only, by component name, and need the toggle's field from kiln.types (DoorReads.Layout)
+    private static bool DoorsOn() =>
+        Capabilities.Is(World) && Capabilities.Is(WorldEntities) && Capabilities.Is(WorldFind) && Capabilities.Is(Types) && DoorReads.Layout is not null;
+
     // A composed row may still read on after one of its dependencies went off: check every current input too.
-    private static bool OnNow(string capability) =>
+    private static bool OnNow(string capability) => capability == Doors ? Capabilities.Is(Doors) && DoorsOn() :
         QueriesNative.T != null && Capabilities.Is(Service) && Capabilities.Is(capability) &&
         (capability is not (Ground or LineOfSight) || Capabilities.Is(VoxelRay)) &&
         (capability is not (LineOfSight or OverlapOrigins) || (Capabilities.Is(World) && Capabilities.Is(WorldEntities))) &&

@@ -334,6 +334,7 @@ The seven `ui.values.*` / `ui.slots.inspect` / `ui.gemforge.inspect` rows below 
 | `queries.path` | sigdb | sigdb; kiln.queries lowers it (faulted, program refused) | — | The game's path search: `Queries.RequestPath`, `FindPath`, `CancelPath` |
 | `queries.reachability` | managed | Kiln.Queries | — | `Queries.CanReach`; needs `queries.path` |
 | `queries.overlap_origins` | managed | Kiln.Queries | — | `Queries.EntitiesInSphere`, `EntitiesInBox`: entity origins from `kiln.world`; needs `world.entities` and `world.find` |
+| `queries.doors` | managed | Kiln.Queries | — | `Doors.State` and `VoxelSightOptions.SeeDoors` (0.2.0-dev.32.12): the game's doors through `kiln.world`; needs `world.entities`, `world.find` and `ServerToggleState.state` in `kiln.types` |
 | `kiln.map` | service | core | — | kiln.map's table is here (the core; `native/core/abi/services/kiln_map.h`): the world map's view of each UI frame. Client only |
 | `map.view` | sigdb | core | — | The map screen's view on this game build (`sigdb/symbols/client.d/map-view.json`: MapCanvasDraw, the view block's zoom, size and cursor; client 5d9ef2f1, static only) |
 | `map.view.clip` | sigdb | core | — | The map's visible frame (`MapCenteringFrame`, a mid after it opens); without it `MapView.Visible` is the whole world rect |

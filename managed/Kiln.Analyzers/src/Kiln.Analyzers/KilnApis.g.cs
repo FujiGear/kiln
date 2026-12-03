@@ -338,6 +338,7 @@ internal static partial class KilnApis
         "M:Kiln.Dialogues.Open(Kiln.EntityId,System.String,Kiln.EntityId,System.String)", // Dialogues.Open(EntityId, string, EntityId, string?): Game.AssertTickThread
         "M:Kiln.Dialogues.Talk(Kiln.QuestHolder,System.String)", // Dialogues.Talk(QuestHolder, string?): Game.AssertTickThread
         "M:Kiln.Dialogues.View(Kiln.QuestHolder)", // Dialogues.View(QuestHolder): Game.AssertTickThread
+        "M:Kiln.Doors.State(Kiln.EntityId)", // Doors.State(EntityId): via Doors.Layout(string)
         "M:Kiln.EcsPrograms.Bind(System.String,Kiln.EcsProgramCallback)", // EcsPrograms.Bind(string, EcsProgramCallback): Services.RequireTickThread
         "M:Kiln.EcsPrograms.TryBind(System.String,Kiln.EcsProgramCallback,Kiln.WorldKind)", // EcsPrograms.TryBind(string, EcsProgramCallback, WorldKind): Services.RequireTickThread
         "M:Kiln.EntityData.Clear(Kiln.EntityId)", // EntityData.Clear(EntityId): via EntityData.Keys(EntityId, string, bool)
