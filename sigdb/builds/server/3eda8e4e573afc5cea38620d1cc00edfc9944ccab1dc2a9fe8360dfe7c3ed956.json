@@ -8,9 +8,9 @@
   "verified": true,
   "note": "Server 27094742 (Steam build of 2026-12-02 16:15 UTC, game version 8d78244d, a hotfix of 27054986): sigport port from 27054986 plus per-build strategies for world/StepPrograms, abilities/ParallelAffinity and events/PlayerMaskTest (gu-27094742). Verified by lab gu-27094742 on the anonymous SteamCMD copy (policy any, the 32.13 release Kiln with this tree's sigdb): 985/986 symbols and 1022/1022 constants resolved, SimStep hooked, the 11 self-test mods' summaries identical to a 27054986 baseline on the same Kiln, a lab bot joined, played and left. Off on this exe for want of per-build data or approvals, not sigdb: registry rows (no regmap record yet), kiln.engine readers and world ecs/named reads and writes (no engine profile), tools actions, filtered terrain and material lookup (exact-build lists), tool wear (no approved frames), the markers catalog's map pair.",
   "declared": {
-    "symbols": 987,
-    "constants": 1024,
-    "features": 254
+    "symbols": 1000,
+    "constants": 1045,
+    "features": 258
   },
   "features": {
     "abilities.attributes": true,
@@ -169,6 +169,7 @@
     "players.xp_gained": true,
     "queries.path": true,
     "queries.voxel_ray": true,
+    "queries.water": true,
     "quests.changes": true,
     "quests.client_input": true,
     "quests.dialogue": true,
@@ -256,6 +257,9 @@
     "world.dead_check": true,
     "world.entities": true,
     "world.find": true,
+    "world.keep_area.cells": true,
+    "world.keep_area.creatures": true,
+    "world.keep_area.relevance": true,
     "world.lifecycle": true,
     "world.names": true,
     "world.names.events": true,
@@ -659,6 +663,8 @@
     "queries/ResetPathQueryResults": "0x5ffb30",
     "queries/VoxelCellRead": "0x664b90",
     "queries/VoxelRay": "0x6b0b70",
+    "queries/WaterInside": "0x8c8ed0",
+    "queries/WaterServerUpdate": "0x7c35a0",
     "quests/BlockStore": "0x9b27c0",
     "quests/ChangeListAppend": "0x9b1970",
     "quests/DialogLineFound": "0x1fef38",
@@ -891,6 +897,9 @@
     "ui/EntityCheckTracks": "0xa49d3",
     "weather/SampleAt": "0xa33b20",
     "world/CurrentEntityId": "0x65f620",
+    "world/DespawnCheck": "0xf4060",
+    "world/DespawnGather": "0x67f370",
+    "world/DespawnGatherReturn": "0xf40d0",
     "world/FinalizePrograms": "0x6c6430",
     "world/GetComponentByHash": "0x6529c0",
     "world/GetComponentByHashWrite": "0x652680",
@@ -900,6 +909,7 @@
     "world/JobCmdBuf": "0x65d020",
     "world/JobStorage": "0x65f7c0",
     "world/MarkWritten": "0x672e20",
+    "world/ObserverList": "0x669530",
     "world/QueuePush": "0x5fdad0",
     "world/ReadOther": "0x652770",
     "world/RegisterAllPrograms": "0x249250",
@@ -908,6 +918,7 @@
     "world/ResolveEvents": "0x629df0",
     "world/ResolveSingletons": "0x62a150",
     "world/RunInitPrograms": "0x64cc20",
+    "world/SceneCellUnload": "0x634e90",
     "world/SliceTaskFn": "0x68ef00",
     "world/StepPrograms": "0x64db40"
   },
@@ -1516,6 +1527,7 @@
     "queries/ray_grid.shift": "0x10",
     "queries/ray_grid.vertical_count": "0x18",
     "queries/realm.stride": "0x3870",
+    "queries/water.server_sim": "0x1a8",
     "quests/block.bits": "0x8",
     "quests/block.cap": "0x10",
     "quests/block.changes": "0x58",
@@ -1873,6 +1885,8 @@
     "world.singletons": "0x7462d0",
     "world.storage": "0xe195c0",
     "world/actor.state": "0xbf8",
+    "world/cell.index": "0x30",
+    "world/cell_grid.columns": "0x10",
     "world/cmdbuf.queue": "0x10",
     "world/ctx.index": "0x8",
     "world/desc.flags": "0x180",
@@ -1883,6 +1897,13 @@
     "world/entry.flags": "0x20",
     "world/entry.id": "0x8",
     "world/entry.interval": "0x24",
+    "world/gather_entry.id_from_end": "0xc0",
+    "world/gather_entry.stride": "0x40",
+    "world/gather_entry.transform_from_end": "0xc8",
+    "world/gather_list.capacity": "0x10",
+    "world/gather_list.count": "0x8",
+    "world/hot.count": "0x10",
+    "world/hot.stride": "0xc",
     "world/job.cmdbuf": "0x8",
     "world/job.entity_count": "0x840",
     "world/job.entity_list": "0x838",
@@ -1921,16 +1942,27 @@
     "world/registry.singletons.keys": "0x7459f8",
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
+    "world/scene_cell.size": "0x100",
+    "world/send_state.factor": "0x125844",
+    "world/send_state.player": "0x4",
+    "world/send_state.stride": "0x125850",
+    "world/send_states.count": "0x10",
+    "world/send_states.data": "0x8",
     "world/singletons.count": "0x400",
     "world/slice.end": "0x2c",
     "world/slice.entry": "0x10",
     "world/slice.first": "0x28",
     "world/slice.group": "0x20",
     "world/slice.layout": "0x18",
+    "world/storage.cell_grid": "0x7bc028",
     "world/storage.entities": "0x148",
     "world/storage.entities.cap": "0x158",
     "world/storage.entities.values": "0x188",
+    "world/storage.hot_set": "0x7ddc18",
+    "world/storage.hot_x": "0x7ddc10",
+    "world/storage.hot_z": "0x7ddc14",
     "world/storage.players_mask": "0x7ddc0a",
+    "world/storage.send_states": "0x7bc2c8",
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
@@ -4146,6 +4178,21 @@
         "players.skills": "static"
       }
     },
+    "queries-water": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "queries/WaterInside": "static",
+        "queries/WaterServerUpdate": "static"
+      },
+      "constants": {
+        "queries/water.server_sim": "static"
+      },
+      "features": {
+        "queries.water": "static"
+      }
+    },
     "quests": {
       "level": "static",
       "date": "2026-12-03",
@@ -5005,6 +5052,51 @@
         "world.read_other": "static",
         "world.teleport": "static",
         "world.write": "static"
+      }
+    },
+    "world-area": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@world/DespawnGather.entry": "static",
+        "@world/DespawnGather.list": "static",
+        "@world/ObserverList.hot": "static",
+        "@world/ObserverList.send": "static",
+        "@world/SceneCellColumns": "static",
+        "@world/SceneCellUnload.cell": "static",
+        "world/DespawnCheck": "static",
+        "world/DespawnGather": "static",
+        "world/DespawnGatherReturn": "static",
+        "world/ObserverList": "static",
+        "world/SceneCellUnload": "static"
+      },
+      "constants": {
+        "world/cell.index": "static",
+        "world/cell_grid.columns": "static",
+        "world/gather_entry.id_from_end": "static",
+        "world/gather_entry.stride": "static",
+        "world/gather_entry.transform_from_end": "static",
+        "world/gather_list.capacity": "static",
+        "world/gather_list.count": "static",
+        "world/hot.count": "static",
+        "world/hot.stride": "static",
+        "world/scene_cell.size": "static",
+        "world/send_state.factor": "static",
+        "world/send_state.player": "static",
+        "world/send_state.stride": "static",
+        "world/send_states.count": "static",
+        "world/send_states.data": "static",
+        "world/storage.cell_grid": "static",
+        "world/storage.hot_set": "static",
+        "world/storage.hot_x": "static",
+        "world/storage.hot_z": "static",
+        "world/storage.send_states": "static"
+      },
+      "features": {
+        "world.keep_area.cells": "static",
+        "world.keep_area.creatures": "static",
+        "world.keep_area.relevance": "static"
       }
     }
   }

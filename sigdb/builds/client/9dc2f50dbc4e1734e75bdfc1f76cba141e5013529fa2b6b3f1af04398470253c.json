@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1689,
-    "constants": 1681,
-    "features": 395
+    "symbols": 1707,
+    "constants": 1747,
+    "features": 400
   },
   "features": {
     "abilities.attributes": true,
@@ -6729,6 +6729,21 @@
         "players.skills": "static"
       }
     },
+    "queries-water": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "queries/WaterInside": "static",
+        "queries/WaterServerUpdate": "static"
+      },
+      "constants": {
+        "queries/water.server_sim": "static"
+      },
+      "features": {
+        "queries.water": "static"
+      }
+    },
     "quests": {
       "level": "static",
       "date": "2026-12-01",
@@ -7206,6 +7221,67 @@
         "skills.shadow": "static",
         "skills.shadow_ui": "static",
         "skills.tree_load": "static"
+      }
+    },
+    "skills-canvas": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@skills/TreePage.states": "static",
+        "skills/TreePage": "static",
+        "skills/UiLayerBegin": "static",
+        "skills/UiLayerEnd": "static",
+        "skills/UiScopeClose": "static",
+        "ui/UiFrameState": "static",
+        "ui/UiStateIsNew": "static"
+      },
+      "constants": {
+        "skills/canvas.app_time": "static",
+        "skills/canvas.centre": "static",
+        "skills/canvas.entry_hash": "static",
+        "skills/canvas.entry_next": "static",
+        "skills/canvas.entry_record": "static",
+        "skills/canvas.from": "static",
+        "skills/canvas.glide_start": "static",
+        "skills/canvas.hash_hi": "static",
+        "skills/canvas.hash_lo": "static",
+        "skills/canvas.middle": "static",
+        "skills/canvas.node_system": "static",
+        "skills/canvas.pivot": "static",
+        "skills/canvas.probe_order": "static",
+        "skills/canvas.record_data": "static",
+        "skills/canvas.record_hash": "static",
+        "skills/canvas.record_size": "static",
+        "skills/canvas.scaled": "static",
+        "skills/canvas.state_size": "static",
+        "skills/canvas.store_buckets": "static",
+        "skills/canvas.store_mask": "static",
+        "skills/canvas.target": "static",
+        "skills/canvas.time_now": "static",
+        "skills/canvas.view_size": "static",
+        "skills/canvas.widget": "static",
+        "skills/canvas.zoom": "static",
+        "skills/node.id": "static",
+        "skills/node.position": "static",
+        "skills/node.type": "static",
+        "skills/probe.layer_flags": "static",
+        "skills/probe.layer_full": "static",
+        "skills/probe.layer_index": "static",
+        "skills/probe.text_hash": "static",
+        "skills/probe.text_len": "static",
+        "skills/probe.text_size": "static",
+        "skills/tree.canvas": "static",
+        "skills/tree.count": "static",
+        "skills/tree.entries": "static",
+        "skills/tree.entry_node": "static",
+        "skills/tree.entry_size": "static",
+        "skills/tree.hash_hi": "static",
+        "skills/tree.hash_lo": "static",
+        "skills/tree.state_size": "static"
+      },
+      "features": {
+        "skills.canvas": "static"
       }
     },
     "skills-client-view": {
@@ -8328,82 +8404,6 @@
         "world.read_other": "static",
         "world.teleport": "static",
         "world.write": "static"
-      }
-    },
-    "skills-canvas": {
-      "level": "static",
-      "date": "2026-12-03",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "@skills/TreePage.states": "static",
-        "skills/TreePage": "static",
-        "skills/UiLayerBegin": "static",
-        "skills/UiLayerEnd": "static",
-        "skills/UiScopeClose": "static",
-        "ui/UiFrameState": "static",
-        "ui/UiStateIsNew": "static"
-      },
-      "constants": {
-        "skills/canvas.app_time": "static",
-        "skills/canvas.centre": "static",
-        "skills/canvas.entry_hash": "static",
-        "skills/canvas.entry_next": "static",
-        "skills/canvas.entry_record": "static",
-        "skills/canvas.from": "static",
-        "skills/canvas.glide_start": "static",
-        "skills/canvas.hash_hi": "static",
-        "skills/canvas.hash_lo": "static",
-        "skills/canvas.middle": "static",
-        "skills/canvas.node_system": "static",
-        "skills/canvas.pivot": "static",
-        "skills/canvas.probe_order": "static",
-        "skills/canvas.record_data": "static",
-        "skills/canvas.record_hash": "static",
-        "skills/canvas.record_size": "static",
-        "skills/canvas.scaled": "static",
-        "skills/canvas.state_size": "static",
-        "skills/canvas.store_buckets": "static",
-        "skills/canvas.store_mask": "static",
-        "skills/canvas.target": "static",
-        "skills/canvas.time_now": "static",
-        "skills/canvas.view_size": "static",
-        "skills/canvas.widget": "static",
-        "skills/canvas.zoom": "static",
-        "skills/node.id": "static",
-        "skills/node.position": "static",
-        "skills/node.type": "static",
-        "skills/probe.layer_flags": "static",
-        "skills/probe.layer_full": "static",
-        "skills/probe.layer_index": "static",
-        "skills/probe.text_hash": "static",
-        "skills/probe.text_len": "static",
-        "skills/probe.text_size": "static",
-        "skills/tree.canvas": "static",
-        "skills/tree.count": "static",
-        "skills/tree.entries": "static",
-        "skills/tree.entry_node": "static",
-        "skills/tree.entry_size": "static",
-        "skills/tree.hash_hi": "static",
-        "skills/tree.hash_lo": "static",
-        "skills/tree.state_size": "static"
-      },
-      "features": {
-        "skills.canvas": "static"
-      }
-    },
-    "queries-water": {
-      "level": "static",
-      "date": "2026-12-03",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "queries/WaterInside": "static",
-        "queries/WaterServerUpdate": "static"
-      },
-      "constants": {
-        "queries/water.server_sim": "static"
-      },
-      "features": {
-        "queries.water": "static"
       }
     },
     "world-area": {
