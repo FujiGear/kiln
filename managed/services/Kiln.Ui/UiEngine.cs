@@ -410,6 +410,7 @@ internal static unsafe class UiEngine
         UiEntityScreens.RemoveOwnedBy(mod);  // its requests cancelled, their tasks canceled
         GameHintsRuntime.RemoveOwnedBy(mod);  // its entries leave the game's key-hint bar on the next UI frame
         GameCompassRuntime.RemoveOwnedBy(mod);  // its marks leave the game's compass
+        GameScreenRowsRuntime.RemoveOwnedBy(mod);  // its rows leave the game's screens (kiln-core drops its owner's too)
         KeyBindings.RemoveOwnedBy(mod);
         KeyInput.RemoveOwnedBy(mod);
         FrameHandlers.RemoveOwnedBy(mod);

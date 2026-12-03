@@ -120,6 +120,7 @@ internal static class ServiceNames
         "kiln.ui.input",
         "kiln.ui.inventory",
         "kiln.ui.item_detail",
+        "kiln.ui.screenrows",
         "kiln.ui.slots",
         "kiln.ui.snapshot",
         "kiln.ui.theme",
