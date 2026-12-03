@@ -18,9 +18,9 @@
     }
   },
   "declared": {
-    "symbols": 1735,
-    "constants": 1789,
-    "features": 403
+    "symbols": 1753,
+    "constants": 1795,
+    "features": 405
   },
   "features": {
     "abilities.attributes": true,
@@ -389,6 +389,8 @@
     "ui.menu_page_sound": true,
     "ui.menu_scroll": true,
     "ui.popups": true,
+    "ui.screen_rows.AltarUpgrade": true,
+    "ui.screen_rows.FlameAltar": true,
     "ui.screens": true,
     "ui.slots.click": true,
     "ui.slots.inspect": true,
@@ -1508,6 +1510,24 @@
     "ui/XpLabelMargins": "0x1dcdad0",
     "ui/XpLineDraw": "0xd11580",
     "ui/XpLineUpdate": "0xdb2600",
+    "ui/screen_rows.AltarUpgrade.ValueEnd": "0xa466d0",
+    "ui/screen_rows.AltarUpgrade.ValueFrame": "0xa43220",
+    "ui/screen_rows.AltarUpgrade.ValueRow": "0xb4ecb0",
+    "ui/screen_rows.AltarUpgrade.ValueWidth": "0x11fdd50",
+    "ui/screen_rows.AltarUpgrade.actions.after": "0xbd0628",
+    "ui/screen_rows.AltarUpgrade.actions.before": "0xbd0576",
+    "ui/screen_rows.AltarUpgrade.value_width": "0x1400094",
+    "ui/screen_rows.AltarUpgrade.values.after": "0xbcfff0",
+    "ui/screen_rows.AltarUpgrade.values.before": "0xbcfb84",
+    "ui/screen_rows.FlameAltar.ValueEnd": "0xa466d0",
+    "ui/screen_rows.FlameAltar.ValueFrame": "0xa43220",
+    "ui/screen_rows.FlameAltar.ValueRow": "0xb4ecb0",
+    "ui/screen_rows.FlameAltar.ValueWidth": "0x11fdd50",
+    "ui/screen_rows.FlameAltar.actions.after": "0xbd11f0",
+    "ui/screen_rows.FlameAltar.actions.before": "0xbd0e13",
+    "ui/screen_rows.FlameAltar.value_width": "0x1400094",
+    "ui/screen_rows.FlameAltar.values.after": "0xbcfff0",
+    "ui/screen_rows.FlameAltar.values.before": "0xbcfb84",
     "upscale/client.CmdChunkAlloc": "0xfe8b40",
     "upscale/client.CmdExecute": "0x1045900",
     "upscale/client.DlssCommandWrite": "0x11c378",
@@ -3146,6 +3166,12 @@
     "ui/pregame.page_credits": "0x6",
     "ui/pregame.page_main_menu": "0x3",
     "ui/scope.node": "0x8",
+    "ui/screen_rows.AltarUpgrade.value_frame": "0x430",
+    "ui/screen_rows.AltarUpgrade.value_list": "0x110",
+    "ui/screen_rows.AltarUpgrade.value_node": "0x438",
+    "ui/screen_rows.FlameAltar.value_frame": "0x430",
+    "ui/screen_rows.FlameAltar.value_list": "0x110",
+    "ui/screen_rows.FlameAltar.value_node": "0x438",
     "ui/slot.appearanceEnd": "0x94",
     "ui/slot.hoverCandidate": "0x10",
     "ui/slot.resultBytes": "0x20",
@@ -8323,6 +8349,43 @@
       },
       "features": {
         "ui.popups": "static"
+      }
+    },
+    "ui-screen-rows": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "ui/screen_rows.AltarUpgrade.ValueEnd": "static",
+        "ui/screen_rows.AltarUpgrade.ValueFrame": "static",
+        "ui/screen_rows.AltarUpgrade.ValueRow": "static",
+        "ui/screen_rows.AltarUpgrade.ValueWidth": "static",
+        "ui/screen_rows.AltarUpgrade.actions.after": "static",
+        "ui/screen_rows.AltarUpgrade.actions.before": "static",
+        "ui/screen_rows.AltarUpgrade.value_width": "static",
+        "ui/screen_rows.AltarUpgrade.values.after": "static",
+        "ui/screen_rows.AltarUpgrade.values.before": "static",
+        "ui/screen_rows.FlameAltar.ValueEnd": "static",
+        "ui/screen_rows.FlameAltar.ValueFrame": "static",
+        "ui/screen_rows.FlameAltar.ValueRow": "static",
+        "ui/screen_rows.FlameAltar.ValueWidth": "static",
+        "ui/screen_rows.FlameAltar.actions.after": "static",
+        "ui/screen_rows.FlameAltar.actions.before": "static",
+        "ui/screen_rows.FlameAltar.value_width": "static",
+        "ui/screen_rows.FlameAltar.values.after": "static",
+        "ui/screen_rows.FlameAltar.values.before": "static"
+      },
+      "constants": {
+        "ui/screen_rows.AltarUpgrade.value_frame": "static",
+        "ui/screen_rows.AltarUpgrade.value_list": "static",
+        "ui/screen_rows.AltarUpgrade.value_node": "static",
+        "ui/screen_rows.FlameAltar.value_frame": "static",
+        "ui/screen_rows.FlameAltar.value_list": "static",
+        "ui/screen_rows.FlameAltar.value_node": "static"
+      },
+      "features": {
+        "ui.screen_rows.AltarUpgrade": "static",
+        "ui.screen_rows.FlameAltar": "static"
       }
     },
     "ui-text-layout": {
