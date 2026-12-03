@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Included by ui_values_test.cpp after ui_values_sockets_test.inc: ui.gemforge.sources (gemforge_sources), a server's
 // offered chest gems in the GEMS grid. The grid link, the selected-row resolve and the two price tests run against a
-// fake game array, a fake state block and a fake frame; "game memory" is this process's.
+// fake game array, a fake state block and a fake frame; "game memory" is this process's. Two code shapes: client
+// 26430625's (the price tests compare esi, the material summed inline, r10d the material; the selected view at
+// rbp-0x20) and the one since client 27054636 (each price test right after a call of stations/client.UiAvailableCount:
+// ecx the material at the call, eax the count at its return; the selected view at rbp-0x10).
 namespace src_test {
 using Grid = void (*)(void*, void*, void*, void*, float, uint8_t);
 struct Seen {
@@ -17,28 +20,58 @@ void fake_grid(void*, void* header, void*, void*, float, uint8_t) {
     std::memcpy(&seen.count, static_cast<uint8_t*>(header) + 8, 8);
     seen.rows.assign(reinterpret_cast<const uint8_t*>(seen.data), reinterpret_cast<const uint8_t*>(seen.data) + seen.count * 0x48);
 }
+// The exe file's bytes of the fixture's "code" (a copy taken when the fixture is built: a later live edit differs).
+const uint8_t* live_base = nullptr;
+std::vector<uint8_t> file;
+bool file_ok = true;
+bool file_bytes(uintptr_t at, uint8_t* out, size_t n) {
+    const auto base = reinterpret_cast<uintptr_t>(live_base);
+    if (!file_ok || !live_base || at < base || at + n > base + file.size()) return false;
+    std::memcpy(out, file.data() + (at - base), n);
+    return true;
+}
+// A call rel32 at `at` (in the fixture's code) to `target`.
+void put_call(std::vector<uint8_t>& code, size_t at, uintptr_t target) {
+    code[at] = 0xE8;
+    const auto rel = static_cast<int32_t>(static_cast<intptr_t>(target) - static_cast<intptr_t>(addr(code.data()) + at + 5));
+    std::memcpy(code.data() + at + 1, &rel, 4);
+}
 }  // namespace src_test
 
 struct SourcesFixture {
     // the three sites' measured bytes, in "code" the fake symbols point at
     std::vector<uint8_t> code = std::vector<uint8_t>(0x200, 0xCC);
-    uintptr_t resolve = 0, slot = 0, upgrade = 0;
+    uintptr_t resolve = 0, slot = 0, upgrade = 0, avail = 0;
+    bool counted = false;  // the shape since client 27054636
+    int view = -0x20;      // the selected view's frame slot, rbp-relative
     std::vector<uint8_t> game = std::vector<uint8_t>(0x48 * 2);  // the game's GEMS array: two of the player's own rows
     uint64_t header[4]{};
     uint8_t state[0x100]{};
     uint8_t frame[0x80]{};  // rbp points at frame + 0x40: the selected view at rbp-0x20, its item at rbp-0x18
     KilnOwner owner = 0;
-    explicit SourcesFixture(bool row = true) {
+    explicit SourcesFixture(bool row = true, bool count_call = false) : counted(count_call), view(count_call ? -0x10 : -0x20) {
         fake::reset();
         if (row) fake::rows.insert("ui.gemforge.sources");
-        const uint8_t tail[] = {0xF2, 0x0F, 0x10, 0x42, 0x40, 0xF2, 0x0F, 0x11, 0x45, 0x20};
+        // the view copy's last movsd lands at the view's slot + 0x40 (rbp+0x20 on 26430625, rbp+0x30 since 27054636)
+        const uint8_t tail[] = {0xF2, 0x0F, 0x10, 0x42, 0x40, 0xF2, 0x0F, 0x11, 0x45, static_cast<uint8_t>(view + 0x40)};
         std::memcpy(code.data() + 0x40 - sizeof tail, tail, sizeof tail);
         const uint8_t r[] = {0x48, 0x8B, 0x05};
         std::memcpy(code.data() + 0x40, r, sizeof r);
-        const uint8_t s[] = {0x41, 0x3B, 0xF7, 0x0F, 0x93, 0x44, 0x24, 0x51};
-        std::memcpy(code.data() + 0x100, s, sizeof s);
-        const uint8_t u[] = {0x45, 0x3B, 0x66, 0x08, 0x73, 0x09, 0x41, 0x3B, 0xF7, 0x72, 0x04};
-        std::memcpy(code.data() + 0x180, u, sizeof u);
+        avail = addr(code.data()) + 0x1c0;  // stations/client.UiAvailableCount
+        if (!counted) {
+            const uint8_t s[] = {0x41, 0x3B, 0xF7, 0x0F, 0x93, 0x44, 0x24, 0x51};
+            std::memcpy(code.data() + 0x100, s, sizeof s);
+            const uint8_t u[] = {0x45, 0x3B, 0x66, 0x08, 0x73, 0x09, 0x41, 0x3B, 0xF7, 0x72, 0x04};
+            std::memcpy(code.data() + 0x180, u, sizeof u);
+        } else {
+            // call UiAvailableCount; cmp eax, r15d; setae [rbp-0x4f] / call; cmp r12d, [r14+8]; jae; cmp eax, r15d; jb
+            src_test::put_call(code, 0x100 - 5, avail);
+            const uint8_t s[] = {0x41, 0x3B, 0xC7, 0x0F, 0x93, 0x45, 0xB1};
+            std::memcpy(code.data() + 0x100, s, sizeof s);
+            src_test::put_call(code, 0x180 - 5, avail);
+            const uint8_t u[] = {0x45, 0x3B, 0x66, 0x08, 0x73, 0x09, 0x41, 0x3B, 0xC7, 0x72, 0x04};
+            std::memcpy(code.data() + 0x180, u, sizeof u);
+        }
         resolve = addr(code.data()) + 0x40;
         slot = addr(code.data()) + 0x100;
         upgrade = addr(code.data()) + 0x180;
@@ -48,8 +81,11 @@ struct SourcesFixture {
         fake::symbols["ui/GemForgeSelectResolve"] = resolve;
         fake::symbols["ui/GemForgeAffordSlot"] = slot;
         fake::symbols["ui/GemForgeAffordUpgrade"] = upgrade;
+        fake::symbols["stations/client.UiAvailableCount"] = avail;  // resolves on every client (the call shape uses it)
         fake::constants["ui/view.stride"] = 0x48;
+        fake::constants["ui/view.item"] = 8;
         fake::constants["ui/gemforge.selected"] = 0x10;
+        fake::constants["ui/gemforge.selectedView"] = static_cast<uint8_t>(view);  // the raw disp8 sigdb captures
         env().gemforge_abi = +[] { return true; };
         // the client's catalog: 110..113 are gems (WeaponGem 15), 200 a sword (Weapons 2), anything else unknown
         env().item_category = +[](uint32_t item, uint8_t* cat) {
@@ -66,6 +102,10 @@ struct SourcesFixture {
         header[0] = addr(game.data());
         header[1] = 2;
         header[2] = 2;
+        src_test::live_base = code.data();
+        src_test::file = code;
+        src_test::file_ok = true;
+        env().file_bytes = &src_test::file_bytes;
     }
     static KilnUiGemForgeSource row(uint32_t page, uint8_t slot, uint32_t item, uint32_t pide, uint32_t level, uint8_t group = 0) {
         KilnUiGemForgeSource r{};
@@ -104,13 +144,20 @@ struct SourcesFixture {
         *r->original = reinterpret_cast<void*>(&src_test::fake_grid);
         reinterpret_cast<src_test::Grid>(r->fn)(nullptr, header, nullptr, nullptr, 0.5f, weapons);
     }
+    // the selected view in the fake frame (rbp = frame + 0x40)
+    uint8_t* selected() { return frame + 0x40 + view; }
+    uint32_t selected_u32(size_t at) {
+        uint32_t v = 0;
+        std::memcpy(&v, selected() + at, 4);
+        return v;
+    }
     // the selected-row resolve with `key` at state+0x10 and the game's found item (0: not found)
     KilnRegisters resolve_with(uint32_t page, uint8_t slot_index, uint32_t found_item) {
         std::memset(state, 0, sizeof state);
         std::memset(frame, 0xEE, sizeof frame);
         put(state, 0x10, page);
         state[0x14] = slot_index;
-        put(frame, 0x40 - 0x18, found_item);
+        put(selected(), 8, found_item);
         KilnRegisters regs{};
         regs.rdi = addr(state);
         regs.rbp = addr(frame) + 0x40;
@@ -129,6 +176,26 @@ struct SourcesFixture {
         if (auto fn = mid(label)) fn(&regs, nullptr);
         return static_cast<uint32_t>(regs.rsi);
     }
+    // the call shape's price test: the UiAvailableCount call (rcx the material; skipped when !call), then its return
+    // (rax the game's count, rcx clobbered by the callee)
+    uint32_t counted_price(const char* label, uint32_t page, uint8_t slot_index, uint32_t material, uint32_t game,
+                           bool call = true) {
+        std::memset(state, 0, sizeof state);
+        put(state, 0x10, page);
+        state[0x14] = slot_index;
+        KilnRegisters regs{};
+        regs.r13 = addr(state);
+        regs.rsi = 0x5150;  // the stock map (not read)
+        if (call) {
+            regs.rcx = material;
+            if (auto fn = mid((std::string(label) + "Count").c_str())) fn(&regs, nullptr);
+        }
+        regs.rcx = 0xdead;
+        regs.r10 = 0xdead;
+        regs.rax = game;
+        if (auto fn = mid(label)) fn(&regs, nullptr);
+        return static_cast<uint32_t>(regs.rax);
+    }
 };
 
 KilnUiGemForgePayer payer(uint8_t group, uint32_t item, uint32_t count, bool player_first = false) {
@@ -139,6 +206,106 @@ KilnUiGemForgePayer payer(uint8_t group, uint32_t item, uint32_t count, bool pla
     p.count = count;
     p.player_first = player_first;
     return p;
+}
+
+// Since client 27054636 each price test follows a call of stations/client.UiAvailableCount (the bag plus, while the
+// player stands in a base, the base's Magic-chest stock): a mid hook on the call takes its material argument, the one
+// at its return answers eax; the selected view sits at rbp-0x10.
+void sources_counted_tests() {
+    {
+        SourcesFixture f(true, true);
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 112, 1201, 3, 1), SourcesFixture::row(0x9001, 4, 113, 1202, 7)}) == KILN_OK,
+              "sources (call shape): the first rows install the hooks");
+        CHECK(f.raw() && fake::mids.size() == 5, "sources (call shape): the grid link and five mids");
+        const bool where = fake::mids.size() == 5 && fake::mids[0].target == f.resolve && fake::mids[1].target == f.slot - 5 &&
+                           fake::mids[2].target == f.slot && fake::mids[3].target == f.upgrade - 5 && fake::mids[4].target == f.upgrade;
+        CHECK(where, "sources (call shape): the resolve, each count call and the price test at its return");
+        f.draw();
+        CHECK(src_test::seen.count == 4, "sources (call shape): the grid draws the chest rows");
+
+        KilnRegisters r = f.resolve_with(0x9001, 4, 0);
+        CHECK(f.selected_u32(8) == 113 && f.selected_u32(0x14) == 1202 && r.rcx == 113 && f.frame[0x40 - 0x20] == 0xEE,
+              "sources (call shape): the offered view goes to rbp-0x10 (nothing written at the old slot)");
+        r = f.resolve_with(0x5000, 2, 110);
+        CHECK(f.selected_u32(8) == 110 && r.rcx == 110, "sources (call shape): a key the model resolved is left alone");
+
+        CHECK(f.counted_price("ui.values/GemForgeAffordUpgrade", 0x9001, 1, 0x2b0cf1d5, 3) == 3,
+              "sources (call shape): before the server said what the payers hold, the game's count");
+        KilnUiGemForgeSourcesState st{};
+        st.size = sizeof st;
+        CHECK(T()->gemforge_sources_state(&st) == KILN_OK && st.wanted_count == 1 && st.wanted[0] == 0x2b0cf1d5,
+              "sources (call shape): the call's material is the one wanted");
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 112, 1201, 3, 1), SourcesFixture::row(0x9001, 4, 113, 1202, 7)},
+                    {payer(1, 0x2b0cf1d5, 40)}) == KILN_OK, "sources (call shape): the server's payer counts arrive");
+        CHECK(f.counted_price("ui.values/GemForgeAffordSlot", 0x9001, 1, 0x2b0cf1d5, 3) == 40 &&
+                  f.counted_price("ui.values/GemForgeAffordUpgrade", 0x9001, 1, 0x2b0cf1d5, 55) == 40,
+              "sources (call shape): a chest row of a payer group: have = what the group holds, whatever the game counted");
+        CHECK(f.counted_price("ui.values/GemForgeAffordSlot", 0x9001, 1, 0x11111111, 3) == 3,
+              "sources (call shape): another material than the payer row's: the game's count");
+        CHECK(f.counted_price("ui.values/GemForgeAffordSlot", 0x9001, 4, 0x2b0cf1d5, 3) == 3,
+              "sources (call shape): a row the player pays for: the game's count");
+        CHECK(f.counted_price("ui.values/GemForgeAffordSlot", 0x5000, 2, 0x2b0cf1d5, 3) == 3,
+              "sources (call shape): the player's own gem: the game's count");
+        CHECK(f.counted_price("ui.values/GemForgeAffordSlot", 0x9001, 1, 0x2b0cf1d5, 3, false) == 3,
+              "sources (call shape): no material taken at the call: the game's count");
+        CHECK(f.counted_price("ui.values/GemForgeAffordSlot", 0x9001, 1, 0x2b0cf1d5, 3) == 40 &&
+                  f.counted_price("ui.values/GemForgeAffordUpgrade", 0x9001, 1, 0x2b0cf1d5, 3, false) == 3,
+              "sources (call shape): a call's material answers its own return only");
+        // player first: the game's count holds the bag and, in a base, the base's Magic chests, the very payers of
+        // PlayerThenBaseStorage; Kiln shows the greater of it and what the server says the base holds
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 112, 1201, 3, 1)}, {payer(1, 0x2b0cf1d5, 40, true)}) == KILN_OK &&
+                  f.counted_price("ui.values/GemForgeAffordUpgrade", 0x9001, 1, 0x2b0cf1d5, 3) == 40 &&
+                  f.counted_price("ui.values/GemForgeAffordUpgrade", 0x9001, 1, 0x2b0cf1d5, 45) == 45,
+              "sources (call shape): player first: the greater of the game's count and the base's (never both added)");
+        st = {};
+        st.size = sizeof st;
+        T()->gemforge_sources_state(&st);
+        CHECK(st.priced >= 3 && st.resolved >= 1 && st.injected >= 1, "sources (call shape): the state counts what the hooks did");
+    }
+    {
+        SourcesFixture f(true, true);
+        src_test::put_call(f.code, 0x100 - 5, f.avail + 0x10);  // the Insert test's call goes elsewhere
+        src_test::file = f.code;
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty() && fake::raws.empty(),
+              "sources (call shape): a price test not right after a call of UiAvailableCount: off");
+    }
+    {
+        SourcesFixture f(true, true);
+        fake::symbols.erase("stations/client.UiAvailableCount");
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+              "sources (call shape): UiAvailableCount not resolved: off");
+    }
+    {
+        SourcesFixture f(true, true);
+        src_test::put_call(f.code, 0x180 - 5, f.avail + 0x40);  // another module redirected the live Upgrade call
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty() &&
+                  !fake::rows_off.empty() && fake::rows_off.back() == "ui.gemforge.sources",
+              "sources (call shape): a live call that is not the file's (a foreign redirect): off, the row reported off");
+    }
+    {
+        SourcesFixture f(true, true);
+        f.code[0x100] = 0xE9;  // a foreign detour on the Insert test at the call's return
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+              "sources (call shape): live bytes at the return that are not the file's: off");
+    }
+    {
+        SourcesFixture f(true, true);
+        src_test::file_ok = false;  // the exe file's code is not at hand (sigdb's live fallback)
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+              "sources (call shape): without the file's bytes the calls cannot be proven: off");
+    }
+    {
+        SourcesFixture f(true, true);
+        fake::constants["ui/gemforge.selectedView"] = 0xe0;  // client 26430625's slot on this build's copy
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+              "sources (call shape): a captured view slot the resolve's copy does not fill: off");
+    }
+    {
+        SourcesFixture f(true, true);
+        fake::hook_result = KILN_ERR_INTERNAL;
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE, "sources (call shape): a refused hook: off");
+        fake::hook_result = KILN_OK;
+    }
 }
 
 void sources_tests() {
@@ -207,6 +374,18 @@ void sources_tests() {
     }
     {
         SourcesFixture f;
+        fake::constants.erase("ui/gemforge.selectedView");
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+              "sources: the selected view's frame slot not captured: off");
+    }
+    {
+        SourcesFixture f;
+        fake::constants["ui/gemforge.selectedView"] = 0xf0;  // a slot the view copy before the resolve does not fill
+        CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::mids.empty(),
+              "sources: a captured view slot the resolve's copy does not fill: off");
+    }
+    {
+        SourcesFixture f;
         env().gemforge_abi = +[] { return false; };  // a foreign detour on the grid's entry
         CHECK(f.set({SourcesFixture::row(0x9001, 1, 110, 1201, 3)}) == KILN_ERR_UNAVAILABLE && fake::raws.empty(),
               "sources: a grid entry that is not the measured function (and not Kiln's own link): off");
@@ -249,16 +428,12 @@ void sources_tests() {
 
         // the selected-row resolve
         KilnRegisters r = f.resolve_with(0x9001, 4, 0);
-        uint32_t got = 0, got_pide = 0;
-        std::memcpy(&got, f.frame + 0x40 - 0x18, 4);
-        std::memcpy(&got_pide, f.frame + 0x40 - 0x20 + 0x14, 4);
-        CHECK(got == 113 && got_pide == 1202 && r.rcx == 113, "sources: a chest key the model does not hold resolves to its view; rcx is its item");
+        CHECK(f.selected_u32(8) == 113 && f.selected_u32(0x14) == 1202 && r.rcx == 113 && f.frame[0x40 - 0x20] != 0xEE,
+              "sources: a chest key the model does not hold resolves to its view at rbp-0x20; rcx is its item");
         r = f.resolve_with(0x5000, 2, 110);
-        std::memcpy(&got, f.frame + 0x40 - 0x18, 4);
-        CHECK(got == 110 && r.rcx == 110 && f.frame[0x20] == 0xEE, "sources: a key the player's model resolved is left alone");
+        CHECK(f.selected_u32(8) == 110 && r.rcx == 110 && f.frame[0x20] == 0xEE, "sources: a key the player's model resolved is left alone");
         r = f.resolve_with(0x9002, 1, 0);
-        std::memcpy(&got, f.frame + 0x40 - 0x18, 4);
-        CHECK(got == 0 && r.rcx == 0, "sources: an unknown key stays unresolved (as the game)");
+        CHECK(f.selected_u32(8) == 0 && r.rcx == 0, "sources: an unknown key stays unresolved (as the game)");
 
         // the price tests: group 1 pays from containers that hold 40 of the material; the player's 3 do not count
         CHECK(f.price("ui.values/GemForgeAffordUpgrade", 0x9001, 1, 0x2b0cf1d5, 3) == 3,
@@ -299,4 +474,5 @@ void sources_tests() {
         f.draw();
         CHECK(src_test::seen.header == f.header, "sources: a retired owner's rows go with it");
     }
+    sources_counted_tests();
 }

@@ -66,7 +66,8 @@ Kiln's server half sends the offers to the player's Kiln client, and Kiln lists 
 the player's own gems, drawn as the game draws a gem (icon, level, rarity). There is no client API to call: a client
 needs Kiln, not the offering mod.
 
-What the client does, on measured client build 26430625 only (static analysis; see docs/re/gems-forge.md):
+What the client does, on measured client builds 26430625 and, since 0.2.0-dev.32.14, 27054636, 27063612 and 27093864
+(static analysis; see docs/re/gems-forge.md):
 - The GEMS grid draws a copy of the game's list with the offered rows appended; the game's own array is not touched,
   and a slot the player's list holds already is not added twice.
 - A selected chest row resolves to the offered gem's view (the game would find no view for a key that is not the
@@ -74,17 +75,21 @@ What the client does, on measured client build 26430625 only (static analysis; s
 - When an offer's payer is not the player (a chest, base storage), the Insert and Upgrade price tests add what that
   payer holds of the forge's own upgrade material, as the server last said (the only material payers other than the
   player pay in): the button shows what the server will be able to charge. Picture only: the server pays from the
-  payers or refuses.
+  payers or refuses. Since client 27054636 the game's own test counts the bag and, while the player stands in a base,
+  the base's Magic chests; there a "player first" offer shows the larger of the game's count and its payers' (a base
+  chest can be in both), so the button never counts one chest twice.
 - A row is listed only when the client's own item catalog knows its item as a loose gem (WeaponGem); a row of an
   unknown item (or without a catalog) is dropped.
 - The action sends the game's own request; it names the chest gem's real slot. The server checks the offer, the slot,
   the gem and its level, the payer and the transaction; a refusal leaves the screen as it was and Kiln shows a toast with
   the reason.
 
-Safety: the four hooks (a link on the GEMS grid, a mid hook on the selected-row resolve, two on the price tests) go in
-only when a server sent this player rows, after each site's instruction bytes were compared with the measured ones; a
-mismatch (another game build, another tool's hook there) turns the row off for the process and the forge stays the
-game's. While no row is live every hook returns at once. Kiln's client does no per-frame work for this until the forge
+Safety: the hooks (a link on the GEMS grid, a mid hook on the selected-row resolve, one on each price test; since client
+27054636 two on each, on the game's count call and on the test after it) go in only when a server sent this player rows,
+after each site's instruction bytes were compared with the measured ones (client 26430625) or proven against the game's
+exe file (since 27054636: the call before each test must call the game's count function, and the live call and test
+must equal the file's); a mismatch (another game build, another tool's hook there) turns the row off for the process
+and the forge stays the game's. While no row is live every hook returns at once. Kiln's client does no per-frame work for this until the forge
 screen opens (it watches screen changes; the frame watch for the 5-second keep-alive runs only while the screen is open). Rows belong to the client world they came in (a new session or
 local player drops them) and lapse with their offer (30 s by default; the server sends them again every 5 s while the
 screen is open). A client without Kiln, an older Kiln, or a Kiln client on a server that never offers sees the game's

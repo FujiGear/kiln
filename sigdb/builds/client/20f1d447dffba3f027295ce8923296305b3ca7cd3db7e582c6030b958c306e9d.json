@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
     "symbols": 1691,
-    "constants": 1680,
+    "constants": 1681,
     "features": 396
   },
   "features": {
@@ -365,7 +365,7 @@
     "ui.game_compass": true,
     "ui.game_hints": true,
     "ui.gemforge.inspect": true,
-    "ui.gemforge.sources": false,
+    "ui.gemforge.sources": true,
     "ui.hud.banner": true,
     "ui.hud.lines": true,
     "ui.inventory.panels": true,
@@ -1396,6 +1396,8 @@
     "ui/GameUiDataGet": "0xa52670",
     "ui/GameUiFrame": "0xbdbe70",
     "ui/GemForgeActions": "0xd3bfb0",
+    "ui/GemForgeAffordSlot": "0xd3c4a9",
+    "ui/GemForgeAffordUpgrade": "0xd3c7c9",
     "ui/GemForgeCandidates": "0xd3fea0",
     "ui/GemForgeCarrierMask": "0xd3ff70",
     "ui/GemForgeEnd": "0xcc7025",
@@ -3001,6 +3003,7 @@
     "ui/gemforge.carrierMask": "0x4c",
     "ui/gemforge.mode": "0x0",
     "ui/gemforge.selected": "0x10",
+    "ui/gemforge.selectedView": "0xf0",
     "ui/gemforge.socketCount": "0x6b48",
     "ui/gemforge.sockets": "0x6b40",
     "ui/gemforge.switchMap": "0xc71454",
@@ -5695,8 +5698,8 @@
         "@ui/gemforge.modelFields": "static",
         "@ui/gemforge.socketFields": "static",
         "ui/GemForgeActions": "static",
-        "ui/GemForgeAffordSlot": "unresolved",
-        "ui/GemForgeAffordUpgrade": "unresolved",
+        "ui/GemForgeAffordSlot": "static",
+        "ui/GemForgeAffordUpgrade": "static",
         "ui/GemForgeCandidates": "static",
         "ui/GemForgeEnd": "static",
         "ui/GemForgeGemsCall": "static",
@@ -5718,6 +5721,7 @@
         "ui/gemforge.arrayData": "static",
         "ui/gemforge.mode": "static",
         "ui/gemforge.selected": "static",
+        "ui/gemforge.selectedView": "static",
         "ui/gemforge.socketCount": "static",
         "ui/gemforge.sockets": "static",
         "ui/gemforge.switchMap": "static",
@@ -5726,12 +5730,7 @@
       },
       "features": {
         "ui.gemforge.inspect": "static",
-        "ui.gemforge.sources": "unresolved"
-      },
-      "unresolved": {
-        "ui.gemforge.sources": "needs ui/GemForgeAffordSlot, ui/GemForgeAffordUpgrade",
-        "ui/GemForgeAffordSlot": "ui/GemForgeAffordSlot.find[0]: 0 matches",
-        "ui/GemForgeAffordUpgrade": "ui/GemForgeAffordUpgrade.find[0]: 0 matches"
+        "ui.gemforge.sources": "static"
       }
     },
     "gems-forge": {

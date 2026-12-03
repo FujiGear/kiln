@@ -106,6 +106,9 @@ struct Env {
     // 1 gemForge, 2 closeDetails), recorded per (action, mod); null in hosts without the Gate (the tests)
     void (*gate_noted)(KilnOwner owner, uint32_t action, const char* source) = nullptr;
     bool (*gemforge_abi)() = nullptr;  // sigdb's measured Win64 fingerprint
+    // n bytes of the exe file's code at a live address (sigdb::file_bytes): false on sigdb's live fallback or outside
+    // .text. ui.gemforge.sources proves its call sites with it (the call's target, live bytes = the file's).
+    bool (*file_bytes)(uintptr_t at, uint8_t* out, size_t n) = nullptr;
     // Kiln's immutable item catalog: 1 known (category set), 0 not in it (a mod's item while its mod is not loaded,
     // a placeholder), -1 no catalog.
     int (*item_category)(uint32_t item, uint8_t* category) = nullptr;

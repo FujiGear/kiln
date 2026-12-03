@@ -40,6 +40,9 @@ FEATURES = (
     # layout_supported) qualified client 26430625 alone until then
     "ui.values.hud", "ui.chest.buttons", "ui.hud.lines", "ui.hud.banner", "map.view", "map.view.clip",
     "ui.values.detail", "ui.values.held",
+    # 0.2.0-dev.32.14 (gcx-gemforge): the chest gems in the GEMS grid, on clients 27054636, 27063612 and 27093864 since
+    # then (their price tests follow a UiAvailableCount call; the selected view's frame slot is captured)
+    "ui.gemforge.sources",
 )
 # Fixed in parallel work on the same files, not by this test's change set: npcspeech.bubble / npcspeech.voice (their
 # constants are npcspeech.json's, whose NpcBubble entry the 0.2.0-dev.32.6 hotfix re-ports), npcspeech.close (its talk
