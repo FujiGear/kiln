@@ -170,6 +170,10 @@ internal static unsafe class AltarClassParts
             if (t.Step % Every == 7) Step();
         });
 
+    /// <summary>AltarClasses.Set: a Hidden or Uncounted class takes at once, not at the next second's step (a player
+    /// near a new altar would get it before the hold).</summary>
+    internal static void Now() => Step();
+
     private static void Step()
     {
         if (AltarClassRuntime.Core is not { } core || RuleZoneRuntime.Side() != RuleZoneSide.Server) return;

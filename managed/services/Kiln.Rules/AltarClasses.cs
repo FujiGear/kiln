@@ -156,7 +156,9 @@ public static class AltarClasses
     public static AltarClassResult Set(EntityId altar, AltarClass value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        return AltarClassRuntime.Require("AltarClasses.Set").Set(RuleZoneRuntime.CallerId, altar, value);
+        var r = AltarClassRuntime.Require("AltarClasses.Set").Set(RuleZoneRuntime.CallerId, altar, value);
+        if (r.Ok && (value.Hidden || value.Uncounted)) AltarClassParts.Now();  // held before the next players' push
+        return r;
     }
 
     /// <summary>Removes <paramref name="altar"/>'s class (from the altar's kept data too).</summary>
