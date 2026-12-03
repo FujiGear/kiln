@@ -9,16 +9,39 @@
 
 namespace kemf::orders {
 
-namespace {
-bool fighting(const Creature& c) {
-    if (!c.target) return false;
-    switch (c.state) {  // a fight passes through these (an attack, a hit, circling, a block, a stun, a fall)
-        case kCombat: case kControlledByAttack: case kHit: case kCircling: case kBlockProjectile: case kStunned:
-        case kFalling: case kLanding: return true;
-        default: return false;
+std::string GameNames::read(const std::function<int64_t(const char* type, const char* name)>& value) {
+    struct Name {
+        const char* type;
+        const char* name;
+        int64_t GameNames::*at;
+    };
+    static constexpr const char* kState = "keen::enemy01::State";
+    static const Name kNames[] = {
+        {kState, "Combat", &GameNames::combat}, {kState, "ControlledByAttack", &GameNames::controlled_by_attack},
+        {kState, "Hit", &GameNames::hit}, {kState, "Circling", &GameNames::circling},
+        {kState, "BlockProjectile", &GameNames::block_projectile}, {kState, "Stunned", &GameNames::stunned},
+        {kState, "Falling", &GameNames::falling}, {kState, "Landing", &GameNames::landing},
+        {kState, "Guard", &GameNames::guard}, {"keen::FactionType", "PlayerAlly", &GameNames::player_ally},
+    };
+    std::string missing;
+    for (const Name& n : kNames) {
+        const int64_t v = value ? value(n.type, n.name) : -1;
+        this->*n.at = v >= 0 && v <= 0xFF ? v : -1;
+        if (this->*n.at < 0 && missing.empty()) missing = std::string(n.type) + "." + n.name;
     }
+    return missing;
 }
-bool is_ally(const Creature& c) { return c.faction == kPlayerAlly; }
+
+namespace {
+bool fighting(const Creature& c, const GameNames& n) {
+    if (!c.target) return false;
+    // a fight passes through these (an attack, a hit, circling, a block, a stun, a fall)
+    for (const int64_t s : {n.combat, n.controlled_by_attack, n.hit, n.circling, n.block_projectile, n.stunned, n.falling,
+                            n.landing})
+        if (s >= 0 && c.state == s) return true;
+    return false;
+}
+bool is_ally(const Creature& c, const GameNames& n) { return n.player_ally >= 0 && c.faction == n.player_ally; }
 }  // namespace
 
 bool Orders::alive(uint32_t entity) const {
@@ -48,7 +71,7 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
     Creature c;
     if (!d_.creature(r.enemy, &c) || !c.ai) return no("it has no enemy AI to send (DynamicAggro, SelectedTargets)");
     if (c.boss) return no("it is a boss: its fight and its leash stay the game's");
-    if (is_ally(c) && !(r.flags & EMF_ORDER_ALLIES))
+    if (is_ally(c, n_) && !(r.flags & EMF_ORDER_ALLIES))
         return no("it is a player's ally (a tamed beast): pass EMF_ORDER_ALLIES to send it");
     Vec at{};
     if (!d_.position(r.target, &at)) return no("no such target (or it has no position)");
@@ -136,7 +159,7 @@ int Orders::tick_order(Order& o, uint64_t now) {
     if (!alive(o.target)) return 1;  // the target is gone or dead
     Creature c;
     if (!d_.creature(o.enemy, &c) || !c.ai || c.dead || d_.player(o.enemy)) return 1;
-    if (is_ally(c) && !(o.flags & EMF_ORDER_ALLIES)) return 1;  // it became a player's ally
+    if (is_ally(c, n_) && !(o.flags & EMF_ORDER_ALLIES)) return 1;  // it became a player's ally
     const LeaseView v = d_.lease_view(o.lease);
     if (v.state == LeaseState::Ended) return 1;
     if (v.state != LeaseState::Active) {  // preempted (a ride) or not yet granted: nothing is held meanwhile
@@ -151,7 +174,7 @@ int Orders::tick_order(Order& o, uint64_t now) {
         d_.threat(o.enemy, o.target);
         o.asserted = v.sequence;
         o.last_threat = now;
-    } else if (!(fighting(c) && c.target == o.target) && now - o.last_threat >= kThreatResendMs) {
+    } else if (!(fighting(c, n_) && c.target == o.target) && now - o.last_threat >= kThreatResendMs) {
         d_.threat(o.enemy, o.target);  // out of its fight with the target: the threat puts it back in Combat
         o.last_threat = now;
     }
@@ -192,7 +215,7 @@ uint32_t Orders::move(const MoveRequest& r, MoveDone cb, std::string* why) {
     Creature c;
     if (!d_.creature(r.enemy, &c) || !c.ai) return no("it has no enemy AI to move (DynamicEnemy01BehaviorState)");
     if (c.boss) return no("it is a boss: its fight and its leash stay the game's");
-    if (is_ally(c) && !(r.flags & EMF_MOVE_ALLIES))
+    if (is_ally(c, n_) && !(r.flags & EMF_MOVE_ALLIES))
         return no("it is a player's ally (a tamed beast): pass EMF_MOVE_ALLIES to move it");
     if (c.dead) return no("it is dead");
     const uint64_t now = d_.now_ms();
@@ -288,7 +311,7 @@ int Orders::tick_move(Move& m, uint64_t now) {
     Vec at{};
     if (!d_.creature(m.enemy, &c) || !c.ai || c.dead || d_.player(m.enemy) || !d_.position(m.enemy, &at))
         return EMF_MOVE_GONE;
-    if (is_ally(c) && !(m.flags & EMF_MOVE_ALLIES)) return EMF_MOVE_GONE;
+    if (is_ally(c, n_) && !(m.flags & EMF_MOVE_ALLIES)) return EMF_MOVE_GONE;
     const bool active = v.state == LeaseState::Active;
     if (!active) {  // not granted yet, or preempted (a ride): nothing is sent or decided, the stuck clock waits
         if (m.until && now >= m.until) return EMF_MOVE_TIMEOUT;
@@ -337,7 +360,7 @@ int Orders::tick_move(Move& m, uint64_t now) {
         send_guard(m, now);
         m.guard_seq = v.sequence;
     }
-    if (fighting(c)) {  // a fight on the way (the game's way): the stuck clock and the guard order wait
+    if (fighting(c, n_)) {  // a fight on the way (the game's way): the stuck clock and the guard order wait
         m.since = now;
         m.best = dist;
         m.last_guard = now;
@@ -349,7 +372,7 @@ int Orders::tick_move(Move& m, uint64_t now) {
     } else if (static_cast<double>(now - m.since) >= m.stuck_ms) {
         return EMF_MOVE_STUCK;
     }
-    const bool guarding = c.state == kGuard && c.guard == m.waypoint;
+    const bool guarding = n_.guard >= 0 && c.state == n_.guard && c.guard == m.waypoint;
     if (m.waypoint && !guarding && now - m.last_guard >= kResendMs) send_guard(m, now);
     return -1;
 }

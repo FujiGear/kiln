@@ -85,6 +85,21 @@ stack, area deposit, give and take), the functions shroudlink hooks or calls dif
 the same stores (world system, context constructor and builder) or in fields shroudlink never reads (the event
 scheduler's program table, the running impact program's context).
 
+Hook points from Kiln's sigdb, inventory fields from kiln.types (0.2.0-dev.32.14, marked `kiln:`; Kiln's build
+compiled in the 14 hook point signatures, the `init_ctx` alternative and two inventory component offsets, so a game
+update that moved one needed a new plugin build):
+
+| File | Change |
+|---|---|
+| `server/src/hooks.rs` | `HookPoint.signature`, `ALTERNATIVES` and `find_point` are upstream's standalone build's only (`#[cfg(not(feature = "kiln"))]`). Kiln's build asks Kiln's sigdb for each hook point by name, `shroudlink/<name>` (`sigdb/symbols/server.d/shroudlink.json`: each one's signature, unchanged, then its alternatives, in the order `find_point` tried them; shared with the client for the singleplayer host). A name the running build's sigdb does not resolve is that hook point's reason (`<name>: Kiln's sigdb has no shroudlink/<name> on this game build`) and turns off its feature alone, as a missing signature did. The self-test's `break <name>` is unchanged. Host test `kiln_hook_points_are_sigdb_names_and_a_lost_one_turns_off_its_feature_alone`; upstream's two `init_ctx` tests run without `kiln`. |
+| `server/src/kiln.rs` | `KilnApi.symbol` declared; `symbol(name)`: the address Kiln's sigdb resolved for this build, or an error naming it. `inventory_layout`: `keen::ecs::InventorySetup.isInitialized` (1 byte) and `keen::ecs::SlotSelection.actionbarEntityIds` (8 bytes) from kiln.types (`field_layout`, which `item_flags` now uses too), each inside its reflected type; missing, of another size or outside: an error. Host tests `symbols_come_from_kiln_s_sigdb_and_a_missing_one_is_an_error_naming_it`, `inventory_fields_come_from_kiln_types_per_build`. |
+| `server/src/game.rs` | `Layout`: where `inventory_setup`, `is_player` and `player_reserved` read `isInitialized` (+0x53) and the two actionbar pages (+0xa0); `Game::resolve` takes it from `kiln::inventory_layout` (without it the inventory feature is off with the reason). Without `kiln`: upstream's +0x53 / +0xa0. |
+
+Sigdb resolves against the exe file, so a function another mod (or Kiln) already hooked in memory is found as before
+(`Module::find`'s file fallback); one difference: when a hook point's own signature and an alternative both match one
+place each, at different addresses, sigdb resolves neither (shroudlink took the own one). On the 7 builds Kiln has
+exes of, every hook point resolves where the signatures found it (`../tests/shroudlink_hooks_sigdb_test.py`).
+
 The enclosing workspace enables `Win32_Storage_FileSystem` and `Win32_Security` for those checked handles.
 `../build.sh --test` also includes the common crate's tests. `../src/guard.c` and `../tests/nearby/` are Kiln's own
 integration code/tests outside the vendored crates.

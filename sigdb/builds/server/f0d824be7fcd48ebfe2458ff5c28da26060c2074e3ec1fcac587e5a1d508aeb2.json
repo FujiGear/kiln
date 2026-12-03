@@ -816,9 +816,31 @@
     "saves/RetPlayerLeave": "0x7be2df",
     "saves/RetShutdown": "0x7b90bb",
     "saves/Save2WriteWorld": "0x72cb30",
+    "set/CombatXp": "0x937270",
+    "set/CombatXp.is_set": "0x937284",
+    "set/CombatXp.level": "0x93728a",
+    "set/CombatXp.ret": "0x93735c",
+    "set/Hit": "0x190fb0",
+    "set/Hit.event_post": "0x191811",
+    "set/Hit.health_copy": "0x1918ff",
+    "set/Hit.health_read": "0x191397",
     "settings/DaytimeSetDurations": "0x969dd0",
     "settings/SendServerInfo": "0x7c2610",
     "settings/TypeByHash": "0x7e15d0",
+    "shroudlink/area_deposit": "0x1b2a70",
+    "shroudlink/boot_system": "0x1a2bb0",
+    "shroudlink/build_ctx": "0x1b9300",
+    "shroudlink/dispatch_events": "0x6c2300",
+    "shroudlink/give_items": "0x1b1f60",
+    "shroudlink/impact_apply_buff": "0x17cb50",
+    "shroudlink/impact_get_self": "0x187850",
+    "shroudlink/init_ctx": "0x3ed10",
+    "shroudlink/mark_sent": "0x94ec70",
+    "shroudlink/move_all": "0x1b3fb0",
+    "shroudlink/next_pending": "0x92fad0",
+    "shroudlink/quick_stack": "0x1b3830",
+    "shroudlink/set_string": "0x915b80",
+    "shroudlink/take_items": "0x1b9460",
     "skills/IsUnlocked": "0x94c480",
     "skills/LevelsValid": "0x96f900",
     "skills/LoginCheck": "0xe00b0",
@@ -4657,6 +4679,23 @@
         "saves.write": "lab"
       }
     },
+    "set": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "set/CombatXp": "static",
+        "set/CombatXp.is_set": "static",
+        "set/CombatXp.level": "static",
+        "set/CombatXp.ret": "static",
+        "set/Hit": "static",
+        "set/Hit.event_post": "static",
+        "set/Hit.health_copy": "static",
+        "set/Hit.health_read": "static"
+      },
+      "constants": {},
+      "features": {}
+    },
     "settings": {
       "level": "lab",
       "date": "2026-11-12",
@@ -4702,6 +4741,29 @@
         "settings.resend": "lab",
         "settings.world": "lab"
       }
+    },
+    "shroudlink": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "shroudlink/area_deposit": "static",
+        "shroudlink/boot_system": "static",
+        "shroudlink/build_ctx": "static",
+        "shroudlink/dispatch_events": "static",
+        "shroudlink/give_items": "static",
+        "shroudlink/impact_apply_buff": "static",
+        "shroudlink/impact_get_self": "static",
+        "shroudlink/init_ctx": "static",
+        "shroudlink/mark_sent": "static",
+        "shroudlink/move_all": "static",
+        "shroudlink/next_pending": "static",
+        "shroudlink/quick_stack": "static",
+        "shroudlink/set_string": "static",
+        "shroudlink/take_items": "static"
+      },
+      "constants": {},
+      "features": {}
     },
     "skills": {
       "level": "lab",

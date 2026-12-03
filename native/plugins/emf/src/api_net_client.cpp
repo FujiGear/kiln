@@ -4,6 +4,8 @@
 // Copyright (c) 2026 EMF contributors. See licenses/EMF-LICENSE.txt.
 // The three game calls and the GameClient's chat slot (emf/gc.chat, 0xF8) were checked upstream on the reviewed images,
 // since 0.2.0-dev.32.6 the qualification of the sigdb feature emf.net_client (client.d/emf-net.json): data, not a list here.
+// Where a consumed line's u32 result goes (emf/chat_add.value, 4) is captured from ChatLogAdd's own early-out since
+// 0.2.0-dev.32.14, not compiled in.
 // The two hooks (ChatLogAdd, ClientOutboxFlush) are kiln.hooks v2 raw links owned by kiln-emf, so they share the one
 // detour per function with kiln.chat's and with other Kiln components', and ChatLogAdd runs after kiln.chat's. ChatClientSend
 // is not hooked: it is called directly. Links stay for process lifetime; shutdown turns their work off.
@@ -60,6 +62,9 @@ uint8_t *call_add(uint8_t *out, uint8_t *sys, uint8_t kind, const NetText *text,
 }
 
 size_t g_chat_slot = 0;  // GameClient + this: its chat system (sigdb emf/gc.chat; set before the links go in)
+// ChatLogAdd's result: its code byte at +0, its u32 at this offset (sigdb emf/chat_add.value: the game's own early-out
+// writes it there; set before the links go in)
+size_t g_chat_add_value = 0;
 void pump(uint8_t *gc) {
     std::lock_guard dispatch(g_client_dispatch);
     if (!g_active || !gc)
@@ -125,7 +130,7 @@ uint8_t *hook_add(uint8_t *out, uint8_t *sys, uint8_t kind, const NetText *text,
                 const uint32_t zero = 0;
                 const uint8_t ok = 0;
                 // All marked lines for this client are consumed, including malformed/spoofed ones.
-                if (seh_copy(out, &ok, 1) && seh_copy(out + 4, &zero, 4))
+                if (g_chat_add_value && seh_copy(out, &ok, 1) && seh_copy(out + g_chat_add_value, &zero, 4))
                     return out;
             }
         }
@@ -179,14 +184,17 @@ bool net_client_install() {
         return false;
     // A matching short signature alone cannot validate a GameClient layout: the reviewed images are emf.net_client's
     // sigdb qualification (data; KilnApi.feature("qualified/<feature>") is on only there; an older core knows no such
-    // name and answers off), the GameClient's chat slot the game's own flush reads (emf/gc.chat).
-    int64_t slot = 0;
+    // name and answers off), the GameClient's chat slot the game's own flush reads (emf/gc.chat), and where ChatLogAdd's
+    // own early-out puts its result's u32 (emf/chat_add.value).
+    int64_t slot = 0, value = 0;
     if (!g_api->feature || !g_api->feature(kstr("qualified/emf.net_client")) || !g_api->constant ||
-        g_api->constant(kstr("emf/gc.chat"), &slot) != KILN_OK || slot <= 0 || slot > 0x1000 || slot % 8 != 0) {
+        g_api->constant(kstr("emf/gc.chat"), &slot) != KILN_OK || slot <= 0 || slot > 0x1000 || slot % 8 != 0 ||
+        g_api->constant(kstr("emf/chat_add.value"), &value) != KILN_OK || value <= 0 || value > 0x40 || value % 4 != 0) {
         logf(KILN_LOG_WARN, "EMF net: client chat layout is unverified on this image; remote client messages are off");
         return false;
     }
     g_chat_slot = static_cast<size_t>(slot);
+    g_chat_add_value = static_cast<size_t>(value);
     uintptr_t add = 0, flush = 0, send = 0;
     if (g_api->symbol(kstr("chat/ChatLogAdd"), &add) != KILN_OK ||
         g_api->symbol(kstr("emf/ClientOutboxFlush"), &flush) != KILN_OK ||
@@ -215,9 +223,10 @@ bool net_client_install() {
 }
 #else
 bool net_client_install() { return true; }
-NetClientDetours net_client_test_install(NetFlushFn flush, NetSendFn send, NetAddFn add) {
+NetClientDetours net_client_test_install(NetFlushFn flush, NetSendFn send, NetAddFn add, size_t chat_add_value) {
     net_client_stop();
     g_chat_slot = 0xF8;  // what sigdb's emf/gc.chat captures on clients 26430625 and 27054636
+    g_chat_add_value = chat_add_value;
     g_flush = flush;
     g_send = send;
     g_add = add;

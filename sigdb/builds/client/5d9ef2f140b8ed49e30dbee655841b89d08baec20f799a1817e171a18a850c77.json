@@ -1175,6 +1175,14 @@
     "saves/RetPlayerLeave": "0xe61d63",
     "saves/RetShutdown": "0xe5cf9b",
     "saves/Save2WriteWorld": "0xe1b550",
+    "set/CombatXp": "0xe90130",
+    "set/CombatXp.is_set": "0xe90144",
+    "set/CombatXp.level": "0xe9014a",
+    "set/CombatXp.ret": "0xe9021c",
+    "set/Hit": "0x3efd10",
+    "set/Hit.event_post": "0x3f0571",
+    "set/Hit.health_copy": "0x3f065f",
+    "set/Hit.health_read": "0x3f00f7",
     "settings/DaytimeSetDurations": "0xec1f30",
     "settings/SendServerInfo": "0xe66060",
     "settings/TypeByHash": "0x8de860",
@@ -1183,6 +1191,20 @@
     "settings/WorldSlotIdValid": "0xea52c0",
     "settings/WorldSlotLoaded": "0xdea1b0",
     "settings/WorldSlotResolve": "0xe16520",
+    "shroudlink/area_deposit": "0x412ed0",
+    "shroudlink/boot_system": "0x4018b0",
+    "shroudlink/build_ctx": "0x419140",
+    "shroudlink/dispatch_events": "0xa25a50",
+    "shroudlink/give_items": "0x412460",
+    "shroudlink/impact_apply_buff": "0x3db990",
+    "shroudlink/impact_get_self": "0x3e6690",
+    "shroudlink/init_ctx": "0x2219f0",
+    "shroudlink/mark_sent": "0xea7a20",
+    "shroudlink/move_all": "0x414410",
+    "shroudlink/next_pending": "0xe88930",
+    "shroudlink/quick_stack": "0x413c90",
+    "shroudlink/set_string": "0xe6eb50",
+    "shroudlink/take_items": "0x4192a0",
     "skills/IsUnlocked": "0xea5230",
     "skills/LevelsValid": "0xec7a60",
     "skills/LoginCheck": "0x2f4110",
@@ -1994,6 +2016,7 @@
     "dyes/item.palette_set": "0x748",
     "dyes/ui.palette_count": "0x90b88",
     "dyes/ui.palettes": "0x90b80",
+    "emf/chat_add.value": "0x4",
     "emf/gc.chat": "0xf8",
     "events/pickup.feedback_arg": "0x38",
     "events/pickup.item_amount": "0x1a",
@@ -5583,11 +5606,13 @@
       "date": "2026-11-11",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@emf/ChatLogAdd.result": "static",
         "@emf/ClientOutboxFlush.chat": "static",
         "emf/ChatClientSend": "static",
         "emf/ClientOutboxFlush": "static"
       },
       "constants": {
+        "emf/chat_add.value": "static",
         "emf/gc.chat": "static"
       },
       "features": {
@@ -7410,6 +7435,23 @@
         "saves.write": "lab"
       }
     },
+    "set": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "set/CombatXp": "static",
+        "set/CombatXp.is_set": "static",
+        "set/CombatXp.level": "static",
+        "set/CombatXp.ret": "static",
+        "set/Hit": "static",
+        "set/Hit.event_post": "static",
+        "set/Hit.health_copy": "static",
+        "set/Hit.health_read": "static"
+      },
+      "constants": {},
+      "features": {}
+    },
     "settings": {
       "level": "lab",
       "date": "2026-11-05",
@@ -7490,6 +7532,29 @@
         "settings.world": "lab",
         "settings.world_save": "static"
       }
+    },
+    "shroudlink": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "shroudlink/area_deposit": "static",
+        "shroudlink/boot_system": "static",
+        "shroudlink/build_ctx": "static",
+        "shroudlink/dispatch_events": "static",
+        "shroudlink/give_items": "static",
+        "shroudlink/impact_apply_buff": "static",
+        "shroudlink/impact_get_self": "static",
+        "shroudlink/init_ctx": "static",
+        "shroudlink/mark_sent": "static",
+        "shroudlink/move_all": "static",
+        "shroudlink/next_pending": "static",
+        "shroudlink/quick_stack": "static",
+        "shroudlink/set_string": "static",
+        "shroudlink/take_items": "static"
+      },
+      "constants": {},
+      "features": {}
     },
     "skills": {
       "level": "static",

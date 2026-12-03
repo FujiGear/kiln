@@ -305,9 +305,13 @@ added: every engine access goes through an existing Kiln service or reads static
 - **BuffType records** (`buff_types`, `buff_type`, `buff_text`, and the slot/faction/default time `buff_apply` and
   `buff_remove` use): `BuffRegistry` singleton → `+0x20` collection resource (the qword kiln.gamedata finds at run
   time and checks against sigdb `gamedata/buffreg.collection`, taken from getBuffType's `mov r11, [rdx+disp8]` on both
-  executables; kiln-emf refuses when that capture is not 0x20) → `+0x18` `buffs` BlobArray `{s32 self-relative, u32
-  count}` → 184-byte records (docs/re/gamedata.md: `BlobArray<BuffType 184 B>` **[refl]**). The fields at EMF's
-  offsets, against what Kiln knows:
+  executables; since 0.2.0-dev.32.14 kiln-emf reads the collection where that capture says and refuses without it,
+  before it refused when the capture was not 0x20 and read +0x20 when it was missing) → `+0x18` `buffs` BlobArray
+  `{s32 self-relative, u32 count}` → 184-byte records (docs/re/gamedata.md: `BlobArray<BuffType 184 B>` **[refl]**).
+  Since 0.2.0-dev.32.14 kiln-emf takes the record size, `buffs` and every field below from kiln.types by name
+  (`buffs_model.cpp` TypeLayout; a missing field or one of another size refuses), so the offsets below are what every
+  build Kiln has a record of reports (clients 26430625, 27054636, 27063612, 27093864; servers 26430253, 27054986,
+  27094742). The fields at EMF's offsets, against what Kiln knows:
 
   | Offset | Field (Kiln's catalog of the reflection, in order) | EMF | Kiln evidence |
   |---|---|---|---|

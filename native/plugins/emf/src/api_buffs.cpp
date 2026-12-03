@@ -14,11 +14,14 @@
 //    sight says nothing). At most 16 callbacks.
 //
 // On Kiln:
-//  - types: the world's BuffRegistry singleton (core singleton map) -> the collection at +0x20 (checked against sigdb
-//    gamedata/buffreg.collection, kiln.gamedata's capture) -> the 184-byte records, read at EMF's offsets
-//    (buffs_model.cpp). The collection is the game's static data, or kiln.gamedata's copy once a buff clone exists
-//    (whose old headers are never freed), so it is read from any thread, as EMF does. Clones are listed with the game's
-//    buffs.
+//  - types: the world's BuffRegistry singleton (core singleton map) -> the collection resource where sigdb
+//    gamedata/buffreg.collection (kiln.gamedata's capture) says -> its buffs array -> the keen::BuffType records, each
+//    field where kiln.types says (buffs_model.cpp TypeLayout; since 0.2.0-dev.32.14: before, EMF's compiled-in offsets
+//    and +0x20 when the capture was missing). Without the capture or one of the fields: buff_types answers 0,
+//    buff_type and buff_text false, and buff_apply / buff_remove requests finish refused ("the world's buff types cannot
+//    be read"), with the reason in kiln.log once. The collection is the game's static data, or kiln.gamedata's copy
+//    once a buff clone exists (whose old headers are never freed), so it is read from any thread, as EMF does. Clones
+//    are listed with the game's buffs.
 //  - texts: kiln.content text() (the game's own text lookup, the client's main thread). On another thread the answer is
 //    the copy kiln-emf keeps of what the main thread looked up; a tag not looked up yet is looked up at the next client
 //    step (that first call answers false). A language change empties the copy.
@@ -46,6 +49,7 @@
 
 #include "buffs_model.h"
 #include "emf_internal.h"
+#include "kiln_game_enum.hpp"
 #include "services/kiln_abilities.h"
 #include "services/kiln_playerstate.h"
 
@@ -103,49 +107,67 @@ std::string giving_unavailable() {
 struct Coll {
     uintptr_t records = 0;
     uint32_t count = 0;
+    buffs::TypeLayout layout;
 };
+
+// Where this game build keeps the collection and the records' fields; empty, else why buff types cannot be read.
+std::string collection_layout(int64_t* at, buffs::TypeLayout* layout) {
+    if (!g_api->constant || g_api->constant(kstr("gamedata/buffreg.collection"), at) != KILN_OK || *at <= 0 ||
+        *at > 0x1000 || *at % 8 != 0)
+        return "Kiln's sigdb has no gamedata/buffreg.collection on this game build";
+    const KilnTypesApi* types = kiln::game_enum::types(g_api);
+    if (!types) return "kiln.types is not available";
+    const std::string missing = layout->read(
+        [types](const char* type, const char* name, uint64_t* offset, uint32_t* size) {
+            return kiln::game_enum::field(types, type, name, offset, size);
+        },
+        [types](const char* type) { return kiln::game_enum::type_size(types, type); });
+    return missing.empty() ? std::string() : missing + " is not on this game build";
+}
 
 bool collection(EmfWorld* w, Coll* out) {
     if (!w || world_kind_of(w) > EMF_WORLD_CLIENT) return false;
     int64_t at = 0;
-    if (g_api->constant && g_api->constant(kstr("gamedata/buffreg.collection"), &at) == KILN_OK && at != buffs::kCollectionOffset) {
+    buffs::TypeLayout l;
+    if (const std::string why = collection_layout(&at, &l); !why.empty()) {
         static std::once_flag said;
-        std::call_once(said, [at] {
-            logf(KILN_LOG_WARN, "buffs: the BuffRegistry keeps its collection at +0x%llx on this game build, kiln-emf reads "
-                 "+0x20: buff_types and buff_type answer 0 / false", static_cast<unsigned long long>(at));
+        std::call_once(said, [&why] {
+            logf(KILN_LOG_WARN, "buffs: buff_types and buff_type answer 0 / false: %s", why.c_str());
         });
         return false;
     }
     const uintptr_t reg = g_api->singleton(reinterpret_cast<uintptr_t>(w), kstr("BuffRegistry"));
     uintptr_t blob = 0;
-    if (!reg || !seh_copy(&blob, reinterpret_cast<const void*>(reg + buffs::kCollectionOffset), 8) || !blob) return false;
+    if (!reg || !seh_copy(&blob, reinterpret_cast<const void*>(reg + static_cast<uintptr_t>(at)), 8) || !blob) return false;
     int32_t rel = 0;
     uint32_t count = 0;
-    if (!seh_copy(&rel, reinterpret_cast<const void*>(blob + buffs::kBuffsArray), 4) ||
-        !seh_copy(&count, reinterpret_cast<const void*>(blob + buffs::kBuffsArray + 4), 4))
+    if (!seh_copy(&rel, reinterpret_cast<const void*>(blob + l.buffs), 4) ||
+        !seh_copy(&count, reinterpret_cast<const void*>(blob + l.buffs + sizeof rel), 4))
         return false;
     if (!count || count > buffs::kMaxTypes || !rel) return false;
-    const uintptr_t records = blob + buffs::kBuffsArray + static_cast<intptr_t>(rel);
+    const uintptr_t records = blob + l.buffs + static_cast<intptr_t>(rel);
     uint8_t probe = 0;
     if (!seh_copy(&probe, reinterpret_cast<const void*>(records), 1) ||
-        !seh_copy(&probe, reinterpret_cast<const void*>(records + static_cast<uintptr_t>(count) * buffs::kTypeRecordSize - 1), 1))
+        !seh_copy(&probe, reinterpret_cast<const void*>(records + static_cast<uintptr_t>(count) * l.size - 1), 1))
         return false;
     out->records = records;
     out->count = count;
+    out->layout = l;
     return true;
 }
 
 bool record(const Coll& c, uint32_t i, EmfBuffType* out) {
-    uint8_t r[buffs::kTypeRecordSize];
-    return i < c.count && seh_copy(r, reinterpret_cast<const void*>(c.records + static_cast<uintptr_t>(i) * buffs::kTypeRecordSize), sizeof r) &&
-           buffs::type_of(r, out);
+    uint8_t r[buffs::kMaxRecordSize];
+    return i < c.count && c.layout.size <= sizeof r &&
+           seh_copy(r, reinterpret_cast<const void*>(c.records + static_cast<uintptr_t>(i) * c.layout.size), c.layout.size) &&
+           buffs::type_of(r, c.layout, out);
 }
 
 bool find_type(const Coll& c, uint32_t id, EmfBuffType* out) {
     if (!id) return false;
     for (uint32_t i = 0; i < c.count; ++i) {
         uint32_t rid = 0;
-        if (!seh_copy(&rid, reinterpret_cast<const void*>(c.records + static_cast<uintptr_t>(i) * buffs::kTypeRecordSize), 4))
+        if (!seh_copy(&rid, reinterpret_cast<const void*>(c.records + static_cast<uintptr_t>(i) * c.layout.size + c.layout.id), 4))
             return false;
         if (rid == id) return record(c, i, out);
     }

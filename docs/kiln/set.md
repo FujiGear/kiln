@@ -177,7 +177,8 @@ mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-s
   - `after`: needs code after the original. Kiln has a typed kiln.hooks raw link for `combat_xp`, the only catalog
     target that allows it. It is installed with the first such rule and stays.
 - **Catalog targets `combat_xp` and `hit`**: SET's signatures and field declarations, checked at startup (build,
-  unique pattern, anchors). Which builds is build record data since 0.2.0-dev.32.15 (see [Game builds](#game-builds)):
+  unique pattern, anchors). Since 0.2.0-dev.32.16 the patterns and anchors are sigdb names (`set/CombatXp`, `set/Hit`
+  and their anchors, see [Catalog targets in sigdb](#catalog-targets-in-sigdb)). Which builds is build record data since 0.2.0-dev.32.15 (see [Game builds](#game-builds)):
   the record of a build a target was checked on qualifies `set.combat_xp` / `set.hit`. SET lists client builds
   1792148057, 1792507660 and 1793791052; Kiln has a build record (and an exe) of the last one only, client 26430625,
   which qualifies both. Kiln additionally enables
@@ -245,6 +246,26 @@ is off with `Untested build`, as before. `GetGameBuild()` still reports the exe'
 entries after the static check and the lab (below), no code change: `python3 tools/sigport/build_record.py qualify
 server <sha256> set.combat_xp --level lab --evidence "..."`. SET's two October client builds (link stamps 1792148057
 and 1792507660) have no exe or record in Kiln, so since 0.2.0-dev.32.15 all three are off there.
+
+### Catalog targets in sigdb
+Since 0.2.0-dev.32.16 `src/contracts.cpp` compiles in no pattern and no anchor bytes. SET's two functions and their
+anchors are sigdb names in `sigdb/symbols/server.d/set.json` (shared with the client), SET's bytes unchanged, so sigport
+carries them across game updates like Kiln's own names:
+
+| Entry | Function | Anchors (offset: name) |
+|---|---|---|
+| `combat_xp` | `set/CombatXp` | +0x14 `set/CombatXp.is_set`, +0x1a `set/CombatXp.level`, +0xec `set/CombatXp.ret` |
+| `hit` | `set/Hit` | +0x3e7 `set/Hit.health_read`, +0x861 `set/Hit.event_post`, +0x94f `set/Hit.health_copy` |
+
+Each anchor is scoped to its function's first bytes. kiln-set asks the core for each name (`KilnApi.symbol`): the
+function must resolve, each anchor must resolve to exactly the function + its offset, and the anchor's bytes in memory
+must still be the file's. A name that does not resolve turns off only its entry: "Pattern: sigdb has no set/Hit on this
+game build" or "Anchor 3 differs" in `Features()` and kiln.log (before, "Pattern: pattern not found in the game's code"
+or "Pattern: pattern is ambiguous: N matches").
+No sigdb feature lists these names, so they turn nothing else off. `tests/set_catalog_sigdb_test.py --exe ...` checks
+that every build finds the same functions and anchors as the patterns compiled in until 0.2.0-dev.32.15 (on the seven
+exes Kiln has: `combat_xp` on all, `hit` on client 26430625 and server 26430253, its third anchor elsewhere) and that
+losing any one name changes no feature.
 ## Remaining overlay differences
 The SET tools implement the 0.2 settings/change callbacks, compatibility, inspector, reporting and rule diagnostics
 listed above, including nearest-first sorting, scalar watches, a last-session notice and explicit clipboard copying.
@@ -273,8 +294,9 @@ are not presented as complete upstream overlay parity.
   reach players when the game next sends the field.
 - `Hooks.observe` and `Hooks.rule` use kiln.hooks' entry hooks. Targets Kiln itself hooks (the world step, the
   program runner) are refused. A pattern that registered once keeps its target after reload.
-- Catalog anchors are compared with live memory, not with the exe file. A patch at an anchor makes the target fail
-  its check ("Anchor n differs"); it is then off, not wrong.
+- Catalog anchors are compared with live memory, not only with the exe file: sigdb finds them in the file, and their
+  live bytes must still be the file's (kiln.hooks `code_state`). A patch at an anchor makes the target fail its check
+  ("Anchor n differs"); it is then off, not wrong.
 - A hook that runs after kiln-set's in the kiln.hooks chain sees the arguments after the rules, and a blocked call
   does not reach it. SET's own observers see blocked calls; so do kiln-set's.
 - A rule's field write never lifts page protection. SET's does not either. Rule condition/change/after lists,
@@ -333,11 +355,12 @@ crash, protection never lifted). These checks do not verify client rendering.
 
 ## Lab tests
 ### Listing a server build for `combat_xp`
-A game build joins `combat_xp`'s build list in `contracts.cpp` only after both checks below pass on it, and the builds
-already listed still pass them. The tools are in `native/plugins/set/tests/lab/`:
+A game build's record qualifies `set.combat_xp` only after both checks below pass on it, and the builds already
+qualified still pass them. The tools are in `native/plugins/set/tests/lab/`:
 
 1. **Static**: `python3 -I native/plugins/set/tests/lab/combat_xp_static.py <old server exe> <new server exe> [<client exe>]`
-   reads the pattern and anchors from `contracts.cpp` and checks each exe without running it: one match in `.text`, the
+   reads the entry's sigdb names and anchor offsets from `contracts.cpp`, their patterns from `sigdb/symbols/server.d/set.json`,
+   and checks each exe without running it: one match in `.text`, the
    anchors, a leaf body (no call, no jump out, no memory write), one direct caller and no function pointer taken. It
    compares the bodies with each rip-relative constant replaced by the bytes it loads and branch targets written
    relative to the entry, and the call sites the same way. Its last line is the verdict.
@@ -348,7 +371,7 @@ already listed still pass them. The tools are in `native/plugins/set/tests/lab/`
    `tools/deploy-server.sh` never ships it. With Kiln deployed into a stopped lab, `tests/lab/stage.sh <lab dir> <dll>
    [--settest]` puts the plugin into `kiln/plugins/`, its marker `kiln/control/set-labprobe.lab` (without it the plugin
    does nothing) and the Lua mod `setxplab` into `shrouded_engine_tweaks/mods/` (`--settest` adds the conformance mod
-   below). It refuses a plugin whose pattern differs from `contracts.cpp`'s. Start the lab, wait for `setxplab done:` in
+   below). It refuses a plugin whose pattern differs from the catalog's (`set/CombatXp` in `set.json`). Start the lab, wait for `setxplab done:` in
    `kiln/logs/kiln.log`, stop it, then `python3 -I native/plugins/set/tests/lab/check.py <kiln.log> --build <stamp>
    --rva <entry>` gives the verdict. Never stage it into a player's install or the live server.
    On a build that is not listed yet, `combat_xp` is off, so the lab runs the kiln-set that lists it (the candidate).

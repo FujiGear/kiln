@@ -1068,6 +1068,32 @@ static void client_hooks() {
     hooks.flush(gc.data());
     CHECK(sent == before_reset);
 }
+// A consumed line's result, as the game's own early-out writes one: the code byte at +0 and a u32 at sigdb's
+// emf/chat_add.value (the ChatLogAdd displacement, not a number in kiln-emf since 0.2.0-dev.32.14), nothing else; on a
+// build whose capture says 8, at 8.
+static void client_result_layout() {
+    for (const size_t value : {size_t{4}, size_t{8}}) {
+        auto hooks = net_client_test_install(game_flush, game_send, game_add, value);
+        std::array<uint8_t, 0x110> gc{};
+        uint8_t sys[16]{};
+        auto *sp = sys;
+        std::memcpy(gc.data() + 0xF8, &sp, sizeof sp);
+        hooks.flush(gc.data());
+        wire::NetLine b;
+        b.type = 'S';
+        b.channel = "emf/net";
+        b.payload = "This server uses EMF mods";
+        auto beacon = wire::encode_line(b);
+        NetText t{beacon.data(), beacon.size()};
+        uint8_t res[16];
+        std::memset(res, 0xAA, sizeof res);
+        const int before = added;
+        CHECK(hooks.add(res, sys, 0, &t, 0, 0, 71, 999, nullptr) == res && added == before);  // consumed
+        for (size_t i = 0; i < sizeof res; ++i)
+            CHECK(res[i] == (i == 0 || (i >= value && i < value + 4) ? 0 : 0xAA));
+        net_client_stop();
+    }
+}
 int main() {
     framing();
     unknown_channel_diagnostics_are_bounded();
@@ -1080,6 +1106,7 @@ int main() {
     mods_check_as_client();
     greeting_while_loading();
     client_hooks();
+    client_result_layout();
     session = KILN_SESSION_HOST;
     CHECK(api.net_to_server("test/up", "queued", 6));
     CHECK(api.net_to_server("test/up", "also queued", 11));

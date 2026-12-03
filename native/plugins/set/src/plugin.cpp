@@ -369,9 +369,15 @@ void KILN_CALL on_ready(void*) {
             copied == sizeof nt && nt.Signature == IMAGE_NT_SIGNATURE)
             rt::setGameBuild(nt.FileHeader.TimeDateStamp, qualified(kTestedBuildQualified));
     }
-    {  // SET's rule catalog against this exe: an entry that fails is off (Features() says why), the rest keeps working
-        const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-        auto all = contracts::check(base, qualified, contracts::catalog());
+    {  // SET's rule catalog against this exe: an entry that fails is off (Features() says why), the rest keeps working.
+       // Its functions and anchors are sigdb names (sigdb/symbols/server.d/set.json), resolved by the core for this build;
+       // each anchor's live code must still be the file's (kiln.hooks code_state), as SET compared memory with its bytes.
+        const contracts::Resolve resolve = [](const char* name) -> uintptr_t {
+            uintptr_t a = 0;
+            return name && g_api->symbol && g_api->symbol(KilnStr{name, std::strlen(name)}, &a) == KILN_OK ? a : 0;
+        };
+        const contracts::Live live = [](uintptr_t at, size_t size, std::string& err) { return hk::liveIsFile(at, size, err); };
+        auto all = contracts::check(resolve, live, qualified, contracts::catalog());
         size_t ok = 0;
         for (const auto& c : all) {
             ok += c.fn != 0;

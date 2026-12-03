@@ -581,25 +581,24 @@ bool parse_pattern(std::string_view text, std::string& norm, std::vector<int>& b
 }
 }  // namespace
 
-bool hk::matchAt(uintptr_t imageBase, uintptr_t at, std::string_view text, std::string& err) {
-    std::string norm;
-    std::vector<int> bytes;
+bool hk::liveIsFile(uintptr_t at, size_t size, std::string& err) {
     err.clear();
-    if (!parse_pattern(text, norm, bytes, err)) return false;
     if (!H) {
         err = "native hooks are unavailable: kiln.hooks is not running";
         return false;
     }
-    const uintptr_t base = H->image_base ? H->image_base() : imageBase;
-    const size_t size = H->image_size ? H->image_size() : 0;
-    uint8_t live[256];
-    if (!base || at < base || at - base > size || bytes.size() > size - (at - base) || !read_memory(at, live, bytes.size())) {
-        err = "outside the game image";
+    if (H->header.size < offsetof(KilnHooksApi, code_state) + sizeof(H->code_state) || !H->code_state) {
+        err = "kiln.hooks cannot compare live code with the game file";
         return false;
     }
-    for (size_t i = 0; i < bytes.size(); ++i)
-        if (bytes[i] >= 0 && live[i] != uint8_t(bytes[i])) return false;
-    return true;
+    uint32_t state = KILN_CODE_UNKNOWN;
+    uint64_t generation = 0;
+    const KilnResult rc = H->code_state(at, size, &state, &generation);
+    if (rc != KILN_OK) {
+        err = rc == KILN_ERR_INVALID_ARGUMENT ? "outside the game image" : "kiln.hooks cannot compare live code with the game file";
+        return false;
+    }
+    return state == KILN_CODE_ORIGINAL;
 }
 
 uintptr_t hk::findPattern(uintptr_t, std::string_view text, std::string& err) {

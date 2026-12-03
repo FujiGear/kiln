@@ -13,6 +13,8 @@
 //    template's guardSetup.targetDistance (ai_get).
 //  - kiln.spawn: the hidden waypoint (EMF's own: the game's TestTransform template, not saved, not tracked).
 //  - kiln.world: positions, PlayerState.
+//  - kiln.types: the enemy01::State and FactionType numbers the rules compare, by name (since 0.2.0-dev.32.14; a build
+//    without one of them turns off enemy_order and enemy_move alone, with the name: orders_model.h GameNames).
 // Server-authoritative, as EMF: orders and moves are taken only inside a world callback on the server world (the host or
 // a dedicated server). A joined client's world is answered as EMF answers it: "not a server world (host only)", 0.
 #include <intrin.h>
@@ -24,6 +26,7 @@
 #include <memory>
 
 #include "emf_internal.h"
+#include "kiln_game_enum.hpp"
 #include "orders_model.h"
 #include "services/kiln_creature_control.h"
 #include "services/kiln_creatures.h"
@@ -284,6 +287,20 @@ orders::Orders& model() {
 bool services_ready() { return svc().creatures && svc().control && S.world && S.spawn; }
 constexpr const char* kOff = "kiln.creatures, kiln.creature_control, kiln.spawn or kiln.world is not available";
 
+// The game's numbers for the next order or move, read by name from this build's reflection (kiln.types); "" when it
+// has them all, else why orders and moves are off. Read at each order and move (a handful of lookups): never cached,
+// never a number Kiln compiled in.
+std::string read_game_names() {
+    const KilnTypesApi* types = kiln::game_enum::types(g_api);
+    if (!types) return "kiln.types is not available";
+    orders::GameNames n;
+    const std::string missing =
+        n.read([types](const char* type, const char* name) { return kiln::game_enum::value(types, type, name); });
+    if (!missing.empty()) return missing + " is not on this game build";
+    model().names(n);
+    return {};
+}
+
 template <size_t N>
 void say(char (&why)[N], const std::string& text) {
     std::snprintf(why, N, "%s", text.c_str());
@@ -314,6 +331,10 @@ uint32_t api_enemy_order(EmfWorld* w, EmfEnemyOrder* req) {
     if (!services_ready()) {
         unsupported(m, "enemy_order", kOff);
         return no(std::string("enemy orders are off (") + kOff + ")");
+    }
+    if (const std::string off = read_game_names(); !off.empty()) {
+        unsupported(m, "enemy_order", off.c_str());
+        return no("enemy orders are off (" + off + ")");
     }
     orders::OrderRequest r;
     r.enemy = req->enemy;
@@ -357,6 +378,10 @@ uint32_t api_enemy_move(EmfWorld* w, EmfMoveOrder* req, EmfMoveCallback cb, void
     if (!services_ready()) {
         unsupported(m, "enemy_move", kOff);
         return no(std::string("move orders are off (") + kOff + ")");
+    }
+    if (const std::string off = read_game_names(); !off.empty()) {
+        unsupported(m, "enemy_move", off.c_str());
+        return no("move orders are off (" + off + ")");
     }
     orders::MoveRequest r;
     r.enemy = req->enemy;

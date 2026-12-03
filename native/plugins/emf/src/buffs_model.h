@@ -3,12 +3,13 @@
 //
 // What EMF's core does (EMF 0.6.22 src/core/buffs.cpp, buff_service.cpp, player_view.cpp; MIT, the EMF contributors),
 // put onto what Kiln's services give:
-//  - a buff type is a 184-byte keen::BuffType record of the one buff collection (the BuffRegistry's +0x20, sigdb
-//    gamedata/buffreg.collection; docs/re/gamedata.md), read at EMF's offsets. Kiln's catalog of the game's reflection
-//    lists the record's fields in that order (buffTypeId, slot, applyType, defaultLifeTime, name, description,
-//    isFoodPoison, hideInUi, showAsTag, ..., despawnOnDeath, isSaved, impact, factionExcludeMask, onCreate,
-//    whileApplied, onTimeout, onTimeoutIsSet), and Kiln's own RE has id +0, isSaved +0x4a and onTimeout +0x88 where
-//    EMF reads them (docs/re/emf-compat.md, "v32 buffs").
+//  - a buff type is a keen::BuffType record of the one buff collection (the BuffRegistry's collection resource at sigdb
+//    gamedata/buffreg.collection; docs/re/gamedata.md; its `buffs` array), read field by field where this game build
+//    has the fields EMF reads (since 0.2.0-dev.32.14 from kiln.types, TypeLayout; before, EMF's compiled-in offsets:
+//    a 184-byte record, buffTypeId +0, slot +4, applyType +5, defaultLifeTime +8, name +0x10, description +0x20,
+//    isFoodPoison/hideInUi/showAsTag +0x30..0x32, despawnOnDeath +0x49, isSaved +0x4a, factionExcludeMask +0x5c,
+//    onTimeout +0x88, onTimeoutIsSet +0x98, the collection's buffs +0x18, as every build Kiln has a record of has them;
+//    docs/re/emf-compat.md, "v32 buffs").
 //  - an entity's buffs come from kiln.playerstate buffs() (BuffContainer + BuffNetworkData, any entity, server world):
 //    Row is one of its records.
 //  - giving and removing run the game's own applyBuff / removeBuff natives in a small Impact program kiln-emf
@@ -18,6 +19,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -26,11 +28,10 @@
 
 namespace kemf::buffs {
 
-constexpr size_t kTypeRecordSize = 0xB8;  // keen::BuffType, 184 bytes
+// The largest keen::BuffType record kiln-emf copies (the game's is 184 bytes on every build Kiln has a record of).
+constexpr size_t kMaxRecordSize = 0x400;
 // The game's 274 buffs and Kiln's room of 4,096 buff clones (kiln.gamedata), with room to spare; EMF stops at 4,096.
 constexpr uint32_t kMaxTypes = 8192;
-constexpr int64_t kCollectionOffset = 0x20;  // BuffRegistry -> the collection resource (gamedata/buffreg.collection)
-constexpr size_t kBuffsArray = 0x18;         // the collection's buffs BlobArray {s32 self-relative, u32 count}
 constexpr int64_t kRefreshMinNs = 1'000'000'000LL;  // EMF: an end that moved later by more than this is REFRESHED
 constexpr size_t kMaxPending = 64;    // EMF: "64 waiting"
 constexpr size_t kStartsPerStep = 16;  // EMF's emf_buffs program takes 16 requests a step
@@ -50,8 +51,21 @@ struct Row {
     uint32_t level = 0;
 };
 
-// A 184-byte record copy -> EmfBuffType (EMF's buff_type_of).
-bool type_of(const uint8_t* record, EmfBuffType* out);
+// Where this game build keeps what kiln-emf reads of a buff type (kiln.types: keen::BuffType's fields, its size, and
+// keen::BuffTypeCollectionResource.buffs, the BlobArray {s32 self-relative, u32 count} of the records).
+struct TypeLayout {
+    size_t size = 0;  // one record (keen::BuffType)
+    size_t id = 0, slot = 0, apply_type = 0, life = 0, name = 0, description = 0, food_poison = 0, hide_in_ui = 0,
+           show_as_tag = 0, despawn_on_death = 0, saved = 0, faction_exclude = 0, on_timeout = 0, on_timeout_set = 0;
+    size_t buffs = 0;  // in the collection resource
+    // Reads them by name: field(type, name, &offset, &size) as kiln::game_enum::field, type_size(type). Empty when every
+    // one is there with the size kiln-emf reads, inside its type (and a record fits kMaxRecordSize); else the first
+    // missing one, "type.field" (or the type).
+    std::string read(const std::function<bool(const char*, const char*, uint64_t*, uint32_t*)>& field,
+                     const std::function<uint32_t(const char*)>& type_size);
+};
+// A record copy (layout.size bytes) -> EmfBuffType (EMF's buff_type_of).
+bool type_of(const uint8_t* record, const TypeLayout& layout, EmfBuffType* out);
 // The rows -> EmfBuff, in the order given (slot order), `now` the world's ECS time: the number there is; fills `out`
 // up to `cap` (EMF's read_buffs).
 EmfBuff buff_of(const Row& r, int64_t now);

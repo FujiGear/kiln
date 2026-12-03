@@ -821,9 +821,30 @@
     "saves/RetPlayerLeave": "0x7c8caf",
     "saves/RetShutdown": "0x7c3a8b",
     "saves/Save2WriteWorld": "0x7334d0",
+    "set/CombatXp": "0x948b00",
+    "set/CombatXp.is_set": "0x948b14",
+    "set/CombatXp.level": "0x948b1a",
+    "set/CombatXp.ret": "0x948bec",
+    "set/Hit": "0x194190",
+    "set/Hit.event_post": "0x1949f1",
+    "set/Hit.health_read": "0x194577",
     "settings/DaytimeSetDurations": "0x97bad0",
     "settings/SendServerInfo": "0x7ccf90",
     "settings/TypeByHash": "0x7ebf50",
+    "shroudlink/area_deposit": "0x1b5cb0",
+    "shroudlink/boot_system": "0x1a5e30",
+    "shroudlink/build_ctx": "0x1bc540",
+    "shroudlink/dispatch_events": "0x6c6230",
+    "shroudlink/give_items": "0x1b51a0",
+    "shroudlink/impact_apply_buff": "0x17fb20",
+    "shroudlink/impact_get_self": "0x18a880",
+    "shroudlink/init_ctx": "0x3fb40",
+    "shroudlink/mark_sent": "0x960970",
+    "shroudlink/move_all": "0x1b71f0",
+    "shroudlink/next_pending": "0x941350",
+    "shroudlink/quick_stack": "0x1b6a70",
+    "shroudlink/set_string": "0x9273f0",
+    "shroudlink/take_items": "0x1bc690",
     "skills/IsUnlocked": "0x95e180",
     "skills/LevelsValid": "0x981600",
     "skills/LoginCheck": "0xe1f10",
@@ -4648,6 +4669,26 @@
         "saves.write": "static"
       }
     },
+    "set": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "set/CombatXp": "static",
+        "set/CombatXp.is_set": "static",
+        "set/CombatXp.level": "static",
+        "set/CombatXp.ret": "static",
+        "set/Hit": "static",
+        "set/Hit.event_post": "static",
+        "set/Hit.health_copy": "unresolved",
+        "set/Hit.health_read": "static"
+      },
+      "constants": {},
+      "features": {},
+      "unresolved": {
+        "set/Hit.health_copy": "set/Hit.health_copy.find[0]: 0 matches"
+      }
+    },
     "settings": {
       "level": "static",
       "date": "2026-12-03",
@@ -4693,6 +4734,29 @@
         "settings.resend": "static",
         "settings.world": "static"
       }
+    },
+    "shroudlink": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "shroudlink/area_deposit": "static",
+        "shroudlink/boot_system": "static",
+        "shroudlink/build_ctx": "static",
+        "shroudlink/dispatch_events": "static",
+        "shroudlink/give_items": "static",
+        "shroudlink/impact_apply_buff": "static",
+        "shroudlink/impact_get_self": "static",
+        "shroudlink/init_ctx": "static",
+        "shroudlink/mark_sent": "static",
+        "shroudlink/move_all": "static",
+        "shroudlink/next_pending": "static",
+        "shroudlink/quick_stack": "static",
+        "shroudlink/set_string": "static",
+        "shroudlink/take_items": "static"
+      },
+      "constants": {},
+      "features": {}
     },
     "skills": {
       "level": "static",
