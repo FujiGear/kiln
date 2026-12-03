@@ -4,8 +4,8 @@
 
     python3 -I native/services/combat/tests/damage_sigdb_test.py --exe <enshrouded_server.exe> [--exe <exe> ...]
 
-Each --exe must be one of the pinned builds below (servers 27054986 and 26430253, clients 26430625, 27054636 and
-27063612). Checks the five sites and every frame constant on each, then that a changed register or a moved frame
+Each --exe must be one of the pinned builds below (servers 27094742, 27054986 and 26430253, clients 26430625, 27054636
+and 27063612). Checks the five sites and every frame constant on each, then that a changed register or a moved frame
 slot turns only combat.damage_calc off (mutations of an in-memory image; nothing is launched or written).
 Requires Capstone only through tools/sigport.
 """
@@ -32,6 +32,9 @@ SITES = ("combat/ApplyDamage", "combat/DamageRaw", "combat/DamageHit", "combat/D
 PINNED = {
     "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605":
         ("server 27054986", (0x17FF50, 0x1813EE, 0x1819A7, 0x181BAC, 0x181C38, 0x189F00, 0x1828F0, 0x1826D6, 0x182796)),
+    # the server hotfix 27094742 keeps 27054986's applyDamage code at the same addresses
+    "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956":
+        ("server 27094742", (0x17FF50, 0x1813EE, 0x1819A7, 0x181BAC, 0x181C38, 0x189F00, 0x1828F0, 0x1826D6, 0x182796)),
     "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2":
         ("server 26430253", (0x17CF80, 0x17E3F4, 0x17E9AD, 0x17EBAC, 0x17EC38, 0x186ED0, 0x17F8F0, 0x17F6D6, 0x17F796)),
     "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77":
