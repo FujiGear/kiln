@@ -224,6 +224,34 @@ public sealed unsafe class JumpSelectionTests : IDisposable
         Assert.Equal(0, calls);
     }
 
+    // The job-thread callback can run every frame: the map is built once per reflected type, and a translated call
+    // (lookup in, handler, validating setter, lookup out) allocates nothing.
+    [Fact]
+    public void The_map_is_built_once_and_a_translated_callback_allocates_nothing()
+    {
+        Reflect(JumpValues().Select(v => (v.Name, (v.Value + 1) % 20)));
+        Assert.True(JumpTypes.TryGet(out var first, out _));
+        Assert.True(JumpTypes.TryGet(out var again, out _));
+        Assert.Same(first, again);
+        using var sub = Subscribe(Mod(84), static (ref JumpSelection jump) =>
+        {
+            if (jump.Original == JumpType.Mountain) jump.Chosen = JumpType.Default;
+        });
+        var listener = Assert.Single(_listeners);
+        var fn = (delegate* unmanaged[Cdecl]<JumpNative.Choice*, void*, void>)listener.Fn;
+        var choice = new JumpNative.Choice { Size = 12, Entity = 42, Original = 15, Chosen = 15 };
+        fn(&choice, (void*)listener.User);  // warm-up
+        Assert.Equal((byte)2, choice.Chosen);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1_000; i++)
+        {
+            choice.Original = choice.Chosen = 15;
+            fn(&choice, (void*)listener.User);
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal((byte)2, choice.Chosen);
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("duplicate-name")]
