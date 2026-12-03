@@ -60,7 +60,7 @@ extern "C" {
 #define KILN_RENDER_VERSION 6u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
                                   (0.2.0-dev.30.5, no new member); v4: text_styled (0.2.0-dev.32.2); v5: outline_shape
                                   and outline_shape_status, the model shape of a through-walls request (0.2.0-dev.32.13);
-                                  v6: image_quad and render textures with frame capture (0.2.0-dev.32.13) */
+                                  v6: image_quad and render textures with frame capture (0.2.0-dev.32.14) */
 
 /* text flags */
 enum {
@@ -240,7 +240,7 @@ typedef struct KilnRenderShapeStatus {
     uint64_t reads;       /* model heads copied since start (a head is copied again only when its model changes) */
     char detail[160];     /* why mesh shapes are off, in words, NUL-terminated; "" when they work */
 } KilnRenderShapeStatus;
-/* ---- render textures (v6, since 0.2.0-dev.32.13) ----
+/* ---- render textures (v6, since 0.2.0-dev.32.14) ----
  * A render texture is a GPU picture Kiln owns on the overlay's Vulkan device, of a size fixed at texture_create
  * (1..4096 a side), drawn with every kiln.ui image call through texture_image's handle (and image_quad). Its pixels come
  * from frame captures: texture_capture asks for a part of the picture the game presents (the game's 3D view and its HUD
@@ -401,7 +401,7 @@ typedef struct KilnRenderApi {
      * outline_shape_status: whether mesh shapes work here, and why not. */
     KilnResult(KILN_CALL* outline_shape)(KilnHandle handle, KilnRenderOutlineShape* out, void* head, uint32_t cap);
     KilnResult(KILN_CALL* outline_shape_status)(KilnRenderShapeStatus* out);
-    /* ---- v6 (since 0.2.0-dev.32.13; check header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*)) ----
+    /* ---- v6 (since 0.2.0-dev.32.14; check header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*)) ----
      * image_quad: inside a frame callback, a kiln.ui image (image_load, item icons, texture_image's) over any four-sided
      *   area: xy = 4 corners in pixels (x, y pairs, in order round the quad), uv = their texture coordinates (0..1). The
      *   texture is interpolated across each of the quad's two triangles (affine: split a large perspective quad into

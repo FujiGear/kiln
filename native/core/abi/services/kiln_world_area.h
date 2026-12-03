@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.world.area v1 (since 0.2.0-dev.32.13): the server keeps a far area loaded for a while (World.KeepAreaLoaded),
+ * kiln.world.area v1 (since 0.2.0-dev.32.14): the server keeps a far area loaded for a while (World.KeepAreaLoaded),
  * published by kiln-world.dll next to kiln.world. Server world only: a dedicated server, or the server world of a game
  * client that hosts.
  *

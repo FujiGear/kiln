@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder frame (kiln.queries water: the game's in-water test, asked between the server's updates on their own thread; reads only)
-// kiln.queries water (services/kiln_queries.h "water", since 0.2.0-dev.32.13): whether a point is under the server's
+// kiln.queries water (services/kiln_queries.h "water", since 0.2.0-dev.32.14): whether a point is under the server's
 // water and how far the water reaches above it. The sites are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT;
 // src/portal_water.cpp; sigdb/symbols/server.d/queries-water.json): the GameServer's update, which reads the
 // WaterSimulationServer resource first (the server's pointer to it is queries/water.server_sim), and the game's

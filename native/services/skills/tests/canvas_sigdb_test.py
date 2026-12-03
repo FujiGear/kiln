@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Static proofs of kiln.skills.canvas's names (sigdb/symbols/client.d/skills-canvas.json, feature skills.canvas, lane
-gel-skilltree, 0.2.0-dev.32.13) on explicit read-only client exes; nothing is run and no file is changed.
+gel-skilltree, 0.2.0-dev.32.14) on explicit read-only client exes; nothing is run and no file is changed.
 
     python3 -I native/services/skills/tests/canvas_sigdb_test.py [client.exe ...]
 

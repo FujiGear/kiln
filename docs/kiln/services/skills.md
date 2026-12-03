@@ -490,7 +490,7 @@ async Task<string> Load(EntityId player, IReadOnlyList<SkillBuildNode> build, bo
 - `Game.IsHost` / `IsHostPlayer` replace the peer-id test; `SkillRespec.Price` replaces a hand-made price (bag only,
   without the base's chests, the links, shadow nodes or skill-cost discounts).
 
-### The game's skill-tree page: highlights and the view (since 0.2.0-dev.32.13)
+### The game's skill-tree page: highlights and the view (since 0.2.0-dev.32.14)
 `SkillTreeCanvas` (`Kiln.Skills`; native `kiln.skills.canvas`, `native/core/abi/services/kiln_skills_canvas.h`) works on
 the game's own skill-tree page on this client: it reads the nodes the page shows and where, puts a mod's highlights on
 them, and moves the page's view with the game's own glide. It is for search mods (type a skill's name, its nodes light up

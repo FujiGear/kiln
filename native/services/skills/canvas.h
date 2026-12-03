@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.skills.canvas (since 0.2.0-dev.32.13): the game's skill-tree page as this client draws it, and the game's own
+// kiln.skills.canvas (since 0.2.0-dev.32.14): the game's skill-tree page as this client draws it, and the game's own
 // glide of its view (canvas.cpp; ABI native/core/abi/services/kiln_skills_canvas.h).
 #pragma once
 #include "kiln_api.h"

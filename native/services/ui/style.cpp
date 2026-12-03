@@ -1204,7 +1204,7 @@ struct Image {
     bool failed = false;  // uploaded without a descriptor set (image_budget.h): never drawn
     img::Rect opaque{};   // its opaque bounds, found when loaded (image_rect.h): trimmed draws, image_opaque_rect
     bool preview = false; // kiln.preview's image-source record: never upload an empty pixel buffer
-    bool texture = false; // kiln.render's render texture (since 0.2.0-dev.32.13): no pixels of its own either
+    bool texture = false; // kiln.render's render texture (since 0.2.0-dev.32.14): no pixels of its own either
 };
 std::mutex g_img_mu;
 std::unordered_map<KilnHandle, Image*> g_images;

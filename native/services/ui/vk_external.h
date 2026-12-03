@@ -52,7 +52,7 @@ struct Desc {
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkExtent2D extent{};
     VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    // Counted in kMaxExternal. A render texture (render_texture.cpp, 0.2.0-dev.32.13) is not: its descriptor set is one of
+    // Counted in kMaxExternal. A render texture (render_texture.cpp, 0.2.0-dev.32.14) is not: its descriptor set is one of
     // kiln.ui's images (its image record counts in image_budget.h's kMaxImages).
     bool counted = true;
 };

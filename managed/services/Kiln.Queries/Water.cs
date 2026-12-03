@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Queries.WaterAt / WaterDepth / WaterArea (since 0.2.0-dev.32.13): the server's water, read only. Wrapper for
+// Queries.WaterAt / WaterDepth / WaterArea (since 0.2.0-dev.32.14): the server's water, read only. Wrapper for
 // kiln.queries' water member (native/core/abi/services/kiln_queries.h; docs/kiln/services/queries.md "Water"). The game's
 // in-water test and the level search are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT).
 using System.Runtime.InteropServices;
@@ -139,7 +139,7 @@ internal static unsafe partial class QueriesNative
         public uint Probes, Reserved;
     }
 
-    // since 0.2.0-dev.32.13: the water question, appended after entities_by; used only when the header covers it
+    // since 0.2.0-dev.32.14: the water question, appended after entities_by; used only when the header covers it
     [StructLayout(LayoutKind.Sequential)]
     public struct TableWater
     {

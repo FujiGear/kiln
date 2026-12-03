@@ -290,7 +290,7 @@ static std::map<std::string, int64_t> path_constants;
 static KilnResult find_result = KILN_OK, position_result = KILN_OK;
 static const uintptr_t kMinimum = 0x500000;
 static KilnWorldApi service_world{};
-// water (since 0.2.0-dev.32.13): its server-pointer constant only when a test sets it; kiln.hooks for its update hook
+// water (since 0.2.0-dev.32.14): its server-pointer constant only when a test sets it; kiln.hooks for its update hook
 static int64_t water_sim = -1;
 static KilnHooksApi fake_hooks{};
 static void* water_hook_fn = nullptr;
@@ -680,7 +680,7 @@ static void test_path_params() {
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
           sizeof(KilnQueriesApi) == 80);
-    // appended in 0.2.0-dev.32.13: water
+    // appended in 0.2.0-dev.32.14: water
     CHECK(offsetof(KilnQueriesApi, water) == 72 && sizeof(KilnQueryWaterRequest) == 40 && sizeof(KilnQueryWaterResult) == 48);
     // appended in 0.2.0-dev.32 (the Gate): the owner-taking ray and entity queries after path_retire
     CHECK(offsetof(KilnQueriesApi, ray_voxels_by) == 56 && offsetof(KilnQueriesApi, entities_by) == 64);
@@ -919,7 +919,7 @@ static void test_path_queue() {
     CHECK(take(dead, A, &u) == KILN_OK && u.terminal && u.status == KQ_REFUSED && std::string(u.reason.ptr, u.reason.len) == "GameCallFault" && dead.open() == 0);
 }
 
-// ---- water (since 0.2.0-dev.32.13) -------------------------------------------------------------------------------------
+// ---- water (since 0.2.0-dev.32.14) -------------------------------------------------------------------------------------
 
 using WaterUpdateFn = void (*)(void*, void*);
 static const uintptr_t kServer = 0x800000, kResource = 0x900000;

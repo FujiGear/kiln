@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.skills.canvas (kiln_skills_canvas.h, since 0.2.0-dev.32.13), the pure part: the UI state store's walk, the two
+// kiln.skills.canvas (kiln_skills_canvas.h, since 0.2.0-dev.32.14), the pure part: the UI state store's walk, the two
 // blocks of the skill-tree page, the copy of its view and nodes, and the glide's writes. Plain C++ over a reader and a
 // writer, so tests/test_canvas.cpp runs it on the host against a fake store. canvas.cpp is the game side.
 //

@@ -377,7 +377,7 @@ static void images() {
     const auto pending = kui::g_img_dead.size();
     kui::image_free(preview);
     CHECK(kui::g_img_dead.size() == pending && !kui::g_images.count(preview));
-    // kiln.render's render texture (0.2.0-dev.32.13): a record without pixels that draws its capture (render_texture.cpp)
+    // kiln.render's render texture (0.2.0-dev.32.14): a record without pixels that draws its capture (render_texture.cpp)
     const KilnHandle captured = kui::image_create_texture(7, 320, 180);
     uint32_t cx = 1, cy = 1, cw = 0, ch = 0;
     CHECK(captured && kui::image_opaque_rect(captured, &cx, &cy, &cw, &ch) && cx == 0 && cy == 0 && cw == 320 && ch == 180);

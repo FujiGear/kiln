@@ -166,7 +166,7 @@ internal static unsafe class RenderNative
         return (s.Available != 0, s.Available != 0 ? "" : why.Length > 0 ? why : "mesh shapes are off (see kiln.log)");
     }
 
-    // ---- render textures (v6, 0.2.0-dev.32.13) ----
+    // ---- render textures (v6, 0.2.0-dev.32.14) ----
     public const uint CaptureRepeat = 1, CaptureReadBack = 2, CaptureStop = 4;
     public const uint TexturePending = 1, TextureRepeating = 2, TextureCovered = 4, TexturePixels = 8;
 
@@ -197,7 +197,7 @@ internal static unsafe class RenderNative
         public fixed byte Detail[128];
     }
 
-    /// <summary>v6 (0.2.0-dev.32.13): image_quad and the render-texture functions appended at offset 176, after v5's
+    /// <summary>v6 (0.2.0-dev.32.14): image_quad and the render-texture functions appended at offset 176, after v5's
     /// mesh shapes.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct TableV6
@@ -266,7 +266,7 @@ internal static unsafe class RenderNative
         }
     }
 
-    /// <summary>kiln.render has the v6 tail: image_quad and render textures (since 0.2.0-dev.32.13).</summary>
+    /// <summary>kiln.render has the v6 tail: image_quad and render textures (since 0.2.0-dev.32.14).</summary>
     public static bool HasImageQuad => T6 != null;
 
     /// <summary>texture_status, or null without the v6 table or when it fails.</summary>

@@ -31,7 +31,7 @@
  *          on the world's own thread too (the world is mid-step there; kiln.world's in_program, since 0.2.0-dev.28):
  *          cast the ray or submit the request in a tick handler and hand the result in.
  * Capabilities: "kiln.queries" (this table), "queries.voxel_ray" (ray_voxels; a sigdb feature), "queries.water" (water;
- * a sigdb feature, since 0.2.0-dev.32.13).
+ * a sigdb feature, since 0.2.0-dev.32.14).
  */
 #ifndef KILN_QUERIES_H
 #define KILN_QUERIES_H
@@ -166,7 +166,7 @@ typedef struct KilnQueryPathUpdate { /* 88 bytes */
     KilnStr reason;
 } KilnQueryPathUpdate;
 
-/* ---- water (since 0.2.0-dev.32.13) -------------------------------------------------------------------------------
+/* ---- water (since 0.2.0-dev.32.14) -------------------------------------------------------------------------------
  * The server's water simulation, read only: whether a point is under the water's surface, and how far the water
  * reaches above it. The question is the game's own in-water test (Town Portals 2.0.4 by GreeneyeDS, MIT, found it and
  * its level search), asked at `at` and, with max_rise above 0, up from there in 0.25 m steps to at.y + max_rise, the
@@ -194,7 +194,7 @@ typedef struct KilnQueryWaterResult { /* 48 bytes */
 } KilnQueryWaterResult;
 
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 80 (72 before 0.2.0-dev.32.13, 56 before 0.2.0-dev.32),
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 80 (72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32),
                                  KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -214,7 +214,7 @@ typedef struct KilnQueriesApi {
     KilnResult(KILN_CALL* ray_voxels_by)(KilnOwner owner, const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities_by)(KilnOwner owner, const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
                                        KilnQueryEntityResult* result);
-    /* ---- since 0.2.0-dev.32.13. Check header.size before calling it. ----
+    /* ---- since 0.2.0-dev.32.14. Check header.size before calling it. ----
      * water: tick thread. KILN_OK with ok = 1: wet, surface and depth are the answer. KILN_OK with ok = 0 and a reason:
      * nothing is known. "WorldNotReady": no server world, or the game has not updated its water in it yet.
      * "OtherThread": the game updates its water on another thread than this one, so a read here could race it (a

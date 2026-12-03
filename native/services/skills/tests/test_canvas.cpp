@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.skills.canvas (kiln_skills_canvas.h, since 0.2.0-dev.32.13), the pure part (canvas_logic.h) on the host, no game:
+// kiln.skills.canvas (kiln_skills_canvas.h, since 0.2.0-dev.32.14), the pure part (canvas_logic.h) on the host, no game:
 // the ABI layout the managed side mirrors, the state store's walk (a decoy of the same hash and another size, a chain,
 // a freed block), the tree's canvas block, the copy of the view and the nodes, a node's place on the canvas, the glide's
 // writes in Find's order, a failed read, and the demand window; review-gel-skilltree: a looping chain, a failed read while

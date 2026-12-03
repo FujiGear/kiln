@@ -762,7 +762,7 @@ writing its `SlotAttachment`, and a server wrap of `equipment_visuals`). **[seen
 - That the entity ids match on a joined client in practice (one log line: a character's id in the server's
   `players:` line and in a joined client's program), and what `attachedToEntityId` resolves to for dagger children.
 
-## Keeping a far area (since 0.2.0-dev.32.13)
+## Keeping a far area (since 0.2.0-dev.32.14)
 
 `World.KeepAreaLoaded` (kiln.world.area, `native/services/world/area.cpp`). Every site, layout and behaviour below is
 from Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT; `src/portal_travel.cpp`: `ObserversHook`, the despawn gatherer
@@ -801,7 +801,7 @@ players and hot points only; without a player a lease keeps what is loaded), any
 a setter of the hot point other than the plain write before `ObserverList` (the game's own setter is in its teleport
 system, which his code does not use).
 
-### Water (kiln.queries, since 0.2.0-dev.32.13)
+### Water (kiln.queries, since 0.2.0-dev.32.14)
 
 `Queries.WaterAt` / `WaterDepth` (`native/services/queries/water.cpp`), from Town Portals 2.0.4's `src/portal_water.cpp`
 (`sigdb/symbols/server.d/queries-water.json`): the GameServer's update reads the WaterSimulationServer resource first
@@ -815,4 +815,4 @@ refused the next 104 with `BudgetExceeded` (4096 tests in 0.9 ms, about 0.2 µs 
 within 480 m of the spawn or of the far point between 60 m below and 10 m above them (about 144,000 points), so a wet
 answer, the depth search and the surface were not seen in a game. Not shown by his code: the water's flow, and a
 dispenser that can be removed (his register call keeps a switched-off dispenser until the world unloads); see
-[queries.md](../kiln/services/queries.md#water-since-020-dev3213) for why Kiln has no water writes.
+[queries.md](../kiln/services/queries.md#water-since-020-dev3214) for why Kiln has no water writes.

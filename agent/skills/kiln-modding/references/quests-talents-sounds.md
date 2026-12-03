@@ -51,7 +51,7 @@ Both ways need `"side": "both"`, `"clients": "mod"`. Comments allowed, trailing 
   `Find`). The server unlocks a node only next to one the player has: apply a saved loadout in passes. Sample `TalentLoadout`; page
   `docs/kiln/services/skills.md` ("From the local player's client"). Not yet tried in a real game. `GameTree.GameRequest` stays a
   clientless lab tool and refuses a player who has a client.
-- **The game's own skill-tree page (dev.32.13, client only): search and guide mods.** `SkillTreeCanvas` (Kiln.Skills) reads the
+- **The game's own skill-tree page (dev.32.14, client only): search and guide mods.** `SkillTreeCanvas` (Kiln.Skills) reads the
   open page's nodes and where they show (`Nodes`: `Id`, `Type`, `Position`, `Screen`, `Visible`, `DisplayName`; `View`;
   `FindNodes(text)`), highlights nodes by id, ids or display name for the calling mod (`Highlight(..., SkillTreeHighlightStyle)`:
   colour, `Ring`/`Disc`/`Square`, pulse, `Duration`; `Unhighlight`, `ClearHighlights`), and glides the view with the game's

@@ -369,7 +369,7 @@ KilnResult KILN_CALL t_named_service_compare_exchange(KilnOwner owner, KilnHandl
                                                       const void* mask, const void* desired, uint32_t bytes,
                                                       void* confirmed, KilnMutationReply* reply);
 
-// ---- area.cpp: kiln.world.area, a far area kept loaded (World.KeepAreaLoaded; since 0.2.0-dev.32.13) ----
+// ---- area.cpp: kiln.world.area, a far area kept loaded (World.KeepAreaLoaded; since 0.2.0-dev.32.14) ----
 void area_resolve();                                // boot, after resolve(): the sigdb features and their layouts
 void area_ready();                                  // on_ready: kiln.types' WorldTransform, the rows
 void area_pre();                                    // server Pre (tick thread): expiry, publish

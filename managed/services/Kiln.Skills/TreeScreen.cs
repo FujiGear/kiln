@@ -258,7 +258,7 @@ internal static class SkillsStartup
             }
             try
             {
-                // skills.canvas (0.2.0-dev.32.13): lowered when kiln.skills.canvas is not here; its own try as above
+                // skills.canvas (0.2.0-dev.32.14): lowered when kiln.skills.canvas is not here; its own try as above
                 SkillTreeCanvas.Rows.Ensure();
             }
             catch (Exception ex)

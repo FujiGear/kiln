@@ -172,7 +172,7 @@ internal static unsafe class UiCaps
                 string.IsNullOrEmpty(detail) ? PreviewNative.NoBackend : detail);
     }
 
-    // ui.render_texture and ui.world_image (0.2.0-dev.32.13): kiln.render v6's tail with Kiln's overlay. kiln-ui reports
+    // ui.render_texture and ui.world_image (0.2.0-dev.32.14): kiln.render v6's tail with Kiln's overlay. kiln-ui reports
     // ui.render_texture natively too (pending until its overlay draws with Vulkan on the game's device, unavailable with the
     // reason otherwise: a server, the overlay off, a swapchain that cannot be copied); the worst report is shown.
     internal static (bool Ok, CapabilityReason Reason, string Why) RenderTexturesState()
@@ -180,7 +180,7 @@ internal static unsafe class UiCaps
         if (UiNative.T == null) return (false, CapabilityReason.ServiceMissing, "kiln.ui (Kiln's overlay) is not here");
         if (!RenderNative.Available) return (false, CapabilityReason.ServiceMissing, "kiln.render is not here");
         if (!RenderNative.HasImageQuad)
-            return (false, CapabilityReason.ServiceOlder, "kiln.render has no image_quad and render textures (older than 0.2.0-dev.32.13)");
+            return (false, CapabilityReason.ServiceOlder, "kiln.render has no image_quad and render textures (older than 0.2.0-dev.32.14)");
         return (true, CapabilityReason.None, "");
     }
 

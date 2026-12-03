@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// World.KeepAreaLoaded (since 0.2.0-dev.32.13): the server keeps a far area loaded, its creatures alive and, for one
+// World.KeepAreaLoaded (since 0.2.0-dev.32.14): the server keeps a far area loaded, its creatures alive and, for one
 // player, relevant, for as long as the mod holds a lease. Wrapper for kiln.world.area
 // (native/core/abi/services/kiln_world_area.h; docs/kiln/services/world.md "Keeping a far area"). The sites are Town
 // Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT).

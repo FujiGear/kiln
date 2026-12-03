@@ -12,7 +12,7 @@ game's program registration; every other service registers programs through it.
 | Symbols | `sigdb/symbols/server.d/world.json` (features `world.programs`, `world.queue`, `world.entities`, `world.find`, `world.names*`, `world.teleport`, `world.dead_check`, `world.write`, `world.read_other`, `world.component_bits`); tracked writes also use `items.fuel`'s symbols |
 | Managed | `managed/services/Kiln.World/` → `kiln/host/Kiln.World.dll` (`Kiln.World`, `Kiln.Teleport`, `Kiln.EntitySet`) |
 | Capability | `world.tracked_writes` (managed, follows the session; [caps.md](caps.md)) |
-| Far area | `native/core/abi/services/kiln_world_area.h` (`kiln.world.area` v1, since 0.2.0-dev.32.13), `sigdb/symbols/server.d/world-area.json`, row `world.keep_area` ([Keeping a far area](#keeping-a-far-area-since-020-dev3213)) |
+| Far area | `native/core/abi/services/kiln_world_area.h` (`kiln.world.area` v1, since 0.2.0-dev.32.14), `sigdb/symbols/server.d/world-area.json`, row `world.keep_area` ([Keeping a far area](#keeping-a-far-area-since-020-dev3214)) |
 | Test mods | `mods/tests/world-test/`, `mods/tests/world-writes-test/` (tracked writes, three boots) |
 | Evidence | `docs/re/world.md` |
 
@@ -237,7 +237,7 @@ the world's entities for the rarest listed component, then one lookup per candid
 `world.find` (`EntitySet.Capability`): without kiln.world, or on a build where it cannot walk the entity map, `Query`
 and `Refresh` throw `KilnUnavailableException("world.find")` (`World.Find` keeps its own behaviour).
 
-### Keeping a far area (since 0.2.0-dev.32.13)
+### Keeping a far area (since 0.2.0-dev.32.14)
 `World.KeepAreaLoaded(center, radius, playerSlot = null, duration = null)` (server, tick thread) asks the server to keep
 the area within `radius` metres of `center` loaded for a while: a town portal's far end, an arena a mod runs, a farm
 that should keep working while nobody stands next to it. The answer is a `KeepAreaResult`: `Ok` with an `AreaLease`, or
@@ -297,7 +297,7 @@ reports it off (`ServiceMissing` / `ServiceOlder`) without the table. The three 
 appended points per call of the despawn check's gatherer (the lab saw about 1,100 calls a second). Relevance: one read of each lease's player state per observer pass. Nothing runs
 while no lease is held, beyond the hooks that are in.
 
-**Checked** on a lab server with a bot player (0.2.0-dev.32.13; [evidence](../../re/world.md#keeping-a-far-area-since-020-dev3213)):
+**Checked** on a lab server with a bot player (0.2.0-dev.32.14; [evidence](../../re/world.md#keeping-a-far-area-since-020-dev3214)):
 the far area loaded for the bot's slot within a second, the spawn area stayed loaded for 40 s after the bot left while
 a lease held it and unloaded a second after the release, and the bot's lease ended `PlayerLeft` when it logged out.
 **Not checked:** what a real player's game shows of the far area (a bot has no client), and a hosted game.
@@ -309,7 +309,7 @@ joined player's game simply receives what the server sends.
 **Native.** The table `kiln.world.area` v1 (`native/core/abi/services/kiln_world_area.h`), next to kiln.world in
 kiln-world.dll: `keep(owner, &req, &reply)`, `renew`, `release` (tick thread), `info`, `parts`, `status` (any thread).
 The sites are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT): `sigdb/symbols/server.d/world-area.json`,
-[docs/re/world.md](../../re/world.md#keeping-a-far-area-since-020-dev3213).
+[docs/re/world.md](../../re/world.md#keeping-a-far-area-since-020-dev3214).
 
 ### The admin contract (Kiln.Admin)
 | Admin op | kiln.world |

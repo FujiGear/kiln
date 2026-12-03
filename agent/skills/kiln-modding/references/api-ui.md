@@ -234,7 +234,7 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   (Mesh, Box or null) and `SilhouetteReason` say what the last frame drew and why not. Client only; not yet seen in a
   running game. `docs/kiln/render.md`.
 
-## Render textures and world images (dev.32.13+)
+## Render textures and world images (dev.32.14+)
 Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/render-textures.md`.
 - **Capture into a texture.** Check `Render.TexturesAvailable` (capability `ui.render_texture`), then
   `var t = Render.CreateTexture(512, 512, "Portal view")` (1..4096 a side; never null: `Unavailable` or `Failed` with

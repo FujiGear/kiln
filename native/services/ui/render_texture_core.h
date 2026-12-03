@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render v6's render textures (0.2.0-dev.32.13), the pure core: records and their owners, the limits and refusals,
+// kiln.render v6's render textures (0.2.0-dev.32.14), the pure core: records and their owners, the limits and refusals,
 // the capture schedule with its per-frame and per-second budget, the end of textures (release, owner, world, device),
 // the capability row, and read-back pixels to 8-bit sRGB RGBA. No Vulkan call, no game memory and no OS call: the glue
 // (render_texture.cpp) drives it from the overlay's frame (vk.cpp) and the C table, the host test

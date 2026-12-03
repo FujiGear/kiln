@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- World.KeepAreaLoaded and the Queries water lab test (0.2.0-dev.32.13), on a dedicated lab server: prints
+  <!-- World.KeepAreaLoaded and the Queries water lab test (0.2.0-dev.32.14), on a dedicated lab server: prints
        "keep-area-lab: PASS|FAIL|INFO ..." lines to kiln.log. The part without a player runs once the world runs and ends
        with "keep-area-lab: alone done"; kiln/control/keep-area-lab.player (a lab bot in game) runs the player part, which
        ends with "keep-area-lab: ready for leave" (the bot then leaves) and "keep-area-lab: DONE pass=<n> fail=<n>". Build:

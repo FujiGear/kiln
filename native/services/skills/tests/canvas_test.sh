@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.skills.canvas (0.2.0-dev.32.13): its pure part (canvas_logic.h) on the host, then its sigdb names on read-only
+# kiln.skills.canvas (0.2.0-dev.32.14): its pure part (canvas_logic.h) on the host, then its sigdb names on read-only
 # client exe copies (canvas_sigdb_test.py; skipped without them). No game.
 #   native/services/skills/tests/canvas_test.sh
 set -euo pipefail

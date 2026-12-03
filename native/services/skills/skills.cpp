@@ -1656,7 +1656,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     shadow::init(api, owner);
     shadow::set_native_cost(&native_cost);
     client_view::init(api, owner);  // kiln.skills.client (0.2.0-dev.31.13): the local player's tree as the client holds it
-    canvas::init(api, owner);  // kiln.skills.canvas (0.2.0-dev.32.13): the game's skill-tree page and its view's glide
+    canvas::init(api, owner);  // kiln.skills.canvas (0.2.0-dev.32.14): the game's skill-tree page and its view's glide
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     api->subscribe_world(owner, &on_world, nullptr, &h);

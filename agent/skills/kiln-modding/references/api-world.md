@@ -18,7 +18,7 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   Writes: [below](#tracked-world-writes-dev27). dev.28+ voxel rays, ground, line of sight, paths (Kiln.Queries), terrain
   overlays (Kiln.Terrain) and `World.SetTransformScale`: [gameplay.md](gameplay.md). Reads from a Kiln task:
   `WorldConcurrent` ([tasks.md](tasks.md)).
-- Keep a far area loaded (dev.32.13+, server, tick thread): `World.KeepAreaLoaded(center, radius, playerSlot, duration)`
+- Keep a far area loaded (dev.32.14+, server, tick thread): `World.KeepAreaLoaded(center, radius, playerSlot, duration)`
   → `KeepAreaResult` (`Ok`, `Reason`, `Lease`). Cells are not unloaded, spawned creatures not despawned, and with a
   `playerSlot` (`Player.Slot`) that player is sent the area too (it loads round it). Without a player only what is loaded
   stays. `AreaLease`: `Dispose()` releases (any thread), `Renew(duration)`, `End`/`IsActive`/`Parts`/`Remaining`. Ends

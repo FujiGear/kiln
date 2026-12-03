@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// World.KeepAreaLoaded (since 0.2.0-dev.32.13) over a fake kiln.world.area table: the mirror is the header's records,
+// World.KeepAreaLoaded (since 0.2.0-dev.32.14) over a fake kiln.world.area table: the mirror is the header's records,
 // bad numbers throw before any native call, a refusal is a result with its reason, a lease carries what was asked and
 // releases once, and the row that is off names itself.
 using System.Runtime.CompilerServices;

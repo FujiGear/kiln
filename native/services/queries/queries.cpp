@@ -366,7 +366,7 @@ KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest
 const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &t_ray_voxels, &t_entities, &kq::t_path_submit, &kq::t_path_cancel, &kq::t_path_poll, &kq::t_path_retire,
                                &t_ray_voxels_by, &t_entities_by, &kq::t_water};
 static_assert(sizeof(KilnQueriesApi) == 80 && offsetof(KilnQueriesApi, water) == 72,
-              "kiln.queries v1 is 80 bytes (ray_voxels_by, entities_by appended in 0.2.0-dev.32; water in 0.2.0-dev.32.13)");
+              "kiln.queries v1 is 80 bytes (ray_voxels_by, entities_by appended in 0.2.0-dev.32; water in 0.2.0-dev.32.14)");
 
 // ---- start -------------------------------------------------------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localUi (the game's skill-tree page as this client draws it: a copy of its view and a glide of it, the
 // client-owned kind localUi's; DESIGN 8.1 G15)
-// kiln.skills.canvas (since 0.2.0-dev.32.13): the game's own skill-tree page on the client. ABI:
+// kiln.skills.canvas (since 0.2.0-dev.32.14): the game's own skill-tree page on the client. ABI:
 // native/core/abi/services/kiln_skills_canvas.h; pure part: canvas_logic.h (host test tests/test_canvas.cpp); symbols:
 // sigdb client.d/skills-canvas.json (tests/canvas_sigdb_test.py); guide: docs/kiln/services/skills.md ("The game's
 // skill-tree page").

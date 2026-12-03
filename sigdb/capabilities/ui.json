@@ -1397,7 +1397,7 @@
         "managed/services/Kiln.Ui/UiCapabilities.cs:187"
       ],
       "confidence": "checked",
-      "note": "render textures and frame capture (0.2.0-dev.32.13): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
+      "note": "render textures and frame capture (0.2.0-dev.32.14): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
     },
     "ui.text_styles": {
       "kind": "managed-row",

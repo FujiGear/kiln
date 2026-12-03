@@ -23,7 +23,7 @@ internal static unsafe class QueriesCaps
     /// <summary><see cref="Queries.CanReach"/>: the same path search, asked only whether it arrives.</summary>
     public const string Reachability = "queries.reachability";
     /// <summary>sigdb: the game's in-water test on the server (<see cref="Queries.WaterAt"/>, <see cref="Queries.WaterDepth"/>,
-    /// <see cref="Queries.WaterArea"/>; since 0.2.0-dev.32.13). kiln.queries turns it off for the process when the test faults.</summary>
+    /// <see cref="Queries.WaterArea"/>; since 0.2.0-dev.32.14). kiln.queries turns it off for the process when the test faults.</summary>
     public const string Water = "queries.water";
     /// <summary><see cref="Kiln.Doors"/> and <see cref="VoxelSightOptions.SeeDoors"/>: the game's doors through kiln.world,
     /// their state found by name in kiln.types. Needs no kiln.queries table.</summary>

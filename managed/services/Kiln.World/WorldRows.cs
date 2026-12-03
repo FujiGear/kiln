@@ -33,7 +33,7 @@ internal static unsafe class WorldRows
         if (ProgramBudgetNative.T == null)
             ServiceCaps.Static(ProgramBudgetNative.Capability, false, WorldNative.T == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
                 WorldNative.T == null ? "kiln.world is not loaded" : "this kiln.world has no kiln.world.budget (update Kiln)", Service);
-        // world.keep_area (since 0.2.0-dev.32.13): kiln-world.dll reports it with kiln.world.area; without that table nobody would
+        // world.keep_area (since 0.2.0-dev.32.14): kiln-world.dll reports it with kiln.world.area; without that table nobody would
         if (AreaNative.T == null)
             ServiceCaps.Static(AreaNative.Capability, false, WorldNative.T == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
                 WorldNative.T == null ? "kiln.world is not loaded" : "this kiln.world has no kiln.world.area (update Kiln)", Service);

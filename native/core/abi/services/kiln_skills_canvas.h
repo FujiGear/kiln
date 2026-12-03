@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.skills.canvas v1 (since 0.2.0-dev.32.13): the game's own skill-tree page as this client draws it: where its
+ * kiln.skills.canvas v1 (since 0.2.0-dev.32.14): the game's own skill-tree page as this client draws it: where its
  * view is (zoom, centre, the view's rectangle in UI units), the nodes the page shows with their canvas positions, and a
  * glide of the view to a canvas point with the game's own glide. Served by kiln-skills.dll on the game client.
  * Capability: skills.canvas (sigdb client.d/skills-canvas.json). Managed face: Kiln.Skills' SkillTreeCanvas (which also

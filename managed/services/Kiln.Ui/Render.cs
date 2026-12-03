@@ -633,7 +633,7 @@ public sealed unsafe class RenderDraw
         Image(image, x - w / 2, y - h / 2, x + w / 2, y + h / 2, tint);
     }
 
-    /// <summary>An image over any four-cornered area (since 0.2.0-dev.32.13): its top left, top right, bottom right and
+    /// <summary>An image over any four-cornered area (since 0.2.0-dev.32.14): its top left, top right, bottom right and
     /// bottom left corners at <paramref name="a"/>, <paramref name="b"/>, <paramref name="c"/> and <paramref name="d"/>
     /// (pixels). The picture is spread over the quad's two triangles without perspective: split a large slanted area into
     /// cells (as <see cref="WorldDraw.Image"/> does). Draws nothing without kiln.render v6 (<see cref="Render.WorldImageCapability"/>).</summary>
@@ -641,7 +641,7 @@ public sealed unsafe class RenderDraw
         ImageQuad(image, a, b, c, d, new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1), tint);
 
     /// <summary><see cref="ImageQuad(UiImage, Vector2, Vector2, Vector2, Vector2, Color?)"/> with each corner's texture
-    /// coordinates (0..1 across the image): part of an image on the quad. Since 0.2.0-dev.32.13.</summary>
+    /// coordinates (0..1 across the image): part of an image on the quad. Since 0.2.0-dev.32.14.</summary>
     public void ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD,
         Color? tint = null)
     {
@@ -808,7 +808,7 @@ public sealed class WorldDraw
         return true;
     }
 
-    /// <summary>An image on a flat rectangle in the world (since 0.2.0-dev.32.13): centred on <paramref name="center"/>,
+    /// <summary>An image on a flat rectangle in the world (since 0.2.0-dev.32.14): centred on <paramref name="center"/>,
     /// <paramref name="width"/> metres along <paramref name="right"/> and <paramref name="height"/> metres along
     /// <paramref name="up"/> (directions, normalised here; the image's top edge is on the <paramref name="up"/> side, its
     /// left on the other side of <paramref name="right"/>). A <see cref="RenderTexture"/>'s image shows a captured picture

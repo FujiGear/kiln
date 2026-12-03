@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// SkillTreeCanvas (Kiln.Skills, since 0.2.0-dev.32.13) without a game: the binding is kiln_skills_canvas.h's sizes; the
+// SkillTreeCanvas (Kiln.Skills, since 0.2.0-dev.32.14) without a game: the binding is kiln_skills_canvas.h's sizes; the
 // page's numbers to client pixels and back (the native host test's page: a node at uiPosition (200, -100) shows at UI
 // units (1056, 482)); the refusals (server, off, closed, unknown id or name, empty name); the glide's point and owner;
 // highlights end with their mod and with the client world; what a frame draws (inside the view, the fade). The page's

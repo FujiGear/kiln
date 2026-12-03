@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.render v6 in C# (0.2.0-dev.32.13): RenderTexture over a fake kiln.render table, the ABI's layouts, the owner's
+// kiln.render v6 in C# (0.2.0-dev.32.14): RenderTexture over a fake kiln.render table, the ABI's layouts, the owner's
 // unload, an older kiln.render, RenderDraw.ImageQuad and WorldDraw.Image's cells.
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -148,7 +148,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
         using var t = Render.CreateTexture(8, 8, "probe");
         Assert.Equal("probe", t.DisplayName);
         Assert.Equal(RenderTextureState.Unavailable, t.State);
-        Assert.Contains("older than 0.2.0-dev.32.13", t.Detail);
+        Assert.Contains("older than 0.2.0-dev.32.14", t.Detail);
         Assert.Equal(RenderTextureReason.NoBackend, t.Capture());
         Assert.Equal(0, _created);
         var (ok, reason, _) = UiCaps.RenderTexturesState();

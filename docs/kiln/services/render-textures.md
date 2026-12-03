@@ -1,4 +1,4 @@
-# Render textures: frame capture into a texture, images on world planes (since 0.2.0-dev.32.13)
+# Render textures: frame capture into a texture, images on world planes (since 0.2.0-dev.32.14)
 
 Client only. A mod keeps GPU pictures of its own (`Render.CreateTexture`), fills them with captures of the picture the
 game presents (once, or again at an interval), and draws them anywhere an image draws: in a window, on the HUD, over a

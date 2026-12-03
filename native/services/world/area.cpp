@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder worldState (kiln.world.area: owner-scoped leases that keep a far area loaded; three hooks add a lease's point to the game's own per-step lists, nothing else is written)
-// kiln.world.area (native/core/abi/services/kiln_world_area.h, since 0.2.0-dev.32.13): World.KeepAreaLoaded's native
+// kiln.world.area (native/core/abi/services/kiln_world_area.h, since 0.2.0-dev.32.14): World.KeepAreaLoaded's native
 // side. The lease table and what the hooks do with a point are area_core.h (host-tested); here they meet the game:
 // the sigdb features world.keep_area.{relevance,creatures,cells} (sigdb/symbols/server.d/world-area.json) and kiln.types'
 // keen::WorldTransform. The sites, and what to do at each, are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT;

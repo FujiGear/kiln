@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// SkillTreeCanvas (since 0.2.0-dev.32.13): the game's own skill-tree page on this client: its nodes on the screen, highlights
+// SkillTreeCanvas (since 0.2.0-dev.32.14): the game's own skill-tree page on this client: its nodes on the screen, highlights
 // a mod puts on them (drawn on Kiln's overlay), and the game's own glide of its view. Native: kiln.skills.canvas
 // (native/core/abi/services/kiln_skills_canvas.h, in kiln-skills.dll); guide: docs/kiln/services/skills.md ("The game's
 // skill-tree page"). How the game keeps the page comes from GreeneyeDS' Find mod (find-enshrouded src/skills.cpp, MIT).
@@ -75,7 +75,7 @@ internal static unsafe class SkillTreeCanvasNative
     }
 }
 
-/// <summary>Why a <see cref="SkillTreeCanvas"/> call did nothing. Since 0.2.0-dev.32.13.</summary>
+/// <summary>Why a <see cref="SkillTreeCanvas"/> call did nothing. Since 0.2.0-dev.32.14.</summary>
 public enum SkillTreeCanvasRefusal
 {
     /// <summary>Not refused: it was done.</summary>
@@ -99,7 +99,7 @@ public enum SkillTreeCanvasRefusal
     InvalidArgument = 5,
 }
 
-/// <summary>What a <see cref="SkillTreeCanvas"/> call did. Since 0.2.0-dev.32.13.</summary>
+/// <summary>What a <see cref="SkillTreeCanvas"/> call did. Since 0.2.0-dev.32.14.</summary>
 /// <param name="Refusal">Why it did nothing; <see cref="SkillTreeCanvasRefusal.None"/> when it was done.</param>
 /// <param name="Reason">Why it did nothing, in words for logs and players; null when it was done.</param>
 /// <param name="Highlight">The highlight a <c>Highlight</c> call made; null otherwise and on a refusal.</param>
@@ -113,7 +113,7 @@ public sealed record SkillTreeCanvasResult(SkillTreeCanvasRefusal Refusal, strin
     internal static SkillTreeCanvasResult No(SkillTreeCanvasRefusal r, string why) => new(r, why);
 }
 
-/// <summary>How a highlight looks. Since 0.2.0-dev.32.13.</summary>
+/// <summary>How a highlight looks. Since 0.2.0-dev.32.14.</summary>
 public enum SkillTreeHighlightShape
 {
     /// <summary>A ring around the node (its icon stays visible).</summary>
@@ -126,7 +126,7 @@ public enum SkillTreeHighlightShape
     Square = 2,
 }
 
-/// <summary>A highlight's look and life. Since 0.2.0-dev.32.13.</summary>
+/// <summary>A highlight's look and life. Since 0.2.0-dev.32.14.</summary>
 /// <param name="Color">Its colour (the alpha is its strongest opacity).</param>
 /// <param name="Shape">Its shape.</param>
 /// <param name="Size">Its size as a factor of Kiln's node size (1: a little larger than a node at the page's zoom).</param>
@@ -142,7 +142,7 @@ public sealed record SkillTreeHighlightStyle(Color Color, SkillTreeHighlightShap
 }
 
 /// <summary>One node of the game's skill-tree page as the page shows it (<see cref="SkillTreeCanvas.Nodes"/>). Since
-/// 0.2.0-dev.32.13.</summary>
+/// 0.2.0-dev.32.14.</summary>
 /// <param name="Id">The node's id (the game's SkillNodeId, as <see cref="ClientSkillNode.Id"/>).</param>
 /// <param name="Type">What kind of node it is.</param>
 /// <param name="Position">Its place on the page's canvas (the node's uiPosition: canvas units, the space of
@@ -161,7 +161,7 @@ public readonly record struct SkillTreeCanvasNode(uint Id, SkillNodeType Type, V
 }
 
 /// <summary>The game's skill-tree page's view as one frame showed it (<see cref="SkillTreeCanvas.View"/>). A value: it
-/// does not follow the page after it was read. Since 0.2.0-dev.32.13.</summary>
+/// does not follow the page after it was read. Since 0.2.0-dev.32.14.</summary>
 /// <param name="Zoom">The page's zoom: game UI units per canvas unit (larger is closer).</param>
 /// <param name="Center">The canvas point at the view's middle, canvas units.</param>
 /// <param name="Visible">Where the view shows, client pixels (empty where the game's UI scale is not known yet).</param>
@@ -181,7 +181,7 @@ public sealed record SkillTreeView(float Zoom, Vector2 Center, UiRect Visible, f
 
 /// <summary>A highlight on nodes of the game's skill-tree page, made by <see cref="SkillTreeCanvas.Highlight(uint, SkillTreeHighlightStyle?)"/>.
 /// It belongs to the mod that made it: it ends when that mod unloads or the world is left, by <see cref="Remove"/>, or
-/// after its <see cref="SkillTreeHighlightStyle.Duration"/>. Since 0.2.0-dev.32.13.</summary>
+/// after its <see cref="SkillTreeHighlightStyle.Duration"/>. Since 0.2.0-dev.32.14.</summary>
 public sealed class SkillTreeHighlight : IDisposable
 {
     internal SkillTreeHighlight(IReadOnlyList<uint> nodes, SkillTreeHighlightStyle style, ModContext? owner, uint session, long startMs)
@@ -229,7 +229,7 @@ public sealed class SkillTreeHighlight : IDisposable
 /// <summary>
 /// The game's own skill-tree page on this client: the nodes it shows and where, highlights on them, and the game's own
 /// glide of its view. For search mods (the GreeneyeDS Find way: type a skill's name, its nodes light up and the view
-/// glides to it) and guides. Since 0.2.0-dev.32.13.
+/// glides to it) and guides. Since 0.2.0-dev.32.14.
 /// </summary>
 /// <remarks>
 /// <para><b>Where it comes from.</b> The page the game draws (the Skills page, the Skills tab of the tabbed menu and the

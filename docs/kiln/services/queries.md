@@ -23,7 +23,7 @@ Two things to know before anything else:
 | `Doors.State(door)` | `queries.doors` | whether a door is open, closed or unknown, with the door's `DisplayName` ([Doors](#doors)) |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
-| `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3213)) |
+| `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3214)) |
 
 All are `[ServerOnly]`, `[TickThreadOnly]`. They change nothing in the world, so there is no change event.
 
@@ -227,7 +227,7 @@ In unit tests: `kiln.Queries.Paths = request => FakePathAnswer.NoPath;` (or `Rou
 `PathRequests`, `WithoutSpawnTime(entity)`. An anchor made with `kiln.Entities.Create` needs an 8-byte `SpawnTime`
 component (`kiln.Entities.SetBytes(anchor, "SpawnTime", BitConverter.GetBytes(1ul))`), just as the native service requires.
 
-## Water (since 0.2.0-dev.32.13)
+## Water (since 0.2.0-dev.32.14)
 
 The server's water simulation, read only: is this point under water, and how deep is it there?
 
@@ -277,10 +277,10 @@ on and off. Kiln does not offer that, because what its code shows does not make 
 
 Kiln does no reverse engineering of its own for this; a write API waits for those answers.
 
-**Checked** on a lab server (0.2.0-dev.32.13): the reads ran on the tick thread there (no `OtherThread`), dry points
+**Checked** on a lab server (0.2.0-dev.32.14): the reads ran on the tick thread there (no `OtherThread`), dry points
 answered dry, and one step answered 4,096 in-water tests (about 0.2 µs each) and refused the rest with
 `BudgetExceeded`. **Not checked:** a wet answer, the depth and the surface (the lab world had no water near its spawn),
-and a hosted game, where the game's update may run on another thread ([evidence](../../re/world.md#water-kilnqueries-since-020-dev3213)).
+and a hosted game, where the game's update may run on another thread ([evidence](../../re/world.md#water-kilnqueries-since-020-dev3214)).
 
 ## What the hit does not say
 
@@ -296,7 +296,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `queries.ground`, `queries.line_of_sight` | built on the ray; off with it |
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
 | `queries.doors` | `Doors.State` and `SeeDoors` (since 0.2.0-dev.32.12): needs `kiln.world`, `world.entities`, `world.find`, and `ServerToggleState.state` in `kiln.types`; not the ray |
-| `queries.water` | the water questions (since 0.2.0-dev.32.13): the game's in-water test and the server's update resolved on this build (a sigdb feature); off for the process if a read faults |
+| `queries.water` | the water questions (since 0.2.0-dev.32.14): the game's in-water test and the server's update resolved on this build (a sigdb feature); off for the process if a read faults |
 
 All four rows above are on for servers and worlds you host since 0.2.0-dev.29.
 Guided check `01-queries.voxel-ray-hosted` has not confirmed them in a real game; no preview setting is needed
@@ -314,6 +314,6 @@ ray capability is unavailable; use `ray => FakeVoxelAnswer.Clear` when a test ne
 
 `native/core/abi/services/kiln_queries.h`: `ray_voxels`, `entities`, and the path queue (`path_submit`, `path_cancel`,
 `path_poll`, `path_retire`): owner-scoped, pulled by the caller, with no callback into caller code.
-Since 0.2.0-dev.32.13 also `water(owner, &req, &result)` (`KilnQueryWaterRequest`, `KilnQueryWaterResult`), appended
+Since 0.2.0-dev.32.14 also `water(owner, &req, &result)` (`KilnQueryWaterRequest`, `KilnQueryWaterResult`), appended
 after `entities_by`: use it only when `header.size` covers it. `KILN_ERR_WRONG_THREAD` with the reason `InsideProgram`
 inside a program; refusals are `KILN_OK` with `ok = 0` and the reasons above.
