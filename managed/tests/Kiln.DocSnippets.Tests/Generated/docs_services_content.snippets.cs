@@ -59,3 +59,46 @@ public sealed class OpenerLevelLootFloor : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_services_content_10
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 1306 "docs/kiln/services/content.md"
+// Find-style chest filter: the group heading in the player's language, refreshed until the game's words are there.
+string Heading(ItemInfo item) => $"{Content.CategoryLabel(item.Category)} · {Content.RarityLabel(item.Rarity)}";
+var label = Content.RarityLabel(ItemRarity.Legendary, "fr-fr");
+if (label.DisplayNameSource != DisplayNameSource.Game) Log.Info($"{label.DisplayName}: {label.Reason}");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_content_11
+{
+    using static DocSnippets.docs_services_content_11.Stubs;
+    internal static class Stubs
+    {
+        public static Dictionary<RegistryId, RegistryId> spells => default!;
+    }
+    [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
+    public sealed partial class Snippet : Mod
+    {
+        public override void OnRegistry(RegistryContext context)
+        {
+            if (!Kiln.Registry.Registries.Available) return;
+            var registry = Kiln.Registry.Registries.For(context);
+#line 1330 "docs/kiln/services/content.md"
+registry.Alter(stage =>
+{
+    foreach (var item in stage.Items.Select("game:ammo_*"))
+        if (item.Ammunition == RegistryAmmunition.Spell && item.PlacedTemplate is { } cast)
+            spells[item.Id] = cast;                                   // the projectile a spell casts
+    var perks = stage.Items["game:weapon_t3_1h_sword_02"].Perks;      // the perk per rarity slot
+});
+#line default
+        }
+    }
+}

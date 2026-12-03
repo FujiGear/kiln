@@ -1267,6 +1267,78 @@ var hits = german.Where(t => t.Value.Contains("Kupfer", StringComparison.Ordinal
 string label = Content.TextIn(0xbe5b2600, null) ?? "…";
 ```
 
+## Category and rarity labels (since 0.2.0-dev.32.12)
+Asked for by the GreeneyeDS ports (Find sorts and filters a base's chests by category and rarity, in the player's
+language). The game's own word for an item category ("Consumables", "Verbrauchsgüter") and for a rarity ("Legendary",
+"Legendär"), in the player's language or any language the game ships. The member paths come from GreeneyeDS'
+find-enshrouded (MIT, Copyright (c) 2026 Greeneye0; the same copyright and permission notice is kept in
+[`licenses/GreeneyeLoader-LICENSE.txt`](../../../licenses/GreeneyeLoader-LICENSE.txt)).
+
+| Member | What |
+|---|---|
+| `GameLabel Content.CategoryLabel(ItemCategory category, string? language = null)` | the word the game's crafting menus give the category |
+| `GameLabel Content.RarityLabel(ItemRarity rarity, string? language = null)` | the word the game's tooltips give the rarity |
+| `GameLabel(DisplayName, DisplayNameSource, LocaId, Language, Reason)` | `DisplayName` is never null or blank (constructor and init reject it); Content removes the game's markup; `ToString()` is `DisplayName` |
+| `const string Content.ItemLabelsCapability` | `"content.item_labels"` |
+
+- **Never waits, any thread.** The first call starts reading the game's UI configuration in the background. Once its tag is
+  known, a later call starts that language's texts if needed. Until both are read the answer is Kiln's English word
+  (`DisplayNameSource.Derived`, `Reason` "... being read"). Ask again on a later frame. A failed read is tried again after
+  5 s, then twice as long each time, at most 5 minutes.
+- **Languages** as `Content.TextIn`: a key the game ships (`"de-de"`, `"de"` works), null for the player's game language.
+  `LocaId` gives the same word in another language through `Content.TextIn(label.LocaId, language)`.
+- **Where from.** The game client's UI configuration `keen::FbUiBundle`, member `locatags`. The categories come from
+  `crafting.categories.<member>` (`customization`, `equipment`, `weapons`, `tools`, `buildTools`, `consumables`,
+  `ammunition`, `materials`, `blueprints`, `currency`, `collectible`). The rarities come from `rpgTerms.rarityCommon` ..
+  `rarityLegendary`. Each is a LocaTag reference. The offsets come from the game's reflection (kiln.types) by these names
+  on the running build. For example, `crafting` moved from `+0xb1b0` on client 26430625 to `+0xb610` on 27054636 and
+  27063612. The bytes come through kiln.assets. Nothing about the layout is compiled into Kiln.
+- **Where the game has no word.** `Instrument`, `FishingRod`, `AnimalFood`, `WeaponGem` and `ColorPalette` have no group in
+  the game's UI. For these, a member a game update removed, or a tag a language has no text for, the label is Kiln's English
+  word ("Fishing Rod") with the reason. It is never another category's text. Show your own translation there if you have one.
+- **Dedicated server.** Its reflection has an empty `FbUiBundle` and its data has no texts. Every label is Kiln's English word,
+  with the reason from `content.game_texts`.
+- **The row** `content.item_labels`: available on a game client with `assets.resources` and kiln.types. It is `wrong-side` on
+  a dedicated server. The members answer everywhere. Test: `ItemLabelsTests` (Kiln.Items.Tests). Not yet checked in a real
+  game client.
+
+```csharp
+// Find-style chest filter: the group heading in the player's language, refreshed until the game's words are there.
+string Heading(ItemInfo item) => $"{Content.CategoryLabel(item.Category)} · {Content.RarityLabel(item.Rarity)}";
+var label = Content.RarityLabel(ItemRarity.Legendary, "fr-fr");
+if (label.DisplayNameSource != DisplayNameSource.Game) Log.Info($"{label.DisplayName}: {label.Reason}");
+```
+
+### The item fields a search or a sort reads
+Already readable (confirmed for the GreeneyeDS ports in 0.2.0-dev.32.12; nothing new was needed). Find and Quick Deposit read
+these members of the game's `ItemInfo` by offset. In Kiln they are typed fields of the `items` registry
+([registries/items.md](../modding/registries/items.md)), mapped by name on every build (`regmap/common/items.json`, checked
+against each build's reflection by `tools/registrygen/regmap_check.py`):
+
+| What | Registry field (`stage.Items[id]`) | Game member | Raw path (`Content.ItemData.Get(item).Get(path)`) |
+|---|---|---|---|
+| perks | `Perks` (one per rarity slot, common first) | `perkReferences` / `perkIds` | `perkReferences[2]` |
+| buff amounts (a food's or potion's) | `Buff.Duration`, `Bonus.*`, `Restore.*` | `impactValues` | `GameDataEntry.TooltipValues("uiBuffValues")` gives the rows the tooltip shows |
+| ammunition type | `Ammunition` | `ammunitionType` | `ammunitionType` |
+| what it places, casts or throws | `PlacedTemplate` (a `templates` id) | `equipment.placedEntity` | `equipment.placedEntity` |
+| category, rarity, equip slot | `Category`, `Rarity`, `EquipSlot` | `category`, `rarity`, `equipment.slot` | the same |
+
+Reading records no edit (`ItemSearchFieldsTests`, Kiln.Registry.Tests). Outside a registry callback, `Items.Get(id)` gives
+`Category`, `Rarity` and the name, and `Content.TooltipValues(id)` gives the tooltip's rows.
+
+```csharp
+registry.Alter(stage =>
+{
+    foreach (var item in stage.Items.Select("game:ammo_*"))
+        if (item.Ammunition == RegistryAmmunition.Spell && item.PlacedTemplate is { } cast)
+            spells[item.Id] = cast;                                   // the projectile a spell casts
+    var perks = stage.Items["game:weapon_t3_1h_sword_02"].Perks;      // the perk per rarity slot
+});
+```
+
+A food's buff rows as its tooltip shows them (tick thread, row `kiln.gamedata`):
+`Content.ItemData.Get("Food_T2_Fried_Mushrooms")?.TooltipValues("uiBuffValues")`.
+
 ## Voxel materials by cell (since 0.2.0-dev.31.13)
 Mod API 0.2.22. Asked for by XHL (Vein Mining, Blueprint, Easy HUD). A voxel cell's low byte is its material: 1..127
 terrain (dirt, stone, ores), 128..255 building materials. `Content.TryGetVoxelMaterials` / `LoadVoxelMaterialsAsync` give

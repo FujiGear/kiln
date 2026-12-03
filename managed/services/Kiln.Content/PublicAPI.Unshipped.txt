@@ -1,1 +1,24 @@
 #nullable enable
+Kiln.GameLabel
+Kiln.GameLabel.<Clone>$() -> Kiln.GameLabel!
+Kiln.GameLabel.Deconstruct(out string! DisplayName, out Kiln.DisplayNameSource DisplayNameSource, out uint LocaId, out string! Language, out string! Reason) -> void
+Kiln.GameLabel.DisplayName.get -> string!
+Kiln.GameLabel.DisplayName.init -> void
+Kiln.GameLabel.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.GameLabel.DisplayNameSource.init -> void
+Kiln.GameLabel.Equals(Kiln.GameLabel? other) -> bool
+Kiln.GameLabel.GameLabel(string! DisplayName, Kiln.DisplayNameSource DisplayNameSource, uint LocaId, string! Language, string! Reason) -> void
+Kiln.GameLabel.Language.get -> string!
+Kiln.GameLabel.Language.init -> void
+Kiln.GameLabel.LocaId.get -> uint
+Kiln.GameLabel.LocaId.init -> void
+Kiln.GameLabel.Reason.get -> string!
+Kiln.GameLabel.Reason.init -> void
+const Kiln.Content.ItemLabelsCapability = "content.item_labels" -> string!
+override Kiln.GameLabel.Equals(object? obj) -> bool
+override Kiln.GameLabel.GetHashCode() -> int
+override Kiln.GameLabel.ToString() -> string!
+static Kiln.Content.CategoryLabel(Kiln.ItemCategory category, string? language = null) -> Kiln.GameLabel!
+static Kiln.Content.RarityLabel(Kiln.ItemRarity rarity, string? language = null) -> Kiln.GameLabel!
+static Kiln.GameLabel.operator !=(Kiln.GameLabel? left, Kiln.GameLabel? right) -> bool
+static Kiln.GameLabel.operator ==(Kiln.GameLabel? left, Kiln.GameLabel? right) -> bool
