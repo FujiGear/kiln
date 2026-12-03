@@ -888,8 +888,8 @@ pub fn classify(path: &Utf8Path) -> Result<ModManifest, String> {
         let mut total = 0u64;
         for i in 0..zip.len() {
             let f = zip.by_index(i).map_err(|e| e.to_string())?;
-            let name = f.name();
-            if name.contains('\\') || name.contains(':') || std::path::Path::new(name).components().any(|c| !matches!(c, Component::Normal(_)))
+            let name = f.name().map_err(|e| e.to_string())?;
+            if f.enclosed_name().is_none() || name.contains('\\') || name.contains(':') || std::path::Path::new(name.as_ref()).components().any(|c| !matches!(c, Component::Normal(_)))
                 || f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
                 return Err("unsafe zip entry".into());
             }
@@ -905,7 +905,7 @@ pub fn classify(path: &Utf8Path) -> Result<ModManifest, String> {
             Ok(text)
         }
         if zip.by_name("mod.json").is_err()
-            && zip.file_names().any(|n| n == "kiln.mod.json" || n.strip_suffix("/kiln.mod.json").is_some_and(|d| !d.contains('/'))) {
+            && zip.file_names().any(|n| n.is_ok_and(|n| n == "kiln.mod.json" || n.strip_suffix("/kiln.mod.json").is_some_and(|d| !d.contains('/')))) {
             return Err(KILN_MOD.into());
         }
         if zip.by_name("mod.json").is_err() {

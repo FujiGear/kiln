@@ -16,4 +16,5 @@ semver.workspace = true
 
 tracing.workspace = true
 
-zip = "4.2.0"
+# kiln-eml: patched zip, with the same stored/deflate support as Kiln's other archive readers.
+zip = { version = "9.4.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }

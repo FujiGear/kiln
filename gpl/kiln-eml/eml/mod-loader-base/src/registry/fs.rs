@@ -382,15 +382,30 @@ impl ZipFileSystem {
         let file = File::open(path)?;
         let mut archive = ZipArchive::new(BufReader::new(file))?;
 
+        // kiln-eml: archives are read in memory, never extracted. Enforce Kiln's preflight limits here too,
+        // including callers that construct an EML environment directly instead of going through discovery.
+        if archive.len() > 50000 {
+            return Err(Error::other("zip exceeds 50000 entries"));
+        }
         let mut node = TreeNode::new();
+        let mut total = 0u64;
 
         for i in 0..archive.len() {
             let file = archive.by_index(i)?;
 
-            let path = file.name();
+            let path = file.name().map_err(Error::other)?;
+            if file.enclosed_name().is_none() || path.contains(['\\', ':'])
+                || std::path::Path::new(path.as_ref()).components().any(|c| !matches!(c, std::path::Component::Normal(_)))
+                || file.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
+                return Err(Error::other("unsafe zip entry"));
+            }
+            total = total.checked_add(file.size()).ok_or_else(|| Error::other("zip size overflow"))?;
+            if total > 512 * 1024 * 1024 {
+                return Err(Error::other("zip exceeds 512 MiB uncompressed"));
+            }
             let is_file = file.is_file();
 
-            let components: Vec<&str> = Path::new(path)
+            let components: Vec<&str> = Path::new(path.as_ref())
                 .components()
                 .map(|c| c.as_str())
                 .filter(|s| !s.is_empty())
@@ -412,7 +427,7 @@ impl ZipFileSystem {
 
     fn files(&self) -> Vec<Result<PathBuf>> {
         self.archive.file_names()
-            .map(|name| Ok(PathBuf::from(name)))
+            .map(|name| name.map(|name| PathBuf::from(name.as_ref())).map_err(Error::other))
             .collect()
     }
 

@@ -630,6 +630,13 @@ Each is marked `kiln-eml:` in the source.
     decoded and walked), written as format 2 of dialect `shroudforge` with `notApplied`; the startup cache's record is
     format 3 (a record of format 2 names a format-1 journal: it misses once). Tests: `sf_startup::journal_paths` (5),
     kiln-eml `m6_startup_journal` (the SF dialect's paths, a kiln-mode EML-dialect journal).
+46. `mod-loader-base` and `kiln-eml` use zip 9.4.2 with Kiln's `deflate-flate2-zlib-rs` feature set instead of zip 4.2.0's
+    defaults (0.2.0-dev.32.16). Stored and deflated ZIPs work; other compression methods are no longer enabled. The zip 9
+    filename API's decoding errors propagate as mod I/O errors. `registry/fs.rs` now rejects unsafe paths using
+    `enclosed_name` plus portable path checks, rejects symlink entries, and applies discovery's 50,000-entry / 512 MiB
+    declared-uncompressed-size limits even to direct EML callers. Discovery retains its 1 MiB manifest read limit.
+    ZIP entries are only read in memory, never extracted or followed as filesystem links. Tests: `zip_safety` (traversal,
+    symlink, forged oversize, and stored/deflated mod reads). No public API changes.
 
 The plugin validates paths from each authorized root down (root included), leaving linked Steam/Wine layout
 ancestors alone; it also checks final resolved containment. Profile paths resolve against `<game>/kiln`.
