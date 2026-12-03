@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "symbols": 1720,
+    "constants": 1769,
+    "features": 404
   },
   "features": {
     "abilities.attributes": true,
@@ -197,6 +197,7 @@
     "markers.client_map_steps": true,
     "markers.game_hidden": true,
     "markers.game_visibility": true,
+    "markers.map_delete": true,
     "markers.map_pin_color": true,
     "markers.map_tooltip_text": true,
     "markers.personal_pins": true,
@@ -836,6 +837,7 @@
     "locks/client.UiLockCountRet": "0x2bf2b8",
     "map/FogTexelScale": "0x1406f24",
     "markers/Clear": "0x3077c0",
+    "markers/MapDeleteRead": "0xc3d19d",
     "markers/MapIconDraw": "0xd93810",
     "markers/MapName": "0xd55820",
     "markers/PlayerText": "0xd40ce0",
@@ -2189,7 +2191,9 @@
     "map/view.zoom_mode": "0x228",
     "map/view.zoom_time": "0x8",
     "markers/custom.capacity_offset": "0x39a008",
+    "markers/delete.skip": "0x7",
     "markers/entry.color": "0x80",
+    "markers/entry.custom_handle": "0x84",
     "markers/entry.label": "0x50",
     "markers/entry.label_hash": "0x60",
     "markers/entry.label_len": "0x58",
@@ -6270,6 +6274,22 @@
       "features": {
         "map.view": "static",
         "map.view.clip": "static"
+      }
+    },
+    "markers-map-delete": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@markers/CustomPins.handle": "static",
+        "markers/MapDeleteRead": "static"
+      },
+      "constants": {
+        "markers/delete.skip": "static",
+        "markers/entry.custom_handle": "static"
+      },
+      "features": {
+        "markers.map_delete": "static"
       }
     },
     "net": {
