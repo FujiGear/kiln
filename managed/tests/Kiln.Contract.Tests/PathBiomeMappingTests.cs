@@ -76,4 +76,32 @@ public sealed class BiomeMappingTests : ManagedReflectionTest
         Assert.True(Biomes.Available);
         Assert.True(Capabilities.Is(Biomes.Capability));
     }
+
+    // A mod can ask for a cell's biome or a route point's move every step: the names are mapped once per backend, and a
+    // translated answer allocates nothing.
+    [Fact]
+    public void Translated_cells_and_path_moves_allocate_nothing()
+    {
+        EnumType("keen::Biome", 1, ("Desert", 1), ("Grassland", 2));
+        EnumType("keen::ecs::PathMoveType", 1, ("Move", 7), ("Swim", 3));
+        var walk = new QueryPathPoint(default, 7);
+        var swim = new QueryPathPoint(default, 3);
+        var west = new WorldPosition(0, 0, 0);
+        var east = new WorldPosition(8, 0, 0);
+        Assert.Equal(Biome.Desert, Biomes.At(west));  // warm-up
+        Assert.Equal(Biome.Grassland, Biomes.At(east));
+        Assert.Equal(QueryPathMove.Walk, walk.Move);
+        Assert.Equal(QueryPathMove.Swim, swim.Move);
+        var lookups = Lookups;
+        var hits = 0;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1_000; i++)
+        {
+            if (Biomes.At(west) == Biome.Desert && Biomes.At(east) == Biome.Grassland) hits++;
+            if (walk.Move == QueryPathMove.Walk && swim.Move == QueryPathMove.Swim) hits++;
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(2_000, hits);
+        Assert.Equal(lookups, Lookups);
+    }
 }

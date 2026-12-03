@@ -14,7 +14,9 @@ internal sealed class ReflectedEnum<T>(string typeName, int nativeSize, Func<T, 
     }
 
     private readonly ConditionalWeakTable<IKilnBackend, Lazy<Map>> _maps = new();
-    private Map Current => _maps.GetValue(Backend.Current, _ => new Lazy<Map>(Load)).Value;
+    // Kept: a lambda over Load captures this, so writing it inline would allocate a delegate at every lookup.
+    private ConditionalWeakTable<IKilnBackend, Lazy<Map>>.CreateValueCallback? _create;
+    private Map Current => _maps.GetValue(Backend.Current, _create ??= _ => new Lazy<Map>(Load)).Value;
 
     private Map Load()
     {

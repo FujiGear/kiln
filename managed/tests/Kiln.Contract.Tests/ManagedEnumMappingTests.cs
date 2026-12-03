@@ -185,6 +185,48 @@ public sealed unsafe class FactionMappingTests : ManagedReflectionTest
     }
 }
 
+public sealed unsafe class CatalogFactionTests : ManagedReflectionTest
+{
+    private static readonly Guid Ally = new("00000000-0000-0000-0000-0000000000a1");
+
+    public CatalogFactionTests()
+    {
+        var t = Alloc<CreaturesNative.Table>();
+        t->Header = new ServiceHeader { Size = (uint)sizeof(CreaturesNative.Table), Version = 1 };
+        t->GetStatus = &NoStatus;
+        t->TemplateCount = &One;
+        t->TemplateAt = &At;
+        Swap(typeof(CreaturesNative), "_t", Box(t));
+        Swap(typeof(Creatures), "_templates", null);
+        Swap(typeof(Creatures), "_byId", null);
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NoStatus(CreaturesNative.Status* status) => CreaturesNative.Unavailable;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint One() => 1;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int At(uint index, CreaturesNative.Template* template)
+    {
+        template->Guid = CreaturesNative.GuidBytes.From(Ally);
+        template->Faction = 11;  // gen_catalog.py's FACTIONS index of PlayerAlly
+        template->EnemyClass = byte.MaxValue;
+        return CreaturesNative.Ok;
+    }
+
+    // The shipped catalog numbers factions by name in Kiln's own order: a renumbered game must neither change a template's
+    // faction nor refuse the catalog.
+    [Fact]
+    public void A_catalog_template_keeps_the_catalog_numbering_on_a_renumbered_game()
+    {
+        EnumType("keen::FactionType", 1, ("Cyclops", 11), ("PlayerAlly", 13));
+        var template = Assert.Single(Creatures.Templates);
+        Assert.Equal(Ally, template.Id);
+        Assert.Equal(Faction.PlayerAlly, template.Faction);
+        Assert.Equal(-1, template.EnemyClass);
+        Assert.Equal(0, Lookups);
+    }
+}
+
 public sealed unsafe class SoundSceneMappingTests : ManagedReflectionTest
 {
     private static uint _scene, _plays;

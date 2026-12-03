@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 
 namespace Kiln;
@@ -6,9 +7,12 @@ namespace Kiln;
 /// <summary>Only a reader's named fields: a failed probe cannot hold unrelated readers of the same type.</summary>
 internal sealed class ReflectedShape(string typeName, params (string Path, int Size)[] fields)
 {
-    internal sealed record Layout(int Size, int[] Offsets, string? Why = null);
+    // Immutable: one resolved layout is shared by every reader of the backend.
+    internal sealed record Layout(int Size, ImmutableArray<int> Offsets, string? Why = null);
     private readonly ConditionalWeakTable<IKilnBackend, Lazy<Layout>> _layouts = new();
-    internal Layout Get() => _layouts.GetValue(Backend.Current, _ => new Lazy<Layout>(Load)).Value;
+    // Kept: a lambda over Load captures this, so writing it inline would allocate a delegate at every read.
+    private ConditionalWeakTable<IKilnBackend, Lazy<Layout>>.CreateValueCallback? _create;
+    internal Layout Get() => _layouts.GetValue(Backend.Current, _create ??= _ => new Lazy<Layout>(Load)).Value;
 
     private Layout Load()
     {
@@ -41,7 +45,7 @@ internal sealed class ReflectedShape(string typeName, params (string Path, int S
                     return new(0, [], $"kiln.types cannot read {typeName}.{probe.Path} as an integer of {probe.Size} bytes on this build");
                 offsets[i] = offset;
             }
-            return new(root.Size, offsets);
+            return new(root.Size, ImmutableArray.Create(offsets));
         }
         catch (Exception e) when (e is NotSupportedException or ArgumentException or OverflowException)
         {

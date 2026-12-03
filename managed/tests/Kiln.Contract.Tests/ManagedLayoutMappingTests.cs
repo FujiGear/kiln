@@ -126,6 +126,36 @@ public sealed unsafe class ImpactLayoutMappingTests : ManagedReflectionTest
         Assert.Equal(lookups, Lookups);
         Assert.Equal(arg, call.Raw(0));
     }
+
+    // An ability's native callback reads its arguments at every event: the layout is resolved once per backend, and a
+    // translated read (layout lookup, bounds check, span) allocates nothing.
+    [Fact]
+    public void The_layout_is_resolved_once_and_a_translated_read_allocates_nothing()
+    {
+        Shape();
+        var variables = stackalloc byte[56];
+        new Span<byte>(variables, 56).Clear();
+        *(ushort*)(variables + 28 + 8) = 4;
+        *(ushort*)(variables + 28 + 10) = 4;
+        *(uint*)(variables + 28 + 16) = 123;
+        var data = stackalloc byte[12];
+        new Span<byte>(data, 12).Clear();
+        *(uint*)(data + 4) = 987;
+        uint arg = 0xffff0001;
+        var record = new AbilitiesNative.NativeCall { Args = &arg, Argc = 1, Layout = variables, LayoutCount = 2, Data = data, DataSize = 12 };
+        var call = new NativeCall(&record, null, true);
+        Assert.Equal(987u, call.GetU32(0));  // warm-up
+        Assert.Equal(123u, call.VariableType(0));
+        Assert.Same(ImpactVariableLayout.Data.Get(), ImpactVariableLayout.Data.Get());
+        Assert.Same(ImpactVariableLayout.Type.Get(), ImpactVariableLayout.Type.Get());
+        var lookups = Lookups;
+        uint sum = 0;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1_000; i++) sum += call.GetU32(0) + call.VariableType(0);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(1_000u * (987u + 123u), sum);
+        Assert.Equal(lookups, Lookups);
+    }
 }
 
 public sealed unsafe class OfferLayoutMappingTests : ManagedReflectionTest

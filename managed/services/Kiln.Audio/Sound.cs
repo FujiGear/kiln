@@ -410,7 +410,7 @@ public static unsafe class Sound
             if (t->GetStatus(&s) != AudioNative.Ok) return null;
             var scenes = new uint[7];
             for (var i = 0; i < 7; i++) scenes[i] = s.Scenes[i];
-            foreach (var scene in Enum.GetValues<SoundScene>())
+            foreach (var scene in SoundSceneNames.Public)
                 scenes[(int)scene] = SoundSceneNames.Map.TryTo(scene, out var raw, out _) && raw < scenes.Length
                     ? s.Scenes[(int)raw] : 0;
             return new AudioStatus((s.Flags & AudioNative.HasPlay) != 0, (s.Flags & AudioNative.System) != 0,

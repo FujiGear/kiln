@@ -14,6 +14,11 @@ internal static class FactionNames
         throw new KilnUnavailableException("kiln.creatures", why);
     }
 
+    // kiln.creatures' shipped catalog numbers a template's faction by name in its generator (gen_catalog.py FACTIONS:
+    // Kiln's own order, the public Faction numbers; 255 = none), never by the running game's numbers. Read it as is:
+    // the game's names would mistranslate it on a renumbered build, and one lost name would refuse the whole catalog.
+    internal static Faction FromCatalog(byte raw) => (Faction)raw;
+
     internal static Faction From(byte raw)
     {
         if (raw == byte.MaxValue) return Faction.None;
