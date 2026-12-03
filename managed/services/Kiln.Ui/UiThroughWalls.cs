@@ -5,6 +5,8 @@
 // each client step (outline_info), and every overlay frame Kiln projects a box at that position with the camera world
 // labels use (kiln.render's camera, RenderCamera.Project), takes the hull of its corners and draws it as a soft fill and
 // an outline in the request's colour, breathing with Pulse. The outline's end (Duration, Dispose, despawn) ends it.
+// 0.2.0-dev.32.13 (OutlineOptions.Silhouette): the hull of the model's own support points instead of the box where Kiln
+// knows the model's shape (kiln.render v5, UiMeshSilhouette.cs), a soft halo around either, and GlowIntensity.
 using System.Numerics;
 
 namespace Kiln;
@@ -13,7 +15,9 @@ internal static unsafe class ThroughWalls
 {
     /// <summary>The box drawn around the entity's position (its RenderTransform's origin, at the model's foot): metres.</summary>
     internal const double HalfWidth = 0.6, Height = 1.2;
-    internal const float FillShare = 0.28f, Thickness = 2f;
+    internal const float FillShare = 0.28f, Thickness = 2f, HaloShare = 0.22f, HaloThickness = 6f;
+    /// <summary>Points of a mesh silhouette at most (the support directions).</summary>
+    private const int MaxPoints = 98;
 
     private static readonly object Gate = new();
     private static int _drawing;
@@ -62,7 +66,8 @@ internal static unsafe class ThroughWalls
         var canDraw = Ui.World.ThroughWallsAvailable && Ui.World.OutlinesAvailable && t != null && Render.CameraAvailable;
         var cam = canDraw ? Render.Camera : default;
         Span<Vector2> corners = stackalloc Vector2[8];
-        Span<Vector2> hull = stackalloc Vector2[9];
+        Span<Vector2> points = stackalloc Vector2[MaxPoints];
+        Span<Vector2> hull = stackalloc Vector2[MaxPoints + 1];
         var now = Environment.TickCount64;
         foreach (var o in live)
         {
@@ -79,16 +84,53 @@ internal static unsafe class ThroughWalls
             }
             // Only the native winner that actually shows may add a silhouette. Waiting (including off/outshone/no
             // model) and the game's/another tool's highlight follow exactly the normal outline's suppression rules.
-            if (!canDraw || i.State != RenderNative.OutlineShown || i.PositionOk == 0) continue;
-            var n = Silhouette(cam, new WorldPosition(i.X, i.Y, i.Z), ui.Width, ui.Height, corners, hull);
-            if (n < 3) continue;
-            var a = Alpha(o.Options.Pulse, now);
+            if (i.State != RenderNative.OutlineShown)
+            {
+                o.Drawn(null, SilhouetteReason.OutlineNotShown);
+                continue;
+            }
+            if (!canDraw)
+            {
+                o.Drawn(null, SilhouetteReason.NotInView);
+                continue;
+            }
+            var want = o.Options.Silhouette;
+            var n = 0;
+            SilhouetteShape? shape = null;
+            var why = SilhouetteReason.None;
+            if (want != SilhouetteShape.Box)
+            {
+                if (Ui.World.MeshSilhouettesAvailable && MeshShapes.TryShape(o.Handle, out var pose, out var support, out why))
+                {
+                    n = support.Length <= MaxPoints
+                        ? MeshShapes.Silhouette(cam, pose, support, ui.Width, ui.Height, points, hull)
+                        : 0;
+                    shape = SilhouetteShape.Mesh;
+                    if (n < 3) why = SilhouetteReason.NotInView;
+                }
+                else if (!Ui.World.MeshSilhouettesAvailable) why = SilhouetteReason.MeshUnavailable;
+            }
+            if (shape == null && want != SilhouetteShape.Mesh)
+            {
+                // the box: asked for, or Auto while the model's shape is not known (why keeps the reason)
+                n = i.PositionOk != 0 ? Silhouette(cam, new WorldPosition(i.X, i.Y, i.Z), ui.Width, ui.Height, corners, hull) : 0;
+                shape = SilhouetteShape.Box;
+                if (n < 3) why = SilhouetteReason.NotInView;
+            }
+            if (n < 3)
+            {
+                o.Drawn(null, why == SilhouetteReason.None ? SilhouetteReason.NotInView : why);
+                continue;
+            }
+            var a = Alpha(o.Options.Pulse, now) * o.Options.GlowIntensity;
             var c = o.Options.Color;
             fixed (Vector2* p = hull)
             {
+                t->Polyline((float*)p, (uint)n, c.WithAlpha((byte)Math.Clamp(c.A * a * HaloShare, 0, 255)).Rgba, HaloThickness * ui.Scale, 1, 0);
                 t->Polyline((float*)p, (uint)n, c.WithAlpha((byte)Math.Clamp(c.A * a * FillShare, 0, 255)).Rgba, 1, 1, 1);
                 t->Polyline((float*)p, (uint)n, c.WithAlpha((byte)Math.Clamp(c.A * a, 0, 255)).Rgba, Thickness * ui.Scale, 1, 0);
             }
+            o.Drawn(shape, why);
         }
         StopIfIdle();
     }

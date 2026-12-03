@@ -32,6 +32,34 @@ public sealed record OutlineOptions
     /// Since 0.2.0-dev.30.5 (mod API 0.2.14).</summary>
     public bool ThroughWalls { get; init; }
 
+    /// <summary>The through-walls silhouette's shape (only with <see cref="ThroughWalls"/>; no effect without it).
+    /// <see cref="SilhouetteShape.Auto"/> (the default) draws the hull of the entity's model as the game holds it
+    /// (kiln.render reads the model instance, Kiln.Ui its positions) and the box while that shape is not known: still
+    /// being read, a model Kiln cannot read, or the row <see cref="Ui.World.MeshSilhouetteCapability"/> off.
+    /// <see cref="SilhouetteShape.Box"/> always draws the box (the look before 0.2.0-dev.32.13). <see cref="SilhouetteShape.Mesh"/>
+    /// draws only the model's shape, nothing while it is not known; asking for it while the row
+    /// <see cref="Ui.World.MeshSilhouetteCapability"/> is off throws <see cref="KilnUnavailableException"/> with the row's
+    /// reason. <see cref="WorldOutline.SilhouetteShown"/> and <see cref="WorldOutline.SilhouetteReason"/> say what was drawn.
+    /// Since 0.2.0-dev.32.13.</summary>
+    public SilhouetteShape Silhouette { get; init; }
+
+    private readonly float _glow = 1f;
+
+    /// <summary>How strongly the through-walls silhouette glows: its fill, edge and halo are drawn at this share of
+    /// <see cref="Color"/>'s alpha (pulsing with <see cref="Pulse"/>). Above 0 and at most 1; default 1. The game's own
+    /// highlight on the model is not changed. Since 0.2.0-dev.32.13.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">0 or less, above 1, or not a number.</exception>
+    public float GlowIntensity
+    {
+        get => _glow;
+        init
+        {
+            if (!(value > 0f && value <= 1f))
+                throw new ArgumentOutOfRangeException(nameof(GlowIntensity), value, "GlowIntensity is above 0 and at most 1");
+            _glow = value;
+        }
+    }
+
     /// <summary>Among mods' outlines on the same entity the highest priority shows; on a tie the newest. The others wait
     /// (<see cref="OutlineReason.Outshone"/>) and take over when it ends. When more than two colours are in use, the
     /// colours of the highest-priority outlines keep the game's two highlight groups and the others share them
@@ -56,6 +84,52 @@ public sealed record OutlineOptions
 
     /// <summary>KilnRenderOutline.duration_ms: 0 = until removed; a part of a millisecond counts as one.</summary>
     internal uint DurationMs => _duration is { } d ? (uint)Math.Min(uint.MaxValue, Math.Ceiling(d.TotalMilliseconds)) : 0;
+}
+
+/// <summary>The shape of a through-walls silhouette (<see cref="OutlineOptions.Silhouette"/>,
+/// <see cref="WorldOutline.SilhouetteShown"/>). Since 0.2.0-dev.32.13.</summary>
+public enum SilhouetteShape
+{
+    /// <summary>The model's shape when Kiln knows it, else the box. Since 0.2.0-dev.32.13.</summary>
+    Auto = 0,
+
+    /// <summary>A box about 1.2 m wide and high at the entity's position. Since 0.2.0-dev.32.13.</summary>
+    Box = 1,
+
+    /// <summary>The hull of the entity's model, placed and turned as the game draws it. Since 0.2.0-dev.32.13.</summary>
+    Mesh = 2,
+}
+
+/// <summary>Why a through-walls silhouette was not drawn as asked in the latest overlay frame
+/// (<see cref="WorldOutline.SilhouetteReason"/>). Since 0.2.0-dev.32.13.</summary>
+public enum SilhouetteReason
+{
+    /// <summary>Drawn as asked (<see cref="SilhouetteShape.Auto"/>: in the model's shape). Since 0.2.0-dev.32.13.</summary>
+    None = 0,
+
+    /// <summary>The outline was not asked with <see cref="OutlineOptions.ThroughWalls"/>: no silhouette. Since 0.2.0-dev.32.13.</summary>
+    NotThroughWalls = 1,
+
+    /// <summary>The outline does not show now (it waits, the game's highlight shows, or it ended): no silhouette.
+    /// Since 0.2.0-dev.32.13.</summary>
+    OutlineNotShown = 2,
+
+    /// <summary>The model's shape is still being read (a step or a few frames): <see cref="SilhouetteShape.Auto"/> draws
+    /// the box meanwhile, <see cref="SilhouetteShape.Mesh"/> nothing. Since 0.2.0-dev.32.13.</summary>
+    ShapePending = 3,
+
+    /// <summary>Kiln cannot read this model's shape (its positions are not 21-bit quantized, its render data is not
+    /// resident, or the instance could not be read): <see cref="SilhouetteShape.Auto"/> draws the box,
+    /// <see cref="SilhouetteShape.Mesh"/> nothing. Since 0.2.0-dev.32.13.</summary>
+    NoMeshShape = 4,
+
+    /// <summary>The row <see cref="Ui.World.MeshSilhouetteCapability"/> is off: <see cref="SilhouetteShape.Auto"/> draws
+    /// the box, <see cref="SilhouetteShape.Mesh"/> nothing. Since 0.2.0-dev.32.13.</summary>
+    MeshUnavailable = 5,
+
+    /// <summary>Nothing was drawn this frame: the camera or the position is not known, the shape is behind the camera or
+    /// off the screen, or the row <see cref="Ui.World.ThroughWallsCapability"/> is off. Since 0.2.0-dev.32.13.</summary>
+    NotInView = 6,
 }
 
 /// <summary>Where an outline stands (<see cref="WorldOutline.State"/>; <see cref="WorldOutline.Reason"/> says why).
@@ -133,6 +207,17 @@ public sealed class WorldOutline : IDisposable
         Entity = entity;
         Options = options;
         Mod = mod;
+        _shown = -1;
+        _why = (int)(options.ThroughWalls ? SilhouetteReason.OutlineNotShown : SilhouetteReason.NotThroughWalls);
+    }
+
+    private int _shown, _why;  // the latest overlay frame's silhouette (ThroughWalls.Draw): -1 none, else a SilhouetteShape
+
+    /// <summary>The render thread's verdict for this frame.</summary>
+    internal void Drawn(SilhouetteShape? shape, SilhouetteReason why)
+    {
+        Volatile.Write(ref _shown, shape is { } s ? (int)s : -1);
+        Volatile.Write(ref _why, (int)why);
     }
 
     /// <summary>The mod that asked (null: Kiln itself, a test).</summary>
@@ -169,6 +254,23 @@ public sealed class WorldOutline : IDisposable
     /// has two highlight groups for mods). Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
     [AnyThread]
     public bool ColorShared => Read().Merged;
+
+    /// <summary>The through-walls silhouette drawn in the latest overlay frame: <see cref="SilhouetteShape.Mesh"/> or
+    /// <see cref="SilhouetteShape.Box"/>, null when none was drawn (<see cref="SilhouetteReason"/> says why). Since 0.2.0-dev.32.13.</summary>
+    [AnyThread]
+    public SilhouetteShape? SilhouetteShown => Volatile.Read(ref _shown) is var v and >= 0 && !EndedHere ? (SilhouetteShape)v : null;
+
+    /// <summary>Why the silhouette was not drawn as <see cref="OutlineOptions.Silhouette"/> asks in the latest overlay frame
+    /// (<see cref="Kiln.SilhouetteReason.None"/>: it was). Since 0.2.0-dev.32.13.</summary>
+    [AnyThread]
+    public SilhouetteReason SilhouetteReason => EndedHere
+        ? (Options.ThroughWalls ? SilhouetteReason.OutlineNotShown : SilhouetteReason.NotThroughWalls)
+        : (SilhouetteReason)Volatile.Read(ref _why);
+
+    private bool EndedHere
+    {
+        get { lock (_gate) return _ended; }
+    }
 
     /// <summary>Takes the outline away (kiln.render gives the entity's highlight back at the next client step).
     /// Idempotent; never throws; a no-op after the outline ended or your mod unloaded. Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
@@ -234,6 +336,19 @@ public static partial class Ui
         /// drawing. Since 0.2.0-dev.30.5 (mod API 0.2.14).</summary>
         public const string ThroughWallsCapability = "ui.world_outline.through_walls";
 
+        /// <summary>The capability row of <see cref="SilhouetteShape.Mesh"/> silhouettes (and of <see cref="SilhouetteShape.Auto"/>'s
+        /// model shape): a sigdb feature of the game client (where a render instance keeps its model and pose); Kiln.Ui
+        /// lowers it when <see cref="ThroughWallsCapability"/> is off, kiln.render has no shapes (older than
+        /// 0.2.0-dev.32.13) or kiln.types lacks the model's layout. Since 0.2.0-dev.32.13.</summary>
+        public const string MeshSilhouetteCapability = "ui.world_outline.mesh";
+
+        /// <summary>Kiln draws through-walls silhouettes in the model's shape in this process: the row
+        /// <see cref="MeshSilhouetteCapability"/> is on. Asking for <see cref="SilhouetteShape.Mesh"/> while it is off throws
+        /// <see cref="KilnUnavailableException"/> with the row's reason; <see cref="SilhouetteShape.Auto"/> draws the box then.
+        /// Since 0.2.0-dev.32.13.</summary>
+        [AnyThread]
+        public static bool MeshSilhouettesAvailable => Capabilities.Is(MeshSilhouetteCapability);
+
         /// <summary>Kiln draws through-walls silhouettes in this process: the row <see cref="ThroughWallsCapability"/> is on.
         /// Asking for <see cref="OutlineOptions.ThroughWalls"/> while it is off throws <see cref="KilnUnavailableException"/>
         /// with the row's reason. Existing requests draw no silhouette while it is off.
@@ -266,10 +381,12 @@ public static partial class Ui
         /// <param name="entity">The entity to outline (not <see cref="EntityId.None"/>).</param>
         /// <param name="options">Colour, pulse, priority and duration; null = gold, steady, priority 0, until disposed.</param>
         /// <returns>The outline's handle: its <see cref="WorldOutline.State"/>, and <see cref="WorldOutline.Dispose"/>.</returns>
-        /// <exception cref="ArgumentException">Entity 0, or a colour with alpha 0.</exception>
+        /// <exception cref="ArgumentException">Entity 0, a colour with alpha 0, or a <see cref="OutlineOptions.Silhouette"/>
+        /// that is not a <see cref="SilhouetteShape"/>.</exception>
         /// <exception cref="KilnUnavailableException">The row <see cref="OutlineCapability"/> is off (a dedicated server,
         /// a game build where the highlight was not found, an older kiln-core, offline), or <see cref="OutlineOptions.ThroughWalls"/>
-        /// was asked for while <see cref="ThroughWallsCapability"/> is off (the exception names that row and its reason).</exception>
+        /// was asked for while <see cref="ThroughWallsCapability"/> is off, or <see cref="SilhouetteShape.Mesh"/> while
+        /// <see cref="MeshSilhouetteCapability"/> is off (the exception names that row and its reason).</exception>
         /// <exception cref="InvalidOperationException">Your mod holds 1024 outlines already, or it is unloading.</exception>
         [ClientOnly, AnyThread, RequiresCapability(OutlineCapability)]
         public static WorldOutline Outline(EntityId entity, OutlineOptions? options = null) => WorldOutlines.Add(entity, options);
@@ -294,6 +411,10 @@ internal static unsafe class WorldOutlines
         if (options.Color.A == 0) throw new ArgumentException("the outline's colour has alpha 0 (it would never show)", nameof(options));
         UiValueBridge.RequireCapability(Ui.World.OutlineCapability);
         if (options.ThroughWalls) UiValueBridge.RequireCapability(Ui.World.ThroughWallsCapability);
+        if (options.ThroughWalls && options.Silhouette == SilhouetteShape.Mesh)
+            UiValueBridge.RequireCapability(Ui.World.MeshSilhouetteCapability);
+        if (!Enum.IsDefined(options.Silhouette))
+            throw new ArgumentException($"the silhouette shape {(int)options.Silhouette} is not a SilhouetteShape", nameof(options));
         var t = RenderNative.T2;
         if (t == null)
             throw new KilnUnavailableException(Ui.World.OutlineCapability, RenderNative.Available

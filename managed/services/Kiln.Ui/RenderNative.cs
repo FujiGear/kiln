@@ -101,6 +101,70 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<uint, float, float, byte*, float, uint, int> TextStyled;
     }
 
+    // ---- mesh shapes of through-walls requests (v5, 0.2.0-dev.32.13) ----
+    // kiln-game-value: not a game value: Kiln's own C ABI numbers (KILN_RENDER_SHAPE_* states)
+    public const uint ShapeOk = 0, ShapeNone = 1, ShapeOff = 2, ShapeUnreadable = 3;
+
+    /// <summary>KilnRenderOutlineShape (80 bytes): the pose of a through-walls request's model instance and its model's
+    /// head (a keen::RenderModel as the game holds it).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct OutlineShape
+    {
+        public uint Size, State, Step, HeadBytes;
+        public ulong ModelKey;
+        public double X, Y, Z;
+        public float Qx, Qy, Qz, Qw;
+        public float Sx, Sy, Sz;
+        public uint Reserved;
+    }
+
+    /// <summary>KilnRenderShapeStatus (184 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ShapeStatus
+    {
+        public uint Size;
+        public byte Available, R0, R1, R2;
+        public uint Shapes, R3;
+        public ulong Reads;
+        public fixed byte Detail[160];
+    }
+
+    /// <summary>v5 (0.2.0-dev.32.13): outline_shape and outline_shape_status appended at 160.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV5
+    {
+        public TableV4 Base;
+        public delegate* unmanaged[Cdecl]<ulong, OutlineShape*, void*, uint, int> GetOutlineShape;
+        public delegate* unmanaged[Cdecl]<ShapeStatus*, int> GetShapeStatus;
+    }
+
+    /// <summary>The v5 table (mesh shapes), or null without its complete, non-null tail.</summary>
+    public static TableV5* T5
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(TableV5) && ((TableV5*)t)->GetShapeStatus != null ? (TableV5*)t : null;
+        }
+    }
+
+    /// <summary>kiln.render has the mesh-shape tail (since 0.2.0-dev.32.13).</summary>
+    public static bool HasShapes => T5 != null;
+
+    /// <summary>outline_shape_status: (true, "") when mesh shapes work here, else false and why.</summary>
+    public static (bool Ok, string Why) ReadShapeStatus()
+    {
+        var t = T5;
+        if (t == null) return (false, "kiln.render has no mesh shapes (older than 0.2.0-dev.32.13)");
+        ShapeStatus s = default;
+        s.Size = (uint)sizeof(ShapeStatus);
+        if (t->GetShapeStatus(&s) != 0) return (false, "kiln.render did not answer its shape status");
+        var n = 0;
+        while (n < 160 && s.Detail[n] != 0) n++;
+        var why = System.Text.Encoding.UTF8.GetString(s.Detail, n);
+        return (s.Available != 0, s.Available != 0 ? "" : why.Length > 0 ? why : "mesh shapes are off (see kiln.log)");
+    }
+
     // Publish the completed lookup once; another thread must never observe "tried" before the pointer. A new Lazy (tests
     // only) looks again.
     private static Lazy<nint> _tableAddress = new(Lookup);

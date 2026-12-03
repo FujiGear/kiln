@@ -444,13 +444,49 @@ public sealed unsafe class WorldOutlineTests : IDisposable
         Position(low.Handle, RenderNative.OutlineWaiting, (uint)OutlineReason.Outshone);
         Position(high.Handle, RenderNative.OutlineShown, 0);
         DrawSilhouettes();
-        Assert.Equal(2, _silhouettePolylines); // one fill and one edge, not two requests
+        Assert.Equal(3, _silhouettePolylines); // one halo, one fill and one edge (0.2.0-dev.32.13), not two requests
         Position(high.Handle, RenderNative.OutlineWaiting, (uint)OutlineReason.SwitchedOff);
         DrawSilhouettes();
-        Assert.Equal(2, _silhouettePolylines);
+        Assert.Equal(3, _silhouettePolylines);
         Position(high.Handle, RenderNative.OutlineShown, 0);
         DrawSilhouettes();
-        Assert.Equal(4, _silhouettePolylines);
+        Assert.Equal(6, _silhouettePolylines);
+    }
+
+    [Fact]
+    public void Mesh_silhouettes_are_refused_without_their_row_and_Auto_draws_the_box_with_the_reason()
+    {
+        // 0.2.0-dev.32.13: kiln.render v3 here (no shapes): the row ui.world_outline.mesh is not on
+        PrepareSilhouettes([Ui.World.OutlineCapability, Ui.World.ThroughWallsCapability]);
+        Assert.False(Ui.World.MeshSilhouettesAvailable);
+        var e = Assert.Throws<KilnUnavailableException>(() =>
+            Ui.World.Outline(Chest, new OutlineOptions { ThroughWalls = true, Silhouette = SilhouetteShape.Mesh }));
+        Assert.Equal(Ui.World.MeshSilhouetteCapability, e.Capability);
+        Assert.Throws<ArgumentException>(() =>
+            Ui.World.Outline(Chest, new OutlineOptions { ThroughWalls = true, Silhouette = (SilhouetteShape)7 }));
+        using (var plain = Ui.World.Outline(Chest, new OutlineOptions { Silhouette = SilhouetteShape.Mesh }))  // no effect without ThroughWalls
+            Assert.Equal((null, SilhouetteReason.NotThroughWalls), (plain.SilhouetteShown, plain.SilhouetteReason));
+        using var auto = Ui.World.Outline(Chest, new OutlineOptions { ThroughWalls = true, GlowIntensity = 0.5f });
+        Assert.Equal((null, SilhouetteReason.OutlineNotShown), (auto.SilhouetteShown, auto.SilhouetteReason));
+        Position(auto.Handle, RenderNative.OutlineShown, 0);
+        DrawSilhouettes();
+        Assert.Equal(3, _silhouettePolylines);
+        Assert.Equal((SilhouetteShape.Box, SilhouetteReason.MeshUnavailable), (auto.SilhouetteShown, auto.SilhouetteReason));
+        auto.Dispose();
+        Assert.Equal((null, SilhouetteReason.OutlineNotShown), (auto.SilhouetteShown, auto.SilhouetteReason));
+    }
+
+    [Fact]
+    public void GlowIntensity_is_above_zero_and_at_most_one()
+    {
+        Assert.Equal((1f, SilhouetteShape.Auto), (new OutlineOptions().GlowIntensity, new OutlineOptions().Silhouette));
+        Assert.Equal(0.25f, new OutlineOptions { GlowIntensity = 0.25f }.GlowIntensity);
+        foreach (var bad in new[] { 0f, -1f, 1.01f, float.NaN })
+            Assert.Throws<ArgumentOutOfRangeException>(() => new OutlineOptions { GlowIntensity = bad });
+        Assert.Equal(80, sizeof(RenderNative.OutlineShape));
+        Assert.Equal(184, sizeof(RenderNative.ShapeStatus));
+        Assert.Equal(176, sizeof(RenderNative.TableV5));
+        Assert.Equal([0, 1, 2], Enum.GetValues<SilhouetteShape>().Select(v => (int)v));
     }
 
     [Fact]
