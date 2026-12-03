@@ -8,7 +8,7 @@ using System.Text;
 namespace Kiln;
 
 /// <summary>Jump choices, NOT <see cref="PlayerStateId"/> values. Since 0.2.0-dev.32.2.
-/// Since 0.2.0-dev.32.14 these stable Kiln ids are translated by name to the running game's keen::actor::JumpType.</summary>
+/// Since 0.2.0-dev.32.15 these stable Kiln ids are translated by name to the running game's keen::actor::JumpType.</summary>
 // kiln-game-value: not a game value: stable public Kiln ids; JumpTypes resolves both directions by name, never by these numbers
 public enum JumpType : byte
 {

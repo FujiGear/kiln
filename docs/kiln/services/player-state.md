@@ -96,7 +96,7 @@ public sealed class SteepGroundJump : Mod
 - `Original` is the game's original choice. `Chosen` starts as that choice and carries each previous handler's accepted
   answer, in registration order. Only `Chosen` is writable. Values outside 0..19 throw `ArgumentOutOfRangeException`.
 - `JumpType` uses stable Kiln ids: `Default = 1`, `Mountain = 14`. These are **not** `PlayerStateId` values.
-  Since 0.2.0-dev.32.14, Kiln translates the game's incoming and outgoing bytes by the names in
+  Since 0.2.0-dev.32.15, Kiln translates the game's incoming and outgoing bytes by the names in
   `keen::actor::JumpType`, once when registering a handler, not on the job thread. A missing, ambiguous or invalid
   name refuses only `players.jump_selection`, with the name in the reason; it never guesses the old number.
   The native v1 listener still requires its original candidate range; a reflected value outside that range is refused.
