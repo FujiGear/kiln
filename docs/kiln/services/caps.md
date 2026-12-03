@@ -628,6 +628,7 @@ Richer UI blocks ([../modding/ui-blocks.md](../modding/ui-blocks.md#richer-windo
 | Row | Kind | Reported by | Unconfirmed | What it says |
 |---|---|---|---|---|
 | `ui.world_outline.through_walls` | managed, static (since 0.2.0-dev.30.5) | Kiln.Ui, at its start and first use | Client check: toggle through-walls outlines, the off setting and competing requests | `OutlineOptions.ThroughWalls`' silhouette ([../render.md](../render.md#outlineoptions)): needs `ui.world_outline`, kiln.render v3 (the entity's position; `service-older` with a v2 kiln-ui.dll), `render.camera` and kiln.ui (`service-missing`; `faulted` when overlay drawing is explicitly off). Off: a new ThroughWalls request throws `KilnUnavailableException` with the row's reason; existing requests draw no silhouette |
+| `ui.world_outline.mesh` | sigdb feature (client), static (since 0.2.0-dev.32.13) | core (sigdb: `sigdb/symbols/client.d/outline.json`: where a render instance keeps its model and pose); Kiln.Ui lowers it at its start and first use when `ui.world_outline.through_walls` is off (`service-older`), kiln.render has no shapes (v5; `service-older`), or kiln.render or Kiln.Ui cannot find a layout it reads in kiln.types (`symbol-missing`) | Not yet seen in a running game client | `OutlineOptions.Silhouette`: the through-walls silhouette in the shape of the entity's model ([../render.md](../render.md#outlineoptions)). Off: `SilhouetteShape.Mesh` requests throw `KilnUnavailableException` with the row's reason; `Auto` draws the box |
 
 ### Camera control (since mod API 0.2.17)
 

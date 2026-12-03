@@ -211,5 +211,10 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   They never mix with Ctrl, Shift or Alt; an older Kiln's `KeyChord.TryParse` says false. `KeyChord.IsPad`.
 - **Outlines** (30.3+): `Ui.World.Outline(entity, new OutlineOptions { Color, Pulse, Priority, Duration, ThroughWalls = true })`
   lights an entity's model with the game's highlight and returns a `WorldOutline` to dispose. `ThroughWalls` (30.5, row
-  `ui.world_outline.through_walls`, `Ui.World.ThroughWallsAvailable`) adds Kiln's own box silhouette that shows through walls;
-  asking while the row is off throws `KilnUnavailableException`. `docs/kiln/render.md`.
+  `ui.world_outline.through_walls`, `Ui.World.ThroughWallsAvailable`) adds Kiln's own silhouette that shows through walls;
+  asking while the row is off throws `KilnUnavailableException`. Since 0.2.0-dev.32.13 the silhouette has the model's own
+  (convex) shape: `OutlineOptions.Silhouette` = `SilhouetteShape.Auto` (default: the model's hull, the box until it is
+  known), `Box` or `Mesh` (only the model's shape; row `ui.world_outline.mesh`, `Ui.World.MeshSilhouettesAvailable`,
+  else `KilnUnavailableException`); `GlowIntensity` (0..1] scales its halo, fill and edge. `WorldOutline.SilhouetteShown`
+  (Mesh, Box or null) and `SilhouetteReason` say what the last frame drew and why not. Client only; not yet seen in a
+  running game. `docs/kiln/render.md`.
