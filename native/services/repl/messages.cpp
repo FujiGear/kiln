@@ -75,19 +75,21 @@ int64_t c_channel = -1, c_gs_sockets = -1, c_sockets_machines = -1, c_machine_st
 int64_t c_rx_gs_register = -1, c_gs_records = -1, c_rec_stride = -1, c_rec_count = -1, c_rec_peer = -1;
 bool g_player_peers = false;
 
-// GameServer's socket set points to the player table at +0x10 (docs/re/network.md, ServerReceive's player loop).
-// Each entry starts with its full player handle and points to Socket*[25] at +0x10, indexed by game channel.
-constexpr uintptr_t kPlayerTableOffset = 0x10, kPlayerEntryStride = 0x20, kPlayerSocketsOffset = 0x10;
-constexpr uint32_t kPlayerSlotMask = 0x3f;
+// GameServer's socket set points to the player table (docs/re/network.md, ServerReceive's player loop). Each entry starts
+// with its full player handle and points to Socket*[25], indexed by game channel. Since 0.2.0-dev.32.14 the table's layout is
+// the build's, captured where that loop finds a player's sockets (@repl/ServerReceiveFn.players: and slot mask; shl stride;
+// add [set+table]; mov [entry+sockets]): table +0x10, entries 1 << 5 apart, sockets +0x10, slot mask 0x3f on every build so
+// far. Without them the player peers alone are unknown (g_player_peers), nothing else.
+int64_t c_players_table = -1, c_players_shift = -1, c_players_sockets = -1, c_players_mask = -1;
 
 // These table reads run under the caller's SEH guard, on the server tick thread.
 uintptr_t player_entry(uintptr_t set, uint32_t slot) {
-    const auto table = *reinterpret_cast<const uintptr_t*>(set + kPlayerTableOffset);
-    return table ? table + slot * kPlayerEntryStride : 0;
+    const auto table = *reinterpret_cast<const uintptr_t*>(set + static_cast<uintptr_t>(c_players_table));
+    return table ? table + (static_cast<uintptr_t>(slot) << c_players_shift) : 0;
 }
 
 uint32_t player_peer(uintptr_t gs, uintptr_t set, uint32_t slot, uint32_t player) {
-    if (!player || (player & kPlayerSlotMask) != slot) return 0;
+    if (!player || (player & static_cast<uint32_t>(c_players_mask)) != slot) return 0;
     const uintptr_t record = gs + c_gs_records + slot * c_rec_stride;
     if (*reinterpret_cast<const uint32_t*>(record) != player) return 0;  // a slot may have been reused
     const auto peer = *reinterpret_cast<const uint32_t*>(record + c_rec_peer);
@@ -99,7 +101,7 @@ uint32_t player_peer(uintptr_t gs, uintptr_t set, uint32_t slot, uint32_t player
 
 uint32_t receive_player_peer(const KilnRegisters* r, uint32_t player) {
     const uintptr_t gs = c_rx_gs_register == 13 ? r->r13 : c_rx_gs_register == 15 ? r->r15 : 0;
-    const uint32_t slot = player & kPlayerSlotMask;
+    const uint32_t slot = player & static_cast<uint32_t>(c_players_mask);
     if (!g_player_peers || !gs || !player || slot >= c_rec_count) return 0;
     __try {
         const auto set = *reinterpret_cast<const uintptr_t*>(gs + c_gs_sockets);
@@ -120,7 +122,7 @@ uint32_t send_player_peer(uintptr_t session, uintptr_t socket, uint32_t channel,
         if (!set || *reinterpret_cast<const uintptr_t*>(set) != session) return 0;
         const uintptr_t entry = player_entry(set, slot);
         if (!entry) return 0;
-        const auto sockets = *reinterpret_cast<const uintptr_t* const*>(entry + kPlayerSocketsOffset);
+        const auto sockets = *reinterpret_cast<const uintptr_t* const*>(entry + static_cast<uintptr_t>(c_players_sockets));
         if (!sockets || sockets[channel] != socket) return 0;
         return player_peer(gs, set, slot, *reinterpret_cast<const uint32_t*>(entry));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -448,10 +450,17 @@ void messages_start() {
                                cst("net/machine.stride", &c_machine_stride);
     g_inject = g_send && socket_tables && cst("net/machine.sockets", &c_machine_sockets);
     cst("net/after_sync.gs_register", &c_rx_gs_register);  // ServerReceive retains GameServer in r13 or r15 through dispatch
-    g_player_peers = socket_tables && c_gs_sockets >= 0 && c_sockets_machines >= 0 && c_machine_stride > 0 &&
+    // the player table as ServerReceive's player loop reads it (checked after the socket tables, so their reason stays first)
+    const bool player_table = cst("repl/players.table", &c_players_table) && cst("repl/players.stride_shift", &c_players_shift) &&
+                              cst("repl/players.sockets", &c_players_sockets) && cst("repl/players.slot_mask", &c_players_mask) &&
+                              msg::player_table_ok(c_players_table, c_players_shift, c_players_sockets, c_players_mask);
+    g_player_peers = socket_tables && c_gs_sockets >= 0 && c_sockets_machines >= 0 && c_machine_stride > 0 && player_table &&
                      cst("net/gs.records", &c_gs_records) && c_gs_records >= 0 && cst("net/rec.stride", &c_rec_stride) &&
-                     cst("net/rec.count", &c_rec_count) && c_rec_count > 0 && c_rec_count <= kPlayerSlotMask + 1 &&
+                     cst("net/rec.count", &c_rec_count) && c_rec_count > 0 && c_rec_count <= c_players_mask + 1 &&
                      cst("net/rec.peer", &c_rec_peer) && c_rec_stride >= 8 && c_rec_peer >= 4 && c_rec_peer <= c_rec_stride - 4;
+    if (socket_tables && !player_table)
+        logf(KILN_LOG_WARN, "repl: ServerReceive's player table (repl/players.*) does not check out on this build: messages of "
+                            "player sockets carry no peer (peer unknown); everything else is unchanged");
     logf(KILN_LOG_INFO, "repl: message hooks: receive %s/%s, send %s, inject %s (hooks go in while a hook exists)",
          g_recv_server ? "server on" : "server off", g_recv_client ? "client on" : "client off", g_send ? "on" : "off",
          g_inject ? "on" : "off");

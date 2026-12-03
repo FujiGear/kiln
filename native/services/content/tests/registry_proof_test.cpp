@@ -570,7 +570,10 @@ void hooks_registry_samples() {
         if (std::string(n) == "limits/GiftRange") return *out = reinterpret_cast<uintptr_t>(&hooks::gift), true;
         return false;
     };
-    e.constant = [](const char* n, int64_t* out) { return std::string(n) == "limits/altars.cap" ? (*out = 16, true) : std::string(n) == "limits/altars.table" ? (*out = 0x1b8, true) : false; };
+    e.constant = [](const char* n, int64_t* out) {
+        const std::string k(n);
+        return k == "limits/altars.cap" ? (*out = 16, true) : k == "limits/altars.table" ? (*out = 0x1b8, true) : k == "limits/altars.registry" ? (*out = 0x20, true) : false;
+    };
     e.read = [](uintptr_t a, void* out, size_t n) {
         if (a == reinterpret_cast<uintptr_t>(&hooks::gift)) return std::memcpy(out, hooks::code, n), true;
         std::memcpy(out, reinterpret_cast<const void*>(a), n);

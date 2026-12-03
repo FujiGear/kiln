@@ -436,6 +436,24 @@ void rx_jump_refusal() {
     reset(0, false, KILN_OK);
 }
 
+// ServerReceive's player table as the build's sigdb captures it (repl/players.*, since 0.2.0-dev.32.14); the fixture's
+// constants answer these while g_players_known holds
+struct PlayersLayout {
+    int64_t table, shift, sockets, mask;
+};
+PlayersLayout g_players{0x10, 5, 0x10, 0x3f};
+bool g_players_known = true;
+
+void player_table_shape() {
+    CHECK(player_table_ok(0x10, 5, 0x10, 0x3f));    // every build so far
+    CHECK(player_table_ok(0x18, 6, 0x28, 0x3f) && player_table_ok(0, 4, 8, 0xff) && player_table_ok(0x78, 12, 0x78, 1));
+    CHECK(!player_table_ok(-1, 5, 0x10, 0x3f) && !player_table_ok(0x11, 5, 0x10, 0x3f) && !player_table_ok(0x80, 5, 0x10, 0x3f));
+    CHECK(!player_table_ok(0x10, 2, 0x10, 0x3f) && !player_table_ok(0x10, 13, 0x10, 0x3f) && !player_table_ok(0x10, -1, 0x10, 0x3f));
+    CHECK(!player_table_ok(0x10, 5, 0, 0x3f) && !player_table_ok(0x10, 5, 0x14, 0x3f) && !player_table_ok(0x10, 5, 0x20, 0x3f));
+    CHECK(!player_table_ok(0x10, 5, 0x10, 0) && !player_table_ok(0x10, 5, 0x10, 0x3e) && !player_table_ok(0x10, 5, 0x10, 0x1ff) &&
+          !player_table_ok(0x10, 5, 0x10, -1));
+}
+
 void player_socket_peer() {
     static TestAllocFn alloc = nullptr;
     static TestCommitFn commit = nullptr;
@@ -489,6 +507,16 @@ void player_socket_peer() {
             {"net/after_sync.gs_register", 13},
             {"net/sockets.machines", 0x28}, {"net/machine.stride", 0x20}, {"net/machine.sockets", 0x10},
         };
+        const struct { std::string_view name; int64_t value; } players[] = {
+            {"repl/players.table", g_players.table}, {"repl/players.stride_shift", g_players.shift},
+            {"repl/players.sockets", g_players.sockets}, {"repl/players.slot_mask", g_players.mask},
+        };
+        for (const auto& c : players) {
+            if (c.name != n) continue;
+            if (!g_players_known) return KILN_ERR_NOT_FOUND;
+            *out = c.value;
+            return KILN_OK;
+        }
         for (const auto& c : constants) {
             if (c.name != n) continue;
             *out = c.value;
@@ -565,6 +593,38 @@ void player_socket_peer() {
     machines[peer & 0x7f].handle += 0x80;  // the machine slot now belongs to a different peer
     recv(player);
     CHECK(observed.peer == 0 && observed.peer_flags == KILN_REPL_MSG_PEER_UNKNOWN);
+    machines[peer & 0x7f].handle = peer;
+
+    // another build's player table (repl/players.*): the set's pointer at +0x18, 64-byte entries, Socket*[] at +0x28.
+    // The old table at +0x10 is gone, so a compiled-in layout finds no player here.
+    struct WideEntry { uint32_t handle; uint32_t pad[9]; uintptr_t* sockets; uint64_t rest[2]; } wide[64]{};
+    static_assert(sizeof(WideEntry) == 0x40 && offsetof(WideEntry, sockets) == 0x28);
+    wide[slot] = {player, {}, sockets, {}};
+    set[2] = 0;
+    set[3] = reinterpret_cast<uintptr_t>(wide);
+    g_players = {0x18, 6, 0x28, 0x3f};
+    repl::messages_start();
+    send(set[0]);
+    CHECK(observed.peer == peer && observed.peer_flags == 0);
+    recv(player);
+    CHECK(observed.peer == peer && observed.peer_flags == 0);
+
+    // the build's sigdb lost the player table, or it captured a shape that is no table: player peers alone are unknown
+    // (even with the old table back where a compiled-in layout would read it), messages still flow both ways
+    set[2] = reinterpret_cast<uintptr_t>(players);
+    for (const bool known : {false, true}) {
+        g_players_known = known;
+        g_players = known ? PlayersLayout{0x18, 6, 0x28, 0x3e} : PlayersLayout{0x18, 6, 0x28, 0x3f};
+        repl::messages_start();
+        CHECK(repl::messages_caps() & KILN_REPL_NET_CAP_MESSAGES_SEND);
+        send(set[0]);
+        CHECK(observed.peer == 0 && observed.peer_flags == KILN_REPL_MSG_PEER_UNKNOWN);
+        recv(player);
+        CHECK(observed.peer == 0 && observed.peer_flags == KILN_REPL_MSG_PEER_UNKNOWN);
+    }
+    g_players_known = true;
+    g_players = {0x10, 5, 0x10, 0x3f};
+    repl::messages_start();
     repl::g_gs = 0;
 }
 
@@ -865,6 +925,7 @@ int main() {
     rx_jump();
     chain();
     rx_jump_refusal();
+    player_table_shape();
     player_socket_peer();
     std::printf("repl-msg-test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

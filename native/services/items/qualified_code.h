@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "services/kiln_hooks.h"
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 namespace kitems {
@@ -23,6 +25,17 @@ bool qualified_code(const KilnHooksApi* hooks, uintptr_t address, const uint8_t 
     uint64_t generation = 0;
     return hooks->read_original(address, original, N) == KILN_OK && std::memcmp(original, expected, N) == 0 &&
         hooks->code_state(address, N, &state, &generation) == KILN_OK &&
+        (state == KILN_CODE_ORIGINAL || state == KILN_CODE_MANAGED);
+}
+// Since 0.2.0-dev.32.14, for a site whose sigdb pattern is the byte check: the exe file's bytes in [address, end) are the
+// pattern's (end is the build's symbol that closes the relied-on code), so only the live code is asked about. An end that is
+// not after the address (lost, moved) or a range kiln.hooks cannot check at once refuses.
+inline bool qualified_range(const KilnHooksApi* hooks, uintptr_t address, uintptr_t end) {
+    if (!hooks || hooks->header.size < offsetof(KilnHooksApi, code_state) + sizeof(hooks->code_state) || !hooks->code_state ||
+        !address || end <= address || end - address > KILN_HOOKS_CODE_RANGE_MAX) return false;
+    uint32_t state = KILN_CODE_UNKNOWN;
+    uint64_t generation = 0;
+    return hooks->code_state(address, end - address, &state, &generation) == KILN_OK &&
         (state == KILN_CODE_ORIGINAL || state == KILN_CODE_MANAGED);
 }
 } // namespace kitems

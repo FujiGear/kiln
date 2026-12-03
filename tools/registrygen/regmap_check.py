@@ -181,7 +181,7 @@ def split_path(dotted):
     return parts
 # A hooks registry's values (regmap entries kind "hooks"; native registry/limits.h kValues): name -> (the Kiln value's type, the
 # sigdb symbols and constants of Kiln's hook of it, which must resolve on the exe for the row to be ok there)
-HOOK_VALUES = {"altarCap": ("int", ("limits/AltarLimit",), ("limits/altars.cap", "limits/altars.table")),
+HOOK_VALUES = {"altarCap": ("int", ("limits/AltarLimit",), ("limits/altars.cap", "limits/altars.table", "limits/altars.registry")),
                "giftRange": ("float", ("limits/GiftRange",), ())}
 
 

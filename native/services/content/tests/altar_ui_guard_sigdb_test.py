@@ -18,10 +18,41 @@ sys.path.insert(0, str(ROOT / "tools/sigport"))
 
 from peimg import Image  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
+import sides  # noqa: E402
 
 NAME = "limits/AltarUiFill"
 FEATURE = "limits.altar_ui_layout"
 DOC = ROOT / "sigdb/symbols/client.d/altar-ui-guard.json"
+
+
+CHAIN = ["@limits/AltarUiInit", "limits/AltarUiGrow", "@limits/AltarUiGrow.tail", "limits/AltarUiGrowTail",
+         "@limits/AltarUiGrowTail.allocator"]
+
+
+def allocator_chain(image, symbols, values):
+    """The instructions behind limits/ui.allocator, independently of the capture patterns."""
+    disasm = Cs(CS_ARCH_X86, CS_MODE_64)
+    grow, tail = symbols["limits/AltarUiGrow"]["rva"], symbols["limits/AltarUiGrowTail"]["rva"]
+    jump = [i for i in disasm.disasm(image.img[grow:grow + 80], grow) if i.mnemonic == "jmp"]
+    assert jump and int(jump[0].op_str, 16) == tail, (hex(grow), jump)
+    code = list(disasm.disasm(image.img[tail:tail + 0x100], tail))
+    word = f"qword ptr [rcx + {values['allocator']:#x}]"
+    assert any((i.mnemonic, i.op_str) == ("mov", "rax, " + word) for i in code)
+    assert any((i.mnemonic, i.op_str) == ("test", f"byte ptr [rcx + {values['allocator']:#x}], 1") for i in code)
+    assert all(symbols[name]["ok"] for name in CHAIN), {name: symbols[name] for name in CHAIN}
+
+
+def lost_probes(image, doc):
+    """A lost capture holds limits.altar_ui_layout and nothing else: the client's other features do not list them."""
+    merged = sides.merged(ROOT / "sigdb/symbols/client.json")
+    for name in CHAIN + ["limits/ui.allocator"]:
+        users = {f for f, d in merged["features"].items() if name in d.get("symbols", []) + d.get("constants", [])}
+        assert users == {FEATURE}, (name, users)
+    for probe in [n for n in CHAIN if n.startswith("@")]:
+        cut = copy.deepcopy(doc)
+        del cut["symbols"][probe]
+        _, _, features = Resolver(image, cut).run()
+        assert not features[FEATURE], probe
 
 
 def check(path, side, doc):
@@ -42,6 +73,13 @@ def check(path, side, doc):
     assert 0 < values["array"] <= 0x1000000 - 40 and values["array"] % 8 == 0
     assert 0 <= values["list"] <= 0x7f - 24 and values["list"] % 8 == 0
     assert values["list"] + 40 <= values["stride"] <= 0x10000 and values["stride"] % 8 == 0
+    # Since 0.2.0-dev.32.14 the allocator word comes from the list's own grow callback: the base-info initializer
+    # stores limits/AltarUiGrow into the list's grow slot, it tail-calls limits/AltarUiGrowTail, and that reads the
+    # word (and its inline-storage bit) at the list + limits/ui.allocator: the word after grow.
+    assert values["allocator"] == values["grow"] - values["list"] + 8, values
+    assert values["list"] + values["allocator"] + 8 <= values["stride"]
+    allocator_chain(image, symbols, values)
+    lost_probes(image, doc)
     site = found["rva"]
     disasm = Cs(CS_ARCH_X86, CS_MODE_64)
     disasm.detail = True

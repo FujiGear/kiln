@@ -99,7 +99,7 @@ Status install(const KilnApi* api, KilnOwner owner, const KilnCapsApi* caps) {
         !cst("limits/ui.array", l.array) || !cst("limits/ui.count", l.count) ||
         !cst("limits/ui.stride", l.stride) || !cst("limits/ui.list", l.list) ||
         !cst("limits/ui.used", used) || !cst("limits/ui.capacity", capacity) ||
-        !cst("limits/ui.grow", grow) || !l.valid(used, capacity, grow))
+        !cst("limits/ui.grow", grow) || !cst("limits/ui.allocator", l.allocator) || !l.valid(used, capacity, grow))
         return {KILN_CAP_REASON_SYMBOL_MISSING, "the base-menu altar fill or its layout could not be verified"};
     const auto* hooks = kiln::hooks_v2(api);
     if (!verified_fill(hooks, site, next, l))

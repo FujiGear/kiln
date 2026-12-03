@@ -101,6 +101,32 @@
      "pattern": "49 8B ?? 30 48 8D 55 88 48 8B 09 E8 ?? ?? ?? ?? 0F 10 0D ?? ?? ?? ?? 4C 8B"
     }
    ]
+  },
+  "@repl/ServerReceiveFn.players": {
+   "comment": "ServerReceive's player loop finds a player's sockets: and r8d,slot_mask; shl r8,stride_shift; add r8,[set+table]; cmp [r8],edi; jne; test r8,r8; je; mov r8,[r8+sockets]. kiln.repl reads the player table the same way for a player socket's peer (messages.cpp); no feature input: without these the player peers alone are unknown (0.2.0-dev.32.14).",
+   "find": [
+    {
+     "scope": {
+      "symbol": "repl/ServerReceiveFn",
+      "size": 4096
+     },
+     "pattern": "41 83 E0 {repl/players.slot_mask:d8} 49 C1 E0 {repl/players.stride_shift:d8} 4C 03 42 {repl/players.table:d8} 41 39 38 75 ?? 4D 85 C0 74 ?? 4D 8B 40 {repl/players.sockets:d8} 48 8D 4D ?? 48 8B 12"
+    }
+   ]
+  }
+ },
+ "constants": {
+  "repl/players.table": {
+   "min_votes": 1
+  },
+  "repl/players.stride_shift": {
+   "min_votes": 1
+  },
+  "repl/players.sockets": {
+   "min_votes": 1
+  },
+  "repl/players.slot_mask": {
+   "min_votes": 1
   }
  },
  "features": {

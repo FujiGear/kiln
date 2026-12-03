@@ -246,20 +246,32 @@ inline bool removals_apply(uint32_t status) { return adds_apply(status) || statu
 // ---- the checked code ranges, from the loaded image's own .pdata (0.2.0-dev.32.3 follow-up A) ----
 // kiln.hooks' code-state check needs each range's length. They come from the image's RUNTIME_FUNCTION entries (the function's
 // primary entry and the contiguous fragments whose unwind info chains back to it), not from numbers fixed for one build. The
-// sigdb patterns of each function reach this far into it (basestock_sigdb_test.py checks them on both pinned builds): an
-// extent shorter than that disagrees with the pattern. The area deposit's range is the AreaDepositStockRet pattern's own
-// (the return - kDepositBefore, kDepositSize bytes) and must lie inside one function.
+// sigdb patterns of each function reach as far as the build's stations/<function>Reach symbol (since 0.2.0-dev.32.14; the
+// end of the farthest pattern, basestock_sigdb_test.py): an extent shorter than that disagrees with the pattern. The area
+// deposit's range is the AreaDepositStockRet pattern's own, stations/AreaDepositStockCall .. stations/AreaDepositStockEnd,
+// with the hooked return inside it, and must lie inside one function.
 struct RuntimeFunction {
     uint32_t begin, end, unwind;  // RVAs, as IMAGE_RUNTIME_FUNCTION_ENTRY
 };
 static_assert(sizeof(RuntimeFunction) == 12, "IMAGE_RUNTIME_FUNCTION_ENTRY");
 constexpr uint8_t kUnwChainInfo = 0x4;   // UNW_FLAG_CHAININFO: the fragment continues the function its chained entry names
-constexpr uint32_t kRebuildReach = 0xde;  // @stations/RebuildBaseStock.calls' add loop ends there
-constexpr uint32_t kAddReach = 0x14a;     // @stations/AddToBaseStock.fields' append ends there
-constexpr uint32_t kStockReach = 0xbc;    // @stations/BaseStockForPlayer.fields' list copy ends there
-constexpr uint32_t kDepositBefore = 0x60; // stations/AreaDepositStockRet's pattern starts this far before the return
-constexpr uint32_t kDepositSize = 0x9d;   // and is this long
 constexpr uint32_t kMaxFragments = 64;
+// How far a function's patterns reach: its reach symbol minus its start, within what kiln.hooks checks at once.
+inline bool pattern_reach(uintptr_t fn, uintptr_t end, uint32_t* reach) {
+    if (!fn || !end || end <= fn || end - fn > KILN_HOOKS_CODE_RANGE_MAX) return false;
+    *reach = static_cast<uint32_t>(end - fn);
+    return true;
+}
+// The area deposit's checked call range [call, end): the hooked return lies inside it.
+struct CallRange {
+    uintptr_t at = 0;
+    size_t size = 0;
+};
+inline bool deposit_range(uintptr_t call, uintptr_t ret, uintptr_t end, CallRange* out) {
+    if (!call || !(call < ret && ret < end) || end - call > KILN_HOOKS_CODE_RANGE_MAX) return false;
+    *out = {call, static_cast<size_t>(end - call)};
+    return true;
+}
 struct Extent {
     bool ok = false;
     uint32_t size = 0;

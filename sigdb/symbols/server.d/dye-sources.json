@@ -53,6 +53,15 @@
         }
       ]
     },
+    "@dyes/TintPayEntry": {
+      "comment": "Since 0.2.0-dev.32.14: the entry of the payment kiln-items hooks (the register saves of items/InventoryRemoveItems, the 15 bytes kiln.items compared before it hooked there). Scoped to the symbol's start: dyes/TintPayRet's call captures items/InventoryRemoveItems, so the symbol resolves on that capture alone when its own pattern does not match; this probe keeps the entry checked then too. An input of crafting.dye_sources alone.",
+      "find": [
+        {
+          "scope": { "symbol": "items/InventoryRemoveItems", "size": 15 },
+          "pattern": "48 89 5C 24 08 48 89 74 24 18 48 89 7C 24 20"
+        }
+      ]
+    },
     "dyes/TintRollbackRet": {
       "find": [
         {
@@ -75,7 +84,7 @@
   "constants": {},
   "features": {
     "crafting.dye_sources": {
-      "symbols": ["dyes/TintAction", "dyes/TintPayRet", "dyes/TintRollbackRet", "dyes/TintCommitRet", "@dyes/TintActor", "dyes/ProgramEntity", "@dyes/TintSetup", "@dyes/TintSlotReads", "@dyes/TintPaletteCheck", "@dyes/WireRoot", "dyes/WireRoot", "items/InventoryRemoveItems", "items/InventoryRollback", "items/InventoryCommit", "items/ReadOther", "items/JobStorage", "items/ComponentMapFind", "@items/CommitGuards"],
+      "symbols": ["dyes/TintAction", "dyes/TintPayRet", "dyes/TintRollbackRet", "dyes/TintCommitRet", "@dyes/TintActor", "dyes/ProgramEntity", "@dyes/TintSetup", "@dyes/TintSlotReads", "@dyes/TintPaletteCheck", "@dyes/WireRoot", "dyes/WireRoot", "items/InventoryRemoveItems", "@dyes/TintPayEntry", "items/InventoryRollback", "items/InventoryCommit", "items/ReadOther", "items/JobStorage", "items/ComponentMapFind", "@items/CommitGuards"],
       "constants": ["dyes/action.secondary", "dyes/item.palette_set", "dyes/it.setup", "dyes/it.inventory", "dyes/it.selection", "dyes/it.item_state", "dyes/it.owner", "dyes/it.empty", "dyes/it.bases_server", "items/tx.guard_flags", "items/tx.empty_state", "items/tx.touched_count", "items/item.category"]
     }
   }
