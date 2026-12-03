@@ -19,6 +19,7 @@ internal static unsafe class RulesCaps
         "rules.player_compass", "rules.player_nameplate", "rules.player_near", "rules.player_near_extra",
         "rules.no_glider", "rules.fall_speed",  // since 0.2.0-dev.32.12
         "rules.active_altar_placement", "rules.active_altar_removal",
+        "rules.landing",  // since 0.2.0-dev.32.17
     ];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
@@ -33,6 +34,50 @@ internal static unsafe class RulesCaps
         ServiceCaps.Report("rules.view_ranges", ViewRangesAvailable(hooks) ? CapabilityState.Available : CapabilityState.Unavailable,
             ViewRangesAvailable(hooks) ? CapabilityReason.None : RulesNative.T == null ? CapabilityReason.ServiceOlder : CapabilityReason.SymbolMissing,
             ViewRangesDetail(hooks));
+        ReportProtectedTeleport(hooks);
+    }
+
+    // ProtectedTeleport (since 0.2.0-dev.32.17): kiln.rules' landing read and its NoGlider and FallSpeed hooks, Kiln.Combat's
+    // falls (NoFallDamage), the game's teleport and the grounded state. Whatever is missing is named.
+    private static void ReportProtectedTeleport(uint hooks)
+    {
+        var missing = ProtectedTeleportMissing(RulesNative.L != null, hooks, SafeTeleport(), SafeFalls(), SafeStates());
+        if (missing is null) ServiceCaps.Report(ProtectedTeleport.Capability, CapabilityState.Available);
+        else
+            ServiceCaps.Report(ProtectedTeleport.Capability, CapabilityState.Unavailable,
+                RulesNative.L == null ? CapabilityReason.ServiceOlder : CapabilityReason.SymbolMissing, missing);
+    }
+
+    /// <summary>What ProtectedTeleport lacks here, in words; null when nothing.</summary>
+    internal static string? ProtectedTeleportMissing(bool table, uint hooks, bool teleport, bool falls, bool states)
+    {
+        var parts = new List<string>();
+        if (!table) parts.Add("kiln.rules has no landing read (older than 0.2.0-dev.32.17)");
+        else if ((hooks & RulesNative.HookLanding) == 0) parts.Add("the landing read is off on this build (rules.landing; kiln.rules' status says why)");
+        if ((hooks & RulesNative.HookNoGlider) == 0) parts.Add("the NoGlider hook is off (rules.no_glider)");
+        if ((hooks & RulesNative.HookFallSpeed) == 0) parts.Add("the fall-speed hook is off (rules.fall_speed)");
+        if (!falls) parts.Add("Kiln.Combat does not see falls (combat.falls: NoFallDamage would do nothing)");
+        if (!teleport) parts.Add("the game's teleport is off (world.teleport)");
+        if (!states) parts.Add("the grounded state cannot be read (kiln.playerstate)");
+        return parts.Count == 0 ? null : "protected teleport: " + string.Join("; ", parts);
+    }
+
+    private static bool SafeTeleport()
+    {
+        try { return Teleport.Available; }
+        catch (Exception e) when (e is FileNotFoundException or TypeLoadException or InvalidOperationException) { return false; }
+    }
+
+    private static bool SafeFalls()
+    {
+        try { return Combat.Available && Combat.Status is { Falls: true }; }
+        catch (Exception e) when (e is FileNotFoundException or TypeLoadException or InvalidOperationException) { return false; }
+    }
+
+    private static bool SafeStates()
+    {
+        try { return PlayerStates.Available; }
+        catch (Exception e) when (e is FileNotFoundException or TypeLoadException or InvalidOperationException) { return false; }
     }
 
     private static void ReportAltarHook(uint hooks, uint bit, string id)
