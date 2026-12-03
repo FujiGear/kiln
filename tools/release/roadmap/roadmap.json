@@ -1,6 +1,55 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.15",
+      "date": "2026-12-03",
+      "title": "Altar rows, sturdier game updates and feature status",
+      "summary": "Mods can add their own rows to the Flame Altar's pages, Kiln checks where it attaches to the game before it does, keeps more of what a new game version needs as data and can get that data as a small download, the Kiln Launcher shows which features are off and why, and Creative mode can take back what it built on a Flame Altar's platform. Mod API 0.2.43.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Rows on the Flame Altar pages",
+          "text": "Mods show their own values and buttons on the Flame Altar's main page and upgrade page, drawn like the game's own rows.",
+          "area": "api"
+        },
+        {
+          "title": "Safer after a game update",
+          "text": "When a game update moves a part of the game Kiln attaches to, Kiln notices before attaching and turns off only the feature that needs it, with the reason in kiln.log.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "Fewer features wait for a new Kiln",
+          "text": "Terrain carving, modded tools' previews and ammo, tool wear, the game's map icons for markers, Shrouded Engine Tweaks support, Enshrouded ModLoader mods and Kiln's engine data can come back after a game update with a data update instead of a new Kiln build.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "Game-update data as a download",
+          "text": "After a game update, Kiln's data for the new game version can arrive as a small download from frostdev.io, checked against its published size and checksum, instead of waiting for a new Kiln. It holds data files only, never code.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "Mods' quests and NPCs ready for game updates",
+          "text": "Kiln reads the positions and sizes it writes for mods' knowledge, journal quests, NPCs, dialogue and map markers from the running game, so a game update that moves one stops only that part.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "See which features are off",
+          "text": "Play and a dedicated server's overview in the Kiln Launcher show whether Kiln has verified your game version and list each feature that is off with Kiln's reason.",
+          "area": "launcher"
+        },
+        {
+          "title": "Creative on a Flame Altar's platform",
+          "text": "Creative mode can pick up and dismantle what it built on an active Flame Altar's own platform.",
+          "area": "core",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.14",
       "date": "2026-12-03",
       "title": "Altar menus, game-update fixes and render textures",
@@ -5243,57 +5292,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.32.15",
-      "status": "next",
-      "title": "Altar rows, sturdier game updates and feature status",
-      "summary": "Mods can add their own rows to the Flame Altar's pages, Kiln checks where it attaches to the game before it does, keeps more of what a new game version needs as data and can get that data as a small download, the Kiln Launcher shows which features are off and why, and Creative mode can take back what it built on a Flame Altar's platform. Mod API 0.2.43.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Rows on the Flame Altar pages",
-          "text": "Mods show their own values and buttons on the Flame Altar's main page and upgrade page, drawn like the game's own rows.",
-          "area": "api"
-        },
-        {
-          "title": "Safer after a game update",
-          "text": "When a game update moves a part of the game Kiln attaches to, Kiln notices before attaching and turns off only the feature that needs it, with the reason in kiln.log.",
-          "area": "core",
-          "kind": "improved"
-        },
-        {
-          "title": "Fewer features wait for a new Kiln",
-          "text": "Terrain carving, modded tools' previews and ammo, tool wear, the game's map icons for markers, Shrouded Engine Tweaks support, Enshrouded ModLoader mods and Kiln's engine data can come back after a game update with a data update instead of a new Kiln build.",
-          "area": "core",
-          "kind": "improved"
-        },
-        {
-          "title": "Game-update data as a download",
-          "text": "After a game update, Kiln's data for the new game version can arrive as a small download from frostdev.io, checked against its published size and checksum, instead of waiting for a new Kiln. It holds data files only, never code.",
-          "area": "core",
-          "kind": "improved"
-        },
-        {
-          "title": "Mods' quests and NPCs ready for game updates",
-          "text": "Kiln reads the positions and sizes it writes for mods' knowledge, journal quests, NPCs, dialogue and map markers from the running game, so a game update that moves one stops only that part.",
-          "area": "core",
-          "kind": "improved"
-        },
-        {
-          "title": "See which features are off",
-          "text": "Play and a dedicated server's overview in the Kiln Launcher show whether Kiln has verified your game version and list each feature that is off with Kiln's reason.",
-          "area": "launcher"
-        },
-        {
-          "title": "Creative on a Flame Altar's platform",
-          "text": "Creative mode can pick up and dismantle what it built on an active Flame Altar's own platform.",
-          "area": "core",
-          "kind": "fix"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33",
-      "status": "planned",
+      "status": "next",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
