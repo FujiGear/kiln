@@ -577,7 +577,7 @@
             "gameplay/impact.arg_stride"
           ],
           "literals": [
-            "native/services/rules/tool_tuning.h:218 damage result {u8 error; u32; float damage at +8}"
+            "native/services/rules/tool_tuning.h:281 damage result {u8 error; u32; float damage at +8}"
           ],
           "at": "native/services/rules/rules.cpp:978"
         }
@@ -1180,9 +1180,9 @@
             "keen::HardnessCategory.Unbreakable"
           ],
           "literals": [
-            "native/services/rules/tool_tuning.h:218 damage result {u8 error; u32; float damage at +8}"
+            "native/services/rules/tool_tuning.h:281 damage result {u8 error; u32; float damage at +8}"
           ],
-          "at": "native/services/rules/tuning.cpp:254-267"
+          "at": "native/services/rules/tuning.cpp:359-372"
         }
       ],
       "api": [
@@ -1191,10 +1191,10 @@
       ],
       "evidence": [
         "native/services/rules/rules.cpp:960-982",
-        "native/services/rules/tuning.cpp:163-170",
-        "native/services/rules/tuning.cpp:209-217",
-        "native/services/rules/tuning.cpp:254-267",
-        "native/services/rules/tool_tuning.h:234-245"
+        "native/services/rules/tuning.cpp:235-242",
+        "native/services/rules/tuning.cpp:312-320",
+        "native/services/rules/tuning.cpp:359-372",
+        "native/services/rules/tool_tuning.h:297-308"
       ],
       "note": "Since 0.2.0-dev.32.16. Inside rules.dig's TerrainDamage detour (no hook of its own): the result written is always one the game computed. The hardness order comes from keen::HardnessCategory's value names through kiln.types; a value this build does not name is left alone."
     },
@@ -1817,23 +1817,26 @@
           "keen::ds::impact::DamageTerraformingSetup.slightlyHardDamage",
           "keen::ds::impact::DamageTerraformingSetup.moderatelyHardDamage",
           "keen::ds::impact::DamageTerraformingSetup.hardDamage",
-          "keen::ds::impact::DamageTerraformingSetup.veryHardDamage"
+          "keen::ds::impact::DamageTerraformingSetup.veryHardDamage",
+          "keen::WorldTransform@size",
+          "keen::WorldTransform.position"
         ],
         "literals": [
-          "native/services/rules/tool_tuning.h:44-47 impact type ids: FNV-1a-32 of the impact type names ecs.EntityId, TerraformingType, impact.DamageTerraformingSetup, float32 (tools/impact/data/types.json)",
-          "native/services/rules/tuning.cpp:230-232 the impact context mirror (abilities/engine.h NativeCtx.data, ImpactVariable.offset and size) checked against arg_base/arg_offset/arg_stride"
+          "native/services/rules/tool_tuning.h:45-49 impact type ids: FNV-1a-32 of the impact type names ecs.EntityId, TerraformingType, impact.DamageTerraformingSetup, float32, WorldTransform (tools/impact/data/types.json)",
+          "native/services/rules/tuning.cpp:334-336 the impact context mirror (abilities/engine.h NativeCtx.data, ImpactVariable.offset and size) checked against arg_base/arg_offset/arg_stride",
+          "native/services/rules/tuning.cpp:56-69 BuildZoneSystem's base list record (72 bytes: box, id, entity, shape at 0x44) as cursor.cpp reads it, checked against build/zone.stride, tools/area.count and tools/area.shape before the link goes in; Kiln's bound of 4096 bases"
         ]
       },
       "hooks": [
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/rules/tuning.cpp:241"
+          "at": "native/services/rules/tuning.cpp:346"
         }
       ],
       "writes": [
         {
-          "what": "a copy of the Terraforming native's instance data, for the acting player's rule set only: the radius (and the rake's flatten radius) times the factor, the dig's five DamageTerraformingSetup damages times the factor cubed; the continuation runs with a copy of the context pointing at the copy (the program's own data is never written)",
+          "what": "a copy of the Terraforming native's instance data, for the acting player's rule set only: the radius (and the rake's flatten radius) times the factor, the dig's five DamageTerraformingSetup damages times the factor cubed; the continuation runs with a copy of the context pointing at the copy (the program's own data is never written); only when the larger sphere reaches no base the hit's point is outside of (BuildZoneSystem's base list) and no Kiln zone that denies the player terraforming (kiln.gameplay zone_denies_sphere, when kiln.gameplay is loaded): otherwise, or when that cannot be read, the game's own call",
           "via": [
             "gameplay/TerraformImpact"
           ],
@@ -1845,7 +1848,13 @@
             "rules/terraform.arg_type",
             "rules/terraform.arg_damage",
             "rules/terraform.arg_range",
-            "rules/terraform.arg_range_flatten"
+            "rules/terraform.arg_range_flatten",
+            "rules/terraform.arg_transform",
+            "tools/area.access_zones",
+            "tools/area.bases",
+            "tools/area.count",
+            "tools/area.shape",
+            "build/zone.stride"
           ],
           "layouts": [
             "keen::ds::impact::DamageTerraformingSetup@size",
@@ -1857,7 +1866,7 @@
             "keen::TerraformingType.Flatten",
             "keen::TerraformingType.FlattenHorizontal"
           ],
-          "at": "native/services/rules/tool_tuning.h:160-216"
+          "at": "native/services/rules/tool_tuning.h:171-226"
         }
       ],
       "api": [
@@ -1868,12 +1877,15 @@
         "Rules.ToolRadiusAvailable"
       ],
       "evidence": [
-        "native/services/rules/tuning.cpp:122-161",
-        "native/services/rules/tuning.cpp:172-199",
-        "native/services/rules/tuning.cpp:218-249",
-        "native/services/rules/tool_tuning.h:101-216"
+        "native/services/rules/tuning.cpp:191-233",
+        "native/services/rules/tuning.cpp:244-281",
+        "native/services/rules/tuning.cpp:321-354",
+        "native/services/rules/tool_tuning.h:112-275",
+        "native/services/rules/tuning.cpp:146-189",
+        "native/services/rules/tuning.cpp:283-302",
+        "native/services/rules/tool_tuning.h:228-275"
       ],
-      "note": "Since 0.2.0-dev.32.16. A link of its own (owner kiln.rules.tuning) on gameplay/TerraformImpact, ordered before kiln.tools, kiln.gameplay and kiln.rules: a Kiln tool family's marker stroke (type 0xff) is no TerraformingType value and passes untouched; gameplay's zone check and rules.dig see the scaled call. Every argument is checked by impact type id and size before it is read or scaled; a call whose radius shares a variable with another argument, or whose values are not finite, runs as the game's. Factors are held 0.25..4 natively (tool_tuning.h:81-84); the 1..4 player range is Shaper's choice, not Kiln's."
+      "note": "Since 0.2.0-dev.32.16. A link of its own (owner kiln.rules.tuning) on gameplay/TerraformImpact, ordered before kiln.tools, kiln.gameplay and kiln.rules: a Kiln tool family's marker stroke (type 0xff) is no TerraformingType value and passes untouched; gameplay's zone check and rules.dig see the scaled call. Every argument is checked by impact type id and size before it is read or scaled; a call whose radius shares a variable with another argument, or whose values are not finite, runs as the game's. Factors are held 0.25..4 natively (tool_tuning.h:87-90); the 1..4 player range is Shaper's choice, not Kiln's. Reach check (review, work-49): a scaled hit never reaches where an unscaled hit at the same point could not; a base or Kiln zone in the way, or anything unreadable, runs the hit at factor 1 (counted in ToolsSkipped, the reason logged once). Off where the base list's names do not resolve (client 26430625, as tools.build_area)."
     },
     "rules.view_ranges": {
       "kind": "managed-row",

@@ -783,6 +783,18 @@ rules on what a player's tools do to terrain, as `PlayerRules` members and `kiln
   values do not read as the native's (a mod's own impact program, for one), runs as the game's (`ToolsSkipped`, and
   kiln.log once per reason). The argument places are sigdb constants (`rules/terraform.arg_*`), the kinds' values and
   the damage setup's fields are read by name through kiln.types.
+- **Protection stays intact (the reach check).** A larger hit never reaches where the game's hit at the same point could
+  not. The game decides a player's terraforming in a base, and kiln.gameplay decides its zones, by the hit's point
+  (docs/re/building.md 1.3 "Bases"). So before a scaled hit runs, Kiln takes the hit's point (the native's transform
+  argument, `rules/terraform.arg_transform`, `keen::WorldTransform.position` through kiln.types) and the larger radius,
+  and runs the hit at factor 1 (the game's own call) when the larger sphere touches a base the point is outside of
+  (BuildZoneSystem's base list, the same records and checks as the active-altar rules: `tools/area.*`,
+  `build/zone.stride`), or a Kiln zone that denies this player terraforming (kiln.gameplay's `zone_denies_sphere`;
+  without kiln.gameplay there are no Kiln zones). A hit inside a base may cross out of it into open land, not into
+  another base. Anything the check cannot decide (no point, an unreadable or changing base list, a base shape other
+  than a box, a fault) also runs at factor 1: it fails closed. Each counts in `ToolsSkipped`, and kiln.log says the
+  reason once. The base list's names resolve on every pinned server build; on client 26430625 they do not (as
+  `tools.build_area`), so `rules.tool_radius` is off there.
 - **`MineAnyMaterial`.** The game asks one function for the damage of a hit on a material, by the material's hardness
   category (`keen::HardnessCategory`: Soft to VeryHard, and Unbreakable); a category the tool does not damage, or
   Unbreakable, answers no damage. For a player with the rule, Kiln's terrain damage hook (`rules.dig`'s; feature
@@ -797,8 +809,9 @@ rules on what a player's tools do to terrain, as `PlayerRules` members and `kiln
   overrides and applies `Rules.Apply(player, new PlayerRules { DigRadius = 2 })` to each player of a group (or a
   `RuleScope` for an area); Kiln has no notion of groups.
 - **Availability.** `Rules.ToolRadiusAvailable` and `Rules.MineAnyMaterialAvailable` (capabilities `rules.tool_radius`,
-  `rules.mine_any`). sigdb resolves both on every pinned build; the install can still refuse (this build's impact
-  context differs from Kiln's mirror, a kiln.types name is missing, `rules.dig` is off for mine-any), which lowers the
+  `rules.mine_any`). sigdb resolves both on every pinned build (the radius not on client 26430625: see the reach check); the install can still refuse (this build's impact
+  context differs from Kiln's mirror, a kiln.types name is missing, the base list's layout is not Kiln's, kiln.gameplay
+  has no `zone_denies_sphere`, `rules.dig` is off for mine-any), which lowers the
   row with the reason in `Rules.Status().Detail`. A build without them denies the rules (`EffectiveRules.Denied`:
   `toolRadiusUnavailable`, `mineAnyMaterialUnavailable`) and the game's tools stand. kiln.log: `tool tuning: radius on,
   mine any on`.

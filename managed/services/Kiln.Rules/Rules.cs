@@ -316,8 +316,9 @@ public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool M
     /// <summary>Terraforming hits whose radius (and a dig's damage) a tool radius rule scaled so far. Since 0.2.0-dev.32.16.</summary>
     public ulong ToolsScaled { get; init; }
 
-    /// <summary>Terraforming hits of a player with a tool radius rule left as the game's, because their arguments did not
-    /// read as the game's terraforming does (a mod's own impact program, for one). Since 0.2.0-dev.32.16.</summary>
+    /// <summary>Terraforming hits of a player with a tool radius rule left as the game's: their arguments did not read as
+    /// the game's terraforming does (a mod's own impact program, for one), or the larger hit would reach a base its point
+    /// is outside of or a Kiln zone that denies the player terraforming, or that could not be checked. Since 0.2.0-dev.32.16.</summary>
     public ulong ToolsSkipped { get; init; }
 
     /// <summary>Materials <see cref="PlayerRules.MineAnyMaterial"/> made a hit damage so far. Since 0.2.0-dev.32.16.</summary>

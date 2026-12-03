@@ -4,6 +4,8 @@
 // and in Pre for the intercepted events. Zone sets are immutable snapshots published with an atomic pointer; the old
 // snapshot is freed in Post of the next step, after WaitWorldJobs, when no worker can still be reading it.
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 #include "internal.h"
 #include "../../core/src/gate_counter.h"
@@ -108,6 +110,47 @@ uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t ac
             (action & (KILN_GAMEPLAY_DENY_INTERACT | KILN_GAMEPLAY_DENY_LOOT | KILN_GAMEPLAY_DENY_TRANSFER)))
             continue;
         if (!contains(zn, x, y, z)) continue;
+        if (action != KILN_GAMEPLAY_DENY_SPAWN && player <= 64 && (zn.allowed_mask & (1ull << (player - 1)))) continue;
+        return zn.id;
+    }
+    return 0;
+}
+
+namespace {
+// The squared distance from a point to a zone's solid (0 inside).
+double distance2(const Zone& z, const KilnVec3& p) {
+    const auto out = [](double v, double lo, double hi) { return v < lo ? lo - v : v > hi ? v - hi : 0.0; };
+    switch (z.shape) {
+    case KILN_GAMEPLAY_ZONE_SPHERE: {
+        const double dx = p.x - z.center.x, dy = p.y - z.center.y, dz = p.z - z.center.z;
+        const double d = std::sqrt(dx * dx + dy * dy + dz * dz) - z.radius;
+        return d > 0 ? d * d : 0.0;
+    }
+    case KILN_GAMEPLAY_ZONE_CYLINDER: {
+        const double dx = p.x - z.center.x, dz = p.z - z.center.z;
+        const double h = std::sqrt(dx * dx + dz * dz) - z.radius, v = out(p.y, z.min.y, z.max.y);
+        return (h > 0 ? h * h : 0.0) + v * v;
+    }
+    case KILN_GAMEPLAY_ZONE_BOX: {
+        const double dx = out(p.x, z.min.x, z.max.x), dy = out(p.y, z.min.y, z.max.y), dz = out(p.z, z.min.z, z.max.z);
+        return dx * dx + dy * dy + dz * dz;
+    }
+    default:
+        return std::numeric_limits<double>::infinity();
+    }
+}
+}  // namespace
+
+uint32_t zone_check_sphere(KilnEntity player, KilnVec3 c, double radius, uint32_t action) {
+    const ZoneSet* s = g_current.load(std::memory_order_acquire);
+    if (!s || !(s->deny_union & action)) return 0;
+    const bool is_player = player >= 1 && player <= 1023;
+    if (action != KILN_GAMEPLAY_DENY_SPAWN && !is_player) return 0;  // zones restrict players only (zone_check)
+    if (!(radius > 0) || !std::isfinite(radius) || !std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.z))
+        return kZoneUndecided;
+    for (auto& zn : s->zones) {
+        if (!(zn.deny & action)) continue;
+        if (distance2(zn, c) > radius * radius) continue;
         if (action != KILN_GAMEPLAY_DENY_SPAWN && player <= 64 && (zn.allowed_mask & (1ull << (player - 1)))) continue;
         return zn.id;
     }

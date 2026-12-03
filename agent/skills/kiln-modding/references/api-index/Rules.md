@@ -328,7 +328,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `ShroudTimer { get; init; } -> bool` — The Shroud timer's hook (FreezeShroudTimer, MinShroudTime).
 - `ToolRadius { get; init; } -> bool` `upcoming` — The terraforming link of the tool radius rules (`PlayerRules.DigRadius` and the others; TerraformImpact) is installed.
 - `ToolsScaled { get; init; } -> ulong` `upcoming` — Terraforming hits whose radius (and a dig's damage) a tool radius rule scaled so far.
-- `ToolsSkipped { get; init; } -> ulong` `upcoming` — Terraforming hits of a player with a tool radius rule left as the game's, because their arguments did not read as...
+- `ToolsSkipped { get; init; } -> ulong` `upcoming` — Terraforming hits of a player with a tool radius rule left as the game's: their arguments did not read as the game's...
 - `ZoneForced { get; init; } -> ulong` — Building-zone tests turned to "near a base".
 
 ## WaterRule — Water a player's containers get back (Kiln.Items' refill policies, on the player's inventories).

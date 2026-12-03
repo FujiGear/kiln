@@ -439,13 +439,24 @@ typedef struct KilnGameplayApi {
      * Without this announcement by the first world (or a legacy status probe), all groups are requested for
      * legacy-host/native-only compatibility. The first-world fallback batches once; ordinary late demand is paced. */
     KilnResult(KILN_CALL* request_hooks)(KilnOwner owner, uint32_t groups);
+
+    /* --- added later in v1 (since 0.2.0-dev.32.16): check header.size --- */
+    /* Would `action` (one KILN_GAMEPLAY_DENY_* bit) by `player` be denied anywhere in the sphere (center, radius in
+     * metres)? True with *out_zone = the first zone that denies it to the player and overlaps the sphere (touching
+     * counts). A radius that is not a finite positive number cannot be checked: true, *out_zone = 0. The same zones,
+     * allowed players and player list as zone_denies. Reads the published zone snapshot: the tick thread, or a game
+     * worker thread inside the step (the game's own code paths, as Kiln's hooks), never from another thread. kiln.rules'
+     * tool radius asks it so a larger hit never reaches into a zone the hit's point is outside of. */
+    bool(KILN_CALL* zone_denies_sphere)(KilnEntity player, KilnVec3 center, double radius, uint32_t action,
+                                        uint32_t* out_zone);
 } KilnGameplayApi;
 #ifdef __cplusplus
 static_assert(sizeof(KilnGameplayEvent) == 0xC8 && offsetof(KilnGameplayEvent, host_kind) == 0xC0);
 static_assert(KILN_GAMEPLAY_HOOK_HOST_READY==0u);
 static_assert(offsetof(KilnGameplayApi, request_build)==128);
 static_assert(offsetof(KilnGameplayApi, request_hooks)==136);
-static_assert(sizeof(KilnGameplayApi)==144);
+static_assert(offsetof(KilnGameplayApi, zone_denies_sphere)==144);
+static_assert(sizeof(KilnGameplayApi)==152);
 static_assert(sizeof(KilnGameplayHookStatus)==520);
 static_assert(offsetof(KilnGameplayStatus, hook_groups)==648);
 static_assert(sizeof(KilnGameplayStatus)==2728);

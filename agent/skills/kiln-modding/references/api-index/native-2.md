@@ -81,6 +81,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay.h `KilnGameplayApi.component_change` @120 `0.2.0` — Queues one change of an interaction-offer component on 'entity' (never a player).
 - kiln_gameplay.h `KilnGameplayApi.request_build` @128 `0.2.4` — First-use build interest, AnyThread.
 - kiln_gameplay.h `KilnGameplayApi.request_hooks` @136 `0.2.4` — AnyThread.
+- kiln_gameplay.h `KilnGameplayApi.zone_denies_sphere` `upcoming` — --- added later in v1 (since 0.2.0-dev.32.16): check header.size --- Would 'action' (one...
 
 ## services/kiln_gameplay_protect.h — service `kiln.gameplay.protect`
 ### KilnGameplayProtectApi — 72 bytes

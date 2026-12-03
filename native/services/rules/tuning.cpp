@@ -19,6 +19,8 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cmath>
+#include <cstddef>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -30,6 +32,7 @@
 #include "creative.h"
 #include "kiln_game_enum.hpp"
 #include "kiln_hook.hpp"
+#include "services/kiln_gameplay.h"
 #include "tool_tuning.h"
 
 namespace kiln_rules_tuning {
@@ -45,6 +48,25 @@ tt::Hardness g_hard;   // written before g_mine_on is published
 std::atomic<bool> g_mine_on{false};
 std::atomic<uint64_t> g_scaled{0}, g_skipped{0}, g_mined{0}, g_faults{0};
 std::atomic<uint32_t> g_said{0};  // the refusals already logged once (bit per tt::Scaled)
+// the reach check (written before the link goes in; read-only after): BuildZoneSystem at iter_ctx + g_access, its base
+// list at + g_bases; kiln.gameplay's zone query (null: kiln.gameplay is not loaded, so there are no Kiln zones)
+int64_t g_access = -1, g_bases = -1;
+const KilnGameplayApi* g_gameplay = nullptr;
+
+// BuildZoneSystem's base list record, as cursor.cpp reads it (altar_placement.h Bounds: lower inclusive, upper exclusive)
+struct ZoneBase {
+    int64_t low[3], high[3];
+    uint8_t id[16];
+    uint32_t entity;
+    uint8_t shape, owner_kind, abandoned, spare;
+};
+static_assert(sizeof(ZoneBase) == 72 && offsetof(ZoneBase, shape) == 0x44); // kiln-game-value: sigdb build/zone.stride and tools/area.shape checked before the link goes in (as cursor.cpp)
+struct BaseList {
+    const uint8_t* data;
+    uint64_t count;
+};
+// Kiln's bound on the base list (as cursor.cpp and kiln.tools' build_area.cpp)
+constexpr uint64_t kMaxBases = 4096;
 
 // The most instance data copied for one call (Kiln's bound, as kiln.tools' copy: impact_args.h).
 constexpr uint64_t kMaxData = 65536;
@@ -108,6 +130,9 @@ const char* why(tt::Scaled s) {
         case tt::Scaled::Layout: return "an argument is unbound or not of the Terraforming native's type or size";
         case tt::Scaled::Aliased: return "a scaled value is also another argument's input";
         case tt::Scaled::Range: return "the game's radius is not a positive number";
+        case tt::Scaled::Base: return "the larger hit would reach a base its point is outside of";
+        case tt::Scaled::Zone: return "the larger hit would reach a Kiln zone that denies the player terraforming";
+        case tt::Scaled::Unchecked: return "where the larger hit would reach could not be checked";
         default: return "the call's data could not be read";
     }
 }
@@ -117,6 +142,50 @@ void skip(tt::Scaled s) {
     const uint32_t bit = 1u << static_cast<uint32_t>(s);
     if (!(g_said.fetch_or(bit, std::memory_order_relaxed) & bit))
         logf(KILN_LOG_WARN, "tool radius: a terraforming call was left as the game's (%s); said once", why(s));
+}
+
+// The bases the larger hit reaches, from BuildZoneSystem's list, read under a guard: Unknown on a fault (code set), no
+// list, a list that changed while it was read, or a record reach cannot test.
+tt::Reach read_bases(uintptr_t iter_ctx, const int64_t hit[3], const int64_t lo[3], const int64_t hi[3],
+                     [[maybe_unused]] unsigned long* code) {
+    if (!iter_ctx) return tt::Reach::Unknown;
+    __try {
+        uintptr_t zones = 0;
+        std::memcpy(&zones, reinterpret_cast<const void*>(iter_ctx + uintptr_t(g_access)), sizeof zones);
+        if (!zones) return tt::Reach::Unknown;
+        BaseList list{};
+        std::memcpy(&list, reinterpret_cast<const void*>(zones + uintptr_t(g_bases)), sizeof list);
+        if (list.count > kMaxBases || (list.count && !list.data)) return tt::Reach::Unknown;
+        tt::Reach r = tt::Reach::Ok;
+        for (uint64_t i = 0; i < list.count && r == tt::Reach::Ok; ++i) {
+            ZoneBase b;
+            std::memcpy(&b, list.data + i * sizeof(ZoneBase), sizeof b);
+            tt::BaseBox box{{b.low[0], b.low[1], b.low[2]}, {b.high[0], b.high[1], b.high[2]}, b.shape};
+            r = tt::base_reach(hit, lo, hi, box);
+        }
+        BaseList now{};
+        std::memcpy(&now, reinterpret_cast<const void*>(zones + uintptr_t(g_bases)), sizeof now);
+        return now.data == list.data && now.count == list.count ? r : tt::Reach::Unknown;
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return tt::Reach::Unknown;
+    }
+}
+
+// Whether the larger hit (radius `reached`) may run: Ok, or why it runs as the game's (work-49: a scaled hit never
+// reaches where an unscaled hit at the same point could not; what cannot be decided runs as the game's).
+tt::Scaled reach(const kab::NativeCtx& c, const tt::Impact& in, const uint8_t* data, size_t n, uint32_t player, float reached,
+                 unsigned long* code) {
+    int64_t hit[3], lo[3], hi[3];
+    if (!tt::position(g_layout, in, data, n, hit) || !tt::reach_bounds(hit, reached, lo, hi)) return tt::Scaled::Unchecked;
+    const tt::Reach bases = read_bases(c.iter_ctx, hit, lo, hi, code);
+    if (bases != tt::Reach::Ok) return bases == tt::Reach::Base ? tt::Scaled::Base : tt::Scaled::Unchecked;
+    if (g_gameplay) {
+        uint32_t zone = 0;
+        const KilnVec3 at{std::ldexp(double(hit[0]), -32), std::ldexp(double(hit[1]), -32), std::ldexp(double(hit[2]), -32)};
+        if (g_gameplay->zone_denies_sphere(player, at, double(reached), KILN_GAMEPLAY_DENY_TERRAFORM, &zone))
+            return zone ? tt::Scaled::Zone : tt::Scaled::Unchecked;
+    }
+    return tt::Scaled::Ok;
 }
 
 uint8_t* __fastcall hk_tune(uint8_t* out, void** args, int64_t* ctx) {
@@ -149,8 +218,11 @@ uint8_t* __fastcall hk_tune(uint8_t* out, void** args, int64_t* ctx) {
     const tt::Tool tool = tt::tool(g_layout, in, data.get(), n);
     const float f = tt::factor(rules, tool);
     if (tool == tt::Tool::None || f == 1.0f) return h_tune.call<uint8_t*>(out, args, ctx);
-    const tt::Scaled s = tt::scale(g_layout, in, data.get(), n, tool, f);
+    float reached = 0.0f;
+    tt::Scaled s = tt::scale(g_layout, in, data.get(), n, tool, f, &reached);
+    if (s == tt::Scaled::Ok) s = reach(raw.ctx, in, data.get(), n, player, reached, &code);
     if (s != tt::Scaled::Ok) {
+        if (code) g_faults.fetch_add(1, std::memory_order_relaxed);
         skip(s);
         return h_tune.call<uint8_t*>(out, args, ctx);
     }
@@ -195,6 +267,37 @@ bool resolve_layout(const KilnTypesApi* t, tt::Layout* l, std::string& why_not) 
             return why_not = std::string(setup) + "." + f, false;
         l->damage_at[l->damage_fields++] = static_cast<uint16_t>(at);
     }
+    // the hit's point (the reach check)
+    const char* transform = "keen::WorldTransform";
+    const uint32_t transform_size = ge::type_size(t, transform);
+    uint64_t position = 0;
+    uint32_t position_size = 0;
+    if (transform_size == 0 || transform_size > 0xffff || !ge::field(t, transform, "position", &position, &position_size) ||
+        position_size != 3 * sizeof(int64_t) || position + position_size > transform_size)
+        return why_not = "keen::WorldTransform.position", false;
+    l->transform_size = static_cast<uint16_t>(transform_size);
+    l->position_at = static_cast<uint16_t>(position);
+    return true;
+}
+
+// The reach check's other inputs: BuildZoneSystem's base list (cursor.cpp's layout, checked the same way) and
+// kiln.gameplay's sphere zone query. false with `why_not` set when one is not as Kiln reads it.
+bool resolve_reach(const KilnApi* api, std::string& why_not) {
+    int64_t count = -1, shape = -1, stride = -1;
+    if (!cst("tools/area.access_zones", &g_access) || g_access <= 0 || g_access > 0x1000 || !cst("tools/area.bases", &g_bases) ||
+        g_bases <= 0 || g_bases > 0x1000 || !cst("tools/area.count", &count) || count != g_bases + int64_t(offsetof(BaseList, count)) ||
+        !cst("tools/area.shape", &shape) || shape != int64_t(offsetof(ZoneBase, shape)) || !cst("build/zone.stride", &stride) ||
+        stride != int64_t(sizeof(ZoneBase)))
+        return why_not = "build zone layout", false;
+    g_gameplay = nullptr;
+    const auto* gp = api->service ? static_cast<const KilnGameplayApi*>(api->service(
+                                        KilnStr{KILN_GAMEPLAY_SERVICE, sizeof(KILN_GAMEPLAY_SERVICE) - 1}, KILN_GAMEPLAY_VERSION))
+                                  : nullptr;
+    if (gp) {
+        if (gp->header.size < offsetof(KilnGameplayApi, zone_denies_sphere) + sizeof(void*) || !gp->zone_denies_sphere)
+            return why_not = "kiln.gameplay zone query", false;
+        g_gameplay = gp;
+    }
     return true;
 }
 
@@ -217,11 +320,12 @@ uint32_t install(const KilnApi* api, const KilnTypesApi* types, bool dig, std::s
     }
     // the radius: its own link on TerraformImpact
     uintptr_t fn = 0;
-    int64_t base = -1, offset = -1, stride = -1, at[5] = {-1, -1, -1, -1, -1};
-    static const char* const kArgs[5] = {"rules/terraform.arg_root", "rules/terraform.arg_type", "rules/terraform.arg_damage",
-                                         "rules/terraform.arg_range", "rules/terraform.arg_range_flatten"};
+    int64_t base = -1, offset = -1, stride = -1, at[6] = {-1, -1, -1, -1, -1, -1};
+    static const char* const kArgs[6] = {"rules/terraform.arg_root", "rules/terraform.arg_type", "rules/terraform.arg_damage",
+                                         "rules/terraform.arg_range", "rules/terraform.arg_range_flatten",
+                                         "rules/terraform.arg_transform"};
     bool places = true;
-    for (int i = 0; i < 5; ++i) places = places && cst(kArgs[i], &at[i]) && at[i] >= 0 && at[i] < int64_t(tt::kMaxArgs);
+    for (int i = 0; i < 6; ++i) places = places && cst(kArgs[i], &at[i]) && at[i] >= 0 && at[i] < int64_t(tt::kMaxArgs);
     std::string why_not;
     if (!feat("rules.tool_radius")) note("tool radius (rules.tool_radius)");
     else if (!sym("gameplay/TerraformImpact", &fn) || !cst("gameplay/impact.arg_base", &base) ||
@@ -232,9 +336,10 @@ uint32_t install(const KilnApi* api, const KilnTypesApi* types, bool dig, std::s
         note("tool radius (this build's impact context differs from Kiln's)");
     else if (!types) note("tool radius (kiln.types)");
     else if (!resolve_layout(types, &g_layout, why_not)) note("tool radius (" + why_not + ")");
+    else if (!resolve_reach(api, why_not)) note("tool radius (" + why_not + ")");
     else {
         g_layout.root = uint32_t(at[0]), g_layout.kind = uint32_t(at[1]), g_layout.damage = uint32_t(at[2]);
-        g_layout.range = uint32_t(at[3]), g_layout.range_flatten = uint32_t(at[4]);
+        g_layout.range = uint32_t(at[3]), g_layout.range_flatten = uint32_t(at[4]), g_layout.transform = uint32_t(at[5]);
         g_layout.ok = true;
         const char* id = "kiln.rules.tuning";
         const KilnOwner owner = api->owner_create ? api->owner_create(KilnStr{id, std::strlen(id)}) : 0;

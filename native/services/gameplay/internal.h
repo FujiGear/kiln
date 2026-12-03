@@ -150,6 +150,10 @@ struct Zone {
 };
 // any thread; 0 = allowed. `kind`: the host's KILN_GAMEPLAY_KIND_* for INTERACT / LOOT / TRANSFER (ALL = not known / any)
 uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t action, uint32_t kind = KILN_GAMEPLAY_KIND_ALL);
+// since 0.2.0-dev.32.16: the first zone denying `action` to `player` that overlaps the sphere (touching counts); 0 = none;
+// kZoneUndecided when the radius is not a finite positive number. Same threads as zone_check.
+constexpr uint32_t kZoneUndecided = 0xffffffffu;
+uint32_t zone_check_sphere(KilnEntity player, KilnVec3 center, double radius, uint32_t action);
 KilnResult zone_set_kinds(uint32_t id, uint32_t kinds);  // tick thread
 KilnOwner zone_owner(uint32_t id);  // any thread (the published snapshot); 0 = no such zone
 // ---- the Gate (gameplay.cpp; lane G9, docs/kiln/services/worldstate.md) ----

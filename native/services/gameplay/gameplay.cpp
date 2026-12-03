@@ -234,6 +234,12 @@ KilnResult KILN_CALL t_zone_remove(uint32_t id) {
 bool KILN_CALL t_zone_denies(KilnEntity player, KilnVec3 pos, uint32_t action, uint32_t* out_zone) {
     return zone_denies(player, pos, action, out_zone);
 }
+// since 0.2.0-dev.32.16: any thread that may read the zone snapshot (the tick thread, or a worker inside the step)
+bool KILN_CALL t_zone_denies_sphere(KilnEntity player, KilnVec3 center, double radius, uint32_t action, uint32_t* out_zone) {
+    const uint32_t z = zone_check_sphere(player, center, radius, action);
+    if (out_zone) *out_zone = z == kZoneUndecided ? 0 : z;
+    return z != 0;
+}
 KilnResult KILN_CALL t_inject(const KilnGameplayInject* r) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
     const KilnResult rc = inject(r);
@@ -337,8 +343,10 @@ KilnResult KILN_CALL t_component_change(KilnOwner owner, KilnEntity e, uint32_t 
 KilnResult KILN_CALL t_request_build(KilnOwner owner) { return build_request(owner) ? KILN_OK : KILN_ERR_UNAVAILABLE; }
 // Kiln.Host reads this member by its offset (GameplayBuildDemand.Request: the host has no reference to Kiln.Gameplay).
 static_assert(offsetof(KilnGameplayApi, request_build) == 8 + 15 * sizeof(void*) &&
-                  sizeof(KilnGameplayApi) == offsetof(KilnGameplayApi, request_hooks) + sizeof(void*),
-              "request_build remains the 16th member; request_hooks is appended last");
+                  offsetof(KilnGameplayApi, request_hooks) == offsetof(KilnGameplayApi, request_build) + sizeof(void*),
+              "request_build remains the 16th member; request_hooks follows it");
+static_assert(sizeof(KilnGameplayApi) == offsetof(KilnGameplayApi, zone_denies_sphere) + sizeof(void*),
+              "zone_denies_sphere (since 0.2.0-dev.32.16) is appended last");
 
 KilnResult KILN_CALL t_request_hooks(KilnOwner owner,uint32_t groups) {
     if(groups & ~KILN_GAMEPLAY_HOOK_ALL) return KILN_ERR_INVALID_ARGUMENT;
@@ -364,6 +372,7 @@ const KilnGameplayApi kTable = {
     &t_component_change,
     &t_request_build,
     &t_request_hooks,
+    &t_zone_denies_sphere,
 };
 
 KilnHandle g_pre = 0, g_post = 0, g_late_pre = 0, g_build_world = 0;

@@ -131,7 +131,9 @@ public sealed record PlayerRules
     /// hit's damage grows with the dug sphere's volume (the factor cubed), so a hit digs the larger sphere about as deep
     /// as the game's digs its own; <see cref="DigDamage"/> still multiplies on top. 1 = the game's. Multiplied with other
     /// rule sets' values, held to <see cref="ToolRadiusMinimum"/>..<see cref="ToolRadiusLimit"/> and the server's
-    /// <c>maxToolRadius</c>. Denied where this server's build has no hook (<c>toolRadiusUnavailable</c>;
+    /// <c>maxToolRadius</c>. A larger hit never reaches where the game's hit at the same point could not: near a base its
+    /// point is outside of, or a zone that denies the player terraforming, it runs at the game's size (the same holds for
+    /// the other radii). Denied where this server's build has no hook (<c>toolRadiusUnavailable</c>;
     /// <see cref="Rules.ToolRadiusAvailable"/>). Since 0.2.0-dev.32.16.</summary>
     public double? DigRadius { get; init; }
 

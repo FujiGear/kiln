@@ -18,6 +18,7 @@
 // type the native declares (the impact type id: FNV-1a-32 of the type's impact name, as the game's programs store it)
 // and the size kiln.types gives. Anything else leaves the impact as the game's.
 #pragma once
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -45,6 +46,7 @@ constexpr uint32_t kEntityType = impact_id("ecs.EntityId");
 constexpr uint32_t kKindType = impact_id("TerraformingType");
 constexpr uint32_t kDamageType = impact_id("impact.DamageTerraformingSetup");
 constexpr uint32_t kFloatType = impact_id("float32");
+constexpr uint32_t kTransformType = impact_id("WorldTransform");
 
 // One argument's impact variable, as copied from the program's layout (kab::ImpactVariable's type, size, offset).
 struct Var {
@@ -73,6 +75,10 @@ struct Layout {
     uint16_t damage_size = 0;
     uint32_t damage_fields = 0;
     uint16_t damage_at[8]{};
+    // the hit's point (the reach check): the transform argument's place (sigdb rules/terraform.arg_transform), and
+    // keen::WorldTransform's size and its position field (three 32.32 fixed-point sint64, kiln.types)
+    uint32_t transform = 0;
+    uint16_t transform_size = 0, position_at = 0;
 };
 
 enum class Tool : uint8_t { None, Dig, Rake, Overgrowth, Decay };
@@ -148,6 +154,10 @@ enum class Scaled : uint8_t {
     Layout,   // a needed argument is unbound or not of the native's type, size or place
     Aliased,  // a scaled variable overlaps another argument's: scaling it would change that argument too
     Range,    // the game's radius is not a finite positive number
+    // the reach check (hk_tune, after a successful scale): the larger hit would go where the hit's own point could not
+    Base,       // it would reach a base its point is outside of
+    Zone,       // it would reach a Kiln zone (kiln.gameplay) that denies the player terraforming
+    Unchecked,  // where it would reach could not be checked (no point, an unreadable or untestable base list): fail closed
 };
 
 namespace detail {
@@ -157,7 +167,8 @@ inline bool overlaps(const Var& a, const Var& b) {
 }  // namespace detail
 
 // Scales the copy `data` (the instance data the native is about to read; n bytes) for an edit of tool `t` by factor f.
-inline Scaled scale(const Layout& l, const Impact& in, uint8_t* data, size_t n, Tool t, float f) {
+// `reached` (optional): the largest radius written, how far the larger hit reaches (the reach check's sphere).
+inline Scaled scale(const Layout& l, const Impact& in, uint8_t* data, size_t n, Tool t, float f, float* reached = nullptr) {
     if (t == Tool::None || !std::isfinite(f) || f == 1.0f) return Scaled::Same;
     if (!l.ok || !data) return Scaled::Layout;
     // the radius arguments the kind reads (the rake: the flatten radius too, when the program binds it)
@@ -194,11 +205,14 @@ inline Scaled scale(const Layout& l, const Impact& in, uint8_t* data, size_t n, 
         std::memcpy(&r[i], data + radii[i]->offset, sizeof(float));
         if (!std::isfinite(r[i]) || r[i] <= 0.0f) return Scaled::Range;
     }
+    float most = 0.0f;
     for (int i = 0; i < 2; ++i) {
         if (!radii[i]) continue;
         const float v = r[i] * f;
         std::memcpy(data + radii[i]->offset, &v, sizeof v);
+        most = v > most ? v : most;
     }
+    if (reached) *reached = most;
     if (damage) {
         const double m = double(f) * double(f) * double(f);
         for (uint32_t i = 0; i < l.damage_fields; ++i) {
@@ -209,6 +223,55 @@ inline Scaled scale(const Layout& l, const Impact& in, uint8_t* data, size_t n, 
         }
     }
     return Scaled::Ok;
+}
+
+// ---- reach: a scaled hit never reaches where the hit's own point could not ----
+// The game decides a player's terraforming in a base by the hit's point (docs/re/building.md 1.3 "Bases"), and
+// kiln.gameplay's zones by the same point. So the larger sphere may touch a base only when the point is inside that
+// base, and no Kiln zone that denies the player terraforming at all. Anything this cannot decide holds the scaling.
+
+// The hit's point: the transform argument's position (32.32 fixed point), when bound with the native's type and size.
+inline bool position(const Layout& l, const Impact& in, const uint8_t* data, size_t n, int64_t out[3]) {
+    if (!l.ok || !data || l.transform_size == 0 || uint32_t(l.position_at) + 3 * sizeof(int64_t) > l.transform_size) return false;
+    const Var* v = arg(in, l.transform, kTransformType, l.transform_size, n);
+    if (!v) return false;
+    std::memcpy(out, data + v->offset + l.position_at, 3 * sizeof(int64_t));
+    return true;
+}
+
+// The sphere (radius in metres around `hit`) as fixed-point bounds, widened outward to the next step: false when the
+// radius is not a finite positive number or the bounds would not fit.
+inline bool reach_bounds(const int64_t hit[3], double radius, int64_t lo[3], int64_t hi[3]) {
+    if (!std::isfinite(radius) || radius <= 0.0) return false;
+    const double r = std::ceil(std::ldexp(radius, 32)) + 1.0;
+    if (!(r < 0x1p62)) return false;
+    const int64_t f = int64_t(r);
+    for (int a = 0; a < 3; ++a) {
+        if (hit[a] < INT64_MIN + f || hit[a] > INT64_MAX - f) return false;
+        lo[a] = hit[a] - f, hi[a] = hit[a] + f;
+    }
+    return true;
+}
+
+// A base list record as the reach check reads it: its box (lower bound inclusive, upper exclusive, as the build zones'
+// altar boxes: altar_placement.h) and its shape (0: a box).
+struct BaseBox {
+    int64_t low[3], high[3];
+    uint8_t shape;
+};
+enum class Reach : uint8_t { Ok, Base, Unknown };
+
+// One base against the larger hit (its bounds lo..hi, both inclusive): Base when they meet and the hit's point is not
+// inside the base; Unknown for a record this cannot test (another shape, an unordered box), wherever it is.
+inline Reach base_reach(const int64_t hit[3], const int64_t lo[3], const int64_t hi[3], const BaseBox& b) {
+    if (b.shape != 0) return Reach::Unknown;
+    for (int a = 0; a < 3; ++a)
+        if (b.low[a] > b.high[a]) return Reach::Unknown;
+    for (int a = 0; a < 3; ++a)
+        if (!(lo[a] < b.high[a] && hi[a] >= b.low[a])) return Reach::Ok;  // apart
+    for (int a = 0; a < 3; ++a)
+        if (hit[a] < b.low[a] || hit[a] >= b.high[a]) return Reach::Base;
+    return Reach::Ok;
 }
 
 // ---- mine any ----

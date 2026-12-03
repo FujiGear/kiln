@@ -301,16 +301,20 @@ def check_tuning(side, image, doc, symbols, constants, baseline):
     # Tool tuning (tuning.cpp; docs/re/rules.md 4.1, since 0.2.0-dev.32.16): rules.tool_radius links on gameplay/TerraformImpact
     # and reads the Terraforming native's argument places (static constants); rules.mine_any rides rules.dig's TerrainDamage
     # hook. Neither has a capture of its own: each turns off with exactly what it reads, and nothing else follows it.
-    for feature in ("rules.tool_radius", "rules.mine_any"):
-        check(baseline.get(feature) is True, side + " " + feature + " resolves")
+    check(baseline.get("rules.mine_any") is True, side + " rules.mine_any resolves")
+    # the reach check reads the base list kiln.tools' build area reads: the radius resolves wherever that list does
+    check(baseline.get("rules.tool_radius") is (baseline.get("tools.build_area") is True),
+          side + " rules.tool_radius resolves exactly where the base list (tools.build_area's names) does")
     radius = doc["features"]["rules.tool_radius"]
+    names = ("root", "type", "damage", "range", "range_flatten", "transform")
     check(set(radius["symbols"]) == {"gameplay/TerraformImpact", "@gameplay/TerraformImpact.args"} and
           set(radius["constants"]) == {"gameplay/impact.arg_offset", "gameplay/impact.arg_base", "gameplay/impact.arg_stride"} |
-          {"rules/terraform.arg_" + n for n in ("root", "type", "damage", "range", "range_flatten")},
-          side + " rules.tool_radius reads the impact's argument table and the five argument places only")
-    places = {n: constants["rules/terraform.arg_" + n]["value"] for n in ("root", "type", "damage", "range", "range_flatten")}
-    check(places == {"root": 0, "type": 2, "damage": 3, "range": 5, "range_flatten": 7},
-          side + " the argument places are the Terraforming native's (root 0, type 2, damage 3, range 5, rangeFlatten 7)")
+          {"rules/terraform.arg_" + n for n in names} |
+          {"tools/area.access_zones", "tools/area.bases", "tools/area.count", "tools/area.shape", "build/zone.stride"},
+          side + " rules.tool_radius reads the impact's argument table, the six argument places and the base list (reach check) only")
+    places = {n: constants["rules/terraform.arg_" + n]["value"] for n in names}
+    check(places == {"root": 0, "type": 2, "damage": 3, "range": 5, "range_flatten": 7, "transform": 1},
+          side + " the argument places are the Terraforming native's (root 0, transform 1, type 2, damage 3, range 5, rangeFlatten 7)")
     check(doc["features"]["rules.mine_any"].get("requires") == ["rules.dig"] and
           doc["features"]["rules.mine_any"]["symbols"] == ["rules/TerrainDamage"],
           side + " rules.mine_any needs rules.dig and its terrain damage site only")
@@ -322,7 +326,7 @@ def check_tuning(side, image, doc, symbols, constants, baseline):
     size = parse(spec["pattern"])[2]
     for edits, why in (([(sat, b"\x90")], "a missing"), ([(image.text_va + len(image.text) - size, image.img[sat:sat + size])], "an ambiguous")):
         _, _, features = Resolver(changed(image, edits), doc).run()
-        check(not features["rules.dig"] and not features["rules.mine_any"] and features["rules.tool_radius"] and
+        check(not features["rules.dig"] and not features["rules.mine_any"] and features["rules.tool_radius"] == baseline["rules.tool_radius"] and
               all(features[n] == ok for n, ok in baseline.items() if n not in ("rules.dig", "rules.mine_any")),
               side + " " + why + " rules/TerrainDamage turns off rules.dig and rules.mine_any only (rules.tool_radius stays)")
 

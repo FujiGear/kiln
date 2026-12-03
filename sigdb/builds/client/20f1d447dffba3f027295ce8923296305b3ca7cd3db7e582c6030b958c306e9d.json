@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
     "symbols": 1718,
-    "constants": 1772,
+    "constants": 1773,
     "features": 405
   },
   "features": {
@@ -2644,6 +2644,7 @@
     "rules/terraform.arg_range": "0x5",
     "rules/terraform.arg_range_flatten": "0x7",
     "rules/terraform.arg_root": "0x0",
+    "rules/terraform.arg_transform": "0x1",
     "rules/terraform.arg_type": "0x2",
     "rules/velocity.y": "0x4",
     "rules/xform.rotation": "0x18",
@@ -7108,6 +7109,7 @@
         "rules/terraform.arg_range": "static",
         "rules/terraform.arg_range_flatten": "static",
         "rules/terraform.arg_root": "static",
+        "rules/terraform.arg_transform": "static",
         "rules/terraform.arg_type": "static",
         "rules/velocity.y": "static",
         "rules/xform.rotation": "static"
