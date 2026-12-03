@@ -39,6 +39,22 @@ void test_rows() {
     check(none.empty(), "no holds: no rows");
 }
 
+// What wakes a slot's job to send what it kept back (net.cpp recompute_holds_locked -> the resend bit).
+void test_lost() {
+    const std::vector<Slot> slots{{0, 1, true}, {1, 2, false}, {2, 3, false}};
+    const auto held = rows({{600, {}}, {700, {3}}}, slots);
+    check(lost(held, held) == 0, "nothing changed: no slot is woken");
+    check(lost({}, held) == 0, "a new hold takes, it gives nothing back");
+    check(lost(held, rows({{700, {3}}}, slots)) == ~1u, "600 released: every slot it was held from gets its kept ids");
+    check(lost(held, rows({{600, {2}}, {700, {3}}}, slots)) == 2u, "player 2 named: only slot 1 is woken");
+    check(lost(held, rows({{600, {}}, {700, {}}}, slots)) == 0, "a hold that names fewer players wakes nobody");
+    check(lost(held, {}) == (~1u | ~5u), "the world's holds cleared: every held slot is woken");
+    // a player who joins later: their slot is held from until known, then woken when the hold names them
+    const auto before = rows({{600, {4}}}, slots);
+    const std::vector<Slot> joined{{0, 1, true}, {1, 2, false}, {2, 3, false}, {3, 4, false}};
+    check(lost(before, rows({{600, {4}}}, joined)) == 8u, "a named player whose slot becomes known: that slot is woken");
+}
+
 void test_lookup_and_walk() {
     Table t;
     check(t.slots() == 0 && !held(t, 600, 1, parent_of), "an empty table holds nothing");
@@ -89,6 +105,7 @@ void test_concurrent() {
 
 int main() {
     test_rows();
+    test_lost();
     test_lookup_and_walk();
     test_concurrent();
     std::printf("%s: %d failure(s)\n", failures ? "FAIL" : "PASS", failures);

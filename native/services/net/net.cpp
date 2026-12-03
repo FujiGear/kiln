@@ -341,11 +341,7 @@ uint32_t recompute_holds_locked() {
             slots.push_back({p.rec.slot, p.rec.entity, is_local_machine(id)});
     auto rows = knet::holds::rows(g_hold_entries, slots);
     if (rows == g_hold_rows) return 0;
-    uint32_t lost = 0;
-    for (const auto& [entity, mask] : g_hold_rows) {
-        const auto it = std::lower_bound(rows.begin(), rows.end(), std::make_pair(entity, 0u));
-        lost |= mask & ~(it != rows.end() && it->first == entity ? it->second : 0u);
-    }
+    const uint32_t lost = knet::holds::lost(g_hold_rows, rows);
     g_holds.publish(rows);
     g_hold_rows = std::move(rows);
     return lost;

@@ -111,4 +111,16 @@ inline std::vector<std::pair<uint32_t, uint32_t>> rows(const Holds& holds, const
     return out;
 }
 
+// The slots that `now` holds less from than `before` (sorted rows, as rows() and Table::publish keep them): a released
+// hold, a player a hold names now, a slot whose player became known and is named. What those slots' jobs kept back is
+// sent (each id looked at again by the hook), so a slot that gets nothing new is not woken.
+inline uint32_t lost(const std::vector<std::pair<uint32_t, uint32_t>>& before, const std::vector<std::pair<uint32_t, uint32_t>>& now) {
+    uint32_t out = 0;
+    for (const auto& [entity, mask] : before) {
+        const auto it = std::lower_bound(now.begin(), now.end(), std::make_pair(entity, 0u));
+        out |= mask & ~(it != now.end() && it->first == entity ? it->second : 0u);
+    }
+    return out;
+}
+
 }  // namespace knet::holds
