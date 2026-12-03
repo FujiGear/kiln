@@ -80,6 +80,7 @@ internal static unsafe class UiEngine
     private static readonly List<UiImage> Images = new();
     private static readonly List<UiCharacterPreview> Previews = new();
     private static readonly List<RenderTexture> Textures = new();
+    private static readonly List<WorldFaceBatch> FaceBatches = new();
     internal static long ScreenOrder;
     private static HudLine[] _hud = [];
     private static (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] _configPages = [];
@@ -243,6 +244,25 @@ internal static unsafe class UiEngine
         catch
         {
             texture.Dispose(); // allocation raced the owner's unload: never orphan the native texture
+            throw;
+        }
+    }
+
+    internal static void TrackFaces(WorldFaceBatch batch)
+    {
+        try
+        {
+            UiModCalls.Watch(batch.Owner);
+            lock (FaceBatches)
+            {
+                UiModCalls.RequireAlive(batch.Owner);
+                FaceBatches.RemoveAll(b => b.Disposed);
+                FaceBatches.Add(batch);
+            }
+        }
+        catch
+        {
+            batch.Dispose(); // creation raced the owner's unload: never orphan the native batch
             throw;
         }
     }
@@ -427,6 +447,13 @@ internal static unsafe class UiEngine
             Textures.RemoveAll(t => ReferenceEquals(t.Owner, mod));
         }
         foreach (var t in textures) t.Dispose();
+        WorldFaceBatch[] faceBatches;
+        lock (FaceBatches)
+        {
+            faceBatches = FaceBatches.Where(b => ReferenceEquals(b.Owner, mod)).ToArray();
+            FaceBatches.RemoveAll(b => ReferenceEquals(b.Owner, mod));
+        }
+        foreach (var b in faceBatches) b.Dispose();
         UiWheel.RemoveOwnedBy(mod);
         UiThemes.RemoveOwnedBy(mod);
         Ui.Menus.RemoveOwnedBy(mod);
