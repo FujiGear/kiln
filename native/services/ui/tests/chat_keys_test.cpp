@@ -173,6 +173,42 @@ int main() {
         assert(!c.guarded_character(0x0d));
     }
 
+    // review-chat-choices: the rest of a held Enter or Esc whose press the choices list took (the key's auto-repeat) is the
+    // list's until its release, also once the pick or the close shut the list: it never sends the chat line (with the
+    // text a "suggest" choice just put in the field) or closes the chat.
+    {
+        using A = kui::chat_keys::Action;
+        kui::chat_keys::Router h;
+        h.focus(true);
+        h.completion(true, true, false, true);
+        assert(h.key(0x0d, 0, true));                          // the pick
+        assert(h.take(action) && action == A::Choose);
+        h.completion(true, false, false);                      // the pick ran and closed the list
+        assert(h.key(0x0d, 0, true));                          // the held key's auto-repeat: not the game's
+        assert(h.guarded_character(0x0d));                     // nor its WM_CHAR
+        assert(!h.take(action));                               // and no second pick
+        assert(!h.key(0x0d, 0, false));                        // its release reaches the game
+        assert(!h.key(0x0d, 0, true));                         // a new press is the game's: it sends the line
+        assert(!h.guarded_character(0x0d));
+        assert(!h.key(0x0d, 0, false));
+        h.completion(true, true, false, true);
+        assert(h.key(0x1b, 0, true));                          // Esc closes the list ...
+        assert(h.take(action) && action == A::Dismiss);
+        h.completion(true, false, false);
+        assert(h.key(0x1b, 0, true));                          // ... and its auto-repeat does not close the chat
+        assert(h.guarded_character(0x1b));
+        assert(!h.take(action));
+        assert(!h.key(0x1b, 0, false));
+        assert(!h.key(0x1b, 0, true));                         // the next Esc is the game's
+        assert(!h.key(0x1b, 0, false));
+        h.completion(true, true, false, true);
+        assert(h.key(0x0d, 0, true));
+        h.focus(false);                                        // the chat closed with Enter held: nothing is kept
+        h.focus(true);
+        assert(!h.key(0x0d, 0, true));
+        assert(!h.key(0x0d, 0, false));
+    }
+
     // Phase 1c: search is gated by history, verified chat focus and its
     // independent feature switch; it never steals gameplay or key releases.
     q.search_enabled(true);

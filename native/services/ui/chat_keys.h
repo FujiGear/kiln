@@ -48,6 +48,8 @@ public:
             enter_down_.store(false, std::memory_order_release);
             enter_char_pending_.store(false, std::memory_order_release);
             escape_char_pending_.store(false, std::memory_order_release);
+            choice_enter_held_.store(false, std::memory_order_release);
+            choice_escape_held_.store(false, std::memory_order_release);
             keyboard_.store(false, std::memory_order_release);  // a pad keyboard request belongs to this focus
             for (auto& held : search_keys_down_) held.store(false, std::memory_order_release);
         } else {
@@ -143,12 +145,22 @@ public:
             // can deliver the WM_CHAR after the release, as with Enter.
             if (vk == kReturn) {
                 enter_down_.store(false, std::memory_order_release);
+                choice_enter_held_.store(false, std::memory_order_release);
                 // A delayed WM_CHAR can follow key-up on Proton. Keep its
                 // one-character guard until it arrives or another press starts.
             }
+            if (vk == kEscape) choice_escape_held_.store(false, std::memory_order_release);
             return false; // NEVER intercept releases, including search's
         }
         if (!focused()) return false;
+        // The rest of a held Enter or Esc whose press a chat line's choices list took (the key's auto-repeat, with its
+        // WM_CHAR) is the list's until the release, also once the pick or the close shut the list: it never sends the
+        // line (with the text a "suggest" choice just put in the field) or closes the chat.
+        if ((vk == kReturn && choice_enter_held_.load(std::memory_order_acquire)) ||
+            (vk == kEscape && choice_escape_held_.load(std::memory_order_acquire))) {
+            (vk == kReturn ? enter_char_pending_ : escape_char_pending_).store(true, std::memory_order_release);
+            return true;
+        }
         // A previous accepted Enter may not have produced WM_CHAR. Disarm
         // that stale guard on the next physical press before native chat can
         // handle a completely new Enter normally.
@@ -243,9 +255,11 @@ public:
                 if (vk == kReturn) {
                     first = !enter_down_.exchange(true, std::memory_order_acq_rel);
                     enter_char_pending_.store(true, std::memory_order_release);
+                    choice_enter_held_.store(true, std::memory_order_release);
                 } else if (vk == kEscape) {
                     first = !search_keys_down_[vk].exchange(true, std::memory_order_acq_rel);
                     escape_char_pending_.store(true, std::memory_order_release);
+                    choice_escape_held_.store(true, std::memory_order_release);
                 } else if (vk == kTab) {
                     first = !tab_down_.exchange(true, std::memory_order_acq_rel);
                     tab_character_.store(true, std::memory_order_release);
@@ -381,6 +395,8 @@ private:
     std::atomic<bool> enter_down_{false};
     std::atomic<bool> enter_char_pending_{false};
     std::atomic<bool> escape_char_pending_{false};
+    std::atomic<bool> choice_enter_held_{false};   // the held Enter's press was a choices list's pick (until its release)
+    std::atomic<bool> choice_escape_held_{false};  // the held Esc's press closed a choices list (until its release)
     std::array<std::atomic<bool>, 256> search_keys_down_{}; // dedupe raw/legacy navigation & Backspace
     std::atomic<bool> tab_character_{false};
     std::atomic<bool> tab_down_{false};
