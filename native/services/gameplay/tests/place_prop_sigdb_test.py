@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools" / "sigport"))
 
 from capstone import Cs, CS_ARCH_X86, CS_MODE_64  # noqa: E402
-from capstone.x86 import X86_OP_IMM, X86_OP_MEM, X86_REG_RIP  # noqa: E402
+from capstone.x86 import X86_OP_IMM, X86_OP_MEM, X86_OP_REG, X86_REG_RIP  # noqa: E402
 from peimg import Image  # noqa: E402
 from sides import compose  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
@@ -86,7 +86,74 @@ def frame_size(insns, upto):
     return int(subs[-1].op_str.split(",")[1], 16) if len(subs) == 1 else None
 
 
+def restored_frame(head, tail):
+    """Symbolically execute the prologue and denial epilogue, with entry rsp = 0. Fail closed on other work.
+
+    Matching register names alone is insufficient: a restore from the wrong spill slot also has the right name.
+    The integer addresses here prove the slots, rbp preservation and the exact stack/return address together.
+    """
+    preserved = ("rbx", "rbp", "rsi", "rdi", "r12", "r13", "r14", "r15")
+    regs = {n: n for n in (*preserved, *ARGS, "r11")}
+    regs["rsp"] = 0
+    stack = {0: "return"}
+
+    def address(op):
+        if op.mem.index or op.mem.segment:
+            raise ValueError("not a simple frame address")
+        return regs[decoder.reg_name(op.mem.base)] + op.mem.disp
+
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    try:
+        body = None
+        for sequence in (head, tail):
+            for i in sequence:
+                ops = i.operands
+                if i.mnemonic == "push" and ops[0].type == X86_OP_REG:
+                    regs["rsp"] -= 8
+                    stack[regs["rsp"]] = regs[i.reg_name(ops[0].reg)]
+                elif i.mnemonic == "pop" and ops[0].type == X86_OP_REG:
+                    regs[i.reg_name(ops[0].reg)] = stack[regs["rsp"]]
+                    regs["rsp"] += 8
+                elif i.mnemonic in ("sub", "add") and i.op_str.startswith("rsp,") and ops[1].type == X86_OP_IMM:
+                    regs["rsp"] += ops[1].imm * (-1 if i.mnemonic == "sub" else 1)
+                elif i.mnemonic == "lea" and ops[0].type == X86_OP_REG and ops[1].type == X86_OP_MEM:
+                    regs[i.reg_name(ops[0].reg)] = address(ops[1])
+                elif i.mnemonic == "mov" and all(op.size == 8 for op in ops):
+                    value = regs[i.reg_name(ops[1].reg)] if ops[1].type == X86_OP_REG else stack[address(ops[1])]
+                    if ops[0].type == X86_OP_REG:
+                        regs[i.reg_name(ops[0].reg)] = value
+                    else:
+                        stack[address(ops[0])] = value
+                elif i.mnemonic == "ret" and i is tail[-1] and stack[regs["rsp"]] == "return":
+                    regs["rsp"] += 8
+                else:
+                    return None
+            if sequence is head:
+                body = dict(regs)
+        return body if regs["rsp"] == 8 and all(regs[n] == n for n in preserved) else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def frame_selfcheck():
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    decoder.detail = True
+    decode = lambda b: list(decoder.disasm(bytes.fromhex(b), 0))
+    head = decode("48 89 74 24 18 48 89 7c 24 20 55 41 55 41 57 48 8d 6c 24 f0 48 81 ec 10 01 00 00")
+    tail = "4c 8d 9c 24 10 01 00 00 49 8b 73 30 49 8b 7b 38 49 8b e3 41 5f 41 5d 5d c3"
+    check(restored_frame(head, decode(tail)) is not None, "frame audit accepts the spill-slot epilogue")
+    check(restored_frame(head, decode(tail.replace("73 30", "73 38"))) is None,
+          "frame audit rejects the right register restored from the wrong spill slot")
+    check(restored_frame(head, decode(tail.replace("10 01", "20 01"))) is None,
+          "frame audit rejects the wrong stack release")
+    check(restored_frame(head, decode(tail.replace("5d c3", "5e c3"))) is None,
+          "frame audit rejects a lost frame pointer")
+    check(restored_frame(head, decode("e8 00 00 00 00 " + tail)) is None,
+          "frame audit rejects resource work on the denial epilogue")
+
+
 def side_check(label, side, path):
+    before = failures
     image = Image(Path(path))
     rva, found = resolve(side, image)
     for n in NAMES:
@@ -114,7 +181,7 @@ def side_check(label, side, path):
                 targets.setdefault(t, []).append(i.address)
     for n, at in (("body", body), ("false", false), ("done", done), ("done-false", done_false)):
         check(at in by_addr, f"{label}: the {n} site {at:#x} is on an instruction boundary")
-    if failures:
+    if failures != before:
         return
 
     # the body: after the 12 bytes Building Tools compares, after the prologue only, before any branch
@@ -151,6 +218,20 @@ def side_check(label, side, path):
     tail = [i for i in insns if false < i.address <= ret.address]
     allowed = all(i.mnemonic in ("add", "lea", "mov", "pop", "ret") for i in tail)
     check(allowed, f"{label}: the false exit is an epilogue: {[text(i) for i in tail]}")
+    frame = restored_frame(head, tail)
+    check(frame is not None, f"{label}: denial restores the exact spill slots, all saved registers, rsp and return address")
+    check(not any(writes(i, {"rbp", "ebp", "bp", "bpl"}) for i in insns if body <= i.address < min(done, done_false)),
+          f"{label}: the body keeps its prologue's frame pointer")
+    if frame is not None:
+        aligned = []
+        for i in insns:
+            if body <= i.address < min(done, done_false) and i.mnemonic in ("movaps", "movdqa"):
+                for op in i.operands:
+                    if op.type == X86_OP_MEM:
+                        base = i.reg_name(op.mem.base)
+                        aligned.append(base in ("rsp", "rbp") and not op.mem.index and
+                                       (8 + frame[base] + op.mem.disp) % 16 == 0)
+        check(aligned and all(aligned), f"{label}: rsp/rbp-based aligned SIMD locals are 16-aligned after the prologue")
     pops = [i.op_str for i in tail if i.mnemonic == "pop"]
     check(pops == [i.op_str for i in reversed(saved)], f"{label}: it pops what the prologue pushed ({pops})")
     restores = [i.op_str.split(",")[0] for i in tail if i.mnemonic == "mov" and i.op_str.split(",")[0] not in ("rsp",)]
@@ -196,6 +277,7 @@ def main():
     args = ap.parse_args()
     if not args.server and not args.client:
         ap.error("give at least one --server or --client executable (read-only copies)")
+    frame_selfcheck()
     for side in ("server", "client"):
         for path in getattr(args, side):
             side_check(f"{side} {Path(path).parent.name or Path(path).name}", side, path)
