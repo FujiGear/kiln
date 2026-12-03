@@ -9,6 +9,8 @@
 - `static Close() -> Task<MapControlResult>` `0.2.39` — Closes the map that shows now, with the game's own close: as if the player pressed Escape (the game's close sound...
 - `static Close(MapScreen screen) -> Task<MapControlResult>` `0.2.39` — Closes the map only while `screen` still shows (a handle from `Map.State` or a click's `MapView.Screen`): once the...
 - `static ControlUnavailableReason(MapOperation operation) -> string` `0.2.39` — Why `operation` is not available here ("" when it is).
+- `static GameMarkersAvailable { get; } -> bool` `0.2.40` — This game build's map hover is read here: `MapView.GameMarker` names the game's marker under the cursor while the...
+- `static GameMarkersUnavailableReason { get; } -> string` `0.2.40` — Why `Map.GameMarkersAvailable` is false ("" when it is true).
 - `static IsOpen { get; } -> bool` — The game's world map is open now (the M screen or the in-game menu's map tab).
 - `const MaxZoomSteps = 32 -> int` `upcoming` — The largest number of scales `Map.SetZoomSteps` takes.
 - `static Open(MapScreenKind kind = MapScreenKind.Standalone) -> Task<MapControlResult>` `0.2.39` — Opens the map as the game's own UI asks for a screen: `MapScreenKind.Standalone` as the map key opens it...
@@ -62,7 +64,7 @@ enum: Left, Right, Middle, Back, Forward
 - `Height { get; init; } -> double?` — The ground's height there when it is known (the marker's height on a marker), else null: the map is a view from...
 - `Marker { get; init; } -> MapMarkerRef?` — The Kiln marker under the cursor, or null.
 - `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the press.
-- `OnGround { get; } -> bool` — The click was on empty map (no marker under the cursor).
+- `OnGround { get; } -> bool` — The click was on no Kiln marker (`MapClick.Marker` null).
 - `OpenedMenu { get; init; } -> bool` — Kiln's map menu took this click: a plain right-click the game did not get (a mod cancelled or moved the game's map...
 - `Pixel { get; init; } -> Vector2` — The cursor in the game window's client pixels.
 - `Position { get; init; } -> WorldPosition` — The world position under the cursor (height 0: see `MapClick.Height`); on a marker, the cursor's position, not the...
@@ -141,22 +143,31 @@ enum: None, Unavailable, NotInWorld, StaleSession, NotSeen, NotOnClient, WrongTh
 - `Reason { get; } -> string?` — Why not (the message, else the refusal), or null when it was painted.
 - `Refusal { get; init; } -> MapFogRefusal` — `MapFogRefusal.None` when the game painted the disc.
 
-## MapGameMarker `upcoming` — One of the game's own markers on its map at the last client step, as the game wrote it, with what the rules did to it.
-- `MapGameMarker(MarkerIcon Type, MarkerIcon ShownAs, MapGameMarkerVisibility Visibility, WorldPosition Position, uint LocaId)`
-- `DisplayName { get; } -> string` — Its name for players: the game's text of `MapGameMarker.LocaId`, else its type's (`MapGameMarker.TypeDisplayName`).
-- `DisplayNameSource { get; } -> DisplayNameSource` — Where `MapGameMarker.DisplayName` comes from.
-- `LocaId { get; init; } -> uint` — The game's text id of its name (0: none); `MapGameMarker.DisplayName` reads it.
+## MapGameMarker `0.2.40` — One of the game's own markers on the world map: the one under the game's mouse cursor in a frame (`MapView.GameMarker`).
+- `DisplayName { get; } -> string` — The marker's name for players, never null or empty: the game's own text of `MapGameMarker.NameTag` in the game's...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `MapGameMarker.DisplayName` came from.
+- `Height { get; } -> double?` — The marker's height (`MapGameMarker.Position`'s y) when the game keeps one, else null (the game keeps 0 for a marker...
+- `Icon { get; } -> MarkerIcon` — Its marker type, the same ids as `Icons` (`MarkerIconInfo.Icon`).
+- `MarkerId { get; } -> uint` — The game's id of the marker (a hash the game keeps with it; 0 for some).
+- `NameTag { get; } -> uint` — The game's text tag of the marker's name, or 0 when the entry names none.
+- `Position { get; } -> WorldPosition` — Where the game keeps the marker, metres, with its height (`WorldPosition.Y`; 0 where the game keeps none: see...
+
+## MapGameMarkerAction `upcoming` — What a `MapGameMarkerRule` does.
+enum: Hide, Show, Retype
+
+## MapGameMarkerRow `upcoming` — One of the game's own markers on its map at the last client step, as the game wrote it, with what the rules did to it.
+- `MapGameMarkerRow(MarkerIcon Type, MarkerIcon ShownAs, MapGameMarkerVisibility Visibility, WorldPosition Position, uint LocaId)`
+- `DisplayName { get; } -> string` — Its name for players: the game's text of `MapGameMarkerRow.LocaId`, else its type's...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `MapGameMarkerRow.DisplayName` comes from.
+- `LocaId { get; init; } -> uint` — The game's text id of its name (0: none); `MapGameMarkerRow.DisplayName` reads it.
 - `Position { get; init; } -> WorldPosition` — Where it is.
 - `Removed { get; init; } -> bool` — A rule took it off the map (`MapGameMarkerAction.Hide`, or a hidden marker no `MapGameMarkerAction.Show` rule keeps).
-- `Retyped { get; init; } -> bool` — A `MapGameMarkerAction.Retype` rule draws it as `MapGameMarker.ShownAs`.
-- `ShownAs { get; init; } -> MarkerIcon` — The type it is drawn as (`MapGameMarker.Type` unless `MapGameMarker.Retyped`; `MarkerIcon.None` when...
+- `Retyped { get; init; } -> bool` — A `MapGameMarkerAction.Retype` rule draws it as `MapGameMarkerRow.ShownAs`.
+- `ShownAs { get; init; } -> MarkerIcon` — The type it is drawn as (`MapGameMarkerRow.Type` unless `MapGameMarkerRow.Retyped`; `MarkerIcon.None` when...
 - `ShownByRule { get; init; } -> bool` — A hidden marker a `MapGameMarkerAction.Show` rule draws.
 - `Type { get; init; } -> MarkerIcon` — The type the game wrote.
 - `TypeDisplayName { get; } -> string` — The name of its type ("Well Plant"): the game's text where it has one, else made from its icon's name.
 - `Visibility { get; init; } -> MapGameMarkerVisibility` — The game's visibility of it.
-
-## MapGameMarkerAction `upcoming` — What a `MapGameMarkerRule` does.
-enum: Hide, Show, Retype
 
 ## MapGameMarkerRule `upcoming` — A rule for one type of the game's own map markers: `MapGameMarkerRule.Hide`, `MapGameMarkerRule.Show` or `MapGameMarkerRule.Retype`.
 - `Action { get; } -> MapGameMarkerAction` — What it does.
@@ -172,7 +183,7 @@ enum: Hide, Show, Retype
 - `static Available { get; } -> bool` — `MapGameMarkers.Current` works here (capability `markers.game_rows`); the running build's visibility bytes are...
 - `static CanShowHidden { get; } -> bool` — `MapGameMarkerAction.Show` rules draw the hidden markers here (capability `markers.game_hidden`).
 - `static ClearRules() -> void` — Drops this mod's rules: the game's own markers come back at the next client step.
-- `static Current { get; } -> IReadOnlyList<MapGameMarker>` — The game's own markers on the map list at the last client step, as the game wrote them, with what the rules did...
+- `static Current { get; } -> IReadOnlyList<MapGameMarkerRow>` — The game's own markers on the map list at the last client step, as the game wrote them, with what the rules did...
 - `const MaxRules = 256 -> int` — The most rules one mod may set.
 - `static RulesAvailable { get; } -> bool` — Nonempty `MapGameMarkers.SetRules` works here: the rows, their per-build visibility translation, the shared...
 - `static RulesUnavailableReason { get; } -> string` — Why nonempty rules (including Retype) are refused here, or "" when available.
@@ -209,7 +220,7 @@ enum: Kiln
 - `Icon { get; init; } -> MarkerIcon` — Its map icon.
 - `Id { get; init; } -> string` — The marker's id (`MarkerSpec.Id`), unique within `Owner`.
 - `IsOwnedBy(string modId) -> bool` — The marker belongs to the mod `modId`.
-- `Kind { get; init; } -> MapMarkerKind` — What kind of marker it is (Kiln markers only so far; the game's own markers may follow).
+- `Kind { get; init; } -> MapMarkerKind` — What kind of marker it is (Kiln markers only: the game's own marker under the cursor is `MapView.GameMarker`, since...
 - `Owner { get; init; } -> string` — The id of the mod the marker belongs to (its namespace in Kiln.Markers: the mod that set it on this client, or the...
 - `Position { get; init; } -> WorldPosition` — Where the map shows it (a marker that follows an entity: where it was at the click).
 - `Source { get; init; } -> MarkerSource` — Set on this client (`MarkerSource.Local`) or sent by the server (`MarkerSource.Received`).
@@ -324,6 +335,7 @@ enum: None, Standalone, MenuTab
 - `ClientSize { get; } -> Vector2` — The game window's client size the pixels are of.
 - `Frame { get; } -> ulong` — The game UI frame this view is of (it counts up while the game runs).
 - `GameCursor { get; } -> WorldPosition?` — The world position under the game's own mouse cursor as the game kept it that frame, or null (a controller drives...
+- `GameMarker { get; } -> MapGameMarker?` `0.2.40` — The game's own map marker under the game's mouse cursor in that frame (the one its hover card names), or null: no...
 - `HasVisibleFrame { get; } -> bool` — `MapView.Visible` is the map's own frame (feature `map.view.clip`).
 - `InMenuTab { get; } -> bool` — The map is the in-game menu's map tab (true) or the map screen M opens (false).
 - `IsOnMap(Vector2 pixel) -> bool` — `pixel` shows the map: inside `MapView.Visible` and inside the world.
