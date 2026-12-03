@@ -839,6 +839,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.markers.lab | unavailable | `kiln.markers.lab` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.markers.map | unavailable | `kiln.markers.map` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.mod-values | unavailable | `kiln.mod-values` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.net.holds | unavailable | `kiln.net.holds` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.npcai | unavailable | `kiln.npcai` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.pacing | unavailable | `kiln.pacing` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.pets | unavailable | `kiln.pets` | no fake: the service finds no native table, so its own Available is false and its row says offline |
@@ -854,6 +855,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.registry.declared | unavailable | `kiln.registry.declared` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.registry.live | unavailable | `kiln.registry.live` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.rules | unavailable | `kiln.rules` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.rules.base_count | unavailable | `kiln.rules.base_count` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.screen | unavailable | `kiln.screen` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.settings | unavailable | `kiln.settings` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.skills | unavailable | `kiln.skills` | no fake: the service finds no native table, so its own Available is false and its row says offline |
