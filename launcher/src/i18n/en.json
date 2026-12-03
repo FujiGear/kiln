@@ -666,6 +666,11 @@
       "ago": "{dur} ago"
     },
     "map": {
+      "labelSize": "Label text size",
+      "iconSize": "Icon size",
+      "labelFont": "Label font",
+      "size": {"s": "Small", "m": "Medium", "l": "Large", "xl": "Extra large"},
+      "font": {"original": "Original", "sans": "Sans", "system": "System"},
       "chestGold": "Gold chest",
       "chestSilver": "Silver chest",
       "chestWood": "Wooden chest",

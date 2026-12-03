@@ -27,6 +27,7 @@ import { BoxEditor, ZoneShapeTiles, useZoneShapes, type ZoneShapeName } from "..
 import { boxFromRadius, boxText, okSize, type BoxSize, type Plan } from "./zonebox";
 import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOverlay, type AltarGroup, type AltarShape, type AltarsResult, type MapBox } from "./altars";
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
+import { SIZE_SCALE, loadReadability, saveReadability, type MapFont, type MapReadability, type MapSize } from "./readability";
 import "./map.css";
 
 /** The map art's base URL (read when used: the host may set it after this module loaded). */
@@ -176,6 +177,10 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const hist = useHistory(id);
   const players = useMemo(() => (st.state?.players ?? []).filter((p) => p.pos), [st.state]);
   const [ui, setUiState] = useState<MapUi>(loadUi);
+  const [readability, setReadability] = useState(loadReadability);
+  const readabilityRef = useRef(readability);
+  readabilityRef.current = readability;
+  const changeReadability = (value: MapReadability) => { setReadability(value); saveReadability(value); };
   const uiRef = useRef(ui);
   uiRef.current = ui;
   const setUi = useCallback((p: Partial<MapUi>) => setUiState((u) => ({ ...u, ...p })), []);
@@ -273,7 +278,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       view: (v) => setUi({ view: v }),
       stopFollow: () => { setUi({ follow: null }); },
       error: (m) => toastError({ message: m }),
-    }, { look: uiRef.current.look, view: uiRef.current.view, relief: assets });
+    }, { look: uiRef.current.look, view: uiRef.current.view, relief: assets, readability: readabilityRef.current });
     eng.current = e;
     const ro = new ResizeObserver(() => { e.map.invalidateSize(); e.game?.redraw(); });
     ro.observe(box.current);
@@ -308,6 +313,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   useEffect(() => { if (D && ui.vis) eng.current?.applyMarkers(ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv); }, [D, ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv]);
   useEffect(() => { if (F) eng.current?.setFinders(ui.finders, ui.surfaceOnly); }, [F, ui.finders, ui.surfaceOnly, ui.chestLv]);
   useEffect(() => { eng.current?.setLook(ui.look); }, [ui.look]);
+  useEffect(() => { eng.current?.setReadability(readability); }, [readability, assets]);
   // the team colour on a player's dot is Kilnwarden's (catalog.ts "protect")
   useEffect(() => { eng.current?.setPlayers(protectOn ? players : players.map((p) => (p.team ? { ...p, team: undefined } : p))); }, [players, assets, protectOn]);
   useEffect(() => { if (eng.current) eng.current.follow = ui.follow; }, [ui.follow, assets]);
@@ -633,7 +639,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           {([["layers", t("admin.map.tabMarkers")], ["find", t("admin.map.tabFind")], ["live", t("admin.map.tabLive")]] as const).map(([k, l]) => <button key={k} role="tab" className={ui.tab === k ? "on" : ""} onClick={() => setUi({ tab: k })}>{l}</button>)}
         </div>
         <div className="ka-map-panel" onClick={() => setResultsOpen(false)}>
-          {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} /> : null}
+          {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
           {ui.tab === "find" ? <FindPanel F={F} missing={findMissing} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
             <LivePanel players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints} graves={hist.graves} zones={zones.data ?? []} zoneKinds={zoneKinds} ui={ui} setUi={setUi}
@@ -826,12 +832,32 @@ function RadiusForm({ initial, onSave, onCancel, onRadius }: { initial: number; 
   );
 }
 
-function LayersPanel({ D, ui, setUi, assets, noArt, lang, onLang }: {
+/** Visual samples: local fonts and the map's built-in altar flame (even without art). Choice supplies arrow keys. */
+function ReadabilityControls({ value, onChange }: { value: MapReadability; onChange: (value: MapReadability) => void }) {
+  const t = useT();
+  const sizes = ["s", "m", "l", "xl"] as const;
+  return (
+    <div className="ka-map-look ka-map-readability">
+      <div>{t("admin.map.labelSize")}</div>
+      <Choice aria-label={t("admin.map.labelSize")} value={value.labelSize} onChange={(v) => onChange({ ...value, labelSize: v as MapSize })}
+        options={sizes.map((s) => ({ value: s, label: <span aria-label={t(`admin.map.size.${s}`)} className="ka-map-size-sample"><span aria-hidden style={{ fontSize: 15 * SIZE_SCALE[s] }}>Aa</span><small aria-hidden>{t(`admin.map.size.${s}`)}</small></span> }))} />
+      <div>{t("admin.map.iconSize")}</div>
+      <Choice aria-label={t("admin.map.iconSize")} value={value.iconSize} onChange={(v) => onChange({ ...value, iconSize: v as MapSize })}
+        options={sizes.map((s) => ({ value: s, label: <span aria-label={t(`admin.map.size.${s}`)} className="ka-map-size-sample"><svg className="ka-map-icon-sample" viewBox="0 0 24 24" aria-hidden style={{ width: 20 * SIZE_SCALE[s], height: 20 * SIZE_SCALE[s] }}><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-3 0-6 0-8z" /></svg><small aria-hidden>{t(`admin.map.size.${s}`)}</small></span> }))} />
+      <div>{t("admin.map.labelFont")}</div>
+      <Choice aria-label={t("admin.map.labelFont")} value={value.font} onChange={(v) => onChange({ ...value, font: v as MapFont })}
+        options={(["original", "sans", "system"] as const).map((font) => ({ value: font, label: <span className={`ka-map-font-${font}`}>{t(`admin.map.font.${font}`)}</span> }))} />
+    </div>
+  );
+}
+
+function LayersPanel({ D, ui, setUi, assets, noArt, lang, onLang, readability, onReadability }: {
   D: MarkerData | null; ui: MapUi; setUi: (p: Partial<MapUi>) => void; assets: boolean | null; noArt?: ReactNode; lang: string | null; onLang: (code: string) => void;
+  readability: MapReadability; onReadability: (value: MapReadability) => void;
 }) {
   const t = useT();
   // without map art: the host's line (AdminHost.useMapNoArt), else the launcher's
-  if (assets === false) return <p className="ka-map-muted">{noArt ?? t("admin.map.noMapData")}</p>;
+  if (assets === false) return <><p className="ka-map-muted">{noArt ?? t("admin.map.noMapData")}</p><ReadabilityControls value={readability} onChange={onReadability} /></>;
   if (!D || !ui.vis) return <p className="ka-map-muted">{t("admin.map.loadingMarkers")}</p>;
   const vis = ui.vis;
   const groups: { name: string; cats: MarkerData["cats"] }[] = [];
@@ -870,6 +896,7 @@ function LayersPanel({ D, ui, setUi, assets, noArt, lang, onLang }: {
       })}
       <section className="ka-map-group ka-map-look">
         <h3><span>{t("admin.map.mapLook")}</span></h3>
+        <ReadabilityControls value={readability} onChange={onReadability} />
         {/* a segmented choice, not in a <label>: a label would click its first segment */}
         <div className="ka-map-inline">{t("admin.map.contourEvery")} <Choice aria-label={t("admin.map.contourEvery")} value={String(ui.look.spacing)} onChange={(v) => look({ spacing: +v })}
           options={[4, 8, 16, 32].map((v) => ({ value: String(v), label: t("admin.map.metres", { n: v }) }))} /></div>

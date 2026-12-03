@@ -497,6 +497,11 @@
       "ago": "vor {dur}"
     },
     "map": {
+      "labelSize": "Beschriftungsgröße",
+      "iconSize": "Symbolgröße",
+      "labelFont": "Schriftart",
+      "size": {"s": "Klein", "m": "Mittel", "l": "Groß", "xl": "Sehr groß"},
+      "font": {"original": "Original", "sans": "Sans", "system": "System"},
       "chestGold": "Goldtruhe",
       "chestSilver": "Silbertruhe",
       "chestWood": "Holztruhe",

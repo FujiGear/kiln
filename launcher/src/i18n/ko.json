@@ -495,6 +495,11 @@
       "ago": "{dur} 전"
     },
     "map": {
+      "labelSize": "이름 글자 크기",
+      "iconSize": "아이콘 크기",
+      "labelFont": "이름 글꼴",
+      "size": {"s": "작게", "m": "보통", "l": "크게", "xl": "아주 크게"},
+      "font": {"original": "기본", "sans": "산세리프", "system": "시스템"},
       "chestGold": "금 상자",
       "chestSilver": "은 상자",
       "chestWood": "나무 상자",
