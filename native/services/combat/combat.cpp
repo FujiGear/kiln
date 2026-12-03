@@ -152,6 +152,7 @@ std::vector<uint32_t> g_vg_bodies;        // tick: the villagers with a body the
 std::mutex g_vg_mu;                         // the backstop's skipped deaths, to put back to 1 in Pre
 std::vector<uint32_t> g_vg_skipped;         // g_vg_mu
 std::string g_vg_detail;                    // tick: why not armed / no backstop
+std::string g_vg_off;                       // why the guard is off (written before the game runs, read-only after)
 std::atomic<uint64_t> c_vg_drop_on{0}, c_vg_drop_by{0}, c_vg_clamped{0}, c_vg_floors{0}, c_vg_backstops{0};
 
 // ---- listener ----
@@ -2775,7 +2776,7 @@ KilnResult KILN_CALL vg_status(KilnVillagerGuardStatus* out) {
     out->records = static_cast<uint32_t>(g_vg.size());
     out->dropped_on = c_vg_drop_on.load(), out->dropped_by = c_vg_drop_by.load(), out->clamped = c_vg_clamped.load();
     out->floors = c_vg_floors.load(), out->backstops = c_vg_backstops.load(), out->downed_lost = g_vg.lost();
-    const std::string detail = g_vg_on.load() ? (on_tick() ? g_vg_detail : std::string()) : "the hit hook or the health functions did not resolve on this build";
+    const std::string detail = g_vg_on.load() ? (on_tick() ? g_vg_detail : std::string()) : g_vg_off;
     std::snprintf(out->detail, sizeof out->detail, "%s", detail.c_str());
     return KILN_OK;
 }
@@ -2892,6 +2893,18 @@ bool install_hooks() {
     return true;
 }
 
+// Row combat.villager_guard (kiln.content makes villager combat bodies only while it is on: its boot prepare reads it,
+// after every on_ready).
+void report_vg_row() {
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, std::strlen(KILN_CAPS_SERVICE)}, 1));
+    if (!caps || !caps->report) return;
+    static const char kRow[] = "combat.villager_guard";
+    const bool on = g_vg_on.load();
+    const std::string text = on ? "lethal hits on villagers with a combat body leave 1 health" : g_vg_off;
+    caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, on ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                 on ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{text.data(), text.size()});
+}
+
 // ============================================================================ reflected layouts (on_ready) =======
 // Since 0.2.0-dev.32.14: what kiln.combat writes or tests that the build's reflection (kiln.types) describes is read
 // here, once, before the game runs (on_ready precedes the game's entry point): Kiln's WorldTransform view, the two
@@ -2921,6 +2934,15 @@ void resolve_reflected() {
 }
 
 void KILN_CALL on_ready(void*) {
+    // the factions the shelter's and the villager guard's rules compare (factions.h), by name from the build's reflection,
+    // before either reads them (since 0.2.0-dev.32.14); a missing name turns off the shelter (its on_ready) and the guard
+    kc::game_factions() = read_factions(kiln::game_enum::types(g_api));
+    if (g_vg_on.load() && !kc::game_factions().players_known()) {
+        g_vg_on.store(false);
+        g_vg_off = "the villager death guard cannot tell the players' side: " + factions_missing(kc::game_factions(), true);
+        LOGW("villager guard: off (%s): kiln.content makes no villager combat body", g_vg_off.c_str());
+        report_vg_row();
+    }
     kc::speed::on_ready();
     kc::hostility::on_ready();
     kc::shelter::on_ready();
@@ -3013,14 +3035,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kc::hostility::boot(api, owner);  // kiln.combat.hostility (player against player): attaches only once a pair is hostile
     // the villager guard: on with the hit hook and the health functions; kiln.content makes no villager combat body without it
     g_vg_on.store(g_hits_ok && g_health_ok);
-    if (const auto* caps = static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, std::strlen(KILN_CAPS_SERVICE)}, 1)); caps && caps->report) {
-        static const char kRow[] = "combat.villager_guard";
-        const std::string text = g_vg_on.load() ? "lethal hits on villagers with a combat body leave 1 health"
-                                                : std::string("the villager death guard needs the hit hook and the health functions: ") +
-                                                      (!g_health_ok ? "combat.health" : "combat.hits") + " did not resolve on this build";
-        caps->report(owner, KilnStr{kRow, sizeof kRow - 1}, g_vg_on.load() ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
-                     g_vg_on.load() ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{text.data(), text.size()});
-    }
+    if (!g_vg_on.load())
+        g_vg_off = std::string("the villager death guard needs the hit hook and the health functions: ") +
+                   (!g_health_ok ? "combat.health" : "combat.hits") + " did not resolve on this build";
+    report_vg_row();  // again at on_ready when the build lacks a faction the guard compares (factions.h)
     api->register_service(owner, KilnStr{KILN_VILLAGER_GUARD_SERVICE, std::strlen(KILN_VILLAGER_GUARD_SERVICE)}, &kGuardTable);
     // the shelter (kiln.combat.shelter, row combat.shelter): the villager guard's civilian path for players, on the same hook
     kc::shelter::boot(api, owner, g_hits_ok);

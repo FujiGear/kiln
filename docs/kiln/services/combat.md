@@ -45,6 +45,19 @@ The hit hooks, events and every other feature stay on in each case. kiln.log nam
 matches; HitEventFlags KillingBlow 0x2000, Healing 0x4000, ForceInterrupt 0x800000; damage record transforms on (+0x8,
 +0x108)` on every supported build). Host test: `tests/reflected_test.cpp`.
 
+The numbers the shelter, the villager death guard and action speed compare are read the same way, by name, at
+`on_ready`:
+
+| What | Reflection | Without it |
+|---|---|---|
+| The players' side | `keen::FactionType` `Player`, `AutomatedPlayer`, `PlayerAlly` | the villager death guard is off: `combat.villager_guard` names the missing ones (so kiln.content makes no villager combat body); the shelter is off too |
+| Traps and hazards | `keen::FactionType` `Environment`, `HitAll`, `HitOthers` | the shelter is off: `combat.shelter` says `the shelter is off: keen::FactionType has no ...`, and `Combat.Shelter` throws with that reason |
+| Action speed's routes | `keen::actor::ActionSequenceTrigger` `Primary`, `Primary_Tap`, `Primary_Hold`, `Heavy`, `Tool`, `SpecialAbility`, `ExternalAbortAndOverride`; `keen::ranged_weapon::WeaponType` `Bow` | only the actions a missing name routes keep the game's timing (no `Heavy`: heavy swings; no `Bow`: the bow's draw, shot and durations); the status detail names them |
+| kiln.log's trigger names | every `keen::actor::ActionSequenceTrigger` name | the census line says `trigger N` |
+
+The hit hooks and every other feature stay on. Host tests: `tests/shelter_test.cpp`, `tests/guard_test.cpp`,
+`tests/shelter_ready_test.cpp` (`no-factions`), `tests/speed_test.cpp`.
+
 ## Managed (mods)
 
 Reference `managed/services/Kiln.Combat/Kiln.Combat.csproj` with `Private="false" ExcludeAssets="runtime"`. All calls

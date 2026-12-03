@@ -65,7 +65,8 @@ using namespace kc::shelter;
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
-bool g_hits = false;  // the hit hook is in (combat.hits): set once at boot
+bool g_hits = false;  // the hit hook is in (combat.hits): set once at boot; off again at on_ready without the factions
+std::string g_off;    // why the shelter is off while the hit hook is in (on_ready: keen::FactionType names missing)
 Holds g_holds;
 
 const KilnWorldApi* g_world = nullptr;
@@ -158,7 +159,7 @@ void report_row() {
         std::lock_guard l(g_detail_mu);
         buffs = g_buffs_why;
     }
-    const std::string text = row_text(g_hits, g_aggro.load(), why, buffs);
+    const std::string text = row_text(g_hits, g_aggro.load(), why, buffs, g_off);
     static const char kRow[] = "combat.shelter";
     g_caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, g_hits ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
                    g_hits ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{text.data(), text.size()});
@@ -504,7 +505,7 @@ KilnResult KILN_CALL t_status(KilnShelterStatus* out) {
     out->dropped_hits = c_hits.load(), out->cleared_slots = c_slots.load(), out->dropped_targets = c_targets.load();
     out->kept_targets = c_kept.load(), out->ended = c_ended.load(), out->dropped_buffs = c_buffs.load();
     std::string detail;
-    if (!g_hits) detail = row_text(false, 0, "");
+    if (!g_hits) detail = row_text(false, 0, "", "", g_off);
     else {
         std::lock_guard l(g_detail_mu);
         out->buffs = g_buffs_why.empty() ? 1u : 0u;
@@ -536,6 +537,14 @@ void on_ready() {
     if (!target_api()) LOGW("kiln.internal.world.aitarget is not here: no enemy's aggro is cleared (hits and buffs still are)");
     g_types = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), 1));
     if (g_types && g_types->header.size < offsetof(KilnTypesApi, type_field) + sizeof(void*)) g_types = nullptr;
+    // the factions every rule compares (combat.cpp read them from kiln.types before this, since 0.2.0-dev.32.14): without
+    // one, no rule could tell an enemy from the players' side, so the shelter takes no hold (the row says which)
+    if (g_hits && !factions_known()) {
+        g_hits = false;
+        g_off = factions_missing(game_factions());
+        LOGW("off: %s: no shelter hold is taken", g_off.c_str());
+        report_row();
+    }
     // buffs: the sigdb feature with the layout the attachment reads by, kiln.abilities' attachments, and the reflected
     // ImpactHierarchy root
     {

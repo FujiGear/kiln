@@ -48,6 +48,16 @@
             "speed/seq.time",
             "speed/graph.server_actor"
           ],
+          "enums": [
+            "keen::actor::ActionSequenceTrigger.Primary",
+            "keen::actor::ActionSequenceTrigger.Primary_Tap",
+            "keen::actor::ActionSequenceTrigger.Primary_Hold",
+            "keen::actor::ActionSequenceTrigger.Heavy",
+            "keen::actor::ActionSequenceTrigger.Tool",
+            "keen::actor::ActionSequenceTrigger.SpecialAbility",
+            "keen::actor::ActionSequenceTrigger.ExternalAbortAndOverride",
+            "keen::ranged_weapon::WeaponType.Bow"
+          ],
           "literals": [
             "native/services/combat/action_speed.cpp:614-615 seq.time must be 0x180; seq.modrm a [reg+disp32] form of rsi/rdi"
           ],
@@ -61,7 +71,8 @@
         "native/services/combat/action_speed.cpp:607-621",
         "native/services/combat/action_speed.cpp:318-338"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.14 the routes' trigger and weapon type numbers come from kiln.types by name (action_speed.cpp on_ready): a missing name leaves only the actions it names at the game's timing, with a note in the status"
     },
     "combat.action_speed.client": {
       "kind": "sigdb-feature",
@@ -230,6 +241,9 @@
           "constants": [
             "speed/bow.params"
           ],
+          "enums": [
+            "keen::ranged_weapon::WeaponType.Bow"
+          ],
           "at": "native/services/combat/action_speed.cpp:332"
         }
       ],
@@ -240,7 +254,8 @@
         "native/services/combat/action_speed.cpp:631-637",
         "native/services/combat/action_speed.cpp:332"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.14 Bow comes from kiln.types by name (action_speed.cpp on_ready): without it the bow keeps the game's durations"
     },
     "combat.deaths": {
       "kind": "sigdb-feature",
@@ -665,6 +680,14 @@
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
           ],
+          "enums": [
+            "keen::FactionType.Player",
+            "keen::FactionType.AutomatedPlayer",
+            "keen::FactionType.PlayerAlly",
+            "keen::FactionType.Environment",
+            "keen::FactionType.HitAll",
+            "keen::FactionType.HitOthers"
+          ],
           "at": "native/services/combat/shelter.cpp:1-20"
         }
       ],
@@ -676,7 +699,7 @@
         "native/services/combat/shelter.cpp:155-165"
       ],
       "confidence": "checked",
-      "note": "the row says available with the hit path; aggro and buffs are parts its text names"
+      "note": "the row says available with the hit path; aggro and buffs are parts its text names; since 0.2.0-dev.32.14 the factions its rules compare come from kiln.types by name (combat.cpp on_ready): without one the shelter is off at on_ready with the names in its text and takes no hold"
     },
     "combat.shelter.buffs": {
       "kind": "sigdb-feature",
@@ -750,6 +773,11 @@
           "constants": [
             "combat/hit.health_change"
           ],
+          "enums": [
+            "keen::FactionType.Player",
+            "keen::FactionType.AutomatedPlayer",
+            "keen::FactionType.PlayerAlly"
+          ],
           "literals": [
             "native/services/combat/combat.cpp:2412-2414 hit record size 0x150, kind +0x144, flags +0x98, health change +0xBC (the captures must equal these)"
           ],
@@ -763,7 +791,8 @@
         "native/services/combat/combat.cpp:2563-2572",
         "native/services/content/villagercombat.hpp:38"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.14 the players' side factions come from kiln.types by name (combat.cpp on_ready): without one the guard is off and its row is reported again before kiln.content's boot prepare reads it"
     },
     "kiln.combat": {
       "kind": "service",

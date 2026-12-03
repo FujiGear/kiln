@@ -23,13 +23,15 @@
 #include <unordered_map>
 #include <vector>
 
+#include "factions.h"
+
 namespace kc::vguard {
 
 constexpr uint8_t kCivilian = 0, kFighting = 1, kDowned = 2;  // KILN_VILLAGER_*
 constexpr uint32_t kTargetable = 1u;                            // KILN_VILLAGER_TARGETABLE
-// keen::FactionType of the players' side (kiln.creatures' catalog order)
-constexpr uint8_t kFactionPlayer = 7, kFactionAutomatedPlayer = 8, kFactionPlayerAlly = 11;
-inline bool player_side(uint8_t f) { return f == kFactionPlayer || f == kFactionAutomatedPlayer || f == kFactionPlayerAlly; }
+// keen::FactionType of the players' side: since 0.2.0-dev.32.14 the build's numbers by name (factions.h
+// game_factions()). On a build without one of the names the guard is off (combat.cpp) and this matches nothing.
+inline bool player_side(uint8_t f) { return game_factions().player_side(f); }
 inline bool player_id(uint32_t e) { return e >= 1 && e <= 1023; }
 
 // What the hook knows about one entity hit.

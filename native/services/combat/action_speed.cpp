@@ -34,6 +34,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -484,6 +485,54 @@ bool enum_value(const char* type, const char* name, int64_t* out) {
         if (g_types->type_enum(t, i, &n, &v) == KILN_OK && std::string_view(n.ptr, n.len) == name) return *out = v, true;
     }
     return false;
+}
+
+void note(const char* what);  // below
+
+// The routes' trigger and weapon type numbers and kiln.log's trigger names, by name from the game's reflection (on_ready,
+// g_mu held; since 0.2.0-dev.32.14). A name the build lacks leaves its route at the game's timing, with a note.
+void read_routes() {
+    static const char kTrigger[] = "keen::actor::ActionSequenceTrigger";
+    constexpr int64_t kU16 = std::numeric_limits<uint16_t>::max(), kU8 = std::numeric_limits<uint8_t>::max();
+    struct Want {
+        const char* type;
+        const char* name;
+        int32_t* out;
+        int64_t max;  // the width the game stores it in: ActionSequence's u16 trigger, WeaponParameters' u8 type
+    };
+    kc::speed::Routes& r = g_layout.routes;
+    const Want want[] = {{kTrigger, "Primary", &r.primary, kU16},
+                         {kTrigger, "Primary_Tap", &r.primary_tap, kU16},
+                         {kTrigger, "Primary_Hold", &r.primary_hold, kU16},
+                         {kTrigger, "Heavy", &r.heavy, kU16},
+                         {kTrigger, "Tool", &r.tool, kU16},
+                         {kTrigger, "SpecialAbility", &r.special_ability, kU16},
+                         {kTrigger, "ExternalAbortAndOverride", &r.external_override, kU16},
+                         {"keen::ranged_weapon::WeaponType", "Bow", &r.bow, kU8}};
+    std::string missing;
+    for (const Want& w : want) {
+        int64_t v = -1;
+        *w.out = enum_value(w.type, w.name, &v) && v >= 0 && v <= w.max ? static_cast<int32_t>(v) : -1;
+        if (*w.out < 0) missing += std::string(missing.empty() ? "" : ", ") + w.name;
+    }
+    if (!g_types || !g_types->type_by_name)
+        note("kiln.types is not here: every action keeps the game's timing (the routes' numbers come from it)");
+    else if (!missing.empty())
+        note(("the game's reflection has no " + missing + " (kiln.types): the actions they name keep the game's timing").c_str());
+    // the names for kiln.log's census line
+    auto& names = kc::speed::trigger_names();
+    names.clear();
+    KilnTypeInfo info{};
+    const KilnType* t = g_types && g_types->type_by_name ? g_types->type_by_name(KilnStr{kTrigger, sizeof kTrigger - 1}) : nullptr;
+    if (!t || !type_of(kTrigger, &info) || info.kind != KILN_TYPE_ENUM) return;
+    for (uint32_t i = 0; i < info.field_count; ++i) {
+        KilnStr n{};
+        int64_t v = 0;
+        // the census counts numbers below its last bucket by name (Counters::kTriggers)
+        if (g_types->type_enum(t, i, &n, &v) != KILN_OK || !n.ptr || v < 0 || v >= kc::speed::Counters::kTriggers) continue;
+        if (names.size() <= static_cast<size_t>(v)) names.resize(static_cast<size_t>(v) + 1);
+        names[static_cast<size_t>(v)].assign(n.ptr, n.len);
+    }
 }
 
 // Every offset, size, hash and number the read needs, by name from the game's reflection (once).
@@ -943,6 +992,7 @@ void on_ready() {
     }
     g_layout.seq_trigger = trig;
     g_layout.seq_item = item;
+    read_routes();
     // the sampler's layouts against the game's reflection, where it is: any difference switches the sampler off
     if (g_sampler_parts) {
         struct Field { const char* type; const char* path; int64_t want; };

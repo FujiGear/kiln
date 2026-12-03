@@ -22,6 +22,32 @@
 
 using namespace kc::speed;
 
+// keen::actor::ActionSequenceTrigger and keen::ranged_weapon::WeaponType as all 7 builds reflect them (26430625 ..
+// 27093864, 26430253 .. 27094742). Since 0.2.0-dev.32.14 the DLL reads them by name at on_ready (action_speed.cpp); the
+// host test pins the reflected numbers here.
+enum : uint16_t {
+    kPrimary = 1, kPrimaryTap = 2, kPrimaryHold = 3, kHeavy = 4, kSecondary = 5, kToolTrigger = 6, kSpecialAbility = 15,
+    kExternalOverride = 24
+};
+constexpr uint8_t kWeaponBow = 0;
+constexpr int kRangedUnknown = -1;  // RangedTypes: never seen
+
+static Routes reflected_routes() {
+    Routes r;
+    r.primary = kPrimary, r.primary_tap = kPrimaryTap, r.primary_hold = kPrimaryHold, r.heavy = kHeavy;
+    r.tool = kToolTrigger, r.special_ability = kSpecialAbility, r.external_override = kExternalOverride, r.bow = kWeaponBow;
+    return r;
+}
+static const Routes kRoutes = reflected_routes();
+
+// The names the DLL reads from the same enum, for kiln.log (trigger_names()).
+static void reflected_trigger_names() {
+    trigger_names() = {"Invalid", "Primary", "Primary_Tap", "Primary_Hold", "Heavy", "Secondary", "Tool", "Evade", "Block",
+                       "Parry", "Jump", "Glider", "Interact", "InteractHold", "Dismantle", "SpecialAbility", "DropItem",
+                       "Sneak", "Sit", "Climb", "HitReaction", "Respawn", "ExternalTrigger", "Parried",
+                       "ExternalAbortAndOverride", "Death", "ParriedOverride"};
+}
+
 static int g_fail = 0;
 #define CHECK(cond)                                                          \
     do {                                                                     \
@@ -89,27 +115,55 @@ static void routes() {
     CHECK(item_kind_of(3, kPide | kFuel) == kNone && item_kind_of(3, kPide | kFuel | kSalvage) == kNone);
     CHECK(item_kind_of(3, kPide) == kNone);  // gear alone is not enough
     // melee: light (Primary, tap, hold) and heavy; not block, parry, evade, secondary
-    for (uint16_t t : {kPrimary, kPrimaryTap, kPrimaryHold, kHeavy}) CHECK(classify(t, KILN_ACTION_MELEE, kRangedUnknown) == KILN_ACTION_MELEE);
-    for (uint16_t t : {0, 5, 7, 8, 9, 10, 12, 20}) CHECK(classify(t, KILN_ACTION_MELEE, kRangedUnknown) == kNone);
+    for (uint16_t t : {kPrimary, kPrimaryTap, kPrimaryHold, kHeavy}) CHECK(classify(t, KILN_ACTION_MELEE, kRangedUnknown, kRoutes) == KILN_ACTION_MELEE);
+    for (uint16_t t : {0, 5, 7, 8, 9, 10, 12, 20}) CHECK(classify(t, KILN_ACTION_MELEE, kRangedUnknown, kRoutes) == kNone);
     // tools: the attack triggers and the Tool trigger
-    for (uint16_t t : {kPrimary, kHeavy, kToolTrigger}) CHECK(classify(t, KILN_ACTION_TOOL, kRangedUnknown) == KILN_ACTION_TOOL);
-    CHECK(classify(8, KILN_ACTION_TOOL, kRangedUnknown) == kNone);
+    for (uint16_t t : {kPrimary, kHeavy, kToolTrigger}) CHECK(classify(t, KILN_ACTION_TOOL, kRangedUnknown, kRoutes) == KILN_ACTION_TOOL);
+    CHECK(classify(8, KILN_ACTION_TOOL, kRangedUnknown, kRoutes) == kNone);
     // a tool's skill swing (SpecialAbility, 15: the axe's 0x1751FA18, the pickaxe's 0xFF31A3F7, both routed as tools by
     // Combat And Attack Tweaks); a weapon's special stays the game's, as there
-    CHECK(classify(15, KILN_ACTION_TOOL, kRangedUnknown) == KILN_ACTION_TOOL);
-    CHECK(classify(15, KILN_ACTION_MELEE, kRangedUnknown) == kNone && classify(15, KILN_ACTION_BOW, kWeaponBow) == kNone);
+    CHECK(classify(15, KILN_ACTION_TOOL, kRangedUnknown, kRoutes) == KILN_ACTION_TOOL);
+    CHECK(classify(15, KILN_ACTION_MELEE, kRangedUnknown, kRoutes) == kNone && classify(15, KILN_ACTION_BOW, kWeaponBow, kRoutes) == kNone);
     // ranged: a bow only while the actor's ranged weapon is a bow (0); staffs (1) and wands (2) never, unknown never
-    CHECK(classify(kPrimary, KILN_ACTION_BOW, kWeaponBow) == KILN_ACTION_BOW);
-    CHECK(classify(kPrimary, KILN_ACTION_BOW, 1) == kNone && classify(kPrimary, KILN_ACTION_BOW, 2) == kNone);
-    CHECK(classify(kPrimary, KILN_ACTION_BOW, kRangedUnknown) == kNone);
-    CHECK(classify(kHeavy, KILN_ACTION_BOW, kWeaponBow) == kNone && classify(kSecondary, KILN_ACTION_BOW, kWeaponBow) == kNone);
+    CHECK(classify(kPrimary, KILN_ACTION_BOW, kWeaponBow, kRoutes) == KILN_ACTION_BOW);
+    CHECK(classify(kPrimary, KILN_ACTION_BOW, 1, kRoutes) == kNone && classify(kPrimary, KILN_ACTION_BOW, 2, kRoutes) == kNone);
+    CHECK(classify(kPrimary, KILN_ACTION_BOW, kRangedUnknown, kRoutes) == kNone);
+    CHECK(classify(kHeavy, KILN_ACTION_BOW, kWeaponBow, kRoutes) == kNone && classify(kSecondary, KILN_ACTION_BOW, kWeaponBow, kRoutes) == kNone);
     // the shot: server_player_ranged_weapon starts it with ExternalAbortAndOverride (24) and the bow as the used item
     // (S 0xD9414 / C 0x2ED474, docs/re/actionspeed-audit.md); staffs and wands still never, melee and tools never by it
-    CHECK(classify(24, KILN_ACTION_BOW, kWeaponBow) == KILN_ACTION_BOW);
-    CHECK(classify(24, KILN_ACTION_BOW, 1) == kNone && classify(24, KILN_ACTION_BOW, kRangedUnknown) == kNone);
-    CHECK(classify(24, KILN_ACTION_MELEE, kRangedUnknown) == kNone && classify(24, KILN_ACTION_TOOL, kRangedUnknown) == kNone);
+    CHECK(classify(24, KILN_ACTION_BOW, kWeaponBow, kRoutes) == KILN_ACTION_BOW);
+    CHECK(classify(24, KILN_ACTION_BOW, 1, kRoutes) == kNone && classify(24, KILN_ACTION_BOW, kRangedUnknown, kRoutes) == kNone);
+    CHECK(classify(24, KILN_ACTION_MELEE, kRangedUnknown, kRoutes) == kNone && classify(24, KILN_ACTION_TOOL, kRangedUnknown, kRoutes) == kNone);
     // no item kind: the game's timing (eating, interacting, unarmed)
-    CHECK(classify(kPrimary, kNone, kWeaponBow) == kNone);
+    CHECK(classify(kPrimary, kNone, kWeaponBow, kRoutes) == kNone);
+    // since 0.2.0-dev.32.14 the numbers are the build's, by name (Routes): nothing read, or a build without the names,
+    // routes nothing, and every action keeps the game's timing
+    const Routes none;
+    CHECK(!none.complete() && kRoutes.complete());
+    for (int kind : {int(KILN_ACTION_MELEE), int(KILN_ACTION_TOOL), int(KILN_ACTION_BOW)})
+        for (uint16_t t = 0; t < 64; ++t) CHECK(classify(t, kind, kWeaponBow, none) == kNone);
+    // one name lost holds only its own route: without Bow, bows keep the game's timing while swings and tools still scale
+    Routes no_bow = kRoutes;
+    no_bow.bow = -1;
+    CHECK(classify(kPrimary, KILN_ACTION_BOW, kWeaponBow, no_bow) == kNone && classify(24, KILN_ACTION_BOW, kWeaponBow, no_bow) == kNone);
+    CHECK(classify(kPrimary, KILN_ACTION_MELEE, kRangedUnknown, no_bow) == KILN_ACTION_MELEE);
+    CHECK(classify(kToolTrigger, KILN_ACTION_TOOL, kRangedUnknown, no_bow) == KILN_ACTION_TOOL);
+    // ... without Heavy, heavy swings keep the game's timing; light swings and the bow still scale
+    Routes no_heavy = kRoutes;
+    no_heavy.heavy = -1;
+    CHECK(classify(kHeavy, KILN_ACTION_MELEE, kRangedUnknown, no_heavy) == kNone && classify(kHeavy, KILN_ACTION_TOOL, kRangedUnknown, no_heavy) == kNone);
+    CHECK(classify(kPrimary, KILN_ACTION_MELEE, kRangedUnknown, no_heavy) == KILN_ACTION_MELEE);
+    CHECK(classify(kPrimary, KILN_ACTION_BOW, kWeaponBow, no_heavy) == KILN_ACTION_BOW);
+    // a build that renumbers the enums: the routes follow the names, not the old numbers
+    Routes moved = kRoutes;
+    moved.primary = 30, moved.bow = 2;
+    CHECK(classify(30, KILN_ACTION_MELEE, kRangedUnknown, moved) == KILN_ACTION_MELEE && classify(kPrimary, KILN_ACTION_MELEE, kRangedUnknown, moved) == kNone);
+    CHECK(classify(30, KILN_ACTION_BOW, 2, moved) == KILN_ACTION_BOW && classify(30, KILN_ACTION_BOW, kWeaponBow, moved) == kNone);
+    // the ranged type is unknown until the bow site sees it (-1: no WeaponType, which is a byte)
+    RangedTypes seen;
+    CHECK(seen.get(3) == kRangedUnknown && seen.get(1u << 30) == kRangedUnknown);
+    seen.put(3, 0xFF);
+    CHECK(seen.get(3) == 0xFF && classify(kPrimary, KILN_ACTION_BOW, seen.get(3), kRoutes) == kNone);
     // the item list: sorted, deduplicated, bad kinds refused
     ItemKinds items;
     CHECK(!items.ready() && items.kind(42) == kNone);
@@ -165,6 +219,7 @@ struct World {
         L.server_actor = -0x7C;
         L.client_actor = 0x14;
         L.bow_params = 0x1B0;
+        L.routes = kRoutes;
         const KilnActionItemKind list[] = {{0xAA, KILN_ACTION_MELEE, 0, {}}, {0xBB, KILN_ACTION_BOW, 0, {}}, {0xCC, KILN_ACTION_TOOL, 0, {}}};
         items.set(list, 3);
     }
@@ -322,6 +377,7 @@ static void sequence_hook() {
 // What kiln.log reports about the clock (a player's report starts there): the steps scaled per kind, and per trigger and
 // used-item class the player steps the routes left at the game's timing while a rate was set.
 static void census() {
+    reflected_trigger_names();
     World w;
     bool any = false;
     CHECK(w.counters.summary().empty());  // nothing happened yet: no line
@@ -357,6 +413,12 @@ static void census() {
     SeqFrame odd(3, 400, 0x9999);
     seq_clock(odd.r, w.L, w.env(kAuthority, kProgSim), w.counters);
     CHECK(w.counters.summary().find("another trigger with an item Kiln does not classify (last 0x00009999) x1") != std::string::npos);
+    // a number the build's reflection does not name is "trigger N" (since 0.2.0-dev.32.14 the names are the build's)
+    trigger_names().resize(8);
+    CHECK(w.counters.summary().find("trigger 8 with a melee weapon x3") != std::string::npos);
+    trigger_names().clear();
+    CHECK(w.counters.summary().find("trigger 1 with an item Kiln does not classify") != std::string::npos);
+    reflected_trigger_names();
     // the total moves with every counted step (kiln.log writes a line only when it moved)
     const uint64_t before = w.counters.total();
     SeqFrame again(3, kPrimary, 0xAA);
@@ -528,6 +590,16 @@ static void bow_hook() {
     // rax is not the frame's parameter block: another layout, left alone
     fresh(kWeaponBow, C, F);
     CHECK(run(kAuthority, 0, 0x1B8) == std::make_pair(C, F));
+    // a build without WeaponType Bow (kiln.types): the bow keeps the game's durations, its type is still remembered
+    {
+        const Routes keep = w.L.routes;
+        w.L.routes.bow = -1;
+        fresh(kWeaponBow, C, F);
+        CHECK(run(kAuthority) == std::make_pair(C, F) && w.ranged.get(3) == kWeaponBow);
+        w.L.routes = keep;
+        fresh(kWeaponBow, C, F);
+        CHECK(run(kAuthority) == std::make_pair(C / 2, F / 2));  // back: halved again
+    }
     // a draw in progress keeps its durations: rate 1 at the draw's start, 2 halfway through
     {
         World g;

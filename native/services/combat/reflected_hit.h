@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "combat_internal.h"
+#include "factions.h"
 #include "kiln_game_enum.hpp"
 #include "services/kiln_types.h"
 
@@ -122,6 +123,24 @@ inline HitBits hit_bits(const KilnTypesApi* T) {
 // (a heal needs WasHealing, a forced interrupt ForceInterrupt). Other requests do not need the bits they do not set.
 inline bool damage_writable(const DamageLayout& dl, const HitBits& b, bool heal, bool force_interrupt) {
     return dl.ok && (!heal || b.healing) && (!force_interrupt || b.force_interrupt);
+}
+
+// One name of keen::FactionType: its number when it fits the Faction component's byte, else -1.
+inline int32_t faction_value(const KilnTypesApi* T, const char* name) {
+    const int64_t v = kiln::game_enum::value(T, "keen::FactionType", name);
+    return v >= 0 && v <= 255 ? static_cast<int32_t>(v) : -1;
+}
+
+// keen::FactionType's numbers by name (factions.h).
+inline Factions read_factions(const KilnTypesApi* T) {
+    Factions f;
+    f.player = faction_value(T, "Player");
+    f.automated_player = faction_value(T, "AutomatedPlayer");
+    f.player_ally = faction_value(T, "PlayerAlly");
+    f.environment = faction_value(T, "Environment");
+    f.hit_all = faction_value(T, "HitAll");
+    f.hit_others = faction_value(T, "HitOthers");
+    return f;
 }
 
 }  // namespace kc

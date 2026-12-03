@@ -106,6 +106,9 @@ int main() {
             g_shelter = static_cast<const KilnCombatShelterApi*>(table);
         return KILN_OK;
     };
+    // keen::FactionType as all 7 builds reflect it (combat.cpp reads it by name before the shelter's Ready)
+    kc::Factions& f = kc::game_factions();
+    f.player = 7, f.automated_player = 8, f.player_ally = 11, f.environment = 0, f.hit_all = 1, f.hit_others = 9;
     kc::shelter::boot(&api, 1, true);
     kc::shelter::on_ready();
 
