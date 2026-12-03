@@ -111,6 +111,14 @@
           "kiln.content",
           "kiln.gamedata",
           "kiln.assets"
+        ],
+        "enums": [
+          "keen::AttachmentSlot.Root",
+          "keen::AttachmentSlot.Head",
+          "keen::AttachmentSlot.Chest",
+          "keen::AttachmentSlot.FootR",
+          "keen::AttachmentSlot.HandL",
+          "keen::AttachmentSlot.HandR"
         ]
       },
       "writes": [
@@ -126,10 +134,12 @@
       "evidence": [
         "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:28-62",
         "managed/services/Kiln.Blocks/Kinds/KindApply.cs:265-302",
-        "managed/services/Kiln.Blocks/Blocks.Kinds.cs:47"
+        "managed/services/Kiln.Blocks/Blocks.Kinds.cs:47",
+        "managed/services/Kiln.Blocks/ProgramBuilder.cs:115",
+        "managed/services/Kiln.Blocks/ProgramBuilder.cs:141"
       ],
       "confidence": "checked",
-      "note": "managed only; also off where this Kiln cannot revoke a plan's owner (KindApply.RevokeOwner). The game writes are the registering services'."
+      "note": "managed only; also off where this Kiln cannot revoke a plan's owner (KindApply.RevokeOwner). The game writes are the registering services'. Generated attachment-transform programs finish slot bytes through kiln.types at content readiness; an unresolved slot leaves only that program unregistered."
     },
     "blocks.apply.*": {
       "kind": "family",
