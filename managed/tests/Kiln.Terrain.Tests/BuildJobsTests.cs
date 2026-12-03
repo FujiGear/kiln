@@ -140,4 +140,59 @@ public sealed class BuildJobsTests
         Assert.All(kiln.Run(() => Build.Read(box)), v => Assert.Equal(Voxel.Air, v));
         Assert.True(job.Completed.Result.RollbackComplete);
     }
+
+    [Fact]
+    public void Server_stop_settles_pending_jobs_without_deferring_old_world_writes_to_a_new_session()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness();
+        kiln.Step(2); FakeBuildTable.Reset();
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 0 }));
+        var job = kiln.Run(() => Build.StartJob(new CellBox(64, 104, 64, 32, 1, 1), (_, _) => Voxel.Of(3),
+            new BuildOptions { Actor = new EntityId(92007) }));
+        kiln.Step();
+        kiln.Stop();
+        Assert.True(job.Completed.IsCompleted);
+        Assert.True(job.Completed.Result.Canceled);
+        Assert.False(job.Completed.Result.RollbackComplete);
+        Assert.Contains("server", job.Completed.Result.Reason);
+        Assert.Empty(Build.History("player:92007"));
+    }
+
+    [Fact]
+    public void Pausing_does_not_expire_a_tiles_active_loading_window()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness(new KilnHarnessOptions { WallDeltaMs = 200 });
+        kiln.Step(2); FakeBuildTable.Reset();
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 10 }));
+        var job = kiln.Run(() => Build.StartJob(new CellBox(64, 104, 64, 4, 1, 1), (_, _) => Voxel.Of(3)));
+        FakeBuildTable.Loaded = false;
+        // Deterministic clock seam: no sleeping. Model a wait that started well before the paused interval.
+        var clock = typeof(BuildJob).GetField("_loadingSince", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            ?? typeof(BuildJob).GetField("_deadline", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Assert.NotNull(clock);
+        kiln.Run(() => clock.SetValue(job, DateTime.UtcNow - TimeSpan.FromHours(1)));
+        kiln.Step();
+        Assert.Equal(BuildJobState.Paused, job.Progress.State);
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 0 }));
+        kiln.Step();
+        Assert.Equal(BuildJobState.Waiting, job.Progress.State);
+        FakeBuildTable.Loaded = true;
+        kiln.StepUntil(() => job.Completed.IsCompleted, 20);
+        Assert.True(job.Completed.Result.Succeeded);
+    }
+
+    [Fact]
+    public void A_large_valid_tile_timeout_does_not_overflow_the_job_clock()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness();
+        kiln.Step(2); FakeBuildTable.Reset();
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 0 }));
+        var job = kiln.Run(() => Build.StartJob(new CellBox(64, 104, 64, 2, 1, 1), (_, _) => Voxel.Of(3),
+            new BuildOptions { LoadTimeout = TimeSpan.MaxValue }));
+        kiln.StepUntil(() => job.Completed.IsCompleted, 20);
+        Assert.True(job.Completed.Result.Succeeded);
+    }
 }

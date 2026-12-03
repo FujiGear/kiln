@@ -29,8 +29,8 @@ public enum BuildJobState
 
 /// <summary>A job progress snapshot. Since 0.2.0-dev.32.16.</summary>
 /// <param name="TotalCells">Selection size.</param>
-/// <param name="CellsProcessed">Cells examined before rollback.</param>
-/// <param name="CellsChanged">Cells changed before rollback.</param>
+/// <param name="CellsProcessed">Cells in completed slices before rollback.</param>
+/// <param name="CellsChanged">Cells changed by slices that returned a result; a throwing partial native write is not counted.</param>
 /// <param name="State">Current state.</param>
 /// <param name="Reason">Why waiting/paused/rolling back; empty otherwise.</param>
 public sealed record BuildJobProgress(long TotalCells, long CellsProcessed, long CellsChanged, BuildJobState State, string Reason)
@@ -65,12 +65,11 @@ public sealed class BuildJob
     private long _offset, _changed;
     private bool _cancel;
     private string _reason = "";
-    private DateTime _deadline;
+    private DateTime? _loadingSince;
     internal BuildJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions options)
     {
         _box = box; _edit = edit; _transaction = new(options, jobOwned: true); _mod = ModContext.CurrentMod;
         Progress = new(box.Count, 0, 0, BuildJobState.Waiting, "waiting for a server tick");
-        _deadline = DateTime.UtcNow + options.LoadTimeout;
         if (_mod is not null) _mod.Retiring += Cancel;
     }
     /// <summary>Latest immutable progress snapshot. Tick thread.</summary>
@@ -90,6 +89,21 @@ public sealed class BuildJob
         Services.RequireTickThread("BuildJob.Cancel");
         if (!Completed.IsCompleted) { _cancel = true; _transaction.Seal(); }
     }
+    // Shutdown cannot wait for future world ticks. Settle the handle without carrying any old-world work into
+    // another hosted session; the result explicitly says when rollback could not finish before the server stopped.
+    internal void EndSession()
+    {
+        if (Completed.IsCompleted) return;
+        if (_mod is not null) _mod.Retiring -= Cancel;
+        var complete = !_transaction.Entry.HasContent;
+        _transaction.Seal();
+        _transaction.FinishJob(false);
+        _cancel = true;
+        _edit = null;
+        _reason = "server stopped before the build job could finish; no old-world writes will run in another session";
+        Set(BuildJobState.Completed, _reason);
+        _completed.TrySetResult(new(false, true, complete, 0, _reason));
+    }
     internal int Tick(int budget, bool paused)
     {
         if (Completed.IsCompleted) return 0;
@@ -98,22 +112,22 @@ public sealed class BuildJob
         try
         {
             if (_cancel && _rollback is null) BeginRollback("canceled");
-            if (paused) { Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
+            if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
             if (_rollback is not null)
             {
                 Set(BuildJobState.RollingBack, _reason);
                 var count = _rollback.Step(budget);
                 if (_rollback.Done) Finish(false, _rollback.Result.Complete);
-                else if (count == 0 && DateTime.UtcNow >= _deadline)
+                else if (count == 0 && TileWaitExpired())
                 { _reason += "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
-                else if (count > 0) _deadline = DateTime.UtcNow + _transaction.Options.LoadTimeout;
+                else if (count > 0) _loadingSince = null;
                 return count;
             }
             var (box, _, count0) = Build.JobSlice(_box, _offset, budget);
             if (!Build.IsLoaded(box))
             {
                 Set(BuildJobState.Waiting, "waiting for voxel tiles");
-                if (DateTime.UtcNow >= _deadline) BeginRollback("the voxel tiles did not stream in in time");
+                if (TileWaitExpired()) BeginRollback("the voxel tiles did not stream in in time");
                 return 0;
             }
             var before = Build.Read(box);
@@ -129,7 +143,7 @@ public sealed class BuildJob
                 BeginRollback(result.Reason ?? "the write was not verified (or was a dry run)");
             else if (_cancel) BeginRollback("canceled");
             else if (_offset == _box.Count) Finish(true, true);
-            _deadline = DateTime.UtcNow + _transaction.Options.LoadTimeout;
+            _loadingSince = null;
             return count0;
         }
         catch (Exception e)
@@ -140,6 +154,12 @@ public sealed class BuildJob
         }
         finally { ModContext.CurrentMod = previous; }
     }
+    private bool TileWaitExpired()
+    {
+        var now = DateTime.UtcNow;
+        _loadingSince ??= now;
+        return now - _loadingSince.Value >= _transaction.Options.LoadTimeout;
+    }
     private void Set(BuildJobState state, string reason) => Progress = new(_box.Count, _offset, _changed, state, reason);
     private void BeginRollback(string reason)
     {
@@ -147,7 +167,7 @@ public sealed class BuildJob
         _transaction.Seal();
         _edit = null; // never retain/call a mod's kernel after cancellation or unload
         _rollback = new(_transaction.Entry);
-        _deadline = DateTime.UtcNow + _transaction.Options.LoadTimeout;
+        _loadingSince = null;
         Set(BuildJobState.RollingBack, reason);
     }
     private void Finish(bool success, bool rollbackComplete)
@@ -167,10 +187,12 @@ public static partial class Build
     private static BuildJobSettings _jobSettings = new();
     private static readonly List<BuildJob> Jobs = new();
     private static IDisposable? _jobTick;
+    private static EventSubscription? _jobStop;
     private static int _jobGeneration = -1, _jobCursor;
     /// <summary>Whether sliced managed jobs can run. Underlying read/write capabilities must also be on.
     /// Since 0.2.0-dev.32.16.</summary>
     [AnyThread]
+    [CapabilityGuard("build.jobs")]
     public static bool JobsAvailable { get { Rows.Ensure(); return Available; } }
     /// <summary>The shared server job budget. Since 0.2.0-dev.32.16.</summary>
     public static BuildJobSettings JobSettings => _jobSettings;
@@ -192,6 +214,8 @@ public static partial class Build
     public static BuildJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions? options = null)
     {
         Ensure("Build.StartJob");
+        if (Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle)
+            throw new InvalidOperationException("cannot start a build job while the server is stopping or no server world runs");
         ArgumentNullException.ThrowIfNull(edit);
         if (box.IsEmpty || box.SizeX > 4096 || box.SizeY > 4096 || box.SizeZ > 4096 ||
             (long)box.X + box.SizeX > int.MaxValue || (long)box.Y + box.SizeY > int.MaxValue || (long)box.Z + box.SizeZ > int.MaxValue)
@@ -201,13 +225,24 @@ public static partial class Build
             throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout and no dry run", nameof(options));
         if (_jobGeneration != ServiceTick.Generation)
         {
-            _jobTick?.Dispose(); Jobs.Clear(); _jobCursor = 0;
+            _jobTick?.Dispose(); _jobStop?.Dispose(); Jobs.Clear(); _jobCursor = 0;
             _jobGeneration = ServiceTick.Generation;
             _jobTick = ServiceTick.Add("kiln.build jobs", PumpJobs);
+            // This listener belongs to the service, not the first mod that happened to queue a job.
+            var previous = ModContext.CurrentMod;
+            ModContext.CurrentMod = null;
+            try { _jobStop = Events.On<ServerStoppingEvent>(static _ => EndJobs(), EventPriority.Lowest); }
+            finally { ModContext.CurrentMod = previous; }
         }
         var job = new BuildJob(box, edit, o);
         Jobs.Add(job);
         return job;
+    }
+    private static void EndJobs()
+    {
+        var pending = Jobs.ToArray();
+        Jobs.Clear();
+        foreach (var job in pending) job.EndSession();
     }
     private static void PumpJobs(in TickInfo tick)
     {

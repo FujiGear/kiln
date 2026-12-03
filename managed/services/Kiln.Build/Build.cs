@@ -46,9 +46,8 @@ public static partial class Build
         public const string BaseRules = "build.base_rules";
     }
 
-    // Kiln.Build in the capability registry: reported at the service's first use, fixed from then on. It has no row of
-    // its own (it only lowers its sigdb features when kiln.build is missing, which the core's row says from the start),
-    // so it does not start at the first service tick.
+    // Since 0.2.0-dev.32.16 the first service tick reports the managed transaction/job rows too. Native feature
+    // decisions are unchanged: a missing or older kiln.build only lowers the features that need it.
     internal static readonly ServiceCapRows Rows = new(Caps.Service, ReportCapabilities);
 
     private static unsafe void ReportCapabilities()

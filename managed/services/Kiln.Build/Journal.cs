@@ -281,11 +281,13 @@ public static partial class Build
                     throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
             }
             Journal.Reversed(e, reversal.Inverse, redo, revision);
+            var result = reversal.Result;
             var kind = redo ? BuildEditKind.Redo : BuildEditKind.Undo;
             if (Events.HasSubscribers<BuildEditEvent>())
                 Events.Post(new BuildEditEvent(kind, e.Cells.Count > 0 ? e.Cells[0].Box : default, EntityId.None, Caller,
-                    (redo ? "redo " : "undo ") + e.Label, null, reversal.Inverse.Placed, reversal.Inverse.RemovedIds, 0));
-            return reversal.Result;
+                    (redo ? "redo " : "undo ") + e.Label, null, redo ? reversal.Inverse.Placed : [], redo ? reversal.Inverse.RemovedIds : e.Placed,
+                    0, historyChanged: redo && result.CellsRestored > 0));
+            return result;
         }
         finally { Journal.Busy.Remove(e.Owner); }
     }

@@ -125,4 +125,22 @@ public sealed class BuildHistoryTests
         Assert.Equal(0, undo!.CellsRestored);
         Assert.True(undo.Complete);
     }
+
+    [Fact]
+    public async Task Redo_events_report_cell_only_changes_to_observers()
+    {
+        using var kiln = Start();
+        kiln.Run(() => Build.Write(Box, [Voxel.Of(3), Voxel.Of(3)], Options(91009)));
+        await kiln.Run(() => Build.Undo("player:91009"));
+        var events = new List<BuildEditEvent>();
+        var redo = kiln.Run(() =>
+        {
+            using var listener = Events.On<BuildEditEvent>(events.Add);
+            return Build.Redo("player:91009");
+        });
+        await redo;
+        var changed = Assert.Single(events);
+        Assert.Equal(BuildEditKind.Redo, changed.Kind);
+        Assert.True(changed.Changed);
+    }
 }

@@ -85,6 +85,7 @@ public static partial class Build
     /// <summary>Whether the managed transaction/redo API is present (kiln.build must also support the underlying edits).
     /// Since 0.2.0-dev.32.16.</summary>
     [AnyThread]
+    [CapabilityGuard("build.transactions")]
     public static bool TransactionsAvailable { get { Rows.Ensure(); return Available; } }
     /// <summary>Opens an explicit transaction. Existing calls with no Transaction option remain independent edits.
     /// Since 0.2.0-dev.32.16.</summary>
