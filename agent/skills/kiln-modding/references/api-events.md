@@ -63,6 +63,13 @@ Arg types: `Int`, `Double`, `Bool`, `Word`, `String`, `Greedy`, `Enum<T>`, `Choi
 built in. Console: `kiln/control/console/*.cmd`. Commands run on the tick thread: dev.29.18+ KILN105 warns about any
 blocking wait in a `[Command]` method, a `Commands.Register`/`Executes` handler or a `Chat.Received` handler.
 
+Since 0.2.0-dev.32.16: names and aliases may have one leading `/` (plain, typed and attributed commands).
+`Commands.Register("/set", handler)` runs as `//set` with the default prefix; alias `/s` runs as `//s`. Guard
+`Commands.DoubledPrefixAvailable` (`chat.double_prefix`, managed, no native dependency). Unknown `//...` stays ordinary
+chat, including under Reply policy; a normal `set` does not claim `//set` without an explicit slash name/alias.
+Leading-slash primaries use distinct permission nodes (`mymod.command./set`), aliases keep the primary's permissions.
+Control-folder files run registered `//` commands, leaving other `//` comments alone. Guide `docs/kiln/commands.md`.
+
 ## Chat
 `Chat.Received += m => { m.Cancel = true; }`, `Chat.Broadcast(text)`, `Chat.Tell(player, text)`,
 `Chat.Say(player, text, to)`, `Chat.Players`, `Chat.FindPlayer(name)`. Tick thread for sends.

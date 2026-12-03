@@ -203,7 +203,8 @@ internal static class ConsoleControl
         foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
         {
             var line = raw.Trim();
-            if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal)) continue;
+            if (line.Length == 0 || (line.StartsWith("//", StringComparison.Ordinal) &&
+                (!Commands.IsCommandLine(line) || Commands.Find(Commands.LineName(line)) is null))) continue;
             if (++n > MaxLines)
             {
                 results.Add(new JsonObject { ["line"] = line, ["ok"] = false, ["error"] = $"more than {MaxLines} lines; the rest was skipped" });

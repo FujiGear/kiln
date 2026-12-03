@@ -315,6 +315,12 @@ Commands.Register("time", ctx =>
   ([Server settings](#server-settings)). `Commands.UnknownCommands` (`UnknownCommandPolicy.PassThrough` /
   `Reply`) reads the value in effect; a mod may set it in code, but the server's chat.json, when it sets the key, wins.
   Commands run from the console, the control folder or code (`Commands.Execute`) still report unknown names as errors.
+- Since **0.2.0-dev.32.16**, names and aliases may start with one `/`: register `/set` for `//set`, or alias a normal
+  command as `/s` for `//s`. Both plain and typed registrations work. Check `Commands.DoubledPrefixAvailable`
+  (`chat.double_prefix`, managed, static, no native/game dependency). A registered alias keeps its primary command's
+  permissions; a leading-slash primary has its own node such as `mymod.command./set`. **Unregistered `//` lines stay
+  ordinary chat exactly as typed, even with `unknownCommands: "reply"`.** Console files run registered doubled-prefix
+  commands but keep other `//` comments. No EMF parser change is needed. Details: [Commands](../commands.md#worldedit-style-doubled-slashes-since-020-dev3216).
 - Code: `CommandResult r = Commands.Execute(CommandSource.Console, "time 7:30");` (tick thread). `r.Found`, `r.Denied`,
   `r.Ok`, `r.Error`, `r.Output`, `r.Text`. Sources: `CommandSource.Console` (admin), `CommandSource.Remote("dashboard",
   admin: true)`, `CommandSource.ForPlayer(entity)`.

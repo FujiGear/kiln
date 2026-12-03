@@ -8,6 +8,29 @@ In chat, a slash line naming no Kiln command passes through to the game and othe
 command" reply is the server setting `"unknownCommands": "reply"` in `kiln/config/chat.json`
 ([chat.md](services/chat.md#server-settings)).
 
+## WorldEdit-style doubled slashes (since 0.2.0-dev.32.16)
+
+Names and aliases may have **one leading `/`**, in both `Commands.Register` forms, `Commands.Literal(...).Alias(...)`
+and `[Command]` methods. Register `"/set"` to run `//set`; give a normal command the alias `"/s"` to run it as `//s`.
+Only the first prefix is stripped: the second slash belongs to the registered name. Help, completion, typed arguments,
+permissions, ownership and unload use that same name/entry, not a second command-dispatch path. A leading-slash name
+has a distinct permission node, for example `mymod.command./set`; an alias keeps its primary command's node and level.
+
+**Unregistered `//...` lines remain ordinary chat, byte for byte, even with `unknownCommands: "reply"`.** A registered
+normal name `set` does not claim `//set` unless the leading-slash name or alias was explicitly registered. `//`, `// x`
+and unregistered `///x` stay chat too. Slash-only names, two leading slashes and embedded slashes are rejected.
+The 48-character name limit includes the optional slash. `Commands.Prefix` still supplies the first prefix: with a
+custom prefix `!`, name `/set` is typed `!/set`, not `!!set`.
+
+| Capability | Kind | Says |
+|---|---|---|
+| `chat.double_prefix` | managed (Kiln.Chat), static, no game dependency | the parser accepts leading-slash command names and aliases; guard `Commands.DoubledPrefixAvailable` |
+
+Leading-slash registration throws `KilnUnavailableException` with the capability's reason if that row is held off.
+No native chat/EMF parser change or game-build symbol is needed. Host tests cover exact unknown-chat pass-through,
+plain/typed aliases, completion, permissions, unload and console files; typing and completion in a real game remain
+unverified.
+
 ## Declaring
 Attribute methods (Kiln registers them on a `Mod` before `OnLoad`; elsewhere `Commands.RegisterAll(obj)`):
 ```csharp
@@ -104,7 +127,8 @@ nodes need a rule naming them exactly. `CommandSource.ForSteamId(id)` runs as a 
 
 ## Console folder and `kilnctl cmd`
 `kiln/control/console/<name>.cmd` → `<name>.result.json` (checked about 4 times a second on the service tick). One command per
-line, `//` comments; directives `#as console | #as remote <name> [admin|user] | #as steam <id> [name] | #as player
+line; `//` comments stay comments unless they name a registered doubled-prefix command (since 0.2.0-dev.32.16);
+directives `#as console | #as remote <name> [admin|user] | #as steam <id> [name] | #as player
 <name>` switch the source of the following lines; `#complete <text>` returns completions. Result:
 `{ file, ok, time, results: [{ line, source, ok, found, denied, canceled, parseError, error, output[] | completions[], running? }] }`.
 

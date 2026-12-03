@@ -1042,6 +1042,7 @@ internal static partial class KilnApis
         "P:Kiln.ClientTime.Available=time.client", // [CapabilityGuard("time.client")]
         "P:Kiln.Combat.Available=kiln.combat", // CombatNative.T != null: Services.Get("kiln.combat")
         "P:Kiln.Combat.HitsAvailable=kiln.combat", // CombatNative.T != null: Services.Get("kiln.combat")
+        "P:Kiln.Commands.DoubledPrefixAvailable=chat.double_prefix", // [CapabilityGuard("chat.double_prefix")]
         "P:Kiln.Content.Available=kiln.content", // T != null: Services.Get("kiln.content")
         "P:Kiln.Content.GameDataAvailable=kiln.gamedata", // GD != null: Services.Get("kiln.gamedata")
         "P:Kiln.Content.StackGuard=kiln.content", // returns false first when the table of kiln.content is null

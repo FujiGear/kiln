@@ -2,6 +2,18 @@
   "format": 1,
   "area": "chat",
   "capabilities": {
+    "chat.double_prefix": {
+      "kind": "managed-row",
+      "sides": ["client", "server"],
+      "producer": "Kiln.Chat",
+      "class": 1,
+      "game": false,
+      "inputs": {},
+      "api": ["Commands.DoubledPrefixAvailable", "Commands.Register", "Commands.IsCommandLine"],
+      "evidence": ["managed/services/Kiln.Chat/Commands.cs:619-627", "managed/services/Kiln.Chat/Console.cs:205-208"],
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.16; managed parser support for one leading slash in registered names and aliases, no native/game dependency; unregistered doubled-prefix chat and console comments keep their prior pass-through/ignore behaviour"
+    },
     "chat.players": {
       "kind": "sigdb-feature",
       "sides": [
