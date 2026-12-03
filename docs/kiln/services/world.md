@@ -12,6 +12,7 @@ game's program registration; every other service registers programs through it.
 | Symbols | `sigdb/symbols/server.d/world.json` (features `world.programs`, `world.queue`, `world.entities`, `world.find`, `world.names*`, `world.teleport`, `world.dead_check`, `world.write`, `world.read_other`, `world.component_bits`); tracked writes also use `items.fuel`'s symbols |
 | Managed | `managed/services/Kiln.World/` → `kiln/host/Kiln.World.dll` (`Kiln.World`, `Kiln.Teleport`, `Kiln.EntitySet`) |
 | Capability | `world.tracked_writes` (managed, follows the session; [caps.md](caps.md)) |
+| Far area | `native/core/abi/services/kiln_world_area.h` (`kiln.world.area` v1, since 0.2.0-dev.32.13), `sigdb/symbols/server.d/world-area.json`, row `world.keep_area` ([Keeping a far area](#keeping-a-far-area-since-020-dev3213)) |
 | Test mods | `mods/tests/world-test/`, `mods/tests/world-writes-test/` (tracked writes, three boots) |
 | Evidence | `docs/re/world.md` |
 
@@ -235,6 +236,80 @@ snapshot; `Refresh()` reads it again, `Contains`, `Count` and enumeration read t
 the world's entities for the rarest listed component, then one lookup per candidate and other component. Sets need
 `world.find` (`EntitySet.Capability`): without kiln.world, or on a build where it cannot walk the entity map, `Query`
 and `Refresh` throw `KilnUnavailableException("world.find")` (`World.Find` keeps its own behaviour).
+
+### Keeping a far area (since 0.2.0-dev.32.13)
+`World.KeepAreaLoaded(center, radius, playerSlot = null, duration = null)` (server, tick thread) asks the server to keep
+the area within `radius` metres of `center` loaded for a while: a town portal's far end, an arena a mod runs, a farm
+that should keep working while nobody stands next to it. The answer is a `KeepAreaResult`: `Ok` with an `AreaLease`, or
+`Ok = false` with a `Reason` and nothing kept. A lease holds the area until the mod disposes it, its time runs out, the
+mod unloads, the server world stops, or (with a player) that player leaves. Nothing is kept for ever.
+
+```csharp
+if (World.KeepAreaAvailable)
+{
+    var r = World.KeepAreaLoaded(gate, 64, playerSlot: player.Slot, duration: TimeSpan.FromMinutes(2));
+    if (r.Ok) _lease = r.Lease;            // _lease.Dispose() when the portal closes
+    else Log.Info($"not kept: {r.Reason}"); // TooMany, OwnerLimit, PlayerTaken, PlayerSlot, NoParts, NoWorld
+}
+```
+
+**What a lease keeps.** Three parts, each a sigdb feature of its own; a lease gets the parts this build has
+(`AreaLease.Parts`, `World.KeepAreaParts`):
+
+| Part | Capability | What it does |
+|---|---|---|
+| `KeepAreaParts.Cells` | `world.keep_area.cells` | the game's scene cells (256 m squares) that touch the circle are not unloaded. The game asks to unload a far cell every step; kiln.world says no while a lease holds it, and the game asks again next step. It keeps cells that are loaded; **it loads none** |
+| `KeepAreaParts.Creatures` | `world.keep_area.creatures` | spawned creatures near the centre are not despawned: the game's despawn check sees one more player standing at the centre. The check's list has room for 16 points, players first; a lease that finds no room that step is counted in `KeepAreaStatus.CreatureSkipped` |
+| `KeepAreaParts.Relevance` | `world.keep_area.relevance` | only with `playerSlot`: the game keeps a second streaming point per player (whole metres, cleared every step); kiln.world sets it at the centre before the game lists who sees what, so that player is sent the entities there, and the game loads the area round it as it does round the player. Left to the game in a step where the game set the point itself (a teleport) or already sends that player less than their full range (their game cannot keep up) |
+
+So without a player a lease keeps what is loaded (the cells, the creatures in them); a far area that is not loaded yet
+loads only with a player. One lease per player slot can hold relevance (`PlayerTaken` otherwise). A lease names a slot
+(`Player.Slot`), not a person: once that slot has been seen with a player and then without one, the lease ends
+(`AreaLeaseEnd.PlayerLeft`), so the next player who gets that slot never receives the area.
+
+**Limits and refusals.** `World.KeepAreaMaxLeases` (32) leases on the server, every mod together (`TooMany`);
+`World.KeepAreaMaxPerMod` (8) per mod (`OwnerLimit`). Radius `KeepAreaMinRadius` (1) to `KeepAreaMaxRadius` (256)
+metres, duration 1 second to `KeepAreaMaxDuration` (30 minutes), `KeepAreaDefaultDuration` (5 minutes) when none is
+given. A refusal is a result, never an exception: `NoWorld` (no live server world), `TooMany`, `OwnerLimit`,
+`PlayerTaken`, `PlayerSlot` (no such slot on this build), `NoParts` (no part works on this build, or each faulted).
+Numbers that are no area (not finite, a centre past 2^31 m, a radius or duration out of range, a negative slot) throw
+`ArgumentException` before anything is asked; off the tick thread it throws `InvalidOperationException`; with
+`world.keep_area` off, `KilnUnavailableException("world.keep_area")`.
+
+**The lease.** `AreaLease.Renew(duration = null)` (tick thread) sets a new end from now and answers false once the lease
+has ended. `Dispose()` releases it (any thread: off the tick thread at the next step; a second call does nothing).
+`End` (`Live`, `Released`, `Expired`, `OwnerRetired`, `WorldStopped`, `PlayerLeft`), `IsActive`, `Parts` and
+`Remaining` read the server's state each time; `Center`, `Radius`, `PlayerSlot` and `DisplayName` are what was asked.
+The server keeps the end reason of the 64 leases that ended last: a lease not read since it ended before those reads
+`Forgotten` (or `Released` when the mod released it), never `Live`.
+
+**The game is untouched until a lease asks.** Each part's hook goes in when the first lease asks for that part, and a
+hook that faults turns its part off for the process (`KeepAreaStatus.Faults`, the row's text names it). Leases of one
+server world never carry over into the next. `World.KeepAreaStatus` (any thread) counts what happened since the server
+started: the parts on and hooked, the leases held, points set and left to the game, creature points added and skipped,
+cell unloads refused, faults.
+
+**Capabilities.** `world.keep_area` (`World.KeepAreaCapability`, guard `World.KeepAreaAvailable`): reported by
+kiln-world.dll, on while any part works, its text lists the parts that are on and why the others are off; Kiln.World
+reports it off (`ServiceMissing` / `ServiceOlder`) without the table. The three part rows above are the sigdb features.
+
+**What it costs.** Cells: one small read per unload the game asks for while a lease exists. Creatures: up to 32
+appended points per call of the despawn check's gatherer (the lab saw about 1,100 calls a second). Relevance: one read of each lease's player state per observer pass. Nothing runs
+while no lease is held, beyond the hooks that are in.
+
+**Checked** on a lab server with a bot player (0.2.0-dev.32.13; [evidence](../../re/world.md#keeping-a-far-area-since-020-dev3213)):
+the far area loaded for the bot's slot within a second, the spawn area stayed loaded for 40 s after the bot left while
+a lease held it and unloaded a second after the release, and the bot's lease ended `PlayerLeft` when it logged out.
+**Not checked:** what a real player's game shows of the far area (a bot has no client), and a hosted game.
+
+**Not here.** Nothing loads a far area without a player (the game decides what loads round its players; Kiln does not
+start a load of its own), and nothing keeps the game's own cells past a server stop. Client side there is nothing: a
+joined player's game simply receives what the server sends.
+
+**Native.** The table `kiln.world.area` v1 (`native/core/abi/services/kiln_world_area.h`), next to kiln.world in
+kiln-world.dll: `keep(owner, &req, &reply)`, `renew`, `release` (tick thread), `info`, `parts`, `status` (any thread).
+The sites are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT): `sigdb/symbols/server.d/world-area.json`,
+[docs/re/world.md](../../re/world.md#keeping-a-far-area-since-020-dev3213).
 
 ### The admin contract (Kiln.Admin)
 | Admin op | kiln.world |

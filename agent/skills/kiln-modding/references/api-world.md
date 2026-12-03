@@ -18,6 +18,14 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   Writes: [below](#tracked-world-writes-dev27). dev.28+ voxel rays, ground, line of sight, paths (Kiln.Queries), terrain
   overlays (Kiln.Terrain) and `World.SetTransformScale`: [gameplay.md](gameplay.md). Reads from a Kiln task:
   `WorldConcurrent` ([tasks.md](tasks.md)).
+- Keep a far area loaded (dev.32.13+, server, tick thread): `World.KeepAreaLoaded(center, radius, playerSlot, duration)`
+  → `KeepAreaResult` (`Ok`, `Reason`, `Lease`). Cells are not unloaded, spawned creatures not despawned, and with a
+  `playerSlot` (`Player.Slot`) that player is sent the area too (it loads round it). Without a player only what is loaded
+  stays. `AreaLease`: `Dispose()` releases (any thread), `Renew(duration)`, `End`/`IsActive`/`Parts`/`Remaining`. Ends
+  on dispose, expiry (default 5 min, max 30), mod unload, world stop, player left. Limits 32 leases a server, 8 a mod,
+  one per player, radius 1-256 m; past them a refusal (`TooMany`, `OwnerLimit`, `PlayerTaken`, `PlayerSlot`,
+  `NoParts`, `NoWorld`), not an exception. Guard `World.KeepAreaAvailable` (`world.keep_area`); `World.KeepAreaParts`.
+  Page `docs/kiln/services/world.md` (Keeping a far area).
 - Time: `Time.State`, `Time.Set("19:45")`, `Time.ResetWeather()`. Set the time only after the world runs
   (`ServerStartedEvent`), or the save load overwrites it. dev.27+ weather: `await Time.SetWeather("rain",
   TimeSpan.FromMinutes(10))` → `WeatherResult` (by name, on every layer that has it, or `layer:`; no duration holds it

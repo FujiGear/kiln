@@ -1162,6 +1162,306 @@
       ],
       "confidence": "checked",
       "note": "Kiln calls the game's change mark; the component bytes themselves are written by the mod's program through its own slot pointer (the mod's layout, not Kiln's), so no layout is named here."
+    },
+    "kiln.world.area": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ],
+        "features": [
+          "world.keep_area.cells",
+          "world.keep_area.creatures",
+          "world.keep_area.relevance"
+        ]
+      },
+      "writes": [
+        {
+          "what": "nothing of its own: a lease only records a point; the parts it asks for (world.keep_area.cells, .creatures, .relevance) are hooked at the first lease and write through their own rows' constants and layouts",
+          "via": [
+            "world/SceneCellUnload",
+            "world/DespawnGather",
+            "world/ObserverList"
+          ],
+          "constants": [
+            "world/storage.hot_x",
+            "world/storage.hot_z",
+            "world/storage.hot_set",
+            "world/gather_list.count",
+            "world/gather_entry.stride",
+            "world/storage.cell_grid"
+          ],
+          "layouts": [
+            "keen::WorldTransform.position",
+            "keen::WorldTransform.orientation",
+            "keen::WorldTransform.scale",
+            "keen::Quaternion.w"
+          ],
+          "at": "native/services/world/area.cpp:257-282"
+        }
+      ],
+      "api": [
+        "KilnWorldAreaApi.keep",
+        "KilnWorldAreaApi.renew",
+        "KilnWorldAreaApi.release",
+        "KilnWorldAreaApi.info",
+        "KilnWorldAreaApi.status",
+        "KilnWorldAreaApi.parts",
+        "World.KeepAreaLoaded"
+      ],
+      "evidence": [
+        "native/services/world/area.cpp:320-355",
+        "native/services/world/area.cpp:395-397",
+        "native/services/world/area.cpp:518-520",
+        "native/core/abi/services/kiln_world_area.h:1-30"
+      ],
+      "confidence": "checked",
+      "note": "The table's keep hooks the parts a lease asks for (lazily, on the tick thread); each part checks its own feature and fault latch in code, so the table carries the highest class of the three (relevance and creatures write through captured offsets). Leases are Kiln's own records. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
+    },
+    "world.keep_area": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world.area",
+          "world.keep_area.cells",
+          "world.keep_area.creatures",
+          "world.keep_area.relevance"
+        ]
+      },
+      "writes": [
+        {
+          "what": "nothing of its own: a lease only records a point; the parts it asks for (world.keep_area.cells, .creatures, .relevance) are hooked at the first lease and write through their own rows' constants and layouts",
+          "via": [
+            "world/SceneCellUnload",
+            "world/DespawnGather",
+            "world/ObserverList"
+          ],
+          "constants": [
+            "world/storage.hot_x",
+            "world/storage.hot_z",
+            "world/storage.hot_set",
+            "world/gather_list.count",
+            "world/gather_entry.stride",
+            "world/storage.cell_grid"
+          ],
+          "layouts": [
+            "keen::WorldTransform.position",
+            "keen::WorldTransform.orientation",
+            "keen::WorldTransform.scale",
+            "keen::Quaternion.w"
+          ],
+          "at": "native/services/world/area.cpp:286-312"
+        }
+      ],
+      "api": [
+        "World.KeepAreaLoaded",
+        "World.KeepAreaAvailable",
+        "AreaLease"
+      ],
+      "evidence": [
+        "native/services/world/area.cpp:286-312",
+        "managed/services/Kiln.World/KeepArea.cs:184-229",
+        "managed/services/Kiln.World/WorldRows.cs:36-39"
+      ],
+      "confidence": "checked",
+      "note": "Reported by kiln-world.dll at on_ready and whenever a part turns off: available while any of the three parts is (its text lists which); faulted when every part this build had turned off. Kiln.World reports it unavailable when kiln.world.area is not loaded. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
+    },
+    "world.keep_area.cells": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ],
+        "constants": [
+          "world/storage.cell_grid",
+          "world/cell_grid.columns",
+          "world/cell.index",
+          "world/scene_cell.size"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/SceneCellUnload",
+          "mode": "steer",
+          "at": "native/services/world/area.cpp:237-253"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a scene cell unload the game asks for is answered 'did nothing' (the function's own false result) while a lease's circle touches the cell; the game asks again next step",
+          "via": [
+            "world/SceneCellUnload"
+          ],
+          "constants": [
+            "world/storage.cell_grid",
+            "world/cell_grid.columns",
+            "world/cell.index",
+            "world/scene_cell.size"
+          ],
+          "at": "native/services/world/area.cpp:248"
+        }
+      ],
+      "api": [
+        "World.KeepAreaLoaded (KeepAreaParts.Cells)"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-area.json:54-65",
+        "sigdb/symbols/server.d/world-area.json:128-138",
+        "native/services/world/area.cpp:225-253",
+        "native/services/world/area_core.h:304-323"
+      ],
+      "confidence": "checked",
+      "note": "Hooked only when the first lease asks for it. Server world only (the storage is compared with kiln.world's server world). Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
+    },
+    "world.keep_area.creatures": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "kiln.types"
+        ],
+        "layouts": [
+          "keen::WorldTransform.position",
+          "keen::WorldTransform.orientation",
+          "keen::WorldTransform.scale",
+          "keen::Quaternion.w"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/DespawnGather",
+          "mode": "steer",
+          "at": "native/services/world/area.cpp:200-216"
+        }
+      ],
+      "writes": [
+        {
+          "what": "after the game's own gatherer, one entry per lease appended to the player-position list the creature despawn check compares with (only for the despawn check's call, by its return address), while the list has room: zeroed, a keen::WorldTransform with the lease's centre, identity orientation and unit scale",
+          "via": [
+            "world/DespawnGather",
+            "world/DespawnCheck",
+            "world/DespawnGatherReturn"
+          ],
+          "constants": [
+            "world/gather_list.count",
+            "world/gather_list.capacity",
+            "world/gather_entry.stride",
+            "world/gather_entry.id_from_end",
+            "world/gather_entry.transform_from_end"
+          ],
+          "layouts": [
+            "keen::WorldTransform.position",
+            "keen::WorldTransform.orientation",
+            "keen::WorldTransform.scale",
+            "keen::Quaternion.w"
+          ],
+          "literals": [
+            "native/services/world/area.cpp:189 the list's data pointer at +0, before its captured count and capacity (area_core.h:285-296 creatures_layout_ok: off unless count and capacity are the second and third fields)"
+          ],
+          "at": "native/services/world/area_core.h:364-377"
+        }
+      ],
+      "api": [
+        "World.KeepAreaLoaded (KeepAreaParts.Creatures)"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-area.json:24-53",
+        "sigdb/symbols/server.d/world-area.json:114-127",
+        "native/services/world/area.cpp:179-216",
+        "native/services/world/area.cpp:462-490"
+      ],
+      "confidence": "checked",
+      "note": "The transform's fields come from kiln.types by name at on_ready; without them the part is off. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
+    },
+    "world.keep_area.relevance": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ],
+        "constants": [
+          "world/storage.send_states",
+          "world/send_states.count",
+          "world/send_states.data",
+          "world/send_state.player",
+          "world/send_state.stride",
+          "world/send_state.factor"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/ObserverList",
+          "mode": "steer",
+          "at": "native/services/world/area.cpp:161-177"
+        }
+      ],
+      "writes": [
+        {
+          "what": "before the game lists its observers, a lease's player gets its second streaming point (x, z whole metres and the set byte) at the lease's centre, unless the game set it this step or that player's send factor is under 1",
+          "via": [
+            "world/ObserverList"
+          ],
+          "constants": [
+            "world/storage.hot_x",
+            "world/storage.hot_z",
+            "world/storage.hot_set",
+            "world/hot.count",
+            "world/hot.stride",
+            "world/storage.send_states",
+            "world/send_states.count",
+            "world/send_states.data",
+            "world/send_state.player",
+            "world/send_state.stride",
+            "world/send_state.factor"
+          ],
+          "literals": [
+            "native/services/world/area_core.h:357 the set byte's value 1 (as the game and Town Portals 2.0.4 write it)",
+            "native/services/world/area_core.h:334 a send state's in-use byte at +0"
+          ],
+          "at": "native/services/world/area_core.h:351-359"
+        }
+      ],
+      "api": [
+        "World.KeepAreaLoaded (KeepAreaParts.Relevance, with a player slot)"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-area.json:6-23",
+        "sigdb/symbols/server.d/world-area.json:96-113",
+        "native/services/world/area.cpp:130-177",
+        "native/services/world/area_core.h:329-347"
+      ],
+      "confidence": "checked",
+      "note": "Reads each lease's player send state in place (a state is over a megabyte); a slot seen with a player and then without ends the lease (PlayerLeft). Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
     }
   }
 }

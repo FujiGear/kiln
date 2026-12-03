@@ -11,6 +11,11 @@ Page `docs/kiln/services/queries.md`; wiki [world edits](https://frostdev.io/kil
   Doors (dev.32.12+): `VoxelLineOfSight(a, b, new VoxelSightOptions { SeeDoors = true })` also counts doors by their
   state (closed hides, `sight.Door` names it; a door Kiln cannot read is `Ok = false`, never visible); `Doors.State(e)`.
   All mods share 64 rays and 500 µs of ray time a step; past that `BudgetExceeded` (ask next step).
+- Water (dev.32.13+, read only): `Queries.WaterAt(p)` (under water?), `WaterDepth(p, maxRise = 4)` (`Depth` up to the
+  surface, ~2 cm steps, rise at most 16 m), `WaterArea(center, halfExtent, spacing, maxRise)` (≤ 1024 points). Guard
+  `Queries.WaterAvailable` (`queries.water`). `Ok = false`: `WorldNotReady`, `OtherThread` (the game updates its water
+  on another thread: no read), `BudgetExceeded` (4,096 in-water tests a step, every mod), `FrameBudget`. No flow, no
+  water writes. Page `docs/kiln/services/queries.md` (Water).
 - `await Queries.FindPath(request)` (the game's own path search, at most 200 m), `CanReach`. The answer comes some steps
   later. Nothing moves: a brain walks the points with `MoveTo`, which alone walks straight.
 - A creature brain can see through voxels only: `Perception = new NpcPerceptionPolicy { Occlusion = NpcOcclusionMode.Voxels }`.

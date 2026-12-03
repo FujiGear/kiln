@@ -12,6 +12,8 @@ pub const KILN_QUERY_PATH_NO_GAME_RESULT: u32 = 4294967295;
 pub const KILN_QUERY_RAY_MAX_LENGTH: f64 = 256.0;
 pub const KILN_QUERY_SHAPE_BOX: u32 = 1;
 pub const KILN_QUERY_SHAPE_SPHERE: u32 = 0;
+pub const KILN_QUERY_WATER_MAX_RISE: f64 = 16.0;
+pub const KILN_QUERY_WATER_PROBES_PER_STEP: u32 = 4096;
 pub const KQS_CANCELLED: i32 = 4;
 pub const KQS_COMPLETED: i32 = 3;
 pub const KQS_CREATED: i32 = 0;
@@ -140,6 +142,28 @@ pub struct KilnQueryPathUpdate {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnQueryWaterRequest {
+    pub size: u32,
+    pub reserved: u32,
+    pub at: KilnVec3,
+    pub max_rise: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryWaterResult {
+    pub size: u32,
+    pub ok: u32,
+    pub reason: KilnStr,
+    pub wet: u32,
+    pub surface: u32,
+    pub depth: f64,
+    pub probes: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnQueriesApi {
     pub header: KilnServiceHeader,
     pub ray_voxels: Option<unsafe extern "C" fn(*const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
@@ -150,4 +174,5 @@ pub struct KilnQueriesApi {
     pub path_retire: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub ray_voxels_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
     pub entities_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryEntityRequest, *mut KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
+    pub water: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterRequest, *mut KilnQueryWaterResult) -> KilnResult>,
 }

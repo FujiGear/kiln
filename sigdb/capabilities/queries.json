@@ -336,6 +336,47 @@
       ],
       "confidence": "checked",
       "note": "Calls the game's VoxelRay, which reads the voxel grid and fills Kiln's own 32-byte hit buffer; the grid box is read through the captured grid constants. The hit record offsets and the options bytes are compiled in."
+    },
+    "queries.water": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.queries",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "kiln.queries"
+        ],
+        "features": [
+          "world.lifecycle"
+        ],
+        "constants": [
+          "queries/water.server_sim"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "queries/WaterServerUpdate",
+          "mode": "observe",
+          "at": "native/services/queries/water.cpp:54-60"
+        }
+      ],
+      "api": [
+        "KilnQueriesApi.water",
+        "Queries.WaterAt",
+        "Queries.WaterDepth",
+        "Queries.WaterArea",
+        "Queries.WaterAvailable"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/queries-water.json:5-32",
+        "native/services/queries/water.cpp:101-149",
+        "native/services/queries/seh.cpp:33-42"
+      ],
+      "confidence": "checked",
+      "note": "The update hook only notes the GameServer and its thread before calling the game's update unchanged. The answer is the game's in-water test (queries/WaterInside, a read) called on the tick thread only when it is the update's thread, between updates; otherwise OtherThread. No water is written. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed both sites."
     }
   }
 }

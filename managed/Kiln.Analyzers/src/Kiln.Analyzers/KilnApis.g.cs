@@ -75,6 +75,7 @@ internal static partial class KilnApis
         "M:Kiln.AiAccess.Set(System.String,System.Double)", // AiAccess.Set(string, double): via AiAccess.Set(string, string)
         "M:Kiln.AiAccess.Set(System.String,System.String)", // AiAccess.Set(string, string): via Creatures.Tick(string)
         "M:Kiln.AiStats.SummonsOf(Kiln.EntityId)", // AiStats.SummonsOf(EntityId): Game.AssertTickThread
+        "M:Kiln.AreaLease.Renew(System.Nullable{System.TimeSpan})", // AreaLease.Renew(TimeSpan?): Services.RequireTickThread
         "M:Kiln.Arsenals.Define(System.String,Kiln.ArsenalSpec)", // Arsenals.Define(string, ArsenalSpec): via Arsenals.Write(Guid, ArsenalSpec, Creatures.OwnerKey, string, string)
         "M:Kiln.Arsenals.Extend(System.Guid,Kiln.ArsenalSpec)", // Arsenals.Extend(Guid, ArsenalSpec): via Arsenals.Write(Guid, ArsenalSpec, Creatures.OwnerKey, string, string)
         "M:Kiln.Arsenals.Extend(System.String,Kiln.ArsenalSpec)", // Arsenals.Extend(string, ArsenalSpec): via Arsenals.Extend(Guid, ArsenalSpec)
@@ -692,6 +693,9 @@ internal static partial class KilnApis
         "M:Kiln.Queries.RaycastVoxels(Kiln.WorldPosition,Kiln.WorldPosition,System.Byte)", // Queries.RaycastVoxels(WorldPosition, WorldPosition, byte): via Queries.Ray(WorldPosition, WorldPosition, byte, string, string)
         "M:Kiln.Queries.RequestPath(Kiln.QueryPathRequest)", // Queries.RequestPath(QueryPathRequest): via Queries.Submit(QueryPathRequest, string, string)
         "M:Kiln.Queries.VoxelLineOfSight(Kiln.EntityId,Kiln.EntityId,Kiln.VoxelSightOptions)", // Queries.VoxelLineOfSight(EntityId, EntityId, VoxelSightOptions?): Services.RequireTickThread
+        "M:Kiln.Queries.WaterArea(Kiln.WorldPosition,System.Double,System.Double,System.Double)", // Queries.WaterArea(WorldPosition, double, double, double): Services.RequireTickThread
+        "M:Kiln.Queries.WaterAt(Kiln.WorldPosition)", // Queries.WaterAt(WorldPosition): via Queries.Water(WorldPosition, double, string)
+        "M:Kiln.Queries.WaterDepth(Kiln.WorldPosition,System.Double)", // Queries.WaterDepth(WorldPosition, double): via Queries.Water(WorldPosition, double, string)
         "M:Kiln.QuestInput.Build(Kiln.QuestHolder,System.String,System.Int32)", // QuestInput.Build(QuestHolder, string, int): Game.AssertTickThread
         "M:Kiln.QuestInput.Craft(Kiln.QuestHolder,System.String,System.Int32)", // QuestInput.Craft(QuestHolder, string, int): Game.AssertTickThread
         "M:Kiln.QuestInput.Kill(System.Nullable{Kiln.QuestHolder},System.String,System.String,System.Nullable{Kiln.WorldPosition},System.Boolean)", // QuestInput.Kill(QuestHolder?, string, string?, WorldPosition?, bool): Game.AssertTickThread
@@ -918,6 +922,7 @@ internal static partial class KilnApis
         "M:Kiln.World.Find(System.String)", // World.Find(string): via World.Tick(string)
         "M:Kiln.World.GetWaitingTransformScales", // World.GetWaitingTransformScales(): Services.RequireTickThread
         "M:Kiln.World.Has(Kiln.EntityId,System.String)", // World.Has(EntityId, string): via World.Tick(string)
+        "M:Kiln.World.KeepAreaLoaded(Kiln.WorldPosition,System.Double,System.Nullable{System.Int32},System.Nullable{System.TimeSpan})", // World.KeepAreaLoaded(WorldPosition, double, int?, TimeSpan?): Services.RequireTickThread
         "M:Kiln.World.Position(Kiln.EntityId)", // World.Position(EntityId): via World.TryGetPosition(EntityId, out WorldPosition)
         "M:Kiln.World.Query(System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String})", // World.Query(IEnumerable<string>, IEnumerable<string>?): via EntitySet.Refresh()
         "M:Kiln.World.Query(System.String[])", // World.Query(params string[]): via World.Query(IEnumerable<string>, IEnumerable<string>?)
@@ -1092,6 +1097,7 @@ internal static partial class KilnApis
         "P:Kiln.PlayerStorage.Client.Available=items.storage.client", // Is("items.storage.client")
         "P:Kiln.Players.Available=kiln.players", // T != null: Services.Get("kiln.players")
         "P:Kiln.Progression.Available=kiln.progression", // T != null: Services.Get("kiln.progression")
+        "P:Kiln.Queries.WaterAvailable=kiln.queries,queries.water", // Is("queries.water"); QueriesNative.Watered != null: Services.Get("kiln.queries")
         "P:Kiln.ReflectedResources.Available=assets.resources,kiln.assets,kiln.types", // via Kiln.GameTypes.Available; via Kiln.ResourceStore.Available
         "P:Kiln.Registry.Registries.Available=kiln.registry,kiln.registry.live", // [CapabilityGuard("kiln.registry")]; [CapabilityGuard("kiln.registry.live")]
         "P:Kiln.Registry.Registry.Available=kiln.registry,kiln.registry.live", // via Kiln.Registry.Registries.Available
@@ -1130,6 +1136,7 @@ internal static partial class KilnApis
         "P:Kiln.UpgradeStation.Available=blocks.upgrade_station", // Is("blocks.upgrade_station")
         "P:Kiln.Villagers.Available=kiln.creatures", // t != null: Services.Get("kiln.creatures")
         "P:Kiln.World.Available=kiln.world", // WorldNative.T != null: Services.Get("kiln.world")
+        "P:Kiln.World.KeepAreaAvailable=world.keep_area", // Is("world.keep_area")
         "P:Kiln.World.SupportsTrackedWrites=world.tracked_writes", // Is("world.tracked_writes")
         "P:Kiln.WorldConcurrent.CanWrite=kiln.world", // WriteMembers() != null: Services.Get("kiln.world")
         "P:Kiln.WorldConcurrent.IsAvailable=kiln.world", // returns false first when the table of kiln.world is null

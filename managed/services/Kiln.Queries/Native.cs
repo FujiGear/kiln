@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Mirror of native/core/abi/services/kiln_queries.h (kiln.queries v1).
+// Mirror of native/core/abi/services/kiln_queries.h (kiln.queries v1; the water member in Water.cs).
 using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-internal static unsafe class QueriesNative
+internal static unsafe partial class QueriesNative
 {
     public const string Service = "kiln.queries";
     public const uint Version = 1;

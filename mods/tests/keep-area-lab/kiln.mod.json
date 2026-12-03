@@ -1,0 +1,9 @@
+{
+  "id": "keep-area-lab",
+  "name": "World.KeepAreaLoaded and Queries water lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "KeepAreaLab.dll",
+  "side": "server",
+  "clients": "none"
+}

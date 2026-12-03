@@ -157,6 +157,7 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (e->event == KILN_WORLD_STOPPING) {
         g_stopped_session.store(e->session, std::memory_order_release);
         kq::path_world_closed(e->session);
+        kq::water_world_closed();
         return;
     }
     if (e->event != KILN_WORLD_STARTED) return;
@@ -343,6 +344,10 @@ bool charge(KilnOwner owner, uint32_t reads) {
     return !g || g->frame_charge(owner, KILN_WORLD_SERVER, reads) != KILN_ERR_UNAVAILABLE;
 }
 
+}  // namespace
+bool kq::frame_charge(KilnOwner owner, uint32_t reads) { return charge(owner, reads); }
+namespace {
+
 KilnResult KILN_CALL t_ray_voxels_by(KilnOwner owner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
     return ray_voxels(owner, req, out);
 }
@@ -359,8 +364,9 @@ KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest
 }
 
 const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &t_ray_voxels, &t_entities, &kq::t_path_submit, &kq::t_path_cancel, &kq::t_path_poll, &kq::t_path_retire,
-                               &t_ray_voxels_by, &t_entities_by};
-static_assert(sizeof(KilnQueriesApi) == 72, "kiln.queries v1 is 72 bytes (ray_voxels_by, entities_by appended in 0.2.0-dev.32)");
+                               &t_ray_voxels_by, &t_entities_by, &kq::t_water};
+static_assert(sizeof(KilnQueriesApi) == 80 && offsetof(KilnQueriesApi, water) == 72,
+              "kiln.queries v1 is 80 bytes (ray_voxels_by, entities_by appended in 0.2.0-dev.32; water in 0.2.0-dev.32.13)");
 
 // ---- start -------------------------------------------------------------------------------------------------------------
 
@@ -403,6 +409,7 @@ void KILN_CALL on_ready(void*) {
         logf(KILN_LOG_INFO, "queries: entities() is disabled by capability policy (queries.overlap_origins)");
     }
     kq::path_ready();
+    kq::water_ready();
 }
 
 }  // namespace
@@ -439,5 +446,6 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         logf(KILN_LOG_WARN, "queries: %s: ray_voxels is unavailable; entities() still works", why);
     }
     kq::path_resolve();
+    kq::water_resolve();
     return api->register_service(owner, KQ_STR(KILN_QUERIES_SERVICE), &kTable);
 }

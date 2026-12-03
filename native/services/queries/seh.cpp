@@ -30,6 +30,17 @@ bool seh_ray(uintptr_t fn, void* hit, uintptr_t grid, const float* from, const f
     }
 }
 
+bool seh_water(uintptr_t fn, void* resource, const int64_t* position, uint8_t* inside, unsigned long* code) {
+    // u8 WaterInside(void* waterSimulationServer, const i64 position[3]) (Town Portals 2.0.4's is_in_water)
+    using Fn = uint8_t (*)(void*, const int64_t*);
+    __try {
+        *inside = reinterpret_cast<Fn>(fn)(resource, position);
+        return true;
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 bool seh_path_defaults(uintptr_t fn, void* query) {
     using Fn = void* (*)(void*);
     __try {
