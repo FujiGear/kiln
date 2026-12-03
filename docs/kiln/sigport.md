@@ -515,6 +515,68 @@ runs either way. `kiln-fptool <exe> <request.json>` answers `{"sites": {"<name>"
 `port.py` carries contracts as they are (it edits patterns only). It does not yet compare them on the new build: run
 `sigdb_check.py --fptool` on the new exe before a record is made, and update the accepted texts (or fix the definition)
 for every site that fails; the core holds the features of a failing contract until then.
+## Identical-code qualifications (`qualify.py`, since 0.2.0-dev.32.16)
+
+An exact signature match is not permission to carry a build qualification. The optional port stage
+`port.py ... --prove-identical --old-record OLD_RECORD --test-table STATIC_TEST.py` writes proposals under
+`OUT/proof/`. It can also replay an existing port without running the matcher again:
+
+```sh
+python3 -I tools/sigport/qualify.py --report PORT/report.json --defs PORT/tree/client.json \
+  --cache PORT_CACHE --old-record OLD_RECORD --steam-build NEW_BUILD \
+  --test native/core/tests/map_control_sigdb_test.py --writer both -o PROOF
+```
+
+The cache directory is read-only here. Cached hashes propose function pairs; they never establish identity. Cache
+loads use the study's restricted unpickler (`loadpkl.py`), including the ordinary sigport exe reader: only plain
+containers and arrays load, and a cache it refuses (another class, a malformed file, not a field map) stops the tool
+with exit 2, never an exit 1 that reads as an incomplete port. Function bounds
+come freshly from the PE exception table and bounded leaf control-flow graphs reached by direct calls, never from
+cached extents. Gaps, incomplete decodes, overlapping leaves and ambiguous mappings are not identical.
+
+For each guarded feature the stage checks every declared symbol, every probe strategy, enclosing bodies of constant
+captures, qualification constant pins, required features and the reachable direct-call closure. Every non-relocation
+byte must agree, including register bits, immediates, stack/struct displacements, prefixes and instruction/chunk
+boundaries. Only RIP displacement fields, consistently mapped relative branch operands, and bounded compiler-switch
+address fields/table entries may move. Import transfers must name the same import. Relocation mappings must be
+one-to-one across the whole dependency closure; changed switch bounds, byte maps or targets are not relocations.
+There is no skeleton mode. Unproven code/data addresses, unresolved dependencies and changed values stay held with
+specific reasons; a source build must already qualify the feature. A supplied source record's feature holds (including
+required features) and holds of the qualification itself block carry: identical code cannot reapprove a held contract.
+Malformed source holds are refused. A code proof records `static`, never a new lab run.
+
+Outputs are proposals, not a verified record and not modifications of live definitions:
+
+- `qualifications.record.json`: the final build-record format's `qualified` entries (`level`, `date`, `evidence`) and
+  explicit feature `holds`. The writer creates an **unverified output-only candidate** at
+  `builds/<side>/<new-sha>.json` with `build_record.py` and invokes its `qualify` command for each proven entry.
+  `qualification-writer.json` records those command arguments. A refused record-only qualification is absent, so it
+  remains off; its reason is in the proof, not a fictitious sigdb feature hold. Explicit holds from the port's
+  partial plan survive unchanged; a code qualification never silently clears them. No repository record is edited.
+  A legacy core-only guard without a `"qualified/NAME"` literal uses the legacy adapter instead: the stage never
+  bypasses `build_record.py qualify`'s name validation. `--writer record` holds such a guard with an adapter reason.
+- `qualifications.legacy.json` and `qualifications.patch`: new entries for the existing per-feature qualification
+  lists. A client patch targets only client definitions/overlays, never shared server files. `--writer record|legacy|both`
+  chooses the adapter; the proof is independent of the destination format. The seven former C++ qualification lists
+  now use build-record entries, not generated C++ edits.
+- `test-tables.json` and `test-tables.py`: per-build test rows, read as literal data without importing or executing
+  the tests. `test_tables.json` supplies explicit schemas; `--table-bindings FILE` adds/replaces those bindings.
+  `steam-build` tables take their values from the supplied build metadata. `sites` tables bind `(label, pins)` to
+  named resolved symbols (for example the test's `SITES` list): every old pin must agree with that name, and its
+  enclosing function/offset must be byte-identical apart from checked relocations. These **test-row** proofs have
+  explicit `build-identity` or `symbol-pins` scope; they do not qualify a feature whose wider dependency closure is
+  held. Other literal-only rows require the whole feature proof. An in-image integer is never guessed to be a
+  pointer: untyped addresses, unsupported expressions and instruction-operand text stay held for a new measurement.
+  Nor is the old build's number copied under the new key: without a `steam-build` binding the row stays held.
+  Run the original static suite after applying a proposed row.
+- `qual-proof.json` and `qual-proof.txt`: individual decisions, byte-proof evidence and refusal reasons.
+
+`qualification_guards.json` names dependencies for record-only guards. It contains no game values. A marker catalog
+peer relation, SET contract scan or DLLmod binding/layout approval is not established by identical sigdb code; these
+remain unqualified until their own evidence is supplied. Client presentation also needs its non-sigdb frame contracts.
+This is intentionally narrower than the old advisory study: the study masked all external branch targets, treated
+unbounded switch-table tails loosely, and used cached normalized hashes. Historical hand ports also used measurements,
+contract-specific reasoning and labs. Neither a study percentage nor a hand approval is substituted for this stage's proof.
 
 ## Benchmarks (`bench.py`)
 | Run | Symbols P / R | Constants P / R |
@@ -594,13 +656,27 @@ record (deployed `kiln/sigdb/builds/server/` or the source tree's `sigdb/builds/
 ### `kilnctl update <name>`
 stop → backup → cache the exe (if verified) → steamcmd → `sigdb_check` → if Kiln is deployed and the new sha has no
 verified record: **port → gate → mark → registry proof** → summary → start. Marking requires all three:
-1. the port is complete (nothing lost, nothing below confidence),
+1. the port is complete, **or** it has a contained partial-port plan (since 0.2.0-dev.32.16): every unproven
+   symbol/constant and its scope/capture consumers are covered by explicit feature holds with readable reasons.
+   Required features and typed-link rows are held too. A must-port failure, written-tree mismatch, or unproven name
+   without a declared consumer still refuses marking,
 2. the deployed definitions work as they are (`symbols.patch` is empty). Otherwise the instance would run definitions
    the gate did not test,
 3. the gate is green (its capability sweep included: every row that went off is explained by the record).
 
+Build-specific alternatives are ordinary `find` strategies, not a new runtime schema. `port.py` now accounts for
+an existing unique match on the new build even when that alternative has no site on the old build; the old alternative
+is preserved rather than regenerated over the hand port. A probe is an AND group, so every strategy in it is scored:
+one with no old site that matches the new build once counts as an existing match, and one with an old site is still
+judged by the function matcher (an exact match outside the function its old site maps to stays a low-confidence hold),
+so a new-build-only strategy neither creates a zero-confidence hold nor hides one. This is a static match, not an
+identical-code proof.
+
 Then kilnctl writes `kiln/sigdb/builds/server/<sha>.json` with `"verified": true` into the instance (never replacing a
-verified record), a copy for the repository into the port's folder, and the gate result (with its capability table) as the new baseline. Without
+verified record), preserving every proposed hold exactly, a copy for the repository into the port's folder, and the
+gate result (with its capability table) as the new baseline. A partial result is **verified with holds**, not complete:
+only the covered features stay off; their reasons are in the record and capability report. The candidate record's SHA
+and side must match the report. Without
 all three, nothing is marked and `NEXT.txt` in the port's folder says what a human has to do (apply the patch and
 redeploy, review the low-confidence names, look at the gate's regressions). The server then starts in safe idle as
 before. `--no-port` keeps the old report-only behaviour, `--no-gate` ports without booting (nothing is marked), and
