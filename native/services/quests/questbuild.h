@@ -23,7 +23,7 @@ namespace kiln::qb {
 
 using Bytes = std::vector<uint8_t>;
 
-// ---- The game's layouts (since 0.2.0-dev.32.14) ---------------------------------------------------------------------
+// ---- The game's layouts (since 0.2.0-dev.32.15) ---------------------------------------------------------------------
 // Every offset, size and enum number of the game's quest, journal, NPC and dialogue types that the builders below and
 // kiln.knowledge's readers (catalog.cpp, knowledge.cpp, questpack.cpp) use, read by name from the running build: its
 // reflection (kiln.types) and one sigdb capture (quests/blob.count, from StaticWorldFind). Nothing is compiled in
@@ -130,7 +130,7 @@ constexpr uint32_t kCompCrafting = 0xad776575u;    // keen::ecs::Crafting
 constexpr uint32_t kCompMapMarker = 0x8af070c5u;   // keen::ecs::MapMarker
 constexpr uint32_t kCompMarkerReq = 0x3f65cd0bu;   // keen::ecs::RuntimeMapMarkerUnlockRequirements
 
-// Kiln's own kinds (since 0.2.0-dev.32.14 not the game's numbers: put_query and the knowledge builders write the build's
+// Kiln's own kinds (since 0.2.0-dev.32.15 not the game's numbers: put_query and the knowledge builders write the build's
 // keen::KnowledgeType, KnowledgeQueryDataType and CompareOperator numbers for them, by name, through the layout).
 enum : uint8_t { kBool, kCounter, kFlags };
 enum : uint8_t { kQueryExtern, kQueryBool, kQueryCount, kQueryFlag };
@@ -151,6 +151,10 @@ bool decode_query(const Layout& L, const uint8_t* p, Query* out);
 // `q` (Kiln's kinds) as the game's keen::KnowledgeQueryData into `out` (query_size bytes, at most `cap`). False when the
 // layout's query does not read or a kind is none of Kiln's.
 bool encode_query(const Layout& L, const Query& q, uint8_t* out, size_t cap);
+// Of `count` resources of one type (kiln.assets lists the game's and the mods' new ones alike), the game's own: the index
+// of the one `is_new` does not call a mod's new resource; -1 when the game has none or more than one (`games`: how many).
+// A mod's new resource of the type is never taken for the game's (catalog.cpp: the query db, the GameKnowledgeResource).
+int game_resource(size_t count, const std::function<bool(size_t)>& is_new, size_t* games);
 
 // ---- GameKnowledgeResource -----------------------------------------------------------------------------------------
 struct KnowledgeDef {

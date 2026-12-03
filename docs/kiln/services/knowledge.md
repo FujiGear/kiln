@@ -72,12 +72,13 @@ clients, and its own quest engine can react to dialogue.
   game's queue (applied in the next step, with the player's context, as the game would have).
 - **Names**: built from the game's data at the world's first steps: `NpcCollection` (via `NpcRegistry`),
   `JournalRegistryResource` (via `g38_journal::JournalRegistry`), `GameKnowledgeQueryResourceDb` (via kiln.assets: the
-  one resource of that type, as the game finds it; since 0.2.0-dev.32.14 by type, not by a fixed GUID: none or more than
-  one gives no query names, with a warning), dialogue lines (via kiln.gamedata, on demand). Texts are loca tags
+  game's own resource of that type, as the game finds it; since 0.2.0-dev.32.15 by type, not by a fixed GUID; a mod's
+  new resource of that type is never taken for it; none or more than one of the game's gives no query names, with a
+  warning), dialogue lines (via kiln.gamedata, on demand). Texts are loca tags
   (client data): the server has no quest names.
 - **Fail soft**: six sigdb features; a missing part answers `KILN_ERR_UNAVAILABLE`; with `quests.knowledge` off the
   service is not published. Every call into the game and every read of game memory is SEH-guarded.
-- **Layouts from the build** (since 0.2.0-dev.32.14): the boot build's resources (the knowledge maps and objects, the
+- **Layouts from the build** (since 0.2.0-dev.32.15): the boot build's resources (the knowledge maps and objects, the
   journal, the NPC collection, NPC templates and dialogue lines, `KnowledgeQueryData`) are read and written with the
   running build's own layout: every field offset, struct size, base class and enum number (`KnowledgeType`,
   `KnowledgeQueryDataType`, `CompareOperator`) by name through kiln.types, and where a `BlobArray` keeps its count from
@@ -145,7 +146,7 @@ foreach (var q in Journal.States(player.Entity)) if (q.Started) Log.Info(q.ToStr
 | `scope.Set(id\|name, value)` | any (names: tick) | exact value, direct write (no XP, no trigger event). The state keeps the save's mark, so the game's journal does not notify for it: docs/re/quests.md "Notifications" |
 | `Knowledge.Grant/Revoke/Has/Get(player, name)` | as above | shortcuts |
 | `Knowledge.Info(id)` | any | `KnowledgeInfo`: world / player / twin, types, expected flags, XP id, skill points |
-| `Knowledge.Query(target, query, mode)`, `TryQuery` | tick | the game's evaluator; `target` 0 = world (player queries throw `ArgumentException`); `KnowledgeMode.Shared/Player/Personal` |
+| `Knowledge.Query(target, query, mode)`, `TryQuery` | tick | the game's evaluator; `target` 0 = world (player queries throw `ArgumentException`); `KnowledgeMode.Shared/Player/Personal`; a `Type` or `Compare` that is none of its enum's names (a cast number) throws `ArgumentException` since 0.2.0-dev.32.15 (`TryQuery`: null) |
 | `Knowledge.Resolve(name)`, `TryResolve`, `NameOf(id, query)`, `TryParseId` | tick (raw ids: any) | names above; `KnowledgeName {Text, IsQuery, Id, Requirement}` |
 | `Knowledge.Catalog(KnowledgeCatalog.Npcs\|Quests\|Queries)` | tick | the catalog's names (all 35 NPCs; the 7 without an unlock have `Id` 0 and do not resolve) |
 | `Knowledge.Npcs`, `FindNpc(name)` | tick | `KnowledgeNpc {DebugName, NpcId, Unlock, Unlocked (NpcRegistry), Workshop, SummonItem}` |
@@ -202,7 +203,7 @@ uint8_t holds; KilnKnowledgeQuery q = n.query; K->query(player, &q, KILN_KNOW_MO
 | `info(id)` | any | `KilnKnowledgeInfo`; NOT_FOUND: unknown id |
 | `get(target, id)`, `list(target, out, cap, &count)` | tick | NOT_FOUND: not an object of that target; UNAVAILABLE: no world / player not loaded. `list` gives `KilnKnowledgeEntry {id, value}` only |
 | `submit(owner, &request, &id)`, `grant`, `revoke`, `result(id)` | any | `KilnKnowledgeRequest {op GRANT/REVOKE/SET, target, id, value, callback}`; the callback runs on the tick thread (Post of the apply step); the last 256 results are kept |
-| `query(target, &q, mode, &out)` | tick | the game's evaluator; INVALID_ARGUMENT: a player query for the world, or a `compare` or `type` outside `KILN_KNOW_CMP_*` / `KILN_KNOW_Q_*` (since 0.2.0-dev.32.14) |
+| `query(target, &q, mode, &out)` | tick | the game's evaluator; INVALID_ARGUMENT: a player query for the world, or a `compare` or `type` outside `KILN_KNOW_CMP_*` / `KILN_KNOW_Q_*` (since 0.2.0-dev.32.15) |
 | `resolve(name)`, `name_of(id, kind)`, `catalog_count/at`, `journal_quest/step`, `npc` | tick | catalog. `npc`'s `unlocked` is 0xff (unknown) for every entry of an unsupported roster (more entries than this side's maximum, 64 or 128: the game's value then holds two entries per bit), with an error line and `status.reason` "unsupported roster: …"; a collection that reads more than 4,096 entries is damaged: not listed (NOT_FOUND as for an empty roster), with an error line and `status.reason` "the NPC roster is damaged …" |
 | `events(after, out, cap, &n)`, `last_seq` | any | ring of 4,096 `KilnKnowledgeEvent` (64 B): CHANGED, DIALOGUE, CLIENT, DIALOGUE_HELD, RESOLVED, ROSTER (since 0.2.0-dev.29: a roster entry's unlock state between two snapshots of one world; target = world kind, npc = generation, id = NpcId, old/new 0/1, extra = knowledge version, request = revision) |
 | `held_ops(held)`, `decide(held, ALLOW/DENY/DEFAULT)`, `listen(kinds)` | any | holds (Kiln.Quests' pump uses them) |

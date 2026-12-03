@@ -7,10 +7,11 @@
 //    the NPC's unlockRequirement. The 4,096 below is a guard against a damaged collection, not a capacity.
 //  - JournalRegistryResource through g38_journal::JournalRegistry (the quest array trigger_quest_rewards walks):
 //    "quest:0x<entryId>" -> the quest's "rewarded" player knowledge, ".step<n>.visible|.done" -> the step's queries.
-//  - GameKnowledgeQueryResourceDb through kiln.assets (the one resource of its type): "query:<name>" -> the named query.
-// Every layout is the running build's, by name (questbuild.h Layout, since 0.2.0-dev.32.14): a part that does not read
-// leaves its list empty, with the reason in the log and the service's reason.
+//  - GameKnowledgeQueryResourceDb through kiln.assets (the game's own resource of its type, never a mod's new one):
+//    "query:<name>" -> the named query.
 //  - "line:<template>/<init|option|transition|farewell><k>" through kiln.gamedata's template reflection, on demand.
+// Every layout is the running build's, by name (questbuild.h Layout, since 0.2.0-dev.32.15): a part that does not read
+// leaves its list empty, with the reason in the log and the service's reason.
 // Texts (quest names, dialogue) are loca tags: client data, not on a dedicated server.
 #include <algorithm>
 #include <bit>
@@ -101,6 +102,32 @@ void add_name(const std::string& name, const KilnKnowledgeName& n) {
     g_names.emplace(lower(name), n);
     auto& rev = n.kind == KILN_KNOW_NAME_QUERY ? g_query_names : g_know_names;
     rev.emplace(n.id, name);
+}
+
+// The game's own resource of `type`, as the game finds it (by type; no code of the build names its GUID). kiln.assets
+// lists the game's and the mods' new resources of a type alike: a mod's new one (resource_is_new) is never taken for
+// the game's, so a mod that adds one does not turn this off. None, or more than one of the game's: false, with why.
+bool game_resource(const KilnAssetsApi* A, uint32_t type, const char* name, KilnAssetKey* out, std::string* why) {
+    if (!A->resource_list) {
+        *why = "kiln.assets (resource_list) is not available";
+        return false;
+    }
+    size_t count = 0;
+    A->resource_list(type, nullptr, 0, &count);
+    std::vector<KilnAssetKey> keys(count);
+    if (count && A->resource_list(type, keys.data(), keys.size(), &count) != KILN_OK) count = 0;
+    keys.resize(std::min(count, keys.size()));
+    const bool knows_new = A->resource_is_new != nullptr;  // the callers check header.size >= sizeof(KilnAssetsApi)
+    size_t games = 0;
+    const int at =
+        qb::game_resource(keys.size(), [&](size_t i) { return knows_new && A->resource_is_new(&keys[i]) == 1; }, &games);
+    if (at < 0) {
+        *why = std::to_string(games) + " of the game's own " + name + " resources (one expected; " +
+               std::to_string(keys.size() - games) + " added by mods)";
+        return false;
+    }
+    *out = keys[static_cast<size_t>(at)];
+    return true;
 }
 
 void build_npcs(uintptr_t npcreg) {
@@ -239,21 +266,17 @@ void build_queries() {
         KW("catalog: no query names: %s", L.refusal(qb::kPartQueries).c_str());
         return;
     }
-    if (!A->resource_list) {
-        KW("catalog: kiln.assets (resource_list) is not available: no query names");
-        return;
-    }
-    // the one GameKnowledgeQueryResourceDb: none, or more than one (which is the game's?), and no query is named
-    const uint32_t type = qb::fnv1a(kQueryDbName, std::strlen(kQueryDbName));
-    KilnAssetKey keys[2] = {};
-    size_t dbs = 0;
-    if (A->resource_list(type, keys, 2, &dbs) != KILN_OK || dbs != 1) {
-        KW("catalog: %zu %s resources (one expected): no query names", dbs, kQueryDbName);
+    // the game's own GameKnowledgeQueryResourceDb (a mod's new one of that type is not it); none, or more than one of the
+    // game's (which is it?): no query is named
+    KilnAssetKey key{};
+    std::string why;
+    if (!game_resource(A, qb::fnv1a(kQueryDbName, std::strlen(kQueryDbName)), kQueryDbName, &key, &why)) {
+        KW("catalog: %s: no query names", why.c_str());
         return;
     }
     const void* p = nullptr;
     size_t len = 0;
-    if (A->resource_data(&keys[0], &p, &len) != KILN_OK || !p || len < L.qdb_queries + L.blob_count + sizeof(uint32_t)) {
+    if (A->resource_data(&key, &p, &len) != KILN_OK || !p || len < L.qdb_queries + L.blob_count + sizeof(uint32_t)) {
         KW("catalog: %s is not loaded: no query names", kQueryDbName);
         return;
     }
@@ -490,18 +513,18 @@ bool catalog_resolve_line(const std::string& name, uint32_t* out_id) {
     return id != 0;
 }
 
-// Where the registry's GameKnowledgeResource comes from: the resource service's resident copy of the one resource of
-// its type (what kiln.assets serves and overrides) or something else. Decides how mod knowledge objects can be added (docs).
+// Where the registry's GameKnowledgeResource comes from: the resource service's resident copy of the game's own resource
+// of its type (what kiln.assets serves and overrides) or something else. Decides how mod knowledge objects can be added
+// (docs).
 std::string knowledge_resource_origin(uintptr_t res) {
     const auto* A = static_cast<const KilnAssetsApi*>(g_api->service(kstr(KILN_ASSETS_SERVICE), 1));
-    if (!A || A->header.size < sizeof(KilnAssetsApi) || !A->resource_data || !A->resource_list) return "kiln.assets not available";
-    KilnAssetKey keys[2] = {};
-    size_t count = 0;
-    if (A->resource_list(qb::kTypeKnowledge, keys, 2, &count) != KILN_OK || count != 1)
-        return "the resource service has " + std::to_string(count) + " GameKnowledgeResource resources (one expected)";
+    if (!A || A->header.size < sizeof(KilnAssetsApi) || !A->resource_data) return "kiln.assets not available";
+    KilnAssetKey key{};
+    std::string why;
+    if (!game_resource(A, qb::kTypeKnowledge, "keen::GameKnowledgeResource", &key, &why)) return why;
     const void* p = nullptr;
     size_t len = 0;
-    if (A->resource_data(&keys[0], &p, &len) != KILN_OK || !p) return "the resource service's GameKnowledgeResource is not loaded";
+    if (A->resource_data(&key, &p, &len) != KILN_OK || !p) return "the resource service's GameKnowledgeResource is not loaded";
     char b[160];
     std::snprintf(b, sizeof b, "%s the resource service's GameKnowledgeResource (%p, %zu bytes)",
                   reinterpret_cast<uintptr_t>(p) == res ? "is" : "is NOT", p, len);

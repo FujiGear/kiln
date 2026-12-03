@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The game's quest layouts by name (since 0.2.0-dev.32.14, pr-s5-quests): resolve_layout turns off only the parts a
+// The game's quest layouts by name (since 0.2.0-dev.32.15, pr-s5-quests): resolve_layout turns off only the parts a
 // missing or changed name feeds, with the reason; the builders and readers refuse with that reason, never guess; the
 // game's enum numbers are written by name. Synthetic resources only.
 #include "quest_layout_fixture.h"
@@ -189,9 +189,32 @@ void queries_by_name() {
           q.explicit_player == 1);
     raw[l.q_type] = 2;  // the fixture's SimpleCount: no name on this build
     CHECK(!decode_query(l, raw, &q));
+    // kiln.knowledge's query(): Kiln's kinds into the game's numbers by name; a kind that is none of Kiln's is refused
+    uint8_t enc[16] = {0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee};
+    CHECK(encode_query(l, Query{0x1234, 5, kCmpGreater, kQueryFlag, 1}, enc, sizeof enc));  // GreaterThan 2, SimpleFlag 11
+    CHECK(enc[l.q_cmp] == 2 && enc[l.q_type] == 11 && enc[l.q_explicit] == 1 && enc[l.q_value] == 5 &&
+          enc[l.query_size - 1] == 0);
+    CHECK(decode_query(l, enc, &q) && q.id == 0x1234 && q.cmp == kCmpGreater && q.type == kQueryFlag);
+    CHECK(!encode_query(l, Query{0x1234, 5, kCmpEquals + 1, kQueryBool, 0}, enc, sizeof enc));
+    CHECK(!encode_query(l, Query{0x1234, 5, kCmpEquals, kQueryFlag + 1, 0}, enc, sizeof enc));
+    CHECK(!encode_query(l, Query{0x1234, 5, kCmpEquals, kQueryBool, 0}, enc, l.query_size - 1));  // no room
     Layout off;
     resolve_layout(quest_fixture::source("keen::KnowledgeQueryData.compareOperator"), &off);
     CHECK(!off.query_ok() && !decode_query(off, raw, &q));
+    CHECK(!encode_query(off, Query{0x1234, 5, kCmpEquals, kQueryBool, 0}, enc, sizeof enc));
+}
+
+// The query db and the GameKnowledgeResource by type: the game's own, never a mod's new resource of that type.
+void game_resource_of_type() {
+    size_t games = 9;
+    const auto none_new = [](size_t) { return false; };
+    CHECK(game_resource(1, none_new, &games) == 0 && games == 1);
+    CHECK(game_resource(0, none_new, &games) == -1 && games == 0);
+    CHECK(game_resource(2, none_new, &games) == -1 && games == 2);  // two of the game's: which? none
+    // a mod added one (listed first or last): the game's is still found
+    CHECK(game_resource(2, [](size_t i) { return i == 0; }, &games) == 1 && games == 1);
+    CHECK(game_resource(3, [](size_t i) { return i != 1; }, &games) == 1 && games == 1);
+    CHECK(game_resource(1, [](size_t) { return true; }, &games) == -1 && games == 0);  // only a mod's: not the game's
 }
 
 // "npc:<debugName>.unlock": the entry's unlockRequirement id, read with the layout; off, no name resolves.
@@ -228,6 +251,7 @@ int main() {
     fixture_values();
     enum_numbers_by_name();
     queries_by_name();
+    game_resource_of_type();
     npc_unlock_names();
     std::printf("quest_layout_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

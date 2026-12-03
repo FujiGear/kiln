@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: exempt offline cook (resource builders over byte copies: knowledge maps, journal, roster, template edits; no game memory)
 // Resource builders (questbuild.h): knowledge maps, journal, NPC roster, template edits. Evidence: docs/re/quests.md
-// sections 1 and 2, docs/re/creatures.md section 7. Since 0.2.0-dev.32.14 every offset, size and enum number comes from
+// sections 1 and 2, docs/re/creatures.md section 7. Since 0.2.0-dev.32.15 every offset, size and enum number comes from
 // the build (the layout below: kiln.types by name and sigdb quests/blob.count), none from svn 1287369's reflection.
 #include "questbuild.h"
 
@@ -495,6 +495,18 @@ bool encode_query(const Layout& L, const Query& q, uint8_t* out, size_t cap) {
     if (!L.query_ok() || !out || L.query_size > cap || q.cmp > kCmpEquals || q.type > kQueryFlag) return false;
     put_query(L, out, q);
     return true;
+}
+
+int game_resource(size_t count, const std::function<bool(size_t)>& is_new, size_t* games) {
+    int at = -1;
+    size_t n = 0;
+    for (size_t i = 0; i < count; ++i)
+        if (!is_new(i)) {
+            ++n;
+            at = static_cast<int>(i);
+        }
+    if (games) *games = n;
+    return n == 1 ? at : -1;
 }
 
 // ---- knowledge -----------------------------------------------------------------------------------------------------
