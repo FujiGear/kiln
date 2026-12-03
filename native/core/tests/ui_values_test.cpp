@@ -39,6 +39,12 @@
 #include "../src/services/ui_native_confirm.cpp"
 #include "../src/services/ui_native_entity_screens.cpp"
 
+// No map requests live in this executable: kiln.map's lifecycle is tested by test-ui-map.sh. Mirror that suite's
+// stubs for the services it does not link, so owner_retired can be tested without linking the map service here.
+namespace kiln::uivalues {
+void map_owner_retired(KilnOwner) {}
+}  // namespace kiln::uivalues
+
 using namespace kiln::uivalues;
 
 static int g_fail = 0;
