@@ -323,8 +323,10 @@ enum: MainMenu, PauseMenu
 ## OutlineOptions `0.2.13` — How `World.Outline` outlines an entity.
 - `Color { get; init; } -> Color` — The outline's colour.
 - `Duration { get; init; } -> TimeSpan?` — How long the outline lasts; null (the default) = until you dispose it, your mod unloads, the entity despawns or the...
+- `GlowIntensity { get; init; } -> float` `upcoming` — How strongly the through-walls silhouette glows: its fill, edge and halo are drawn at this share of...
 - `Priority { get; init; } -> int` — Among mods' outlines on the same entity the highest priority shows; on a tie the newest.
 - `Pulse { get; init; } -> bool` — The colour breathes (a 1.2 s period, 40 % to 100 % brightness).
+- `Silhouette { get; init; } -> SilhouetteShape` `upcoming` — The through-walls silhouette's shape (only with `OutlineOptions.ThroughWalls`; no effect without it).
 - `ThroughWalls { get; init; } -> bool` `0.2.14` — Also seen through walls (default false; client only, like the outline).
 
 ## OutlineReason `0.2.13` — Why an outline waits or ended (`WorldOutline.Reason`).
@@ -448,6 +450,12 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 
 ## ScreenKind — What kind of screen the player looks at (a summary of `GameUiState` and `HudScreen`).
 enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal, Character, Crafting, SkillTree, Storage, Dialog, Chat, Other
+
+## SilhouetteReason `upcoming` — Why a through-walls silhouette was not drawn as asked in the latest overlay frame (`WorldOutline.SilhouetteReason`).
+enum: None, NotThroughWalls, OutlineNotShown, ShapePending, NoMeshShape, MeshUnavailable, NotInView
+
+## SilhouetteShape `upcoming` — The shape of a through-walls silhouette (`OutlineOptions.Silhouette`, `WorldOutline.SilhouetteShown`).
+enum: Auto, Box, Mesh
 
 ## SlotButton `0.2.12` — A mouse button on a slot.
 enum: Left, Right, Pad `0.2.14`
