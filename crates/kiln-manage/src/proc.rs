@@ -779,6 +779,22 @@ mod tests {
         // case-insensitive file name, as Windows treats it
         assert_eq!(find_exe(&fixture.dir, &name.to_ascii_uppercase()).unwrap().map(|p| p.pid), Some(pid));
         assert!(!alive(u32::MAX - 3));
+
+        // (0.2.0-dev.32.14) what a run record holds and checks (server::adopt): the program, the start, the right to end
+        assert_eq!(runs_exe(pid, &fixture.dir, &name), Some(true));
+        assert_eq!(runs_exe(pid, fixture.dir.parent().unwrap(), &name), Some(false), "the same name elsewhere");
+        assert_eq!(find_exe_readable(&fixture.dir, &name).map(|p| p.pid), Some(pid));
+        let stamp = start_stamp(pid).expect("a start stamp");
+        assert!(stamp.starts_with("windows:"), "{stamp}");
+        assert_eq!(start_stamp(pid), Some(stamp), "the same on every read");
+        assert_eq!(can_end(pid), Some(true), "this user's own process");
+        let mut child = fixture.child.take().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        drop(child);
+        assert_eq!(runs_exe(pid, &fixture.dir, &name), Some(false), "ended: not running, never 'may not look'");
+        assert_eq!(start_stamp(pid), None);
+        assert!(find_exe_readable(&fixture.dir, &name).is_none());
     }
 
     #[cfg(not(windows))]
