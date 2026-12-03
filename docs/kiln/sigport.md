@@ -442,7 +442,9 @@ python3 -I tools/sigport/qualify.py --report PORT/report.json --defs PORT/tree/c
 ```
 
 The cache directory is read-only here. Cached hashes propose function pairs; they never establish identity. Cache
-loads use the study's restricted unpickler (`loadpkl.py`), including the ordinary sigport exe reader. Function bounds
+loads use the study's restricted unpickler (`loadpkl.py`), including the ordinary sigport exe reader: only plain
+containers and arrays load, and a cache it refuses (another class, a malformed file, not a field map) stops the tool
+with exit 2, never an exit 1 that reads as an incomplete port. Function bounds
 come freshly from the PE exception table and bounded leaf control-flow graphs reached by direct calls, never from
 cached extents. Gaps, incomplete decodes, overlapping leaves and ambiguous mappings are not identical.
 
@@ -479,6 +481,7 @@ Outputs are proposals, not a verified record and not modifications of live defin
   explicit `build-identity` or `symbol-pins` scope; they do not qualify a feature whose wider dependency closure is
   held. Other literal-only rows require the whole feature proof. An in-image integer is never guessed to be a
   pointer: untyped addresses, unsupported expressions and instruction-operand text stay held for a new measurement.
+  Nor is the old build's number copied under the new key: without a `steam-build` binding the row stays held.
   Run the original static suite after applying a proposed row.
 - `qual-proof.json` and `qual-proof.txt`: individual decisions, byte-proof evidence and refusal reasons.
 
@@ -530,9 +533,11 @@ verified record: **port → gate → mark → registry proof** → summary → s
 
 Build-specific alternatives are ordinary `find` strategies, not a new runtime schema. `port.py` now accounts for
 an existing unique match on the new build even when that alternative has no site on the old build; the old alternative
-is preserved rather than regenerated over the hand port. For an already-matching new-build probe profile, every
-strategy in its AND group is scored, including captures with no old site; skipped old hits cannot manufacture a
-zero-confidence hold. This is a static match, not an identical-code proof.
+is preserved rather than regenerated over the hand port. A probe is an AND group, so every strategy in it is scored:
+one with no old site that matches the new build once counts as an existing match, and one with an old site is still
+judged by the function matcher (an exact match outside the function its old site maps to stays a low-confidence hold),
+so a new-build-only strategy neither creates a zero-confidence hold nor hides one. This is a static match, not an
+identical-code proof.
 
 Then kilnctl writes `kiln/sigdb/builds/server/<sha>.json` with `"verified": true` into the instance (never replacing a
 verified record), preserving every proposed hold exactly, a copy for the repository into the port's folder, and the

@@ -22,5 +22,9 @@ class R(pickle.Unpickler):
 
 
 def load(path):
+    """The cache's contents, or ValueError: a blocked class or a malformed file is a refused input, never a crash."""
     with open(path, 'rb') as f:
-        return R(f).load()
+        try:
+            return R(f).load()
+        except Exception as e:  # noqa: BLE001 - untrusted bytes; any failure refuses the whole cache
+            raise ValueError(f'refused sigport cache {path}: {e}') from e

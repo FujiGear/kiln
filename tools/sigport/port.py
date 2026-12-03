@@ -736,10 +736,11 @@ class Porter:
         initial, _, _ = Resolver(self.b.image, copy.deepcopy(self.doc)).run()
         self.new_rva.update({n: r['rva'] for n, r in initial.items() if r.get('ok') and 'rva' in r})
         existing = set()
-        new_only_names = {s.name for s in self.strats if s.old_hit is None and initial.get(s.name, {}).get('ok')}
         for s in self.strats:
-            if not initial.get(s.name, {}).get('ok') or (s.old_hit is not None and
-                    not (s.probe and s.name in new_only_names)):
+            # Only a strategy with no old site counts as an existing new-build match. One with an old site (a probe's
+            # AND-group member too) is always judged by the matcher below: an exact match outside the function its
+            # old site maps to must stay a low-confidence hold, not become a confident existing match.
+            if s.old_hit is not None or not initial.get(s.name, {}).get('ok'):
                 continue
             rng = self.new_range(s)
             hits = scan(self.b.img, s.rx, *rng) if rng else []
@@ -752,7 +753,9 @@ class Porter:
             s.new_pattern = s.pattern
             self.port_votes(s)
             existing.add(s.name)
-        pending = [s for s in self.strats if s.old_hit is not None and s.name not in existing]
+        # A symbol's old alternatives are kept, not regenerated over a matching new-build alternative. A probe is an
+        # AND group: every member with an old site is still ported and judged.
+        pending = [s for s in self.strats if s.old_hit is not None and (s.probe or s.name not in existing)]
         while pending:
             rest = [s for s in pending if s.scope and s.scope["symbol"] not in self.new_rva]
             ready = [s for s in pending if s not in rest]
@@ -902,10 +905,10 @@ def build_report(porter, final_syms, final_consts, final_feats, min_conf, old_fi
         best = max((s for s in ss if s.new_pattern), key=lambda s: s.conf, default=None)
         conf = 0.0
         if name.startswith("@"):
-            # A probe is an AND group, not alternative strategies. If its already-added new-build profile matches,
-            # score every new capture, including the ones with no old hit, rather than skipped old hits (or min([])).
-            scored = ss if all(s.method == 'existing' and s.new_pattern for s in ss) else [s for s in ss if s.old_hit is not None]
-            conf = min(((s.conf if s.new_pattern else 0.0) for s in scored), default=0.0)
+            # A probe is an AND group, not alternative strategies: every member counts. A member with an old site
+            # carries the matcher's confidence, one with none that already matches the new exe once counts as an
+            # existing match, and a member left unported scores 0 (never min([]) or only the old sites).
+            conf = min(((s.conf if s.new_pattern else 0.0) for s in ss), default=0.0)
         else:
             src = fin.get("source", "")
             if src.startswith("captured by "):
@@ -1083,8 +1086,12 @@ def main(argv=None):
         return 2
     for p in tree.problems:
         log(f"definitions: {p}")
-    old = Exe(a.old, a.cache, quiet=a.quiet)
-    new = Exe(a.new, a.cache, quiet=a.quiet)
+    try:
+        old = Exe(a.old, a.cache, quiet=a.quiet)
+        new = Exe(a.new, a.cache, quiet=a.quiet)
+    except ValueError as e:  # a refused cache (loadpkl): exit 2, not a crash that reads as an incomplete port
+        print(f"sigport: {e}", file=sys.stderr)
+        return 2
     out = Path(a.out) if a.out else REPO / ".out" / "sigport" / f"{side}-{old.sha[:8]}-{new.sha[:8]}"
     out.mkdir(parents=True, exist_ok=True)
     opts = a

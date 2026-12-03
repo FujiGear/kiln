@@ -243,6 +243,21 @@ class QualificationStage(unittest.TestCase):
         self.assertEqual(tables[0]['status'], 'held')
         self.assertIn('explicit', tables[0]['reason'])
 
+    def test_untyped_old_build_number_is_not_carried_to_the_new_key(self):
+        # A Steam build number outside the image's sections is no address, but it names the OLD build: copying it
+        # unchanged under the new exe's key would be a wrong row. Only an explicit steam-build binding renames it.
+        rec = self.d/'source.json'
+        rec.write_text(json.dumps({'sha256': self.osha, 'side': 'server', 'verified': True, 'steam_build': 27054636}))
+        test = self.d/'builds.py'
+        test.write_text(f"FEATURE='feature'\nBUILDS={{{self.osha!r}: dict(steam=27054636, count=3)}}\n")
+        _, _, tables = self.run_stage(old_record=rec, tests=[test], table_bindings={'tables': {}})
+        self.assertEqual(tables[0]['status'], 'held', tables)
+        self.assertNotIn('value', tables[0])
+        self.assertIn('steam-build', tables[0]['reason'])
+        test.write_text(f"FEATURE='feature'\nBUILDS={{{self.osha!r}: dict(count=3)}}\n")
+        _, _, tables = self.run_stage(old_record=rec, tests=[test], table_bindings={'tables': {}})
+        self.assertEqual((tables[0]['status'], tables[0]['value']), ('proven', {'count': 3}), tables)
+
     def test_unmeasurable_operand_text_does_not_become_a_pin(self):
         self.doc['features']['feature']['constants'] = ['literal']
         test = self.d/'pins.py'

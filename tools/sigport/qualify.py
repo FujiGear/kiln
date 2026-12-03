@@ -39,7 +39,10 @@ class ProofImage:
         self._leaves()
         # Missing caches simply mean fewer proposed function pairs. Never create or update a cache here.
         p = Path(cache) / f'{self.sha}.v3.pkl' if cache else None
-        self.hints = restricted_load(p).get('feat', {}) if p and p.is_file() else {}
+        cached = restricted_load(p) if p and p.is_file() else {}
+        if not isinstance(cached, dict) or not isinstance(cached.get('feat', {}), dict):
+            raise ValueError(f'invalid sigport cache fields: {p}')
+        self.hints = cached.get('feat', {})
 
     def _leaves(self):
         """Recover bounded leaf CFGs only from reachable direct calls, never from cached function extents.
@@ -538,6 +541,9 @@ def test_rows(paths, stage, old_sha, new_sha, old_build, new_build, bindings):
                     def literals(v):
                         if type(v) is int and section(stage.old, v):
                             raise ValueError(f'pin {v:#x} needs an explicit symbol/identity binding; its numeric range is not evidence')
+                        if type(v) is int and old_build is not None and v == old_build:
+                            # The old build's number, copied unchanged under the new key, would name the wrong build.
+                            raise ValueError('build number needs an explicit steam-build binding')
                         if isinstance(v, str):
                             return label(v)
                         if isinstance(v, dict):

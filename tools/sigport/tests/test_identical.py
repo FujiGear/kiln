@@ -119,6 +119,39 @@ class RestrictedCache(unittest.TestCase):
         data = {'funcs': {1: [(1, 2)]}, 'feat': {1: {'m': array('I', [3]), 's': {4}}}}
         self.assertEqual(loadpkl.R(io.BytesIO(pickle.dumps(data, protocol=5))).load(), data)
 
+    def test_a_refused_cache_is_a_refused_input_for_every_tool(self):
+        # A blocked class, a malformed file or a cache that is no field map is a refused input (ValueError: exit 2 in
+        # port.py and qualify.py), never an uncaught crash whose exit 1 reads as an ordinary incomplete port.
+        import json
+        import tempfile
+        import port
+        import qualify
+        from exeinfo import sha256
+        from test_sigport import build_pe, h
+
+        class Payload:
+            def __reduce__(self):
+                return eval, ('1 + 1',)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old, new = root/'old.exe', root/'new.exe'
+            build_pe(old, [([h('B8 11 22 33 44 C3')], True)])
+            build_pe(new, [([h('B8 11 22 33 44 C3')], True)])
+            defs = root/'server.json'
+            defs.write_text(json.dumps({'symbols': {'Fn': {'find': [{'pattern': 'B8 11 22 33 44 C3'}]}},
+                                        'features': {'feature': {'symbols': ['Fn']}}}))
+            cache = root/'cache'
+            cache.mkdir()
+            for name, data in (('blocked', pickle.dumps(Payload())), ('truncated', pickle.dumps({'a': 1})[:-3]),
+                               ('not a map', pickle.dumps([1, 2]))):
+                with self.subTest(cache=name):
+                    (cache/f'{sha256(old)}.v3.pkl').write_bytes(data)
+                    with self.assertRaises(ValueError):
+                        qualify.ProofImage(old, cache)
+                    rc = port.main(['--old', str(old), '--new', str(new), '--defs', str(defs),
+                                    '--out', str(root/'out'), '--cache', str(cache), '--quiet'])
+                    self.assertEqual(rc, 2)
+
 
 if __name__ == '__main__':
     unittest.main()
