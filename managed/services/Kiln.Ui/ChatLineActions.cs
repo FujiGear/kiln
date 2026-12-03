@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Clickable rich lines, the client's actions (GitHub #44 phase 3, DESIGN 4.2; WIRE-DECISIONS.md "Phase 3"). Each RichLine
 // kiln:chatlines delivers is also decoded here (ChatLinesBridge.Deliver) for its click actions, kept per server link like
-// kiln.ui's own cache (512 lines, 10 minutes). The chat overlay (lane chat-click-native: line rectangles, highlight,
-// tooltip) asks For(tag2) what a line offers and calls Click(tag2, x, y) when the player clicks it: one action runs at
-// once, several open a small popup (ChatActionPopup). What each kind does:
+// kiln.ui's own cache (512 lines, 10 minutes). The chat overlay (lane chat-click-native: line rectangles, highlight) asks
+// For(tag2) what a line offers and shows it at once in the line's choices list (ChatActionPopup, 0.2.0-dev.32.13: no
+// "Click for N choices" hint any more), and calls Click(tag2, x, y) when the player clicks the line: one action runs at
+// once; with several the list stays open and takes the keyboard (Up/Down, Tab, Enter, Esc). What each kind does:
 //   run, callback: a Click to the server that sent the line (it runs only what it issued; 4 a second here as there);
 //   suggest: the text into the focused chat field (the field's replace op with its revision check);
 //   copy: the clipboard; url: Client.OpenUrl's Open/Copy/Cancel dialog (https only, the host shown), unless the player
@@ -14,8 +15,8 @@ using System.Text.Json;
 
 namespace Kiln;
 
-/// <summary>One thing clicking a line can do: its wire index and kind, a short label (the popup's row) and what a click
-/// does in words (the tooltip's last line).</summary>
+/// <summary>One thing clicking a line can do: its wire index and kind, a short label (its row in the line's choices list)
+/// and what it does in words (the row's second part).</summary>
 internal sealed record ChatLineAction(int Index, byte Kind, string Value, string Label, string Hint);
 
 internal static class ChatLineActions
@@ -105,15 +106,17 @@ internal static class ChatLineActions
         return shown.Count == 0 ? null : shown;
     }
 
-    /// <summary>The tooltip's line for the whole line: one action's hint, or "Click for N choices".</summary>
-    internal static string? Hint(uint tag2) => For(tag2) is { } a ? a.Count == 1 ? a[0].Hint : KilnText.T("chat.click.several", a.Count) : null;
-
     /// <summary>The player clicked the line with tag2 <paramref name="tag2"/> at (<paramref name="x"/>, <paramref name="y"/>)
-    /// pixels: its one action runs, or the popup opens there for several. False: nothing to do. Render thread.</summary>
+    /// pixels: its one action runs, or for several its choices list (shown already while the pointer is over the line)
+    /// stays open and takes the keyboard. False: nothing to do. Render thread.</summary>
     internal static bool Click(uint tag2, float x, float y)
     {
         if (For(tag2) is not { } actions) return false;
-        if (actions.Count == 1) return Activate(tag2, actions[0].Index);
+        if (actions.Count == 1)
+        {
+            ChatActionPopup.Close();
+            return Activate(tag2, actions[0].Index);
+        }
         ChatActionPopup.Open(tag2, actions, x, y);
         return true;
     }
@@ -258,20 +261,20 @@ internal static class ChatLineActions
             return true;
         };
         LinksOn = ChatLinksSetting.On;
-        ChatActionPopup.Close();
+        ChatActionPopup.ResetForTests();
     }
 }
 
 /// <summary>The chat overlay's view of <see cref="ChatLineActions"/> (lane chat-click-native's <see cref="IChatLineActions"/>,
-/// set as <see cref="ChatLineOverlay.Actions"/> when Kiln's UI starts): the tooltip is <see cref="ChatLineActions.Hint"/>
-/// (one action's hint, or "Click for N choices"), a click is ChatLineActions.Click (one action runs, several open ChatActionPopup).
-/// A line <see cref="ChatLineActions.For"/> has nothing for (not kept, expired, links off with only links) has no hints, so
-/// the overlay leaves the mouse to the game over it.</summary>
+/// set as <see cref="ChatLineOverlay.Actions"/> when Kiln's UI starts): a line's choices are <see cref="ChatLineActions.For"/>
+/// (shown as its choices list while the pointer is over it), a click is ChatLineActions.Click (one action runs, several keep
+/// the list open with the keyboard). A line For has nothing for (not kept, expired, links off with only links) has no
+/// choices, so the overlay leaves the mouse to the game over it.</summary>
 internal sealed class ChatLineActionsOverlay : IChatLineActions
 {
     internal static readonly ChatLineActionsOverlay Instance = new();
 
-    public IReadOnlyList<string>? Hints(uint tag2) => ChatLineActions.Hint(tag2) is { } hint ? [hint] : null;
+    public IReadOnlyList<ChatLineAction>? Choices(uint tag2) => ChatLineActions.For(tag2);
 
     public void Click(uint tag2, float x, float y, in UiNative.ChatCompletion field, string fieldText) =>
         ChatLineActions.Click(tag2, x, y, field, fieldText);

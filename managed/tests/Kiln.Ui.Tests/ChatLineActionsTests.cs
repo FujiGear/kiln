@@ -53,7 +53,6 @@ public sealed class ChatLineActionsTests : IDisposable
         Deliver(0x80000001, ChatText.Of("[Teleport]").OnClick(ClickAction.Run("/tp home")));
         var a = Assert.Single(ChatLineActions.For(0x80000001)!);
         Assert.Equal(("[Teleport]", "Click to run /tp home"), (a.Label, a.Hint));
-        Assert.Equal("Click to run /tp home", ChatLineActions.Hint(0x80000001));
         Assert.True(ChatLineActions.Click(0x80000001, 10, 10));
         Assert.Equal(new[] { (Link, 0x80000001u, (byte)0) }, _clicks.Select(c => (c.Link!, c.Id, c.Index)));
         Assert.Null(ChatActionPopup.Rows);
@@ -79,9 +78,10 @@ public sealed class ChatLineActionsTests : IDisposable
         Deliver(0x80000003, text);
         var actions = ChatLineActions.For(0x80000003)!;
         Assert.Equal(new[] { "Copy coordinates", "Edit", "Use" }, actions.Select(a => a.Label));  // an image's action: the kind's word
-        Assert.Equal("Click for 3 choices", ChatLineActions.Hint(0x80000003));
         Assert.True(ChatLineActions.Click(0x80000003, 100, 200));
         Assert.Equal(new[] { "Copy coordinates", "Edit", "Use" }, ChatActionPopup.Rows);
+        Assert.True(ChatActionPopup.IsOpen);  // clicked: open, with the keyboard on its first row
+        Assert.Equal(0, ChatActionPopup.Selected);
         Assert.True(ChatActionPopup.Pick(0));
         Assert.Equal(new[] { "12 40 -3" }, _copied);
         Assert.Null(ChatActionPopup.Rows);  // a pick closes it
@@ -91,6 +91,117 @@ public sealed class ChatLineActionsTests : IDisposable
         ChatLineActions.Click(0x80000003, 100, 200);
         Assert.True(ChatActionPopup.Pick(2));
         Assert.Equal((0x80000003u, (byte)2), (_clicks.Single().Id, _clicks.Single().Index));  // the callback: a Click
+    }
+
+    [Fact]
+    public void No_click_for_choices_hint_is_left_in_kilns_texts()
+    {
+        // 0.2.0-dev.32.13 owner: "click for choices, really?" The choices are shown themselves; the hint text is gone.
+        Assert.False(typeof(ChatLineActions).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            .Any(m => m.Name == "Hint"));
+        var root = RepoRoot();
+        foreach (var f in Directory.GetFiles(Path.Combine(root, "runtime", "locales"), "*.json"))
+            Assert.DoesNotContain("\"several\"", File.ReadAllText(f));
+        Assert.DoesNotContain("chat.click.several",
+            File.ReadAllText(Path.Combine(root, "managed", "services", "Kiln.Ui", "ChatLineActions.cs")));
+    }
+
+    [Fact]
+    public void An_open_list_moves_with_up_down_and_tab_runs_with_enter_and_closes_with_esc()
+    {
+        var text = ChatText.Of("[< prev]").OnClick(ClickAction.Run("/help 1"))
+            .Append(" ").Append(ChatText.Of("[next >]").OnClick(ClickAction.Run("/help 3")))
+            .Append(" ").Append(ChatText.Of("[browse]").OnClick(ClickAction.Internal("commands")));
+        Deliver(0x80000009, text);
+        Assert.True(ChatLineActions.Click(0x80000009, 100, 200));
+        Assert.Equal(0, ChatActionPopup.Selected);
+        // kiln.ui's chat key router: 3 Tab, 4 Shift+Tab, 5 Up, 6 Down, 7 Esc, 15 Enter
+        Assert.True(ChatActionPopup.Keyboard(6));
+        Assert.Equal(1, ChatActionPopup.Selected);
+        Assert.True(ChatActionPopup.Keyboard(3));
+        Assert.Equal(2, ChatActionPopup.Selected);
+        Assert.True(ChatActionPopup.Keyboard(3));
+        Assert.Equal(0, ChatActionPopup.Selected);  // round the list
+        Assert.True(ChatActionPopup.Keyboard(5));
+        Assert.Equal(2, ChatActionPopup.Selected);
+        Assert.True(ChatActionPopup.Keyboard(4));
+        Assert.Equal(1, ChatActionPopup.Selected);
+        Assert.False(ChatActionPopup.Keyboard((int)UiNative.ChatActionChoose));  // Enter runs the row and closes
+        Assert.Equal(new[] { (Link, 0x80000009u, (byte)1) }, _clicks.Select(c => (c.Link!, c.Id, c.Index)));
+        Assert.Null(ChatActionPopup.Rows);
+        Assert.False(ChatActionPopup.Keyboard(6));  // closed: no keys
+
+        Assert.True(ChatLineActions.Click(0x80000009, 100, 200));
+        Assert.False(ChatActionPopup.Keyboard(7));  // Esc closes, nothing runs
+        Assert.Null(ChatActionPopup.Rows);
+        Assert.Single(_clicks);
+        Assert.Equal(0, _commands);
+    }
+
+    [Fact]
+    public void Hovering_shows_the_choices_and_leaving_hides_them_but_an_open_list_stays()
+    {
+        Deliver(0x8000000a, ChatText.Of("a").OnClick(ClickAction.Copy("a")).Append(ChatText.Of("b").OnClick(ClickAction.Copy("b"))));
+        Deliver(0x8000000b, ChatText.Of("c").OnClick(ClickAction.Copy("c")).Append(ChatText.Of("d").OnClick(ClickAction.Copy("d"))));
+        var line = new ChatLineRect(40, 800, 500, 24, 0x8000000a, 1);
+        ChatActionPopup.Show(line, ChatLineActions.For(0x8000000a)!, 100, 700, 824);
+        Assert.Equal(new[] { "a", "b" }, ChatActionPopup.Rows);
+        Assert.False(ChatActionPopup.IsOpen);  // shown, not open: no keyboard, Enter still sends the chat line
+        Assert.Equal(-1, ChatActionPopup.Selected);
+        Assert.False(ChatActionPopup.Keyboard((int)UiNative.ChatActionChoose));
+        Assert.Empty(_copied);
+        ChatActionPopup.PointerAway();
+        Assert.NotNull(ChatActionPopup.Rows);  // a moment's grace to cross into the list
+        _now += ChatActionPopup.HoverGraceMs;
+        ChatActionPopup.PointerAway();
+        Assert.Null(ChatActionPopup.Rows);
+
+        // clicked open: the pointer may leave; another line's hover does not take it over
+        ChatActionPopup.Show(line, ChatLineActions.For(0x8000000a)!, 100, 700, 824);
+        Assert.True(ChatLineActions.Click(0x8000000a, 100, 810));
+        Assert.True(ChatActionPopup.IsOpen);
+        _now += 1000;
+        ChatActionPopup.PointerAway();
+        ChatActionPopup.Show(line with { Y = 776, Id = 0x8000000b }, ChatLineActions.For(0x8000000b)!, 100, 700, 824);
+        Assert.Equal(new[] { "a", "b" }, ChatActionPopup.Rows);
+        Assert.True(ChatActionPopup.Pick(1));
+        Assert.Equal(new[] { "b" }, _copied);
+    }
+
+    [Fact]
+    public void The_list_sits_on_its_line_inside_the_chats_text_column()
+    {
+        const float s = 1f;
+        var line = new ChatLineRect(37, 489, 433, 54, 0x80000001, 1);  // the owner's screenshot: /help's last line
+        var rows = ChatChoiceLayout.RowHeight(s, 22);
+        Assert.Equal(32, rows);
+        var h = ChatChoiceLayout.Height(s, rows, 3, 0);
+        Assert.Equal(104, h);  // three rows and the padding: none cut, no scroll
+        var w = ChatChoiceLayout.Width(s, 900, line.Width);
+        Assert.Equal(433, w);  // never wider than the line: the chat's scroll bar (right of it) stays clear
+        Assert.Equal(220, ChatChoiceLayout.Width(s, 80, line.Width));
+        var x = ChatChoiceLayout.X(line, 460, 300, s);
+        Assert.True(x >= line.X && x + 300 <= line.X + line.Width);
+        Assert.Equal(line.X, ChatChoiceLayout.X(line, 0, 300, s));
+        // above the line, touching it, while the chat's lines reach that high
+        Assert.Equal(489 - 104, ChatChoiceLayout.Y(line, 104, 160, 543, 593));
+        // the line at the chat's top: below it, above the chat field
+        var top = line with { Y = 160 };
+        Assert.Equal(214, ChatChoiceLayout.Y(top, 104, 160, 543, 593));
+        // no room either way: above, on the screen
+        Assert.Equal(4, ChatChoiceLayout.Y(line with { Y = 50 }, 104, 50, 104, 593));
+        var lines = new List<ChatLineRect> { top, line, new(600, 10, 400, 24, 0x80000002, 2) };
+        Assert.Equal(160, ChatChoiceLayout.Top(lines, line));
+        Assert.Equal(543, ChatChoiceLayout.Bottom(lines, top));
+        Assert.Equal(-1, ChatChoiceLayout.Step(0, 0, 1));
+        Assert.Equal(2, ChatChoiceLayout.Step(-1, 3, -1));
+    }
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    {
+        var d = Path.GetDirectoryName(source);
+        while (d is not null && !File.Exists(Path.Combine(d, "VERSION"))) d = Path.GetDirectoryName(d);
+        return d ?? throw new InvalidOperationException("no repository above " + source);
     }
 
     [Fact]

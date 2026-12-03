@@ -893,11 +893,12 @@ enum {
  * Appended after graphics_status at byte 1032; kiln.ui v1's earlier slots never move.
  * The caller sets size and operation:
  *  1: snapshot the focused native HUD/Social chat input, plus one queued key action.
- *  2: set whether suggestions exist and whether the list is active.
+ *  2: set whether suggestions exist and whether the list is active; list_open 2 (0.2.0-dev.32.13): a chat line's
+ *     choices list is open and takes Up/Down, Tab, Shift+Tab, Esc and Enter (older kiln.ui: as 1, without Enter).
  *  3: queue one safe full-line replacement: text is the expected current input;
  *     replacement is the new input. Applied ONLY by the game UI thread if
  *     the expected text and input field still match.
- * Completion key actions: 3 Tab, 4 Shift+Tab, 5 Up, 6 Down, 7 Escape.
+ * Completion key actions: 3 Tab, 4 Shift+Tab, 5 Up, 6 Down, 7 Escape; 15 Enter (choices list only, 0.2.0-dev.32.13).
  * Text strings are UTF-8 byte sequences with explicit lengths, bounded to
  * 256 bytes; never NUL-terminated by assumption. No player identity on wire.
  */

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // GitHub #44 phase 3, merge-chat-click: the two lanes wired together. A line rectangle kiln.ui published (chat_lines op 5,
 // lane chat-click-native's overlay) over a RichLine whose actions lane chat-click-server's ChatLineActions kept: the
-// overlay shows ChatLineActions' hint as the tooltip, a click on the line reaches ChatLineActions.Click (one action: a Click
-// to the line's server; several: the action popup at the pointer), and while the pointer is over that popup the overlay
-// leaves the mouse to it. Fakes for kiln.ui's table, its pointer and the network; no game.
+// overlay shows the line's choices themselves (0.2.0-dev.32.13: no "Click for N choices" tooltip, no opaque fill over the
+// line's text), a click on the line reaches ChatLineActions.Click (one action: a Click to the line's server; several: the
+// list stays open), and while the pointer is over the list the overlay leaves the mouse to it. Fakes for kiln.ui's table,
+// its pointer and the network; no game.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln.FakeUi;
@@ -23,6 +24,9 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
     private static float _px, _py;
     private static bool _press;
     private static readonly List<string> Selectables = [];
+    private static readonly List<(uint Slot, uint Rgba)> Colors = [];                 // the pushed colour stack
+    private static readonly List<(string Label, uint? HeaderHovered)> SelectableLooks = [];  // null: the look's own
+    private static readonly List<(float X0, float Y0, float X1, float Y1, uint Rgba, float Thickness)> Rects = [];
     private static readonly List<uint> Hovers = [];  // what kiln.ui's set_hover_capture was given, in order
 
     private readonly IKilnBackend _previous;
@@ -38,6 +42,12 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         t.Begin = &Begin;
         t.IsItemHovered = &Hovered;
         FakeUiTable.Table->Base.SelectableEx = &SelectableEx;
+        FakeUiTable.Table->Base.PushColor = &PushColor;
+        FakeUiTable.Table->Base.PopColor = &PopColor;
+        FakeUiTable.Table->Base.DrawRectIn = &DrawRectIn;
+        Colors.Clear();
+        SelectableLooks.Clear();
+        Rects.Clear();
         t.SetHoverCapture = &SetHover;
         _drag = (UiNative.TableDrag*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.TableDrag));
         _drag->PointerFn = &Pointer;
@@ -89,10 +99,25 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
     }  // the pointer is over the widget drawn last (the overlay's row)
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PushColor(uint slot, uint rgba) => Colors.Add((slot, rgba));
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PopColor(uint n)
+    {
+        for (var i = 0; i < n && Colors.Count > 0; i++) Colors.RemoveAt(Colors.Count - 1);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void DrawRectIn(uint layer, float x0, float y0, float x1, float y1, uint c, float r, float t) =>
+        Rects.Add((x0, y0, x1, y1, c, t));
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h)
     {
         var l = label.ToString();
         Selectables.Add(l);
+        var hh = Colors.LastOrDefault(c => c.Slot == (uint)UiColorSlot.HeaderHovered);
+        SelectableLooks.Add((l, Colors.Any(c => c.Slot == (uint)UiColorSlot.HeaderHovered) ? (uint?)hh.Rgba : null));
         if (!_press || l != "##kiln.chat.line") return 0;
         _press = false;
         return 1;
@@ -133,6 +158,8 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         _py = y;
         _press = press;
         Selectables.Clear();
+        SelectableLooks.Clear();
+        Rects.Clear();
         lock (FakeUiTable.Texts) FakeUiTable.Texts.Clear();
         var ui = new UiDraw();
         ChatActionPopup.Draw(ui);  // UiEngine's order: the popup, then the overlay
@@ -156,8 +183,14 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         _lines = [Line(800, One)];
 
         Frame(100, 810);
+        Frame(100, 810);  // the line's choice, drawn from the frame after the pointer reached the line
         Assert.Contains("##kiln.chat.line", Selectables);
-        lock (FakeUiTable.Texts) Assert.Contains("Click to run /tp home", FakeUiTable.Texts);  // the tooltip
+        lock (FakeUiTable.Texts) Assert.Contains("[Teleport]", FakeUiTable.Texts);               // the choice's row ...
+        lock (FakeUiTable.Texts) Assert.Contains("Click to run /tp home", FakeUiTable.Texts);    // ... and what it does
+        // a single choice is only shown: no row to point into, the line above stays reachable
+        Assert.DoesNotContain("##kiln.chat.choice.0", Selectables);
+        ChatActionPopup.DrawnAt(40, 776, 300, 24);
+        Assert.False(ChatActionPopup.Covers(100, 780));
         Assert.Empty(_clicks);
 
         Frame(100, 810, press: true);
@@ -197,10 +230,21 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         _lines = [Line(776, One), Line(800, Several)];
 
         Frame(100, 810);
-        lock (FakeUiTable.Texts) Assert.Contains(ChatLineActions.Hint(Several)!, FakeUiTable.Texts);  // "Click for 2 choices"
+        Frame(100, 810);
+        // the choices themselves, no "Click for 2 choices"
+        Assert.Equal(new[] { "Copy coordinates", "Teleport" }, ChatActionPopup.Rows);
+        Assert.False(ChatActionPopup.IsOpen);
+        lock (FakeUiTable.Texts)
+        {
+            Assert.Contains("Copy coordinates", FakeUiTable.Texts);
+            Assert.Contains("Teleport", FakeUiTable.Texts);
+            Assert.DoesNotContain(FakeUiTable.Texts, t => t.Contains("choices", StringComparison.OrdinalIgnoreCase));
+        }
+        Assert.Contains("##kiln.chat.choice.1", Selectables);
 
         Frame(100, 810, press: true);
         Assert.Equal(new[] { "Copy coordinates", "Teleport" }, ChatActionPopup.Rows);
+        Assert.True(ChatActionPopup.IsOpen);  // clicked: the list stays open with the keyboard
         Assert.Empty(_clicks);  // nothing ran yet: the player picks a row
 
         // the popup drawn over the line above: the pointer there is the popup's, not that line's
@@ -219,6 +263,23 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         Assert.Equal(new[] { (Link, Several, (byte)1) }, _clicks.Select(c => (c.Link!, c.Id, c.Index)));
         Assert.Null(ChatActionPopup.Rows);
         Assert.False(ChatActionPopup.Covers(100, 780));  // closed: the line above is clickable again
+    }
+
+    [Fact]
+    public void The_hovered_line_keeps_its_text_readable_no_opaque_box_over_it()
+    {
+        // 32.12 owner screenshot: the row over the hovered line was an ImGui Selectable in the player's look, whose hover
+        // colour (token hover #393e50, opaque) covered /help's last line: an "empty" dark-blue box under the log.
+        Deliver(Several, ChatText.Of("[< prev]").OnClick(ClickAction.Run("/help 1"))
+            .Append(" ").Append(ChatText.Of("[next >]").OnClick(ClickAction.Run("/help 3")))
+            .Append(" ").Append(ChatText.Of("[browse]").OnClick(ClickAction.Internal("commands"))));
+        _lines = [new UiNativeChatLineRects.LineRect { X = 37, Y = 489, Width = 433, Height = 54, Id = Several, Surface = 1 }];
+        Frame(300, 520);
+        var look = Assert.Single(SelectableLooks, l => l.Label == "##kiln.chat.line");
+        Assert.NotNull(look.HeaderHovered);
+        Assert.Equal(0u, look.HeaderHovered!.Value & 0xFF);  // the selectable draws nothing itself
+        foreach (var r in Rects.Where(r => r.X0 < 470 && r.X1 > 37 && r.Y0 < 543 && r.Y1 > 489 && r.Thickness == 0))
+            Assert.True((r.Rgba & 0xFF) < 128 || r.Y1 - r.Y0 <= 3, $"a fill over the line's text: {r}");  // a wash or the underline
     }
 
     // UiEngine's chat panels in its order, then the frame's hover decision

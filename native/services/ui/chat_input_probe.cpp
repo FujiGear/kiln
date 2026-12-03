@@ -467,7 +467,7 @@ void save_history() {
 // thread. WndProc queues UTF-16 input and keys; no native game pointers cross threads.
 bool search_event(chat_keys::Action action, uint32_t character, void* state, bool hud) {
     using A = chat_keys::Action;
-    if (static_cast<uint32_t>(action) < static_cast<uint32_t>(A::SearchStart)) return false;
+    if (static_cast<uint32_t>(action) < static_cast<uint32_t>(A::SearchStart) || action == A::Choose) return false;
     std::lock_guard search_lock(g_search_mu);
     const uint32_t field = hud ? 1u : 2u;
     if (action == A::SearchStart) {
@@ -822,6 +822,8 @@ bool on_text(uint32_t ch) {
             }
         }
     }
+    // The Enter / Esc character of a press the router took (a search's accept or cancel, a choices list's pick or close).
+    if (g_keys.guarded_character(ch)) return true;
     if (g_search_on.load(std::memory_order_acquire) && g_keys.search_character(ch)) return true;
     if (chat_keys::inserts_text(ch) && g_history_on.load(std::memory_order_acquire) &&
         g_keys.focused() && !g_keys.searching())
@@ -995,7 +997,8 @@ KilnResult chat_completion_io(KilnUiChatCompletion* io) {
             return KILN_OK;
         }
         if (!snap.focused || io->field != snap.field || io->revision != snap.revision) return KILN_ERR_UNAVAILABLE;
-        g_keys.completion(true, io->suggestions != 0, io->list_open != 0);
+        // list_open 2: a chat line's choices list (Kiln.Ui ChatActionPopup) has the keys, Enter included (action 15).
+        g_keys.completion(true, io->suggestions != 0, io->list_open != 0, io->list_open == 2);
         return KILN_OK;
     }
     case 3: { // replace: expected text, matching revision and focused field

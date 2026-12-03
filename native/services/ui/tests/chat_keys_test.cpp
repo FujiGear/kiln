@@ -109,6 +109,70 @@ int main() {
     assert(!q.key(0x09, 0, true));
     q.history(true);
 
+    // 0.2.0-dev.32.13: a chat line's choices list (Kiln.Ui ChatActionPopup) takes Up/Down, Tab, Shift+Tab, Esc and Enter
+    // while it is open; Enter and Esc once per press, with their paired WM_CHAR; typing still reaches the field.
+    {
+        using A = kui::chat_keys::Action;
+        kui::chat_keys::Router c;
+        c.focus(true);
+        assert(!c.choices_open());
+        assert(!c.key(0x0d, 0, true));          // no list: Enter sends the chat line as ever
+        assert(!c.guarded_character(0x0d));
+        assert(!c.key(0x0d, 0, false));
+        c.completion(true, true, false, true);
+        assert(c.choices_open());
+        assert(c.key(0x28, 0, true) && c.key(0x26, 0, true));  // Down, Up
+        assert(c.key(0x09, 0, true));                          // Tab
+        assert(c.take_tab_character());                        // its WM_CHAR
+        assert(!c.key(0x09, 0, false));
+        assert(c.key(0x09, 2, true));                          // Shift+Tab
+        assert(c.take_tab_character());
+        assert(!c.key(0x09, 2, false));
+        assert(c.key(0x0d, 0, true));                          // Enter picks ...
+        assert(c.key(0x0d, 0, true));                          // ... once per press (raw + legacy, auto-repeat)
+        assert(!c.key(0x0d, 0, false));                        // its release reaches the game
+        assert(c.guarded_character(0x0d));                    // its WM_CHAR does not: the line is not sent
+        assert(!c.guarded_character(0x0d));
+        assert(!c.key('A', 0, true) && !c.key('A', 0, false)); // typing still edits the field
+        assert(!c.key(0x0d, 2, true));                         // Shift+Enter is not a pick
+        assert(c.take(action) && action == A::SelectNewer);
+        assert(c.take(action) && action == A::SelectOlder);
+        assert(c.take(action) && action == A::CompleteNext);
+        assert(c.take(action) && action == A::CompletePrevious);
+        assert(c.take(action) && action == A::Choose);
+        assert(!c.take(action));
+        assert(c.key(0x1b, 0, true) && c.key(0x1b, 0, true));  // Esc closes the list, once per press
+        assert(!c.key(0x1b, 0, false));
+        assert(c.guarded_character(0x1b));                     // and does not close the chat
+        assert(c.take(action) && action == A::Dismiss);
+        assert(!c.take(action));
+        // a full queue drops the pick but still keeps Enter from the game
+        for (int i = 0; i < 40; ++i) assert(c.key(0x28, 0, true));
+        assert(c.key(0x0d, 0, true));
+        assert(!c.key(0x0d, 0, false));
+        assert(c.guarded_character(0x0d));
+        int n = 0;
+        while (c.take(action)) { assert(action == A::SelectNewer); ++n; }
+        assert(n == 32);
+        // the pad: D-pad, RB/LB, A picks, B closes
+        assert(c.pad(kui::pad::kVkFirst + 12, 0, true) && c.pad(kui::pad::kVkFirst + 13, 0, true));
+        assert(c.pad(kui::pad::kVkFirst + 1, 0, true) && c.pad(kui::pad::kVkFirst + 9, 0, true));
+        assert(!c.pad(kui::pad::kVkFirst + 12, 0, false));     // releases are never taken
+        assert(c.take(action) && action == A::Choose);
+        assert(c.take(action) && action == A::Dismiss);
+        assert(c.take(action) && action == A::SelectNewer);
+        assert(c.take(action) && action == A::CompleteNext);
+        // closed (the list's own close, or the chat's): every key is the game's again
+        c.completion(true, false, false);
+        assert(!c.choices_open());
+        assert(!c.key(0x0d, 0, true) && !c.key(0x1b, 0, true) && !c.key(0x09, 0, true));
+        assert(!c.pad(kui::pad::kVkFirst + 12, 0, true));
+        c.completion(true, true, false, true);
+        c.focus(false);
+        assert(!c.choices_open());                             // a focus loss drops the list's keys
+        assert(!c.guarded_character(0x0d));
+    }
+
     // Phase 1c: search is gated by history, verified chat focus and its
     // independent feature switch; it never steals gameplay or key releases.
     q.search_enabled(true);

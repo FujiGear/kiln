@@ -24,6 +24,7 @@ public sealed unsafe class ChatPopupLayoutTests : IDisposable
     private readonly List<Window> _ended = [];
     private readonly List<int> _scrollRows = [];
     private readonly List<string> _errors = [];
+    private readonly List<uint> _chatOps = [];  // the completion slot's operations, in order
     private float _padX = 40, _padY = 40, _gap = 30, _font = 17, _textScale = 1;
     private float _nextHeight;
     private bool _windowVisible = true, _childVisible = true, _click;
@@ -145,6 +146,27 @@ public sealed unsafe class ChatPopupLayoutTests : IDisposable
         Assert.True(popup.ChildBottom <= popup.Height - popup.PadY);
         Assert.True(child.Content + 2 * child.PadY > child.Height); // rows, not the popup/header, must scroll
         AssertBalanced();
+    }
+
+    [Fact]
+    public void An_open_chat_line_choices_list_keeps_the_fields_keys_from_completion()
+    {
+        // 0.2.0-dev.32.13: while a clicked chat line's choices list is open it reads the field's key actions (op 1) and
+        // holds kiln.ui's key state itself; completion neither reads (it would take the list's Enter) nor resets it.
+        _search.Active = 0;
+        var line = new ChatLineAction(0, ChatLineActions.Copy, "a", "a", "Click to copy");
+        ChatActionPopup.Open(0x80000001, [line, line with { Index = 1, Label = "b" }], 100, 800);
+        try
+        {
+            _chatOps.Clear();
+            ChatCompletionPanel.Draw(_ui);
+            Assert.Empty(_chatOps);
+            Assert.Empty(_ended);  // no completion list drawn
+        }
+        finally { ChatActionPopup.ResetForTests(); }
+        Seed(1);
+        ChatCompletionPanel.Draw(_ui);
+        Assert.Contains(1u, _chatOps);  // closed: completion is back
     }
 
     [Fact]
@@ -316,6 +338,7 @@ public sealed unsafe class ChatPopupLayoutTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Chat(UiNative.ChatCompletion* io)
     {
+        _test._chatOps.Add(io->Operation);
         if (io->Operation == 1) *io = _test._completion;
         return 0;
     }

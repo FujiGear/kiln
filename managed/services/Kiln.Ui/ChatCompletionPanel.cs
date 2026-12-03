@@ -133,7 +133,10 @@ internal static unsafe class ChatCompletionPanel
     private static bool _active, _dismissed, _askedForLine;
     private static uint _field;
 
-    private static void Reset()
+    private static void Reset() => Clear(true);
+
+    // native: hand kiln.ui's Tab/arrow keys back (not while a chat line's choices list holds them)
+    private static void Clear(bool native)
     {
         _line = _requestText = _prefix = "";
         _expectedEdit = null;
@@ -144,7 +147,7 @@ internal static unsafe class ChatCompletionPanel
         _selected = 0;
         _active = _dismissed = _askedForLine = false;
         _field = 0;
-        UiNative.ChatCandidates(false, false);
+        if (native) UiNative.ChatCandidates(false, false);
     }
 
     private static void Changed(string text, uint field, long now)
@@ -199,6 +202,14 @@ internal static unsafe class ChatCompletionPanel
 
     internal static void Draw(UiDraw ui)
     {
+        // A chat line's open choices list (ChatActionPopup, 0.2.0-dev.32.13) has the field's keys and reads their actions
+        // from the field's snapshot itself: completion stands aside (reading the snapshot would take the list's key) and
+        // leaves kiln.ui's key state to the list.
+        if (ChatActionPopup.IsOpen)
+        {
+            if (_line.Length != 0 || _suggestions.Length != 0) Clear(false);
+            return;
+        }
         // Ctrl+R takes exclusive ownership of chat query keys; no stale
         // server replies or Tab list may re-arm while search is open, or
         // until the user edits an accepted history result.

@@ -41,6 +41,10 @@
       "hint": "Tab: complete · Esc: close",
       "hint_pad": "{next}: complete · {back}: close"
     },
+    "choice": {
+      "keys": "Up/Down: choose · Enter: run · Esc: close",
+      "keys_pad": "D-pad: choose · {pick}: run · {back}: close"
+    },
     "search": {
       "title": "Chat history search",
       "hint": "Ctrl+R: older · Ctrl+Shift+R: newer · Enter/Tab: use · Esc: cancel",
@@ -54,7 +58,6 @@
       "url": "Click to open a link to {0}",
       "callback": "Click: {0}",
       "commands": "Click to open the command list",
-      "several": "Click for {0} choices",
       "label": {
         "run": "Run",
         "suggest": "Put in chat",

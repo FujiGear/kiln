@@ -54,7 +54,6 @@
       "url": "Klicken, um einen Link zu {0} zu öffnen",
       "callback": "Klicken: {0}",
       "commands": "Klicken, um die Befehlsliste zu öffnen",
-      "several": "Klicken für {0} Möglichkeiten",
       "label": {
         "run": "Ausführen",
         "suggest": "In den Chat",

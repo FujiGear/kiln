@@ -754,6 +754,24 @@ internal static unsafe class UiNative
         return slot(&request) == Ok;
     }
 
+    /// <summary>The key action kiln.ui hands over for Enter (or the pad's A) while a chat line's choices list has the keys
+    /// (<see cref="ChatChoices"/>); 3 to 7 are completion's (Tab, Shift+Tab, Up, Down, Esc).</summary>
+    internal const uint ChatActionChoose = 15;
+
+    /// <summary>A chat line's choices list (ChatActionPopup) is open in the focused field (<paramref name="field"/>,
+    /// <paramref name="revision"/>: its snapshot) and takes Up/Down, Tab, Shift+Tab, Esc and Enter from it; the actions
+    /// arrive through <see cref="ChatInput"/>. False: kiln.ui refused (no completion in this game, a stale snapshot): the
+    /// list is mouse only. Closing it is <c>ChatCandidates(false, false)</c>.</summary>
+    internal static bool ChatChoices(uint field, uint revision)
+    {
+        var slot = ChatCompletionSlot;
+        if (slot == null) return false;
+        var request = new ChatCompletion {
+            Size = (uint)sizeof(ChatCompletion), Operation = 2, Suggestions = 1, ListOpen = 2, Field = field, Revision = revision,
+        };
+        return slot(&request) == Ok;
+    }
+
     internal static bool ChatReplace(in ChatCompletion snapshot, string expected, string replacement)
     {
         var slot = ChatCompletionSlot;

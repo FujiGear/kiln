@@ -109,8 +109,9 @@ ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | 
 
 ## Clickable lines (since 0.2.0-dev.32.11)
 GitHub issue 44 phase 3, the server's half. A rich line's click actions work for a reader whose Kiln client has clickable
-lines (its Caps says `Click`): the player opens the chat, points at the line (the hover text and what a click does show
-in a tooltip) and clicks it; a line with several actions opens a small menu of them. Nothing runs without that click.
+lines (its Caps says `Click`): the player opens the chat and points at the line, which shows its choices at once (a small
+list beside the line in the game's look, one row per action with what it does; since 0.2.0-dev.32.13), and clicks the
+line (a single action) or a row. Nothing runs without that click (or Enter on a row of a list the player clicked open).
 ```csharp
 var claim = ClickAction.Callback(click =>
 {
@@ -175,7 +176,7 @@ Tests: `Kiln.Api.Tests` `TextModelTests`, `TextParseTests`, `ChatLinesProtocolTe
 vector), `ChatRichServerTests` (the per-recipient decision, vanilla byte for byte, settings, prefixes, the hosted player),
 `ChatLinesLoopbackTests` (Caps and RichLine through Kiln.Network's engine), `ChatClickServerTests` (tokens, uses, ttl,
 rates, refusals, callbacks once, the hosted click, `/help` pages and the unchanged `/help`); `Kiln.Ui.Tests`
-`ChatLineActionsTests` (the client's actions, the links switch, the popup); `Kiln.TestKit.Tests` `ChatFakeTests` (a Kiln
+`ChatLineActionsTests` (the client's actions, the links switch, the choices list and its keys); `Kiln.TestKit.Tests` `ChatFakeTests` (a Kiln
 without rich chat gets the string line).
 
 ### Clickable lines and the chat log on the client (phases 3 and 4, kiln.ui)
@@ -192,8 +193,16 @@ The client side of `Click` and `Log` in Caps (lane chat-click-native; code `nati
   these bounds. Guarded memory faults or a renderer-frame mismatch turn clicks off for the rest of the game (Caps without
   `Click`); signature/capture checks and the renderer's caller check still protect against a different game layout.
   While the HUD chat's field has typing focus, or the Social tab shows its chat, resting the pointer on a Kiln line that
-  has actions highlights it in the player's look, shows what a click does, and takes the mouse over that line only; a click goes to the line's actions
-  (one runs, several open the action popup). Nowhere else does Kiln take the mouse. A line whose rectangle has no layout
+  has actions highlights it (a faint wash and a gold underline; the line's text stays readable), shows its choices at
+  once in a list touching the line (`ChatActionPopup.cs`: the game look's drop-down list, one row per action with its
+  label and what it does, as wide as the line at most so it never covers the chat's scroll bar, above the line or below it
+  when the chat has no room above, sized to its rows; a single choice is only shown and takes no mouse, so the pointer
+  moves on to the next line), and takes the mouse over the line and a list of several only. A click on
+  the line runs its only action; with several, the list stays open and takes the chat field's keys through kiln.ui's chat
+  key router (chat completion slot op 2 with `list_open` 2; Up/Down and Tab/Shift+Tab move, Enter or the pad's A runs,
+  Esc or B closes; none of them reach the game's field, so Enter does not send the line; typing still edits the field).
+  Before 0.2.0-dev.32.13 the hovered line got an opaque fill (the look's hover colour) that hid its text and a
+  "Click for N choices" tooltip. Nowhere else does Kiln take the mouse. A line whose rectangle has no layout
   yet (its first frame) or is more than 12 text lines tall is not clickable. Needs the chat field's rectangle: Tab
   completion on (the default) or chat history on.
 - **The chat log** keeps the last lines of the game's chat (every line a server sends this client, and Kiln's own local

@@ -62,7 +62,10 @@ public sealed unsafe class ChatLineOverlayTests : IDisposable
     private sealed class Actions(params uint[] withActions) : IChatLineActions
     {
         public readonly List<(uint Id, float X, float Y, uint Focused)> Clicks = [];
-        public IReadOnlyList<string>? Hints(uint tag2) => withActions.Contains(tag2) ? ["Click to run /tp home", "Copy"] : null;
+        public IReadOnlyList<ChatLineAction>? Choices(uint tag2) => withActions.Contains(tag2)
+            ? [new ChatLineAction(0, ChatLineActions.Run, "/tp home", "[Home]", "Click to run /tp home"),
+               new ChatLineAction(1, ChatLineActions.Copy, "x", "Copy", "Click to copy")]
+            : null;
         public void Click(uint tag2, float x, float y, in UiNative.ChatCompletion field, string fieldText) =>
             Clicks.Add((tag2, x, y, field.Focused));
     }
@@ -145,13 +148,6 @@ public sealed unsafe class ChatLineOverlayTests : IDisposable
         ChatLineOverlay.Actions = new Actions(0x80000001u);
         Assert.Equal(lines[0], ChatLineOverlay.Pick(lines, 1, 41, 801));
         Assert.Null(ChatLineOverlay.Pick(lines, 0, 41, 801));
-    }
-
-    [Fact]
-    public void The_tooltip_lists_what_a_click_does()
-    {
-        Assert.Equal("Click to run /tp home\nCopy", ChatLineHoverRules.Tooltip(["Click to run /tp home", "", "Copy"]));
-        Assert.Equal("a\nb\nc\nd\n...", ChatLineHoverRules.Tooltip(["a", "b", "c", "d", "e"]));
     }
 
     [Fact]
