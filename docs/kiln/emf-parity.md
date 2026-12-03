@@ -287,7 +287,7 @@ unverified; the probe is non-destructive for these calls.
 
 | EMF function (since) | On Kiln | Status | Tested |
 |---|---|---|---|
-| `player_permissions` (43) | Since 0.2.0-dev.32.17. `kiln.players.get`: the six named `KILN_PLAYER_CAN_*` rights translate to `EMF_PERM_*`; a known zero mask succeeds. Only the current server world on its own thread, an in-game player and `KILN_PLAYER_HAS_PERMISSIONS` are accepted. Unknown rights/service unavailable: `false`, `*perms` 0, once-per-mod unsupported log. No inference from the separate admin bit or EMF's chat-admin list. | partial: the last server Pre snapshot, at most one step old (EMF reads BasicPlayerInfos at the call); joining/leaving records are refused | host (`tests/permissions_test.cpp`); no in-game check |
+| `player_permissions` (43) | Since 0.2.0-dev.32.17. `kiln.players.get`: `EMF_PERM_KICK_BAN` ("the game's admin") is the BasicPlayerInfos admin bit EMF and the game's own `IsAdmin` read (`is_admin` with `KILN_PLAYER_HAS_ADMIN`), in both directions; without that bit, the record's `KILN_PLAYER_CAN_KICK_BAN`. The other five are the record's user-group rights (on a dedicated server the same bits EMF reads). A known zero mask succeeds. Only the current server world on its own thread, an in-game player and `KILN_PLAYER_HAS_PERMISSIONS` are accepted. No such player: `false`, `*perms` 0, no log. Unknown rights/service unavailable: the same answer plus a once-per-mod unsupported log. EMF's chat-admin list is never consulted. | partial: the last server Pre snapshot, at most one step old (EMF reads BasicPlayerInfos at the call), so a change made during a step shows from the next one; joining/leaving players answer `false` (EMF's "no player here"; EMF's own read may still answer from a leaving player's entry); a host's mid-session change of the other five rights is unverified | host (`tests/permissions_test.cpp`); no in-game check |
 | `break_blocks` (44) | Adapter-owned async queue → `kiln.build.break_box` / `Build.BreakBox`: sphere/column masks, copied material list, damage table, instant/world/player-terrain flags. 64 waiting, FIFO whole columns, at most eight spheres per server step; guarded result callback on server Post, once. Short (<160-byte) requests untouched. Unsupported modes refuse synchronously with EMF's `why`, without mutation or callback. | partial: drops unavailable; exact-cell difference below | host; native Windows stand-in; in-game check pending |
 | `block_at`, `find_wall` (44) | `kiln.build.block_at` / `find_wall` (`Build.BlockAt` / `FindWall`), inside a callback on the server world. Raw building id minus 128; fill/paint retained, optional metadata unknown → hardness/health 0, damage -1. DDA in cell order, first building up to 64 m. False leaves output untouched; 40-byte v44 and 44-byte v45+ records retain their size. | full | host; native Windows stand-in; in-game check pending |
 | `villager_move` (46) | Answer: 0 with `why` "not available on Kiln yet"; no callback. The same with `hold_seconds` or `EMF_MOVE_HOLD`. An order smaller than 128 bytes, or none, is refused untouched. | not yet | host; probe (not run yet) |
@@ -439,7 +439,7 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.path_find`, `emf.path_cancel` | v37 | not yet |
 | `emf.door`, `emf.door_open`, `emf.door_close`, `emf.door_lock` | v38 | not yet |
 | `emf.enemy_order`, `emf.enemy_order_cancel`, `emf.enemy_target`, `emf.enemy_move`, `emf.enemy_move_cancel`, `emf.enemy_moving` | v39, v40 | as C (since 0.2.0-dev.31.13): cancels and `enemy_moving` full; `enemy_order` partial (no `damage`), `enemy_target` partial (server world only), `enemy_move` partial (the peaceful and clear options are refused with their reason) |
-| `world:permissions` (1.36) | v43 `player_permissions` | since 0.2.0-dev.32.17: carried, partial as C (last server Pre snapshot); unknown rights return nil, never an invented admin grant |
+| `world:permissions` (1.36) | v43 `player_permissions` | since 0.2.0-dev.32.17: carried, partial as C (last server Pre snapshot); `admin` is the game's admin bit when known; unknown rights return nil |
 | `emf.break_blocks`, `emf.block_at`, `emf.find_wall` (1.37; a block's `world` and the break option `world`, 1.38) | v44, v45 | queries full; breaking partial (as C) |
 | `emf.villager_move`, `emf.villager_move_cancel`, `emf.villager_moving` (1.39) | v46 | not yet |
 | `emf.spawn(..., components, {yaw = degrees})` (1.40) | v47 `spawn_facing` through `kiln.spawn` | full |
@@ -475,7 +475,7 @@ portraits and their appearance in Beastmaster remain unchecked. See [eml.md](eml
 ## Changelog
 
 - **0.2.0-dev.32.17:** v43 `player_permissions` / Lua `world:permissions` carried on `kiln.players`, with the
-  one-Pre-snapshot timing difference documented above. Counts: 91 full, 29 partial, 24 not yet. The #142 glue audit
+  one-Pre-snapshot timing difference documented above; `EMF_PERM_KICK_BAN` follows the game's admin bit, as in EMF. Counts: 91 full, 29 partial, 24 not yet. The #142 glue audit
   leaves player events and item/language localization blocked on the specific service seams above; it does not claim
   Companion, Villager Jobs or Kill Counter fully work. Existing Beastmaster buff-cleansing glue is unchanged.
 

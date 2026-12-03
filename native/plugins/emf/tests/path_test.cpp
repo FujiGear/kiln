@@ -29,6 +29,7 @@ void unsupported(const Mod*, const char* fn, const char* why) {
     last_why = why ? why : "";
 }
 void refuse(const Mod*, const char*, const char*, bool) { ++refusals; }
+void note_call(const char*) {}  // the carried v43 slot counts its calls
 void fill_terrain(EmfApi*) {}  // api_terrain.cpp has its own tests
 }  // namespace kemf
 using namespace kemf;

@@ -19,7 +19,8 @@ static std::set<std::string> unsupported_fns;
 Mod* caller_mod(const void*) { return &mod; }
 void unsupported(const Mod*, const char* fn, const char*) { ++unsupported_calls; unsupported_fns.insert(fn); }
 void refuse(const Mod*, const char*, const char*, bool) {}
-void note_call(const char*) {}
+static unsigned noted = 0;
+void note_call(const char* fn) { noted += std::string(fn) == "player_permissions"; }
 void fill_terrain(EmfApi*) {}
 EmfWorld* world_of_kind(uint32_t kind) {
     return kind == KILN_WORLD_SERVER ? reinterpret_cast<EmfWorld*>(uintptr_t{0x1000}) : nullptr;
@@ -65,13 +66,31 @@ int main() {
     player.entity = 7;
     player.state = KILN_PLAYER_IN_GAME;
     player.flags = KILN_PLAYER_HAS_PERMISSIONS | KILN_PLAYER_FROM_RECORDS;
-    // EMF exposes precisely these six rights, not arbitrary future Kiln flags or EMF's chat-admin list.
+    // EMF exposes precisely these six rights, not arbitrary future Kiln flags or EMF's chat-admin list. Without a
+    // known admin bit (no KILN_PLAYER_HAS_ADMIN), is_admin is not read and the record's CanKickBan decides.
     for (uint32_t mask = 0; mask < 64; ++mask) {
         player.permissions = mask | 0x80000000u;
-        player.is_admin = (mask & 1u) ? 0 : 1;  // deliberately disagree with the permission bit
+        player.is_admin = (mask & 1u) ? 0 : 1;  // disagrees with the permission bit, but is not known
         perms = UINT32_MAX;
         CHECK(t.player_permissions(w, 7, &perms) && perms == mask);
     }
+    // EMF_PERM_KICK_BAN is "the game's admin" (EMF and the game's IsAdmin read the BasicPlayerInfos admin bit): when
+    // kiln.players knows that bit it decides KICK_BAN both ways; the other five rights stay the record's.
+    player.flags |= KILN_PLAYER_HAS_ADMIN;
+    for (uint32_t mask = 0; mask < 64; ++mask) {
+        player.permissions = mask;
+        player.is_admin = (mask & 1u) ? 0 : 1;
+        perms = UINT32_MAX;
+        CHECK(t.player_permissions(w, 7, &perms) && perms == ((mask & ~EMF_PERM_KICK_BAN) | (player.is_admin ? EMF_PERM_KICK_BAN : 0u)));
+    }
+    // An admin the game stops treating as one (the bit cleared by a later scan) loses KICK_BAN at that scan, even
+    // while the record's group still says CanKickBan.
+    player.permissions = 0x3Fu;
+    player.is_admin = 1;
+    CHECK(t.player_permissions(w, 7, &perms) && perms == 0x3Fu);
+    player.is_admin = 0;
+    CHECK(t.player_permissions(w, 7, &perms) && perms == 0x3Eu);
+    player.flags &= ~uint32_t{KILN_PLAYER_HAS_ADMIN};
     // A subsequent scan's changed group is read on every call; permissionless is a supported zero, not failure.
     player.permissions = KILN_PLAYER_CAN_EDIT_BASE;
     CHECK(t.player_permissions(w, 7, &perms) && perms == EMF_PERM_EDIT_BASE);
@@ -95,9 +114,9 @@ int main() {
         CHECK(!t.player_permissions(w, 7, &perms) && perms == 0);
     }
     player.state = KILN_PLAYER_IN_GAME;
-    get_result = KILN_ERR_NOT_FOUND;
+    get_result = KILN_ERR_NOT_FOUND;  // no player has it: EMF's plain false, not an unsupported report
     perms = UINT32_MAX;
-    CHECK(!t.player_permissions(w, 7, &perms) && perms == 0);
+    CHECK(!t.player_permissions(w, 7, &perms) && perms == 0 && unsupported_calls == logged);
     get_result = KILN_ERR_UNAVAILABLE;
     perms = UINT32_MAX;
     CHECK(!t.player_permissions(w, 7, &perms) && perms == 0 && unsupported_calls > logged);
@@ -107,10 +126,16 @@ int main() {
     player.permissions = UINT32_MAX;
     perms = UINT32_MAX;
     CHECK(!t.player_permissions(w, 7, &perms) && perms == 0);
-    // Known log fallback permissions are usable; no direct game memory is consulted.
+    // Known log fallback permissions are usable; no direct game memory is consulted. The known admin bit (1 here)
+    // still decides KICK_BAN.
     player.flags |= KILN_PLAYER_HAS_PERMISSIONS;
     player.permissions = KILN_PLAYER_CAN_RECEIVE_EXP;
+    CHECK(t.player_permissions(w, 7, &perms) && perms == (EMF_PERM_RECEIVE_EXP | EMF_PERM_KICK_BAN));
+    player.is_admin = 0;
     CHECK(t.player_permissions(w, 7, &perms) && perms == EMF_PERM_RECEIVE_EXP);
+    // state/emf.json "calls" counts what reached kiln.players: the three tables above that could not answer and every
+    // get. Calls refused for their world, thread, entity 0 or a null output are not counted.
+    CHECK(noted == get_calls + 3);
     std::printf("permissions_test (production v43, kiln.players): %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

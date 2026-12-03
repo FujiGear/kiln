@@ -204,13 +204,17 @@ bool api_door_lock(EmfWorld*, uint32_t, uint32_t) {
 // v39 enemy orders and v40 move orders: api_orders.cpp (fill_orders, since 0.2.0-dev.31.13).
 
 // ---------------------------------------------------------------------------------------------- v43 -------------
-// kiln.players owns the reads. Its snapshot is from the last server Pre (at most one step old); do not infer
-// permissions from is_admin or EMF's separate chat-admin list. A known zero mask is a successful answer.
+// kiln.players owns the reads. Its snapshot is from the last server Pre (at most one step old; EMF reads at the call).
+// EMF_PERM_KICK_BAN is "the game's admin": the BasicPlayerInfos admin bit that EMF and the game's own IsAdmin read,
+// which kiln.players reports as is_admin. When that bit is known it decides KICK_BAN in both directions (a host's
+// admins, and an admin the game no longer treats as one); otherwise the record's CanKickBan. The other five rights
+// are the record's user-group bits. EMF's separate chat-admin list is never consulted. A known zero mask succeeds.
 bool api_player_permissions(EmfWorld* w, uint32_t player, uint32_t* perms) {
     if (perms) *perms = 0;
     if (!perms || !w || !player || !g_api || !g_api->world || !g_api->on_world_thread ||
         reinterpret_cast<uintptr_t>(w) != g_api->world(KILN_WORLD_SERVER) ||
         !g_api->on_world_thread(KILN_WORLD_SERVER)) return false;
+    note_call("player_permissions");
     Mod* m = caller_mod(_ReturnAddress());
     if (!S.players || S.players->header.size < offsetof(KilnPlayersApi, get) + sizeof(S.players->get) || !S.players->get) {
         unsupported(m, "player_permissions", "kiln.players permissions are not available");
@@ -228,7 +232,9 @@ bool api_player_permissions(EmfWorld* w, uint32_t player, uint32_t* perms) {
         unsupported(m, "player_permissions", "this player's permissions are not known");
         return false;
     }
-    if (p.permissions & KILN_PLAYER_CAN_KICK_BAN) *perms |= EMF_PERM_KICK_BAN;
+    const bool admin =
+        (p.flags & KILN_PLAYER_HAS_ADMIN) ? p.is_admin != 0 : (p.permissions & KILN_PLAYER_CAN_KICK_BAN) != 0;
+    if (admin) *perms |= EMF_PERM_KICK_BAN;
     if (p.permissions & KILN_PLAYER_CAN_ACCESS_INVENTORIES) *perms |= EMF_PERM_ACCESS_INVENTORIES;
     if (p.permissions & KILN_PLAYER_CAN_EDIT_BASE) *perms |= EMF_PERM_EDIT_BASE;
     if (p.permissions & KILN_PLAYER_CAN_EDIT_WORLD) *perms |= EMF_PERM_EDIT_WORLD;
