@@ -96,7 +96,7 @@ line for the first failure of a row and the lines of a sync only when they diffe
 
 **What a sync does** (`kiln_manage::buildpacks::sync`):
 
-1. It reads the index (at most 1 MiB). A 404 ends the sync here, changing nothing.
+1. It reads the index (at most 1 MiB). A 404 ends the read here: nothing is installed or withdrawn.
 2. It removes the installed packs that the index withdraws, or that were made for another Kiln version than the
    installed one.
 3. When the installed Kiln has a verified record of the exe, no pack is needed and it stops there.
