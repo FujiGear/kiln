@@ -388,8 +388,8 @@ exe rows, and with `KILN_FPTOOL` the core's pass on them). Measured when the twi
 function entry of both exes' exception tables, 26,200 on the server and 39,406 on the client, gives the same
 fingerprint in both passes.
 
-## Site contracts of mid links (since 0.2.0-dev.32.14)
-A symbol a mid link uses can carry a site contract ([services/hooks.md](services/hooks.md#mid-link-site-contracts-since-020-dev3214)):
+## Site contracts of mid links (since 0.2.0-dev.32.15)
+A symbol a mid link uses can carry a site contract ([services/hooks.md](services/hooks.md#mid-link-site-contracts-since-020-dev3215)):
 `"site"` inside the symbol's entry, or under a file's top-level `"sites"` section (Kiln's own are in
 `server.d/sites-<service>.json`, which the client composes like any shared file, and `client.d/sites-<service>-client.json`
 for client-only symbols; a name with two blocks is an error).
@@ -410,7 +410,9 @@ for client-only symbols; a name with two blocks is an error).
   (`[rbp+{ui/held.slot:s8}]` for `rbp-0x20`). A slot whose constant does not resolve is left out of the check and
   noted.
 - **`reads`**: operand -> the accepted texts of the last instruction before the site that sets it (`entry` when the
-  walk from the exception-table entry finds none). **`writes`**: operand -> the accepted texts of the first instruction
+  walk from the function's exception-table entry finds none; the walk starts at the first of the parts that run on into
+  the site's and skips definitions in code that leaves before the site:
+  [services/hooks.md](services/hooks.md#mid-link-site-contracts-since-020-dev3215)). **`writes`**: operand -> the accepted texts of the first instruction
   behind the site that uses (`use: ...`) or overwrites (`kill: ...`) it. A text is Zydis' Intel form as the core prints
   it; `?` stands for one number. Several texts: any may match (builds differ). An operand with no accepted text yet is
   "Unknown" and holds; run the check and copy the texts it prints.

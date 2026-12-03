@@ -548,7 +548,7 @@ code. Kiln checks the address against the exe's exception table (`.pdata`) befor
 - **Who is asked.** Every raw, structured (`detour2`), v1 (`detour`) and typed (`detour_typed`,
   `detour_typed_checked`, managed typed hooks) link whose address is in the game exe, from Kiln's services and every mod
   alike. Mid links (`mid`, `mid2`, `mid2_checked`) are not asked this: they may land anywhere (their own check is the
-  [site contract](#mid-link-site-contracts-since-020-dev3214)). Links inside a module opened with `open_module` are not
+  [site contract](#mid-link-site-contracts-since-020-dev3215)). Links inside a module opened with `open_module` are not
   asked either: the rule is the exe's.
 - **What counts as a function start.** The begin of an exception-table entry that is a function's first part, or a
   leaf function (one with no entry: no stack frame, no calls to unwind), which sits between entries on a 16-byte
@@ -587,24 +587,34 @@ On every build with a record today (clients 26430625, 27054636, 27063612, 270938
 or held there. The rule is for the next game update: a definition that resolves to the middle of a function turns its
 feature off instead of corrupting the game's code.
 
-## Mid-link site contracts (since 0.2.0-dev.32.14)
+## Mid-link site contracts (since 0.2.0-dev.32.15)
 
 A mid link runs inside a function and works on what the game's code keeps there: a register, the flags, a stack slot.
 A game update can leave a pattern matching while those move (client 27054636 kept the input message's step in `r12d`
 where Kiln's link read `r14d`; frame slots moved on later builds), and the handler then reads or writes the wrong value.
 So a sigdb symbol a mid link uses can carry a **site contract**: the operands the handler reads and writes at the site,
 each with the instruction texts the known game builds have around it. The format is in
-[../sigport.md](../sigport.md#site-contracts-of-mid-links-since-020-dev3214).
+[../sigport.md](../sigport.md#site-contracts-of-mid-links-since-020-dev3215).
 
 - **What is measured.** From the start of the site's exception-table entry, Kiln decodes the function in code order up
   to the site, from the same bytes the patterns matched (the exe file's, so another engine's hook does not change
-  it; only in sigdb's [live-code fallback](../sigport.md#which-bytes-the-core-matches-the-exe-file-not-the-live-code)
-  could a foreign jump inside the walked code change a text and hold a feature). For an operand the handler
-  reads, the text is the last instruction before the site that sets it (`entry` when none does); for one it writes,
-  the first instruction after the site that uses it (`use: ...`) or overwrites it (`kill: ...`). The contract accepts a
+  it). When the compiler split the function into parts that follow one another (chained entries without a gap, as
+  shrink-wrapping makes them), the walk starts at the first of those parts, so what the earlier parts set is seen. For
+  an operand the handler reads, the text is the last instruction before the site that sets it (`entry` when none does);
+  one in a straight run of code that ends in a `ret`, an `int3`/`ud2`, or a jump past the site or back to a shared
+  epilogue (an epilogue's `pop rdi`, a branch that sets the register and leaves) does not count, since it cannot reach
+  the site. For one it writes, the
+  first instruction after the site that uses it (`use: ...`) or overwrites it (`kill: ...`). The contract accepts a
   list of texts per operand; a `?` in an accepted text stands for one number (`mov rdi, qword [rcx+?]`), so offsets may
   move while the instruction, its registers and sizes may not. It is a fingerprint of the code's shape in code order,
   not a data-flow proof: a branch can reach the site from code the walk did not see.
+- **The live-code fallback.** Only when sigdb could not use the exe file and scans the
+  [live code](../sigport.md#which-bytes-the-core-matches-the-exe-file-not-the-live-code) does the pass read the live
+  code too; another module's hook inside the walked code can then change a text and hold a feature. The reason says
+  so and names the hook the walk met: `...; this start reads the game's live code (<why>), and another module hooked
+  that code at rva 0x... (jmp to <module>+0x...): that hook, not the game build, may be what the contract sees` (without
+  such a jump: `... so a hook or patch another module made there, not the game build, may be what the contract
+  sees`).
 - **When it is checked.** Once, when the definitions resolve. A contract that does not hold (a text it does not
   accept), cannot be decided (the code there cannot be followed) or is malformed holds, for the session, the features
   of the same definitions that name a symbol at that address, with `sig/<symbol>` rows alike, exactly as a refused
