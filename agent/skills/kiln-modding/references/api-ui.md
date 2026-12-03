@@ -252,4 +252,3 @@ Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/
 - **Limits and lifetime.** 16 textures and 128 MiB a mod, 64 and 512 MiB in all; at most 4 captures and one 4K picture
   of pixels per frame, thirty 1080p pictures a second. Textures are the mod's: `Dispose`, unload, and a change of client
   world end them (`State == Ended`, `Reason` says which). `Render.TextureStats` counts every mod's.
-
