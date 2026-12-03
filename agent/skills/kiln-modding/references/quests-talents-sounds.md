@@ -51,6 +51,17 @@ Both ways need `"side": "both"`, `"clients": "mod"`. Comments allowed, trailing 
   `Find`). The server unlocks a node only next to one the player has: apply a saved loadout in passes. Sample `TalentLoadout`; page
   `docs/kiln/services/skills.md` ("From the local player's client"). Not yet tried in a real game. `GameTree.GameRequest` stays a
   clientless lab tool and refuses a player who has a client.
+- **The game's own skill-tree page (dev.32.13, client only): search and guide mods.** `SkillTreeCanvas` (Kiln.Skills) reads the
+  open page's nodes and where they show (`Nodes`: `Id`, `Type`, `Position`, `Screen`, `Visible`, `DisplayName`; `View`;
+  `FindNodes(text)`), highlights nodes by id, ids or display name for the calling mod (`Highlight(..., SkillTreeHighlightStyle)`:
+  colour, `Ring`/`Disc`/`Square`, pulse, `Duration`; `Unhighlight`, `ClearHighlights`), and glides the view with the game's
+  own glide (`CenterOn(id | name | canvas point)`, `PanBy(pixels)`). Ask `SkillTreeCanvas.Available` (row `skills.canvas`,
+  `SkillTreeCanvas.Capability`) first: on only for client builds 27054636 and 27063612; `View` and `Nodes` throw
+  `KilnUnavailableException` when it is off. Every call that acts returns `SkillTreeCanvasResult` (`Ok`, `Refusal`: `NotOpen`,
+  `UnknownNode`, `Unavailable`, `NotOnClient`, `InvalidArgument`; `Reason`) and never throws for the game's state; a name matches a
+  node's `DisplayName` exactly (case ignored) and can be many nodes. Highlights are drawn by Kiln over the page, end with their
+  mod and when the world is left; nothing is sent. Page `docs/kiln/services/skills.md` ("The game's skill-tree page"). From
+  GreeneyeDS' Find (MIT). Not yet tried in a real game.
 
 ## Quests (`quests/*.json`, service Quests)
 Comments and trailing commas allowed.

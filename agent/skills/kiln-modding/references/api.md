@@ -26,6 +26,7 @@ game-look UI / UiKit, read their guides instead. Talents, quests, NPCs and sound
 | **NPC speech and dialogue**: bubbles (`Npcs.Say`, dev.31.16+); dev.32+: greeting picks, farewells, the menu's line, talk pages (`Npcs.Topics`) | [api-npcs.md](api-npcs.md) |
 | Damage calculation (`Combat.OnDamageCalculated`, mod API 0.2.37); attack speed (`ActionSpeed`), per-category rates and `GameComboSpeed` | [api-world.md](api-world.md#damage-and-attack-speed-dev3130-dev329) |
 | Talent requests from the player's own input (`ClientSkills.Unlock`, `Unlearn`, `ResetAll`; mod API 0.2.37, hosted worlds only) | [quests-talents-sounds.md](quests-talents-sounds.md#talents-skillsjson-service-skills) |
+| The game's skill-tree page: its nodes on the screen, highlights, the view's glide (`SkillTreeCanvas`; dev.32.13, client only) | [quests-talents-sounds.md](quests-talents-sounds.md#talents-skillsjson-service-skills) |
 | Spawn, time, settings, combat, typed ECS reads, tracked world writes, terrain edits (overlays; baked tiles are tools only in dev.32), **block queries and breaking** (`Build.BlockAt`, `FindWall`, `BreakBox`), **building tools** | [api-world.md](api-world.md) |
 | The game look, UiKit (mod API 0.2.37), menu sections, widgets and mod icons | [api-ui.md](api-ui.md#mod-windows-in-the-games-look-and-uikit-dev322-uikit-dev329) |
 | Menus, screens, HUD, key bindings (also controller keys), themes, item icons, values in the game's UI, the game's inventory slots, tooltip lines, outlines | [api-ui.md](api-ui.md) |

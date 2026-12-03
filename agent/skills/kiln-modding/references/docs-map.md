@@ -281,6 +281,7 @@ dev.32 and its patches (pages in the repository's `docs/kiln/`; mod API 0.2.33 i
 | dev.32.9+: attack speed per weapon category and the game's combo hand-overs (`GameComboSpeed`) | `modding/action-speed.md`, `services/combat.md`; sample WeaponSpeeds |
 | dev.32.9+: talent changes through the player's own input (`ClientSkills`, hosted worlds only) | `services/skills.md` "From the local player's client"; sample TalentLoadout |
 | dev.32.13+: capture the game's picture into a texture of your own (`Render.CreateTexture`, `RenderTexture.Capture`, read-back), draw an image on a plane in the world (`WorldDraw.Image`) or over four corners (`RenderDraw.ImageQuad`) | `services/render-textures.md`; [api-ui.md](api-ui.md#render-textures-and-world-images-dev3213) |
+| dev.32.13+: highlight nodes on the game's skill-tree page, read where they show, glide its view (`SkillTreeCanvas`, client only) | `services/skills.md` "The game's skill-tree page" |
 | Capability rows and the reason an API is unavailable | `services/caps.md` |
 
 dev.32+ samples: PetsSample, TamingSample, HungryCrafter, RegistryEdits, SpellRegistry, MapActionsSample.

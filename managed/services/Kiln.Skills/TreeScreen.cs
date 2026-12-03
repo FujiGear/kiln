@@ -256,6 +256,15 @@ internal static class SkillsStartup
             {
                 SkillsInternals.Warn($"startup: the client skill-tree view's rows: {ex.Message}");
             }
+            try
+            {
+                // skills.canvas (0.2.0-dev.32.13): lowered when kiln.skills.canvas is not here; its own try as above
+                SkillTreeCanvas.Rows.Ensure();
+            }
+            catch (Exception ex)
+            {
+                SkillsInternals.Warn($"startup: the skill-tree page's rows: {ex.Message}");
+            }
             Skills.EnsureStarted();
             var n = 0;
             foreach (var m in Mods.All)

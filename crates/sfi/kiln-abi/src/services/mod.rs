@@ -79,6 +79,7 @@ pub mod kiln_rules;
 pub mod kiln_saves;
 pub mod kiln_screen;
 pub mod kiln_settings;
+pub mod kiln_skills_canvas;
 pub mod kiln_skills_client;
 pub mod kiln_spawn;
 pub mod kiln_station_menus;

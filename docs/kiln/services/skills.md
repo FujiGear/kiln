@@ -490,6 +490,81 @@ async Task<string> Load(EntityId player, IReadOnlyList<SkillBuildNode> build, bo
 - `Game.IsHost` / `IsHostPlayer` replace the peer-id test; `SkillRespec.Price` replaces a hand-made price (bag only,
   without the base's chests, the links, shadow nodes or skill-cost discounts).
 
+### The game's skill-tree page: highlights and the view (since 0.2.0-dev.32.13)
+`SkillTreeCanvas` (`Kiln.Skills`; native `kiln.skills.canvas`, `native/core/abi/services/kiln_skills_canvas.h`) works on
+the game's own skill-tree page on this client: it reads the nodes the page shows and where, puts a mod's highlights on
+them, and moves the page's view with the game's own glide. It is for search mods (type a skill's name, its nodes light up
+and the view glides to them) and guides. Client only, and nothing is sent: the page itself is not changed, apart from the
+glide. How the game keeps the page (its draw function, the UI's state blocks, the glide's fields) comes from GreeneyeDS'
+Find mod ([find-enshrouded](https://github.com/Greeneye0/find-enshrouded) `src/skills.cpp`, MIT); Kiln reads it again
+through its own sigdb names, per game build.
+
+| Member | What |
+|---|---|
+| `SkillTreeCanvas.Available` | the page can be read and moved here (a game client, a qualified build, nothing faulted); never throws |
+| `IsOpen` | the page drew in the last quarter second (the Skills page, the Skills tab of the tabbed menu or the backpack, Reskill); never throws |
+| `View` | `SkillTreeView`: `Zoom`, `Center` (canvas units), `Visible` (the view's rectangle, client pixels), `PixelsPerCanvasUnit`, `AgeMilliseconds`, `CanvasToScreen`, `ScreenToCanvas`; null while the page is closed |
+| `Nodes` | `SkillTreeCanvasNode`: `Id`, `Type`, `Position` (the node's place on the canvas), `Screen` (client pixels), `Visible` (inside the view), `DisplayName` (never null), `DisplayNameSource`; empty while closed |
+| `FindNodes(text)` | the nodes whose `DisplayName` contains the text, case ignored |
+| `Highlight(id or ids or displayName, style)` | a `SkillTreeHighlight` on those nodes for the calling mod, in `SkillTreeCanvasResult.Highlight` |
+| `Unhighlight(h)`, `ClearHighlights()`, `Highlights` | remove one, remove the calling mod's, list the calling mod's |
+| `CenterOn(id or displayName or canvas point)`, `PanBy(pixels)` | the game's glide of the view (0.65 seconds), at the page's next draw |
+
+```csharp
+// a search box's result: every node of that name lights up and the view glides to them
+SkillTreeCanvasResult Show(string name)
+{
+    if (!SkillTreeCanvas.Available) return new(SkillTreeCanvasRefusal.Unavailable, Capabilities.Why(SkillTreeCanvas.Capability));
+    SkillTreeCanvas.ClearHighlights();
+    var lit = SkillTreeCanvas.Highlight(name, SkillTreeHighlightStyle.Default with { Duration = TimeSpan.FromSeconds(8) });
+    if (!lit.Ok) return lit;               // NotOpen: the page is closed; UnknownNode: no node of that name on it
+    return SkillTreeCanvas.CenterOn(name); // the middle of every node of that name
+}
+```
+
+**Refusals.** Every call that acts returns a `SkillTreeCanvasResult` (`Ok`, `Refusal`, `Reason`; an `IKilnResult`); none throws for a state of
+the game: `NotOnClient` (a dedicated server), `Unavailable` (the row is off; `Reason` says why), `NotOpen` (the page is
+closed, or was not drawn since the first read: try again on the next frame), `UnknownNode` (an id or a name that is not
+on the open page), `InvalidArgument` (no nodes, an empty name, a point that is not finite). A name matches a node's
+`DisplayName` exactly, case ignored; attribute nodes share names, so one name can be many nodes. `View` and `Nodes` throw
+`KilnUnavailableException` naming `skills.canvas` when it is off; `Available` and `IsOpen` never throw.
+
+**Highlights** belong to the mod that made them. They end when it unloads, when the client world changes (another world,
+the main menu), at `Remove`/`Dispose`/`Unhighlight`, or after the style's `Duration` (fading in its last 0.6 seconds).
+`SkillTreeHighlightStyle`: `Color` (its alpha is the strongest opacity), `Shape` (`Ring`, `Disc`, `Square`), `Size` (a
+factor of Kiln's node size), `Pulse` (1.2 seconds a beat, as Find's), `Thickness` (pixels at the game's UI scale 1),
+`Duration`; `SkillTreeHighlightStyle.Default` is a gold pulsing ring. Set `SkillTreeHighlight.Style` to change one in place.
+Kiln draws them on its overlay over the page at the nodes' places every frame, so they follow the zoom and the glide,
+and they are clipped to the view (a node outside it gets none). They are drawn over the game's hover card. Kiln's node
+size is its own (72 UI units at zoom 1): the page's own node widths are in the game's UI bundle, which Kiln does not read
+for this.
+
+**The view.** `CenterOn` and `PanBy` ask the game's own glide: at the page's next draw Kiln writes where the view glides
+from (the centre it showed), the new centre and target, and the start time on the UI's clock, as Find does. One glide
+waits at a time: a newer one replaces it, and it is dropped after 2 seconds without a draw (the page closed). A mod's
+waiting glide is dropped when it unloads.
+
+**Where it comes from.** Every way to the tree ends in the page's draw function (`skills/TreePage`), which Kiln links.
+While a mod read the page in the last 5 seconds (or has highlights), Kiln copies the page before each draw: it finds the
+UI system behind a widget of an empty layer of its own (Find's probe; again only when the system it found no
+longer checks out), walks the UI's state store for the
+tree's block and its canvas block by the hashes and sizes the page passes for them (captured per build), and copies the
+view's numbers and each node's id, type and `uiPosition`. The walk is bounded and allocates nothing (a chain that loops
+or a store past Kiln's bounds is a fault), a failed read of the store's blocks is a fault, the glide is written only into
+a canvas block the store lists in that frame, and a store that lists the canvas block only at another size than the one
+measured (0x248 bytes, Find's) turns the row off with that size. A node shows at view origin + middle + pivot - scaled centre +
+zoom × position (game UI units), mapped to client pixels with the game's UI scale (`kiln.ui.theme`) as `MapView` does.
+Reads answer from that copy on any thread (`View.AgeMilliseconds`).
+
+Capability `skills.canvas` (sigdb, `client.d/skills-canvas.json`): qualified on client 27063612, the build Find's
+offsets are for, and on 27054636, where every name resolves to the same value and the page's code (its draw function,
+the probe's functions, the state store's lookup and what they call) is the same instructions (checked statically);
+26430625 has another layout and stays off. Off on a dedicated server and after a fault (until the game restarts). Not
+yet tried in a real game: the probe, the walk, the copy, the glide and the highlights' place on the screen are proven
+on static copies of the game and in host tests only (`native/services/skills/tests/canvas_test.sh`,
+`managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs`). C: `kiln.skills.canvas` v1 (`state`, `nodes`, `glide`,
+`cancel`; any thread). Thanks GreeneyeDS.
+
 ## B. Kiln talent trees
 
 ### Data (the same `skills/*.json`, key `"trees"`)
