@@ -383,7 +383,12 @@
     "rules/input.stick_mode": { "min_votes": 1 },
     "rules/rot.ctx": { "min_votes": 1 },
     "rules/input.camera_rot": { "value": 64 },
-    "rules/input.attack_dir": { "min_votes": 1 }
+    "rules/input.attack_dir": { "min_votes": 1 },
+    "rules/terraform.arg_root": { "value": 0, "comment": "the Terraforming native's (gameplay/TerraformImpact) arguments in args[] order (tools/impact/data/natives.json \"terraforming\", argc 9; the function reads [rdx+4*i] in this order): root ecs.EntityId. Since 0.2.0-dev.32.16 (tool tuning, tuning.cpp); each is used only when its variable has the native's impact type" },
+    "rules/terraform.arg_type": { "value": 2, "comment": "type: TerraformingType (1 byte)" },
+    "rules/terraform.arg_damage": { "value": 3, "comment": "damage: impact.DamageTerraformingSetup (20 bytes)" },
+    "rules/terraform.arg_range": { "value": 5, "comment": "range: float32, the radius of Remove, Overgrowth*, Decay* (and of Flatten without rangeFlatten)" },
+    "rules/terraform.arg_range_flatten": { "value": 7, "comment": "rangeFlatten: float32, Flatten and FlattenHorizontal's radius when bound" }
   },
   "features": {
     "rules.fly": {
@@ -480,6 +485,17 @@
     "rules.dig": {
       "symbols": ["rules/TerrainDamage", "gameplay/TerraformImpact", "@gameplay/TerraformImpact.args"],
       "constants": ["gameplay/impact.arg_offset", "gameplay/impact.arg_base", "gameplay/impact.arg_stride"]
+    },
+    "rules.tool_radius": {
+      "comment": "since 0.2.0-dev.32.16: PlayerRules.DigRadius/RakeRadius/OvergrowthRadius/DecayRadius (tuning.cpp): a link on TerraformImpact that scales a copy of its arguments; arg_base/arg_offset/arg_stride are checked against Kiln's impact context mirror (abilities/engine.h)",
+      "symbols": ["gameplay/TerraformImpact", "@gameplay/TerraformImpact.args"],
+      "constants": ["gameplay/impact.arg_offset", "gameplay/impact.arg_base", "gameplay/impact.arg_stride", "rules/terraform.arg_root",
+                    "rules/terraform.arg_type", "rules/terraform.arg_damage", "rules/terraform.arg_range", "rules/terraform.arg_range_flatten"]
+    },
+    "rules.mine_any": {
+      "comment": "since 0.2.0-dev.32.16: PlayerRules.MineAnyMaterial, inside rules.dig's terrain damage hook (the acting player comes from its TerraformImpact link)",
+      "requires": ["rules.dig"],
+      "symbols": ["rules/TerrainDamage"]
     }
   }
 }

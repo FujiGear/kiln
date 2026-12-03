@@ -9,8 +9,8 @@
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
     "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "constants": 1772,
+    "features": 405
   },
   "features": {
     "abilities.attributes": true,
@@ -282,6 +282,7 @@
     "rules.glide_view": true,
     "rules.healthbar_guard": true,
     "rules.map_reveal": true,
+    "rules.mine_any": true,
     "rules.no_glider": true,
     "rules.noclip": true,
     "rules.player_compass": true,
@@ -290,6 +291,7 @@
     "rules.player_near_extra": true,
     "rules.shroud": true,
     "rules.storage": true,
+    "rules.tool_radius": true,
     "rules.zone": true,
     "saves.load": true,
     "saves.reasons": true,
@@ -2638,6 +2640,11 @@
     "rules/rot.ctx": "0x1670",
     "rules/rot.move_z": "0x194",
     "rules/rot.player_input": "0x10",
+    "rules/terraform.arg_damage": "0x3",
+    "rules/terraform.arg_range": "0x5",
+    "rules/terraform.arg_range_flatten": "0x7",
+    "rules/terraform.arg_root": "0x0",
+    "rules/terraform.arg_type": "0x2",
     "rules/velocity.y": "0x4",
     "rules/xform.rotation": "0x18",
     "saves/autosave.hi": "0x6",
@@ -7097,6 +7104,11 @@
         "rules/rot.ctx": "static",
         "rules/rot.move_z": "static",
         "rules/rot.player_input": "static",
+        "rules/terraform.arg_damage": "static",
+        "rules/terraform.arg_range": "static",
+        "rules/terraform.arg_range_flatten": "static",
+        "rules/terraform.arg_root": "static",
+        "rules/terraform.arg_type": "static",
         "rules/velocity.y": "static",
         "rules/xform.rotation": "static"
       },
@@ -7122,6 +7134,7 @@
         "rules.glide_view": "static",
         "rules.healthbar_guard": "static",
         "rules.map_reveal": "static",
+        "rules.mine_any": "static",
         "rules.no_glider": "static",
         "rules.noclip": "static",
         "rules.player_compass": "static",
@@ -7130,6 +7143,7 @@
         "rules.player_near_extra": "static",
         "rules.shroud": "static",
         "rules.storage": "static",
+        "rules.tool_radius": "static",
         "rules.zone": "static"
       }
     },

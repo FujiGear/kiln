@@ -10,8 +10,8 @@
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
     "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "constants": 1772,
+    "features": 405
   },
   "features": {
     "abilities.attributes": true,
@@ -283,6 +283,7 @@
     "rules.glide_view": true,
     "rules.healthbar_guard": true,
     "rules.map_reveal": true,
+    "rules.mine_any": true,
     "rules.no_glider": true,
     "rules.noclip": true,
     "rules.player_compass": true,
@@ -291,6 +292,7 @@
     "rules.player_near_extra": true,
     "rules.shroud": true,
     "rules.storage": true,
+    "rules.tool_radius": true,
     "rules.zone": true,
     "saves.load": true,
     "saves.reasons": true,
@@ -2572,6 +2574,11 @@
     "rules/rot.ctx": "0x1670",
     "rules/rot.move_z": "0x194",
     "rules/rot.player_input": "0x10",
+    "rules/terraform.arg_damage": "0x3",
+    "rules/terraform.arg_range": "0x5",
+    "rules/terraform.arg_range_flatten": "0x7",
+    "rules/terraform.arg_root": "0x0",
+    "rules/terraform.arg_type": "0x2",
     "rules/velocity.y": "0x4",
     "rules/xform.rotation": "0x18",
     "saves/autosave.hi": "0x6",
@@ -7105,6 +7112,11 @@
         "rules/rot.ctx": "static",
         "rules/rot.move_z": "static",
         "rules/rot.player_input": "static",
+        "rules/terraform.arg_damage": "static",
+        "rules/terraform.arg_range": "static",
+        "rules/terraform.arg_range_flatten": "static",
+        "rules/terraform.arg_root": "static",
+        "rules/terraform.arg_type": "static",
         "rules/velocity.y": "static",
         "rules/xform.rotation": "static"
       },
@@ -7130,6 +7142,7 @@
         "rules.glide_view": "static",
         "rules.healthbar_guard": "static",
         "rules.map_reveal": "static",
+        "rules.mine_any": "static",
         "rules.no_glider": "static",
         "rules.noclip": "static",
         "rules.player_compass": "static",
@@ -7138,6 +7151,7 @@
         "rules.player_near_extra": "static",
         "rules.shroud": "static",
         "rules.storage": "static",
+        "rules.tool_radius": "static",
         "rules.zone": "static"
       },
       "unresolved": {
