@@ -170,6 +170,8 @@ internal static unsafe class FakeBuildTable
     private static readonly Dictionary<uint, byte[]> Props = new();
     private static uint _nextProp = 100000;
     public static void MoveProp(EntityId id) { fixed (byte* p = Props[id.Value]) *(double*)(p + 24) += 1; }
+    /// <summary>Gives a prop a uniform non-unit scale (KilnBuildPropInfo.scale at +64), as World.SetTransformScale would.</summary>
+    public static void ScaleProp(EntityId id, float s) { fixed (byte* p = Props[id.Value]) *(float*)(p + 64) = *(float*)(p + 68) = *(float*)(p + 72) = s; }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int GridFn(void* data)

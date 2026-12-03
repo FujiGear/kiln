@@ -174,4 +174,50 @@ public sealed class BuildHistoryTests
         Assert.Equal(1, undo!.PropsRemoved);
         Assert.Null(kiln.Run(() => Build.Prop(prop)));
     }
+
+    [Fact]
+    public async Task Undo_puts_a_scaled_removed_prop_back_and_reports_the_scale_loss()
+    {
+        using var kiln = Start();
+        var prop = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: new BuildOptions { Journal = false }));
+        FakeBuildTable.ScaleProp(prop, 2);
+        Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(91012))));
+        var undo = await kiln.Run(() => Build.Undo("player:91012"));
+        // as shipped: the prop comes back (at the scale the place ABI can set), but the result says what was lost
+        Assert.Equal(1, undo!.PropsRestored);
+        Assert.False(undo.Complete);
+        Assert.Contains("scale", undo.Reason);
+        kiln.Run(() => Build.Write(Box, [Voxel.Of(4), Voxel.Of(4)], Options(91013)));
+        var clean = await kiln.Run(() => Build.Undo("player:91013"));
+        Assert.True(clean!.Complete);
+        Assert.Equal("", clean.Reason);
+    }
+
+    [Fact]
+    public void A_server_wide_cell_cap_evicts_the_globally_oldest_but_never_an_owners_newest()
+    {
+        using var kiln = Start();
+        var defaults = Build.JobSettings;
+        Assert.Equal(96L << 20, defaults.HistoryCells);
+        try
+        {
+            kiln.Run(() =>
+            {
+                Build.ConfigureJobs(defaults with { HistoryCells = 4 });
+                Build.Write(Box, [Voxel.Of(2), Voxel.Of(2)], Options(91020)); // a1
+                Build.Write(Box, [Voxel.Of(3), Voxel.Of(3)], Options(91021)); // b1
+                Build.Write(Box, [Voxel.Of(4), Voxel.Of(4)], Options(91020)); // a2: 6 cells > 4, a1 goes
+                Assert.Single(Build.History("player:91020"));
+                Assert.Single(Build.History("player:91021"));
+                Build.Write(Box, [Voxel.Of(5), Voxel.Of(5)], Options(91022)); // c1: every entry is an owner's newest
+                Assert.Equal(3, Build.History().Count(e => e.Owner is "player:91020" or "player:91021" or "player:91022"));
+                Build.Write(Box, [Voxel.Of(6), Voxel.Of(6)], Options(91021)); // b2: b1 goes (oldest that is not a newest)
+                var b = Assert.Single(Build.History("player:91021"));
+                Assert.Equal(BuildEditKind.Write, b.Kind);
+                Assert.Single(Build.History("player:91020"));
+                Assert.Throws<ArgumentOutOfRangeException>(() => Build.ConfigureJobs(defaults with { HistoryCells = -1 }));
+            });
+        }
+        finally { kiln.Run(() => Build.ConfigureJobs(defaults)); }
+    }
 }

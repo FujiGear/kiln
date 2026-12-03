@@ -199,6 +199,8 @@ enum: None, RespectZones, InBases, AllowAltars, Unloaded, DryRun, Transient, Gam
 - `CellsChanged { get; init; } -> long` — Cells changed by slices that returned a result; a throwing partial native write is not counted.
 - `CellsProcessed { get; init; } -> long` — Cells in completed slices before rollback.
 - `DisplayName { get; } -> string` — Never-null UI name.
+- `NotUndoable { get; init; } -> bool` — Known when the job starts: it can record more cells than its owner's history keeps (or the owner keeps no history)...
+- `NotUndoableReason { get; init; } -> string` — Why `BuildJobProgress.NotUndoable` is set; empty otherwise.
 - `Reason { get; init; } -> string` — Why waiting/paused/rolling back; empty otherwise.
 - `State { get; init; } -> BuildJobState` — Current state.
 - `TotalCells { get; init; } -> long` — Selection size.
@@ -208,6 +210,8 @@ enum: None, RespectZones, InBases, AllowAltars, Unloaded, DryRun, Transient, Gam
 - `Canceled { get; init; } -> bool` — Cancel was requested (also on mod unload).
 - `DisplayName { get; } -> string` — Never-null outcome name.
 - `JournalId { get; init; } -> long` — Successful edit id, or the partial edit retained after an incomplete rollback.
+- `NotUndoable { get; init; } -> bool` — Same as `BuildJobProgress.NotUndoable`, decided when the job started.
+- `NotUndoableReason { get; init; } -> string` — Why `BuildJobResult.NotUndoable` is set; empty otherwise.
 - `Reason { get; init; } -> string` — Empty on success, otherwise a refusal/failure reason.
 - `RollbackComplete { get; init; } -> bool` — No conflict or failure prevented rollback; true for success too.
 - `Succeeded { get; init; } -> bool` — Every slice was verified.
@@ -215,6 +219,7 @@ enum: None, RespectZones, InBases, AllowAltars, Unloaded, DryRun, Transient, Gam
 ## BuildJobSettings `upcoming` — One server-wide job budget, shared by every mod and job.
 - `CellsPerTick { get; init; } -> int` — Maximum cells processed (including rollback) each tick.
 - `DisplayName { get; } -> string` — Never-null UI name.
+- `HistoryCells { get; init; } -> long` — Server-wide bound on recorded history cells across every owner (undo and redo), on top of each owner's...
 - `MinimumTicksPerSecond { get; init; } -> double` — Pause writes/rollback when the observed tick rate is below this.
 
 ## BuildJobState `upcoming` — A job's current state.
@@ -468,6 +473,7 @@ enum: Dig, Add, Flatten, Smooth, Paint, Replace
 - `Label { get; init; } -> string` — The original edit label.
 - `PropsRemoved { get; init; } -> int` — Props removed by this reversal.
 - `PropsRestored { get; init; } -> int` — Props restored by this reversal.
+- `Reason { get; init; } -> string` `upcoming` — Why `UndoResult.Complete` is false, in words (cells left alone, a prop that changed since, a prop put back without...
 
 ## Voxel — One voxel cell as the game stores it (a 0.5 m cube on svn 1285601): `Voxel.Material` and `Voxel.Fill` 0..255 (255 = solid; values between place the surface inside the...
 - `Voxel()`

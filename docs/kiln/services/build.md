@@ -157,13 +157,18 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 Every edit through Kiln.Build is recorded for the session under its owner (the calling mod, or `player:<entity>` when
 `Actor` is set; `/build` uses the player): the cells before and after, the props placed and removed. `Undo` writes the
 old cells back **only where the world still holds what Kiln wrote** (a later change by a player or another edit wins;
-`UndoResult.CellsKept` counts those), removes the props it placed and puts removed ones back. A paste is one entry.
+`UndoResult.CellsKept` counts those), removes the props it placed and puts removed ones back. Since 0.2.0-dev.32.16
+`CellsKept` counts only cells the edit actually changed: a cell the edit left as it was, changed later by someone else,
+is no longer counted, so `Complete` can now be true where earlier builds reported false. `UndoResult.Reason` says in
+words why `Complete` is false (empty when complete). A paste is one entry.
 Since 0.2.0-dev.32.16, **each owner** gets the newest 64 entries and 24 Mi cells, across undo and redo combined.
 `Build.ConfigureHistory(new BuildHistoryDepth { Entries = 64, Cells = 24L << 20 }, owner)` changes one owner's limits;
 `HistoryDepth(owner)` reads them. Oldest entries of that owner are evicted, never another owner's. `Entries = 0`
 disables retention. As before, the cell bound never evicts the owner's newest entry (one big paste stays undoable).
 Cells count the retained before/after patch
-arrays (overlapping calls can count a cell more than once), not just changed cells. This history is in memory and
+arrays (overlapping calls can count a cell more than once), not just changed cells. On top of that,
+`BuildJobSettings.HistoryCells` (default 96 Mi cells, set with `Build.ConfigureJobs`) bounds the whole server across all
+owners: over it, the globally oldest entries go first, but never any owner's newest entry. This history is in memory and
 is gone after a restart. The native transient journal on disk is separate.
 
 ### Transactions and redo (since 0.2.0-dev.32.16)
@@ -190,9 +195,9 @@ other owners do not clear it. Concurrent undo/redo for the same owner refuses wi
 Placed props are tracked by entity identity **and** their recorded template/transform/item state: a moved or changed
 prop is left alone (a prop whose state could not be read when it was placed goes by identity alone). Restored props get new entity ids, which subsequent undo/redo tracks; a missing old identity is
 never replaced by a nearest-position/template guess. Props placed then removed within a group cancel each other.
-Non-unit-scale removed props are not recreated by this replay path: the place ABI has no scale parameter, and replay
-does not invoke the separate asynchronous, manifest-granted `World.SetTransformScale` write. It returns
-`Complete = false` rather than silently losing scale.
+A removed prop with non-unit scale is put back as before (the place ABI has no scale parameter, so at unit scale;
+replay does not call the separate, manifest-granted `World.SetTransformScale`). The result then has `Complete = false`
+and a `Reason` naming the lost scale, rather than dropping the prop or hiding the loss.
 
 ### Sliced jobs (since 0.2.0-dev.32.16)
 `Build.JobsAvailable` / `build.jobs` guard the managed scheduler. `Build.StartJob(box, (position, before) => after,
@@ -200,7 +205,9 @@ options)` returns a `BuildJob`. It transforms cells x fastest on the tick thread
 The callback must only compute a voxel, not change the world. The compare runs after `BuildEditingEvent` handlers;
 a changed expected cell, refusal, unverified write, timeout or kernel exception stops the job and starts rollback.
 Each slice writes (and compares) only the cells the callback changed; cells it returns unchanged are not addressed,
-so their kept/transient save state stays as it was. A success is one transaction/history entry. Larger than 4 Mi-cell boxes are supported (up to 4096 per axis), without
+so their kept/transient save state stays as it was. A success is one transaction/history entry. `Progress.NotUndoable` / `Result.NotUndoable` (with
+`NotUndoableReason`) are set from the start when the box holds more cells than the owner's history keeps (or the owner
+keeps none): the job still runs, but its entry stays undoable only while it is that owner's newest edit. Larger than 4 Mi-cell boxes are supported (up to 4096 per axis), without
 allocating a whole selection array. Existing synchronous writes and shape calls are not automatically sliced.
 
 Use `job.Options` for explicit additional Build calls (cells, shapes, props, or `PasteOptions.Transaction` with the

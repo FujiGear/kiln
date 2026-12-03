@@ -217,4 +217,28 @@ public sealed class BuildJobsTests
         Assert.True(noop.Completed.Result.Succeeded);
         Assert.Equal(-1, FakeBuildTable.LastWriteAddressed); // nothing to change: no write at all
     }
+
+    [Fact]
+    public void A_job_larger_than_its_owners_history_says_up_front_that_it_may_not_be_undoable()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness();
+        kiln.Step(2); FakeBuildTable.Reset();
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 8, MinimumTicksPerSecond = 0 }));
+        var big = new BuildOptions { Actor = new EntityId(92030) };
+        kiln.Run(() => Build.ConfigureHistory(new BuildHistoryDepth { Cells = 4 }, "player:92030"));
+        var box = new CellBox(64, 104, 64, 8, 1, 1);
+        var job = kiln.Run(() => Build.StartJob(box, (_, _) => Voxel.Of(3), big));
+        Assert.True(job.Progress.NotUndoable); // before any tick
+        Assert.Contains("history", job.Progress.NotUndoableReason);
+        kiln.StepUntil(() => job.Completed.IsCompleted, 20);
+        Assert.True(job.Completed.Result.Succeeded); // not refused
+        Assert.True(job.Completed.Result.NotUndoable);
+        Assert.Contains("history", job.Completed.Result.NotUndoableReason);
+        var small = kiln.Run(() => Build.StartJob(box with { SizeX = 2 }, (_, _) => Voxel.Of(4), new BuildOptions { Actor = new EntityId(92031) }));
+        Assert.False(small.Progress.NotUndoable);
+        Assert.Equal("", small.Progress.NotUndoableReason);
+        kiln.StepUntil(() => small.Completed.IsCompleted, 20);
+        Assert.False(small.Completed.Result.NotUndoable);
+    }
 }

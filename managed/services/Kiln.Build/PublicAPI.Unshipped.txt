@@ -25,6 +25,10 @@ Kiln.BuildJobProgress.CellsProcessed.get -> long
 Kiln.BuildJobProgress.CellsProcessed.init -> void
 Kiln.BuildJobProgress.Deconstruct(out long TotalCells, out long CellsProcessed, out long CellsChanged, out Kiln.BuildJobState State, out string! Reason) -> void
 Kiln.BuildJobProgress.DisplayName.get -> string!
+Kiln.BuildJobProgress.NotUndoable.get -> bool
+Kiln.BuildJobProgress.NotUndoable.init -> void
+Kiln.BuildJobProgress.NotUndoableReason.get -> string!
+Kiln.BuildJobProgress.NotUndoableReason.init -> void
 Kiln.BuildJobProgress.Equals(Kiln.BuildJobProgress? other) -> bool
 Kiln.BuildJobProgress.Reason.get -> string!
 Kiln.BuildJobProgress.Reason.init -> void
@@ -42,6 +46,10 @@ Kiln.BuildJobResult.DisplayName.get -> string!
 Kiln.BuildJobResult.Equals(Kiln.BuildJobResult? other) -> bool
 Kiln.BuildJobResult.JournalId.get -> long
 Kiln.BuildJobResult.JournalId.init -> void
+Kiln.BuildJobResult.NotUndoable.get -> bool
+Kiln.BuildJobResult.NotUndoable.init -> void
+Kiln.BuildJobResult.NotUndoableReason.get -> string!
+Kiln.BuildJobResult.NotUndoableReason.init -> void
 Kiln.BuildJobResult.Reason.get -> string!
 Kiln.BuildJobResult.Reason.init -> void
 Kiln.BuildJobResult.RollbackComplete.get -> bool
@@ -54,6 +62,8 @@ Kiln.BuildJobSettings.BuildJobSettings() -> void
 Kiln.BuildJobSettings.CellsPerTick.get -> int
 Kiln.BuildJobSettings.CellsPerTick.init -> void
 Kiln.BuildJobSettings.DisplayName.get -> string!
+Kiln.BuildJobSettings.HistoryCells.get -> long
+Kiln.BuildJobSettings.HistoryCells.init -> void
 Kiln.BuildJobSettings.Equals(Kiln.BuildJobSettings? other) -> bool
 Kiln.BuildJobSettings.MinimumTicksPerSecond.get -> double
 Kiln.BuildJobSettings.MinimumTicksPerSecond.init -> void
@@ -74,6 +84,8 @@ Kiln.BuildTransaction.Options.get -> Kiln.BuildOptions!
 Kiln.BuildTransaction.Owner.get -> string!
 Kiln.PasteOptions.Transaction.get -> Kiln.BuildTransaction?
 Kiln.PasteOptions.Transaction.init -> void
+Kiln.UndoResult.Reason.get -> string!
+Kiln.UndoResult.Reason.init -> void
 override Kiln.BuildHistoryDepth.Equals(object? obj) -> bool
 override Kiln.BuildHistoryDepth.GetHashCode() -> int
 override Kiln.BuildHistoryDepth.ToString() -> string!

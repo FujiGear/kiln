@@ -23,7 +23,12 @@ public sealed record JournalInfo(long Id, string Owner, string Label, BuildEditK
 /// <param name="PropsRestored">Props restored by this reversal.</param>
 /// <param name="Complete">All changes succeeded without conflicts.</param>
 public sealed record UndoResult(long Id, string Label, long CellsRestored, long CellsKept, int PropsRemoved, int PropsRestored,
-    bool Complete);
+    bool Complete)
+{
+    /// <summary>Why <see cref="Complete"/> is false, in words (cells left alone, a prop that changed since, a prop put
+    /// back without its scale); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
+    public string Reason { get; init; } = "";
+}
 
 /// <summary>Per-owner bounds across undo and redo combined. Entries = 0 disables retention; the cell bound never evicts the
 /// owner's newest entry.
@@ -131,6 +136,22 @@ internal static class Journal
         if (depth.Entries < 0 || depth.Cells < 0) throw new ArgumentOutOfRangeException(nameof(depth));
         Depths[owner] = depth; Trim(owner);
     }
+    // The server-wide bound (BuildJobSettings.HistoryCells) across every owner: globally oldest entries go first, but
+    // never an owner's newest entry, so no owner loses its last undo to another owner's edits.
+    internal static void TrimServer()
+    {
+        var cap = Build.JobSettings.HistoryCells;
+        var all = Entries.Concat(Redos).OrderBy(e => e.Id).ToList();
+        var total = all.Sum(e => e.CellCount);
+        if (total <= cap) return;
+        var newest = all.GroupBy(e => e.Owner).Select(g => g.Last()).ToHashSet();
+        foreach (var e in all)
+        {
+            if (total <= cap) break;
+            if (newest.Contains(e)) continue;
+            Entries.Remove(e); Redos.Remove(e); total -= e.CellCount;
+        }
+    }
     private static void Trim(string owner)
     {
         var d = Depth(owner);
@@ -143,6 +164,7 @@ internal static class Journal
             var e = all[0]; all.RemoveAt(0); cells -= e.CellCount;
             Entries.Remove(e); Redos.Remove(e);
         }
+        TrimServer();
     }
     public static IReadOnlyList<JournalInfo> List(string? owner, bool redo = false) => (redo ? Redos : Entries)
         .Where(e => owner is null || e.Owner == owner)
@@ -172,8 +194,21 @@ internal sealed class JournalReversal(JournalEntry entry)
     private long _restored, _kept;
     private int _removed, _putBack;
     private bool _complete = true;
+    private readonly List<string> _why = new();
     internal bool Done => _patch < 0 && _props;
-    internal UndoResult Result => new(entry.Id, entry.Label, _restored, _kept, _removed, _putBack, _complete && _kept == 0);
+    internal UndoResult Result
+    {
+        get
+        {
+            var why = new List<string>();
+            if (_kept > 0) why.Add($"{_kept} cells changed since and were left alone");
+            why.AddRange(_why);
+            if (!_complete && why.Count == 0) why.Add("a restored write did not read back as written");
+            return new(entry.Id, entry.Label, _restored, _kept, _removed, _putBack, _complete && _kept == 0)
+                { Reason = string.Join("; ", why) };
+        }
+    }
+    private void Incomplete(string why) { _complete = false; if (!_why.Contains(why)) _why.Add(why); }
 
     internal int Step(int budget)
     {
@@ -209,16 +244,20 @@ internal sealed class JournalReversal(JournalEntry entry)
                 if (p is null) continue;
                 // A prop changed since (a later change wins) is kept. With no state readable at placement, identity alone
                 // decides, as before 0.2.0-dev.32.16.
-                if (entry.PlacedState.TryGetValue(id, out var expected) && p != expected) { _complete = false; continue; }
-                if (Build.RemovePropCore(p, Inverse)) _removed++; else _complete = false;
+                if (entry.PlacedState.TryGetValue(id, out var expected) && p != expected) { Incomplete("a placed prop changed since and was left alone"); continue; }
+                if (Build.RemovePropCore(p, Inverse)) _removed++; else Incomplete("a placed prop could not be removed");
             }
             foreach (var p in entry.Removed)
             {
-                // Never duplicate a still-existing identity, nor silently discard scale the place ABI cannot restore.
-                if (Build.Prop(p.Entity) is not null || p.Scale != System.Numerics.Vector3.One) { _complete = false; continue; }
+                // Never duplicate a still-existing identity. A scaled prop comes back as shipped (the place ABI has no
+                // scale), and the result says so rather than dropping the prop or hiding the loss.
+                if (Build.Prop(p.Entity) is not null) { Incomplete("a removed prop's identity exists again and was left alone"); continue; }
                 var id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
                     new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false }, Inverse);
-                if (!id.IsNone) _putBack++; else _complete = false;
+                if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
+                _putBack++;
+                if (p.Scale != System.Numerics.Vector3.One)
+                    Incomplete($"a removed prop ({p.DisplayName}) was put back at unit scale: its scale {p.Scale.X:0.###}x{p.Scale.Y:0.###}x{p.Scale.Z:0.###} cannot be restored by undo/redo");
             }
             _props = true;
         }

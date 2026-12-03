@@ -8,6 +8,10 @@ public sealed record BuildJobSettings
     public int CellsPerTick { get; init; } = 8192;
     /// <summary>Pause writes/rollback when the observed tick rate is below this. Zero disables the pause. Default 15 Hz.</summary>
     public double MinimumTicksPerSecond { get; init; } = 15;
+    /// <summary>Server-wide bound on recorded history cells across every owner (undo and redo), on top of each owner's
+    /// <see cref="BuildHistoryDepth"/>. Over it, the globally oldest entries are evicted, never an owner's newest.
+    /// Default 96 Mi cells; must not be negative. Since 0.2.0-dev.32.16.</summary>
+    public long HistoryCells { get; init; } = 96L << 20;
     /// <summary>Never-null UI name.</summary>
     public string DisplayName => $"{CellsPerTick} cells per tick";
 }
@@ -35,6 +39,11 @@ public enum BuildJobState
 /// <param name="Reason">Why waiting/paused/rolling back; empty otherwise.</param>
 public sealed record BuildJobProgress(long TotalCells, long CellsProcessed, long CellsChanged, BuildJobState State, string Reason)
 {
+    /// <summary>Known when the job starts: it can record more cells than its owner's history keeps (or the owner keeps no
+    /// history), so it stays undoable only while it is that owner's newest entry. The job still runs. Since 0.2.0-dev.32.16.</summary>
+    public bool NotUndoable { get; init; }
+    /// <summary>Why <see cref="NotUndoable"/> is set; empty otherwise. Never null. Since 0.2.0-dev.32.16.</summary>
+    public string NotUndoableReason { get; init; } = "";
     /// <summary>Never-null UI name.</summary>
     public string DisplayName => $"{CellsProcessed}/{TotalCells} cells ({State})";
 }
@@ -48,6 +57,10 @@ public sealed record BuildJobProgress(long TotalCells, long CellsProcessed, long
 /// <param name="Reason">Empty on success, otherwise a refusal/failure reason.</param>
 public sealed record BuildJobResult(bool Succeeded, bool Canceled, bool RollbackComplete, long JournalId, string Reason)
 {
+    /// <summary>Same as <see cref="BuildJobProgress.NotUndoable"/>, decided when the job started. Since 0.2.0-dev.32.16.</summary>
+    public bool NotUndoable { get; init; }
+    /// <summary>Why <see cref="NotUndoable"/> is set; empty otherwise. Never null. Since 0.2.0-dev.32.16.</summary>
+    public string NotUndoableReason { get; init; } = "";
     /// <summary>Never-null outcome name.</summary>
     public string DisplayName => Succeeded ? "Completed" : Canceled ? "Canceled" : "Failed";
 }
@@ -66,10 +79,17 @@ public sealed class BuildJob
     private bool _cancel;
     private string _reason = "";
     private DateTime? _loadingSince;
+    private readonly string _notUndoable;
     internal BuildJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions options)
     {
         _box = box; _edit = edit; _transaction = new(options, jobOwned: true); _mod = ModContext.CurrentMod;
-        Progress = new(box.Count, 0, 0, BuildJobState.Waiting, "waiting for a server tick");
+        // Up front, from the box: a job records at most every cell of it. Over the owner's bound the entry survives only
+        // while it is the owner's newest (neither bound evicts that), so say so now instead of refusing.
+        var depth = Journal.Depth(_transaction.Owner);
+        _notUndoable = depth.Entries == 0 ? $"{_transaction.Owner} keeps no edit history (Entries = 0)"
+            : box.Count > depth.Cells ? $"the job can record {box.Count} cells, above {_transaction.Owner}'s history limit of {depth.Cells} cells; it stays undoable only while it is that owner's newest edit"
+            : "";
+        Set(BuildJobState.Waiting, "waiting for a server tick");
         if (_mod is not null) _mod.Retiring += Cancel;
     }
     /// <summary>Latest immutable progress snapshot. Tick thread.</summary>
@@ -102,7 +122,7 @@ public sealed class BuildJob
         _edit = null;
         _reason = "server stopped before the build job could finish; no old-world writes will run in another session";
         Set(BuildJobState.Completed, _reason);
-        _completed.TrySetResult(new(false, true, complete, 0, _reason));
+        _completed.TrySetResult(new(false, true, complete, 0, _reason) { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable });
     }
     internal int Tick(int budget, bool paused)
     {
@@ -168,7 +188,8 @@ public sealed class BuildJob
         _loadingSince ??= now;
         return now - _loadingSince.Value >= _transaction.Options.LoadTimeout;
     }
-    private void Set(BuildJobState state, string reason) => Progress = new(_box.Count, _offset, _changed, state, reason);
+    private void Set(BuildJobState state, string reason) => Progress = new(_box.Count, _offset, _changed, state, reason)
+        { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable };
     private void BeginRollback(string reason)
     {
         _reason = reason;
@@ -186,7 +207,7 @@ public sealed class BuildJob
         if (!rollbackComplete) _reason += "; rollback left later changes or could not restore every write";
         _edit = null;
         Set(BuildJobState.Completed, _reason);
-        _completed.TrySetResult(new(success, _cancel, rollbackComplete, id, _reason));
+        _completed.TrySetResult(new(success, _cancel, rollbackComplete, id, _reason) { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable });
     }
 }
 
@@ -210,9 +231,11 @@ public static partial class Build
     {
         Services.RequireTickThread("Build.ConfigureJobs");
         ArgumentNullException.ThrowIfNull(settings);
-        if (settings.CellsPerTick <= 0 || settings.CellsPerTick > 1 << 22 || !double.IsFinite(settings.MinimumTicksPerSecond) || settings.MinimumTicksPerSecond < 0)
+        if (settings.CellsPerTick <= 0 || settings.CellsPerTick > 1 << 22 || !double.IsFinite(settings.MinimumTicksPerSecond) || settings.MinimumTicksPerSecond < 0
+            || settings.HistoryCells < 0)
             throw new ArgumentOutOfRangeException(nameof(settings));
         _jobSettings = settings;
+        Journal.TrimServer();
     }
     /// <summary>Queues a cell transform, x fastest. Reads/loads each bounded slice first, then calls edit on the tick
     /// thread and compares the read cells after editing handlers. Successful jobs make one history entry; failures and
