@@ -132,6 +132,9 @@ thread_local kiln::MidFrames<PropCall> t_prop;
 
 void KILN_CALL hk_prop_body(KilnRegisters* r, void*) {
     if (!build_installed()) return;
+    // An earlier call may have unwound without a result checkpoint. Retire it (and abandoned nested calls) even
+    // when this call is denied: otherwise its false checkpoint could consume a stale call at the same rsp.
+    if (t_prop.leave(r->rsp)) t_prop.pop();
     const auto* op = reinterpret_cast<const uint8_t*>(r->rcx);
     const auto* desc = reinterpret_cast<const uint8_t*>(r->rdx);
     const auto item = static_cast<uint32_t>(r->r8);

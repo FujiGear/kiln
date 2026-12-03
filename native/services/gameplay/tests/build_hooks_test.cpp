@@ -64,6 +64,10 @@ int main(int argc,char** argv) {
     kg::fn.place_prop=reinterpret_cast<uintptr_t>(&original_prop);
     kg::fn.place_prop_body=kBody; kg::fn.place_prop_false=kFalse; kg::fn.place_prop_done=kDone; kg::fn.place_prop_done_false=kDoneFalse;
     if(mode=="precheck") kg::fn.pick_up=0;
+    if(mode=="missing-body") kg::fn.place_prop_body=0;
+    if(mode=="missing-false") kg::fn.place_prop_false=0;
+    if(mode=="missing-done") kg::fn.place_prop_done=0;
+    if(mode=="missing-done-false") kg::fn.place_prop_done_false=0;
     kg::hooks_install(); CHECK(installs==0);
     CHECK(reinterpret_cast<uint8_t(*)(uint8_t*,void*,uint32_t)>(kg::fn.place_prop)(nullptr,nullptr,1)==7);
     calls=0;
@@ -85,7 +89,7 @@ int main(int argc,char** argv) {
     if(mode=="hosted") { kg::hooks_poll(); CHECK(installs==0); } // joined/hosting eligibility is the shared installer policy
     ready=1;
     for(int i=0;i<(retry_failure ? 4 : 3);++i) kg::hooks_poll();
-    if(mode=="precheck") { CHECK(installs==0); CHECK(mids.empty()); CHECK(!kg::build_installed()); CHECK(kg::build_state()==3); }
+    if(mode=="precheck" || mode.rfind("missing-",0)==0) { CHECK(installs==0); CHECK(mids.empty()); CHECK(!kg::build_installed()); CHECK(kg::build_state()==3); }
     else if(mid_fail_at) {
         CHECK(installs==1); CHECK(mids.size()==2); CHECK(!kg::build_installed()); CHECK(kg::build_state()==3); CHECK(kg::build_mask()==1);
         CHECK(kg::build_reason().find("gameplay/PlaceProp")!=std::string::npos);
@@ -121,6 +125,8 @@ int main(int argc,char** argv) {
             return resumed;
         };
         CHECK(prop(0x7000,kDone,1)==kBody); CHECK(kg::g_recs.size()==5);
+        // 26430625 / 26430253: success passes both result sites, the second in the shared epilogue. Only one event.
+        { KilnRegisters d{}; d.rsp=0x7000; d.rax=1; mids[0].fn(&d,nullptr); CHECK(kg::g_recs.size()==5); }
         CHECK(kg::g_recs.back().op==KILN_GAMEPLAY_BUILD_PLACE_PROP && kg::g_recs.back().result==1 && kg::g_recs.back().id==42);
         CHECK(kg::g_recs.back().pos.x==1.5 && kg::g_recs.back().pos.y==2.5 && kg::g_recs.back().pos.z==3.5);
         CHECK(prop(0x7000,kDoneFalse,0)==kBody); CHECK(kg::g_recs.size()==6); CHECK(kg::g_recs.back().result==0);
@@ -140,7 +146,11 @@ int main(int argc,char** argv) {
         // PlaceProp denied: the body resumes at the function's own return false and records the refusal; its exit's
         // result site then finds no open call
         std::memset(arg+0x10,0,12);
+        // The previous allowed call unwound through the game (no result checkpoint). A later denial can reuse its
+        // rsp, but must not let the false checkpoint consume that abandoned call and emit a second event.
+        kg::t_prop.enter(0x7000,7,99,KilnVec3{});
         CHECK(prop(0x7000,kDoneFalse,0)==kFalse); CHECK(kg::g_recs.size()==5);
+        CHECK(kg::t_prop.depth()==0);
         CHECK(kg::g_recs.back().op==KILN_GAMEPLAY_BUILD_PLACE_PROP && kg::g_recs.back().result==-1 && kg::g_recs.back().zone==id);
         if(mode=="zones") { CHECK(kg::zone_update(id,&zone)==KILN_OK); CHECK(kg::zones_any(KILN_GAMEPLAY_DENY_BREAK)); }
     }
