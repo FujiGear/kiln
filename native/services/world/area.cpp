@@ -54,6 +54,12 @@ uintptr_t g_at_observers = 0, g_at_gather = 0, g_at_gather_ret = 0, g_at_unload 
 kiln::RawHook g_observers, g_gather, g_unload;
 
 std::atomic<uint64_t> g_slots_known{0}, g_slots_present{0};  // what the observer hook saw of the leases' player slots
+// What the observer hook saw of one world's player slots is not the next world's: a lease taken there before the next
+// Pre would otherwise count a player who was here as seen, and end PlayerLeft before its own player joined.
+void forget_slots() {
+    g_slots_known.store(0, std::memory_order_release);
+    g_slots_present.store(0, std::memory_order_release);
+}
 std::atomic<uint64_t> c_hot{0}, c_hot_skipped{0}, c_creatures{0}, c_creatures_skipped{0}, c_cells{0}, c_faults{0};
 
 int part_index(uint32_t part) { return part == kCells ? 0 : part == kCreatures ? 1 : 2; }
@@ -321,7 +327,10 @@ KilnResult KILN_CALL a_keep(KilnOwner owner, const KilnWorldAreaRequest* r, Kiln
     if (world) {
         // a lease of an earlier world does not carry over
         const uintptr_t w = g_world.load(std::memory_order_acquire), held = g_lease_world.load();
-        if (held && held != w) g_table.end_all(KILN_WORLD_AREA_END_WORLD_STOPPED);
+        if (held && held != w) {
+            g_table.end_all(KILN_WORLD_AREA_END_WORLD_STOPPED);
+            forget_slots();
+        }
         g_lease_world.store(w);
         hook_parts(kCells | kCreatures | (r->player_slot != kw_area::kNoPlayer ? kRelevant : 0u));
     }
@@ -487,6 +496,7 @@ void area_pre() {
         if (const uint32_t n = g_table.end_all(KILN_WORLD_AREA_END_WORLD_STOPPED))
             KW_I("world.keep_area: a new server world; the %u lease(s) of the last one ended", n);
         g_lease_world.store(0);
+        forget_slots();
     }
     g_table.expire(now_ms());
     const uint64_t known = g_slots_known.exchange(0, std::memory_order_acquire);
@@ -502,6 +512,7 @@ void area_world_event(const KilnWorldEvent* event) {
         KW_I("world.keep_area: the server world stops; its %u lease(s) ended", n);
     g_lease_world.store(0);
     publish();
+    forget_slots();
 }
 
 KilnResult area_register(const KilnApi* api, KilnOwner owner) {

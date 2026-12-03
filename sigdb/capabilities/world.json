@@ -1203,7 +1203,7 @@
             "keen::WorldTransform.scale",
             "keen::Quaternion.w"
           ],
-          "at": "native/services/world/area.cpp:251-276"
+          "at": "native/services/world/area.cpp:257-282"
         }
       ],
       "api": [
@@ -1216,9 +1216,9 @@
         "World.KeepAreaLoaded"
       ],
       "evidence": [
-        "native/services/world/area.cpp:314-346",
-        "native/services/world/area.cpp:386-388",
-        "native/services/world/area.cpp:507-509",
+        "native/services/world/area.cpp:320-355",
+        "native/services/world/area.cpp:395-397",
+        "native/services/world/area.cpp:518-520",
         "native/core/abi/services/kiln_world_area.h:1-30"
       ],
       "confidence": "checked",
@@ -1262,7 +1262,7 @@
             "keen::WorldTransform.scale",
             "keen::Quaternion.w"
           ],
-          "at": "native/services/world/area.cpp:280-306"
+          "at": "native/services/world/area.cpp:286-312"
         }
       ],
       "api": [
@@ -1271,7 +1271,7 @@
         "AreaLease"
       ],
       "evidence": [
-        "native/services/world/area.cpp:280-306",
+        "native/services/world/area.cpp:286-312",
         "managed/services/Kiln.World/KeepArea.cs:184-229",
         "managed/services/Kiln.World/WorldRows.cs:36-39"
       ],
@@ -1301,7 +1301,7 @@
         {
           "symbol": "world/SceneCellUnload",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:231-247"
+          "at": "native/services/world/area.cpp:237-253"
         }
       ],
       "writes": [
@@ -1316,7 +1316,7 @@
             "world/cell.index",
             "world/scene_cell.size"
           ],
-          "at": "native/services/world/area.cpp:242"
+          "at": "native/services/world/area.cpp:248"
         }
       ],
       "api": [
@@ -1325,7 +1325,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world-area.json:54-65",
         "sigdb/symbols/server.d/world-area.json:128-138",
-        "native/services/world/area.cpp:219-247",
+        "native/services/world/area.cpp:225-253",
         "native/services/world/area_core.h:304-323"
       ],
       "confidence": "checked",
@@ -1355,7 +1355,7 @@
         {
           "symbol": "world/DespawnGather",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:194-210"
+          "at": "native/services/world/area.cpp:200-216"
         }
       ],
       "writes": [
@@ -1380,7 +1380,7 @@
             "keen::Quaternion.w"
           ],
           "literals": [
-            "native/services/world/area.cpp:183 the list's data pointer at +0, before its captured count and capacity (area_core.h:285-296 creatures_layout_ok: off unless count and capacity are the second and third fields)"
+            "native/services/world/area.cpp:189 the list's data pointer at +0, before its captured count and capacity (area_core.h:285-296 creatures_layout_ok: off unless count and capacity are the second and third fields)"
           ],
           "at": "native/services/world/area_core.h:364-377"
         }
@@ -1391,8 +1391,8 @@
       "evidence": [
         "sigdb/symbols/server.d/world-area.json:24-53",
         "sigdb/symbols/server.d/world-area.json:114-127",
-        "native/services/world/area.cpp:173-210",
-        "native/services/world/area.cpp:453-481"
+        "native/services/world/area.cpp:179-216",
+        "native/services/world/area.cpp:462-490"
       ],
       "confidence": "checked",
       "note": "The transform's fields come from kiln.types by name at on_ready; without them the part is off. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1422,7 +1422,7 @@
         {
           "symbol": "world/ObserverList",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:155-171"
+          "at": "native/services/world/area.cpp:161-177"
         }
       ],
       "writes": [
@@ -1457,7 +1457,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world-area.json:6-23",
         "sigdb/symbols/server.d/world-area.json:96-113",
-        "native/services/world/area.cpp:124-171",
+        "native/services/world/area.cpp:130-177",
         "native/services/world/area_core.h:329-347"
       ],
       "confidence": "checked",
