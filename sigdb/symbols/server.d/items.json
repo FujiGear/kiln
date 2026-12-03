@@ -41,7 +41,7 @@
       ]
     },
     "@items/InventoryRemoveItems.emptied": {
-      "comment": "Since 0.2.0-dev.32.14: InventoryRemoveItems records that a take emptied its source slot. The service checks this byte together with the recorded item entity before accepting a checked take.",
+      "comment": "Since 0.2.0-dev.32.14: InventoryRemoveItems records that a take emptied its source slot. The service checks this byte together with the recorded item entity before accepting a checked take. Not in items.transaction: with the items/op.* captures it gates only the op-list readers (gives, takes, recipes, equipment gives, gear upgrade payments, station fills; transaction_layout.h resolve_op_layout), so a lost op capture leaves moves, transfers and payments on.",
       "find": [
         { "scope": { "symbol": "items/InventoryRemoveItems", "size": 1536 }, "pattern": "41 2B EF 41 C6 46 {items/op.emptied:d8} 01 33 C0 89 6E 08" }
       ]
@@ -517,11 +517,10 @@
                   "items/InventoryRollback", "items/InventoryFreeArrays", "items/ReadOther", "items/InventoryRemoveItems",
                   "items/ItemRegistryFind", "items/JobStorage", "@items/InventoryTxCtor.fields",
                   "@items/InventoryTxInit.fields", "@items/InventoryAddItems.fields", "@items/InventoryRemoveItems.fields",
-                  "@items/InventoryTxInit.accessors", "@items/InventoryRemoveItems.emptied"],
+                  "@items/InventoryTxInit.accessors"],
       "constants": ["items/tx.result", "items/tx.touched", "items/tx.ops", "items/tx.operator", "items/setup.operator",
                     "items/tx.flags", "items/item.flags", "items/item.max_stack", "items/setup_c.initialized",
-                    "items/tx.attributes", "items/tx.owner", "items/tx.slot_selection", "items/tx.empty_state",
-                    "items/op.type", "items/op.item", "items/op.amount", "items/op.pide", "items/op.emptied", "items/op.stride"]
+                    "items/tx.attributes", "items/tx.owner", "items/tx.slot_selection", "items/tx.empty_state"]
     },
     "items.program": {
       "symbols": ["items/RegisterProgram", "items/RegisterAllPrograms", "items/IterBegin", "@items/RegisterProgram.fields",

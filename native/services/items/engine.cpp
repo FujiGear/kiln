@@ -1466,6 +1466,9 @@ bool run_job(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res,
     if (!storage_mutable(job.r.entity) || !storage_mutable(KILN_SLOT_INVENTORY(job.r.slot))) {
         fail(res, KILN_ITEMS_UNAVAILABLE, "player storage persistence is unavailable"); return true;
     }
+    if (!E.op_layout_ok) {  // every job reads its op list (transaction_layout.h)
+        fail(res, KILN_ITEMS_UNAVAILABLE, "the inventory op record's layout did not resolve on this build"); return true;
+    }
     __try {
         if (job.take) run_take(a, job.r, job.old_stamp, job.mark, tx, res);
         else if (job.r.flags & KILN_ITEMS_RECIPE) run_recipe(a, job.r, tx, res);
@@ -1604,6 +1607,7 @@ void tx_begin(const Access& a, KilnEntity entity, uint8_t* tx) {
 }
 
 bool tx_takes_plain_only(const uint8_t* tx) {
+    if (!E.op_layout_ok) return false;  // an unread op list is never proved plain
     const Ops ops = ops_of(tx);
     for (uint64_t i = 0; i < ops.n && ops.p; ++i) {
         const uint8_t* op = ops.p + i * E.op_stride;

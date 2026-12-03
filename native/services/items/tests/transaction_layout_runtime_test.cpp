@@ -29,32 +29,39 @@ int main() {
         *out = it->second;
         return true;
     };
-    CHECK(resolve_transaction_layout(get, 256, &E));
+    const auto accessors = [&] { return resolve_transaction_accessors(get, 256, &E); };
+    const auto op_record = [&] { return resolve_op_layout(get, &E); };
+    CHECK(accessors() && op_record());
     const auto valid = facts;
+    // Each capture fails only its own half: a lost op capture never holds the accessors (items.transaction and every
+    // transaction user), a lost accessor capture never passes the accessors.
     for (const auto& [name, value] : valid) {
+        const bool op = name.rfind("items/op.", 0) == 0;
         facts.erase(name);
-        CHECK(!resolve_transaction_layout(get, 256, &E));
+        CHECK(op ? accessors() && !op_record() : !accessors() && op_record());
         facts[name] = value;
     }
     for (const auto& [name, value] : valid) {
+        const bool op = name.rfind("items/op.", 0) == 0;
         for (int64_t bad : {int64_t(-1), INT64_MAX}) {
             // A stride alone is a span rather than a displacement; the captures of all its fields bound the minimum.
             if (name == "items/op.stride" && bad == INT64_MAX) continue;
             facts[name] = bad;
-            CHECK(!resolve_transaction_layout(get, 256, &E));
+            CHECK(op ? accessors() && !op_record() : !accessors() && op_record());
         }
         facts[name] = value;
     }
     facts["items/op.stride"] = 8;
-    CHECK(!resolve_transaction_layout(get, 256, &E));
+    CHECK(accessors() && !op_record());
     facts = valid;
     facts["items/tx.attributes"] = 248;
-    CHECK(resolve_transaction_layout(get, 256, &E));  // exactly ends at transaction boundary
+    CHECK(accessors());  // exactly ends at transaction boundary
     facts["items/tx.attributes"] = 249;
-    CHECK(!resolve_transaction_layout(get, 256, &E));
+    CHECK(!accessors());
     facts = valid;
-    E.tx_layout_ok = resolve_transaction_layout(get, 256, &E);
-    CHECK(E.tx_layout_ok);
+    E.tx_layout_ok = accessors();
+    E.op_layout_ok = op_record();
+    CHECK(E.tx_layout_ok && E.op_layout_ok);
 
     std::array<uint8_t, 256> tx{}, ops{};
     E.tx_ops = 16;
@@ -77,6 +84,8 @@ int main() {
     pide = 0;
     std::memcpy(ops.data() + E.op_stride + E.op_pide, &pide, sizeof pide);
     CHECK(tx_takes_plain_only(tx.data()));  // an emptied plain stack is still a plain take
+    E.op_layout_ok = false;
+    CHECK(!tx_takes_plain_only(tx.data()));  // an unread op list is never proved plain
 
     // Both production access readers must use the relocated accessor fields, including the read-only variant.
     void* job = storage;
@@ -100,6 +109,7 @@ int main() {
     CHECK(access_from_tx_reads(tx.data(), &access, &why));
     CHECK(access.attributes == registry && access.acc[A_EMPTY] == reinterpret_cast<uint64_t>(&component_type) &&
           access.acc[A_OWNER] == reinterpret_cast<uint64_t>(&component_type) && access.acc[A_SLOTSEL] == reinterpret_cast<uint64_t>(&component_type));
+    CHECK(!E.op_layout_ok);  // both readers above ran with the op record held: moves, transfers and payments stay on
     E.tx_layout_ok = false;
     CHECK(!access_from_tx(reinterpret_cast<void*>(1), &access, &why));
     CHECK(!access_from_tx_reads(reinterpret_cast<void*>(1), &access, &why));

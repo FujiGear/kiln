@@ -20,10 +20,14 @@ initializer. The operation-record type, item, amount, item entity, emptied-slot 
 sigdb captures, rather than fixed offsets in the service. Checked takes, replacement, giving, recipes and equipment
 giving use these same captured fields. Mod call shapes and supported-build behaviour are unchanged.
 
-If a required capture is missing, disagrees or falls outside its transaction/operation record, Kiln holds inventory
-transactions instead of using an older layout. Missing captures are reported by `items.transaction`; the runtime log
-also explains when its layout validation refused the transaction. This is a partial literal migration: setup-block
-layouts, other component layouts and hook qualification bytes still have separate guards and remaining backlog.
+If an accessor capture is missing, disagrees or falls outside the transaction, Kiln holds inventory transactions
+(`items.transaction`, and so everything built on it) instead of using an older layout. If an operation-record capture
+is missing or falls outside the record, only what reads a transaction's operation list is refused, with a reason:
+gives, takes, recipes and replacements (`Unavailable`; the items status reports transactions unavailable, with the
+reason in its detail), give-and-equip, gem forge actions, gear upgrade payments and stack item costs, and station fills (no fill flags;
+a fill answers `Unavailable`). Moves, transfers, sorting, and dye, craft and lock payments stay on. The runtime log
+says which captures were refused. This is a partial literal migration: setup-block layouts, other component layouts and hook
+qualification bytes still have separate guards and remaining backlog.
 
 ## Persistent player storage (since 0.2.0-dev.30.7)
 

@@ -149,10 +149,13 @@ struct Engine {
     // knowledge-queue word. received_ok: feature items.received (kiln.items.received, received.cpp); pickup_move_ok:
     // feature items.move.pickup with moves (KILN_ITEMS_MOVE_AS_PICKUP).
     int64_t op_type = 0, op_item = 0, op_amount = 0, op_pide = 0, op_stride = 0;
-    // Since 0.2.0-dev.32.14: transaction readers use the initializer's copied accessor locations and the removal
-    // record's emptied-slot byte. A missing or out-of-bounds capture holds transactions before any of these reads.
+    // Since 0.2.0-dev.32.14: transaction readers use the initializer's copied accessor locations (tx_layout_ok: a
+    // missing or out-of-bounds capture holds items.transaction before any of these reads) and op-list readers the
+    // captured op record with the removal record's emptied-slot byte (op_layout_ok: a missing or out-of-bounds capture
+    // refuses only Kiln's gives, takes, recipes, equipment gives, gem forge actions, gear upgrade payments and station
+    // fills).
     int64_t tx_attributes = 0, tx_owner = 0, tx_slot_selection = 0, op_emptied = 0;
-    bool tx_layout_ok = false;
+    bool tx_layout_ok = false, op_layout_ok = false;
     uint8_t op_put_moved = 0, op_take_moved = 0, op_take = 0;
     int64_t tx_flags = 0, tx_source = 0, tx_knowledge = 0;
     uint8_t tx_pickup = 0;

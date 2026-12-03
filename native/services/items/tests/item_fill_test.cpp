@@ -160,7 +160,7 @@ int main() {
     G.stock_water = 0x118; G.stock_water_count = 0x120; G.aabb_y = 0x134; G.zone_mask_rel = 0x20;
     E.get_component = &component; E.read_other = &read_other; H_FACTORY = 99;
     E.tx_ctor = &tx_ctor; E.tx_init = &tx_init; E.commit = &tx_commit; E.rollback = &tx_rollback; E.free_arrays = &tx_free;
-    E.setup_operator = 0x60;
+    E.setup_operator = 0x60; E.op_layout_ok = true;
     alignas(16) static uint8_t tx[0x100]; g_tx = tx;
     g_log_item.budget = 100000;
     // two players, both with CanAccessInventories; the base: one Magic chest (MAGIC) in its list A
@@ -213,6 +213,16 @@ int main() {
     CHECK(t_fill_flags() & KILN_STATION_FILL_ITEM);
     CHECK(t_fill_flags() & KILN_STATION_FILL_LINKED);
     G.fill_items_ok = false; CHECK(!(t_fill_flags() & KILN_STATION_FILL_ITEM) && (t_fill_flags() & KILN_STATION_FILL_ADD)); G.fill_items_ok = true;
+    // 0.2.0-dev.32.14: without the op record's layout the fill's change list cannot be read: no fill flags, and a fill
+    // refuses Unavailable before any game call (the crafting sources it shares fill_ok with stay on)
+    {
+        E.op_layout_ok = false;
+        CHECK(t_fill_flags() == 0 && G.fill_ok && G.craft_ok && G.registered_ok);
+        const KilnStationResult held = fill(2);
+        E.op_layout_ok = true;
+        CHECK(held.status == KILN_STATION_UNAVAILABLE && std::strstr(held.message, "op record") && fixture::calls.empty() &&
+              fixture::commits == 0 && unchanged());
+    }
     g_off.store(true); CHECK(t_fill_flags() == 0); g_off.store(false);
 
     // ---- t_plan: the item plan counts what run_item_fill will (the bag 2 + the Magic chest 3, links L1 10 + L2 4) ----

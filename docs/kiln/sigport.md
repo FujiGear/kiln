@@ -558,10 +558,13 @@ only what needs it, with a reason (`offset == 0x28` right after `api->constant(.
 Since 0.2.0-dev.32.14, the first items-service literal batch uses `@items/InventoryTxInit.accessors` to capture the
 transaction's attribute registry, owner, selection and empty-state locations, and
 `@items/InventoryRemoveItems.emptied` for the removal record's emptied-slot byte. The service shares the existing
-`items/op.*` captures with its transaction readers and station-fill ledgers. `items.transaction` lists every required
-capture/probe; a missing or disagreeing capture holds it, and the service also rejects fields outside the captured
-transaction/record size. `native/services/items/tests/transaction_layout_sigdb_test.py --exe <static-copy> ...`
-checks historical value parity and missing-probe holds without running the exes. Hook-installation literals are not
+`items/op.*` captures with its transaction readers and station-fill ledgers. `items.transaction` lists the accessor
+probe and captures; a missing or disagreeing one holds it. The op-record captures are not in `items.transaction` (some
+come from `items.received`'s probes): the service checks them itself and, when one is missing or outside the record,
+refuses only the op-list readers with a reason, so a lost op capture never takes moves, transfers or payments down.
+The service also rejects fields outside the captured transaction/record size.
+`native/services/items/tests/transaction_layout_sigdb_test.py --exe <static-copy> ...` checks historical value parity
+and both kinds of lost anchor without running the exes. Hook-installation literals are not
 part of this batch and must retain their existing qualification until migrated separately.
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)

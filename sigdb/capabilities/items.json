@@ -822,7 +822,13 @@
             "gems/forge.cost_modifier",
             "gems/attr.level",
             "gems/attr.level_cap",
-            "gems/multiplier.key"
+            "gems/multiplier.key",
+            "items/op.type",
+            "items/op.item",
+            "items/op.amount",
+            "items/op.pide",
+            "items/op.emptied",
+            "items/op.stride"
           ],
           "literals": [
             "native/services/items/gems.cpp:2024 ChangeWeaponGemAction.forgeEntityId = input.weapon + 0xc",
@@ -1773,7 +1779,13 @@
           ],
           "constants": [
             "items/item.flags",
-            "items/setup.operator"
+            "items/setup.operator",
+            "items/op.type",
+            "items/op.item",
+            "items/op.amount",
+            "items/op.pide",
+            "items/op.emptied",
+            "items/op.stride"
           ],
           "literals": [
             "native/services/items/engine.h:188 kSetupBlock 0xF0 (InventoryTx setup block)",
@@ -1940,7 +1952,13 @@
             "items/item.flags",
             "items/item.max_stack",
             "items/setup_c.initialized",
-            "items/setup.operator"
+            "items/setup.operator",
+            "items/op.type",
+            "items/op.item",
+            "items/op.amount",
+            "items/op.pide",
+            "items/op.emptied",
+            "items/op.stride"
           ],
           "literals": [
             "native/services/items/engine.h:188 kSetupBlock 0xF0 (InventoryTx setup block)",
@@ -2168,7 +2186,7 @@
             "native/services/items/stations.cpp:946 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:948 player record session word +4 (== players/info.handle)",
             "native/services/items/stations.cpp:982 player permissions byte +0x9d bit 2 CanAccessInventories (== crafting/player.permissions)",
-            "native/services/items/engine.cpp:1707 access_from_tx_reads fixed accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
+            "native/services/items/engine.cpp:1710 access_from_tx_reads fixed accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
           ],
           "at": "native/services/items/stations.cpp:4600-4696"
         },
@@ -2798,13 +2816,7 @@
             "items/tx.attributes",
             "items/tx.owner",
             "items/tx.slot_selection",
-            "items/tx.empty_state",
-            "items/op.type",
-            "items/op.item",
-            "items/op.amount",
-            "items/op.pide",
-            "items/op.emptied",
-            "items/op.stride"
+            "items/tx.empty_state"
           ],
           "literals": [
             "native/services/items/engine.h:188 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)",
@@ -2821,7 +2833,7 @@
       "evidence": [
         "native/services/items/items.cpp:2173-2190",
         "native/services/items/engine.h:188",
-        "native/services/items/transaction_layout.h:10-26"
+        "native/services/items/transaction_layout.h:14-23"
       ],
       "confidence": "checked"
     },
@@ -3159,7 +3171,13 @@
           ],
           "constants": [
             "items/tx.result",
-            "items/tx.ops"
+            "items/tx.ops",
+            "items/op.type",
+            "items/op.item",
+            "items/op.amount",
+            "items/op.pide",
+            "items/op.emptied",
+            "items/op.stride"
           ],
           "literals": [
             "native/services/items/engine.h:188 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)"
@@ -3172,7 +3190,8 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_items.h:36",
-        "native/services/items/items.cpp:2173-2320"
+        "native/services/items/items.cpp:2173-2320",
+        "native/services/items/transaction_layout.h:25-39"
       ],
       "confidence": "checked"
     },
