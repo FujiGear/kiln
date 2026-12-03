@@ -119,6 +119,7 @@ struct Fns {
 struct Layout {
     uint32_t attr_level = 0, attr_xp = 0, attr_pending = 0, attr_need = 0;
     uint32_t ev_xp = 0, ev_xp_size = 0;
+    uint32_t xpe_player = 0, xpe_amount = 0, xpe_source = 0;  // XPGainedEvent's fields (players/xp_event.*)
     int64_t know_system = -1, know_single = -1, know_blocks = -1, know_valid = -1, know_data = -1, know_res = -1,
             know_points = -1, know_cap = -1, know_values = -1, know_stride = 0;
 } L;
@@ -137,6 +138,7 @@ const uint32_t H_EXPERIENCE = ecs_hash("Experience"), H_LEVEL = ecs_hash("Level"
 // What works (set in main / at the first world step; read anywhere).
 std::atomic<bool> g_level_ok{false}, g_skills_ok{false}, g_know_ok{false}, g_events_ok{false};
 std::atomic<bool> g_program_ok{false}, g_world_ok{false};
+std::atomic<bool> g_xp_seen_ok{false}, g_xp_prog_ok{false};  // players.xp_gained resolved / its reader program accepted
 std::string g_reason;  // guarded by g_mu
 std::mutex g_mu;
 
@@ -735,7 +737,7 @@ void set_res_reason(KilnProgressionResult& r, const char* fmt, ...) {
 }
 
 // ------------------------------------------------------------------------------------------------ events --------
-std::array<KilnProgressionEvent, 64> g_ring{};
+std::array<KilnProgressionEvent, 1024> g_ring{};  // XP events come in bursts (a catch-up, a quest chain)
 uint64_t g_seq = 0;  // g_mu
 std::atomic<uint64_t> g_seq_pub{0};
 struct SlotSeen {
@@ -1320,6 +1322,42 @@ void register_program() {
     g_program_ok = s_exp >= 0 && s_level >= 0 && s_unlocked >= 0 && s_reg >= 0 && s_bal >= 0;
 }
 
+// ---- the game's XP gains (0.2.0-dev.32.13): program kiln_players_xp_gained reads XPGainedEvent (events_in, through
+// kiln.world's program_events) and turns each into a KILN_PROG_EVENT_EXPERIENCE event. Only reads.
+KilnHandle g_xp_prog = 0;
+const KilnStr kXpIn[] = {{"XPGainedEvent", 13}};
+void KILN_CALL xp_event(const void* data, uint32_t size, void*) {
+    const auto* b = static_cast<const uint8_t*>(data);
+    if (!b || size < L.xpe_player + 4 || size < L.xpe_amount + 4 || size <= L.xpe_source) return;
+    uint32_t player = 0, amount = 0;
+    std::memcpy(&player, b + L.xpe_player, 4);
+    std::memcpy(&amount, b + L.xpe_amount, 4);
+    push_event(KILN_PROG_EVENT_EXPERIENCE, player, amount, b[L.xpe_source], 0);
+}
+void KILN_CALL xp_each(KilnProgramCtx* ctx, uint64_t*, KilnEntity, void*) {
+    if (W) W->program_events(ctx, kXpIn[0], &xp_event, nullptr);
+}
+void register_xp_program() {
+    if (!g_xp_seen_ok || !W || W->header.size < offsetof(KilnWorldApi, program_events) + sizeof(void*) || !W->program_events) {
+        if (g_xp_seen_ok) PW("XP gains: kiln.world has no program_events (older core): no experience events");
+        return;
+    }
+    KilnProgramDesc d{};
+    d.size = sizeof d;
+    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
+    d.name = kstr("kiln_players_xp_gained");
+    d.each = &xp_each;
+    d.events_in = KilnNames{kXpIn, 1, 0};
+    if (W->register_program(g_owner, &d, &g_xp_prog) != KILN_OK) {
+        g_xp_prog = 0;
+        PW("kiln.world refused kiln_players_xp_gained: no experience events");
+        return;
+    }
+    g_xp_prog_ok = true;
+    PI("program kiln_players_xp_gained accepted (XPGainedEvent in: player +0x%x, amount +0x%x, source +0x%x)", L.xpe_player,
+       L.xpe_amount, L.xpe_source);
+}
+
 bool program_active() {
     if (!g_program_ok || !W) return false;
     KilnProgramInfo info{};
@@ -1536,6 +1574,11 @@ KilnResult KILN_CALL t_status(KilnProgressionStatus* out) {
     s.events = g_events_ok;
     s.program = program_active();
     s.world = g_world_ok;
+    s.xp_gained = g_xp_prog_ok && g_xp_prog && W && [] {
+        KilnProgramInfo info{};
+        info.size = sizeof info;
+        return W->program_info(g_xp_prog, &info) == KILN_OK && (info.state == KILN_PROGRAM_ACTIVE || info.state == KILN_PROGRAM_PENDING);
+    }();
     const auto balance = g_balance.values();
     s.level_cap = balance.level_cap;
     s.points_per_level = balance.per_level;
@@ -2003,6 +2046,10 @@ void main(const KilnApi* api, KilnOwner owner) {
                   sym("players/JobProgramId", &F.job_program) && sym("players/JobEventBuffer", &F.job_buffer) &&
                   c32("players/event.xp_gained", &L.ev_xp) && c32("players/event.xp_gained_size", &L.ev_xp_size);
     if (events) sym("players/ProgramTime", &F.program_time);
+    // the game's XP gains (0.2.0-dev.32.13): XPGainedEvent's fields, read by program kiln_players_xp_gained
+    g_xp_seen_ok = feat("players.xp_gained") && c32("players/xp_event.player", &L.xpe_player) &&
+                   c32("players/xp_event.amount", &L.xpe_amount) && c32("players/xp_event.source", &L.xpe_source) &&
+                   L.xpe_player < 0x100 && L.xpe_amount < 0x100 && L.xpe_source < 0x100;
     // unlock-pricing: the world's free-skills flag, read with the game's own function (the respec's sigdb row; optional:
     // without it Kiln's unlock and plan keep the cost check, as the game does with the flag off on every shipped build)
     if (skills && !sym("respec/FreeSkills", &F.free_skills))
@@ -2077,6 +2124,7 @@ void ready() {
     W = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
     g_caps = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     register_program();
+    register_xp_program();
 }
 
 KilnResult get(KilnEntity e, KilnProgression* out) { return t_get(e, out); }
