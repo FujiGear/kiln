@@ -96,7 +96,7 @@ then mapped as consumers. The tuple rule ignores a function's own stack slots. E
 its profiles, and the same file goes into the ShroudForge fork
 (`modules/game-runtime/profiles/enshrouded/<side>/`) for the bundled runtime. `tools/engine/test_port.py` reproduces
 every Kiln port from its source when `KILN_ENGINE_BINARIES`, `KILN_ENGINE_KFC_DIR` and `KILN_ENGINE_REBASE` are set.
-Server 27054986 was ported this way from 26430253 (2026-12-01): 26 build values changed, all checked by `validate.py`. Client 27054636 was ported from 26430625, and client 27063612 from 27054636, the same day (`sigdb/engine/README.md` lists each file, its exe hash and its origin).
+Server 27054986 was ported this way from 26430253 (2026-12-01): 26 build values changed, all checked by `validate.py`. Client 27054636 was ported from 26430625, and client 27063612 from 27054636, the same day; server hotfix 27094742 from 27054986 on 2026-12-03 (`sigdb/engine/README.md` lists each file, its exe hash and its origin).
 
 ## Reading engine memory (kiln.internal.engine)
 
