@@ -38,6 +38,31 @@ enum: Append, Replace
 - `Count { get; init; } -> int` — The number shown next to it, a picture, not inventory; a negative count shows as 0.
 - `Item { get; init; } -> ItemId` — The item the row shows.
 
+## BuildCursor `upcoming` — A mod's target for the game's own building cursor: while a session has one, the hammer's shapes and a held prop are placed at that world position and surface normal...
+- `static Available { get; } -> bool` — Sessions can begin here (capability `client.build_cursor`).
+- `static Begin(BuildCursorOptions? options = null) -> BuildCursorSession` — Begins a building cursor session for the calling mod, without a target yet (the game's own hit is used until...
+- `const Capability = "client.build_cursor" -> string` — The capability row: available on a game client whose build has the game's cursor query verified (hooked at the first...
+
+## BuildCursorEnd `upcoming` — Why a building cursor session ended (`BuildCursorSession.Ended`).
+enum: None, Closed, GameMenu, Death, World, Unloaded, Fault
+
+## BuildCursorOptions `upcoming` — How `BuildCursor.Begin` begins a session.
+- `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
+- `OnEnd { get; init; } -> Action<BuildCursorEnd>?` — Once, when the session ends, with the reason, on the thread that ended it (as the mod; not for...
+
+## BuildCursorSession `upcoming` — A building cursor session (`BuildCursor.Begin`): while it has a target, the game's building cursor aims there.
+- `Active { get; } -> bool` — It began and has not ended.
+- `Applied { get; } -> ulong` — The game's cursor steps that took this session's target so far (0 when it never began).
+- `ClearTarget() -> void` — Takes the target away: the game's own hit under the crosshair is used again; the session stays.
+- `DisplayName { get; } -> string` — Its name: `BuildCursorOptions.DisplayName`, else the mod's id.
+- `Dispose() -> void` — Ends the session (`BuildCursorEnd.Closed`); the game's own hit is used again.
+- `Ended { get; } -> BuildCursorEnd` — Why it ended; `BuildCursorEnd.None` while active or when it never began.
+- `Ok { get; } -> bool` — The session began.
+- `Reason { get; } -> string?` — Why it did not begin; null when `BuildCursorSession.Ok`.
+- `SetTarget(WorldPosition position, Vector3 normal) -> bool` — Aims the game's building cursor at `position`, standing on a surface facing `normal` (any length but zero; Kiln...
+- `Target { get; } -> WorldPosition?` — The target's world position while one is set; null otherwise (the game's own hit is used).
+- `TargetNormal { get; } -> Vector3?` — The target's surface normal (unit length) while one is set; null otherwise.
+
 ## Color — An RGBA colour.
 - `Color()`
 - `Color(byte R, byte G, byte B, byte A = 255)`
@@ -502,20 +527,3 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Rect(float x0, float y0, float x1, float y1, Color color, float thickness = 1, float rounding = 0) -> void` — A rectangle outline from (x0, y0) to (x1, y1).
 - `Text(float x, float y, string text, Color? color = null, float size = 0, TextAlign align = TextAlign.Left, TextStyle style = TextStyle.Shadow, bool middle = false) -> void` — Text at (x, y): the top left corner, the top centre (`TextAlign.Center`) or the top right.
 - `Triangle(Vector2 a, Vector2 b, Vector2 c, Color color, float thickness = 1) -> void` — A triangle outline through three points.
-
-## RenderFrameEvent — Posted on the Kiln event bus once per presented frame of the game client, while anything subscribes to it (Forge: `RenderGuiEvent` / `RenderLevelStageEvent`).
-- `Camera { get; } -> RenderCamera` — The camera the game renders with this frame (`RenderCamera.Valid` expires 500 ms after the last write, or is false...
-- `Capturing { get; } -> bool` — A Kiln screen or window has the mouse and keyboard.
-- `DeltaSeconds { get; } -> float` — Seconds since the previous frame (at most 0.25).
-- `Draw { get; } -> RenderDraw` — Drawing in pixels, under Kiln's windows and over the game's picture, the game's menus included.
-- `Fps { get; } -> float` — Frames per second, smoothed over about half a second.
-- `Frame { get; } -> ulong` — Overlay frames since the game started.
-- `Height { get; } -> float` — Screen height in pixels (`RenderFrameEvent.Width` is the width).
-- `MenuOpen { get; } -> bool` — The Kiln menu is open.
-- `PlayHud { get; } -> RenderDraw` `0.2.35` — Drawing in pixels like `RenderFrameEvent.Draw`, but only on the game's play HUD: it draws nothing while one of the...
-- `PlayHudShown { get; } -> bool` `0.2.35` — True when the game's play HUD shows this frame: no known game menu covers the world, so `RenderFrameEvent.PlayHud`...
-- `Scale { get; } -> float` — UI scale (DPI); multiply your own pixel sizes by it.
-- `Screen { get; } -> GameScreen` — The game's screen (main menu, in game, map, ...): the one read for this frame (since 0.2.0-dev.31; read again at...
-- `Width { get; } -> float` — Screen size in pixels.
-- `World { get; } -> WorldDraw` — Drawing at world positions with `RenderFrameEvent.Camera`.
-- `WorldOverMenus { get; } -> WorldDraw` `0.2.17` — Drawing at world positions like `RenderFrameEvent.World`, but also while a game menu (map, inventory, crafting, ...)...
