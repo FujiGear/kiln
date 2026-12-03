@@ -463,7 +463,7 @@ namespace DocSnippets.docs_modding_game_look_ui_20
     }
     public sealed partial class Snippet : Mod
     {
-#line 546 "docs/kiln/modding/game-look-ui.md"
+#line 548 "docs/kiln/modding/game-look-ui.md"
 private readonly UiLetterBoard _board = new(80);
 private string _greeting = "";
 private bool _typing;
@@ -508,7 +508,7 @@ namespace DocSnippets.docs_modding_game_look_ui_21
         public async Task Run()
         {
             IDisposable? _actions;
-#line 635 "docs/kiln/modding/game-look-ui.md"
+#line 637 "docs/kiln/modding/game-look-ui.md"
 _actions = Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions
 {
     Description = "Relight the nearby lanterns with your chosen light.",
@@ -527,7 +527,7 @@ _actions = Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions
 namespace DocSnippets.docs_modding_game_look_ui_22
 {
     using Kiln;
-#line 692 "docs/kiln/modding/game-look-ui.md"
+#line 695 "docs/kiln/modding/game-look-ui.md"
 
 
 public sealed class LanternKeeper : Mod
