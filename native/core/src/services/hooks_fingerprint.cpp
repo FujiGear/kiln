@@ -1036,7 +1036,14 @@ bool parse_operand(const std::string& name, SiteOperand* out, std::string* error
                 out->reg = base;
                 out->constant = rest.substr(1, rest.size() - 2);
                 out->bound = false;
-                if (out->constant.find_first_of("{}[] ") == std::string::npos) return true;
+                for (const auto& [suffix, bits] : {std::pair<std::string_view, int>{":s8", 8}, {":s32", 32}})
+                    if (out->constant.size() > suffix.size() &&
+                        out->constant.compare(out->constant.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                        out->constant.resize(out->constant.size() - suffix.size());
+                        out->sign_bits = bits;
+                        break;
+                    }
+                if (out->constant.find_first_of("{}[]: ") == std::string::npos) return true;
             } else if (base >= 0 && rest.size() > 2 && rest.compare(0, 2, "0x") == 0 && rest.size() <= 10 &&
                        std::all_of(rest.begin() + 2, rest.end(), [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)); })) {
                 out->kind = SiteKind::Slot;
@@ -1048,7 +1055,7 @@ bool parse_operand(const std::string& name, SiteOperand* out, std::string* error
         }
     }
     *error = "\"" + name + "\" is no operand a site contract knows (rax..r15, xmm0..xmm15, flags, [<register>+0x<offset>], "
-             "[<register>-0x<offset>], [<register>+{<sigdb constant>}])";
+             "[<register>-0x<offset>], [<register>+{<sigdb constant>}], [<register>+{<sigdb constant>:s8|s32}])";
     return false;
 }
 
@@ -1268,18 +1275,37 @@ bool parse_site(std::string_view json_text, Site* out, std::string* error) {
 
 bool bind_site(Site* site, bool (*lookup)(void* ctx, const std::string& name, int64_t* value), void* ctx,
                std::string* missing) {
+    bool all = true;
     for (auto* list : {&site->reads, &site->writes, &site->pins})
         for (SiteOperand& o : *list) {
             if (o.kind != SiteKind::Slot || o.constant.empty()) continue;
             int64_t v = 0;
             if (!lookup || !lookup(ctx, o.constant, &v)) {
-                if (missing) *missing = o.constant;
-                return false;
+                if (missing && all) *missing = o.constant;
+                all = false;
+                continue;
             }
+            if (o.sign_bits == 8) v = static_cast<int8_t>(static_cast<uint8_t>(v));
+            if (o.sign_bits == 32) v = static_cast<int32_t>(static_cast<uint32_t>(v));
             o.disp = v;
             o.bound = true;
         }
-    return true;
+    return all;
+}
+
+size_t drop_unbound(Site* site, std::string* names) {
+    size_t n = 0;
+    for (auto* list : {&site->reads, &site->writes, &site->pins})
+        for (auto it = list->begin(); it != list->end();) {
+            if (it->bound) {
+                ++it;
+                continue;
+            }
+            if (names) *names += (names->empty() ? "" : ", ") + it->name;
+            it = list->erase(it);
+            ++n;
+        }
+    return n;
 }
 
 SiteFingerprint compute_site(const Reader& reader, uint64_t site, const Site& c) {
@@ -1376,6 +1402,23 @@ SiteFingerprint compute_site(const Reader& reader, uint64_t site, const Site& c)
     return f;
 }
 
+bool site_text_matches(std::string_view accepted, std::string_view code) {
+    size_t a = 0, b = 0;
+    while (a < accepted.size() && b < code.size()) {
+        if (accepted[a] == '?') {  // one number of the code: 0x and its hex digits
+            if (code.compare(b, 2, "0x") != 0 || b + 2 >= code.size() || !std::isxdigit(static_cast<unsigned char>(code[b + 2])))
+                return false;
+            b += 2;
+            while (b < code.size() && std::isxdigit(static_cast<unsigned char>(code[b]))) ++b;
+            ++a;
+            continue;
+        }
+        if (accepted[a] != code[b]) return false;
+        ++a, ++b;
+    }
+    return a == accepted.size() && b == code.size();
+}
+
 Verdict check_site(const Site& c, const SiteFingerprint& f, std::string* text) {
     std::string t;
     if (!f.ok) {
@@ -1391,7 +1434,9 @@ Verdict check_site(const Site& c, const SiteFingerprint& f, std::string* text) {
                 if (undeclared.empty()) undeclared = o.name + " has no accepted text yet; the code has `" + got[i] + "`";
                 continue;
             }
-            if (std::find(o.accepted.begin(), o.accepted.end(), got[i]) != o.accepted.end()) continue;
+            if (std::any_of(o.accepted.begin(), o.accepted.end(),
+                            [&](const std::string& a) { return site_text_matches(a, got[i]); }))
+                continue;
             std::string want;
             for (const std::string& a : o.accepted) want += (want.empty() ? "`" : " or `") + a + "`";
             const std::string has = !read                ? "the code behind the site has `" + got[i] + "`"

@@ -228,6 +228,7 @@ struct SiteOperand {
     int64_t disp = 0;           // Slot: the displacement (a constant's value once bound)
     std::string name;           // as written: "r14", "xmm6", "flags", "[rsp+0x58]", "[rbp+{locks/paid.tx}]"
     std::string constant;       // Slot: the sigdb constant its displacement comes from ("" = written as a number)
+    int sign_bits = 0;          // Slot with a constant: 8 or 32 = the value's low byte / dword is signed ("{c:s8}")
     bool bound = true;          // Slot with a constant: false until bind_site gave it a value
     std::vector<std::string> accepted;  // the texts accepted for it (empty: none declared yet)
 };
@@ -236,13 +237,18 @@ struct Site {
     std::vector<SiteOperand> pins;  // more operands the definition's patterns must not wildcard (sigdb_check)
 };
 // One `site` block: {"reads": {"r14": ["mov r14d, r8d"]}, "writes": {"rax": ["use: test al, al"]}, "pins": ["rsi"]}.
-// Operands: rax..r15, xmm0..xmm15, "flags", "[<gpr>+<hex>]" / "[<gpr>-<hex>]" / "[<gpr>+{<constant>}]". False with
+// Operands: rax..r15, xmm0..xmm15, "flags", "[<gpr>+<hex>]" / "[<gpr>-<hex>]" / "[<gpr>+{<constant>}]" (a constant
+// a d8 or d32 hole captured as a signed displacement: "{<constant>:s8}", "{<constant>:s32}"). False with
 // `error` on anything else, an operand listed twice in one section, or a section that is neither.
 bool parse_site(std::string_view json_text, Site* out, std::string* error);
-// Gives every constant slot its value. `lookup` answers a sigdb constant; false (with the name in `missing`) when one
-// does not resolve.
+// Gives every constant slot its value. `lookup` answers a sigdb constant; false (with the first such name in `missing`)
+// when one does not resolve: the others are bound all the same.
 bool bind_site(Site* site, bool (*lookup)(void* ctx, const std::string& name, int64_t* value), void* ctx,
                std::string* missing);
+// Takes the slots bind_site could not bind out of the contract (their names, comma-separated, added to `names`); returns
+// how many. A slot named by a constant that did not resolve is not checked: the link that reads it reads it through the
+// same constant, so it is not installed without it (since 0.2.0-dev.32.14).
+size_t drop_unbound(Site* site, std::string* names);
 
 struct SiteFingerprint {
     bool ok = false;     // false: the code there could not be followed (`why`)
@@ -252,6 +258,10 @@ struct SiteFingerprint {
     std::vector<std::string> reads, writes;  // per operand, the contract's order
 };
 SiteFingerprint compute_site(const Reader& reader, uint64_t site, const Site& contract);
+// Whether a code text is one an accepted text names: equal, where every "?" of the accepted text stands for one number
+// ("0x" and hex digits): displacements and immediates move with the game's layouts; the instruction, its registers and
+// its operand sizes are what a contract holds (since 0.2.0-dev.32.14).
+bool site_text_matches(std::string_view accepted, std::string_view code);
 // Match: every operand's text is one the contract accepts. Mismatch: one is not (`text` names it, what the code has and
 // what the contract accepts). Unknown: the code could not be followed, or an operand has no accepted text. `text`
 // always says what was compared.

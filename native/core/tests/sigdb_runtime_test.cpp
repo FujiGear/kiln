@@ -465,7 +465,7 @@ static void site_contracts(const char* dir) {
         },"sites":{
           "s/slot":{"writes":{"[rcx+{s.field}]":["use: mov eax, dword [rcx+{s.field}]"]}},
           "s/bad":{"reads":{"rax":["mov eax, 0x1"]}},
-          "s/unbound":{"reads":{"[rsp+{s.none}]":["entry"]}},
+          "s/unbound":{"reads":{"[rsp+{s.none}]":["entry"],"rcx":["entry"]}},
           "s/odd":{"reads":["r14d"]},
           "s/missing":{"reads":{"rax":["entry"]}}
         },"features":{"f.good":{"symbols":["s/good"]},"f.slot":{"symbols":["s/slot"]},"f.bad":{"symbols":["s/bad"]},
@@ -485,9 +485,9 @@ static void site_contracts(const char* dir) {
                   info.text == "rax (read by the link): the code before the site sets it with `mov rax, imm64`, the contract "
                                "accepts `mov eax, 0x1`",
               "site: a register set otherwise is a mismatch, in words (got '%s')", info.text.c_str());
-        CHECK(r.site("s/unbound", &info) && info.status == sigdb::SigStatus::Unknown &&
-                  info.text == "constant s.none (a slot of the contract) did not resolve",
-              "site: a slot whose constant did not resolve decides nothing (got '%s')", info.text.c_str());
+        CHECK(r.site("s/unbound", &info) && info.status == sigdb::SigStatus::Match &&
+                  info.text == "rcx (read): as measured; not checked: [rsp+{s.none}] (a constant did not resolve)",
+              "site: a slot whose constant did not resolve is left out of the check, and says so (got '%s')", info.text.c_str());
         CHECK(r.site("s/odd", &info) && info.status == sigdb::SigStatus::Bad && info.address == fn + 17 &&
                   info.text.rfind("the site contract is malformed: ", 0) == 0,
               "site: a malformed contract on a resolved symbol (got '%s')", info.text.c_str());
@@ -495,7 +495,7 @@ static void site_contracts(const char* dir) {
                   info.address == 0,
               "site: a contract for a name nothing defines");
         const auto failed = r.failed_sites();
-        CHECK(failed.size() == 3, "site: three resolved sites whose contracts do not hold (%zu)", failed.size());
+        CHECK(failed.size() == 2, "site: two resolved sites whose contracts do not hold (%zu)", failed.size());
         std::string why;
         CHECK(r.site_failure(fn + 10, &why) &&
                   why.rfind("s/bad: the mid-link site contract does not hold on this game build: rax (read by the link)", 0) == 0 &&
@@ -516,9 +516,10 @@ static void site_contracts(const char* dir) {
     // the core's own load: the holds are applied, and kiln.hooks' question is answered
     CHECK(sigdb::load_and_resolve(file), "site: the core loads the definitions");
     std::string reason;
-    CHECK(!sigdb::feature("f.bad") && !sigdb::feature("f.mixed") && !sigdb::feature("f.unbound") && !sigdb::feature("f.odd") &&
-              sigdb::feature("f.good") && sigdb::feature("f.slot"),
-          "site: every feature naming a symbol at a failed site is off for the session; the others stay on");
+    CHECK(!sigdb::feature("f.bad") && !sigdb::feature("f.mixed") && !sigdb::feature("f.odd") && sigdb::feature("f.good") &&
+              sigdb::feature("f.slot") && sigdb::feature("f.unbound"),
+          "site: every feature naming a symbol at a failed site is off for the session; the others stay on (a contract "
+          "with an unbound slot too)");
     CHECK(sigdb::held("f.bad", &reason) &&
               reason.rfind("s/bad: the mid-link site contract does not hold on this game build: rax (read by the link)", 0) == 0,
           "site: held() gives the contract's reason (got '%s')", reason.c_str());

@@ -853,23 +853,21 @@ public:
                 def.note = it == symbols_.end() ? "not defined" : it->second.error.empty() ? "unresolved" : it->second.error;
                 continue;
             }
-            std::string missing;
+            std::string missing, unchecked;
             auto lookup = [](void* self, const std::string& n, int64_t* v) {
                 const Resolver* r = static_cast<const Resolver*>(self);
                 return r->constant(n, v) || (r->parent_ && r->parent_->constant(n, v));
             };
-            if (!fp::bind_site(&def.site, lookup, this, &missing)) {
-                def.status = SigStatus::Unknown;
-                def.note = "constant " + missing + " (a slot of the contract) did not resolve";
-            } else {
-                const fp::SiteFingerprint f = site_fingerprint_of(def.address, def.site);
-                def.fingerprint = fp::site_json(def.site, f);
-                switch (fp::check_site(def.site, f, &def.note)) {
-                    case fp::Verdict::Match: def.status = SigStatus::Match; break;
-                    case fp::Verdict::Mismatch: def.status = SigStatus::Mismatch; break;
-                    default: def.status = SigStatus::Unknown; break;
-                }
+            // a slot whose constant did not resolve is left out (fp::drop_unbound): its link needs the constant too
+            if (!fp::bind_site(&def.site, lookup, this, &missing)) fp::drop_unbound(&def.site, &unchecked);
+            const fp::SiteFingerprint f = site_fingerprint_of(def.address, def.site);
+            def.fingerprint = fp::site_json(def.site, f);
+            switch (fp::check_site(def.site, f, &def.note)) {
+                case fp::Verdict::Match: def.status = SigStatus::Match; break;
+                case fp::Verdict::Mismatch: def.status = SigStatus::Mismatch; break;
+                default: def.status = SigStatus::Unknown; break;
             }
+            if (!unchecked.empty()) def.note += "; not checked: " + unchecked + " (a constant did not resolve)";
             if (def.status == SigStatus::Match) {
                 ++ok;
                 continue;
@@ -878,7 +876,11 @@ public:
                    "are refused and the features that need it held",
                    name.c_str(), sig_status_name(def.status), def.note.c_str());
         }
-        if (!sites_.empty()) KLOG_I("hooks: %zu/%zu mid-link site contracts hold on this game build", ok, sites_.size());
+        size_t resolved = 0;
+        for (const auto& [n, d] : sites_) resolved += d.address != 0;
+        if (!sites_.empty())
+            KLOG_I("hooks: %zu/%zu mid-link site contracts hold on this game build (%zu more name a symbol it does not have)",
+                   ok, resolved, sites_.size() - resolved);
     }
     // The site contracts of these definitions that resolved and do not hold: (address, why).
     std::vector<std::pair<uintptr_t, std::string>> failed_sites() const {

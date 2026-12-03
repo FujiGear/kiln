@@ -158,13 +158,14 @@ int main(int argc, char** argv) {
             if (!fp::parse_site(e["site"].dump(), &site, &err)) {
                 r["verdict"] = "bad";
                 r["text"] = err;
-            } else if (!fp::bind_site(&site, &constant, const_cast<json*>(&consts), &missing)) {
-                r["verdict"] = "unknown";
-                r["text"] = "constant " + missing + " did not resolve";
             } else {
+                // as the core: a slot whose constant did not resolve is left out of the check
+                std::string unchecked;
+                if (!fp::bind_site(&site, &constant, const_cast<json*>(&consts), &missing)) fp::drop_unbound(&site, &unchecked);
                 const fp::SiteFingerprint f = fp::compute_site(reader, e["rva"].get<uint64_t>(), site);
                 std::string text;
                 r["verdict"] = fp::verdict_name(fp::check_site(site, f, &text));
+                if (!unchecked.empty()) text += "; not checked: " + unchecked + " (a constant did not resolve)";
                 r["text"] = text;
                 r["fingerprint"] = json::parse(fp::site_json(site, f));
             }

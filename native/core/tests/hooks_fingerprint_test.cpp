@@ -652,6 +652,18 @@ void test_site_check() {
     check(fp::check_site(good, site_fp(u(st_site), good, false), &text) == fp::Verdict::Unknown &&
               text.find("no exception table") != std::string::npos,
           "code that cannot be followed: unknown, with why", text);
+    // "?" stands for one number: layouts move, the instruction and its registers stay what the contract holds
+    const fp::Site loose = site_of(R"({"reads":{"[rsp+0x58]":"lea rcx, [rsp+?]"},"writes":{"rax":"kill: mov eax, dword [rsp+?]"}})");
+    check(fp::check_site(loose, site_fp(u(st_site), loose), &text) == fp::Verdict::Match,
+          "an accepted text's ? matches the code's number", text);
+    check(fp::site_text_matches("mov rsi, qword [rbp+?]", "mov rsi, qword [rbp+0x228]") &&
+              fp::site_text_matches("add rcx, ?", "add rcx, 0x31f90") && fp::site_text_matches("mov r14, r9", "mov r14, r9") &&
+              !fp::site_text_matches("mov rsi, qword [rbp+?]", "mov rsi, qword [rbx+0x228]") &&
+              !fp::site_text_matches("mov rsi, qword [rbp+?]", "mov rsi, qword [rbp+{a.b}]") &&
+              !fp::site_text_matches("mov r14d, ?", "mov r14d, r8d") && !fp::site_text_matches("add rcx, ?", "add rcx, 0x") &&
+              !fp::site_text_matches("mov rsi, qword [rbp+?]", "mov rsi, qword [rbp+0x228]x") &&
+              !fp::site_text_matches("mov r14, r9", "mov r14, r9d"),
+          "? is a number (0x and hex digits), nothing else: not a register, a constant's name or an empty number");
     const std::string j = fp::site_json(good, site_fp(u(st_site), good));
     check(j == R"({"result":"ok","insns":7,"reads":{"r14":"mov r14d, r8d","[rsp+0x58]":"lea rcx, [rsp+0x58]"},"writes":{"flags":"use: jnz rel"}})",
           "site_json", j);
@@ -669,6 +681,21 @@ void test_site_parse() {
               s.reads[5].disp == -0x10 && s.reads[6].reg == 14 && s.reads[6].disp == 8 && s.reads[7].constant == "a/b.c" &&
               !s.reads[7].bound && s.reads[0].accepted.empty(),
           "operands: registers, xmm, flags, slots with a number or a constant", err);
+    // a d8 hole captures the byte unsigned: "{c:s8}" reads it as the signed displacement it is (rbp-0x10 = 0xf0)
+    check(fp::parse_site(R"({"reads":["[rbp+{f.frame:s8}]","[rsp+{f.far:s32}]","[rbp+{f.up:s8}]"]})", &s, &err) &&
+              s.reads[0].constant == "f.frame" && s.reads[0].sign_bits == 8 && s.reads[1].constant == "f.far" &&
+              s.reads[1].sign_bits == 32,
+          "a constant slot may read its value signed (:s8, :s32)", err);
+    {
+        auto lookup = [](void*, const std::string& n, int64_t* v) {
+            *v = n == "f.frame" ? 0xf0 : n == "f.far" ? 0xfffffe00 : 0x70;
+            return true;
+        };
+        std::string missing;
+        check(fp::bind_site(&s, lookup, nullptr, &missing) && s.reads[0].disp == -0x10 && s.reads[1].disp == -0x200 &&
+                  s.reads[2].disp == 0x70,
+              "bound: 0xf0:s8 = -0x10, 0xfffffe00:s32 = -0x200, 0x70:s8 = 0x70", missing);
+    }
     auto bad = [&](const char* text, const char* want, const char* what) {
         err.clear();
         const bool ok = fp::parse_site(text, &s, &err);
@@ -680,6 +707,7 @@ void test_site_parse() {
     bad(R"({"reads":["[rsp+58]"]})", "\"[rsp+58]\" is no operand", "a slot's offset is hex with 0x");
     bad(R"({"reads":["[rsp-{a}]"]})", "\"[rsp-{a}]\" is no operand", "a constant is added, never subtracted");
     bad(R"({"reads":["[rip+0x10]"]})", "\"[rip+0x10]\" is no operand", "rip is no slot base");
+    bad(R"({"reads":["[rbp+{a:s16}]"]})", "\"[rbp+{a:s16}]\" is no operand", "signed reads are :s8 or :s32");
     bad(R"({"reads":["rax","rax"]})", "reads lists rax twice", "an operand twice");
     bad(R"({"read":["rax"]})", "\"read\" is not part of a site block", "an unknown key");
     bad(R"({"reads":5})", "reads is an object", "a section of the wrong type");
