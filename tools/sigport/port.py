@@ -1057,6 +1057,7 @@ def main(argv=None):
     ap.add_argument("--proof-writer", choices=["record", "legacy", "both"], default="both")
     ap.add_argument("--old-record", help="source build record for record-only qualification guards")
     ap.add_argument("--test-table", action="append", default=[], help="static test file to read as data; repeat")
+    ap.add_argument("--table-bindings", help="explicit test-table schemas for the proof stage")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args(argv)
     log = (lambda *_: None) if a.quiet else (lambda m: print(f"sigport: {m}", file=sys.stderr))
@@ -1225,8 +1226,12 @@ def main(argv=None):
         print(f"sigport: warning: {line}", file=sys.stderr)  # with --quiet too; the port can still be complete
     if a.prove_identical:
         from qualify import run as qualify_run
-        qualify_run(report, tdir / tree.main, a.cache, out / 'proof', a.steam_build,
-                    a.old_record, a.test_table, writer=a.proof_writer)
+        try:
+            qualify_run(report, tdir / tree.main, a.cache, out / 'proof', a.steam_build,
+                        a.old_record, a.test_table, writer=a.proof_writer, table_bindings=a.table_bindings)
+        except (OSError, ValueError, KeyError) as e:
+            print(f'sigport: proof stage refused its input: {e}', file=sys.stderr)
+            return 2
     print(out)
     return 0 if summary["complete"] else 1
 

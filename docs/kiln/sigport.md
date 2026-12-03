@@ -468,10 +468,15 @@ Outputs are proposals, not a verified record and not modifications of live defin
   lists. A client patch targets only client definitions/overlays, never shared server files. `--writer record|legacy|both`
   chooses the adapter; the proof is independent of the destination format. The seven former C++ qualification lists
   now use build-record entries, not generated C++ edits.
-- `test-tables.json` and `test-tables.py`: per-build test rows, read from the old test tables as literal data without
-  importing or executing the tests. Code-address pins require a proven function/offset map; other address pins require
-  an unambiguous relocation. Unsupported expressions or instruction-operand text are held for a new measurement,
-  not copied on a guess. Run the original static suite after applying a proposed row.
+- `test-tables.json` and `test-tables.py`: per-build test rows, read as literal data without importing or executing
+  the tests. `test_tables.json` supplies explicit schemas; `--table-bindings FILE` adds/replaces those bindings.
+  `steam-build` tables take their values from the supplied build metadata. `sites` tables bind `(label, pins)` to
+  named resolved symbols (for example the test's `SITES` list): every old pin must agree with that name, and its
+  enclosing function/offset must be byte-identical apart from checked relocations. These **test-row** proofs have
+  explicit `build-identity` or `symbol-pins` scope; they do not qualify a feature whose wider dependency closure is
+  held. Other literal-only rows require the whole feature proof. An in-image integer is never guessed to be a
+  pointer: untyped addresses, unsupported expressions and instruction-operand text stay held for a new measurement.
+  Run the original static suite after applying a proposed row.
 - `qual-proof.json` and `qual-proof.txt`: individual decisions, byte-proof evidence and refusal reasons.
 
 `qualification_guards.json` names dependencies for record-only guards. It contains no game values. A marker catalog

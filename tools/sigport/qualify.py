@@ -370,6 +370,7 @@ class Stage:
                                         for t in r['relocations'] if t['kind'] == 'branch'):
                     bad.add(p)
                     changed = True
+        self.invalid_pairs = bad
         for row in self.rows.values():
             if any(tuple(p) in bad for p in row['functions']):
                 row['identical'] = False
@@ -446,10 +447,14 @@ def literal(node, env):
     return ast.literal_eval(node)
 
 
-def test_rows(paths, stage, old_sha, new_sha, old_build, new_build):
+def test_rows(paths, stage, old_sha, new_sha, old_build, new_build, bindings):
+    """Typed rows never infer that an integer is an address merely because it lies inside the image."""
     out = []
+    root = Path(__file__).resolve().parents[2]
     for path in sorted(map(Path, paths)):
         tree = ast.parse(path.read_text())
+        rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else path.as_posix()
+        specs = bindings.get('tables', {}).get(rel, {})
         used = sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                        and n.value in stage.doc.get('features', {})})
         for name in used:
@@ -475,32 +480,69 @@ def test_rows(paths, stage, old_sha, new_sha, old_build, new_build):
             row = {'file': str(path), 'table': name, 'key': new_sha if len(key) == 64 else new_sha[:8],
                    'features': used, 'status': 'held'}
             try:
-                if not used or any(not stage.rows.get(f, {}).get('identical') for f in used):
-                    raise ValueError('test dependencies are missing or not identical')
-                def relocate(v):
-                    if isinstance(v, bool) or v is None:
-                        return v
-                    if isinstance(v, int) and section(stage.old, v):
-                        fo = owner(stage.old, v)
-                        fn = stage.mapping.get(fo)
-                        if fo is not None and fn is not None and stage.function(fo, fn)['identical']:
-                            return fn + v-fo
-                        targets = stage.relocations.get(v, set())
-                        if len(targets) == 1 and len(stage.inverse[next(iter(targets))]) == 1:
-                            return next(iter(targets))
-                        raise ValueError(f'pin {v:#x} has no proven address mapping')
-                    if isinstance(v, str):
-                        if '0x' in v:
-                            raise ValueError('instruction operand text needs an explicit new measurement')
-                        return v.replace(str(old_build), str(new_build)) if old_build and new_build else v
-                    if isinstance(v, dict):
-                        return {k: relocate(x) for k, x in v.items()}
-                    if isinstance(v, (list, tuple)):
-                        vals = [relocate(x) for x in v]
-                        return tuple(vals) if isinstance(v, tuple) else vals
+                def label(v, typed=False):
+                    if not isinstance(v, str) or '0x' in v.lower() or '[' in v or ']' in v:
+                        raise ValueError('instruction operand text needs an explicit new measurement')
+                    if old_build and new_build and str(old_build) in v:
+                        if not typed:
+                            raise ValueError('build-number text needs an explicit label binding')
+                        return v.replace(str(old_build), str(new_build))
                     return v
-                row.update(status='proven', value=relocate(data[key]))
-            except ValueError as e:
+                spec = specs.get(name, {})
+                kind, old_value = spec.get('kind'), data[key]
+                if kind == 'steam-build':
+                    if type(old_value) is not int or old_value != old_build or type(new_build) is not int:
+                        raise ValueError('identity table does not match the supplied old/new Steam build metadata')
+                    row.update(status='proven', scope='build-identity', value=new_build)
+                elif kind == 'sites':
+                    names = env.get(spec['symbols']) if isinstance(spec.get('symbols'), str) else spec.get('symbols')
+                    if not isinstance(names, (list, tuple)) or not names or not isinstance(old_value, (list, tuple)) or len(old_value) != 2 \
+                            or not isinstance(old_value[1], (list, tuple)) or len(names) != len(old_value[1]):
+                        raise ValueError('sites binding requires (label, named-symbol pin sequence)')
+                    pins, funcs = [], set()
+                    for symbol, pin in zip(names, old_value[1]):
+                        a, b = stage.os.get(symbol, {}), stage.ns.get(symbol, {})
+                        if not a.get('ok') or not b.get('ok') or type(pin) is not int or a.get('rva') != pin or 'rva' not in b:
+                            raise ValueError(f'{symbol}: old pin disagrees with its explicitly bound symbol, or new symbol is unresolved')
+                        fo, fn = owner(stage.old, pin), owner(stage.new, b['rva'])
+                        if fo is None or fn is None or pin-fo != b['rva']-fn:
+                            raise ValueError(f'{symbol}: pin has no matching function/offset proof')
+                        stage.discover_calls(fo, fn)
+                        body = stage.body.compare(fo, fn)
+                        if fo in stage.body.ambiguous or not body['identical']:
+                            raise ValueError(f'{symbol}: enclosing function is not byte-identical')
+                        for rel in body['relocations']:
+                            a_target, b_target = value(rel['old']), value(rel['new'])
+                            stage.relocations[a_target].add(b_target)
+                            stage.inverse[b_target].add(a_target)
+                        funcs.add((fo, fn))
+                        pins.append(b['rva'])
+                    row.update(status='proven', scope='symbol-pins', functions=[list(p) for p in sorted(funcs)],
+                               value=(label(old_value[0], typed=True), tuple(pins)))
+                elif kind:
+                    raise ValueError('unsupported explicit test-table binding kind')
+                else:
+                    if not used or any(not stage.rows.get(f, {}).get('identical') for f in used):
+                        raise ValueError('test dependencies are missing or not identical')
+                    def literals(v):
+                        if type(v) is int and section(stage.old, v):
+                            raise ValueError(f'pin {v:#x} needs an explicit symbol/identity binding; its numeric range is not evidence')
+                        if isinstance(v, str):
+                            return label(v)
+                        if isinstance(v, dict):
+                            return {k: literals(x) for k, x in v.items()}
+                        if isinstance(v, (list, tuple)):
+                            vals = [literals(x) for x in v]
+                            return tuple(vals) if isinstance(v, tuple) else vals
+                        if v is not None and type(v) not in (bool, int, float):
+                            raise ValueError(f'unsupported test pin type {type(v).__name__}; an explicit binding is required')
+                        if type(v) is float:
+                            import math
+                            if not math.isfinite(v):
+                                raise ValueError('nonfinite test pin needs an explicit binding')
+                        return v
+                    row.update(status='proven', scope='feature-literals', value=literals(old_value))
+            except (ValueError, KeyError, TypeError) as e:
                 row['reason'] = str(e)
             out.append(row)
     return out
@@ -568,7 +610,7 @@ def write_record(out, side, exe, defs, fragment, steam_build, date, capability_r
 
 
 def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), date=None, writer='both',
-        capability_roots=None):
+        capability_roots=None, table_bindings=None):
     report = json.loads(Path(report).read_text()) if not isinstance(report, dict) else report
     old, new = ProofImage(report['old']['exe'], cache), ProofImage(report['new']['exe'], cache)
     if old.sha != report['old']['sha256'] or new.sha != report['new']['sha256']:
@@ -606,13 +648,26 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
     rows = {n: stage.rows[n] for n in sorted(guarded)}
     record, legacy = qualification_outputs(rows, doc, old.sha, new.sha, steam_build,
                                            date or datetime.date.today().isoformat(), baseline)
-    tables = test_rows(tests, stage, old.sha, new.sha, baseline.get('steam_build'), steam_build)
+    bindings = table_bindings if isinstance(table_bindings, dict) else json.loads(
+        Path(table_bindings or Path(__file__).with_name('test_tables.json')).read_text())
+    if not isinstance(bindings, dict) or bindings.get('format', 1) != 1 or not isinstance(bindings.get('tables'), dict):
+        raise ValueError('invalid test-table bindings (format 1, tables object required)')
+    if any(not isinstance(t, dict) or any(not isinstance(s, dict) for s in t.values())
+           for t in bindings['tables'].values()):
+        raise ValueError('invalid test-table bindings (each file and table schema must be an object)')
+    tables = test_rows(tests, stage, old.sha, new.sha, baseline.get('steam_build'), steam_build, bindings)
     stage.finish()
     # Test-table discovery can expose additional relocation conflicts. Recompute qualifications afterward.
     record, legacy = qualification_outputs(rows, doc, old.sha, new.sha, steam_build,
                                            date or datetime.date.today().isoformat(), baseline)
     for t in tables:
-        if t['status'] == 'proven' and any(not stage.rows.get(f, {}).get('identical') for f in t['features']):
+        invalid = False
+        if t['status'] == 'proven' and t.get('scope') == 'symbol-pins':
+            invalid = any(tuple(p) in stage.invalid_pairs or not stage.body.cache[tuple(p)]['identical']
+                          for p in t['functions'])
+        elif t['status'] == 'proven' and t.get('scope') != 'build-identity':
+            invalid = any(not stage.rows.get(f, {}).get('identical') for f in t['features'])
+        if invalid:
             t.update(status='held', reason='later dependency evidence invalidated a relocation')
             t.pop('value', None)
     refusals = list(record['holds'])
@@ -639,7 +694,10 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
              'scope': 'declared symbols, capture bodies, required features and direct-call closure; fresh .pdata/leaf CFG bounds',
              'features': rows, 'test_features': {n: r for n, r in sorted(stage.rows.items()) if n not in rows},
              'refusals': refusals, 'qualified_features': sorted(selected), 'adapter_refusals': adapter_refusals,
-             'functions': {f'{a:x}:{b:x}': r for (a, b), r in sorted(stage.proven.items())}}
+             'functions': {f'{a:x}:{b:x}': r for (a, b), r in sorted(stage.proven.items())},
+             'pin_functions': {f'{a:x}:{b:x}': stage.body.cache[(a, b)]
+                               for a, b in sorted({tuple(p) for t in tables if t['status'] == 'proven'
+                                                   for p in t.get('functions', [])})}}
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     def write(name, obj):
@@ -653,7 +711,7 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
         write('qualifications.legacy.json', legacy)
         (out/'qualifications.patch').write_text(legacy_patch(defs, legacy))
     write('test-tables.json', tables)
-    lines = [f"{t['table']}[{t['key']!r}] = {pprint.pformat(t['value'], sort_dicts=False)}"
+    lines = [f"# {t['file']!r} ({t['scope']})\n{t['table']}[{t['key']!r}] = {pprint.pformat(t['value'], sort_dicts=False)}"
              for t in tables if t['status'] == 'proven']
     (out/'test-tables.py').write_text('# Proposed pins only; run the original static suite before applying.\n' + '\n\n'.join(lines) + '\n')
     text = [f"Identical-code proof {report['side']}: {old.sha} -> {new.sha}", proof['scope'],
@@ -662,7 +720,7 @@ def run(report, defs, cache, out, steam_build=None, old_record=None, tests=(), d
         held = next((h['reason'] for h in refusals if h['feature'] == name), None)
         text.append(f"{'HELD' if held else 'QUALIFIED'} {name}: {held or 'every dependency identical; source qualification present'}")
     text += [f'RECORD ADAPTER {name}: {why}' for name, why in sorted(adapter_refusals.items())]
-    text += [f"TEST {t['status']} {t['file']} {t['table']}: {t.get('reason', 'row generated')}" for t in tables]
+    text += [f"TEST {t['status']} {t['file']} {t['table']} ({t.get('scope', 'no proof')}): {t.get('reason', 'row generated')}" for t in tables]
     text.append(f"Qualified {len(selected)}/{len(rows)}; held {len(refusals)}; test rows {len(lines)}/{len(tables)}")
     (out/'qual-proof.txt').write_text('\n'.join(text) + '\n')
     return proof, record, tables
@@ -676,11 +734,13 @@ def main(argv=None):
     ap.add_argument('--old-record')
     ap.add_argument('--steam-build', type=int)
     ap.add_argument('--test', action='append', default=[], help='static test file to read as data; repeat')
+    ap.add_argument('--table-bindings', help='explicit test-table schemas (default: tools/sigport/test_tables.json)')
     ap.add_argument('--writer', choices=['record', 'legacy', 'both'], default='both')
     ap.add_argument('-o', '--out', required=True)
     a = ap.parse_args(argv)
     try:
-        proof, rec, tables = run(a.report, a.defs, a.cache, a.out, a.steam_build, a.old_record, a.test, writer=a.writer)
+        proof, rec, tables = run(a.report, a.defs, a.cache, a.out, a.steam_build, a.old_record, a.test,
+                                 writer=a.writer, table_bindings=a.table_bindings)
     except (OSError, ValueError, KeyError) as e:
         ap.exit(2, f'qualify: {e}\n')
     print(f"qualify: {len(proof['qualified_features'])} qualified, {len(proof['refusals'])} held, "

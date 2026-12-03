@@ -32,6 +32,10 @@ class BuildSpecificPort(unittest.TestCase):
             self.assertEqual(report['symbols']['Fn']['method'], 'existing')
             self.assertTrue(report['summary']['defs_unchanged'])
             self.assertEqual((out / 'symbols.patch').read_text(), '')
+            bad_proof = port.main(['--old', str(old), '--new', str(new), '--defs', str(defs),
+                '--out', str(root/'bad-proof'), '--cache', str(root/'cache'), '--quiet',
+                '--prove-identical', '--table-bindings', str(root/'missing-bindings.json')])
+            self.assertEqual(bad_proof, 2, 'bad proof inputs are not an incomplete-port exit 1')
 
     def test_incomplete_candidate_contains_the_reported_holds(self):
         with tempfile.TemporaryDirectory() as td:

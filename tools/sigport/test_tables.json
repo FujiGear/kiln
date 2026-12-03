@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "comment": "Explicit static-test table schemas, since 0.2.0-dev.32.14. No game values: Steam build IDs come from the port inputs, and symbol pins from the independently resolved names. Unknown tables/fields stay held rather than treating an in-image number as an address.",
+  "tables": {
+    "native/core/tests/map_control_sigdb_test.py": {"KNOWN": {"kind": "steam-build"}},
+    "native/core/tests/map_hover_sigdb_test.py": {"KNOWN": {"kind": "steam-build"}},
+    "native/core/tests/map_native_sigdb_test.py": {"KNOWN": {"kind": "steam-build"}},
+    "native/services/ui/tests/character_preview_sigdb_test.py": {"SERVERS": {"kind": "steam-build"}},
+    "native/services/ui/tests/ui_entity_check_sigdb_test.py": {
+      "CLIENT_BUILDS": {"kind": "steam-build"},
+      "SERVER_BUILDS": {"kind": "steam-build"}
+    },
+    "native/services/combat/tests/damage_sigdb_test.py": {"KNOWN": {"kind": "sites", "symbols": "SITES"}}
+  }
+}

@@ -109,8 +109,16 @@ class QualificationStage(unittest.TestCase):
                             ([h('48 83 ec 28'), ('call', 2), h('48 83 c4 28 c3')], True),
                             ([h('b8 02 00 00 00 c3')], True)])
         self.report['new']['sha256'] = sha256(self.new)
-        _, rec, _ = self.run_stage()
+        source = self.d/'source.json'
+        source.write_text(json.dumps({'sha256': self.osha, 'side': 'server', 'verified': True, 'steam_build': 1}))
+        test = self.d/'pins.py'
+        test.write_text(f"FEATURE='feature'\nSITES=['Fn']\nKNOWN={{{self.osha!r}: ('server 1',(0x1000,))}}\n")
+        specs = {'tables': {str(test): {'KNOWN': {'kind': 'sites', 'symbols': 'SITES'}}}}
+        _, rec, tables = self.run_stage(old_record=source, tests=[test], table_bindings=specs)
         self.assertEqual(rec['qualified'], {})
+        self.assertEqual(tables[0]['status'], 'proven')
+        self.assertEqual(tables[0]['scope'], 'symbol-pins')
+        self.assertEqual(tables[0]['value'], ('server 2', (0x1020,)))
 
     def test_later_callsite_conflict_invalidates_an_earlier_feature(self):
         def caller(tag, target):
@@ -127,9 +135,13 @@ class QualificationStage(unittest.TestCase):
         self.doc['constants'] = {}
         self.doc['features'] = {name: {'symbols': [sym], 'qualification': {'builds': [{'exe_sha256': self.osha}]}}
                                 for name, sym in [('feature', 'Fn'), ('other', 'FnB')]}
-        _, rec, _ = self.run_stage()
+        test = self.d/'conflicting-pins.py'
+        test.write_text(f"FEATURE='feature'\nSITES=['Fn']\nKNOWN={{{self.osha!r}: ('server 1',(0x1000,))}}\n")
+        specs = {'tables': {str(test): {'KNOWN': {'kind': 'sites', 'symbols': 'SITES'}}}}
+        _, rec, tables = self.run_stage(tests=[test], table_bindings=specs)
         self.assertEqual(rec['qualified'], {})
         self.assertEqual({h['feature'] for h in rec['holds']}, {'feature', 'other'})
+        self.assertEqual(tables[0]['status'], 'held')
 
     def test_no_source_qualification_no_claim(self):
         self.doc['features']['feature']['qualification']['builds'] = []
@@ -158,20 +170,54 @@ class QualificationStage(unittest.TestCase):
     def test_test_table_writer_relocates_rvas_without_executing_test_code(self):
         self.doc['features']['feature']['constants'] = ['literal']
         test = self.d/'pins.py'
-        test.write_text(f"raise RuntimeError('must not execute')\nFEATURE = 'feature'\n"
-                        f"KNOWN = {{{self.osha!r}: ('server 1', (0x1000, 4))}}\n")
-        _, record, tables = self.run_stage(tests=[test])
+        test.write_text(f"raise RuntimeError('must not execute')\nFEATURE = 'feature'\nSITES=['Fn']\n"
+                        f"KNOWN = {{{self.osha!r}: ('server 1', (0x1000,))}}\n")
+        specs = {'tables': {str(test): {'KNOWN': {'kind': 'sites', 'symbols': 'SITES'}}}}
+        _, record, tables = self.run_stage(tests=[test], table_bindings=specs)
         self.assertEqual(tables[0]['status'], 'proven', tables)
-        self.assertEqual(tables[0]['value'][1], (0x1020, 4))
+        self.assertEqual(tables[0]['value'][1], (0x1020,))
         self.assertEqual(tables[0]['key'], self.nsha)
+
+    def test_identity_table_binding_does_not_qualify_changed_code(self):
+        build_pe(self.new, [([h('b8 02 00 00 00 c3')], True)])
+        self.nsha = sha256(self.new)
+        self.report['new']['sha256'] = self.nsha
+        rec = self.d/'source.json'
+        rec.write_text(json.dumps({'sha256': self.osha, 'side': 'server', 'verified': True, 'steam_build': 1}))
+        test = self.d/'identity.py'
+        test.write_text(f"FEATURE='feature'\nKNOWN={{{self.osha!r}: 1}}\n")
+        specs = {'tables': {str(test): {'KNOWN': {'kind': 'steam-build'}}}}
+        _, record, tables = self.run_stage(old_record=rec, tests=[test], table_bindings=specs)
+        self.assertEqual(record['qualified'], {})
+        self.assertEqual(tables[0]['status'], 'proven')
+        self.assertEqual(tables[0]['scope'], 'build-identity')
+        self.assertEqual(tables[0]['value'], 2)
+
+    def test_named_pin_must_match_the_old_resolve(self):
+        test = self.d/'wrong-pin.py'
+        test.write_text(f"FEATURE='feature'\nSITES=['Fn']\nKNOWN={{{self.osha!r}: ('server 1',(0x1001,))}}\n")
+        specs = {'tables': {str(test): {'KNOWN': {'kind': 'sites', 'symbols': 'SITES'}}}}
+        _, _, tables = self.run_stage(tests=[test], table_bindings=specs)
+        self.assertEqual(tables[0]['status'], 'held')
+        self.assertIn('disagrees', tables[0]['reason'])
+
+    def test_untyped_image_range_number_is_not_guessed_to_be_an_address(self):
+        self.doc['features']['feature']['constants'] = ['literal']
+        test = self.d/'ambiguous.py'
+        test.write_text(f"FEATURE='feature'\nKNOWN={{{self.osha!r}: ('server 1', (0x1000,))}}\n")
+        _, _, tables = self.run_stage(tests=[test])
+        self.assertEqual(tables[0]['status'], 'held')
+        self.assertIn('explicit', tables[0]['reason'])
 
     def test_unmeasurable_operand_text_does_not_become_a_pin(self):
         self.doc['features']['feature']['constants'] = ['literal']
         test = self.d/'pins.py'
-        test.write_text(f"FEATURE='feature'\nKNOWN={{{self.osha!r}: dict(operand='rax, [rip + 0x30]')}}\n")
-        _, _, tables = self.run_stage(tests=[test])
-        self.assertEqual(tables[0]['status'], 'held')
-        self.assertNotIn('value', tables[0])
+        for operand in ('rax, [rip + 0x30]', 'RAX, [RIP + 0X30]', 'rax, [rip + 8]'):
+            with self.subTest(operand=operand):
+                test.write_text(f"FEATURE='feature'\nKNOWN={{{self.osha!r}: dict(operand={operand!r})}}\n")
+                _, _, tables = self.run_stage(tests=[test])
+                self.assertEqual(tables[0]['status'], 'held')
+                self.assertNotIn('value', tables[0])
 
     def test_target_definition_pins_cannot_be_bypassed_by_a_record_entry(self):
         self.doc['features']['feature']['qualification']['builds'].append(
