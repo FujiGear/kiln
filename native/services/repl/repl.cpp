@@ -476,6 +476,13 @@ void report_off(const char* name, uint32_t reason, const std::string& text) {
 
 bool resolve_observe() {
     if (!feature("repl.observe")) return false;
+    // The EntityWriter detour's and the state index's captures (both in functions this feature hooks or calls). The
+    // state map and the record's template are not: they turn off only what reads them (kiln_plugin_main).
+    if (!resolve_read_layout(cst, &g_read_layout) ||
+        !resolve_index_layout(cst, kIndexBytes, kMaxComponents, &g_index_layout)) {
+        report_layout_off("repl.observe");
+        return false;
+    }
     return sym("repl/SendStep", &F.send_step) && sym("repl/SendCallback", &F.send_callback) &&
            sym("repl/EntityWriter", &F.entity_writer) && sym("repl/DeltaWriter", &F.delta_writer) &&
            sym("repl/StateIndex", &F.state_index) && sym("repl/AckReceive", &F.ack_receive) &&
@@ -501,6 +508,12 @@ void add_guard(Guard* g) {
 
 uint32_t side() { return g_side; }
 bool observe_on() { return g_observe; }
+
+void report_layout_off(const char* feature) {
+    const char* why = "a required replication layout capture is missing or out of range";
+    logf(KILN_LOG_WARN, "repl: %s off (%s)", feature, why);
+    report_off(feature, KILN_CAP_REASON_SYMBOL_MISSING, why);
+}
 
 int machine_of_ctx(uintptr_t world, uintptr_t ctx, uint8_t* pred) {
     if (!world || L.world_objects < 0 || L.obj_stride <= 0) return -1;
@@ -552,6 +565,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_caps = static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
     cst("world.storage", &L.world_storage);
     cst("world/registry.replicated", &L.reg_replicated);
+    // 0.2.0-dev.32.14 (captured_layout.h): captures read by one part only; a missing one turns off that part alone
+    g_map_ok = resolve_map_layout(cst, &g_map_layout);
+    g_template_ok = resolve_record_template(cst, &g_record_template);
     add_guard(&g_send_step_guard);
     retiring_init();  // whatever repl.observe is: a receive watch's owner may go too
 
@@ -567,6 +583,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         stats_init();
         watch_init();
         logf(KILN_LOG_INFO, "repl: observe on (send step hooked; per-peer stats and watches install their hooks when asked)");
+        if (!g_template_ok)
+            logf(KILN_LOG_WARN, "repl: send watches and captures off (spawn/record.template did not resolve or is out of "
+                                "range on this build); per-peer stats and tracking stay on");
+        if (!g_map_ok)
+            logf(KILN_LOG_WARN, "repl: peer_entities off (the state map captures repl/ctx.state_map and repl/map.* did not "
+                                "resolve or are out of range on this build); tracking stays on");
     }
     // repl.client: a Kiln client's receive side.
     if (g_side == KILN_SIDE_CLIENT) {

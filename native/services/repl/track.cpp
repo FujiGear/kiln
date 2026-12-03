@@ -13,7 +13,8 @@
 // that follows dropped ones, then its events; PEER_GONE for a machine whose peer changed (and for every machine when the
 // world stops); every track's fn gets the batch in one call. track_pre also keeps a generation table per machine (entity ->
 // create tick) for peer_entities, which reads the machine's client context's state map (the engine map at ctx +
-// kCtxStateMap; PerPlayerState byte +0 = acked) on the tick thread, where no replication job runs.
+// kCtxStateMap; PerPlayerState byte +0 = acked) on the tick thread, where no replication job runs. Without the map's
+// captures (g_map_ok, captured_layout.h) only peer_entities refuses; tracking itself does not read the map.
 //
 // Receive side (a game client): client.cpp's ClientStore hook (pred 0) hands each stored client-channel message to
 // track_client_store, which writes the same records into one ring; client.cpp's client Pre hands them to the receive
@@ -293,6 +294,7 @@ KilnResult KILN_CALL t_track(KilnOwner owner, uint32_t direction, KilnReplTrackF
 KilnResult KILN_CALL t_peer_entities(uint32_t peer, KilnReplPeerEntity* out, uint32_t cap, uint32_t* count) {
     if (count) *count = 0;
     if (!(track_caps() & KILN_REPL_NET_CAP_TRACK)) return KILN_ERR_UNAVAILABLE;
+    if (!g_map_ok) return KILN_ERR_UNAVAILABLE;  // the state map's captures did not resolve: this read alone is off
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!count || (cap && !out)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t m = machine_of_peer(peer, nullptr);
