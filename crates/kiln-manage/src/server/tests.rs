@@ -222,7 +222,16 @@ impl FakeServer {
         cmd.arg0("enshrouded_server.exe").arg("300").current_dir(dir);
         cmd.env_remove("KILN_RUN_ID").env_remove("KILN_RESTART");
         if let Some((id, via)) = run { cmd.env("KILN_RUN_ID", id).env("KILN_RESTART", via); }
-        FakeServer { child: cmd.spawn().unwrap() }
+        let mut server = FakeServer { child: cmd.spawn().unwrap() };
+        // spawn can return before /proc exposes the child's new argv. A real start finds the server by a scan;
+        // the fixture must reach that same ready identity before a test records its pid directly.
+        let end = Instant::now() + Duration::from_secs(5);
+        while crate::proc::runs_exe(server.pid(), dir, super::game::EXE) != Some(true) {
+            assert!(server.child.try_wait().unwrap().is_none(), "fake server exited before its identity was readable");
+            assert!(Instant::now() < end, "fake server identity did not become readable");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        server
     }
     fn pid(&self) -> u32 { self.child.id() }
 }
