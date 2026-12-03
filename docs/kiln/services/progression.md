@@ -61,7 +61,7 @@ async Task Reward(Player p)
 | `Progression.UnlockedNodes(EntityId)` | tick thread | `UnlockedSkillNode`: `Id`, `Level`, `MaxLevel`, `Cost` (now), native and shadow nodes |
 | `Progression.CheckBuild(EntityId, build)` | tick thread | since 0.2.0-dev.32.11: can the player's tree be raised to a build (`SkillBuildNode(Id, Level)` list) with `Unlock` without force, and in which order. Read-only. `SkillBuildCheck`: `Ok`, `Problem`, `Node`, `Level`, `CurrentLevel`, `MaxLevel`, `PointsNeeded`, `PointsHave`, `Order`, `Reason`. See [Restoring a build](#restoring-a-build-checkbuild) |
 | `PlayerLevelChangedEvent`, `PlayerSkillsChangedEvent` | posted on the tick thread | seen in the snapshots (every 8 steps) and after Kiln's changes (`Request` = its id, 0 = the game). Not cancelable. Several level-ups between two snapshots are one event |
-| `PlayerExperienceGainedEvent {Entity, Player, Amount, Source, Step}` | posted on the tick thread, server only | since 0.2.0-dev.32.13: the game's own XP-gained event, which every source sends (knowledge such as lore and exploration, quests, combat, mining, item sets, `AddExperience`), read by the host-only program `kiln_players_xp_gained`; one event per gain, a step or two after the game paid it. Observe only (to keep a knowledge object's XP from being paid: `KnowledgeScope.WithholdExperience`, [knowledge.md](knowledge.md#shared-progression-since-020-dev3213)). Needs `Status.ExperienceGains` (capability `players.xp_gained`) |
+| `PlayerExperienceGainedEvent {Entity, Player, Amount, Source, Step, QuestEntryId, Withheld}` | posted on the tick thread, server only | since 0.2.0-dev.32.13: the game's own XP-gained event, which every source sends (knowledge such as lore and exploration, quests, combat, mining, item sets, `AddExperience`), read by the host-only program `kiln_players_xp_gained`; one event per gain, a step or two after the game paid it. `QuestEntryId`: the journal quest whose reward it is (`JournalQuest.EntryId`), 0 for other XP. The game's event has no knowledge id; kiln.knowledge sees the quest when `trigger_quest_rewards` pays it (capability `quests.quest_rewards`) and the announcement is matched by player, amount and source. `Withheld`: a quest reward `KnowledgeScope.WithholdExperience` kept back; `Amount` is what the game would have paid, and the game paid and showed nothing. Observe only (to keep a knowledge object's or a quest's XP from being paid: `KnowledgeScope.WithholdExperience`, [knowledge.md](knowledge.md#shared-progression-since-020-dev3213)). Needs `Status.ExperienceGains` (capability `players.xp_gained`) |
 | `Progression.Diagnostics` | tick thread | `ExperienceForLevel(level)` (the game's table and cap), `Simulate(steps)` (the game's skill functions on a scratch tree), `ProbeAttributes(...)` (attribute lookup + formulas on a scratch component) |
 
 Changes return `Task<ProgressionResult>` (`Ok`, `Status`, `Applied`, `Reason`, `Before`, `After`). The change is applied
@@ -149,8 +149,9 @@ KilnProgressionRequest rq = {sizeof rq, KILN_PROG_OP_ADD_EXPERIENCE, entity, 500
 rq.source = 3; rq.callback = &done; uint64_t id; pr->submit(owner, &rq, &id);   /* done(result) on the tick thread */
 ```
 `result(id, &out)` polls instead of a callback (the last 64 are kept); `events(after, ...)` reads the event ring (1,024
-since 0.2.0-dev.32.13; `KILN_PROG_EVENT_EXPERIENCE`: `old_value` = the amount, `new_value` = the source, with
-`status.xp_gained`).
+since 0.2.0-dev.32.13; `KILN_PROG_EVENT_EXPERIENCE`: `old_value` = the amount, `new_value` = the source, `request` = the
+quest's entry id for a quest reward (else 0), with `status.xp_gained`; `KILN_PROG_EVENT_EXPERIENCE_WITHHELD` (4): a quest
+reward kiln.knowledge's experience guard kept back, the same fields, nothing paid).
 
 ## How it works
 - **Reads** go through the game's own code: the attribute lookup (`AttrFind`) on the player's Level / Experience,

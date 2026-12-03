@@ -241,6 +241,14 @@ knowledge**, `{recipeId, Flags, flag 0}`:
    `0x1d7dd102`) with an XPGainedEvent. **Item rewards are not given here**: `CreateItemAction {itemId, type
    ClaimQuestItem}` in the player input is the claim **[refl]**; the handler and its checks were not traced **[hyp]**
    (inventory_actions).
+   **The payment helper [dis]** (server 27054986 `0x1bed50`, 26430253 `0x1bbbb0`; one call site, in trigger_quest_rewards
+   `0x1c0b80` / `0x1bd9e0`): `(out, program ctx, &player, &rewards {data, count}, knowledge id)`, the id being the quest's
+   `entryId` through an identity getter. It resolves each reward's `experienceValueId` in the BalancingRegistry into a
+   local list of up to three `{source u8 +0, amount u32 +8}` (12-byte entries), pushes `{id, Bool 1}`, and only if the
+   push succeeded walks the list: `granted += amount`, the formula, then XPGainedEvent `{player, amount, source}`. A failed
+   push pays nothing (the quest is retried in a later step). Kiln's experience guard empties the list at the instruction
+   after the push (0.2.0-dev.32.13, `quests/QuestRewardPaid`, docs/kiln/services/knowledge.md "Quest rewards under the
+   guard").
 5. **Tracked quest**: the character data has `activeQuestId` (save migration strings `0x7134f5`) **[dis]**: the
    journal's tracked quest is saved with the character.
 
