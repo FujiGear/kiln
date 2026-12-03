@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "symbols": 1722,
+    "constants": 1769,
+    "features": 404
   },
   "features": {
     "abilities.attributes": true,
@@ -56,6 +56,7 @@
     "chat.ui.offline": true,
     "chat.ui.padkeyboard": true,
     "chat.ui.rich": true,
+    "client.actionbar_input": true,
     "client.crosshair_trace": true,
     "client.cursor_verdict": true,
     "client.game_input_sites": true,
@@ -554,6 +555,8 @@
     "chatui/TextInputProcess": "0xd42b00",
     "chatui/TextInputState": "0xb0f2c0",
     "chatui/UiStylesRegister": "0x857409",
+    "client/ActionbarFill": "0x249570",
+    "client/ActionbarSelectionRead": "0x3b4288",
     "client/CrosshairObserved": "0x297eb8",
     "client/CrosshairTrace": "0x28ee60",
     "client/CrosshairTraceResult": "0x28f66b",
@@ -1744,6 +1747,8 @@
     "chatui/widget.buffer": "0x150",
     "chatui/widget.node": "0x8",
     "client.local_player.entity": "0x4",
+    "client/cpi.actionbar_selection": "0x5ac",
+    "client/cpi.actionbar_selection_value": "0x5ad",
     "client/cpi.create": "0x1f4",
     "client/cpi.cursor": "0x2f8",
     "client/cpi.cursor_flags": "0x368",
@@ -4052,6 +4057,24 @@
         "chat.ui.log": "static",
         "chat.ui.lognames": "static",
         "chat.ui.rich": "static"
+      }
+    },
+    "client-actionbar": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@client/ActionbarFill.clears": "static",
+        "@client/InputSample.actionbar": "static",
+        "client/ActionbarFill": "static",
+        "client/ActionbarSelectionRead": "static"
+      },
+      "constants": {
+        "client/cpi.actionbar_selection": "static",
+        "client/cpi.actionbar_selection_value": "static"
+      },
+      "features": {
+        "client.actionbar_input": "static"
       }
     },
     "client-crosshair": {

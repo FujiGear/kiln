@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1718,
-    "constants": 1767,
-    "features": 403
+    "symbols": 1722,
+    "constants": 1769,
+    "features": 404
   },
   "features": {
     "abilities.attributes": true,
@@ -56,6 +56,7 @@
     "chat.ui.offline": true,
     "chat.ui.padkeyboard": true,
     "chat.ui.rich": true,
+    "client.actionbar_input": true,
     "client.crosshair_trace": true,
     "client.cursor_verdict": true,
     "client.game_input_sites": true,
@@ -554,6 +555,8 @@
     "chatui/TextInputProcess": "0xd425c0",
     "chatui/TextInputState": "0xb0ee00",
     "chatui/UiStylesRegister": "0x857349",
+    "client/ActionbarFill": "0x249440",
+    "client/ActionbarSelectionRead": "0x3b4158",
     "client/CrosshairObserved": "0x297d88",
     "client/CrosshairTrace": "0x28ed30",
     "client/CrosshairTraceResult": "0x28f53b",
@@ -1744,6 +1747,8 @@
     "chatui/widget.buffer": "0x150",
     "chatui/widget.node": "0x8",
     "client.local_player.entity": "0x4",
+    "client/cpi.actionbar_selection": "0x5ac",
+    "client/cpi.actionbar_selection_value": "0x5ad",
     "client/cpi.create": "0x1f4",
     "client/cpi.cursor": "0x2f8",
     "client/cpi.cursor_flags": "0x368",
@@ -4052,6 +4057,24 @@
         "chat.ui.log": "static",
         "chat.ui.lognames": "static",
         "chat.ui.rich": "static"
+      }
+    },
+    "client-actionbar": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@client/ActionbarFill.clears": "static",
+        "@client/InputSample.actionbar": "static",
+        "client/ActionbarFill": "static",
+        "client/ActionbarSelectionRead": "static"
+      },
+      "constants": {
+        "client/cpi.actionbar_selection": "static",
+        "client/cpi.actionbar_selection_value": "static"
+      },
+      "features": {
+        "client.actionbar_input": "static"
       }
     },
     "client-crosshair": {
