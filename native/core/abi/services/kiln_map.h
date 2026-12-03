@@ -49,6 +49,15 @@
  * Availability: sigdb features map.close, map.tabs, map.open, map.center and map.zoom, each with its measured-build
  * qualification (an unmeasured build stays off), kiln.types' keen::HudScreenType names, kiln.ui's screen; state's
  * ops/flags/reason say what is missing.
+ *
+ * The game's own marker under the cursor (0.2.0-dev.32.12, lane ge-map-bits; KilnMapView grew to 168 bytes, a caller's
+ * 128-byte v1 struct still works): in each UI frame the map's own hit test picks the marker its tooltip names, the
+ * entry the game's map then shows its hover card for (the map screen's tooltip entry, map/screen.tooltip). Kiln reads it
+ * after the frame, through a mid at that hit test (ui/MapHoverTest: it only notes the map screen), and copies that list
+ * entry's numbers: its position with its height (32.32 fixed point), its marker type, its marker id and its name's loca
+ * tag (markers/entry.*, map/entry.loca). Nothing is written and no game function is called. Only the mouse's: with a
+ * controller the game names another entry (no hover). A Kiln marker the game shows is also a list entry: Kiln.Map tells
+ * it apart by Kiln's own rows (kiln.markers.map). Sigdb feature map.hover, qualified per build; KILN_MAP_STATE_HOVER.
  */
 #ifndef KILN_MAP_H
 #define KILN_MAP_H
@@ -66,7 +75,12 @@ enum {
     KILN_MAP_VIEW_CLIP = 2u,   /* clip_* hold where the map shows (feature map.view.clip) */
     KILN_MAP_VIEW_PIXELS = 4u, /* viewport_* and pixels_per_unit are usable: UI units map to pixels */
     KILN_MAP_VIEW_CURSOR = 8u, /* cursor_x, cursor_z: the game's own mouse cursor on the map, world metres */
+    KILN_MAP_VIEW_HOVER = 16u, /* hover_*: the game's own marker its map tooltip names in that frame (0.2.0-dev.32.12;
+                                  only set for a caller struct of at least KILN_MAP_VIEW_HOVER_SIZE bytes) */
 };
+
+#define KILN_MAP_VIEW_V1_SIZE 128u    /* the v1 struct: view() takes any size from this one up */
+#define KILN_MAP_VIEW_HOVER_SIZE 168u /* with the hover fields (0.2.0-dev.32.12) */
 
 typedef struct KilnMapView {
     uint32_t size;       /* set by the caller to sizeof(KilnMapView) */
@@ -85,7 +99,15 @@ typedef struct KilnMapView {
     float canvas_width, canvas_height; /* the UI canvas, units */
     uint32_t hud_screen;               /* the HUD screen of that frame (4 the in-game menu's map tab, 5 the M map) */
     uint32_t reserved;                 /* 0 */
-} KilnMapView; /* 128 bytes */
+    /* ---- since 0.2.0-dev.32.12 (KILN_MAP_VIEW_HOVER): the game's own map entry under the mouse cursor ---- */
+    double hover_x, hover_y, hover_z;  /* its world position, metres, as the game's list entry keeps it (32.32 fixed
+                                          point); hover_y is the height the game keeps for it, 0 or less where it keeps
+                                          none (a waypoint, a ping) */
+    uint32_t hover_type;               /* its marker type: the map icon (Kiln.Markers' catalog id, MarkerIcon) */
+    uint32_t hover_marker;             /* its marker id (FNV-1a-32 of MapMarker.markerId), 0 for none */
+    uint32_t hover_name;               /* its name's loca tag (the LocaTagComponent's tag id), 0 for none */
+    uint32_t hover_reserved;           /* 0 */
+} KilnMapView; /* 168 bytes (v1: 128) */
 
 /* ---- v2 ---- */
 #define KILN_MAP_REASON 160u          /* bytes of a reason, with its NUL */
@@ -123,6 +145,8 @@ enum {
     KILN_MAP_STATE_IN_GAME = 16u,     /* the game's InGame HUD shows (no screen over the game) */
     KILN_MAP_STATE_ZOOM = 32u,        /* this build's zoom steps are read (feature map.zoom): zoom_step and zoom_steps
                                          while the map shows, and CENTER takes a zoom_step */
+    KILN_MAP_STATE_HOVER = 64u,       /* this build's map hover is read (feature map.hover, 0.2.0-dev.32.12): view()
+                                         sets KILN_MAP_VIEW_HOVER while the cursor is on one of the game's markers */
 };
 
 /* KilnMapRequest.op; KilnMapState.ops has bit (1u << op) for each op this build takes */
@@ -155,7 +179,7 @@ typedef struct KilnMapState {
     uint32_t tab;        /* KILN_MAP_TAB_* while the tabbed menu shows, else NONE */
     uint32_t ops;        /* bit (1u << KILN_MAP_OP_*) of each operation request() takes on this build */
     uint32_t pending;    /* requests not ended */
-    char reason[KILN_MAP_REASON]; /* why an operation's bit (or KILN_MAP_STATE_ZOOM) is missing ("" when none is);
+    char reason[KILN_MAP_REASON]; /* why an operation's bit (or KILN_MAP_STATE_ZOOM, _HOVER) is missing ("" when none is);
                                      UTF-8, NUL-terminated */
     int32_t zoom_step;   /* the map's zoom step in that frame (Kiln's: 0 the widest view .. zoom_steps - 1 the closest);
                             -1 when it does not show or the steps are not read (KILN_MAP_STATE_ZOOM) */
@@ -190,7 +214,9 @@ typedef void(KILN_CALL* KilnMapDoneFn)(const KilnMapResult* result, void* user);
 typedef struct KilnMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMapApi), KILN_MAP_VERSION } */
     /* The view of the last completed UI frame (out->size set first). KILN_OK also when the map is closed (flags 0).
-     * KILN_ERR_INVALID_ARGUMENT: out null or out->size too small. KILN_ERR_UNAVAILABLE: a server, feature map.view off,
+     * Writes min(out->size, sizeof(KilnMapView)) bytes and that size into out->size (a larger caller struct keeps its
+     * tail); KILN_MAP_VIEW_HOVER only when the hover fields fit (0.2.0-dev.32.12).
+     * KILN_ERR_INVALID_ARGUMENT: out null or out->size below KILN_MAP_VIEW_V1_SIZE. KILN_ERR_UNAVAILABLE: a server, feature map.view off,
      * the layout is not the measured one, or the hooks could not be installed (kiln.log says why). The first call (of
      * view, state or request) checks the sites and patches nothing; the hooks go in on kiln.ui's next post-frame UI
      * tick (until then: KILN_OK, no frame). Any thread. */
@@ -216,7 +242,9 @@ typedef struct KilnMapApi {
 
 #ifdef __cplusplus
 }
-static_assert(sizeof(KilnMapView) == 128, "KilnMapView v1 is 128 bytes");
+static_assert(sizeof(KilnMapView) == KILN_MAP_VIEW_HOVER_SIZE && offsetof(KilnMapView, hover_x) == KILN_MAP_VIEW_V1_SIZE &&
+                  offsetof(KilnMapView, hover_type) == 152 && offsetof(KilnMapView, hover_name) == 160,
+              "KilnMapView: v1's 128 bytes, then the hover fields (0.2.0-dev.32.12)");
 static_assert(offsetof(KilnMapView, map_x) == 40 && offsetof(KilnMapView, world_width) == 72 &&
                   offsetof(KilnMapView, viewport_x) == 92 && offsetof(KilnMapView, hud_screen) == 120,
               "KilnMapView v1 layout");

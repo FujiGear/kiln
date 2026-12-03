@@ -66,6 +66,9 @@ ctl_doc = parts['map-control.json']
 ctl_gated = set()
 for f in ('map.close', 'map.tabs', 'map.open', 'map.center', 'map.zoom'):
     ctl_gated |= set(ctl_doc['features'][f]['symbols']) | set(ctl_doc['features'][f]['constants'])
+# the hover read (map-hover.json, ge-map-bits, 0.2.0-dev.32.12) reads the names map.hover gates
+hover = parts['map-hover.json']['features']['map.hover']
+ctl_gated |= set(hover['symbols']) | set(hover['constants'])
 check(used and used <= gated | clip_gated | ctl_gated, f'ui_map.cpp reads only gated names ({sorted(used)})')
 check({'ui/MapCenteringOpen', 'map/centering.scope'} <= clip_gated and not ({'ui/MapCenteringOpen', 'map/centering.scope'} & gated),
       'the clip mid and its stack offset are gated by map.view.clip alone')

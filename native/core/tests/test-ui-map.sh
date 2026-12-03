@@ -3,7 +3,8 @@
 # Host tests of kiln.map v1 (services/ui_map.cpp; GitHub issue 154) with ASan/UBSan, a C compile of its public header,
 # and the offline checks of its sigdb definitions against the client exe (skipped without one):
 #   native/core/tests/test-ui-map.sh
-# and the static proofs of kiln.map v2's control on the measured clients (map_control_sigdb_test.py; skipped without them).
+# the static proofs of kiln.map v2's control on the measured clients (map_control_sigdb_test.py) and of its read of the
+# game's marker under the cursor (map_hover_sigdb_test.py; both skipped without them).
 # Build output: $KILN_OUT/core-tests (KILN_OUT default native/build).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,3 +21,4 @@ flags=(-std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fn
 timeout 300 "$out/ui_map_test"
 python3 -I "$here/map_view_sigdb_test.py"
 python3 -I "$here/map_control_sigdb_test.py"
+python3 -I "$here/map_hover_sigdb_test.py"

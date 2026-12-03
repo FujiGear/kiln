@@ -272,7 +272,7 @@ void table_and_gate() {
           "the table is v1 with view");
     CHECK(t->view(nullptr) == KILN_ERR_INVALID_ARGUMENT, "view(null) is an invalid argument");
     KilnMapView small{};
-    small.size = sizeof small - 4;
+    small.size = KILN_MAP_VIEW_V1_SIZE - 4;
     CHECK(t->view(&small) == KILN_ERR_INVALID_ARGUMENT, "a size smaller than v1 is an invalid argument");
 
     fake::client_side = false;
@@ -495,6 +495,199 @@ void unmeasured_layout() {
 
 #include "ui_map_control_test.inc"
 
+// ---- map.hover (ge-map-bits, 0.2.0-dev.32.12): the game's own marker under the cursor ----
+// The game's MapCanvas is faked as one UI frame: the map's draw, then the mid at the hit test's call (rbx = the map
+// screen); the screen's tooltip entry (+0x28) points at a list entry (MapEntry: marker id +8, 32.32 x, y, z at
+// +0x10/+0x18/+0x20, type +0x30, loca tag +0x38) or is null.
+namespace hov {
+constexpr uintptr_t kSite = 0x9000;
+alignas(16) uint8_t screen[0x40];
+alignas(16) uint8_t entry[0x40];
+bool hit_test = true;  // the map's hit test runs in the frame (its mid fires)
+uint64_t frame_no = 900;
+
+template <typename T>
+void put(uint8_t* b, size_t off, T v) { std::memcpy(b + off, &v, sizeof v); }
+
+int64_t fixed(double m) { return static_cast<int64_t>(m * 4294967296.0); }
+
+// a list entry at (x, y, z) metres of `type`, marker id `marker`, loca tag `loca`; the screen's tooltip names it
+void hover_on(double x, double y, double z, uint32_t type = 0x5a1c0de1, uint32_t marker = 0xfeedbeef, uint32_t loca = 0x7155) {
+    std::memset(entry, 0, sizeof entry);
+    put(entry, 8, marker);
+    put(entry, 0x10, fixed(x));
+    put(entry, 0x18, fixed(y));
+    put(entry, 0x20, fixed(z));
+    put(entry, 0x30, type);
+    put(entry, 0x38, loca);
+    std::memset(screen, 0, sizeof screen);
+    put(screen, 0x28, reinterpret_cast<uintptr_t>(entry));
+    put(screen, 0x20, reinterpret_cast<uintptr_t>(entry));
+}
+
+void inner(void*, void*) {
+    ++fake::frame_calls;
+    if (!g_draw_map) return;
+    if (DrawHook d = draw_hook()) d(g_game->scope_scaled, g_game->view);
+    if (KilnMidFn m = ctl::mid_at(kSite); m && hit_test) {
+        KilnRegisters r{};
+        r.rbx = reinterpret_cast<uintptr_t>(screen);
+        m(&r, nullptr);
+    }
+}
+
+void frame(FakeGame& g) {
+    g_game = &g;
+    fake::screen.frame = ++frame_no;
+    for (auto& r : fake::raws)
+        if (r.target == 0x1000) *r.original = reinterpret_cast<void*>(&inner);
+    frame_hook()(g.sys10(), nullptr);
+}
+
+KilnMapView view() {
+    KilnMapView v{};
+    v.size = sizeof v;
+    map_table()->view(&v);
+    return v;
+}
+
+void reset() {
+    ctl::reset();
+    fake::logs.clear();
+    hit_test = true;
+    g_draw_map = true;
+    std::memset(screen, 0, sizeof screen);
+    std::memset(entry, 0, sizeof entry);
+}
+
+void reads_the_tooltip_entry() {
+    reset();
+    ctl::ready();
+    KilnMapState s = ctl::state_now();
+    CHECK((s.flags & KILN_MAP_STATE_HOVER) && s.reason[0] == 0, "measured: the state says the hover is read (%s)", s.reason);
+    bool labelled = false;
+    for (auto& m : fake::mids) labelled = labelled || (m.target == kSite && m.label == "map.hover/MapHoverTest");
+    CHECK(labelled && fake::hooks_outside_tick == 0, "the hit test's mid is in, put in on the UI tick");
+
+    FakeGame g;
+    ctl::zoom_view(g);
+    hover_on(3215.5, 87.25, 2051.75);
+    frame(g);
+    KilnMapView v = view();
+    CHECK((v.flags & KILN_MAP_VIEW_OPEN) && (v.flags & KILN_MAP_VIEW_HOVER) && v.size == KILN_MAP_VIEW_HOVER_SIZE,
+          "the map open with the tooltip naming an entry: HOVER, the full size");
+    CHECK(v.hover_x == 3215.5 && v.hover_y == 87.25 && v.hover_z == 2051.75,
+          "the entry's position: 32.32 fixed point to metres, x, y (height), z as the game keeps them");
+    CHECK(v.hover_type == 0x5a1c0de1 && v.hover_marker == 0xfeedbeef && v.hover_name == 0x7155 && v.hover_reserved == 0,
+          "the entry's type, marker id and name's loca tag");
+
+    // a v1 caller (128 bytes) gets v1: no hover flag, its tail untouched
+    struct V1 {
+        uint8_t b[KILN_MAP_VIEW_V1_SIZE];
+        uint32_t tail;
+    } old{};
+    const uint32_t sz = KILN_MAP_VIEW_V1_SIZE;
+    std::memcpy(old.b, &sz, sizeof sz);
+    old.tail = 0x5eed;
+    CHECK(map_table()->view(reinterpret_cast<KilnMapView*>(old.b)) == KILN_OK && old.tail == 0x5eed,
+          "a v1-sized caller: OK, nothing written past its 128 bytes");
+    uint32_t flags = 0, size = 0;
+    std::memcpy(&size, old.b + offsetof(KilnMapView, size), sizeof size);
+    std::memcpy(&flags, old.b + offsetof(KilnMapView, flags), sizeof flags);
+    CHECK(size == KILN_MAP_VIEW_V1_SIZE && (flags & KILN_MAP_VIEW_OPEN) && !(flags & KILN_MAP_VIEW_HOVER),
+          "and its view says v1: open, no HOVER flag");
+
+    // the cursor on no marker: the game's tooltip entry is null
+    put(screen, 0x28, uintptr_t{0});
+    frame(g);
+    v = view();
+    CHECK((v.flags & KILN_MAP_VIEW_OPEN) && !(v.flags & KILN_MAP_VIEW_HOVER) && v.hover_type == 0 && v.hover_x == 0,
+          "no tooltip entry: open, no HOVER, the hover fields 0");
+
+    // the hit test did not run in this frame (a frame of the map without MapCanvas' hit test): nothing is read
+    hover_on(100, 50, 200);
+    hit_test = false;
+    frame(g);
+    v = view();
+    CHECK((v.flags & KILN_MAP_VIEW_OPEN) && !(v.flags & KILN_MAP_VIEW_HOVER), "no hit test this frame: no HOVER");
+    hit_test = true;
+
+    // the map not drawn (closed): no hover even when the mid ran
+    g_draw_map = false;
+    frame(g);
+    v = view();
+    CHECK(v.flags == 0, "the map closed: flags 0, no HOVER");
+    g_draw_map = true;
+
+    // values Kiln does not trust: that frame has no hover, the view itself stays
+    hover_on(100, 50, 200, 0);
+    frame(g);
+    CHECK(!(view().flags & KILN_MAP_VIEW_HOVER), "an entry of type 0: no HOVER");
+    hover_on(50000, 50, 200);
+    frame(g);
+    CHECK(!(view().flags & KILN_MAP_VIEW_HOVER), "a position outside the world: no HOVER");
+    hover_on(100, -5000, 200);
+    frame(g);
+    CHECK(!(view().flags & KILN_MAP_VIEW_HOVER), "a height far below the world: no HOVER");
+    hover_on(100, 50, 200);
+    fake::unreadable = {reinterpret_cast<uintptr_t>(entry) + 0x30};
+    frame(g);
+    v = view();
+    CHECK((v.flags & KILN_MAP_VIEW_OPEN) && !(v.flags & KILN_MAP_VIEW_HOVER), "an entry that faults: open, no HOVER");
+    fake::unreadable = {reinterpret_cast<uintptr_t>(screen) + 0x28};
+    frame(g);
+    v = view();
+    CHECK((v.flags & KILN_MAP_VIEW_OPEN) && !(v.flags & KILN_MAP_VIEW_HOVER), "a screen that faults: open, no HOVER");
+    fake::unreadable.clear();
+    frame(g);
+    CHECK(view().flags & KILN_MAP_VIEW_HOVER, "the next frame reads it again");
+}
+
+void off_with_a_reason() {
+    struct Case {
+        const char* what;
+        void (*setup)();
+        const char* says;
+    };
+    const Case cases[] = {
+        {"not resolved", [] { fake::rows.erase("map.hover"); }, "map.hover did not resolve"},
+        {"unqualified", [] { ctl::unqualified.insert("map.hover"); }, "map.hover is measured on game builds"},
+        {"no tooltip constant", [] { fake::constants.erase("map/screen.tooltip"); }, "fields did not resolve or look wrong"},
+        {"a tooltip off 8 bytes", [] { fake::constants["map/screen.tooltip"] = 0x29; }, "look wrong"},
+        {"z not after y", [] { fake::constants["markers/entry.z"] = 0x28; }, "look wrong"},
+        {"a field out of range", [] { fake::constants["map/entry.loca"] = 0x5000; }, "look wrong"},
+        {"no site", [] { fake::symbols.erase("ui/MapHoverTest"); }, "ui/MapHoverTest did not resolve"},
+        {"the hook refused", [] { fake::refused_mid = kSite; }, "hooking the map's hit test failed"},
+    };
+    for (const Case& k : cases) {
+        reset();
+        k.setup();
+        ctl::ready();
+        KilnMapState s = ctl::state_now();
+        const uint32_t ops = (1u << KILN_MAP_OP_CLOSE) | (1u << KILN_MAP_OP_OPEN) | (1u << KILN_MAP_OP_SWITCH_TAB) |
+                             (1u << KILN_MAP_OP_CENTER);
+        CHECK(!(s.flags & KILN_MAP_STATE_HOVER) && std::string(s.reason).find(k.says) != std::string::npos &&
+                  s.ops == ops && (s.flags & KILN_MAP_STATE_ZOOM) && !ctl::mid_at(kSite),
+              "%s: no hover, the reason says why, the control and the zoom stay (%s)", k.what, s.reason);
+        FakeGame g;
+        ctl::zoom_view(g);
+        hover_on(100, 50, 200);
+        frame(g);
+        const KilnMapView v = view();
+        CHECK((v.flags & KILN_MAP_VIEW_OPEN) && !(v.flags & KILN_MAP_VIEW_HOVER), "%s: the view works, no HOVER", k.what);
+        bool logged = false;
+        for (auto& l : fake::logs) logged = logged || l.find("marker under the cursor is not read") != std::string::npos;
+        CHECK(logged, "%s: kiln.log says the hover is not read", k.what);
+        fake::logs.clear();
+    }
+}
+
+void run() {
+    reads_the_tooltip_entry();
+    off_with_a_reason();
+}
+}  // namespace hov
+
 int main() {
     fake::install();
     table_and_gate();
@@ -505,6 +698,7 @@ int main() {
     unmeasured_layout();
     install_on_the_ui_tick();
     ctl::run();
+    hov::run();
     std::printf("ui map: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
