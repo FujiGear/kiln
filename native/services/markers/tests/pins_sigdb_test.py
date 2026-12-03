@@ -61,7 +61,8 @@ LAYOUT = {
     "pins/registry.count": 0x90, "pins/registry.bitmap": 0x98,
 }
 SERVERS = {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",   # 26430253
-           "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605"}   # 27054986
+           "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",   # 27054986
+           "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956"}   # 27094742
 
 
 def changed(image, edits):
