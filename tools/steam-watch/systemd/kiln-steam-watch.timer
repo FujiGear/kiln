@@ -7,7 +7,8 @@ Description=Poll Steam for new Enshrouded builds every 2.5 minutes
 
 [Timer]
 OnActiveSec=30s
-OnUnitActiveSec=150s
+# Re-arm after completion as well as short polls: an activation-based timer can stall after a long download.
+OnUnitInactiveSec=150s
 AccuracySec=10s
 RandomizedDelaySec=15s
 Unit=kiln-steam-watch.service

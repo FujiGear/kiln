@@ -402,15 +402,22 @@ HOME, `sfi/out/steamhome`, and never reads or writes the owner's Steam folders. 
 - **New server build:** the watcher downloads it anonymously into `sfi/out/steam/server-<build>`, through
   `server-<build>.partial`. It copies `enshrouded_server.exe` and `steam_api64.dll` read-only into
   `sfi/out/binaries/server-<build>`, with a `SOURCE.txt` that holds the sha256 of each. Nothing runs them. It
-  downloads only when there is room for Steam's install size plus a 5 GiB reserve; otherwise it says why once
-  (`fetch-held`) and tries again on the next poll. After 3 failed tries it reports `fetch-failed`. Then
+  downloads only when there is room for Steam's full install size plus a 5 GiB reserve. Partial files are reused by
+  Steam but never credited as free space: they may be stale or preallocated. The binaries copy separately checks its
+  destination's free space and preserves the same reserve. Otherwise it says why once (`fetch-held`) and tries again
+  on the next poll. An existing install is accepted only when its manifest marks it fully installed; copied files are
+  synced and published together, never merged into a nonempty incomplete binaries directory. Move such an incomplete
+  directory aside to let the copy retry. After 3 failed tries it reports `fetch-failed`. Then
   `steam_watch.py poll --retry-fetch` starts again.
 - **New client build:** alert only. Steam gives the client only to an owner, so its exe comes from the owner's PC copy.
 - **Fail closed:** output that cannot be read changes nothing. After 3 unreadable polls in a row the watcher reports it
   once (`watch-failing`), and again when it can read the build ids (`watch-ok`). On the first poll a build that already
   has a `sfi/out/binaries/<side>-<build>` folder is taken as known, without an alert.
-- **State:** the watcher keeps its files in `sfi/out/steam-watch/`. `state.json` is written atomically, and posts that
-  failed are retried for about an hour. `watch.log` rotates at 512 KB (one old copy). The folder also keeps the last 5
+- **State:** the watcher keeps its files in `sfi/out/steam-watch/`. `state.json` is written atomically and synced.
+  An alert is journaled before its inbox append; after a crash the pending line is checked before appending again.
+  Discord retries reuse a nonce with `enforce_nonce`; Discord's short deduplication window reduces duplicates after
+  a lost acknowledgement but cannot guarantee exactly-once delivery after a long outage. Failed posts are retried for
+  about an hour. `watch.log` rotates at 512 KB (one old copy). The folder also keeps the last 5
   `fetch-server-*.log` files, the last poll's `last-appinfo.txt` and a `lock`. Any other steamcmd run with this HOME
   should hold the lock (`flock sfi/out/steam-watch/lock steamcmd ...`). The KilnBot token is read when the watcher
   runs, from `~/.config/kilnbot/kilnbot.env` (`KILNBOT_TOKEN`), and is never logged.
@@ -424,7 +431,10 @@ systemctl --user daemon-reload && systemctl --user enable --now kiln-steam-watch
 python3 -m unittest discover -s tools/steam-watch                  # offline: recorded app info, fake steamcmd and poster
 ```
 The timer runs while the user's systemd instance runs, that is while the owner is logged in, unless lingering is on
-(`loginctl enable-linger`). A poll that is still downloading delays the next one, and two polls never run at once.
+(`loginctl enable-linger`). The next poll is scheduled 150 seconds after the previous one finishes, including a long
+download; two normal polls never run at once. Dry runs use a temporary private Steam HOME, do not change the running
+watcher's cache, and ignore `--save-raw`. They never write persistent watcher files, the inbox, or Discord. Fixture
+polls require a scratch state/inbox and never download or post to Discord.
 
 ## kilnctl integration
 ### Exe cache

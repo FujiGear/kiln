@@ -18,6 +18,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -26,6 +27,19 @@ import steam_watch as sw  # noqa: E402
 FIX = HERE / "fixtures"
 HANDMADE = (FIX / "handmade-app_info_print.txt").read_text()
 GIB = 1 << 30
+
+
+def setUpModule():
+    # Even rejection tests must not probe the real owner's Steam directories.
+    global _homes
+    _homes = contextlib.ExitStack()
+    home = Path(_homes.enter_context(tempfile.TemporaryDirectory()))
+    _homes.enter_context(patch.object(sw, "_owner_home", return_value=home))
+    _homes.enter_context(patch.object(Path, "home", return_value=home))
+
+
+def tearDownModule():
+    _homes.close()
 
 
 def with_builds(text: str, server: str | None = None, client: str | None = None) -> str:
@@ -62,7 +76,7 @@ class FakeFetch:
         (target / "steam_api64.dll").write_bytes(b"MZ dll")
         (target / "steamapps").mkdir(exist_ok=True)
         (target / "steamapps" / "appmanifest_2278520.acf").write_text(
-            f'"AppState"\n{{\n\t"appid"\t\t"2278520"\n\t"buildid"\t\t"{self.build}"\n}}\n')
+            f'"AppState"\n{{\n\t"appid"\t\t"2278520"\n\t"buildid"\t\t"{self.build}"\n\t"StateFlags" "4"\n}}\n')
 
 
 class FakePoster:
@@ -266,9 +280,10 @@ if mode == "fail":
     sys.exit(0)
 os.makedirs(os.path.join(d, "steamapps"), exist_ok=True)
 open(os.path.join(d, "enshrouded_server.exe"), "wb").write(b"MZ")
-open(os.path.join(d, "steamapps", "appmanifest_2278520.acf"), "w").write('"AppState"\\n{\\n\\t"buildid"\\t\\t"27111111"\\n}\\n')
+open(os.path.join(d, "steamapps", "appmanifest_2278520.acf"), "w").write('"AppState"\\n{\\n\\t"buildid"\\t\\t"27111111"\\n\\t"StateFlags" "4"\\n}\\n')
 print(" Update state (0x61) downloading, progress: 45.23 (1 / 2)")
 print("\\x1b[0mSuccess! App '2278520' fully installed.")
+sys.exit(1 if mode == "success-but-bad-exit" else 0)
 """
 
 
@@ -340,6 +355,11 @@ class TestSteamcmdProcess(unittest.TestCase):
             sw.steam_fetch(self.cfg, Path(self._t.name) / "t.partial", Path(self._t.name) / "f.log")
         self.assertIn("No subscription", str(cm.exception))
         self.assertEqual(len(self.calls()), 2)
+
+    def test_success_text_with_nonzero_exit_is_not_complete(self):
+        self.mode("success-but-bad-exit")
+        with self.assertRaises(sw.FetchError):
+            sw.steam_fetch(self.cfg, Path(self._t.name) / "t.partial", Path(self._t.name) / "f.log")
 
     def test_watcher_end_to_end_with_fake_steamcmd(self):
         self.mode("ok")
@@ -599,6 +619,284 @@ class TestWatch(unittest.TestCase):
         self.assertEqual(e.state()["apps"]["server"]["buildid"], "27094742")
 
 
+class TestReviewSafety(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = Env(Path(self.tmp.name))
+
+    def test_guard_never_resolves_forbidden_directories(self):
+        original = Path.resolve
+        forbidden = Path.home() / ".local/share/Steam"
+
+        def resolve(path, *args, **kwargs):
+            if path == forbidden or forbidden in path.parents:
+                self.fail("guard probed a forbidden Steam directory")
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "resolve", resolve):
+            self.env.cfg.check()
+
+    def test_all_config_paths_reject_owner_steam(self):
+        for name in ("steam_home", "steam_dir", "binaries", "state_dir", "inbox", "token_file"):
+            with self.subTest(name=name):
+                cfg = sw.Config.for_root(self.env.root)
+                setattr(cfg, name, Path.home() / ".local/share/Steam/forbidden")
+                with self.assertRaises(sw.ConfigError):
+                    cfg.check()
+
+    def test_private_home_symlink_cannot_escape(self):
+        (self.env.cfg.steam_home / ".steam").symlink_to(Path.home() / ".local/share/Steam")
+        with self.assertRaises(sw.ConfigError):
+            self.env.cfg.check()
+
+    def test_build_ids_are_ascii_digits_only(self):
+        for bid in ("²", "٢٧١١١١١١", "27111111/../../other"):
+            with self.subTest(bid=bid):
+                got = sw.read_builds(with_builds(HANDMADE, server=bid))["server"]
+                self.assertIsNone(got.buildid)
+                self.assertTrue(got.error)
+        self.assertIsNone(sw.manifest_buildid('"AppState" { "buildid" "٢٧١١١١١١" }'))
+
+    def test_untrusted_numeric_fields_do_not_crash(self):
+        for old, new in (("1796292290", "²"), ("8104153167", "²"), ("1796292290", "99999999999999")):
+            with self.subTest(value=new, field=old):
+                got = sw.read_builds(HANDMADE.replace(old, new))["server"]
+                self.assertIsNone(got.error)
+                if old == "1796292290":
+                    self.assertIsNone(got.timeupdated)
+
+    def test_vdf_accepts_other_ascii_whitespace(self):
+        text = HANDMADE.replace('"depots"', '\f"depots"', 1)
+        self.assertEqual(sw.read_builds(text)["server"].buildid, "27094742")
+
+    def test_cached_build_id_is_validated_before_paths(self):
+        e = self.env
+        e.cfg.state_dir.mkdir(parents=True)
+        state = sw.new_state()
+        state["apps"]["server"] = {"buildid": "27111111/not-digits"}
+        e.cfg.state_file.write_text(json.dumps(state))
+        e.text = sw.QueryError("offline")
+        e.run()
+        self.assertEqual(e.fetch.calls, [])
+        self.assertIsNone(e.state()["apps"]["server"]["buildid"])
+
+    def test_dry_cli_ignores_save_raw(self):
+        e = self.env
+        e.cfg.inbox.parent.mkdir(parents=True)
+        e.cfg.inbox.write_text("sentinel\n")
+
+        def query(cfg, args, timeout, out):
+            out.write(HANDMADE.encode())
+            return 0
+
+        with patch.object(sw, "run_steamcmd", side_effect=query), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sw.main(["--root", str(e.root), "--dry-run", "--save-raw", str(e.cfg.inbox)]), 0)
+        self.assertEqual(e.cfg.inbox.read_text(), "sentinel\n")
+        self.assertFalse(e.cfg.state_file.exists())
+
+    def test_fixture_cli_cannot_post_or_write_real_inbox(self):
+        e = self.env
+        e.cfg.inbox.parent.mkdir(parents=True)
+        e.cfg.inbox.write_text("sentinel\n")
+        args = ["--root", str(e.root / "scratch"), "--fixture", str(FIX / "handmade-app_info_print.txt")]
+        with patch.object(sw, "DEFAULT_ROOT", e.root), patch.object(sw, "post_discord") as post:
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(sw.main(args + ["--inbox", str(e.cfg.inbox)]), 2)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(sw.main(args), 0)
+            post.assert_not_called()
+        self.assertEqual(e.cfg.inbox.read_text(), "sentinel\n")
+        scratch = sw.Config.for_root(e.root / "scratch")
+        self.assertTrue(scratch.discord_dry_file.exists())
+        self.assertFalse(scratch.steam_dir.exists())
+
+    def test_incomplete_manifest_is_not_an_install(self):
+        e = self.env
+        e.run()
+        inst = e.cfg.steam_dir / "server-27111111"
+        FakeFetch("27111111")(inst, e.root / "incomplete.log")
+        manifest = inst / "steamapps/appmanifest_2278520.acf"
+        manifest.write_text(manifest.read_text().replace('"StateFlags" "4"', '"StateFlags" "6"'))
+        e.text = with_builds(HANDMADE, server="27111111")
+        e.fetch = FakeFetch("27111111", fail=99)
+        e.run()
+        self.assertFalse((e.cfg.binaries / "server-27111111").exists())
+        self.assertEqual(len(e.fetch.calls), 1)
+
+    def test_partial_bytes_cannot_bypass_space_guard(self):
+        e = self.env
+        e.run()
+        partial = e.cfg.steam_dir / "server-27111111.partial"
+        partial.mkdir(parents=True)
+        with open(partial / "stale-sparse-data", "wb") as f:
+            f.truncate(20 * GIB)
+        e.text = with_builds(HANDMADE, server="27111111")
+        e.fetch.build = "27111111"
+        e.free = 6 * GIB
+        e.run()
+        self.assertEqual(e.fetch.calls, [])
+        self.assertEqual(e.state()["fetch"]["27111111"]["status"], "held")
+
+    def test_binary_copy_preserves_reserve_and_retries(self):
+        e = self.env
+        e.run()
+        inst = e.cfg.steam_dir / "server-27111111"
+        FakeFetch("27111111")(inst, e.root / "install.log")
+        e.text = with_builds(HANDMADE, server="27111111")
+        e.free = e.cfg.reserve_bytes
+        e.run()
+        self.assertFalse((e.cfg.binaries / "server-27111111").exists())
+        self.assertEqual(e.fetch.calls, [])
+        e.free += GIB
+        e.run()
+        self.assertTrue((e.cfg.binaries / "server-27111111/SOURCE.txt").is_file())
+        self.assertEqual(e.fetch.calls, [])
+
+    def test_crash_between_inbox_and_state_does_not_repeat_alert(self):
+        e = self.env
+        e.run()
+        e.text = with_builds(HANDMADE, client="27122222")
+        original = sw.write_atomic
+
+        def crash(path, text):
+            if path == e.cfg.state_file and e.cfg.inbox.exists():
+                raise OSError("simulated crash after inbox fsync")
+            return original(path, text)
+
+        with patch.object(sw, "write_atomic", side_effect=crash), self.assertRaises(OSError):
+            e.run()
+        e.run()
+        self.assertEqual(len(e.inbox()), 1)
+        self.assertEqual(len(e.poster.sent), 1)
+
+    def test_crash_after_post_reuses_discord_nonce(self):
+        e = self.env
+        e.run()
+        e.text = with_builds(HANDMADE, client="27122222")
+        original = sw.write_atomic
+
+        def crash(path, text):
+            if path == e.cfg.state_file and e.poster.sent:
+                raise OSError("simulated crash after Discord acknowledged")
+            return original(path, text)
+
+        with patch.object(sw, "write_atomic", side_effect=crash), self.assertRaises(OSError):
+            e.run()
+        e.run()
+        first, retry = e.poster.sent
+        self.assertTrue(first.get("enforce_nonce"))
+        self.assertEqual(first["nonce"], retry["nonce"])
+        self.assertLessEqual(len(first["nonce"]), 25)
+        self.assertEqual(len(e.inbox()), 1)
+
+    def test_dry_query_does_not_modify_shared_steam_home(self):
+        e = self.env
+        cache = e.cfg.steam_home / ".steam/appcache"
+        cache.mkdir(parents=True)
+        (cache / "appinfo.vdf").write_bytes(b"shared cache")
+
+        def query(cfg, args, timeout, out):
+            self.assertNotEqual(cfg.steam_home, e.cfg.steam_home)
+            out.write(HANDMADE.encode())
+            return 0
+
+        with patch.object(sw, "run_steamcmd", side_effect=query), contextlib.redirect_stdout(io.StringIO()):
+            sw.Watcher(e.cfg).run(dry_run=True)
+        self.assertEqual((cache / "appinfo.vdf").read_bytes(), b"shared cache")
+
+    def test_nested_output_symlink_cannot_reach_steam(self):
+        e = self.env
+        e.cfg.state_dir.mkdir(parents=True)
+        (e.cfg.state_dir / "watch.log").symlink_to(Path.home() / ".local/share/Steam/forbidden")
+        with self.assertRaises(sw.ConfigError):
+            e.cfg.check()
+
+    def test_empty_existing_binary_directory_is_published_atomically(self):
+        e = self.env
+        e.run()
+        out = e.cfg.binaries / "server-27111111"
+        out.mkdir()
+        e.text = with_builds(HANDMADE, server="27111111")
+        e.fetch.build = "27111111"
+        original = os.replace
+
+        def crash_after_first_file(src, dst):
+            result = original(src, dst)
+            if Path(dst) == out / sw.SERVER.exe:
+                raise OSError("simulated crash while merging files")
+            return result
+
+        with patch.object(sw.os, "replace", side_effect=crash_after_first_file):
+            e.run()
+        self.assertTrue((out / sw.SERVER.exe).is_file())
+        self.assertTrue((out / "SOURCE.txt").is_file())
+        self.assertTrue((out / "steam_api64.dll").is_file())
+
+    def test_crash_after_binary_publish_recovers_fetched_alert(self):
+        e = self.env
+        e.run()
+        e.text = with_builds(HANDMADE, server="27111111")
+        e.fetch.build = "27111111"
+        original = sw.Watcher.copy_binaries
+
+        def crash(watcher, *args):
+            original(watcher, *args)
+            raise OSError("simulated crash just after publishing binaries")
+
+        with patch.object(sw.Watcher, "copy_binaries", crash):
+            e.run()
+        e.run()
+        self.assertEqual([r[1] for r in e.inbox()], ["new-build", "fetched"])
+        self.assertEqual(len(e.fetch.calls), 1)
+
+    def test_newer_install_held_before_copy_is_not_downloaded_again(self):
+        e = self.env
+        e.run()
+        e.text = with_builds(HANDMADE, server="27111111")
+        e.fetch.build = "27133333"
+        original = e.fetch
+
+        def fetch(target, log):
+            original(target, log)
+            e.free = e.cfg.reserve_bytes
+
+        e.fetch = fetch
+        e.run()
+        self.assertEqual(len(original.calls), 1)
+        e.free = 100 * GIB
+        e.run()
+        self.assertEqual(len(original.calls), 1)
+        self.assertTrue((e.cfg.binaries / "server-27133333/SOURCE.txt").exists())
+
+    def test_binary_files_are_synced_before_publish(self):
+        e = self.env
+        inst = e.cfg.steam_dir / "server-27111111"
+        FakeFetch("27111111")(inst, e.root / "install.log")
+        synced = set()
+        fsync, rename = os.fsync, os.replace
+
+        def sync(fd):
+            synced.add(Path(os.readlink(f"/proc/self/fd/{fd}")).name)
+            fsync(fd)
+
+        def publish(src, dst):
+            if Path(dst) == e.cfg.binaries / "server-27111111":
+                self.assertTrue({sw.SERVER.exe, "steam_api64.dll", "SOURCE.txt"} <= synced)
+            return rename(src, dst)
+
+        with patch.object(sw.os, "fsync", side_effect=sync), patch.object(sw.os, "replace", side_effect=publish):
+            sw.Watcher(e.cfg).copy_binaries(inst, "27111111", "27111111", e.root / "install.log")
+
+    def test_invalid_discord_header_never_exposes_token(self):
+        def bad_header(req, timeout):
+            raise ValueError("Invalid header value b'Bot SECRET-TOKEN'")
+
+        ok, _, detail = sw.post_discord("SECRET-TOKEN", sw.CHANNEL, sw.discord_payload("x"), urlopen=bad_header)
+        self.assertFalse(ok)
+        self.assertNotIn("SECRET", detail)
+
+
 class TestUnits(unittest.TestCase):
     def read(self, name):
         sections, cur = {}, None
@@ -615,9 +913,14 @@ class TestUnits(unittest.TestCase):
 
     def test_timer(self):
         t = self.read("kiln-steam-watch.timer")
-        secs = sw.parse_seconds(t["Timer"]["OnUnitActiveSec"])
+        secs = sw.parse_seconds(t["Timer"]["OnUnitInactiveSec"])
         self.assertTrue(120 <= secs <= 180, secs)
         self.assertEqual(t["Install"]["WantedBy"], "timers.target")
+
+    def test_timer_rearms_after_a_long_download(self):
+        timer = self.read("kiln-steam-watch.timer")["Timer"]
+        self.assertEqual(sw.parse_seconds(timer.get("OnUnitInactiveSec", "")), 150)
+        self.assertNotIn("OnUnitActiveSec", timer)
 
     def test_service(self):
         s = self.read("kiln-steam-watch.service")["Service"]

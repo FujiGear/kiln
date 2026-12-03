@@ -17,7 +17,8 @@ One run = one poll (a systemd --user timer runs it every 2.5 minutes, see system
 
 Fail closed: output it cannot read changes nothing (no alert, no fetch); after 3 unreadable polls in a row it says so
 once. Idempotent and safe to restart: the state (state.json in the state dir) is written atomically, a fetch resumes
-its .partial folder, the binaries copy is the "done" marker, alerts are written once. Bounded: watch.log rotates
+its .partial folder, completed binaries are published atomically, inbox alerts are journaled before append. Discord
+retries reuse a nonce (deduplicated within Discord's limited window, not an exactly-once guarantee). Bounded: watch.log rotates
 (one old copy), the last 5 fetch logs are kept, 3 fetch tries per build, 24 post tries per alert, 50 queued posts.
 The KilnBot token is read at run time from ~/.config/kilnbot/kilnbot.env (KILNBOT_TOKEN); it is never logged.
 
@@ -25,7 +26,8 @@ The KilnBot token is read at run time from ~/.config/kilnbot/kilnbot.env (KILNBO
   steam_watch.py status
   steam_watch.py install         copy this script and the unit files into place (does not enable them)
 
---dry-run asks Steam and prints what it would do; it writes no state, inbox, post or download. --fixture FILE reads
+--dry-run asks Steam with a temporary private HOME and prints what it would do; it writes no state, inbox, post or
+server download, and ignores --save-raw. --fixture FILE reads
 recorded app_info_print output instead of asking Steam, never downloads and never posts (Discord dry: the payloads go
 to discord-dry.jsonl in the state dir).
 """
@@ -46,7 +48,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -104,6 +106,44 @@ def _inside(p: Path, base: Path) -> bool:
         return False
 
 
+def _resolve_allowed(path: Path, forbidden: set[Path]) -> Path:
+    """Resolve links component by component, rejecting a forbidden target BEFORE probing it."""
+    if not path.is_absolute():
+        raise ConfigError(f"use an absolute path: {path}")
+    pending, current, links = list(path.parts[1:]), Path("/"), 0
+    while pending:
+        part = pending.pop(0)
+        if part == "..":
+            current = current.parent
+            continue
+        current /= part
+        if any(_inside(current, f) for f in forbidden):
+            raise ConfigError(f"refusing protected Steam/wave path: {path}")
+        if current.is_symlink():
+            links += 1
+            if links > 40:
+                raise ConfigError(f"too many symlinks in {path}")
+            target = Path(os.readlink(current))
+            current = Path("/") if target.is_absolute() else current.parent
+            pending = list(target.parts[1:] if target.is_absolute() else target.parts) + pending
+    return current
+
+
+def _forbidden_paths() -> set[Path]:
+    homes = {_owner_home(), Path.home()}
+    homes |= {_resolve_allowed(h, set()) for h in homes}
+    return {h / suffix for h in homes for suffix in
+            (".local/share/Steam", ".steam", ".var/app/com.valvesoftware.Steam")} | {Path("/mnt/Dongus/kiln-wave/dev28")}
+
+
+def valid_buildid(value) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9]{1,19}", value) is not None
+
+
+def ascii_number(value, max_digits: int) -> bool:
+    return isinstance(value, str) and 0 < len(value) <= max_digits and value.isascii() and value.isdigit()
+
+
 @dataclass
 class Config:
     root: Path
@@ -156,31 +196,30 @@ class Config:
     def last_raw_file(self) -> Path:
         return self.state_dir / "last-appinfo.txt"
 
+    def checked_path(self, path: Path) -> Path:
+        return _resolve_allowed(path, _forbidden_paths())
+
     def check(self) -> None:
-        """Refuses a Steam HOME (or output folder) that is the owner's home or inside the owner's Steam."""
+        """Validate every input/output path without reading the protected Steam trees, even through links."""
         if self.discord not in ("on", "dry", "off"):
             raise ConfigError(f"--discord must be on, dry or off, not {self.discord!r}")
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", self.branch):
             raise ConfigError(f"bad branch name {self.branch!r}")
-        homes = {_owner_home(), Path.home()}
-        forbidden = set()
-        for h in homes:
-            forbidden |= {h / ".local/share/Steam", h / ".steam", h / ".var/app/com.valvesoftware.Steam"}
-        for f in list(forbidden):
-            try:
-                forbidden.add(f.resolve())
-            except OSError:
-                pass
-        for label, p in (("Steam HOME", self.steam_home), ("steam folder", self.steam_dir), ("binaries folder", self.binaries)):
-            if not p.is_absolute():
-                raise ConfigError(f"the {label} must be an absolute path: {p}")
-            cands = {p, p.resolve()}
-            for c in cands:
-                if label == "Steam HOME" and c in homes | {h.resolve() for h in homes}:
-                    raise ConfigError(f"the Steam HOME must be a private folder, not your home ({c})")
-                for f in forbidden:
-                    if _inside(c, f):
-                        raise ConfigError(f"the {label} {p} is inside the owner's Steam ({f}); use a private folder")
+        forbidden = _forbidden_paths()
+        for p in (self.steam_home, self.steam_dir, self.binaries, self.state_dir, self.inbox, self.token_file):
+            _resolve_allowed(p, forbidden)
+        home = _resolve_allowed(self.steam_home, forbidden)
+        if home in {_resolve_allowed(h, forbidden) for h in (_owner_home(), Path.home())}:
+            raise ConfigError("the Steam HOME must be a private folder, not your home")
+        # SteamCMD follows .steam/root, .steam/steam and its cache links. A private top-level HOME alone is not enough.
+        for root in (home, self.steam_dir, self.binaries, self.state_dir):
+            for base, dirs, files in os.walk(root):
+                for name in dirs + files:
+                    p = Path(base) / name
+                    if p.is_symlink():
+                        target = _resolve_allowed(p, forbidden)
+                        if root == home and not _inside(target, home):
+                            raise ConfigError(f"private Steam HOME symlink escapes it: {p}")
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -199,7 +238,7 @@ def _tokens(text: str, pos: int):
     n = len(text)
     while pos < n:
         c = text[pos]
-        if c in " \t\n\r":
+        if c.isspace():
             pos += 1
         elif text.startswith("//", pos):
             e = text.find("\n", pos)
@@ -318,25 +357,38 @@ def read_builds(text: str, branch: str = "public") -> dict[str, Build]:
             out[app.side] = Build(None, None, f"app {app.id} has no '{branch}' branch in its app info")
             continue
         bid = br.get("buildid")
-        if not (isinstance(bid, str) and bid.isdigit() and 0 < len(bid) < 20):
+        if not valid_buildid(bid):
             out[app.side] = Build(None, None, f"app {app.id} '{branch}': build id {bid!r} is not a number")
             continue
         tu = br.get("timeupdated")
-        tu = int(tu) if isinstance(tu, str) and tu.isdigit() and len(tu) < 15 else None
+        tu = int(tu) if ascii_number(tu, 14) else None
+        if tu is not None:
+            try:
+                datetime.fromtimestamp(tu, TZ)
+            except (ValueError, OverflowError, OSError):
+                tu = None
         size = 0
         for d in depots.values():
             man = d.get("manifests") if isinstance(d, dict) else None
             m = man.get(branch) if isinstance(man, dict) else None
             v = m.get("size") if isinstance(m, dict) else None
-            if isinstance(v, str) and v.isdigit() and len(v) < 16:
+            if ascii_number(v, 15):
                 size += int(v)
         out[app.side] = Build(bid, tu, install_bytes=size or None)
     return out
 
 
+def manifest_state(acf: str) -> dict:
+    try:
+        key, state, _ = _parse_object(acf, 0)
+        return state if key == "AppState" else {}
+    except (ValueError, StopIteration):
+        return {}
+
+
 def manifest_buildid(acf: str) -> str | None:
-    m = re.search(r'"buildid"\s+"(\d+)"', acf)
-    return m.group(1) if m else None
+    bid = manifest_state(acf).get("buildid")
+    return bid if valid_buildid(bid) else None
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -407,6 +459,7 @@ def run_steamcmd(cfg: Config, args: list[str], timeout: int, out) -> int:
 
 def steam_query(cfg: Config, save_raw: Path | None = None) -> str:
     """The public app info of both apps, as steamcmd prints it."""
+    cfg.check()
     if cfg.drop_appinfo_cache:
         # steamcmd can print a stale cached app info; dropping its cache (in the private HOME only) forces a fresh one
         (cfg.steam_home / ".steam/appcache/appinfo.vdf").unlink(missing_ok=True)
@@ -445,7 +498,7 @@ def steam_fetch(cfg: Config, target: Path, log: Path) -> None:
         with open(log, "rb") as f:
             f.seek(start)
             text = strip_ansi(f.read().decode("utf-8", "replace"))
-        if SUCCESS.format(SERVER.id) in text:
+        if code == 0 and SUCCESS.format(SERVER.id) in text:
             return
         errs = [l.strip() for l in text.splitlines() if "ERROR!" in l or "Error!" in l]
         last = errs[-1] if errs else f"steamcmd exited {code} without reporting success"
@@ -470,12 +523,15 @@ def read_token(path: Path) -> str | None:
     return None
 
 
-def discord_payload(content: str) -> dict:
+def discord_payload(content: str, nonce: str | None = None) -> dict:
     """A message that can never ping: no mention is parsed, and every @ is broken with a zero-width space."""
     c = content.replace("@", "@​")
     if len(c) > 2000:
         c = c[:1999] + "…"
-    return {"content": c, "allowed_mentions": {"parse": []}}
+    payload = {"content": c, "allowed_mentions": {"parse": []}}
+    if nonce:
+        payload.update(nonce=nonce, enforce_nonce=True)
+    return payload
 
 
 def post_discord(token: str, channel: str, payload: dict, urlopen=urllib.request.urlopen,
@@ -492,7 +548,8 @@ def post_discord(token: str, channel: str, payload: dict, urlopen=urllib.request
     except urllib.error.HTTPError as e:
         e.close()
         return False, e.code == 429 or e.code >= 500, f"HTTP {e.code}"
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        # http.client's invalid-header ValueError includes the header value (and thus the token).
         return False, True, f"network error ({type(e).__name__})"
 
 
@@ -519,6 +576,14 @@ class Lock:
             self.fd = None
 
 
+def sync_dir(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def write_atomic(path: Path, text: str) -> None:
     tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
     with open(tmp, "w") as f:
@@ -526,6 +591,7 @@ def write_atomic(path: Path, text: str) -> None:
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+    sync_dir(path.parent)
 
 
 def tree_size(p: Path) -> int:
@@ -565,7 +631,7 @@ class Report:
 
 
 def new_state() -> dict:
-    return {"version": 1, "apps": {}, "fetch": {}, "outbox": []}
+    return {"version": 1, "apps": {}, "fetch": {}, "outbox": [], "pending_alert": {}}
 
 
 class Watcher:
@@ -575,12 +641,20 @@ class Watcher:
                  disk_free: Callable[[Path], int] | None = None,
                  now: Callable[[], datetime] | None = None, save_raw: Path | None = None):
         self.cfg = cfg
-        self.query = query or (lambda: steam_query(cfg, save_raw))
+        self.save_raw = save_raw
+        self.query = query or self.query_steam
         self.fetcher = fetcher or (lambda target, log: steam_fetch(cfg, target, log))
         self.poster = poster
         self.disk_free = disk_free or (lambda p: shutil.disk_usage(existing_parent(p)).free)
         self.now = now or (lambda: datetime.now(timezone.utc))
         self.dry = self.no_fetch = False
+
+    def query_steam(self) -> str:
+        if self.dry:
+            # A dry poll must not invalidate the real poll's cache or race its download through a shared HOME.
+            with tempfile.TemporaryDirectory(prefix="kiln-steam-watch-dry-") as home:
+                return steam_query(replace(self.cfg, steam_home=Path(home)))
+        return steam_query(self.cfg, self.save_raw)
 
     # -- logging / alerts ---------------------------------------------------------------------------------------
     def rel(self, p: Path) -> str:
@@ -614,19 +688,40 @@ class Watcher:
         if self.dry:
             rep.lines.append(f"would alert {kind} {side} {build or '-'}: {text}")
             return
-        self.cfg.inbox.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.cfg.inbox, "a") as f:
-            f.write(f"{self.stamp()}\t{kind}\t{side}\t{build or '-'}\t{text}\n")
-            f.flush()
-            os.fsync(f.fileno())
+        line = f"{self.stamp()}\t{kind}\t{side}\t{build or '-'}\t{text}\n"
+        state["pending_alert"] = {"line": line, "content": f"Steam build watch: {text}", "created": self.stamp(),
+                                  "nonce": hashlib.sha256(line.encode()).hexdigest()[:24]}
+        # Journal the event AND its updated app/fetch state before the append-only side effect.
+        self.save_state(state)
+        self.finish_alert(state)
         self.log(f"alert {kind} {side} {build or '-'}: {text}")
-        if self.cfg.discord == "off":
+
+    def finish_alert(self, state: dict) -> None:
+        pending = state["pending_alert"]
+        if not pending or self.dry:
             return
-        box = state["outbox"]
-        box.append({"content": f"Steam build watch: {text}", "created": self.stamp(), "attempts": 0})
-        while len(box) > self.cfg.max_outbox:
-            dropped = box.pop(0)
-            self.log(f"post queue full: dropped the oldest post ({dropped['created']})")
+        self.cfg.inbox.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.cfg.inbox, "a+") as f:
+            f.seek(0)
+            found, last = False, ""
+            for line in f:
+                found |= line == pending["line"]
+                last = line
+            if not found:
+                if last and not last.endswith("\n"):
+                    f.write("\n")  # keep a torn append separate; never truncate the inbox
+                f.write(pending["line"])
+                f.flush()
+                os.fsync(f.fileno())
+        sync_dir(self.cfg.inbox.parent)
+        if self.cfg.discord != "off":
+            box = state["outbox"]
+            if not any(m.get("nonce") == pending["nonce"] for m in box):
+                box.append({k: pending[k] for k in ("content", "created", "nonce")} | {"attempts": 0})
+            while len(box) > self.cfg.max_outbox:
+                box.pop(0)
+        state["pending_alert"] = {}
+        self.save_state(state)
 
     def flush_outbox(self, state: dict) -> None:
         box = state["outbox"]
@@ -639,7 +734,7 @@ class Watcher:
         if cfg.discord == "dry":
             with open(cfg.discord_dry_file, "a") as f:
                 for m in box:
-                    f.write(json.dumps({"channel": cfg.channel, "payload": discord_payload(m["content"])}) + "\n")
+                    f.write(json.dumps({"channel": cfg.channel, "payload": discord_payload(m["content"], m.get("nonce"))}) + "\n")
             box.clear()
             return
         poster = self.poster
@@ -651,7 +746,7 @@ class Watcher:
                 poster = lambda payload: post_discord(token, cfg.channel, payload)  # noqa: E731
         while box:
             m = box[0]
-            ok, retry, detail = poster(discord_payload(m["content"]))
+            ok, retry, detail = poster(discord_payload(m["content"], m.get("nonce")))
             if ok:
                 box.pop(0)
                 continue
@@ -684,6 +779,12 @@ class Watcher:
         for k, v in base.items():
             if not isinstance(st.get(k), type(v)):
                 st[k] = v
+        for app in APPS:
+            a = st["apps"].get(app.side)
+            if not isinstance(a, dict):
+                st["apps"].pop(app.side, None)
+            elif not valid_buildid(a.get("buildid")):
+                a["buildid"] = None
         return st
 
     def save_state(self, state: dict) -> None:
@@ -712,6 +813,7 @@ class Watcher:
 
     def _run(self, rep: Report, retry_fetch: bool) -> Report:
         state = self.load_state()
+        self.finish_alert(state)
         try:
             text = self.query()
             builds = read_builds(text, self.cfg.branch)
@@ -746,7 +848,7 @@ class Watcher:
         return rep
 
     def known(self, app: App, build: str) -> bool:
-        return (self.cfg.binaries / f"{app.side}-{build}" / app.exe).is_file()
+        return valid_buildid(build) and (self.cfg.binaries / f"{app.side}-{build}" / app.exe).is_file()
 
     def check_app(self, state: dict, rep: Report, app: App, b: Build) -> None:
         a = state["apps"].setdefault(app.side, {})
@@ -765,10 +867,11 @@ class Watcher:
                            f"{b.error}. It keeps trying; no new alert until it reads one again. Last known build: "
                            f"{a['buildid'] or 'none'}.")
             return
-        if a["fail_alerted"]:
+        recovered = a["fail_alerted"]
+        a.update(fail_streak=0, fail_alerted=False, last_error=None, fail_since=None, last_ok=self.stamp())
+        if recovered:
             self.alert(state, rep, "watch-ok", app.side, b.buildid,
                        f"reads the {app.name}'s build id again: {self.cfg.branch} build {b.buildid}.")
-        a.update(fail_streak=0, fail_alerted=False, last_error=None, fail_since=None, last_ok=self.stamp())
         old = a["buildid"]
         a["timeupdated"] = b.timeupdated
         a["install_bytes"] = b.install_bytes
@@ -797,10 +900,11 @@ class Watcher:
     def installed_ok(self, inst: Path, build: str | None = None) -> str | None:
         """The install's build id when inst holds a complete server install (of `build`, when given)."""
         try:
-            got = manifest_buildid((inst / "steamapps" / f"appmanifest_{SERVER.id}.acf").read_text(errors="replace"))
+            state = manifest_state((inst / "steamapps" / f"appmanifest_{SERVER.id}.acf").read_text(errors="replace"))
+            got = state.get("buildid")
         except OSError:
             return None
-        if not got or not (inst / SERVER.exe).is_file() or (build and got != build):
+        if state.get("StateFlags") != "4" or not valid_buildid(got) or not (inst / SERVER.exe).is_file() or (build and got != build):
             return None
         return got
 
@@ -818,10 +922,22 @@ class Watcher:
         for p in logs[:-self.cfg.keep_fetch_logs]:
             p.unlink(missing_ok=True)
 
+    def hold_fetch(self, state: dict, rep: Report, build: str, why: str) -> None:
+        f = state["fetch"][build]
+        f["status"], f["last_error"] = "held", why
+        self.log(f"server {build}: fetch held: {why}")
+        if not f.get("held_alerted"):
+            f["held_alerted"] = True
+            self.alert(state, rep, "fetch-held", "server", build,
+                       f"server build {build} is not fetched yet: {why}. Free some space; it tries again every poll.")
+
     def ensure_server(self, state: dict, rep: Report, retry_fetch: bool) -> None:
         cfg = self.cfg
         build = state["apps"].get(SERVER.side, {}).get("buildid")
-        if not build or self.known(SERVER, build):
+        if not valid_buildid(build):
+            return
+        f = state["fetch"].get(build)
+        if self.known(SERVER, build) and (not f or f["status"] == "done"):
             return
         f = state["fetch"].setdefault(build, {"status": "pending", "attempts": 0})
         if f["status"] == "done":
@@ -830,13 +946,14 @@ class Watcher:
             if not retry_fetch:
                 return
             f.update(status="pending", attempts=0)
-        inst = cfg.steam_dir / f"server-{build}"
+        resume_build = f.get("actual") if valid_buildid(f.get("actual")) else build
+        inst = cfg.steam_dir / f"server-{resume_build}"
         partial = cfg.steam_dir / f"server-{build}.partial"
         if self.dry or self.no_fetch:
             rep.lines.append(f"would fetch server build {build} into {inst} (anonymous steamcmd) and copy the exe to "
                              f"{cfg.binaries}/server-{build}")
             return
-        requested, actual, fetched_min = build, self.installed_ok(inst, build), None
+        requested, actual, fetched_min = build, self.installed_ok(inst, resume_build), None
         log = cfg.state_dir / f"fetch-server-{build}.log"
         if actual is None:
             if not partial.exists() and cfg.steam_dir.is_dir():
@@ -849,18 +966,14 @@ class Watcher:
                         break
             size = state["apps"][SERVER.side].get("install_bytes")
             size = size if isinstance(size, int) and size > 0 else self.estimate_bytes()
-            have = tree_size(partial) if partial.is_dir() else 0
-            need = max(0, size - have) + cfg.reserve_bytes
+            # Stale, sparse or preallocated partial files do not prove any reusable download bytes. Steam may need
+            # a full new install alongside them. Conservatively budget the full size, even on a resumed fetch.
+            need = size + cfg.reserve_bytes
             free = self.disk_free(cfg.steam_dir)
             if free < need:
                 why = (f"only {free / GIB:.1f} GiB free on {existing_parent(cfg.steam_dir)}, a server install needs "
                        f"about {need / GIB:.1f} GiB with the {cfg.reserve_bytes / GIB:.0f} GiB reserve")
-                f["status"], f["last_error"] = "held", why
-                self.log(f"server {build}: fetch held: {why}")
-                if not f.get("held_alerted"):
-                    f["held_alerted"] = True
-                    self.alert(state, rep, "fetch-held", "server", build,
-                               f"server build {build} is not fetched yet: {why}. Free some space; it tries again every poll.")
+                self.hold_fetch(state, rep, build, why)
                 return
             cfg.steam_dir.mkdir(parents=True, exist_ok=True)
             f["attempts"] += 1
@@ -892,6 +1005,16 @@ class Watcher:
                 inst = partial
             else:
                 os.replace(partial, inst)
+        f.update(actual=actual, install=str(inst))
+        self.save_state(state)
+        copy_bytes = sum((inst / name).stat().st_size for name in (SERVER.exe, *EXTRA_FILES) if (inst / name).is_file())
+        copy_need = copy_bytes + cfg.reserve_bytes + 65536  # SOURCE.txt and directory metadata
+        copy_free = self.disk_free(cfg.binaries)
+        if not self.known(SERVER, actual) and copy_free < copy_need:
+            self.hold_fetch(state, rep, build,
+                            f"only {copy_free / GIB:.1f} GiB free for the binaries copy; it needs about "
+                            f"{copy_need / GIB:.1f} GiB with the {cfg.reserve_bytes / GIB:.0f} GiB reserve")
+            return
         try:
             out, sha = self.copy_binaries(inst, actual, requested, log)
         except OSError as e:
@@ -932,13 +1055,14 @@ class Watcher:
             f"{actual}{said}; private HOME {cfg.steam_home}; log {log}). Static analysis only: never run.\n"
             + "".join(s + "\n" for s in sums))
         os.chmod(tmp / "SOURCE.txt", 0o444)
-        if out.exists():
-            for p in tmp.iterdir():
-                if not (out / p.name).exists():
-                    os.replace(p, out / p.name)
-            shutil.rmtree(tmp)
-        else:
-            os.replace(tmp, out)
+        for p in tmp.iterdir():
+            with open(p, "rb") as f:
+                os.fsync(f.fileno())
+        sync_dir(tmp)
+        # Also replaces an existing EMPTY directory atomically. A nonempty incomplete directory is held, never
+        # merged file by file: exposing the exe before SOURCE.txt would turn a crashed copy into a false done marker.
+        os.replace(tmp, out)
+        sync_dir(cfg.binaries)
         return out, sha256_file(out / SERVER.exe)
 
 
@@ -1003,16 +1127,22 @@ def main(argv: list[str] | None = None) -> int:
             setattr(cfg, opt, getattr(a, opt))
     cfg.steamcmd, cfg.branch, cfg.discord, cfg.channel = a.steamcmd, a.branch, a.discord, a.channel
     cfg.drop_appinfo_cache = not a.keep_appinfo_cache
-    if a.command == "status":
-        return cmd_status(cfg)
-    if a.command == "install":
-        return cmd_install(a.lib_dir, a.unit_dir)
     try:
         cfg.check()
+        if a.command == "status":
+            return cmd_status(cfg)
+        if a.command == "install":
+            cfg.checked_path(a.lib_dir)
+            cfg.checked_path(a.unit_dir)
+            return cmd_install(a.lib_dir, a.unit_dir)
+        if a.fixture:
+            cfg.checked_path(a.fixture.absolute())
+        if a.save_raw and not a.dry_run:
+            cfg.checked_path(a.save_raw.absolute())
     except ConfigError as e:
         print(f"steam_watch: {e}", file=sys.stderr)
         return 2
-    kw: dict = {"save_raw": a.save_raw}
+    kw: dict = {"save_raw": None if a.dry_run else a.save_raw}
     if a.fixture:
         text = a.fixture.read_text(errors="replace")
         kw["query"] = lambda: text
