@@ -75,7 +75,10 @@ internal static unsafe class FakeBuildTable
             t->Size = 136;
             t->Version = 1;
             t->GetStatus = &Unavailable1;
-            t->GetGrid = &Unavailable1;
+            t->GetGrid = &GridFn;
+            *((nint*)((byte*)t + 64)) = (nint)(delegate* unmanaged[Cdecl]<byte*, uint*, int>)&PlaceFn;
+            *((nint*)((byte*)t + 72)) = (nint)(delegate* unmanaged[Cdecl]<uint, int>)&RemoveFn;
+            *((nint*)((byte*)t + 88)) = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, int>)&InfoFn;
             t->Ready = &ReadyFn;
             t->Read = &ReadFn;
             t->WriteCells = &WriteFn;
@@ -133,7 +136,7 @@ internal static unsafe class FakeBuildTable
     {
         lock (Lock)
         {
-            Cells.Clear();
+            Cells.Clear(); Props.Clear();
             _loaded = true;
             _commits = 0;
         }
@@ -156,6 +159,46 @@ internal static unsafe class FakeBuildTable
     private static void Assert(bool ok, string what)
     {
         if (!ok) throw new InvalidOperationException($"FakeBuildTable: {what} do not match kiln_build.h");
+    }
+
+    private static readonly Dictionary<uint, byte[]> Props = new();
+    private static uint _nextProp = 100000;
+    public static void MoveProp(EntityId id) { fixed (byte* p = Props[id.Value]) *(double*)(p + 24) += 1; }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GridFn(void* data)
+    {
+        var p = (byte*)data;
+        new Span<byte>(p + 4, 84).Clear();
+        *(uint*)(p + 4) = 6; *(double*)(p + 8) = .5;
+        *(int*)(p + 52) = 20480; *(int*)(p + 60) = 20480;
+        *(uint*)(p + 64) = 256;
+        return Ok;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlaceFn(byte* p, uint* id)
+    {
+        *id = ++_nextProp;
+        var bytes = new byte[216];
+        fixed (byte* q = bytes)
+        {
+            *(uint*)q = 216; *(uint*)(q + 4) = *id;
+            new ReadOnlySpan<byte>(p + 8, 16).CopyTo(new Span<byte>(q + 8, 16));
+            new ReadOnlySpan<byte>(p + 40, 40).CopyTo(new Span<byte>(q + 24, 40));
+            *(float*)(q + 64) = *(float*)(q + 68) = *(float*)(q + 72) = 1;
+            *(uint*)(q + 76) = *(uint*)(p + 80) == uint.MaxValue ? 0 : *(uint*)(p + 80);
+        }
+        Props[*id] = bytes;
+        return Ok;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RemoveFn(uint id) => Props.Remove(id) ? Ok : 2;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int InfoFn(uint id, byte* p)
+    {
+        if (!Props.TryGetValue(id, out var bytes)) return 2;
+        bytes.CopyTo(new Span<byte>(p, 216));
+        return Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

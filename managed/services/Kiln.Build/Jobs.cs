@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln;
+
+/// <summary>One server-wide job budget, shared by every mod and job. Since 0.2.0-dev.32.16.</summary>
+public sealed record BuildJobSettings
+{
+    /// <summary>Maximum cells processed (including rollback) each tick. Default 8192.</summary>
+    public int CellsPerTick { get; init; } = 8192;
+    /// <summary>Pause writes/rollback when the observed tick rate is below this. Zero disables the pause. Default 15 Hz.</summary>
+    public double MinimumTicksPerSecond { get; init; } = 15;
+    /// <summary>Never-null UI name.</summary>
+    public string DisplayName => $"{CellsPerTick} cells per tick";
+}
+
+/// <summary>A job's current state. Since 0.2.0-dev.32.16.</summary>
+public enum BuildJobState
+{
+    /// <summary>Waiting for a tick or streamed tiles.</summary>
+    Waiting,
+    /// <summary>Applying slices.</summary>
+    Running,
+    /// <summary>Paused by the server tick-rate guard.</summary>
+    Paused,
+    /// <summary>Reverting the written part.</summary>
+    RollingBack,
+    /// <summary>The result is ready.</summary>
+    Completed,
+}
+
+/// <summary>A job progress snapshot. Since 0.2.0-dev.32.16.</summary>
+/// <param name="TotalCells">Selection size.</param>
+/// <param name="CellsProcessed">Cells examined before rollback.</param>
+/// <param name="CellsChanged">Cells changed before rollback.</param>
+/// <param name="State">Current state.</param>
+/// <param name="Reason">Why waiting/paused/rolling back; empty otherwise.</param>
+public sealed record BuildJobProgress(long TotalCells, long CellsProcessed, long CellsChanged, BuildJobState State, string Reason)
+{
+    /// <summary>Never-null UI name.</summary>
+    public string DisplayName => $"{CellsProcessed}/{TotalCells} cells ({State})";
+}
+
+/// <summary>The terminal outcome, also for a failed kernel or tile timeout (Completed never faults).
+/// Since 0.2.0-dev.32.16.</summary>
+/// <param name="Succeeded">Every slice was verified.</param>
+/// <param name="Canceled">Cancel was requested (also on mod unload).</param>
+/// <param name="RollbackComplete">No conflict or failure prevented rollback; true for success too.</param>
+/// <param name="JournalId">Successful edit id, or the partial edit retained after an incomplete rollback.</param>
+/// <param name="Reason">Empty on success, otherwise a refusal/failure reason.</param>
+public sealed record BuildJobResult(bool Succeeded, bool Canceled, bool RollbackComplete, long JournalId, string Reason)
+{
+    /// <summary>Never-null outcome name.</summary>
+    public string DisplayName => Succeeded ? "Completed" : Canceled ? "Canceled" : "Failed";
+}
+
+/// <summary>A sliced cell edit. Read Progress and await Completed; Cancel rolls back the written part, with later changes
+/// winning. Only the server tick drives work; no background thread touches the world. Since 0.2.0-dev.32.16.</summary>
+public sealed class BuildJob
+{
+    private readonly CellBox _box;
+    private Func<CellPos, Voxel, Voxel>? _edit;
+    private readonly BuildTransaction _transaction;
+    private readonly ModContext? _mod;
+    private readonly TaskCompletionSource<BuildJobResult> _completed = new();
+    private JournalReversal? _rollback;
+    private long _offset, _changed;
+    private bool _cancel;
+    private string _reason = "";
+    private DateTime _deadline;
+    internal BuildJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions options)
+    {
+        _box = box; _edit = edit; _transaction = new(options, commitOnRetire: false); _mod = ModContext.CurrentMod;
+        Progress = new(box.Count, 0, 0, BuildJobState.Waiting, "waiting for a server tick");
+        _deadline = DateTime.UtcNow + options.LoadTimeout;
+        if (_mod is not null) _mod.Retiring += Cancel;
+    }
+    /// <summary>Latest immutable progress snapshot. Tick thread.</summary>
+    public BuildJobProgress Progress { get; private set; }
+    /// <summary>Terminal outcome; failures are returned with a Reason, not thrown.</summary>
+    public Task<BuildJobResult> Completed => _completed.Task;
+    /// <summary>Never-null label of the edit.</summary>
+    public string DisplayName => _transaction.DisplayName;
+    /// <summary>Requests compare-and-write rollback on subsequent ticks; idempotent. Tick thread.</summary>
+    [TickThreadOnly]
+    public void Cancel()
+    {
+        Services.RequireTickThread("BuildJob.Cancel");
+        if (!Completed.IsCompleted) _cancel = true;
+    }
+    internal int Tick(int budget, bool paused)
+    {
+        if (Completed.IsCompleted) return 0;
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = _mod;
+        try
+        {
+            if (_cancel && _rollback is null) BeginRollback("canceled");
+            if (paused) { Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
+            if (_rollback is not null)
+            {
+                Set(BuildJobState.RollingBack, _reason);
+                var count = _rollback.Step(budget);
+                if (_rollback.Done) Finish(false, _rollback.Result.Complete);
+                else if (count == 0 && DateTime.UtcNow >= _deadline)
+                { _reason += "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
+                else if (count > 0) _deadline = DateTime.UtcNow + _transaction.Options.LoadTimeout;
+                return count;
+            }
+            var (box, _, count0) = Build.JobSlice(_box, _offset, budget);
+            if (!Build.IsLoaded(box))
+            {
+                Set(BuildJobState.Waiting, "waiting for voxel tiles");
+                if (DateTime.UtcNow >= _deadline) BeginRollback("the voxel tiles did not stream in in time");
+                return 0;
+            }
+            var before = Build.Read(box);
+            var after = new Voxel[before.Length];
+            for (var i = 0; i < after.Length; i++)
+                after[i] = _edit!(new CellPos(box.X + i % box.SizeX, box.Y + i / box.SizeX, box.Z), before[i]);
+            // A kernel or an editing handler can request cancel. Do not start another slice after the request.
+            if (_cancel) { BeginRollback("canceled"); return count0; }
+            var result = Build.WriteIfUnchanged(box, after, before, _transaction.Options);
+            _offset += count0; _changed += result.CellsChanged;
+            Set(BuildJobState.Running, "");
+            if (result.Refused || !result.Verified || result.Refusal == BuildRefusal.DryRun)
+                BeginRollback(result.Reason ?? "the write was not verified (or was a dry run)");
+            else if (_cancel) BeginRollback("canceled");
+            else if (_offset == _box.Count) Finish(true, true);
+            _deadline = DateTime.UtcNow + _transaction.Options.LoadTimeout;
+            return count0;
+        }
+        catch (Exception e)
+        {
+            if (_rollback is null) BeginRollback(e.Message);
+            else { _reason += "; rollback: " + e.Message; Finish(false, false); }
+            return budget; // charge attempted work even if a kernel/write threw
+        }
+        finally { ModContext.CurrentMod = previous; }
+    }
+    private void Set(BuildJobState state, string reason) => Progress = new(_box.Count, _offset, _changed, state, reason);
+    private void BeginRollback(string reason)
+    {
+        _reason = reason;
+        _edit = null; // never retain/call a mod's kernel after cancellation or unload
+        _rollback = new(_transaction.Entry);
+        _deadline = DateTime.UtcNow + _transaction.Options.LoadTimeout;
+        Set(BuildJobState.RollingBack, reason);
+    }
+    private void Finish(bool success, bool rollbackComplete)
+    {
+        if (_mod is not null) _mod.Retiring -= Cancel;
+        // An incomplete rollback keeps a recoverable history record, rather than losing the part that may remain.
+        var id = success || !rollbackComplete ? _transaction.Commit() : 0;
+        if (!success && rollbackComplete) _transaction.Abandon();
+        _edit = null;
+        Set(BuildJobState.Completed, _reason);
+        _completed.TrySetResult(new(success, _cancel, rollbackComplete, id, _reason));
+    }
+}
+
+public static partial class Build
+{
+    private static BuildJobSettings _jobSettings = new();
+    private static readonly List<BuildJob> Jobs = new();
+    private static IDisposable? _jobTick;
+    private static int _jobGeneration = -1, _jobCursor;
+    /// <summary>Whether sliced managed jobs can run. Underlying read/write capabilities must also be on.
+    /// Since 0.2.0-dev.32.16.</summary>
+    [AnyThread]
+    public static bool JobsAvailable { get { Rows.Ensure(); return Available; } }
+    /// <summary>The shared server job budget. Since 0.2.0-dev.32.16.</summary>
+    public static BuildJobSettings JobSettings => _jobSettings;
+    /// <summary>Changes the server-wide slice budget and tick-rate pause threshold. Since 0.2.0-dev.32.16.</summary>
+    [TickThreadOnly]
+    public static void ConfigureJobs(BuildJobSettings settings)
+    {
+        Services.RequireTickThread("Build.ConfigureJobs");
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.CellsPerTick <= 0 || settings.CellsPerTick > 1 << 22 || !double.IsFinite(settings.MinimumTicksPerSecond) || settings.MinimumTicksPerSecond < 0)
+            throw new ArgumentOutOfRangeException(nameof(settings));
+        _jobSettings = settings;
+    }
+    /// <summary>Queues a cell transform, x fastest. Reads/loads each bounded slice first, then calls edit on the tick
+    /// thread and compares the read cells after editing handlers. Successful jobs make one history entry; failures and
+    /// cancellation roll back in budgeted slices. The callback must not itself mutate the world. No nested transaction,
+    /// Journal=false, DryRun or Unloaded options. Since 0.2.0-dev.32.16.</summary>
+    [TickThreadOnly, RequiresCapability("build.jobs")]
+    public static BuildJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions? options = null)
+    {
+        Ensure("Build.StartJob");
+        ArgumentNullException.ThrowIfNull(edit);
+        if (box.IsEmpty || box.SizeX > 4096 || box.SizeY > 4096 || box.SizeZ > 4096 ||
+            (long)box.X + box.SizeX > int.MaxValue || (long)box.Y + box.SizeY > int.MaxValue || (long)box.Z + box.SizeZ > int.MaxValue)
+            throw new ArgumentException("job box is empty or its coordinates overflow", nameof(box));
+        var o = options ?? BuildOptions.Default;
+        if (!o.Journal || o.Transaction is not null || (o.Flags & (BuildFlags.Unloaded | BuildFlags.DryRun)) != 0 || o.LoadTimeout < TimeSpan.Zero)
+            throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout and no dry run", nameof(options));
+        if (_jobGeneration != ServiceTick.Generation)
+        {
+            _jobTick?.Dispose(); Jobs.Clear(); _jobCursor = 0;
+            _jobGeneration = ServiceTick.Generation;
+            _jobTick = ServiceTick.Add("kiln.build jobs", PumpJobs);
+        }
+        var job = new BuildJob(box, edit, o);
+        Jobs.Add(job);
+        return job;
+    }
+    private static void PumpJobs(in TickInfo tick)
+    {
+        var budget = _jobSettings.CellsPerTick;
+        var paused = _jobSettings.MinimumTicksPerSecond > 0 && tick.WallDeltaMs > 1000 / _jobSettings.MinimumTicksPerSecond;
+        var visits = Jobs.Count;
+        while (budget > 0 && visits-- > 0 && Jobs.Count > 0)
+        {
+            _jobCursor %= Jobs.Count;
+            var job = Jobs[_jobCursor];
+            budget -= job.Tick(budget, paused);
+            if (job.Completed.IsCompleted) Jobs.RemoveAt(_jobCursor);
+            else _jobCursor++;
+        }
+    }
+    // Contiguous array slices, at most one z plane and 4096 cells per axis (native write bounds). Shared with reversal.
+    internal static (CellBox Box, int Offset, int Count) JobSlice(CellBox box, long offset, int budget)
+    {
+        var x = (int)(offset % box.SizeX);
+        var y = (int)(offset / box.SizeX % box.SizeY);
+        var z = (int)(offset / box.SizeX / box.SizeY);
+        var nx = Math.Min(Math.Min(box.SizeX - x, budget), 4096);
+        var ny = x == 0 && nx == box.SizeX ? Math.Min(Math.Min(box.SizeY - y, budget / nx), 4096) : 1;
+        return (new CellBox(box.X + x, box.Y + y, box.Z + z, nx, ny, 1), (int)offset, nx * ny);
+    }
+}

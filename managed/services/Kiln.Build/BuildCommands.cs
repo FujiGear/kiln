@@ -54,6 +54,7 @@ public static class BuildCommands
                         .Then(Commands.Argument("at", Arg.Position()).Executes(Paste)))))
             .Then(Commands.Literal("list").Describe("schematics on this server").Executes(List))
             .Then(Commands.Literal("undo").Describe("reverts your last edit").Executes(Undo))
+            .Then(Commands.Literal("redo").Describe("reapplies your last undone edit").Executes(c => _ = RedoAsync(c)))
             .Then(Commands.Literal("history").Describe("your recent edits").Executes(History))
             .Then(Commands.Literal("dig").Describe("removes a sphere/box/cylinder of terrain at you")
                 .Then(Commands.Argument("shape", Arg.Choice("sphere", "box", "cylinder"))
@@ -234,6 +235,18 @@ public static class BuildCommands
         {
             c.Reply($"undo failed: {e.Message}");
         }
+    }
+
+    private static async Task RedoAsync(CommandContext c)
+    {
+        try
+        {
+            Require(c);
+            var r = await Build.Redo(Build.JournalOwner(Options(c, "")));
+            c.Reply(r is null ? "nothing to redo" : $"redid {r.Label}: {r.CellsRestored} cells, {r.PropsRemoved} props removed, {r.PropsRestored} restored" +
+                (r.Complete ? "" : "; some later changes were left alone or could not be restored"));
+        }
+        catch (Exception e) { c.Reply($"redo failed: {e.Message}"); }
     }
 
     private static void History(CommandContext c)

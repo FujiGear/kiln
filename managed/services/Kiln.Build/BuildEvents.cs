@@ -26,6 +26,10 @@ public enum BuildEditKind
     RemoveProp,
     /// <summary>A journal entry reverted.</summary>
     Undo,
+    /// <summary>A group of edits. Since 0.2.0-dev.32.16.</summary>
+    Transaction,
+    /// <summary>A reverted edit reapplied. Since 0.2.0-dev.32.16.</summary>
+    Redo,
 }
 
 /// <summary>Posted before a Kiln edit (managed API, schematics, commands) changes the world. Cancel it to stop the

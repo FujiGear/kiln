@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+using Kiln;
+using Kiln.TestKit;
+using Xunit;
+
+namespace TerrainTests;
+
+[Collection(nameof(BuildGuardTests))]
+public sealed class BuildJobsTests
+{
+    [Fact]
+    public void Jobs_share_the_server_budget_load_first_and_cancel_with_sliced_rollback()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        FakeBuildTable.Reset();
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 10 }));
+        var box = new CellBox(64, 104, 64, 8, 1, 1);
+        var a = kiln.Run(() => Build.StartJob(box, (_, _) => Voxel.Of(3), new BuildOptions { Actor = new EntityId(92001) }));
+        var b = kiln.Run(() => Build.StartJob(box.Offset(new CellPos(0, 2, 0)), (_, _) => Voxel.Of(4), new BuildOptions { Actor = new EntityId(92002) }));
+        FakeBuildTable.Loaded = false;
+        kiln.Step();
+        Assert.Equal(0, a.Progress.CellsProcessed + b.Progress.CellsProcessed);
+        Assert.Equal(0, FakeBuildTable.Commits);
+        FakeBuildTable.Loaded = true;
+        kiln.Step();
+        Assert.Equal(2, a.Progress.CellsProcessed + b.Progress.CellsProcessed);
+        kiln.Step();
+        Assert.Equal(2, a.Progress.CellsProcessed);
+        Assert.Equal(2, b.Progress.CellsProcessed);
+        kiln.Run(() => { a.Cancel(); b.Cancel(); });
+        kiln.StepUntil(() => a.Completed.IsCompleted && b.Completed.IsCompleted, 30);
+        Assert.True(a.Completed.Result.Canceled);
+        Assert.True(a.Completed.Result.RollbackComplete);
+        Assert.True(b.Completed.Result.RollbackComplete);
+        Assert.All(kiln.Run(() => Build.Read(box)), v => Assert.Equal(Voxel.Air, v));
+        Assert.Empty(Build.History("player:92001"));
+    }
+
+    [Fact]
+    public void Successful_job_is_one_edit_and_a_callback_failure_rolls_back()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        FakeBuildTable.Reset();
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 0 }));
+        var box = new CellBox(64, 104, 64, 6, 1, 1);
+        var job = kiln.Run(() => Build.StartJob(box, (_, _) => Voxel.Of(3), new BuildOptions { Actor = new EntityId(92003) }));
+        kiln.StepUntil(() => job.Completed.IsCompleted, 20);
+        Assert.True(job.Completed.Result.Succeeded);
+        Assert.Equal(6, job.Progress.CellsProcessed);
+        Assert.Single(Build.History("player:92003"));
+        var failed = kiln.Run(() => Build.StartJob(box, (p, _) => p.X >= 66 ? throw new Exception("kernel failed") : Voxel.Of(5),
+            new BuildOptions { Actor = new EntityId(92004) }));
+        kiln.StepUntil(() => failed.Completed.IsCompleted, 30);
+        Assert.False(failed.Completed.Result.Succeeded);
+        Assert.Contains("kernel failed", failed.Completed.Result.Reason);
+        Assert.True(failed.Completed.Result.RollbackComplete);
+        Assert.All(kiln.Run(() => Build.Read(box)), v => Assert.Equal(Voxel.Of(3), v));
+    }
+
+    [Fact]
+    public void Low_tick_rate_pauses_jobs_and_cancellation_until_the_threshold_is_changed()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness(new KilnHarnessOptions { WallDeltaMs = 200 });
+        kiln.Step(2); FakeBuildTable.Reset();
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 10 }));
+        var job = kiln.Run(() => Build.StartJob(new CellBox(64, 104, 64, 4096, 2048, 1), (_, _) => Voxel.Of(3)));
+        kiln.Step(2);
+        Assert.Equal(BuildJobState.Paused, job.Progress.State);
+        Assert.Equal(0, FakeBuildTable.Commits);
+        kiln.Run(job.Cancel);
+        kiln.Step();
+        Assert.False(job.Completed.IsCompleted);
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 0 }));
+        kiln.StepUntil(() => job.Completed.IsCompleted, 20);
+        Assert.True(job.Completed.Result.Canceled);
+        Assert.True(job.Completed.Result.RollbackComplete);
+    }
+
+    [Fact]
+    public void A_later_edit_wins_over_cancel_rollback_and_an_unloaded_mod_is_never_called_again()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness();
+        kiln.Step(2); FakeBuildTable.Reset();
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("build-job-unload"));
+        kiln.Step(2);
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 0 }));
+        var calls = 0;
+        var box = new CellBox(64, 104, 64, 6, 1, 1);
+        var job = kiln.As(mod, () => Build.StartJob(box, (_, _) => { calls++; return Voxel.Of(3); }));
+        kiln.Step();
+        Assert.Equal(2, calls);
+        kiln.Run(() => Build.Write(box with { SizeX = 1 }, [Voxel.Of(9)], new BuildOptions { Journal = false }));
+        kiln.Unload(mod, checkCollected: false);
+        kiln.StepUntil(() => job.Completed.IsCompleted, 20);
+        Assert.Equal(2, calls);
+        Assert.True(job.Completed.Result.Canceled);
+        Assert.False(job.Completed.Result.RollbackComplete);
+        Assert.Equal(new[] { Voxel.Of(9), Voxel.Air, Voxel.Air, Voxel.Air, Voxel.Air, Voxel.Air }, kiln.Run(() => Build.Read(box)));
+        Assert.Single(Build.History("build-job-unload"));
+    }
+
+    [Fact]
+    public void Invalid_settings_and_job_options_refuse_without_writes()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness();
+        kiln.Step(2); FakeBuildTable.Reset();
+        kiln.Run(() =>
+        {
+            Assert.True(Build.TransactionsAvailable);
+            Assert.True(Build.JobsAvailable);
+            Assert.Throws<ArgumentOutOfRangeException>(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 0 }));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Build.ConfigureJobs(new BuildJobSettings { MinimumTicksPerSecond = double.NaN }));
+            var box = new CellBox(64, 104, 64, 1, 1, 1);
+            Assert.Throws<ArgumentException>(() => Build.StartJob(box, (_, v) => v, new BuildOptions { Journal = false }));
+            Assert.Throws<ArgumentException>(() => Build.StartJob(box, (_, v) => v, new BuildOptions { Flags = BuildFlags.DryRun }));
+            Assert.Throws<ArgumentException>(() => Build.StartJob(default, (_, v) => v));
+        });
+        Assert.Equal(0, FakeBuildTable.Commits);
+    }
+}
