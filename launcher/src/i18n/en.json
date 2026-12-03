@@ -5741,10 +5741,10 @@
       "text": "ShroudForge's own loader is installed ({file}). If it loads, Kiln's adapter steps aside and ShroudForge reads its own mods folder. Profile switches still update copies Kiln manages. Folders you installed yourself keep their own switches. Remove that loader or let Kiln manage ShroudForge to use Kiln's adapter."
     },
     "foreignClash": {
-      "needs": "{a} changes game code that {b} looks for when it starts ({place}), so {b} turns this off: {feature}.",
-      "needsNoFeature": "{a} changes game code that {b} looks for when it starts ({place}), so a part of {b} stays off.",
-      "bytes": "{a} and {b} both change the same bytes of {place}: whichever changed them last undid the other's change.",
-      "function": "{a} and {b} both change {place}. They may still work together; if one of them misbehaves, this is the likely cause.",
+      "needs": "{a} changes game code that {b} looks for when it starts ({place}). This may stop part of {b} from working: {feature}.",
+      "needsNoFeature": "{a} changes game code that {b} looks for when it starts ({place}). This may stop part of {b} from working.",
+      "bytes": "{a} and {b} both change the same bytes of {place}: their changes may overwrite each other, though mods that chain their hooks can still work together.",
+      "function": "{a} and {b} both change {place}. Their changes may affect each other, though they can still work together.",
       "placeArea": "the game's {area} code ({symbol})",
       "placeSymbol": "the game function {symbol}",
       "placeNone": "the same game code",

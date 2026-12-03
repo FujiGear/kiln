@@ -2138,9 +2138,11 @@ export interface ClashMod {
   /** null: a DLL the launcher knows no mod for (named by its file). */
   kind: ModKind | null;
   id: string | null;
-  /** The Library's name, else the id, else the DLL's file name. */
+  /** The Library's name, else the id, else the DLL's file name and folder. */
   name: string;
   modules: string[];
+  /** Unmanaged DLL identity only; never opened. Distinguishes same-named DLLs in different folders. */
+  modulePath?: string;
   /** In the profile: on or off; null: the profile does not list it (no switch for it here). */
   on: boolean | null;
 }

@@ -24,7 +24,8 @@ export interface ClashLine {
 
 type Row = Pick<ModRow, "kind" | "id" | "name" | "on" | "entry">;
 
-const rowOf = (m: ClashMod, rows: Row[]) => (m.kind && m.id ? rows.find((r) => r.kind === m.kind && r.id === m.id) ?? null : null);
+// A same-id mod in this profile is not necessarily the copy that made the patch.
+const rowOf = (m: ClashMod, rows: Row[]) => (m.on != null && m.kind && m.id ? rows.find((r) => r.kind === m.kind && r.id === m.id) ?? null : null);
 
 function sentence(c: ForeignClash, a: string, b: string): string {
   const p: ClashPlace = c.places[0];

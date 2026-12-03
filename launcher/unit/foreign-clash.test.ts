@@ -30,7 +30,7 @@ test("both mods named as the Mods list shows them, the feature that stays off, a
   const rows = [row("transmog-station", "Transmogrification Station"), row("building-tools", "Building Tools")];
   expect(clashLines(report(transmog), rows)).toEqual([{
     key: transmog.key,
-    text: "Transmogrification Station changes game code that Building Tools looks for when it starts (the game's menu and on-screen text code (ui/NativeTextLine)), so Building Tools turns this off: its menu (required).",
+    text: "Transmogrification Station changes game code that Building Tools looks for when it starts (the game's menu and on-screen text code (ui/NativeTextLine)). This may stop part of Building Tools from working: its menu (required).",
     off: [{ kind: "shroudforge", id: "transmog-station", name: "Transmogrification Station" }, { kind: "shroudforge", id: "building-tools", name: "Building Tools" }],
   }]);
 });
@@ -41,9 +41,9 @@ test("the same bytes, one function, no symbol, no feature", () => {
   const fn: ForeignClash = { ...transmog, how: "function", places: [transmog.places[1]] };
   const needs: ForeignClash = { ...transmog, places: [{ how: "needs", rva: "0x1", symbol: null }] };
   expect(clashLines(report(bytes, fn, needs), []).map((l) => [l.text, l.off.length])).toEqual([
-    ["a.dll and b.dll both change the same bytes of the game's combat code (combat/RegenAdd): whichever changed them last undid the other's change.", 0],
-    ["transmog-station and building-tools both change the same game code. They may still work together; if one of them misbehaves, this is the likely cause.", 0],
-    ["transmog-station changes game code that building-tools looks for when it starts (the same game code), so a part of building-tools stays off.", 0],
+    ["a.dll and b.dll both change the same bytes of the game's combat code (combat/RegenAdd): their changes may overwrite each other, though mods that chain their hooks can still work together.", 0],
+    ["transmog-station and building-tools both change the same game code. Their changes may affect each other, though they can still work together.", 0],
+    ["transmog-station changes game code that building-tools looks for when it starts (the same game code). This may stop part of building-tools from working.", 0],
   ]);
 });
 
@@ -55,4 +55,11 @@ test("switched off since that start, or off in the backend's view: the pair is g
   expect(clashLines(null, [])).toEqual([]);
   expect(clashLines(undefined, [])).toEqual([]);
   expect(clashLines(report(), [])).toEqual([]);
+});
+
+test("an unattributed profile side never borrows the current profile's switch", () => {
+  const other = { ...transmog, a: sf("transmog-station", "Other copy", null) };
+  const lines = clashLines(report(other), [row("transmog-station", "Current copy"), row("building-tools", "Building Tools")]);
+  expect(lines[0].off.map((m) => m.id)).toEqual(["building-tools"]);
+  expect(lines[0].text).toContain("Other copy");
 });

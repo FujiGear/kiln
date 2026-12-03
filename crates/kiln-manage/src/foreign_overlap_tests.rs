@@ -25,7 +25,7 @@ fn building_tools() -> ForeignFile {
 }
 
 fn sf(id: &str, on: Option<bool>) -> ClashMod {
-    ClashMod { kind: Some(ModKind::ShroudForge), id: Some(id.into()), name: id.into(), modules: Vec::new(), on }
+    ClashMod { kind: Some(ModKind::ShroudForge), id: Some(id.into()), name: id.into(), modules: Vec::new(), module_path: None, on }
 }
 
 /// The fixture's modules as the player's game had them: ShroudForge copies in mods/<id>/, Greeneye's in greeneye/<id>/.
@@ -37,7 +37,7 @@ fn by_folder(m: &PatchModule) -> Option<ClashMod> {
     let mut o = match p.as_slice() {
         ["mods", id, _] => sf(id, Some(true)),
         ["greeneye", id, _] => ClashMod { kind: Some(ModKind::Greeneye), ..sf(id, Some(true)) },
-        _ => ClashMod { kind: None, id: None, name: m.file.clone(), modules: Vec::new(), on: None },
+        _ => ClashMod { kind: None, id: None, name: m.file.clone(), modules: Vec::new(), module_path: None, on: None },
     };
     o.modules.push(m.file.clone());
     Some(o)
@@ -84,9 +84,9 @@ fn kiln_own_modules_and_paths() {
     assert!(!is_kiln_own(&m("x.dll", "kiln/profiles/p/native/x/x.dll")), "Copy mode's copy of a mod: by its kind");
     assert!(!is_kiln_own(&m("BuildingTools.dll", "mods/building-tools/BuildingTools.dll")));
     assert!(!is_kiln_own(&m("kiln.dll", r"C:\Games\kiln\kiln.dll")), "a folder named kiln outside the game");
-    assert_eq!(kind_id_of_path(r"C:\Users\p\AppData\Local\Kiln\library\native\building-tools\0.0.0+26bc47c7\dinput8.dll"),
+    assert_eq!(kind_id_of_path(r"library\native\building-tools\0.0.0+26bc47c7\dinput8.dll"),
                Some((ModKind::Native, "building-tools".into())));
-    assert_eq!(kind_id_of_path(r"Z:\home\p\.local\share\kiln\Library\greeneye\radiance\1.2.0+ab\radiance.dll"), Some((ModKind::Greeneye, "radiance".into())));
+    assert_eq!(kind_id_of_path(r"Library\greeneye\radiance\1.2.0+ab\radiance.dll"), Some((ModKind::Greeneye, "radiance".into())));
     assert_eq!(kind_id_of_path("kiln/profiles/my-mods/native/fps/fps.dll"), Some((ModKind::Native, "fps".into())));
     assert_eq!(kind_id_of_path("mods/building-tools/BuildingTools.dll"), None);
     assert_eq!(kind_id_of_path(r"C:\library\nonsense\x\1\x.dll"), None);
@@ -312,23 +312,28 @@ fn attribution_by_marker_folder_library_and_dll() {
     let o = m("jmp to fps_unlock.dll+0x1 [kiln/chain/fps_unlock.dll]").unwrap();
     assert_eq!((o.kind, o.id.as_deref(), o.name.as_str(), o.on), (Some(ModKind::Native), Some("fps"), "FPS Unlock", Some(false)));
     // a Library path names its mod; Kiln mods and plugins and Kiln's own files are not foreign
-    let o = m(r"jmp to x.dll+0x1 [C:\Kiln\library\eml\quick-stack\1.1.0+aa\x.dll]").unwrap();
+    let o = m(&format!("jmp to x.dll+0x1 [{}]", dirs.library().join("eml/quick-stack/1.1.0+aa/x.dll").display())).unwrap();
     assert_eq!((o.kind, o.id.as_deref(), o.on), (Some(ModKind::Eml), Some("quick-stack"), None));
-    assert_eq!(m(r"jmp to y.dll+0x1 [C:\Kiln\library\plugin\y\1.0.0\y.dll]"), None);
+    assert_eq!(m(&format!("jmp to y.dll+0x1 [{}]", dirs.library().join("plugin/y/1.0.0/y.dll").display())), None);
     assert_eq!(m("jmp to own.dll+0x1 [mods/own-kiln-copy/own.dll]"), None);
     assert_eq!(m("jmp to kiln-ui.dll+0x1 [kiln/services/kiln-ui.dll]"), None);
     // a DLL no mod is known for
     let o = m("jmp to d3d11.dll+0x1 [game folder]").unwrap();
     assert_eq!((o.kind, o.name.as_str(), o.modules.as_slice(), o.on), (None, "d3d11.dll", &["d3d11.dll".to_string()][..], None));
+    let absolute = game.join("MODS/BUILDING-TOOLS/BuildingTools.dll");
+    let o = m(&format!("jmp to BuildingTools.dll+0x1 [{}]", absolute.display())).unwrap();
+    assert_eq!((o.kind, o.id.as_deref(), o.on), (Some(ModKind::ShroudForge), Some("building-tools"), Some(true)));
+    let o = m("jmp to BuildingTools.dll+0x1 [kiln/profiles/another/shroudforge/building-tools/BuildingTools.dll]").unwrap();
+    assert_eq!(o.on, None, "another profile's copy never borrows this profile's switch");
     assert_eq!(who.profile_mod("building-tools").and_then(|o| o.kind), Some(ModKind::ShroudForge));
     assert_eq!(who.profile_mod("fps"), None, "off in the profile");
 }
 
-fn put_start(game: &Path, exe: &[u8], hooks: &[u8], boot_pid: u64) -> String {
+fn put_start(game: &Path, exe: &[u8], hooks: &[u8], boot_pid: u64, profile: &Profile) -> String {
     std::fs::write(game.join("enshrouded.exe"), exe).unwrap();
     std::fs::write(game.join(compat::HOOKS_JSON), hooks).unwrap();
     let sha = crate::hash::sha256_hex(exe);
-    std::fs::write(game.join(BOOT_JSON), serde_json::to_vec(&serde_json::json!({"pid": boot_pid, "exe": {"name": "enshrouded.exe", "sha256": sha.to_uppercase()}})).unwrap()).unwrap();
+    std::fs::write(game.join(BOOT_JSON), serde_json::to_vec(&serde_json::json!({"pid": boot_pid, "exe": {"name": "enshrouded.exe", "sha256": sha.to_uppercase()}, "profile":{"id":profile.id}, "paths":{"game":game}})).unwrap()).unwrap();
     sha
 }
 
@@ -352,7 +357,7 @@ fn the_view_on_a_game_folder() {
     let (_, f, s) = fixture();
     marker(game, "mods/transmog-station", ModKind::ShroudForge, "transmog-station");
     let exe = crate::pe::build_test_exe_with_functions(&f.0);
-    let sha = put_start(game, &exe, &fixture_bytes(), 8740);
+    let sha = put_start(game, &exe, &fixture_bytes(), 8740, &p);
     let rec = game.join("kiln/sigdb/builds/client");
     std::fs::create_dir_all(&rec).unwrap();
     let symbols: serde_json::Map<String, serde_json::Value> = s.iter().map(|(k, v)| (k.clone(), format!("{v:#x}").into())).collect();
@@ -375,13 +380,13 @@ fn the_view_on_a_game_folder() {
     assert_eq!((v.clashes.len(), v.curated.len()), (0, 1));
     std::fs::remove_file(game.join(compat::SHIPPED_RULES)).unwrap();
 
-    // boot.json of another start: no function test, no build record; the symbol on the row still counts
-    put_start(game, &exe, &fixture_bytes(), 1);
+    // boot.json of another start: no attribution, exe read or profile switch from this stale snapshot
+    put_start(game, &exe, &fixture_bytes(), 1, &p);
     let v = view(&dirs, &p, &install).unwrap();
-    assert_eq!(v.clashes.iter().map(|c| c.places.len()).collect::<Vec<_>>(), [1]);
-    assert!(v.off.iter().any(|o| o.starts_with("function:")) && v.off.iter().any(|o| o.starts_with("needs: no build record")), "{:?}", v.off);
+    assert!(v.clashes.is_empty());
+    assert!(v.off.iter().any(|o| o.starts_with("snapshot:")), "{:?}", v.off);
     // the game updated since: the function test is off
-    put_start(game, &exe, &fixture_bytes(), 8740);
+    put_start(game, &exe, &fixture_bytes(), 8740, &p);
     std::fs::write(game.join("enshrouded.exe"), crate::pe::build_test_exe_with_functions(&[(1, 2)])).unwrap();
     let v = view(&dirs, &p, &install).unwrap();
     assert!(v.off.iter().any(|o| o.contains("exe changed")), "{:?}", v.off);
@@ -389,4 +394,183 @@ fn the_view_on_a_game_folder() {
     std::fs::remove_dir_all(game.join(FOREIGN_DIR)).unwrap();
     let v = view(&dirs, &p, &install).unwrap();
     assert!(v.off.iter().any(|o| o.starts_with("needs: no kiln/sigdb/foreign")), "{:?}", v.off);
+}
+
+#[test]
+fn hostile_patch_ranges_are_rejected() {
+    let rows = [CodePatchRow { rva: "0xffffffffffffffff".into(), size: 5, by: "jmp to x.dll+0x1".into(), ..Default::default() }];
+    assert!(sites(&rows, &by_folder).1.is_empty());
+    let rows = [CodePatchRow { rva: "0xffffffff".into(), size: 5, by: "jmp to x.dll+0x1".into(), ..Default::default() }];
+    assert!(sites(&rows, &by_folder).1.is_empty(), "PE RVAs are 32 bit");
+}
+
+#[test]
+fn boot_identity_requires_both_pids() {
+    let (_t, _dirs, install, p) = scratch("missing-pid");
+    put_start(&install.path, b"MZ", &fixture_bytes(), 8740, &p);
+    let mut h = fixture().0;
+    h.pid = None;
+    assert_eq!(boot_sha(&read_boot(&install.path).unwrap(), &h), None);
+    std::fs::write(install.path.join(BOOT_JSON), serde_json::to_vec(&serde_json::json!({"exe":{"sha256":"a".repeat(64)}})).unwrap()).unwrap();
+    h.pid = Some(8740);
+    assert_eq!(boot_sha(&read_boot(&install.path).unwrap(), &h), None);
+}
+
+#[test]
+fn another_profiles_snapshot_has_no_warning_or_switch() {
+    let (_t, dirs, install, p) = scratch("other-profile");
+    std::fs::create_dir_all(install.path.join(FOREIGN_DIR)).unwrap();
+    std::fs::copy(repo().join("sigdb/foreign/building-tools.json"), install.path.join(FOREIGN_DIR).join("building-tools.json")).unwrap();
+    put_start(&install.path, b"MZ", &fixture_bytes(), 8740, &p);
+    std::fs::write(install.path.join(BOOT_JSON), serde_json::to_vec(&serde_json::json!({
+        "pid":8740, "exe":{"sha256":"a".repeat(64)}, "profile":{"id":"other-profile"},
+        "paths":{"game":install.path}
+    })).unwrap()).unwrap();
+    let v = view(&dirs, &p, &install).unwrap();
+    assert!(v.clashes.is_empty(), "{v:?}");
+    assert!(v.off.iter().any(|s| s.contains("profile")), "{v:?}");
+}
+
+#[test]
+fn chain_and_profile_dll_names_do_not_make_them_kiln() {
+    let (_t, dirs, install, p) = scratch("prefix");
+    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p };
+    for path in ["kiln/chain/kiln-foreign.dll", "kiln/profiles/p/native/foreign/kiln-foreign.dll"] {
+        let m = patch_module(&format!("jmp to kiln-foreign.dll+0x1 [{path}]")).unwrap();
+        assert!(who.owner(&m).is_some(), "{path}");
+    }
+    let m = patch_module(r"jmp to x.dll+0x1 [C:\unrelated\library\kiln\not-ours\1\x.dll]").unwrap();
+    assert!(who.owner(&m).is_some(), "an arbitrary Library substring is not Kiln ownership");
+    let path = dirs.library().join("native/foreign/1/library/kiln/not-ours/x.dll");
+    let m = patch_module(&format!("jmp to x.dll+0x1 [{}]", path.display())).unwrap();
+    assert_eq!(who.owner(&m).unwrap().kind, Some(ModKind::Native), "only the first Library layout identifies the mod");
+
+}
+
+#[cfg(unix)]
+#[test]
+fn marker_symlinks_cannot_read_outside_roots() {
+    let (t, dirs, install, p) = scratch("escape");
+    marker(&t.0, "outside", ModKind::Kiln, "hidden");
+    std::fs::create_dir_all(install.path.join("mods")).unwrap();
+    std::os::unix::fs::symlink(t.0.join("outside"), install.path.join("mods/escape")).unwrap();
+    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p };
+    let m = patch_module("jmp to x.dll+0x1 [mods/escape/x.dll]").unwrap();
+    assert!(who.owner(&m).is_some(), "an external marker must not hide the foreign DLL");
+}
+
+#[test]
+fn curated_dedupes_by_mod_id_without_module_names() {
+    let rules = parse_rules(br#"{"format":1,"rules":[{"id":"pair","when":[{"mod":"SHROUDFORGE:building-tools"},{"mod":"shroudforge:transmog-station"}],"action":"warn","message":"m"}]}"#, RuleSource::Kiln).0;
+    assert_eq!(curated_rule(&rules, &sf("building-tools", Some(true)), &sf("transmog-station", Some(true))), Some("pair"));
+}
+
+#[test]
+fn exception_directory_is_x64_only_and_malformed_headers_are_bounded() {
+    let (t, _dirs, _install, _p) = scratch("malformed-pe");
+    let mut exe = crate::pe::build_test_exe_with_functions(&[(0x1000, 0x1100)]);
+    exe[0x84..0x86].copy_from_slice(&0xaa64u16.to_le_bytes()); // ARM64 has a different exception format
+    let path = t.0.join("arm.exe");
+    std::fs::write(&path, &exe).unwrap();
+    assert!(crate::pe::function_table(&path).is_err());
+    let exe = crate::pe::build_test_exe_with_functions(&[(0x1000, 0x1100)]);
+    for len in [0, 2, 63, 128, 150, 260, 511, 515] {
+        std::fs::write(&path, &exe[..len]).unwrap();
+        assert!(crate::pe::function_table(&path).is_err(), "truncated at {len}");
+    }
+    let mut exe = exe;
+    exe[0x3c..0x40].copy_from_slice(&u32::MAX.to_le_bytes());
+    std::fs::write(&path, &exe).unwrap();
+    assert!(crate::pe::function_table(&path).is_err());
+}
+
+#[test]
+fn wildcard_bytes_are_not_required_scan_bytes() {
+    let scan = ForeignFile { format: 1, id: "reader".into(), scans: vec![ForeignScan {
+        name: "read".into(), pattern: "48 8B ?? ?? 89".into(), kiln: BTreeMap::from([("ui/Test".into(), serde_json::Value::Null)]), ..Default::default()
+    }], ..Default::default() };
+    let symbols = HashMap::from([("ui/Test".into(), 0x1000)]);
+    let (c, _) = clashes(Inputs { owners: vec![sf("patcher", Some(true)), sf("reader", Some(true))],
+        sites: vec![Site { rva: 0x1002, end: 0x1004, symbol: None, jump: false, owner: 0 }], functions: None,
+        symbols: Some(&symbols), foreign: &[scan], side: "client", rules: &[], reader: &|_| None });
+    assert!(c.is_empty(), "wildcard-only changes do not prevent a signature match: {c:?}");
+}
+
+#[test]
+fn repeated_sites_keep_only_bounded_module_and_symbol_labels() {
+    let rows: Vec<_> = (0..100).map(|i| CodePatchRow {
+        rva: format!("{:#x}", 0x1000 + i * 16), size: 5,
+        by: format!("jmp to m{i}.dll+0x1 [mods/a/m{i}.dll]"), symbol: Some("x".repeat(1000)), ..Default::default()
+    }).collect();
+    let (owners, sites) = sites(&rows, &by_folder);
+    assert!(owners[0].modules.len() <= MAX_DLLS);
+    assert!(sites.iter().all(|s| s.symbol.as_ref().is_none_or(|s| s.len() <= 260)));
+}
+
+#[test]
+fn marker_reads_are_capped_and_windows_aliases_are_not_relative_paths() {
+    let (_t, dirs, install, p) = scratch("large-marker");
+    marker(&install.path, "mods/large", ModKind::Kiln, "hidden");
+    let file = install.path.join("mods/large").join(crate::engine_mods::MARKER);
+    let mut value: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    value["padding"] = "x".repeat((1 << 20) + 1).into();
+    std::fs::write(file, serde_json::to_vec(&value).unwrap()).unwrap();
+    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p };
+    assert!(who.owner(&patch_module("jmp to x.dll+0x1 [mods/large/x.dll]").unwrap()).is_some());
+    for path in ["mods/.. /x.dll", "mods/../x.dll", "mods/NUL/x.dll", "mods/folder./x.dll"] {
+        assert!(!game_relative(path), "{path}");
+    }
+}
+
+#[test]
+fn a_conditional_rule_does_not_hide_a_pair_without_its_other_conditions() {
+    let rules = parse_rules(br#"{"format":1,"rules":[{"id":"pair","when":[{"mod":"shroudforge:a"},{"mod":"shroudforge:b"},{"mod":"shroudforge:absent"}],"action":"warn","message":"m"}]}"#, RuleSource::Kiln).0;
+    assert_eq!(curated_rule(&rules, &sf("a", Some(true)), &sf("b", Some(true))), None);
+}
+
+#[test]
+fn place_accumulation_is_bounded_and_keeps_the_most_important_places() {
+    let mut places = Vec::new();
+    for i in 0..200 {
+        add_place(&mut places, ClashPlace { how: ClashHow::Function, rva: format!("{i:#x}"), symbol: None, scan: None, feature: None });
+        assert!(places.len() <= MAX_PLACES);
+    }
+    add_place(&mut places, ClashPlace { how: ClashHow::Needs, rva: "0x1000".into(), symbol: None, scan: None, feature: None });
+    assert_eq!(places[0].how, ClashHow::Needs);
+    assert_eq!(places.len(), MAX_PLACES);
+}
+
+#[test]
+fn distinct_unmanaged_dlls_with_one_filename_are_not_one_module() {
+    let (_t, dirs, install, p) = scratch("same-filename");
+    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p };
+    let row = |rva: &str, path: &str| CodePatchRow { rva: rva.into(), size: 5, by: format!("jmp to addon.dll+0x1 [{path}]"), ..Default::default() };
+    let rows = [row("0x1000", "mods/unmanaged-a/addon.dll"), row("0x1100", "mods/unmanaged-b/addon.dll")];
+    let (owners, sites) = sites(&rows, &|m| who.owner(m));
+    assert_eq!(owners.len(), 2, "different module paths, not just different rows of the same DLL");
+    let (c, _) = clashes(Inputs { owners, sites, functions: Some(&Functions(vec![(0x1000, 0x2000)])), symbols: None,
+        foreign: &[], side: "client", rules: &[], reader: &|_| None });
+    assert_eq!(c.len(), 1);
+    assert_ne!(c[0].a.name, c[0].b.name, "the notice must tell the folders apart");
+    let rows = [row("0x1000", "mods/unmanaged-a/addon.dll"), row("0x1100", "MODS\\UNMANAGED-A\\addon.dll")];
+    assert_eq!(super::sites(&rows, &|m| who.owner(m)).0.len(), 1, "one Windows module, with a different spelling");
+    let rows = [row("0x1000", r"\\server\share\addon.dll"), row("0x1100", r"\\?\UNC\SERVER\SHARE\addon.dll")];
+    assert_eq!(super::sites(&rows, &|m| who.owner(m)).0.len(), 1, "one UNC module, with a verbatim spelling");
+    let rows = [row("0x1000", r"\\server\share\addon.dll"), row("0x1100", "server/share/addon.dll")];
+    assert_eq!(super::sites(&rows, &|m| who.owner(m)).0.len(), 2, "an external UNC module is not a game-relative module");
+}
+
+#[test]
+fn two_way_scan_conflicts_keep_the_feature_with_its_reader() {
+    let scan = |id: &str, symbol: &str| ForeignFile { format: 1, id: id.into(), scans: vec![ForeignScan {
+        name: format!("{id}Scan"), feature: format!("{id} feature"), pattern: "48 89".into(),
+        kiln: BTreeMap::from([(symbol.into(), serde_json::Value::Null)]), ..Default::default()
+    }], ..Default::default() };
+    let (c, _) = clashes(Inputs { owners: vec![sf("a", Some(true)), sf("b", Some(true))],
+        sites: vec![Site { rva: 0x2000, end: 0x2005, symbol: Some("ui/ForB".into()), jump: true, owner: 0 },
+                    Site { rva: 0x1000, end: 0x1005, symbol: Some("ui/ForA".into()), jump: true, owner: 1 }],
+        functions: None, symbols: None, foreign: &[scan("a", "ui/ForA"), scan("b", "ui/ForB")],
+        side: "client", rules: &[], reader: &|_| None });
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].places[0].feature.as_deref(), Some(format!("{} feature", c[0].b.name).as_str()));
 }

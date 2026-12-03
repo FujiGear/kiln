@@ -330,6 +330,9 @@ pub fn function_table(path: &Path) -> Result<Vec<(u32, u32)>> {
         return Err(bad("no PE signature in its first 64 KiB"));
     }
     let coff = nt + 4;
+    if u16_at(&head, coff) != Some(IMAGE_FILE_MACHINE_AMD64) {
+        return Err(bad("not x64 (exception directory layout differs)"));
+    }
     let nsect = u16_at(&head, coff + 2).ok_or_else(|| bad("truncated COFF header"))? as usize;
     let opt_size = u16_at(&head, coff + 16).ok_or_else(|| bad("truncated COFF header"))? as usize;
     let opt = coff + 20;
