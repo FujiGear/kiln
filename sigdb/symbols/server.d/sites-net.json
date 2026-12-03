@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Mid-link site contracts of net (since 0.2.0-dev.32.14; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "net/CreateTemplateCall": {
+      "reads": {
+        "r14": [
+          "mov r14, r12",
+          "entry"
+        ],
+        "xmm6": [
+          "movups xmm6, xmmword [rcx+?]",
+          "entry"
+        ],
+        "[rbp+{net/create.entity}]": [
+          "mov dword [rbp+{net/create.entity}], eax",
+          "entry"
+        ],
+        "[rbp+{net/create.parent}]": [
+          "mov dword [rbp+{net/create.parent}], eax",
+          "entry"
+        ]
+      }
+    },
+    "net/ServerMachineRead": {
+      "reads": {
+        "r14": [
+          "mov r14, r12",
+          "mov r14, rbx"
+        ],
+        "r9": [
+          "mov r9d, eax"
+        ],
+        "rdx": [
+          "mov rdx, qword [rdx]"
+        ],
+        "r8": [
+          "mov r8, qword [r8+r14*1]"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: call rel"
+        ]
+      }
+    }
+  }
+}
