@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "catalog_layout.h"
+#include "component_layout.h"
 #include "ammo_list.h"
 #include "ammo_trace.h"
 #include <memory>

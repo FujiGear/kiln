@@ -99,6 +99,10 @@ supplies. An unavailable producer returns `false`; Kiln does not invent counts o
 
 The native client-Post observer copies the actual main-hand/action selection into an owned scalar snapshot tagged by
 actor, owner, generation, session and step. A missing, changed or older-than-one-step sample does not admit a tool.
+Since 0.2.0-dev.32.14 its actionbar index is read by the reflected names
+`keen::ecs::SlotSelection.actionbarSlotSelection` and `keen::ActionbarSlotSelection.index`. A missing field,
+wrong width or field outside the copied component refuses only the held-tool observer, with a log reason;
+there is no old-offset fallback. Hook-site register and stack contracts are unchanged.
 Admission also checks the current selector call's resolved held item with guarded reads: a switch to a vanilla item
 within that step, a missing pointer, a failed read or a root mismatch leaves every group untouched. It filters only
 terrain group2, leaving all six other categories unchanged. The qualified preview uses each call's explicit item,

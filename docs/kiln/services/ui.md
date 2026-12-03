@@ -376,6 +376,13 @@ RE: [../../re/client-render.md](../../re/client-render.md#highlight-groups-outli
 
 ## kiln.ui.ammo: the HUD's ammunition and spell lists (0.2.0-dev.30.6)
 
+Since 0.2.0-dev.32.14 the catalog's registry/map fields, ItemInfo category/subtype routing and held-item
+pointer come from the running client's sigdb captures (`ui/ammo.catalog_*`, `ui/ammo.held_info`), not an old
+client's offsets. Missing captures hold only `ui.ammo.catalog` or `ui.ammo.context`; they do not hold tool previews,
+brush families or the rest of the UI. The backpack reader checks `InventorySetup`'s reflected size and fields
+before reading its local copy. A missing or changed layout is unreadable, never proof that an item is absent;
+synthetic picks are refused and `kiln.log` names the missing layout. No API changes.
+
 `kiln.ui.ammo` is a **new v1 table** (`native/core/abi/services/kiln_ui_ammo.h`, 32 bytes), served by kiln-tools on its
 existing checked list-builder chain, client only. Managed: `Ui.AmmoList` (Kiln.Ui), page
 [../ui.md](../ui.md#the-huds-ammunition-and-spell-lists-020-dev306). Capabilities `ui.ammo.list` and `ui.ammo.pick`

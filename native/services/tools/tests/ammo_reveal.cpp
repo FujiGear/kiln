@@ -43,11 +43,11 @@ static KilnResult KILN_CALL fake_symbol(KilnStr name,uintptr_t* out) {
     const auto i=symbols.find(std::string(name.ptr,name.len));if(i==symbols.end())return KILN_ERR_NOT_FOUND;*out=i->second;return KILN_OK;
 }
 static KilnResult KILN_CALL fake_constant(KilnStr name,int64_t* out) {
-    const auto i=constants.find(std::string(name.ptr,name.len));if(i==constants.end())return KILN_ERR_NOT_FOUND;*out=i->second;return KILN_OK;
+    const auto i=constants.find(std::string(name.ptr,name.len));if(i==constants.end())return catalog_fixture_constant(name,out);*out=i->second;return KILN_OK;
 }
 // sigdb's feature ui.ammo.reveal: every link of the chain (the watcher and the list draw too) resolved on this build.
 static bool reveal_feature=true;
-static bool KILN_CALL fake_feature(KilnStr name){return reveal_feature&&std::string(name.ptr,name.len)=="ui.ammo.reveal";}
+static bool KILN_CALL fake_feature(KilnStr name){return catalog_fixture_feature(name)||(reveal_feature&&std::string(name.ptr,name.len)=="ui.ammo.reveal");}
 // The image's bytes before each return site: E8 rel32 to the pick, unless a case says otherwise.
 static uintptr_t call_target=kPick;
 static uint8_t call_opcode=0xe8;

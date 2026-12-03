@@ -182,25 +182,26 @@ void KILN_CALL report_post(const KilnTickInfo*,void*) {
 // The exact ItemRegistry lookup at Ce94470 uses map+0x38; Ce86770 gives these map field offsets. Copy only
 // validated ammunition identities/categories, never a borrowed ItemInfo pointer. Refresh on each new client session.
 bool copy_catalog(void* access,uint32_t session) {
+    AmmoCatalogLayout fields{};if(!ammo_catalog_layout(api,fields))return false;
     if(catalog_session==session)return true;
     const uint8_t* registry=nullptr;
-    if(!access||!read(registry,static_cast<const uint8_t*>(access)+0x50)||!registry)return false;
-    const auto* map=registry+0x38;uint64_t capacity=0;const uint64_t* occupied=nullptr;const uint32_t* keys=nullptr;const uint8_t* const* values=nullptr;uint32_t count=0;
-    if(!read(capacity,map+0x10)||!capacity||capacity>262144||(capacity&(capacity-1))||!read(count,map+0x54)||count>capacity||
-       !read(occupied,map+8)||!read(keys,map+0x28)||!read(values,map+0x40)||!occupied||!keys||!values)return false;
+    if(!access||!read(registry,static_cast<const uint8_t*>(access)+fields.registry)||!registry)return false;
+    const auto* map=registry+fields.map;uint64_t capacity=0;const uint64_t* occupied=nullptr;const uint32_t* keys=nullptr;const uint8_t* const* values=nullptr;uint32_t count=0;
+    if(!read(capacity,map+fields.capacity)||!capacity||capacity>262144||(capacity&(capacity-1))||!read(count,map+fields.count)||count>capacity||
+       !read(occupied,map+fields.bits)||!read(keys,map+fields.keys)||!read(values,map+fields.values)||!occupied||!keys||!values)return false;
     std::unordered_set<uint32_t> copied[2];uint32_t seen=0;
     for(uint64_t word=0;word<(capacity+63)/64;++word) {
         uint64_t bits=0;if(!read(bits,occupied+word))return false;
         for(unsigned bit=0;bit<64&&word*64+bit<capacity;++bit)if(bits&(uint64_t(1)<<bit)) {
             const auto at=word*64+bit;uint32_t key=0,id=0;const uint8_t* info=nullptr;uint8_t category=0,subtype=0;
-            if(!read(key,keys+at)||!key||!read(info,values+at)||!info||!read(id,info)||id!=key||!read(category,info+0xcc)||!read(subtype,info+0xcd))return false;
-            ++seen;if(category==8&&(subtype==1||subtype==2))copied[subtype-1].insert(key);
+            if(!read(key,keys+at)||!key||!read(info,values+at)||!info||!read(id,info)||id!=key||!read(category,info+fields.category)||!read(subtype,info+fields.subtype))return false;
+            ++seen;if(category==fields.ammo&&(subtype==fields.first||subtype==fields.second))copied[subtype==fields.first?0:1].insert(key);
         }
     }
     uint64_t again=0;uint32_t count_again=0;const uint64_t* occupied_again=nullptr;const uint32_t* keys_again=nullptr;const uint8_t* const* values_again=nullptr;
-    if(seen!=count||!read(again,map+0x10)||again!=capacity||!read(count_again,map+0x54)||count_again!=count||
-       !read(occupied_again,map+8)||occupied_again!=occupied||!read(keys_again,map+0x28)||keys_again!=keys||
-       !read(values_again,map+0x40)||values_again!=values)return false;
+    if(seen!=count||!read(again,map+fields.capacity)||again!=capacity||!read(count_again,map+fields.count)||count_again!=count||
+       !read(occupied_again,map+fields.bits)||occupied_again!=occupied||!read(keys_again,map+fields.keys)||keys_again!=keys||
+       !read(values_again,map+fields.values)||values_again!=values)return false;
     catalog[0]=std::move(copied[0]);catalog[1]=std::move(copied[1]);catalog_session=session;return true;
 }
 Frame::Frame(SelectorGroup* groups,void*,uint8_t only) {
@@ -260,7 +261,8 @@ void after(Frame& frame,SelectorGroup* groups,void* access) try {
     if(!available()||!groups||!access)return;
     KilnClientState before{};if(!state(before))return;
     const uint32_t* info=nullptr;uint32_t held=0;
-    if(!read(info,static_cast<const uint8_t*>(access)+0x78)||(info&&!read(held,info)))return;
+    int64_t held_info=0;if(!ammo_held_info_offset(api,held_info))return;
+    if(!read(info,static_cast<const uint8_t*>(access)+held_info)||(info&&!read(held,info)))return;
     std::lock_guard lock(mutex);
     if(catalog_session&&catalog_session!=before.client_session)clear_session();
     const bool known=copy_catalog(access,before.client_session);
@@ -357,18 +359,25 @@ bool component(uint32_t entity,uint32_t hash,void* out,uint32_t size) {
 void backpack(uint32_t actor,const uint32_t* items,uint32_t n,int8_t* held) {
     if(backpack_probe){for(uint32_t k=0;k<n;++k){const int r=backpack_probe(actor,items[k]);held[k]=int8_t(r>0?1:r==0?0:-1);}return;}
     std::fill_n(held,n,int8_t(-1));
-    struct Setup {uint32_t ids[16];uint8_t categories[16],flags,total,available,initialized;};
-    static_assert(sizeof(Setup)==84);
+    AmmoInventoryLayout fields{};
+    if(!ammo_inventory_layout(api,fields)) {
+        static std::atomic<bool> reported{};
+        if(!reported.exchange(true)&&api&&api->log) {
+            constexpr char reason[]="ui.ammo: backpack reader unavailable: InventorySetup size/fields or InventoryCategory names do not match this game build";
+            api->log(parent_owner,KILN_LOG_WARN,{reason,sizeof reason-1});
+        }
+        return; // Unreadable, never proof that a synthetic pick has no backpack stack.
+    }
     std::array<uint32_t,64> todo{},seen{};uint32_t used=1,visited=0;todo[0]=actor;
     std::array<bool,KUA_CAPACITY> found{};if(n>found.size())return;
     while(used) {
         const auto entity=todo[--used];
         for(uint32_t i=0;i<visited;++i)if(seen[i]==entity)return;
         if(visited==seen.size())return;seen[visited++]=entity;
-        Setup setup{},again{};if(!component(entity,0xc24df82au,&setup,sizeof setup)||!setup.initialized)return;
+        AmmoInventorySetup setup{},again{};if(!component(entity,0xc24df82au,&setup,sizeof setup)||!setup.initialized)return;
         for(unsigned i=0;i<16&&setup.ids[i];++i) {
-            if(setup.categories[i]==5) {if(used==todo.size())return;todo[used++]=setup.ids[i];}
-            else if(setup.categories[i]==4) {
+            if(setup.categories[i]==fields.virtual_category) {if(used==todo.size())return;todo[used++]=setup.ids[i];}
+            else if(setup.categories[i]==fields.generic) {
                 uint32_t stacks[24]{};if(!component(setup.ids[i],0xb19528a9u,stacks,sizeof stacks))return;
                 for(unsigned s=0;s<8;++s)if(stacks[s*3+1])for(uint32_t k=0;k<n;++k)if(stacks[s*3]==items[k])found[k]=true;
             }

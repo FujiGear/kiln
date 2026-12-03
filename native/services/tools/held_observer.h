@@ -2,6 +2,7 @@
 // gate: binder tools (kiln.tools: tool strokes counted per family owner as the Gate's event:ToolAction, lock-free; families reach it through one path, G13's kiln:toolFamilies feeds it)
 #pragma once
 #include "held_state.h"
+#include "component_layout.h"
 #include "kiln_api.h"
 #include "services/kiln_client.h"
 #include <atomic>
@@ -29,7 +30,7 @@ class HeldObserver final {
     std::atomic<KilnOwner> owner_{};
     std::atomic<std::shared_ptr<const Sample>> sample_;
     const KilnApi* api_{};const KilnClientApi* client_{};HeldGetComponent get_{};
-    KilnHandle tick_{},world_{};
+    KilnHandle tick_{},world_{};size_t actionbar_offset_{};
     static bool live(const KilnClientState& state) {
         return state.side==KILN_SIDE_CLIENT&&state.session!=KILN_SESSION_NONE&&state.local_player&&state.client_session&&
             (state.flags&KILN_CLIENT_LOCAL_PLAYER)&&(state.flags&KILN_CLIENT_LIFECYCLE);
@@ -52,7 +53,7 @@ class HeldObserver final {
                 Source(HeldGetComponent function,uintptr_t value):get(function),world(value){}
                 bool snapshot(uint32_t entity,uint32_t hash,void* out,size_t size) override {return copy_held_component(get,world,entity,hash,out,size);}
             } source(get_,world);
-            const auto item=read_held_item(source,before.local_player);
+            const auto item=read_held_item(source,before.local_player,actionbar_offset_);
             KilnClientState after{};after.size=sizeof after;
             if(client_->state(&after)!=KILN_OK||!same(before,after)||client_->client_world()!=world||owner_.load(std::memory_order_acquire)!=owner){sample_.store({});return;}
             sample_.store(std::make_shared<const Sample>(Sample{owner,after.generation,after.client_session,after.local_player,item,after.client_steps}),std::memory_order_release);
@@ -63,6 +64,13 @@ public:
         if(!api||!owner||!api->service||!api->symbol||!api->subscribe_world||!api->unsubscribe)return false;
         const auto* client=static_cast<const KilnClientApi*>(api->service({KILN_CLIENT_SERVICE,sizeof(KILN_CLIENT_SERVICE)-1},KILN_CLIENT_VERSION));
         if(!client||client->header.size<offsetof(KilnClientApi,client_world)+sizeof(client->client_world)||!client->state||!client->subscribe_tick||!client->unsubscribe||!client->on_client_thread||!client->client_world)return false;
+        if(!held_actionbar_offset(api,sizeof(HeldSelection),actionbar_offset_)) {
+            if(api->log) {
+                constexpr char reason[]="tools: held-item observer unavailable: SlotSelection.actionbarSlotSelection/index layout is missing or outside the copied component";
+                api->log(owner,KILN_LOG_WARN,{reason,sizeof reason-1});
+            }
+            return false;
+        }
         uintptr_t get=0;if(api->symbol({"GetComponent",12},&get)!=KILN_OK||!get)return false;
         KilnClientState state{};state.size=sizeof state;
         if(client->state(&state)!=KILN_OK||state.side!=KILN_SIDE_CLIENT||!(state.flags&KILN_CLIENT_LIFECYCLE))return false;

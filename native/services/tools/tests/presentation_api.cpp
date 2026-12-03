@@ -12,6 +12,7 @@ static void selector(SelectorGroup* groups,void* access,uint8_t current_only) {
 }
 #include <cstdlib>
 #include <iostream>
+#include "catalog_fixture.h"
 static unsigned checks;
 #define CHECK(x) do {++checks;if(!(x)){std::cerr<<__LINE__<<": " #x "\n";std::exit(1);}}while(false)
 static bool bind_ok=true;
@@ -80,7 +81,7 @@ static KilnToolFamilyDef definition(uint8_t last=1) {
 int main() {
     fake_hooks.header={sizeof(fake_hooks),KILN_HOOKS_VERSION};fake_hooks.raw_detour=&raw;fake_hooks.revoke=&revoke;fake_hooks.revoke_owner=&revoke_owner;
     KilnApi fake{};fake.size=sizeof fake;fake.abi_version=KILN_ABI_VERSION;fake.service=&service;fake.subscribe_tick=&tick;fake.unsubscribe=&unsubscribe;fake.owner_revoke=&owner_revoke;
-    api=&fake;hooks=&fake_hooks;child=88;retiring=99;
+    fake.constant=&catalog_fixture_constant;fake.feature=&catalog_fixture_feature;api=&fake;hooks=&fake_hooks;child=88;retiring=99;
     CHECK(identity_hook.install(&fake,child,1,reinterpret_cast<void*>(&identity),"test identity"));
     for(uint32_t i=0;i<KILN_TOOL_HOOK_COUNT;++i)kiln_tools_report_hook(i,1);
     auto first=definition();CHECK(first.tool==3205570361u);
@@ -139,7 +140,7 @@ int main() {
     reported_side=KILN_SIDE_CLIENT;reported_hooks=false;
     CHECK(kiln_tools_presentation_status(&status)==KILN_OK&&status.reason==KILN_CAP_REASON_POLICY);
     reported_hooks=true;report_caps();fake_caps.report=nullptr;
-    api=&fake;hooks=&fake_hooks;child=88;retiring=99;
+    fake.constant=&catalog_fixture_constant;fake.feature=&catalog_fixture_feature;api=&fake;hooks=&fake_hooks;child=88;retiring=99;
     for(uint32_t i=0;i<KILN_TOOL_HOOK_COUNT;++i)kiln_tools_report_hook(i,1);
     auto racing=definition();teardown_on_lease=true;
     CHECK(kiln_tools_define_family(7,&racing,&one)==KILN_ERR_UNAVAILABLE&&one==0);

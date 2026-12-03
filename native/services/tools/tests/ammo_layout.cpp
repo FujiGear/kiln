@@ -7,12 +7,12 @@
 static bool qualified=true;
 static std::map<std::string,int64_t> measured;
 static bool KILN_CALL measured_feature(KilnStr name) {
-    return qualified&&(std::string(name.ptr,name.len)=="qualified/ui.ammo.list"||
-                       std::string(name.ptr,name.len)=="qualified/ui.ammo.pick");
+    return catalog_fixture_feature(name)||(qualified&&(std::string(name.ptr,name.len)=="qualified/ui.ammo.list"||
+                       std::string(name.ptr,name.len)=="qualified/ui.ammo.pick"));
 }
 static KilnResult KILN_CALL measured_constant(KilnStr name,int64_t* out) {
     const auto i=measured.find(std::string(name.ptr,name.len));
-    if(i==measured.end())return KILN_ERR_NOT_FOUND;*out=i->second;return KILN_OK;
+    if(i==measured.end())return catalog_fixture_constant(name,out);*out=i->second;return KILN_OK;
 }
 static uint32_t layout_generation=7,layout_player=123;
 static KilnResult KILN_CALL layout_state(KilnClientState* out) {

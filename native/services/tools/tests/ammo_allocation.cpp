@@ -18,6 +18,7 @@ static KilnResult KILN_CALL allocation_state(KilnClientState* out) {
     out->generation=7;out->client_session=9;out->local_player=123;return KILN_OK;
 }
 int main() {
+    KilnApi host{};host.constant=&catalog_fixture_constant;host.feature=&catalog_fixture_feature;api=&host;
     KilnClientApi local_client{};local_client.state=&allocation_state;
     ammo::client=&local_client;ammo::ready.store(true);ammo::catalog_session=9;ammo::catalog[0]={555};ammo::catalog[1]={555};
     SelectorGroup groups[7]{};
