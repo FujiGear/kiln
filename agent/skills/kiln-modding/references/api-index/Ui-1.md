@@ -107,6 +107,44 @@ enum: NpcCrafting, StationCrafting, StorageChest `0.2.36`, Factory `0.2.36`, Fla
 ## EntityScreenRefusal `0.2.35` — Why the game did not show the screen (`EntityScreenOpenResult.Refusal`).
 enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`
 
+## GameCompassGlyph `upcoming` — A compass mark's shape (`GameCompassMark.Glyph`).
+enum: Star, Diamond, Dot
+
+## GameCompassMark `upcoming` — A mark of a mod on the game's own compass (`GameCompass`).
+- `GameCompassMark(WorldPosition position)` — A mark at this world position.
+- `Color { get; init; } -> Color` — The mark's colour (the game's star art is tinted with it).
+- `DisplayName { get; } -> string` — `GameCompassMark.Label`, or "Compass mark"; never null.
+- `Glyph { get; init; } -> GameCompassGlyph` — The mark's shape where `GameCompassMark.Image` is null.
+- `Image { get; init; } -> UiImage?` — A picture of your own instead of `GameCompassMark.Glyph` (tinted with `GameCompassMark.Color`).
+- `Label { get; init; } -> string?` — What the mark is, for Kiln's tools and logs (not drawn).
+- `MaxDistance { get; init; } -> float` — Only within this many metres of the camera's pivot; 0 (the default): at any distance.
+- `Position { get; } -> WorldPosition` — Where the mark points to: its bearing from the camera's pivot (the character in third person).
+- `Size { get; init; } -> float` — The mark's size in the game's UI units (a pixel of a 1920x1080 screen; it scales with the game's UI).
+
+## GameCompassPlace `upcoming` — Where a world position sits on the game's compass this frame (`GameCompass.TryPlace`).
+- `GameCompassPlace()`
+- `GameCompassPlace(Vector2 Center, float Bearing, float PixelsPerUnit)`
+- `Bearing { get; init; } -> float` — Radians from the view's heading: negative left, positive right.
+- `Center { get; init; } -> Vector2` — The point on the compass in screen pixels.
+- `PixelsPerUnit { get; init; } -> float` — Screen pixels per game UI unit this frame (multiply a size in UI units by it).
+
+## GameHint `upcoming` — One entry of a mod in the game's key-hint bar (`GameHints`): a key cap or controller glyph and a label, drawn by the game like its own entries.
+- `GameHint(UiText label)` — An entry with this label.
+- `Binding { get; init; } -> KeyBinding?` — A key binding whose key the entry shows, followed as the player rebinds it: its key goes to the keyboard half, or to...
+- `DisplayName { get; } -> string` — The label in the game's language now; never null.
+- `Key { get; init; } -> KeyChord` — The keyboard key or mouse button the game draws while the player uses the keyboard and mouse: a key with Ctrl, Shift...
+- `Label { get; } -> UiText` — The text beside the glyph: literal (not a localization key), one per game language if you like (`UiText.Of`).
+- `Order { get; init; } -> int` — Kiln's entries are ordered by this (lower first, then in the order they were set).
+- `Pad { get; init; } -> KeyChord` — The controller button the game draws while the player uses a controller ("Pad:A", "Pad:LB+X": at most three held...
+- `Screens { get; init; } -> IReadOnlyList<HudScreen>?` — The game's screens the entry shows on (`GameScreen.Hud`); null or empty: every screen with a hint bar.
+- `When { get; init; } -> Func<GameScreen, bool>?` — Shows the entry only while this answers true (called on the game's UI thread once a UI frame while the screen...
+
+## GameHudResult `upcoming` — The answer of `GameHints.Set` and `GameCompass.Set`.
+- `GameHudResult()`
+- `GameHudResult(bool Ok, string Reason)`
+- `Ok { get; init; } -> bool` — The entry or mark is kept (it shows where its conditions hold).
+- `Reason { get; init; } -> string` — Why not, in plain words; empty when `Ok`.
+
 ## GameLanguage — The game's text language (keen::LanguageId, from the game's reflection; docs/re/content.md 8.1).
 - `static Current { get; } -> string` — "de-de", "en-us", ...; "en-us" when unknown (dedicated server, the game's source strings, an older build).
 - `static KeyOf(uint languageId) -> string` — The key of a keen::LanguageId value.
@@ -439,15 +477,3 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Handlers { get; init; } -> int` — How many `RenderFrameEvent` handlers are subscribed.
 - `LastFrameMs { get; init; } -> double` — The time all handlers took in the last frame, in milliseconds.
 - `MaxFrameMs { get; init; } -> double` — The longest time all handlers took in one frame, in milliseconds.
-
-## ScreenChangedEvent — Posted on Kiln's event bus when the game screen changes (Forge: ScreenEvent.Opening / Closing).
-- `ScreenChangedEvent(GameScreen previous, GameScreen current)`
-- `Current { get; } -> GameScreen` — The screen after the change.
-- `KindChanged { get; } -> bool` — The kind opened (`ScreenChangedEvent.Current`.Kind) when it differs from the previous one.
-- `Previous { get; } -> GameScreen` — The screen before the change.
-
-## ScreenKind — What kind of screen the player looks at (a summary of `GameUiState` and `HudScreen`).
-enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal, Character, Crafting, SkillTree, Storage, Dialog, Chat, Other
-
-## SlotButton `0.2.12` — A mouse button on a slot.
-enum: Left, Right, Pad `0.2.14`
