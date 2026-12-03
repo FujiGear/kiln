@@ -11,6 +11,7 @@
 // proven; a page that turns PAGE_NOACCESS or decommitted between the write and its readback leaves the write uncertain
 // and latched, a PAGE_GUARD one faults once and the rollback is proven; a guard page under the first read refuses before any write; a simulated frame holding
 // the Scene word is busy; a faulting event subscriber is contained by SEH. And the hold's time with real memory.
+#include "transform_fixture.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -166,6 +167,7 @@ std::uintptr_t image_base() { return g_image.load(); }
 }  // namespace kiln::engine::mem
 
 int main() {
+    transform_fixture();
     const kiln::engine::Profile* server = nullptr;
     for (const auto& p : kiln::engine::generated::kProfiles)
         if (p.layout.dedicated_server) server = &p;

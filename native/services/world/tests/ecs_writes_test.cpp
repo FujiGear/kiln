@@ -12,6 +12,7 @@
 // another thread while the callback runs), owner retirement. Racing writers against a simulated frame and a drain under
 // ThreadSanitizer. The policy's plain-bytes rule over
 // sigdb's reflection of both exact builds, and the hold time of the largest writable component of each.
+#include "transform_fixture.h"
 #include <algorithm>
 #include <cstdlib>
 #include <new>
@@ -1556,6 +1557,7 @@ void sigdb_policy(const std::string& dir) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    transform_fixture();
     g_caps.header = {sizeof g_caps, KILN_CAPS_VERSION};
     g_caps.report = &cap_report;
     kw::ecs::writes::g_hold_test_point = &on_hold_point;
