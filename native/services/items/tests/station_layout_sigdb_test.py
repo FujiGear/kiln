@@ -21,14 +21,16 @@ EXPECTED = {
     'items/recipe.station_npcs': 0x18, 'items/recipe.station_has_npcs': 0x1a,
     'stations/stack.item': 0x10, 'stations/stack.count': 0x14, 'stations/stack.size': 24,
 }
+PLAYER_READERS = {'crafting.sources', 'items.lock_sources', 'crafting.respec_sources', 'crafting.build_sources'}
 # These anchors supply service-local layouts, never broad transaction/primitive feature dependencies.
 LOCAL = {
     '@stations/InventoryTxInit.stock': ('stations/tx.bases', set()),
     'stations/InventoryTxInitPosition': ('stations/tx.position', set()),
     '@stations/InventoryTxInit.mode': ('stations/tx.mode', set()),
     '@stations/InventoryTxInit.network_fuel': ('stations/setup.network_fuel', set()),
-    '@crafting/BaseStockForPlayer.players': ('crafting/bases.players', {'crafting.sources', 'items.lock_sources', 'crafting.respec_sources'}),
-    '@crafting/PlayerPermissions.fields': ('crafting/player.permissions', {'crafting.sources', 'items.lock_sources', 'crafting.respec_sources'}),
+    # Every reader of the player record: the links themselves and the lock, respec and building payments that check them.
+    '@crafting/BaseStockForPlayer.players': ('crafting/bases.players', PLAYER_READERS),
+    '@crafting/PlayerPermissions.fields': ('crafting/player.permissions', PLAYER_READERS),
     '@items/RecipeApply.requirements': ('items/recipe.workshop', {'items.recipe'}),
     '@items/RecipeRequirements.fields': ('items/recipe.npcs', {'items.recipe'}),
     '@stations/InventoryPay.count': ('stations/stack.count', set()),
@@ -52,8 +54,9 @@ def main():
                 assert 'value' not in doc['constants'].get(name, {}), f'{name} needs code captures, not a fixed fallback'
             checks += 1
         # The complete before/after sigdb_check separately covers every existing feature on every build. The negative
-        # cases use one fully resolving server: a lost capture must not silently stop unrelated features.
-        if exe.parent.name == 'server-27094742':
+        # cases use the newest server and client (both fully resolve these anchors; the client composes its own
+        # lock/respec/build overlays): a lost capture must not silently stop unrelated features.
+        if exe.parent.name in ('server-27094742', 'client-27093864'):
             for probe, (constant, allowed) in LOCAL.items():
                 changed = copy.deepcopy(doc)
                 changed['symbols'][probe]['find'] = [{'pattern': 'DE AD BE EF 11 22 33 44 55 66 77 88'}]

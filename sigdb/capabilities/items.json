@@ -92,16 +92,7 @@
           "literals": [
             "native/services/items/stations.cpp:5103 cursor query material item at [[rsi+0x68]]"
           ],
-          "at": "native/services/items/stations.cpp:5100-5122",
-          "constants": [
-            "stations/tx.bases",
-            "stations/tx.arg4",
-            "stations/tx.position",
-            "stations/tx.mode",
-            "stations/stack.item",
-            "stations/stack.count",
-            "stations/stack.size"
-          ]
+          "at": "native/services/items/stations.cpp:5100-5122"
         },
         {
           "what": "a block placement's payment (ApplyMaterials in the blueprint program) completed from building links through kiln.rules' InventoryPay hook",
@@ -130,7 +121,6 @@
             "stations/stack.size"
           ],
           "literals": [
-            "native/services/items/stations.cpp:833 tx+0x70 second bases word",
             "native/services/items/stations.cpp:575 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
             "native/services/items/engine.cpp:1396 tx accessor words w[1] items, w[2] balancing",
             "native/services/items/engine.cpp:1399 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
@@ -481,7 +471,6 @@
             "stations/stack.size"
           ],
           "literals": [
-            "native/services/items/stations.cpp:833 tx+0x70 second bases word",
             "native/services/items/stations.cpp:575 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
             "native/services/items/engine.cpp:1396 tx accessor words w[1] items, w[2] balancing",
             "native/services/items/engine.cpp:1399 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
@@ -500,14 +489,7 @@
           ],
           "constants": [
             "respec/client.ui.item",
-            "respec/client.ui.cost",
-            "stations/tx.bases",
-            "stations/tx.arg4",
-            "stations/tx.position",
-            "stations/tx.mode",
-            "stations/stack.item",
-            "stations/stack.count",
-            "stations/stack.size"
+            "respec/client.ui.cost"
           ],
           "literals": [
             "native/services/items/stations.cpp:5822 ui cost = ui item + 4",
@@ -644,7 +626,6 @@
             "stations/stack.size"
           ],
           "literals": [
-            "native/services/items/stations.cpp:833 tx+0x70 second bases word",
             "native/services/items/stations.cpp:575 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
             "native/services/items/engine.cpp:1396 tx accessor words w[1] items, w[2] balancing",
             "native/services/items/engine.cpp:1399 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
@@ -666,7 +647,7 @@
         "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:156-205"
       ],
       "confidence": "checked",
-      "note": "The BasicPlayerInfos offsets are compiled in and only checked equal to sigdb constants at resolve (native/services/items/stations.cpp:6235-6200); the transaction words (+0x68/+0x70/+0x80/+0xb1) have no sigdb source."
+      "note": "Since 0.2.0-dev.32.14 the BasicPlayerInfos array, permission byte and session word and the transaction words (bases, arg4, position, stock mode) are captured per build (crafting/bases.players, crafting/player.permissions, players/info.handle, stations/tx.*); the record stride stays fixed (crafting/player.stride, checked == 0xa0). Lost payment-header or cost-stack captures leave craft payments to the game while this row stays on: its registry also serves lock sources and linked fills, which read neither."
     },
     "events.equip": {
       "kind": "sigdb-feature",
@@ -3376,7 +3357,6 @@
             "stations/stack.size"
           ],
           "literals": [
-            "native/services/items/stations.cpp:833 tx+0x70 second bases word",
             "native/services/items/stations.cpp:575 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
             "native/services/items/engine.cpp:1396 tx accessor words w[1] items, w[2] balancing",
             "native/services/items/engine.cpp:1399 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
@@ -3909,7 +3889,6 @@
             "stations/stack.size"
           ],
           "literals": [
-            "native/services/items/stations.cpp:833 tx+0x70 second bases word",
             "native/services/items/stations.cpp:575 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
             "native/services/items/engine.cpp:1396 tx accessor words w[1] items, w[2] balancing",
             "native/services/items/engine.cpp:1399 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
@@ -4083,7 +4062,7 @@
             "native/services/items/stations.cpp:2432 setup block slots 0x08 ctx, 0x10 items, 0x18 balancing, 0x20 attributes",
             "native/services/items/stations.cpp:2436 setup accessor slots 0x28 Setup, 0x30 Inventory, 0x38 SlotSelection, 0x40 ItemState, 0x48 Owner, 0x58 Empty, 0x70 Fuel",
             "native/services/items/stations.cpp:2444 setup events 0xA0 PickupEvent, 0xA8 InventoryFull, 0xC0 knowledge",
-            "native/services/items/stations.cpp:2651 a resolved input stack: 24 bytes, count +0x14 set to 1"
+            "native/services/items/stations.cpp:2692 a resolved input stack copied as 24 bytes (== stations/stack.size, checked at resolve), its stations/stack.count set to 1"
           ],
           "at": "native/services/items/stations.cpp:2427-2450"
         }

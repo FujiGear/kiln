@@ -33,12 +33,17 @@ an `Unavailable` result:
 - A missing fill-setup field disables fills, not crafting payments, control or the client preview.
 - A missing payment-only field leaves that payment to the game without stopping moves, dye payments or preview-only
   readers. Shared captures hold all their actual readers: stock mode is used by payments and previews, and the
-  initializer's position-copy capture supplies both payment-header and fill-setup fields.
+  initializer's position-copy capture supplies both payment-header and fill-setup fields. `stations.craft_sources`,
+  `crafting.build_sources` and `crafting.respec_sources` turn off with the reason; crafts paid from crafting sources are
+  then the game's too, but `crafting.sources` stays on because lock sources and linked fills use the same links and read
+  neither field.
 - A missing preview-mode field preserves the game's preview result without reading the unknown transaction field.
 - A missing resolved-stack field prevents recipe fills, input resolution and cost-list complements. Item-only fills
   remain available; their fill flags omit recipe Add/Exact while retaining Item.
-- Missing player-info captures refuse the linked-source authorization paths. The player-record stride is still a
-  separately pinned, pending layout; this batch does not claim all station layouts are portable.
+- Missing player-info captures refuse the linked-source authorization paths: `crafting.sources`, `items.lock_sources`,
+  `crafting.respec_sources` and `crafting.build_sources` (every one checks a link's player record) turn off on that
+  build. The player-record stride is still a separately pinned, pending layout; this batch does not claim all station
+  layouts are portable.
 
 Capabilities (sigdb features, `server.d/stations.json`, the client's hosted world uses the same file):
 
