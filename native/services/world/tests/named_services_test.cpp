@@ -32,6 +32,7 @@
 #include "gate.h"
 #include "include/kiln_engine_native.h"
 #include "profiles.g.h"
+#include "tests/host/profile_path.h"
 #include "services/kiln_caps.h"
 
 #include "../named_services.h"
@@ -111,6 +112,7 @@ KilnResult KILN_CALL subscribe_tick(KilnOwner, int32_t, KilnTickFn, void*, KilnH
 }
 KilnApi make_api() {
     KilnApi api{};
+    api.path = &kiln_test_profile_path;
     api.size = sizeof api;
     api.abi_version = KILN_ABI_VERSION;
     api.service = &lookup;
@@ -856,7 +858,7 @@ void exact(const Profile& p) {
 }  // namespace
 
 namespace kiln::engine {
-ImageFacts gather_facts(const KilnApi*) { return g_facts; }
+ImageFacts gather_facts(const KilnApi*) { kiln_test_set_profile(g_facts); return g_facts; }
 }  // namespace kiln::engine
 
 int main() {

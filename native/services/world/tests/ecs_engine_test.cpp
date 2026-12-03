@@ -630,7 +630,7 @@ void exact(const Profile& p) {
     g_case = p.id;
     KilnApi api = make_api();
     const KilnEngineNativeApi* native = boot_engine(p, api);
-    check(native && native->layout() == &p.layout, "the real kiln.internal.engine table for the exact profile");
+    check(native && native->profile() && std::string(native->profile()->id) == p.id && native->layout() == &native->profile()->layout, "the real kiln.internal.engine table for the exact profile");
     if (!native) return;
     fake::Engine e(p.layout);
     kiln::engine::mem::test_image = e.image.at();

@@ -443,7 +443,8 @@
       "inputs": {
         "engineProfile": [
           "ownerLayout",
-          "ecsReadLayout"
+          "ecsReadLayout",
+          "ecsWriteLayout"
         ],
         "constants": [
           "world.storage",
@@ -464,10 +465,12 @@
         {
           "what": "on a dedicated server each view takes the engine's thread-registry lock word Shared (CAS increment, then decrement) for its traversal (kiln.internal.engine ecs_view)",
           "literals": [
-            "native/services/engine/profiles.g.h:1255 ecsWriteLayout registryLock (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
             "native/services/engine/memory_win.cpp:55 0x7fffffff (shared-count bound of the lock word)"
           ],
-          "at": "native/services/engine/resolve.cpp:130-140"
+          "at": "native/services/engine/resolve.cpp:130-140",
+          "engineProfile": [
+            "ecsWriteLayout"
+          ]
         }
       ],
       "api": [
@@ -506,10 +509,13 @@
         {
           "what": "compare-exchange of bytes of an untracked plain component of the server world, under the engine's Scene write gate, restored on fault; the component's location comes from the profile's ECS layout, its size must equal kiln.types' reflected size and every reflected field must be plain",
           "literals": [
-            "native/services/engine/profiles.g.h:1255 ecsWriteLayout/ecsReadLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
             "native/services/engine/memory_win.cpp:67 0x80000000 (Scene lock word exclusive value)"
           ],
-          "at": "native/services/world/ecs_write_hold.cpp:127"
+          "at": "native/services/world/ecs_write_hold.cpp:127",
+          "engineProfile": [
+            "ecsReadLayout",
+            "ecsWriteLayout"
+          ]
         }
       ],
       "api": [
@@ -575,10 +581,13 @@
         {
           "what": "a view or snapshot of a named plain-data service is taken inside the engine's write gate: the registry lock word Shared and the Scene lock word Exclusive (CAS) for the hold",
           "literals": [
-            "native/services/engine/profiles.g.h:1255 serviceLayout/ecsWriteLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
             "native/services/engine/memory_win.cpp:67 0x80000000 (Scene lock word exclusive value)"
           ],
-          "at": "native/services/engine/gate.cpp:269-277"
+          "at": "native/services/engine/gate.cpp:269-277",
+          "engineProfile": [
+            "ecsWriteLayout",
+            "serviceLayout"
+          ]
         }
       ],
       "api": [
@@ -616,10 +625,12 @@
         {
           "what": "compare-exchange of a named plain-data service's bytes (a contract of the profile's serviceLayout: key, type hash, size) under the engine's write gate",
           "literals": [
-            "native/services/engine/profiles.g.h:1255 serviceLayout contracts (records offsets, key/type hash/size) (exact-exe ShroudForge profile, sha256-matched; no automatic port)",
             "native/services/engine/memory_win.cpp:67 0x80000000 (Scene lock word exclusive value)"
           ],
-          "at": "native/services/world/named_services.cpp:326-354"
+          "at": "native/services/world/named_services.cpp:326-354",
+          "engineProfile": [
+            "serviceLayout"
+          ]
         }
       ],
       "api": [
