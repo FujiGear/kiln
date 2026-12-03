@@ -101,6 +101,53 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<uint, float, float, byte*, float, uint, int> TextStyled;
     }
 
+    // ---- render textures (v5, 0.2.0-dev.32.13) ----
+    public const uint CaptureRepeat = 1, CaptureReadBack = 2, CaptureStop = 4;
+    public const uint TexturePending = 1, TextureRepeating = 2, TextureCovered = 4, TexturePixels = 8;
+
+    /// <summary>KilnRenderCapture (32 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Capture
+    {
+        public uint Size, Flags;
+        public float X0, Y0, X1, Y1;
+        public uint IntervalMs, Reserved;
+    }
+
+    /// <summary>KilnRenderTextureInfo (176 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TextureInfo
+    {
+        public uint Size, State, Reason, Width, Height, Format, Flags, Refusal;
+        public ulong Captures, Frame;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>KilnRenderTextureStatus (168 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TextureStatus
+    {
+        public uint Size, Available, Live, Pending;
+        public ulong Bytes, Captures, Deferred;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>v5 (0.2.0-dev.32.13): image_quad and the render-texture functions appended at offset 160.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV5
+    {
+        public TableV4 Base;
+        public delegate* unmanaged[Cdecl]<ulong, float*, float*, uint, void> ImageQuad;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, ulong*, int> TextureCreate;
+        public delegate* unmanaged[Cdecl]<ulong, Capture*, int> TextureCapture;
+        public delegate* unmanaged[Cdecl]<ulong, TextureInfo*, int> TextureInfoOf;
+        public delegate* unmanaged[Cdecl]<ulong, ulong*, int> TextureImage;
+        public delegate* unmanaged[Cdecl]<ulong, byte*, nuint, nuint*, int> TextureRead;
+        public delegate* unmanaged[Cdecl]<ulong, int> TextureRelease;
+        public delegate* unmanaged[Cdecl]<ulong, int> TextureClear;
+        public delegate* unmanaged[Cdecl]<TextureStatus*, int> GetTextureStatus;
+    }
+
     // Publish the completed lookup once; another thread must never observe "tried" before the pointer. A new Lazy (tests
     // only) looks again.
     private static Lazy<nint> _tableAddress = new(Lookup);
@@ -137,6 +184,37 @@ internal static unsafe class RenderNative
 
     /// <summary>kiln.render has the styled-text tail (since 0.2.0-dev.32.2).</summary>
     public static bool HasTextStyles => T4 != null;
+
+    /// <summary>The v5 table (image_quad, render textures), or null without its complete, non-null tail.</summary>
+    public static TableV5* T5
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(TableV5) && ((TableV5*)t)->GetTextureStatus != null ? (TableV5*)t : null;
+        }
+    }
+
+    /// <summary>kiln.render has the v5 tail: image_quad and render textures (since 0.2.0-dev.32.13).</summary>
+    public static bool HasImageQuad => T5 != null;
+
+    /// <summary>texture_status, or null without the v5 table or when it fails.</summary>
+    public static TextureStatus? ReadTextureStatus()
+    {
+        var t = T5;
+        if (t == null) return null;
+        TextureStatus s = default;
+        s.Size = (uint)sizeof(TextureStatus);
+        return t->GetTextureStatus(&s) == 0 ? s : null;
+    }
+
+    /// <summary>A NUL-terminated UTF-8 detail of <paramref name="max"/> bytes at most.</summary>
+    public static string Text(byte* p, int max)
+    {
+        var n = 0;
+        while (n < max && p[n] != 0) n++;
+        return System.Text.Encoding.UTF8.GetString(p, n);
+    }
 
     /// <summary>outline_status, or null without the v2 table or when it fails.</summary>
     public static OutlineStatus? ReadOutlineStatus()

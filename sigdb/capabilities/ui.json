@@ -1247,6 +1247,32 @@
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
     },
+    "ui.render_texture": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "api": [
+        "Render.CreateTexture",
+        "RenderTexture.Capture",
+        "kiln_render.h texture_create"
+      ],
+      "evidence": [
+        "native/services/ui/render_texture.cpp:291",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:163"
+      ],
+      "confidence": "checked",
+      "note": "render textures and frame capture (0.2.0-dev.32.13): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
+    },
     "ui.text_styles": {
       "kind": "managed-row",
       "sides": [
@@ -1279,6 +1305,32 @@
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
+    },
+    "ui.world_image": {
+      "kind": "managed-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "managed",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui",
+          "kiln.render"
+        ]
+      },
+      "api": [
+        "WorldDraw.Image",
+        "RenderDraw.ImageQuad",
+        "kiln_render.h image_quad"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Ui/UiCapabilities.cs:166",
+        "native/services/ui/render.cpp:350"
+      ],
+      "confidence": "checked",
+      "note": "images over four-cornered areas in Kiln's overlay (kiln.render v5 image_quad), WorldDraw.Image's planes in the world; the camera is render.camera's row"
     },
     "ui.world_outline": {
       "kind": "sigdb-feature",
