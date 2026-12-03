@@ -60,6 +60,11 @@ std::string g_manifest = "{\"mods\":[],\"errors\":[]}";
 std::unordered_map<std::string, uint32_t> g_names;  // "<mod>:<name>" (lower case) -> knowledge id
 kiln::RawHook g_init_hook;
 const KilnAssetsApi* A = nullptr;
+// The shared tables and templates are the bytes beneath with values changed in place and the new data appended past them
+// (questbuild.cpp: rebuild_knowledge, rebuild_map, compact_knowledge's retained prefix, grow_array, edit_template): they keep
+// the game's layout, so kiln.assets keeps what no layer changed in step with the game's copy, where another mod's writes land
+// (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT, 0.2.0-dev.32.14; the nyss-points skill points per root and well).
+constexpr uint32_t kLayoutOverride = KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT;
 
 // kiln/control/knowledge.fail-build (labs and tests only, never needed in play; read once at the start, loud while
 // present): one kind of whole-build failure without a broken game. Its first word: read (the read throws after every
@@ -837,7 +842,7 @@ qb::bootpack::Backend pack_backend(const qb::GameData& game, kc::bootpack::Call 
         std::memcpy(key.guid, resource.guid.b, 16);
         key.type = resource.type;
         const KilnResult result = A->resource_put(owner, &key, resource.bytes->data(), resource.bytes->size(),
-            resource.is_new ? KILN_ASSET_PUT_NEW : KILN_ASSET_PUT_OVERRIDE);
+            resource.is_new ? KILN_ASSET_PUT_NEW : kLayoutOverride);
         if (result == KILN_OK) return true;
         *why = resource.name + ": kiln.assets refused it (" + std::to_string(result) + ")";
         return false;
@@ -1154,10 +1159,10 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
     for (const auto& [name, g, type, data] : {std::tuple{"GameKnowledgeResource", gk, qb::kTypeKnowledge, &p.res_knowledge},
                                               std::tuple{"JournalRegistryResource", gj, qb::kTypeJournal, &p.res_journal},
                                               std::tuple{"NpcCollection", gn, qb::kTypeNpcs, &p.res_npcs}})
-        if (!put_resource(name, g, type, *data, KILN_ASSET_PUT_OVERRIDE) && whole.empty())
+        if (!put_resource(name, g, type, *data, kLayoutOverride) && whole.empty())
             whole = std::string("kiln.assets refused the built ") + name;
     for (const qb::TemplateOut& t : p.templates)
-        if (!put_resource(t.name.c_str(), t.guid, qb::kTypeTemplate, t.data, t.is_new ? KILN_ASSET_PUT_NEW : KILN_ASSET_PUT_OVERRIDE) && whole.empty())
+        if (!put_resource(t.name.c_str(), t.guid, qb::kTypeTemplate, t.data, t.is_new ? KILN_ASSET_PUT_NEW : kLayoutOverride) && whole.empty())
             whole = "kiln.assets refused the built template " + t.name;
     // a refused part: the shared pack is not served as it was built (every mod's knowledge, journal and NPCs are in it)
     if (!whole.empty()) whole_stop(stop, whole, built(manifest_mods));

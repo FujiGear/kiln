@@ -526,7 +526,7 @@ void rebuild_locked(const char* why) {
         g_served = false;
         g_built.clear();
     } else {
-        const KilnResult r = A ? A->resource_put(g_owner, &key, b.bytes.data(), b.bytes.size(), KILN_ASSET_PUT_OVERRIDE)
+        const KilnResult r = A ? A->resource_put(g_owner, &key, b.bytes.data(), b.bytes.size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT)
                                : KILN_ERR_UNAVAILABLE;
         if (r != KILN_OK) {
             SW("kiln.assets refused the expanded skill tree (%d): the game's tree stays as it is", r);

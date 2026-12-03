@@ -169,6 +169,7 @@ fs::path t_root;
 bool t_client = false, t_symbol = true, t_hook_ok = true, t_assets = true, t_game_knowledge = true, t_service_up = false;
 KilnResult t_put = KILN_OK, t_put_templates = KILN_OK;
 std::vector<std::string> t_puts;
+std::vector<uint32_t> t_put_flags;  // each put's flags, in t_puts' order
 std::vector<std::string> t_faults;  // activation_fault(mod)
 const void* t_plan = nullptr;       // what kiln.boot published for "knowledge"
 KilnTickFn t_post = nullptr;        // a server world Post subscription
@@ -212,9 +213,9 @@ KilnResult KILN_CALL a_data(const KilnAssetKey* k, const void** p, size_t* n) {
     *n = sizeof t_res;
     return KILN_OK;
 }
-KilnResult KILN_CALL a_put(KilnOwner, const KilnAssetKey* k, const void*, size_t, uint32_t) {
+KilnResult KILN_CALL a_put(KilnOwner, const KilnAssetKey* k, const void*, size_t, uint32_t flags) {
     const KilnResult r = k->type == kiln::qb::kTypeTemplate ? t_put_templates : t_put;
-    if (r == KILN_OK) t_puts.push_back(std::to_string(k->type));
+    if (r == KILN_OK) t_puts.push_back(std::to_string(k->type)), t_put_flags.push_back(flags);
     return r;
 }
 KilnResult KILN_CALL a_list(uint32_t, KilnAssetKey*, size_t, size_t* n) {
@@ -320,7 +321,7 @@ void start(const char* name) {
     fs::create_directories(t_root / "mods");
     t_client = false, t_symbol = true, t_hook_ok = true, t_assets = true, t_game_knowledge = true, t_service_up = false;
     t_put = KILN_OK, t_put_templates = KILN_OK;
-    t_puts.clear(), t_faults.clear(), t_stops.clear(), t_order.clear(), t_log.clear();
+    t_puts.clear(), t_put_flags.clear(), t_faults.clear(), t_stops.clear(), t_order.clear(), t_log.clear();
     t_plan = nullptr, t_post = nullptr, t_post_user = nullptr, t_boot = false, t_prepare = nullptr;
     kiln::qb::t_fake = kiln::qb::Fake::Ok;
     kiln::qb::t_compiles = 0;
@@ -365,6 +366,10 @@ void served_and_single_mod_errors() {
     boot_and_resource_init();
     CHECK(t_stops.empty());
     CHECK(t_puts.size() == 2);  // GameKnowledgeResource and NpcCollection
+    // served-knowledge-writes: the shared tables keep the game's layout, so kiln.assets keeps them in step with the game's
+    // copy, where another mod's writes land (UTL's skill points per root and well)
+    CHECK(t_put_flags.size() == 2 && t_put_flags[0] == (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT) &&
+          t_put_flags[1] == (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT));
     CHECK(logged("native: 1 mod(s):"));
 
     start("one mod's own errors: it is left out, the good one is served, the start goes on");

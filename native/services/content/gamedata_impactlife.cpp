@@ -81,7 +81,7 @@ void KILN_CALL apply_life(void*) {
             LOGW("gamedata: impacts: %s left as it is: %s%s%s", t.name, impactlife::verdict_text(v), why.empty() ? "" : ": ", why.c_str());
             continue;
         }
-        if (const KilnResult rc = A->resource_put(g_owner, &key, copy.data(), copy.size(), KILN_ASSET_PUT_OVERRIDE); rc != KILN_OK) {
+        if (const KilnResult rc = A->resource_put(g_owner, &key, copy.data(), copy.size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT); rc != KILN_OK) {
             ++skipped;
             LOGW("gamedata: impacts: %s left as it is: kiln.assets refused the copy (%d)", t.name, static_cast<int>(rc));
             continue;
