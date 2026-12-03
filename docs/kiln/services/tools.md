@@ -103,8 +103,8 @@ Since 0.2.0-dev.32.14 its actionbar index is read by the reflected names
 `keen::ecs::SlotSelection.actionbarSlotSelection` and `keen::ActionbarSlotSelection.index`. A missing field,
 wrong width or field outside the copied component refuses the held-tool observer, with a log reason; there is no
 old-offset fallback. As with any other observer refusal, the selector and brush-frame hooks that need it then stay
-off on client 26430625, the build where Kiln starts the observer (`tools.material_picker`, `tools.brush_families`,
-`ui.ammo.list`, `ui.ammo.pick`). Hook-site register and stack contracts are unchanged.
+off on the client build where Kiln starts the observer, today 26430625 (`tools.material_picker`,
+`tools.brush_families`, `ui.ammo.list`, `ui.ammo.pick`). Hook-site register and stack contracts are unchanged.
 Admission also checks the current selector call's resolved held item with guarded reads: a switch to a vanilla item
 within that step, a missing pointer, a failed read or a root mismatch leaves every group untouched. It filters only
 terrain group2, leaving all six other categories unchanged. The qualified preview uses each call's explicit item,
