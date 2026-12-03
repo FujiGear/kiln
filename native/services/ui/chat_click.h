@@ -12,17 +12,25 @@
 //     Any other caller: the frame is not as the build says (clicks go off).
 //  2. After the UI frame, each recorded node's laid-out rectangle (ui/UiNodeRect, UI units) becomes overlay pixels with
 //     the UI system's viewport and pixels per unit, as the chat field's own rectangle does (chat_input_probe.cpp).
-//  3. The invariants, per chat (HUD, Social), over every line it drew this frame, oldest first (the game's draw order):
-//     every rectangle finite and on the screen; stacked top to bottom without overlap; the first line's height (one text
-//     line) plausible next to the chat field's; when the chat field is known: every line above it and starting inside its
-//     horizontal span. A line that has no layout yet (its first frame: zero size) is left out, not a violation. A line
-//     taller than kMaxTextLines text lines is left out of the clickable set (a very long wrapped line), not a violation.
-//     Any violation turns that chat's clicks off for the rest of the game, with one kiln.log line (DESIGN 4.2: the
-//     node rectangles are not usable on this build).
-//  4. Published: the Kiln lines of the chats that take the mouse now (the HUD chat while its field has typing focus; the
-//     Social tab's chat while it draws lines), at most KILN_UI_CHAT_RECTS_MAX. The game culls lines outside its log's
-//     visible area before LineRender (HudChatWindow reads each line's previous rectangle first), so a scrolled log
-//     records only the lines it shows.
+//  3. The checks, per chat (HUD, Social), over every line it drew this frame, oldest first (the game's draw order),
+//     each frame anew (nothing here turns a chat's clicks off for longer than the frame):
+//     - whether the rectangles describe this chat's lines at all: every rectangle a number with no negative size,
+//       no wider than the viewport, stacked top to bottom without overlap, one text line (the shortest laid-out line)
+//       plausible next to the chat field's height, and, when the field is known, every line starting inside its horizontal
+//       span. A frame that breaks one takes no clicks in that chat (chat_click.cpp logs it, a few times per game); the next
+//       frame is checked again.
+//     - where each line can be seen: the game draws lines that are not in its log's visible area (HudChatWindow draws a
+//       line whose container's previous rectangle meets the visible area, and every line with no layout yet whatever its
+//       place: 0xcf58bc-0xcf5919 on 27063612), so a burst of new lines (a /help page) or a scrolled log puts drawn lines
+//       above the log, off the screen, or below the chat field. Such a line is normal: it is clipped to the screen and to
+//       the space above and horizontally bounded by the chat field, and a line with nothing left is not clickable.
+//     A line that has no layout yet (zero size) or whose rectangle cannot be read is left out. A line taller than
+//     kMaxTextLines text lines or the viewport is left out of the clickable set (a very long wrapped line).
+//  4. Published: the visible part of each clickable Kiln line of the chats that take the mouse now (the HUD chat while its
+//     field has typing focus; the Social tab's chat while it draws lines), at most KILN_UI_CHAT_RECTS_MAX.
+//     Out of the log's visible area but on the screen, a line drawn in the frame a burst arrives is clickable for that
+//     frame; the game culls it from the next one. A line half scrolled out of the log keeps its hidden half clickable
+//     (the log's own clip rectangle is not read).
 #pragma once
 #include <cmath>
 #include <cstddef>
@@ -41,7 +49,8 @@ enum Surface : uint8_t { kNoSurface = 0, kHud = 1, kSocial = 2 };
 // Kiln's own limits, not game values.
 inline constexpr size_t kMaxSeen = 96;          // lines recorded per UI frame (HUD 16 + Social 64 + margin)
 inline constexpr size_t kMaxPublished = 32;     // KILN_UI_CHAT_RECTS_MAX
-inline constexpr float kMaxTextLines = 6.0f;    // a clickable line is at most this many text lines tall
+inline constexpr float kMaxTextLines = 12.0f;   // a clickable line is at most this many text lines tall (a /help
+                                                // line: name and a 200-character description, at any UI scale)
 inline constexpr float kEdgePx = 4.0f;          // slack at the screen's and the field's edges
 inline constexpr float kMinFieldRatio = 0.2f;   // one text line against the chat field's height: plausible range
 inline constexpr float kMaxFieldRatio = 2.0f;
@@ -138,7 +147,8 @@ struct Line {
     uint32_t id = 0;
     bool kiln = false;
     bool laid_out = false;   // a non-empty rectangle
-    bool clickable = false;  // set by check(): laid out and not taller than kMaxTextLines text lines
+    bool clickable = false;  // set by check(): laid out, partly in sight and not taller than kMaxTextLines text lines
+    Rect shown;              // set by check(): r clipped to the screen and the field's bounds (the clickable area)
 };
 
 struct Verdict {
@@ -146,20 +156,28 @@ struct Verdict {
     const char* why = nullptr;  // a violation: what was wrong (for kiln.log; no text, no address)
 };
 
-// The invariants over one surface's lines, oldest first (header comment, 3). Marks the clickable lines.
+// The part of `r` inside [x0, x1) x [y0, y1); zero size when nothing is.
+inline Rect clip(const Rect& r, float x0, float y0, float x1, float y1) {
+    const float l = std::fmax(r.x, x0), t = std::fmax(r.y, y0), rr = std::fmin(r.x + r.w, x1), b = std::fmin(r.y + r.h, y1);
+    return rr > l && b > t ? Rect{l, t, rr - l, b - t} : Rect{};
+}
+
+// The checks over one surface's lines, oldest first, for this frame (header comment, 3). Marks the clickable lines and
+// their visible parts. Not ok: this frame's rectangles do not describe the chat's lines; nothing of it is clickable.
 inline Verdict check(Line* lines, size_t n, const Metrics& m, const Field& field) {
     auto fail = [](const char* why) { return Verdict{false, why}; };
     float ref = 0;  // one text line: the shortest laid-out line
     for (size_t i = 0; i < n; ++i) {
         Line& l = lines[i];
         l.clickable = false;
+        l.shown = Rect{};
         if (!finite(l.r)) return fail("a line's rectangle is not a number");
         if (l.r.w < 0 || l.r.h < 0) return fail("a line's rectangle has a negative size");
         l.laid_out = l.r.w > 0 && l.r.h > 0;
         if (!l.laid_out) continue;
-        if (l.r.x < m.vx - kEdgePx || l.r.y < m.vy - kEdgePx || l.r.x + l.r.w > m.vx + m.vw + kEdgePx ||
-            l.r.y + l.r.h > m.vy + m.vh + kEdgePx)
-            return fail("a line lies off the screen");
+        // Position can be off-screen during scrolling or a burst; width cannot exceed the viewport. Keep this
+        // independent layout check before clipping, even for Social without a focused field.
+        if (l.r.w > m.vw + kEdgePx) return fail("a line is wider than the viewport");
         if (ref == 0 || l.r.h < ref) ref = l.r.h;
     }
     if (ref == 0) return Verdict{};  // nothing laid out yet
@@ -169,17 +187,22 @@ inline Verdict check(Line* lines, size_t n, const Metrics& m, const Field& field
             return fail("a text line's height does not match the chat field's");
     }
     const float slack = std::fmax(2.0f, 0.25f * ref);
+    // What the player can see: the screen, above the field and within its horizontal span when it is known.
+    // Allow the same small left-edge rounding/indent as the alignment check below, not a click target outside the chat.
+    const float left = field.known ? std::fmax(m.vx, field.r.x - std::fmax(kEdgePx, 0.5f * ref)) : m.vx;
+    const float right = field.known ? std::fmin(m.vx + m.vw, field.r.x + field.r.w) : m.vx + m.vw;
+    const float bottom = field.known ? std::fmin(m.vy + m.vh, field.r.y) : m.vy + m.vh;
     const Line* prev = nullptr;
     for (size_t i = 0; i < n; ++i) {
         Line& l = lines[i];
         if (!l.laid_out) continue;
         if (prev && l.r.y < prev->r.y + prev->r.h - slack) return fail("the lines are not stacked in their order");
-        if (field.known) {
-            if (l.r.y + l.r.h > field.r.y + slack) return fail("a line lies below the top of the chat field");
-            if (l.r.x < field.r.x - std::fmax(kEdgePx, 0.5f * ref) || l.r.x > field.r.x + field.r.w)
-                return fail("a line starts outside the chat field's span");
-        }
-        l.clickable = l.r.h <= kMaxTextLines * ref + slack;
+        if (field.known && (l.r.x < field.r.x - std::fmax(kEdgePx, 0.5f * ref) || l.r.x > field.r.x + field.r.w))
+            return fail("a line starts outside the chat field's span");
+        l.shown = clip(l.r, left, m.vy, right, bottom);
+        // In an unfocused Social chat ref can itself be an uninitialized/wrong node's height. A clipped, taller-than-
+        // viewport line is never a target, even if all recorded heights share that value.
+        l.clickable = l.shown.w > 0 && l.shown.h > 0 && l.r.h <= std::fmin(kMaxTextLines * ref + slack, m.vh + kEdgePx);
         prev = &l;
     }
     return Verdict{};
@@ -198,48 +221,58 @@ struct Published {
 struct FrameResult {
     Published lines[kMaxPublished];
     size_t count = 0;
-    uint32_t surfaces = 0;          // bit (1 << (surface - 1)): the chats that take the mouse now
-    Verdict hud, social;            // this frame's violations (ok when a chat drew nothing or was off)
+    uint32_t surfaces = 0;          // bit (1 << (surface - 1)): the chats that take the mouse now (shown with the mouse
+                                    // free and drawing lines; also in a refused frame, which only publishes no lines)
+    Verdict hud, social;            // this frame's refusals (ok when a chat drew nothing, was off or does not take the mouse)
 };
 
 // After the UI frame: the recorded lines (`c`), each node's rectangle through `rect(node, float raw[4])` (false: not
-// readable), the metrics, each chat's focused field, and which chats still have clicks (`hud_on`, `social_on`: off after
-// an earlier violation). A chat takes the mouse when it is on, passes the invariants, and is shown with the mouse free:
-// the HUD chat while its field has typing focus, the Social tab's while it draws lines.
+// readable: the line is left out, as one without layout), the metrics, each chat's focused field, and which chats have
+// clicks (`hud_on`, `social_on`). A chat takes the mouse when it is on and shown with the mouse free (the HUD chat while
+// its field has typing focus, the Social tab's while it draws lines); its lines are published when they pass this frame's
+// checks. The HUD chat without a focused field (closed, its young lines fading) is not checked at all: it takes no mouse.
 template <class RectFn>
 FrameResult frame_end(const Collector& c, RectFn&& rect, const Metrics& m, const Field& hud_field, const Field& social_field,
                       bool hud_on, bool social_on) {
     FrameResult out;
     if (!usable(m)) return out;
     for (const uint8_t surface : {kHud, kSocial}) {
-        if (!(surface == kHud ? hud_on : social_on)) continue;
+        if (!(surface == kHud ? hud_on && hud_field.known : social_on)) continue;
         Line lines[kMaxSeen];
         size_t n = 0;
-        Verdict v;
-        for (size_t i = 0; i < c.count && v.ok; ++i) {
+        for (size_t i = 0; i < c.count; ++i) {
             const Seen& s = c.lines[i];
             if (s.surface != surface) continue;
             float raw[4] = {0, 0, 0, 0};
-            if (!s.node || !rect(s.node, raw)) {
-                v = Verdict{false, "a line's rectangle could not be read"};
-                break;
-            }
             Line& l = lines[n++];
-            l.r = to_pixels(raw, m);
+            l.r = s.node && rect(s.node, raw) ? to_pixels(raw, m) : Rect{};
             l.id = s.id;
             l.kiln = s.kiln;
         }
-        if (n == 0 && v.ok) continue;
-        const Field& field = surface == kHud ? hud_field : social_field;
-        if (v.ok) v = check(lines, n, m, field);
+        if (n == 0) continue;
+        const Verdict v = check(lines, n, m, surface == kHud ? hud_field : social_field);
         (surface == kHud ? out.hud : out.social) = v;
-        const bool active = v.ok && (surface == kHud ? hud_field.known : true);
-        if (!active) continue;
-        out.surfaces |= 1u << (surface - 1);
+        out.surfaces |= 1u << (surface - 1);  // open: an action popup stays open through a refused frame
+        if (!v.ok) continue;
         for (size_t i = 0; i < n && out.count < kMaxPublished; ++i)
-            if (lines[i].kiln && lines[i].clickable) out.lines[out.count++] = Published{lines[i].r, lines[i].id, surface};
+            if (lines[i].kiln && lines[i].clickable) out.lines[out.count++] = Published{lines[i].shown, lines[i].id, surface};
     }
     return out;
 }
+
+// How chat_click.cpp logs refused frames: when a chat's reason changes, at most kRefusalLogs times per chat and game.
+inline constexpr uint32_t kRefusalLogs = 4;
+struct RefusalLog {
+    const char* last[2] = {nullptr, nullptr};
+    uint32_t count[2] = {0, 0};
+    // true: log this refusal; *final: it is the last one logged for that chat this game
+    bool take(uint8_t surface, const char* why, bool* final) {
+        const size_t i = surface == kHud ? 0 : 1;
+        if (last[i] == why || count[i] >= kRefusalLogs) return false;
+        last[i] = why;
+        *final = ++count[i] == kRefusalLogs;
+        return true;
+    }
+};
 
 }  // namespace kui::chat_click

@@ -256,9 +256,16 @@ wave; sigdb `client.d/chatui-rich.json` features `chat.ui.click`, `chat.ui.log`,
   `chatNameOther`; sigdb proves the instruction, `chatui/line.own` is fixed 0), `+0x10` the speaker's name and `+0x148` the
   text, each `{char* data, u64 length}` (the platform filter `0xa50170` reads `[r9]` and `[r9 + 8]`), `+0x160` tag1,
   `+0x164` tag2, `+0x178` account, `+0x180` type (byte).
-- **The HUD loop culls.** Before each LineRender call, HudChatWindow reads the line container's previous rectangle through
-  `UiNodeRect` and tests it against the log's visible area; a line outside it gets only its stored height, no LineRender
-  call. So the lines Kiln records in a scrolled HUD log are the ones on screen (the Social tab's loop not read yet).
+- **The HUD loop culls, loosely.** Before each LineRender call, HudChatWindow reads the line container's previous
+  rectangle through `UiNodeRect` and tests it against the log's visible area (27063612: `0xcf58bc`-`0xcf5904`, the visible
+  area in xmm10/xmm9/xmm14/xmm13); a line outside it gets only its stored height (`0xcf5924`), no LineRender call,
+  **unless its stored height is 0** (`|h| <= 1e-20`, `0xcf5906`-`0xcf5919`: a line never laid out), which is drawn wherever
+  it is. So LineRender also draws lines that are not in sight: the first frames of new lines (all ten of a `/help` page
+  at once, below the visible area when the log is scrolled up) and, in the frame a burst arrives, the lines that were
+  visible before, at their new places pushed up past the log's top and, with a tall burst, past the top of the screen.
+  The rectangles Kiln reads at the frame's end are where the game put these lines; kiln.ui clips them to the screen and
+  to the space above the chat field (0.2.0-dev.32.12; 32.11 took a line off the screen for a broken build and turned the
+  HUD chat's clicks off for the game). The Social tab's loop is not read yet.
 - **The client's lines.** `chatui/ClientReceiveAddLine` returns from the client message handler's
   `ChatLogAdd(&result, GameClient + 0xf8 system, type, &text, tag1, tag2, handle, account, &time)` (time present); the
   result's first byte is 0 when the line was taken. kiln.ui's link on ChatLogAdd keeps a line only for that caller (or

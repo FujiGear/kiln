@@ -5,8 +5,8 @@
 // while its field has typing focus, the Social tab's chat) and only while that chat's line rectangles pass kiln.ui's
 // checks. Here, on the render thread: while the pointer is over such a line that has actions, a thin highlight in the
 // player's look (a selectable row exactly over the line), the actions' hints as a tooltip, the mouse taken over that line
-// only (SetHoverCapture, as Tab completion's list takes it), and a click handed to the line's actions. Nothing anywhere
-// else takes the mouse: no window exists unless the pointer is over a published line.
+// only (kiln.ui's hover capture through UiNative.ChatHover, as Tab completion's list takes it), and a click handed to the
+// line's actions. Nothing anywhere else takes the mouse: no window exists unless the pointer is over a published line.
 //
 // The actions (which run, the popup for several, the rules) are lane chat-click-server's ChatLineActions
 // (WIRE-DECISIONS.md "Phase 3" 6), reached through IChatLineActions (Actions): UiEngine's start sets Actions to
@@ -170,7 +170,7 @@ internal static class ChatLineOverlay
         }
         finally
         {
-            if (hovered) UiNative.ChatHover(true);  // Tab completion's Draw clears it at the start of every frame
+            if (hovered) UiNative.ChatHover(true);  // this frame's part; UiEngine hands it to kiln.ui after the chat panels
             ui.PopStyleRaw();
         }
         if (!clicked) return;

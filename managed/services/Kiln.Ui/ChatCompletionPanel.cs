@@ -145,7 +145,6 @@ internal static unsafe class ChatCompletionPanel
         _active = _dismissed = _askedForLine = false;
         _field = 0;
         UiNative.ChatCandidates(false, false);
-        UiNative.ChatHover(false);
     }
 
     private static void Changed(string text, uint field, long now)
@@ -200,7 +199,6 @@ internal static unsafe class ChatCompletionPanel
 
     internal static void Draw(UiDraw ui)
     {
-        UiNative.ChatHover(false); // clear last frame's mouse capture
         // Ctrl+R takes exclusive ownership of chat query keys; no stale
         // server replies or Tab list may re-arm while search is open, or
         // until the user edits an accepted history result.

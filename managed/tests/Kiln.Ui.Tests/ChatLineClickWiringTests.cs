@@ -18,10 +18,12 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
     private static readonly object Link = new();
 
     private static UiNativeChatLineRects.LineRect[] _lines = [];
+    private static uint? _surfaces;
     private static UiNative.TableDrag* _drag;
     private static float _px, _py;
     private static bool _press;
     private static readonly List<string> Selectables = [];
+    private static readonly List<uint> Hovers = [];  // what kiln.ui's set_hover_capture was given, in order
 
     private readonly IKilnBackend _previous;
     private readonly List<(object? Link, uint Id, byte Index)> _clicks = [];
@@ -36,13 +38,16 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         t.Begin = &Begin;
         t.IsItemHovered = &Hovered;
         FakeUiTable.Table->Base.SelectableEx = &SelectableEx;
+        t.SetHoverCapture = &SetHover;
         _drag = (UiNative.TableDrag*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.TableDrag));
         _drag->PointerFn = &Pointer;
         UiNative.DragOverride = _drag;
         UiNativeChatLines.Override = &Slot;
         _lines = [];
+        _surfaces = null;
         _press = false;
         Selectables.Clear();
+        lock (Hovers) Hovers.Clear();
 
         ChatLineActions.ResetForTests();
         ChatLineActions.Now = () => 90_000;
@@ -75,7 +80,13 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
     private static byte Begin(NativeStr title, byte* open, uint flags) => 1;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte Hovered() => 1;  // the pointer is over the widget drawn last (the overlay's row)
+    private static byte Hovered() => 1;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void SetHover(uint n)
+    {
+        lock (Hovers) Hovers.Add(n);
+    }  // the pointer is over the widget drawn last (the overlay's row)
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h)
@@ -103,7 +114,7 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
             return UiNativeChatLines.Refused;
         var r = (UiNativeChatLineRects.Rects*)io->Data;
         r->Count = (uint)_lines.Length;
-        r->Surfaces = _lines.Aggregate(0u, (mask, line) => mask | (1u << ((int)line.Surface - 1)));
+        r->Surfaces = _surfaces ?? _lines.Aggregate(0u, (mask, line) => mask | (1u << ((int)line.Surface - 1)));
         r->Frame = 5;
         var dst = (UiNativeChatLineRects.LineRect*)r->Lines;
         for (var i = 0; i < _lines.Length; i++) dst[i] = _lines[i];
@@ -208,6 +219,103 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         Assert.Equal(new[] { (Link, Several, (byte)1) }, _clicks.Select(c => (c.Link!, c.Id, c.Index)));
         Assert.Null(ChatActionPopup.Rows);
         Assert.False(ChatActionPopup.Covers(100, 780));  // closed: the line above is clickable again
+    }
+
+    // UiEngine's chat panels in its order, then the frame's hover decision
+    private static void EngineFrame(float x, float y)
+    {
+        _px = x;
+        _py = y;
+        _press = false;
+        Selectables.Clear();
+        var ui = new UiDraw();
+        try
+        {
+            ChatCompletionPanel.Draw(ui);
+            ChatSearchPanel.Draw(ui);
+            ChatActionPopup.Draw(ui);
+            ChatLineOverlay.Draw(ui);
+        }
+        finally
+        {
+            UiNative.ChatHoverFrameEnd();
+        }
+    }
+
+    [Fact]
+    public void Over_a_line_the_mouse_stays_Kilns_for_the_whole_frame_and_the_panels_part_is_kept()
+    {
+        // 32.11: Tab completion cleared kiln.ui's hover capture at the start of each frame and the overlay set it again
+        // later in that frame; a press the game window's thread took in between went to the game, which closed the chat.
+        Deliver(One, ChatText.Of("[Teleport]").OnClick(ClickAction.Run("/tp home")));
+        _lines = [Line(800, One)];
+        for (var i = 0; i < 3; i++) EngineFrame(100, 810);
+        lock (Hovers) Assert.Equal(new uint[] { 1, 1, 1 }, Hovers);  // one decision per frame, never 0 between
+
+        // the crafting and inventory panels' part (UiEngine.Recount) is not dropped by the chat's
+        lock (Hovers) Hovers.Clear();
+        UiNative.PanelHover(2);
+        EngineFrame(100, 810);
+        EngineFrame(100, 700);  // the pointer left the line
+        lock (Hovers) Assert.Equal(new uint[] { 3, 3, 2 }, Hovers);
+    }
+
+    [Fact]
+    public void Leaving_the_line_for_the_field_or_scrollbar_and_closing_chat_releases_the_mouse()
+    {
+        Deliver(One, ChatText.Of("[Teleport]").OnClick(ClickAction.Run("/tp home")));
+        _lines = [Line(800, One)];
+        EngineFrame(100, 810);
+        EngineFrame(100, 1005);  // native chat edit field, below the published log
+        EngineFrame(650, 810);  // game's scrollbar, outside the published text width
+        _lines = [];
+        EngineFrame(100, 810);  // chat closed/world left: no stale overlay at the old position
+        lock (Hovers) Assert.Equal(new uint[] { 1, 0, 0, 0 }, Hovers);
+        Assert.Empty(_clicks);
+
+        // Screen changes may update the crafting/inventory part between render frames, without losing chat's part.
+        _lines = [Line(800, One)];
+        EngineFrame(100, 810);
+        lock (Hovers) Hovers.Clear();
+        UiNative.PanelHover(2);
+        UiNative.PanelHover(0);
+        EngineFrame(100, 810);
+        _lines = [];
+        EngineFrame(100, 810);
+        lock (Hovers) Assert.Equal(new uint[] { 3, 1, 1, 0 }, Hovers);
+    }
+
+    [Fact]
+    public void A_skipped_native_frame_keeps_the_action_popup_but_a_closed_surface_dismisses_it()
+    {
+        ChatActionPopup.ChatOpen = ChatActionPopup.NativeChatOpen;
+        Deliver(Several, ChatText.Of("Copy").OnClick(ClickAction.Copy("x"))
+            .Append(ChatText.Of("Run").OnClick(ClickAction.Run("/home"))));
+        _lines = [Line(800, Several)];
+        Assert.True(ChatLineActions.Click(Several, 100, 810));
+        _lines = [];
+        _surfaces = 1;  // native frame_end refused geometry, but HUD is still open
+        Assert.True(ChatActionPopup.Live());
+        Assert.NotNull(ChatActionPopup.Rows);
+        _surfaces = 0;
+        Assert.False(ChatActionPopup.Live());
+        Assert.Null(ChatActionPopup.Rows);
+    }
+
+    [Fact]
+    public void UiEngine_decides_the_chat_panels_hover_once_after_the_overlay()
+    {
+        var engine = File.ReadAllText(Path.Combine(RepoRoot(), "managed", "services", "Kiln.Ui", "UiEngine.cs"));
+        var overlay = engine.IndexOf("ChatLineOverlay.Draw(ui);", StringComparison.Ordinal);
+        var end = engine.IndexOf("UiNative.ChatHoverFrameEnd();", StringComparison.Ordinal);
+        Assert.True(overlay > 0 && end > overlay, "the frame's chat hover is decided after the overlay");
+        Assert.Contains("finally", engine[overlay..end]);
+        Assert.DoesNotContain("SetHoverCapture", engine);  // the panels' part goes through UiNative.PanelHover
+        foreach (var file in new[] { "ChatCompletionPanel.cs", "ChatSearchPanel.cs", "ChatActionPopup.cs", "ChatLineOverlay.cs" })
+        {
+            var text = File.ReadAllText(Path.Combine(RepoRoot(), "managed", "services", "Kiln.Ui", file));
+            Assert.DoesNotContain("SetHoverCapture", text);
+        }
     }
 
     private static string RepoRoot([CallerFilePath] string source = "")

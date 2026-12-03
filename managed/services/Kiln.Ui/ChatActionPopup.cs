@@ -74,8 +74,8 @@ internal static class ChatActionPopup
         return true;
     }
 
-    /// <summary>UiEngine's frame, after the completion list and before the chat line overlay (it only ever sets
-    /// ChatHover, never clears it: Tab completion's Draw clears it at the start of every frame).</summary>
+    /// <summary>UiEngine's frame, after the completion list and before the chat line overlay (it says ChatHover(true) while
+    /// hovered; UiEngine's frame decides the chat panels' capture once, after the overlay).</summary>
     internal static void Draw(UiDraw ui)
     {
         if (!Live() || Volatile.Read(ref _state) is not { } s) return;
