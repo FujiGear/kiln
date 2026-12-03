@@ -315,6 +315,7 @@ internal static class BuildStructures
     {
         if (!_registered && (step % 50 == 0 || !_triedOnce))
         {
+            if (!_triedOnce) Rows.Ensure();  // in kiln/state/capabilities.json from the start, not only after a first use
             _triedOnce = true;
             Register();
         }
