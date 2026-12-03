@@ -90,6 +90,24 @@
       ],
       "action": "warn",
       "message": "Creative Mode (creative.dll; 3.2.0 seen) and Building Tools clash in the game client, not through Kiln: Creative Mode rewrites the game's HUD screen dispatch (enshrouded.exe +0xC60A22 on 1.0.1.2) for its own menu, and Building Tools looks for those very bytes once, 4 s after it loads, to add its own screen. Building Tools' menu (Home), tools wheel (Caps Lock) and exact placement window then stay off; its other keys still work. To use them, switch Creative Mode off in the profile (Kiln's own /creative does not touch that code), or ask either mod's author: Building Tools could follow Creative Mode's jump there."
+    },
+    {
+      "id": "transmog-station-building-tools-ui-text",
+      "when": [
+        { "module": "transmog_station.dll" },
+        { "module": "BuildingTools.dll" }
+      ],
+      "action": "warn",
+      "message": "Transmog Station (transmog_station.dll; 1.1.3 seen) and Building Tools clash in the game client, not through Kiln: Transmog Station puts a jump on the first bytes of the game's UI text line (enshrouded.exe +0xB23C60 on Steam build 27063612) and patches the building code right after a call Building Tools follows (+0x2DC500), and Building Tools looks for those very bytes once, 4 s after it loads. Building Tools' menu (Home), tools wheel (Caps Lock) and exact placement window then stay off, and so do its building pieces as blocks; its other keys still work. To use them, switch Transmog Station off in the profile, or ask either mod's author: Building Tools could follow Transmog Station's jump there."
+    },
+    {
+      "id": "transmog-station-building-tools-native-ui-text",
+      "when": [
+        { "module": "transmog_station.dll" },
+        { "mod": "native:building-tools" }
+      ],
+      "action": "warn",
+      "message": "Transmog Station (transmog_station.dll; 1.1.3 seen) and Building Tools clash in the game client, not through Kiln: Transmog Station puts a jump on the first bytes of the game's UI text line (enshrouded.exe +0xB23C60 on Steam build 27063612) and patches the building code right after a call Building Tools follows (+0x2DC500), and Building Tools looks for those very bytes once, 4 s after it loads. Building Tools' menu (Home), tools wheel (Caps Lock) and exact placement window then stay off, and so do its building pieces as blocks; its other keys still work. To use them, switch Transmog Station off in the profile, or ask either mod's author: Building Tools could follow Transmog Station's jump there."
     }
   ]
 }
