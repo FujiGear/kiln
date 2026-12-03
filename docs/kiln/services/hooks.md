@@ -644,10 +644,13 @@ each with the instruction texts the known game builds have around it. The format
   `"sites"` section or `"site"` in a symbol's entry).
 
 On every build with a record today (clients 26430625, 27054636, 27063612, 27093864; servers 26430253, 27054986,
-27094742) every contract holds, except `ui/GemForgeSelectResolve` on the three newer clients: there the forge's
-selected-row code no longer keeps the item where Kiln's link reads it, and the contract holds `ui.gemforge.sources`,
-which those builds already had off (two of its other symbols do not resolve there). No feature that is on today turns
-off. `tools/sigport/sigdb_check.py --fptool` checks the contracts on an exe the way the core does.
+27094742) every contract holds, so none holds a feature. `ui/GemForgeSelectResolve` names the selected view by
+its captured slot (`ui/gemforge.selectedView`: `rbp-0x20` on client 26430625, `rbp-0x10` since 27054636). Where the
+register a handler reads differs by build, the contract measures what every build shares and lists the rest under
+`pins`, which the patterns keep literal: `ui/GemForgeAffordSlot` and `ui/GemForgeAffordUpgrade` (client 26430625 sums
+the price inline in `r10d`/`esi`; since 27054636 the price test reads the return value of a call in `eax`) measure `r13`,
+and `respec/client.HeaderCountRet` measures `eax` only (its row base is the register `respec/client.header.modrm` captures
+per build). `tools/sigport/sigdb_check.py --fptool` checks the contracts on an exe the way the core does.
 
 ## Threads
 
