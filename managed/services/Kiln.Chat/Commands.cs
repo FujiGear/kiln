@@ -722,8 +722,12 @@ public static class Commands
         ArgumentNullException.ThrowIfNull(build);
         var caller = ModCalls.Caller;
         ModCalls.Watch(caller);
+        CommandRegistration? held;
         lock (Lock)
-            if (HoldLocked(name, caller) is { } held) return held;
+            held = HoldLocked(name, caller);
+        // a mod's share asks for players' lines even when the command is already there (since 0.2.0-dev.32.16 Kiln holds
+        // /build itself from its first service tick, so a mod's share of it is never the first)
+        if (held is not null) return Asked(held, caller);
         // The tree, its permission nodes and the command are Kiln's: none of them may go with the mod that asked first.
         ModContext.CurrentMod = null;
         try
@@ -739,13 +743,17 @@ public static class Commands
             CommandRegistration registration;
             lock (Lock)
             {
-                if (HoldLocked(name, caller) is { } meanwhile) return meanwhile;
-                foreach (var n in (string[])[root.Name, .. root.Aliases])
-                    if (ByName.TryGetValue(n, out var other))
-                        throw new InvalidOperationException($"command '{n}' is already registered by {other.Info.Owner}");
-                AddLocked(entry);
-                registration = HoldLocked(name, caller)!;
+                held = HoldLocked(name, caller);
+                if (held is null)
+                {
+                    foreach (var n in (string[])[root.Name, .. root.Aliases])
+                        if (ByName.TryGetValue(n, out var other))
+                            throw new InvalidOperationException($"command '{n}' is already registered by {other.Info.Owner}");
+                    AddLocked(entry);
+                }
+                registration = held ?? HoldLocked(name, caller)!;
             }
+            if (held is not null) return Asked(held, caller);  // added meanwhile
             RegisterNode(entry.Info.PermissionNode, entry.Info.Permission, $"{Prefix}{entry.Info.Name}");
             Backend.Current.Log(0, LogLevel.Info, $"kiln.chat: {Prefix}{entry.Info.Name} added (Kiln's, node {entry.Info.PermissionNode}) for {ModCalls.OwnerName(caller)}");
             if (caller is not null) Chat.EnsureSubscribed();
@@ -755,6 +763,13 @@ public static class Commands
         {
             ModContext.CurrentMod = caller;
         }
+    }
+
+    // A mod's hold on a shared command is a mod asking for players' lines (Chat.EnsureSubscribed); Kiln's own is not.
+    private static CommandRegistration Asked(CommandRegistration held, ModContext? caller)
+    {
+        if (caller is not null) Chat.EnsureSubscribed();
+        return held;
     }
 
     // One more hold on the shared command called name; null when there is none. Under Lock.
