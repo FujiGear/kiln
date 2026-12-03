@@ -340,6 +340,7 @@ std::vector<Env::DataFile> read_sections(const std::string& mod, const std::stri
 Runner& runner();
 // Binds the tables (kiln.registry v1, kiln.internal.registry v1) from kiln_plugin_main.
 void bind_service();
+void arm_altar_ui_guard();  // on_ready, after kiln.content safely published
 // kiln.content's tick (content.cpp pre): another mod's or plugin's own hook of a function Kiln's limits hooks answer through,
 // looked at every 2 s at most and only while such a hook answers (registry.json conflict lines; limits.h other_hooks).
 void hooks_tick();

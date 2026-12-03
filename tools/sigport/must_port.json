@@ -13,6 +13,10 @@
     {
       "name": "build/RetSaveRegionsBaseQuery", "section": "symbols", "sides": ["server", "client"], "level": "warn",
       "why": "kiln.build: the base query's call of the save-region builder. Without it kiln.build warns at every start (kiln.log, kiln.caps row build.persist_callers); only the world save still gets boxes (a warning: the build can still be verified)"
+    },
+    {
+      "name": "limits.altar_ui_layout", "section": "features", "sides": ["client"], "level": "fail",
+      "why": "kiln.content: the client base menu's altar fill and layout. With the guard missing, a world that has more than 32 altars in one base can crash the client"
     }
   ]
 }

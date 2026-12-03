@@ -30,6 +30,37 @@
       "confidence": "guess",
       "note": "written as resource patches of the BalancingTable (fields by name); not walked into baserules.hpp"
     },
+    "limits.altar_ui_layout": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "kiln.content",
+      "class": 1,
+      "evidence": ["sigdb/symbols/client.d/altar-ui-guard.json:5"],
+      "confidence": "checked"
+    },
+    "limits.altar_ui_guard": {
+      "kind": "service-row",
+      "sides": ["client"],
+      "producer": "kiln.content",
+      "class": 3,
+      "inputs": {
+        "features": ["limits.altar_ui_layout"],
+        "capabilities": ["kiln.hooks", "hooks.code_state"]
+      },
+      "hooks": [
+        {
+          "symbol": "limits/AltarUiFill",
+          "mode": "steer",
+          "at": "native/services/content/registry/stage_service.cpp:1061"
+        }
+      ],
+      "evidence": [
+        "native/services/content/registry/altar_ui_guard.h:22",
+        "native/services/content/registry/stage_service.cpp:1016"
+      ],
+      "confidence": "checked",
+      "note": "redirects the existing base-index comparison to skip an altar when the fixed UI vector is full"
+    },
     "content.drops": {
       "kind": "sigdb-feature",
       "sides": [

@@ -36,6 +36,7 @@ else
 fi
 bash "$here/bootpatch_test.sh"
 bash "$here/baserules_test.sh"
+bash "$here/altar_ui_guard_test.sh"
 bash "$here/villagercombat_test.sh"
 bash "$here/villagercombat_collector_test.sh"
 bash "$here/bootpatch_equiv_test.sh"

@@ -44,6 +44,7 @@
 #include "services/kiln_registry.h"
 #include "services/kiln_registry_live.h"
 #include "boot_hooks.h"
+#include "altar_ui_guard.h"
 #include "proof.h"
 #include "stage_generation.h"
 #include "assets_section.h"
@@ -998,6 +999,82 @@ const KilnRegistryHostApi kHostTable = {{sizeof(KilnRegistryHostApi), KILN_REGIS
                                         &h_epoch, &h_read_pass_in, &h_prepare, &h_install, &h_discard, &h_build_report, &h_gate_reload,
                                         &h_balance_revision};
 
+// The player's base menus fill a fixed-capacity vector before the surplus
+// entries are needed for rendering. Keep the guard ready before any world loads:
+// a joined or saved world can have more altars than this client's boot rules.
+constexpr char kAltarUi[] = "limits/AltarUiFill";
+constexpr char kAltarUiCap[] = "limits.altar_ui_guard";
+kiln::MidHook2 g_altar_ui_hook;
+altar_ui::Layout g_altar_ui_layout{};
+
+void altar_ui_fill(KilnRegisters& r) {
+    __try {
+        r.r15 = altar_ui::checked_base(g_altar_ui_layout, r.r13, r.r15);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        // An unreadable layout leaves the game's registers intact.
+    }
+}
+
+bool altar_ui_code_intact(uintptr_t site) {
+    const auto* hooks = kiln::hooks_v2(g_api);
+    if (!hooks || hooks->header.size < offsetof(KilnHooksApi, code_state) + sizeof(hooks->code_state) ||
+        !hooks->code_state) return false;
+    // The signature covers the base index load, the branch and the vector reads.
+    // Verify that whole sequence is intact before trusting its captured operands.
+    constexpr size_t site_offset = 8, fill_size = 85;
+    uint32_t state = KILN_CODE_UNKNOWN;
+    uint64_t generation = 0;
+    return site > site_offset &&
+           hooks->code_state(site - site_offset, fill_size, &state, &generation) == KILN_OK &&
+           state == KILN_CODE_ORIGINAL;
+}
+
+void install_altar_ui_guard() {
+    const auto* caps = static_cast<const KilnCapsApi*>(
+        g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, KILN_CAPS_VERSION));
+    const uint32_t side = g_api->side();
+    uint32_t reason = KILN_CAP_REASON_WRONG_SIDE;
+    const char* detail = "base menus are client-only";
+    if (side == KILN_SIDE_CLIENT) {
+        const auto cst = [](const char* name, int64_t& out) {
+            return g_api->constant(KilnStr{name, std::strlen(name)}, &out) == KILN_OK;
+        };
+        uintptr_t site = 0;
+        altar_ui::Layout l{};
+        int64_t used = 0, capacity = 0, grow = 0;
+        if (kiln_caps_held(caps, KilnStr{kAltarUiCap, sizeof kAltarUiCap - 1})) {
+            reason = KILN_CAP_REASON_POLICY;
+            detail = "the build record holds the base-menu guard";
+        } else if (!g_api->feature(KilnStr{"limits.altar_ui_layout", sizeof("limits.altar_ui_layout") - 1}) ||
+                   g_api->symbol(KilnStr{kAltarUi, sizeof kAltarUi - 1}, &site) != KILN_OK || !site ||
+                   !cst("limits/ui.array", l.array) || !cst("limits/ui.count", l.count) ||
+                   !cst("limits/ui.stride", l.stride) || !cst("limits/ui.list", l.list) ||
+                   !cst("limits/ui.used", used) || !cst("limits/ui.capacity", capacity) ||
+                   !cst("limits/ui.grow", grow) || !l.valid(used, capacity, grow)) {
+            reason = KILN_CAP_REASON_SYMBOL_MISSING;
+            detail = "the base-menu altar fill or its layout could not be verified";
+        } else if (!altar_ui_code_intact(site)) {
+            reason = KILN_CAP_REASON_FAULTED;
+            detail = "the base-menu fill could not be matched to the original executable code";
+        } else {
+            g_altar_ui_layout = l;
+            if (g_altar_ui_hook.install_checked(g_api, g_owner, site, &altar_ui_fill, kAltarUi)) {
+                reason = KILN_CAP_REASON_NONE;
+                detail = "a full base-menu altar list skips surplus entries";
+            } else {
+                reason = KILN_CAP_REASON_FAULTED;
+                detail = g_altar_ui_hook.error();
+            }
+        }
+        if (reason == KILN_CAP_REASON_NONE) LOGI("registry: altar UI guard: %s", detail);
+        else LOGW("registry: altar UI guard unavailable: %s", detail);
+    }
+    if (caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) && caps->report)
+        caps->report(g_owner, KilnStr{kAltarUiCap, sizeof kAltarUiCap - 1},
+                     reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                     reason, KilnStr{detail, std::strlen(detail)});
+}
+
 // ---- the limits registry's hooks (limits.h): installed only when a registry value is not the game's ----
 kiln::RawHook g_altar_hook, g_gift_hook;
 uint32_t hk_altar_limit(void* registry, uint32_t level) {
@@ -1158,6 +1235,10 @@ void flush_reports() {
 static std::vector<FrontEnd>& applied_fronts() {
     static std::vector<FrontEnd> v;
     return v;
+}
+
+void arm_altar_ui_guard() {
+    install_altar_ui_guard();
 }
 
 void bind_service() {
