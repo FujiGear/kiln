@@ -11,6 +11,11 @@
         {
           "pattern": "44 0F B6 41 08 45 33 F6 44 89 B5 ?? ?? ?? ?? 4C 8B FA 44 89 B5 ?? ?? ?? ?? 4C 8B E1 45 85 C0 74 1B 41 83 E8 01 74 10 41 83 F8 01 0F 85 ?? ?? ?? ?? 41 0F B6 F8 EB 11 40 32 FF EB 0C 66 44 39 B1 {world/storage.players_mask:d32} 40 0F 95 C7",
           "offset": -34
+        },
+        {
+          "comment": "server 27094742 (3eda8e4e): the slice buffer moved from the stack (0x80250-byte frame) to an allocation, so the prologue and the registers changed; the kind dispatch and the players-mask test are the same, 0x178 bytes in.",
+          "pattern": "85 C9 74 17 83 E9 01 74 0E 83 F9 01 0F 85 ?? ?? ?? ?? 0F B6 D9 EB 11 32 DB EB 0D 66 41 83 BC 24 {world/storage.players_mask:d32} 00 0F 95 C3",
+          "offset": -376
         }
       ]
     },

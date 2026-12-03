@@ -64,6 +64,10 @@
       "find": [
         {
           "pattern": "41 0F BA E1 0A 72 31 66 C7 44 24 20 02 09 48 8D 54 24 20 33 C0 0F B6 0A 48 FF C2 0F AB C8 48 8D 4C 24 22 48 3B D1 75 ED 41 85 C1 74 0F 41 80 BC 24 {abilities/impact.pin:d32} 00 74 04 4C 89 55 08"
+        },
+        {
+          "comment": "server 27094742 (3eda8e4e): the same test with the program's flags read from memory (test [r14+flags],0x400 for bt r9d,10), then the same pin byte.",
+          "pattern": "41 F7 86 ?? ?? ?? ?? 00 04 00 00 75 ?? 66 C7 44 24 20 02 09 48 8D 54 24 20 33 C0 66 66 66 0F 1F 84 00 00 00 00 00 0F B6 0A 48 FF C2 0F AB C8 48 8D 4C 24 22 48 3B D1 75 ED 41 85 86 ?? ?? ?? ?? 74 0F 41 80 BC 24 {abilities/impact.pin:d32} 00 74 04 4C 89 4D"
         }
       ]
     }

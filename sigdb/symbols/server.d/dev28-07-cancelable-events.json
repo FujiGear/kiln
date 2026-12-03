@@ -110,10 +110,14 @@
         }
       ]
     },
-    "@events/PlayerMask": {
+    "events/PlayerMaskTest": {
+      "comment": "StepPrograms' players-mask test (was the probe @events/PlayerMask; a probe needs every strategy to match); one strategy per build shape: servers 26430253 and 27054986, then server 27094742 (3eda8e4e: the same test with other registers, world/StepPrograms' third strategy)",
       "find": [
         {
           "pattern": "66 44 39 B1 {events/storage.players_mask:d32} 40 0F 95 C7 48 8B 01"
+        },
+        {
+          "pattern": "66 41 83 BC 24 {events/storage.players_mask:d32} 00 0F 95 C3 49 8B 04 24"
         }
       ]
     },
