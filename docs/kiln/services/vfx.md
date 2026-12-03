@@ -68,7 +68,7 @@ the effect should move (once a frame for a smooth path). The answer is a `VfxMov
 | `Sent` | Server side: sent to every Kiln client on `kiln:vfx` (message 4), and the host's own copy moved. A client that does not play the effect, or a Kiln older than 0.2.0-dev.32.12, leaves it where it is. |
 | `NotFound` | No such effect here, or it has ended or been stopped. |
 | `Attached` | It was played on an entity (`PlayOn`) and follows it. A relayed `PlayOn` that played at its position instead (`VfxInfo.Unmatched`) can move. |
-| `Invalid` | The position is not finite, or the rotation is not finite or of length 0. Checked first. |
+| `Invalid` | The position is not finite or outside signed 32.32 metres (each coordinate from -2³¹ inclusive to 2³¹ exclusive), or the rotation is not finite or of length 0. Checked first, before conversion or relay. |
 | `Unavailable` | This build has no move (capability `vfx.move`), kiln.vfx is missing or older, or on the server side the relay channel is not open. |
 
 `Vfx.MoveAvailable` is the guard: in the game client the capability `vfx.move` (sigdb feature `vfx.move`, symbol `vfx/SetTransform`, on

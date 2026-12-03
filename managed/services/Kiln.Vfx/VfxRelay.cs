@@ -314,7 +314,7 @@ internal static class VfxRelay
         VfxHandle h;
         lock (Lock) Received.TryGetValue(m.Token, out h);
         if (h.IsNone) return;
-        if (!double.IsFinite(m.At.X) || !double.IsFinite(m.At.Y) || !double.IsFinite(m.At.Z)) return;
+        if (!VfxCore.UsableMovePosition(m.At)) return;
         VfxCore.MoveLocal(h, m.At, m.Rotation is { } q && VfxCore.UsableRotation(q) ? q : null);
     }
 

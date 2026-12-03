@@ -221,8 +221,9 @@ typedef struct KilnVfxApi {
     /* Moves an effect played at a position (KILN_VFX_AT) to position (metres), and turns it to rotation (x, y, z, w; normalised; NULL
      * keeps its rotation). A pending one starts there; a playing one is moved with the game's VfxSetTransform at the next FxController
      * update that has its instance, and again whenever the game makes it a new instance. Any thread, as set_param.
-     * KILN_ERR_NOT_FOUND: no such handle, or it has ended or been stopped. KILN_ERR_INVALID_ARGUMENT: position NULL or not finite, or
-     * the effect follows the entity it was played on (KILN_VFX_ON: attached, or not started yet). KILN_ERR_UNAVAILABLE: this build
+     * KILN_ERR_NOT_FOUND: no such handle, or it has ended or been stopped. KILN_ERR_INVALID_ARGUMENT: position NULL, not finite or
+     * outside signed 32.32 metres, or the effect follows the entity it was played on (KILN_VFX_ON: attached, or not started yet).
+     * KILN_ERR_UNAVAILABLE: this build
      * cannot move effects (feature vfx.move off; KILN_VFX_HAS_MOVE clear). */
     KilnResult(KILN_CALL* move)(KilnVfx vfx, const KilnVec3* position, const float rotation[4]);
 } KilnVfxApi;

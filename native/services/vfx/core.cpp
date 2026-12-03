@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -354,6 +355,12 @@ uint32_t fnv1a(const char* s) {
 }
 
 bool finite3(const KilnVec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+
+// Signed 32.32 metres, not a game-world bound: llround(m * 2^32) must fit in int64_t.
+bool move_position(const KilnVec3& v) {
+    constexpr double minimum = std::numeric_limits<int32_t>::min();
+    return v.x >= minimum && v.x < -minimum && v.y >= minimum && v.y < -minimum && v.z >= minimum && v.z < -minimum;
+}
 
 }  // namespace
 
@@ -700,7 +707,7 @@ KilnResult core_set_param(KilnVfx vfx, uint32_t hash, uint32_t type, const void*
 // that has its instance. An effect on an entity follows the entity: refused while it is attached (or not started, when it may
 // attach); one that played at the position (KILN_VFX_VERIFY found its entity elsewhere) can move.
 KilnResult core_move(KilnVfx vfx, const KilnVec3* position, const float* rotation) {
-    if (!position || !finite3(*position)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!position || !move_position(*position)) return KILN_ERR_INVALID_ARGUMENT;
     Game* game = core_game();
     if (!game || !game->can_move()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lk(g_mu);

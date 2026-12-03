@@ -254,6 +254,13 @@ static void test_move(const uint8_t known[16]) {
     const KilnVec3 nan{std::nanf(""), 0, 0};
     check(core_move(a, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT && core_move(a, &nan, nullptr) == KILN_ERR_INVALID_ARGUMENT,
           "move: no position, or not finite: refused");
+    for (double coordinate : {2147483648.0, -2147483649.0, 1e300}) {
+        for (const KilnVec3 invalid : {KilnVec3{coordinate, 0, 0}, KilnVec3{0, coordinate, 0}, KilnVec3{0, 0, coordinate}})
+            check(core_move(a, &invalid, nullptr) == KILN_ERR_INVALID_ARGUMENT,
+                  "move: a finite position outside signed 32.32 is refused before conversion");
+    }
+    check(info(a).position.x == to3.x && info(a).position.y == to3.y && info(a).position.z == to3.z,
+          "move: a refused position leaves the live effect unchanged");
     check(core_move(987654, &to1, nullptr) == KILN_ERR_NOT_FOUND, "move: an unknown handle");
     core_stop(b, 0);
     check(core_move(b, &to1, nullptr) == KILN_ERR_NOT_FOUND, "move: a stopped effect is not moved");
@@ -286,6 +293,16 @@ static void test_move(const uint8_t known[16]) {
           "move: a build without VfxSetTransform (vfx.move off): unavailable, the status says so");
     check((status().flags & KILN_VFX_HAS_PLAY) != 0, "move: effects still play there");
     sim_set_can_move(true);
+
+    // A move queued while the entry still looks live must not touch an instance that expires before the next update.
+    auto fleeting = at(known, 1);
+    const KilnVfx ended = core_play(1, &fleeting);
+    ticks(1);
+    check(core_move(ended, &to1, nullptr) == KILN_OK, "move: queue a move before observing the effect's expiry");
+    const uint64_t before_expiry = sim_moves();
+    ticks(1);
+    check(core_state(ended) == KILN_VFX_STOPPED && sim_moves() == before_expiry,
+          "move: expiry is checked before applying the queued transform, so no dead instance is written");
 
     for (KilnVfx h : {a, c, d}) core_stop(h, 1);
     ticks(1);

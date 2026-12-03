@@ -296,7 +296,8 @@ public enum VfxMoveResult
     /// <summary>The effect was played on an entity (<see cref="Vfx.PlayOn"/>) and follows it; it is not moved. A relayed
     /// <see cref="Vfx.PlayOn"/> that played at its position instead (<see cref="VfxInfo.Unmatched"/>) can move.</summary>
     Attached = 3,
-    /// <summary>The position is not finite, or the rotation is not a usable quaternion (not finite, or of length 0).</summary>
+    /// <summary>The position is not finite or outside signed 32.32 metres, or the rotation is not a usable quaternion
+    /// (not finite, or of length 0).</summary>
     Invalid = 4,
     /// <summary>Effects cannot be moved here: this game build has no move (capability <c>vfx.move</c>), kiln.vfx is older
     /// than 0.2.0-dev.32.12 or missing, or on the server side the relay channel is not open (<see cref="Vfx.MoveAvailable"/>).</summary>
@@ -457,7 +458,7 @@ public static unsafe class Vfx
     /// <returns>What happened; never throws for a refused move.</returns>
     public static VfxMoveResult Move(VfxHandle h, WorldPosition to, Quaternion? rotation = null)
     {
-        if (!double.IsFinite(to.X) || !double.IsFinite(to.Y) || !double.IsFinite(to.Z)) return VfxMoveResult.Invalid;
+        if (!VfxCore.UsableMovePosition(to)) return VfxMoveResult.Invalid;
         if (rotation is { } q && !VfxCore.UsableRotation(q)) return VfxMoveResult.Invalid;
         if (h.IsNone) return VfxMoveResult.NotFound;
         return h.IsRemote ? VfxRelay.Move(h, to, rotation) : VfxCore.MoveLocal(h, to, rotation);
@@ -801,6 +802,12 @@ internal static unsafe class VfxCore
             return t->GetStatus(&s) == VfxNative.Ok && (s.Flags & VfxNative.HasPlay) != 0 && (s.Flags & VfxNative.HasMove) != 0;
         }
     }
+
+    // Signed 32.32 metres: conversion to the game's int64 position must not overflow; reject before relaying too.
+    public static bool UsableMovePosition(WorldPosition p) =>
+        p.X >= int.MinValue && p.X < -(double)int.MinValue &&
+        p.Y >= int.MinValue && p.Y < -(double)int.MinValue &&
+        p.Z >= int.MinValue && p.Z < -(double)int.MinValue;
 
     public static bool UsableRotation(Quaternion q) =>
         float.IsFinite(q.X) && float.IsFinite(q.Y) && float.IsFinite(q.Z) && float.IsFinite(q.W) && q.LengthSquared() > 1e-12f;
