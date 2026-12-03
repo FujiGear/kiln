@@ -5,6 +5,7 @@
 // values; the real ones come from sigdb and kiln.types at run time).
 #include "tool_tuning.h"
 
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -183,6 +184,57 @@ int main() {
         check(tt::softer(renumbered, 7, out, 8) == 5 && out[0] == 6 && out[1] == 3, "the order follows the names");
         tt::Hardness none;
         check(tt::softer(none, 5, out, 8) == 0, "without kiln.types' names nothing is asked");
+    }
+    {
+        // reach (review of K10, work-49's decision): a scaled hit never reaches a base its point is outside of
+        constexpr int64_t M = int64_t(1) << 32;  // one metre in the build zones' 32.32 fixed point
+        const int64_t hit[3] = {10 * M, 5 * M, 10 * M};
+        int64_t lo[3], hi[3];
+        check(tt::reach_bounds(hit, 2.0, lo, hi) && lo[0] < 8 * M && lo[0] >= 8 * M - 2 && hi[1] > 7 * M && hi[1] <= 7 * M + 2,
+              "the larger hit's bounds hold its sphere, widened outward by at most a step");
+        check(!tt::reach_bounds(hit, 0.0, lo, hi) && !tt::reach_bounds(hit, -1.0, lo, hi) && !tt::reach_bounds(hit, NAN, lo, hi) &&
+                  !tt::reach_bounds(hit, 1e30, lo, hi),
+              "a radius that is not a finite positive number, or too large, has no bounds");
+        const int64_t edge[3] = {INT64_MAX - M, 0, 0};
+        check(!tt::reach_bounds(edge, 2.0, lo, hi), "bounds that would overflow are refused");
+        tt::reach_bounds(hit, 2.0, lo, hi);
+        auto box = [&](int64_t x0, int64_t x1, uint8_t shape = 0) {
+            tt::BaseBox b{{x0 * M, 0, 0}, {x1 * M, 20 * M, 20 * M}, shape};
+            return tt::base_reach(hit, lo, hi, b);
+        };
+        check(box(20, 30) == tt::Reach::Ok, "a base the sphere does not reach is no concern");
+        check(box(11, 30) == tt::Reach::Base, "a base the larger hit reaches from outside it holds the scaling");
+        check(box(12, 30) == tt::Reach::Base, "touching its lower face counts");
+        check(box(0, 8) == tt::Reach::Base, "its upper face: the sphere's bound is past the exclusive end (fail closed)");
+        check(box(0, 7) == tt::Reach::Ok, "a base ending before the sphere is no concern");
+        check(box(0, 11) == tt::Reach::Ok, "a base holding the hit's point: the game's own check at the point decides");
+        check(box(10, 30) == tt::Reach::Ok, "the point on its inclusive lower bound is inside");
+        check(box(0, 10) == tt::Reach::Base, "the point on its exclusive upper bound is outside");
+        check(box(20, 30, 1) == tt::Reach::Unknown, "a base shape this cannot test holds the scaling, wherever it is");
+        check(box(30, 20) == tt::Reach::Unknown, "an unordered base box holds the scaling");
+        tt::Layout l = layout();
+        l.transform = 1, l.transform_size = 56, l.position_at = 0;
+        Call c(0, 2.0f);
+        std::memcpy(&c.data[64], hit, sizeof hit);
+        int64_t at[3]{};
+        check(tt::position(l, c.in, c.data.data(), c.data.size(), at) && at[0] == hit[0] && at[2] == hit[2],
+              "the hit's point is the transform argument's position");
+        Call unbound(0, 2.0f);
+        unbound.in.arg[1].present = false;
+        check(!tt::position(l, unbound.in, unbound.data.data(), unbound.data.size(), at), "no transform: no point");
+        Call wrong(0, 2.0f);
+        wrong.in.arg[1].type = tt::kFloatType;
+        check(!tt::position(l, wrong.in, wrong.data.data(), wrong.data.size(), at), "a transform of another type: no point");
+        tt::Layout bad = l;
+        bad.position_at = 40;
+        check(!tt::position(bad, c.in, c.data.data(), c.data.size(), at), "a position past the transform's size: no point");
+        float reached = 0;
+        check(tt::scale(l, c.in, c.data.data(), c.data.size(), tt::Tool::Dig, 3.0f, &reached) == tt::Scaled::Ok && reached == 6.0f,
+              "scale() says how far the larger hit reaches");
+        Call rake(3, 2.0f, 5.0f, true);
+        check(tt::scale(l, rake.in, rake.data.data(), rake.data.size(), tt::Tool::Rake, 2.0f, &reached) == tt::Scaled::Ok &&
+                  reached == 10.0f,
+              "the rake reaches as far as the larger of its two radii");
     }
     std::printf("tool tuning math: %d failure(s)\n", failures);
     return failures ? 1 : 0;

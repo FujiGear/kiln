@@ -32,7 +32,9 @@ Type hardness{"keen::HardnessCategory", KILN_TYPE_ENUM, 1,
 Type setup{"keen::ds::impact::DamageTerraformingSetup", KILN_TYPE_STRUCT, 20, {},
            {{"softDamage", &sint32, 0}, {"slightlyHardDamage", &sint32, 4}, {"moderatelyHardDamage", &sint32, 8},
             {"hardDamage", &sint32, 12}, {"veryHardDamage", &sint32, 16}}};
-std::vector<Type*> g_types = {&sint32, &kinds, &hardness, &setup};
+Type wpos{"keen::WorldPosition", KILN_TYPE_STRUCT, 24, {}, {}};
+Type transform{"keen::WorldTransform", KILN_TYPE_STRUCT, 56, {}, {{"position", &wpos, 0}}};
+std::vector<Type*> g_types = {&sint32, &kinds, &hardness, &setup, &wpos, &transform};
 
 const KilnType* KILN_CALL t_by_name(KilnStr n) {
     for (Type* t : g_types)
@@ -78,7 +80,57 @@ const KilnTypesApi* fake_types() {
 // ---- a fake KilnApi: sigdb's names and the owner ----
 bool feature_radius = true, feature_mine = true;
 std::string owner_made;
-int64_t arg_base = 0x10, arg_offset = 0xe, arg_stride = 24, arg_range = 5;
+int64_t arg_base = 0x10, arg_offset = 0xe, arg_stride = 24, arg_range = 5, area_shape = 0x44;
+
+// ---- a fake world: BuildZoneSystem's base list (at iter_ctx + tools/area.access_zones) and kiln.gameplay's zones ----
+constexpr int64_t M = int64_t(1) << 32;  // a metre in 32.32 fixed point
+struct FakeBase {
+    int64_t low[3], high[3];
+    uint8_t id[16];
+    uint32_t entity;
+    uint8_t shape, owner_kind, abandoned, spare;
+};
+static_assert(sizeof(FakeBase) == 0x48);
+std::vector<FakeBase> g_bases;
+struct FakeZones {
+    uint8_t pad[0x10];
+    const FakeBase* data;
+    uint64_t count;
+} g_zonesys;
+alignas(8) uint8_t g_iter[0x100];
+void world() {
+    g_zonesys.data = g_bases.data();
+    g_zonesys.count = g_bases.size();
+    const uintptr_t z = reinterpret_cast<uintptr_t>(&g_zonesys);
+    std::memcpy(g_iter + 0x88, &z, sizeof z);
+}
+FakeBase base(double x0, double x1, uint8_t shape = 0) {
+    FakeBase b{};
+    b.low[0] = int64_t(x0 * double(M)), b.high[0] = int64_t(x1 * double(M));
+    b.low[1] = 0, b.high[1] = 20 * M, b.low[2] = 0, b.high[2] = 20 * M;
+    b.entity = 99, b.shape = shape;
+    return b;
+}
+bool gameplay_on = true;
+uint32_t zone_hit = 0;
+KilnEntity zone_player = 0;
+KilnVec3 zone_center{};
+double zone_radius = 0;
+bool KILN_CALL zone_denies_sphere(KilnEntity p, KilnVec3 c, double r, uint32_t action, uint32_t* out) {
+    zone_player = p, zone_center = c, zone_radius = r;
+    *out = zone_hit;
+    return zone_hit != 0 && action == KILN_GAMEPLAY_DENY_TERRAFORM;
+}
+KilnGameplayApi g_gameplay_table = [] {
+    KilnGameplayApi t{};
+    t.header.size = sizeof t;
+    t.header.version = KILN_GAMEPLAY_VERSION;
+    t.zone_denies_sphere = &zone_denies_sphere;
+    return t;
+}();
+const void* KILN_CALL service(KilnStr n, uint32_t) {
+    return gameplay_on && std::string_view(n.ptr, n.len) == KILN_GAMEPLAY_SERVICE ? &g_gameplay_table : nullptr;
+}
 uint8_t* KILN_CALL fake_impact(uint8_t* out, void** args, int64_t* ctx);
 bool KILN_CALL feature(KilnStr n) {
     const std::string s(n.ptr, n.len);
@@ -101,6 +153,12 @@ KilnResult KILN_CALL constant(KilnStr n, int64_t* out) {
         if (arg_range < 0) return KILN_ERR_NOT_FOUND;
         *out = arg_range;
     } else if (s == "rules/terraform.arg_range_flatten") *out = 7;
+    else if (s == "rules/terraform.arg_transform") *out = 1;
+    else if (s == "tools/area.access_zones") *out = 0x88;
+    else if (s == "tools/area.bases") *out = 0x10;
+    else if (s == "tools/area.count") *out = 0x18;
+    else if (s == "tools/area.shape") *out = area_shape;
+    else if (s == "build/zone.stride") *out = 0x48;
     else return KILN_ERR_NOT_FOUND;
     return KILN_OK;
 }
@@ -116,19 +174,20 @@ KilnApi fake_api() {
     a.constant = &constant;
     a.owner_create = &owner_create;
     a.log = &log;
+    a.service = &service;
     return a;
 }
 
 // ---- a fake Terraforming call: nine arguments bound to their own variables ----
 struct Program {
     kab::ImpactVariable vars[9]{};
-    std::vector<uint8_t> data = std::vector<uint8_t>(64, 0);
+    std::vector<uint8_t> data = std::vector<uint8_t>(128, 0);
     uint32_t handles[9]{};
     kab::ArgSlice slice{};
     kab::NativeCtx ctx{};
     Program(uint32_t player, uint8_t kind, float range) {
         const struct { uint32_t type; uint16_t size, offset; } a[9] = {
-            {kiln_tool_tuning::kEntityType, 4, 0}, {0x9493a8c5u, 0, 0}, {kiln_tool_tuning::kKindType, 1, 4},
+            {kiln_tool_tuning::kEntityType, 4, 0}, {0x9493a8c5u, 56, 64}, {kiln_tool_tuning::kKindType, 1, 4},
             {kiln_tool_tuning::kDamageType, 20, 8}, {0, 0, 0}, {kiln_tool_tuning::kFloatType, 4, 28}, {0, 0, 0},
             {0, 0, 0}, {kiln_tool_tuning::kFloatType, 4, 36}};
         for (uint32_t i = 0; i < 9; ++i) {
@@ -140,12 +199,15 @@ struct Program {
         const int32_t damage[5] = {100, 80, 60, 40, 0};
         std::memcpy(&data[8], damage, sizeof damage);
         std::memcpy(&data[28], &range, 4);
+        const int64_t at[3] = {10 * M, 5 * M, 10 * M};  // the hit's point: (10, 5, 10) m
+        std::memcpy(&data[64], at, sizeof at);
         slice = {handles, 9};
         ctx.layout = reinterpret_cast<const uint8_t*>(vars);
         ctx.layout_count = 9;
         ctx.data = data.data();
         ctx.data_size = data.size();
         ctx.program_id = 1234;
+        ctx.iter_ctx = reinterpret_cast<uintptr_t>(g_iter);
     }
     uint8_t* call(uint8_t* out) {
         return kiln_rules_tuning::hk_tune(out, reinterpret_cast<void**>(&slice), reinterpret_cast<int64_t*>(&ctx));
@@ -195,6 +257,7 @@ int main() {
     namespace tn = kiln_rules_tuning;
     KilnApi api = fake_api();
     std::string off;
+    world();
     {
         const uint32_t bits = tn::install(&api, fake_types(), true, off);
         check(bits == (KILN_RULES_HOOK_TOOL_RADIUS | KILN_RULES_HOOK_MINE_ANY) && off.empty(), "both are on with every name");
@@ -256,6 +319,57 @@ int main() {
         check(seen.calls == before + 1 && seen.ctx == &none.ctx, "with no radius rule left the fast path calls the game");
     }
     {
+        // reach (review of K10, work-49's decision): a scaled hit never reaches where the hit's own point could not
+        KilnRulesPlayer r = kDefault;
+        r.dig_radius = 2;
+        store(g_players[7], &r);
+        Program p(7, 0, 1.5f);  // at (10, 5, 10): the game's 1.5 m, the larger 3 m
+        auto scaled_now = [&](const char* why) {
+            const uint64_t was = tn::scaled();
+            p.call(out);
+            check(seen.ctx != &p.ctx && seen.range == 3.0f && tn::scaled() == was + 1, why);
+        };
+        auto held = [&](const char* why) {
+            const uint64_t was = tn::skipped(), was_scaled = tn::scaled();
+            p.call(out);
+            check(seen.ctx == &p.ctx && seen.range == 1.5f && tn::skipped() == was + 1 && tn::scaled() == was_scaled, why);
+        };
+        scaled_now("no base or zone near: the larger dig");
+        g_bases = {base(13.5, 30)};
+        world();
+        scaled_now("a base 3.5 m away is out of the larger dig's reach");
+        g_bases = {base(12.5, 30)};
+        world();
+        held("a base the larger dig would reach from outside it: the game's own call, counted");
+        g_bases = {base(0, 11)};
+        world();
+        scaled_now("a hit inside a base: the game's check at the point decides, the larger dig may cross out of it");
+        g_bases = {base(0, 11), base(12, 30)};
+        world();
+        held("a hit in one base that would reach into another: the game's own call");
+        g_bases = {base(100, 110, 1)};
+        world();
+        held("a base shape this check cannot test: the game's own call (fail closed)");
+        g_bases.clear();
+        world();
+        p.ctx.iter_ctx = 0;
+        held("no program context to read the bases from: the game's own call");
+        p.ctx.iter_ctx = reinterpret_cast<uintptr_t>(g_iter);
+        std::memset(g_iter + 0x88, 0, 8);
+        held("no build zone system: the game's own call");
+        world();
+        p.handles[1] = 0;
+        held("no hit point (transform unbound): the game's own call");
+        p.handles[1] = 0x10001u;
+        zone_hit = 9;
+        held("a Kiln zone that denies the player terraforming within the larger dig: the game's own call");
+        check(zone_player == 7 && zone_center.x == 10.0 && zone_center.y == 5.0 && zone_center.z == 10.0 && zone_radius == 3.0,
+              "kiln.gameplay is asked for the player, the hit's point and the larger radius");
+        zone_hit = 0;
+        scaled_now("no zone within the larger dig: scaled");
+        store(g_players[7], nullptr);
+    }
+    {
         answers[5] = {6, 0};
         asked.clear();
         uint8_t* r = tn::mine_any(ask(nullptr, 5), 5, &ask, nullptr);
@@ -314,6 +428,22 @@ int main() {
         uint8_t* r = tn::mine_any(ask(nullptr, 5), 5, &ask, nullptr);
         check(r[0] == 6, "mine any off: the game's answer stands");
         hardness.values[5].first = "Unbreakable";
+        g_gameplay_table.header.size = offsetof(KilnGameplayApi, zone_denies_sphere);
+        check(again(fake_types(), true) == KILN_RULES_HOOK_MINE_ANY && off == "tool radius (kiln.gameplay zone query)",
+              "a kiln.gameplay without the sphere zone query holds the radius (zones could not be checked)");
+        g_gameplay_table.header.size = sizeof g_gameplay_table;
+        gameplay_on = false;
+        check(again(fake_types(), true) == (KILN_RULES_HOOK_TOOL_RADIUS | KILN_RULES_HOOK_MINE_ANY) && off.empty(),
+              "without kiln.gameplay there are no Kiln zones: the radius stays on");
+        gameplay_on = true;
+        area_shape = 0x40;
+        check(again(fake_types(), true) == KILN_RULES_HOOK_MINE_ANY && off == "tool radius (build zone layout)",
+              "a base list layout other than Kiln's holds the radius");
+        area_shape = 0x44;
+        transform.fields[0].name = "translation";
+        check(again(fake_types(), true) == KILN_RULES_HOOK_MINE_ANY && off == "tool radius (keen::WorldTransform.position)",
+              "a build without WorldTransform.position holds the radius (no hit point)");
+        transform.fields[0].name = "position";
         kiln::test::fail_all = true;
         check(again(fake_types(), true) == KILN_RULES_HOOK_MINE_ANY && off == "tool radius (hook failed)",
               "a link that does not go in holds the radius");
