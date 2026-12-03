@@ -17,6 +17,7 @@
 #include "assets.h"
 #include "blob_hash.h"
 #include "services/kiln_hooks.h"
+#include "texture_types_fixture.h"
 
 #ifdef KILN_ASSETS_OMISSION_REPORT_TEST
 // Core-side seam for the extracted production assets collector reporter.
@@ -81,7 +82,7 @@ KilnResult KILN_CALL observe_owner(KilnOwner, KilnOwnerRetiringFn fn, void* user
     *handle = 1;
     return KILN_OK;
 }
-const void* g_fake_types = nullptr;  // carry tests: kiln.types (the resources' type maps), else none
+const void* g_fake_types = nullptr;  // carry tests: kiln.types (the resources' type maps), else the texture fixture
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     static const KilnHooksApi hooks = [] {
         KilnHooksApi t{};
@@ -89,7 +90,8 @@ const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
         t.subscribe_owner_retiring = &observe_owner;
         return t;
     }();
-    if (std::string_view(name.ptr, name.len) == "kiln.types") return g_fake_types;
+    // kiln.types: the carry tests' own type maps (test_carry.cpp), else the texture layouts' fixture (texture_types_fixture.h)
+    if (std::string_view(name.ptr, name.len) == KILN_TYPES_SERVICE) return g_fake_types ? g_fake_types : texture_fixture::api();
     return std::string_view(name.ptr, name.len) == KILN_HOOKS_SERVICE ? &hooks : nullptr;
 }
 bool resources_on() { return true; }
@@ -1166,6 +1168,42 @@ int main() {
     // 15. The hash text of assets.json's blob "hash" and the dump's "blob:" spec (dev.32 GT's lab; 31.x patch).
     std::puts("-- 15: the hash text: decimal size, hex words, nothing else");
     hash_text();
+
+    // No type provider: icon writes must not guess a serialized texture layout.
+    texture_fixture::available = false;
+    g_client = true;
+    g_fake_ui = true;
+    Rgba missing_layout_image{1, 1, {255, 255, 255, 255}};
+    const uint8_t missing_layout_guid[16] = {0x77};
+    const size_t before_missing = items(), missing_log = g_log.size();
+    check(op_icon_register(91, missing_layout_guid, missing_layout_image) == KILN_ERR_UNAVAILABLE,
+          "icon write refuses a missing texture layout");
+    check(items() == before_missing && logged(missing_log, "icon unavailable", "kiln.types unavailable"),
+          "missing layout publishes nothing and names the reason");
+    texture_fixture::available = true;
+    const auto saved_types = texture_fixture::types();
+    auto& moved_texture = texture_fixture::types().at("keen::UiTextureResource");
+    moved_texture.size += 16;
+    for (auto& f : moved_texture.fields) f.offset += 16;
+    texture_fixture::types().at("keen::TextureType").values[0].value = 7;
+    texture_fixture::types().at("keen::PixelFormat").values[0].value = 101;
+    check(op_icon_register(91, missing_layout_guid, missing_layout_image) == KILN_OK,
+          "icon write uses relocated reflected fields and enum values");
+    Key moved_key{};
+    std::memcpy(moved_key.g, missing_layout_guid, sizeof moved_key.g);
+    moved_key.type = KILN_ASSET_TYPE_UI_TEXTURE;
+    const std::string moved_bytes = read(moved_key);
+    uint32_t moved_w = 0, moved_h = 0, moved_blob_size = 0;
+    if (moved_bytes.size() == 72) {
+        std::memcpy(&moved_w, moved_bytes.data() + 56, 4);
+        std::memcpy(&moved_h, moved_bytes.data() + 60, 4);
+        std::memcpy(&moved_blob_size, moved_bytes.data() + 16, 4);
+    }
+    check(moved_bytes.size() == 72 && moved_w == 1 && moved_h == 1 && moved_blob_size == 4 &&
+              moved_bytes[64] == 7 && moved_bytes[65] == 101 && moved_bytes[66] == 1 && moved_bytes[67] == 0,
+          "the served icon has the reflected resource size, header and hash location");
+    op_revert_owner(91);
+    texture_fixture::types() = saved_types;
 
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

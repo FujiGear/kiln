@@ -1,0 +1,256 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Mid-link site contracts of items (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "build/CursorStockRet": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rbx": [
+          "mov ebx, dword [rsp+?]"
+        ],
+        "rbp": [
+          "mov ebp, eax"
+        ],
+        "rsi": [
+          "mov rsi, rdx"
+        ],
+        "rdi": [
+          "mov rdi, qword [rcx+?]",
+          "mov rdi, rcx"
+        ]
+      }
+    },
+    "gems/PaySlot": {
+      "comment": "Two code shapes, each with its own handler (gems.cpp install_route_hooks, by the call's target): on 26430253 and 26430625 the site calls gems/PayMaterial (on_pay), from 27054986 and 27054636 one helper's call of rules/InventoryPay (on_pay_lines), whose arguments are set otherwise (rcx = rsi, rdx a stack object, r9d = 1, a qword at rsp+0x20). The contract accepts each shape's texts.",
+      "reads": {
+        "rcx": [
+          "lea rcx, [rsp+?]",
+          "mov rcx, rsi"
+        ],
+        "rdx": [
+          "lea rdx, [rbp+?]",
+          "lea rdx, [rsp+?]"
+        ],
+        "r8": [
+          "mov r8d, dword [rax]"
+        ],
+        "r9": [
+          "mov r9d, ebx",
+          "mov r9d, ?"
+        ],
+        "[rsp+0x20]": [
+          "mov dword [rsp+?], edi",
+          "mov qword [rsp+?], rdi"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: call rel"
+        ]
+      }
+    },
+    "gems/PayUnslot": {
+      "comment": "Two code shapes, each with its own handler (gems.cpp install_route_hooks, by the call's target): on 26430253 and 26430625 the site calls gems/PayMaterial (on_pay), from 27054986 and 27054636 one helper's call of rules/InventoryPay (on_pay_lines), whose arguments are set otherwise (rcx = rsi, rdx a stack object, r9d = 1, a qword at rsp+0x20). The contract accepts each shape's texts.",
+      "reads": {
+        "rcx": [
+          "lea rcx, [rsp+?]",
+          "mov rcx, rsi"
+        ],
+        "rdx": [
+          "lea rdx, [rbp+?]",
+          "lea rdx, [rsp+?]"
+        ],
+        "r8": [
+          "mov r8d, dword [rax]"
+        ],
+        "r9": [
+          "mov r9d, ebx",
+          "mov r9d, ?"
+        ],
+        "[rsp+0x20]": [
+          "mov dword [rsp+?], edi",
+          "mov qword [rsp+?], rdi"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: call rel"
+        ]
+      }
+    },
+    "gems/PayUpgrade": {
+      "comment": "Two code shapes, each with its own handler (gems.cpp install_route_hooks, by the call's target): on 26430253 and 26430625 the site calls gems/PayMaterial (on_pay), from 27054986 and 27054636 one helper's call of rules/InventoryPay (on_pay_lines), whose arguments are set otherwise (rcx = rsi, rdx a stack object, r9d = 1, a qword at rsp+0x20). The contract accepts each shape's texts.",
+      "reads": {
+        "rcx": [
+          "lea rcx, [rsp+?]",
+          "mov rcx, rsi"
+        ],
+        "rdx": [
+          "lea rdx, [rbp+?]",
+          "lea rdx, [rsp+?]"
+        ],
+        "r8": [
+          "mov r8d, dword [rax]"
+        ],
+        "r9": [
+          "mov r9d, edi",
+          "mov r9d, ?"
+        ],
+        "[rsp+0x20]": [
+          "mov dword [rsp+?], r15d",
+          "mov qword [rsp+?], rdi"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: call rel"
+        ]
+      }
+    },
+    "gems/RecycleGive": {
+      "reads": {
+        "r8": [
+          "mov r8d, dword [rax]"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: call rel"
+        ]
+      }
+    },
+    "gems/UnslotMoveCall": {
+      "reads": {
+        "r9": [
+          "mov r9d, dword [rax]"
+        ]
+      },
+      "writes": {
+        "r9": [
+          "use: call rel"
+        ]
+      }
+    },
+    "items/ArmorSlotBase": {
+      "reads": {
+        "r14": [
+          "mov r14, r9"
+        ],
+        "r15": [
+          "mov r15, rcx"
+        ],
+        "[rsp+{items/ArmorSlot.pide}]": [
+          "entry"
+        ]
+      }
+    },
+    "items/ArmorSlotEnd": {
+      "reads": {
+        "r15": [
+          "mov r15, rcx"
+        ]
+      }
+    },
+    "items/PideRarity": {
+      "reads": {
+        "rbx": [
+          "movzx ebx, word [rbx+?]"
+        ],
+        "rdi": [
+          "mov rdi, r8"
+        ]
+      },
+      "writes": {
+        "rbx": [
+          "use: movzx eax, bx"
+        ]
+      }
+    },
+    "items/SortPut": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "r15": [
+          "xor r15d, r15d"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: mov r8, rax"
+        ]
+      }
+    },
+    "items/SortTake": {
+      "reads": {
+        "rbx": [
+          "mov ebx, dword [rdi]"
+        ],
+        "rdi": [
+          "xor dil, dil"
+        ]
+      }
+    },
+    "items/SortTxReady": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "r14": [
+          "mov r14, rdx"
+        ]
+      }
+    },
+    "locks/LockCountRet": {
+      "reads": {
+        "r14": [
+          "mov r14, rax"
+        ],
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "[rbp-0x68]": [
+          "lea rcx, [rbp-?]"
+        ],
+        "[rsp+0x58]": [
+          "mov rdx, qword [rsp+?]"
+        ]
+      }
+    },
+    "locks/LockPaid": {
+      "reads": {
+        "r14": [
+          "add r14, rax"
+        ],
+        "rsi": [
+          "mov rsi, rax"
+        ],
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "[rsp+{locks/paid.result}]": [
+          "lea rcx, [rsp+{locks/paid.result}]"
+        ],
+        "[rsp+{locks/paid.left}]": [
+          "entry"
+        ],
+        "[rbp+{locks/paid.tx}]": [
+          "lea rdx, [rbp+{locks/paid.tx}]"
+        ]
+      }
+    },
+    "stations/AreaDepositStockRet": {
+      "reads": {
+        "rbp": [
+          "lea rbp, [rsp-?]"
+        ],
+        "[rbp+{stations/deposit.view}]": [
+          "movdqu xmmword [rbp+{stations/deposit.view}], xmm0"
+        ]
+      }
+    }
+  }
+}

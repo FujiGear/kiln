@@ -211,7 +211,14 @@
     "repl/AckReceive",
     "repl/EcsReset",
     "@repl.layout",
-    "@repl.tick"
+    "@repl.tick",
+    "@repl/literals.writer",
+    "@repl/literals.writer_ctx",
+    "@repl/literals.writer_tick",
+    "@repl/literals.writer_seq",
+    "@repl/literals.ctx_unchanged",
+    "@repl/literals.index_offsets",
+    "@repl/literals.index_whole"
    ],
    "constants": [
     "repl/world.objects",
@@ -220,7 +227,15 @@
     "repl/obj.pred_ctx",
     "repl/world.tick",
     "repl/obj.count",
-    "net/gs.machines"
+    "net/gs.machines",
+    "repl/writer_args.world",
+    "repl/writer_args.entry",
+    "repl/writer_args.ctx",
+    "repl/writer_args.tick",
+    "repl/writer_args.seq",
+    "repl/ctx.unchanged",
+    "repl/state_index.offsets",
+    "repl/state_index.whole_set"
    ]
   },
   "repl.loopback": {
@@ -242,7 +257,18 @@
     "repl/SendCallback",
     "repl/SendStep",
     "repl/StateIndex",
-    "repl/TemplateState"
+    "repl/TemplateState",
+    "@repl/literals.writer",
+    "@repl/literals.writer_ctx",
+    "@repl/literals.writer_tick",
+    "@repl/literals.writer_seq",
+    "@repl/literals.ctx_map",
+    "@repl/literals.ctx_unchanged",
+    "@repl/literals.map",
+    "@repl/literals.map_keys",
+    "@repl/literals.map_values",
+    "@repl/literals.index_offsets",
+    "@repl/literals.index_whole"
    ],
    "constants": [
     "repl/world.objects",
@@ -256,7 +282,21 @@
     "world.storage",
     "spawn/registry.template_map",
     "spawn/registry.template_map_cap",
-    "spawn/registry.template_map_values"
+    "spawn/registry.template_map_values",
+    "repl/writer_args.world",
+    "repl/writer_args.entry",
+    "repl/writer_args.ctx",
+    "repl/writer_args.tick",
+    "repl/writer_args.seq",
+    "repl/ctx.state_map",
+    "repl/ctx.unchanged",
+    "repl/map.count",
+    "repl/map.cap",
+    "repl/map.bits",
+    "repl/map.keys",
+    "repl/map.values",
+    "repl/state_index.offsets",
+    "repl/state_index.whole_set"
    ]
   }
  }

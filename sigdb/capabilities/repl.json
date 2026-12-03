@@ -143,7 +143,6 @@
           ],
           "literals": [
             "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
-            "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
             "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)"
           ],
           "at": "native/services/repl/filter.cpp:253"
@@ -202,7 +201,8 @@
         "native/services/repl/messages.cpp:411-458",
         "native/services/repl/filter.cpp:533-543"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "peer_entities (KILN_REPL_NET_CAP_TRACK) also reads the client context's state map (repl/ctx.state_map, repl/map.*, captured in items' hash-map readers): without those captures it refuses alone (KILN_ERR_UNAVAILABLE) and tracking stays on (0.2.0-dev.32.15, track.cpp)"
     },
     "repl.client": {
       "kind": "sigdb-feature",
@@ -213,7 +213,9 @@
       "class": 2,
       "inputs": {
         "constants": [
-          "world.storage"
+          "world.storage",
+          "repl/state_index.offsets",
+          "repl/state_index.whole_set"
         ],
         "literals": [
           "native/services/repl/layout.h:121 kRegDescriptors 0x08",
@@ -227,8 +229,11 @@
           "native/services/repl/layout.h:131 kDescUsage 0xb0",
           "native/services/repl/layout.h:132 kCodecStride 0x28",
           "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
-          "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
           "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)"
+        ],
+        "symbols": [
+          "@repl/literals.index_offsets",
+          "@repl/literals.index_whole"
         ]
       },
       "hooks": [
@@ -268,7 +273,27 @@
           "repl.observe"
         ],
         "symbols": [
-          "GetComponent"
+          "GetComponent",
+          "@repl/literals.ctx_pool",
+          "@repl/literals.snap_registry",
+          "@repl/literals.snap_tick",
+          "@repl/literals.snap_record",
+          "@repl/literals.ctx_map",
+          "@repl/literals.map",
+          "@repl/literals.map_keys",
+          "@repl/literals.map_values"
+        ],
+        "constants": [
+          "repl/ctx.player_pool",
+          "repl/snap_args.registry",
+          "repl/snap_args.tick",
+          "repl/snap_args.record",
+          "repl/ctx.state_map",
+          "repl/map.count",
+          "repl/map.cap",
+          "repl/map.bits",
+          "repl/map.keys",
+          "repl/map.values"
         ]
       },
       "hooks": [
@@ -287,7 +312,6 @@
           ],
           "literals": [
             "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
-            "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
             "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)",
             "native/services/repl/layout.h:123 kRegSizes 0xe8 (component sizes)"
           ],
@@ -301,7 +325,6 @@
           ],
           "literals": [
             "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
-            "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
             "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)"
           ],
           "at": "native/services/repl/remap.cpp:121"
@@ -333,12 +356,39 @@
           "kiln.net"
         ],
         "constants": [
-          "world.storage"
+          "world.storage",
+          "repl/writer_args.world",
+          "repl/writer_args.entry",
+          "repl/writer_args.ctx",
+          "repl/writer_args.tick",
+          "repl/writer_args.seq",
+          "repl/ctx.state_map",
+          "repl/ctx.unchanged",
+          "repl/map.count",
+          "repl/map.cap",
+          "repl/map.bits",
+          "repl/map.keys",
+          "repl/map.values",
+          "repl/state_index.offsets",
+          "repl/state_index.whole_set"
         ],
         "literals": [
           "native/services/repl/loopback.cpp:746 spawn/registry.template_map_cap/_values checked as template_map +0x10/+0x40",
           "native/services/repl/layout.h:108 kObjActive 0x0",
           "native/services/repl/layout.h:118 kStoragePlayersMask 0x7ddc0a"
+        ],
+        "symbols": [
+          "@repl/literals.writer",
+          "@repl/literals.writer_ctx",
+          "@repl/literals.writer_tick",
+          "@repl/literals.writer_seq",
+          "@repl/literals.ctx_map",
+          "@repl/literals.ctx_unchanged",
+          "@repl/literals.map",
+          "@repl/literals.map_keys",
+          "@repl/literals.map_values",
+          "@repl/literals.index_offsets",
+          "@repl/literals.index_whole"
         ]
       },
       "hooks": [
@@ -540,15 +590,17 @@
       "inputs": {
         "constants": [
           "net/gs.machines",
-          "world.storage"
+          "world.storage",
+          "repl/writer_args.world",
+          "repl/writer_args.entry",
+          "repl/writer_args.ctx",
+          "repl/writer_args.tick",
+          "repl/writer_args.seq",
+          "repl/ctx.unchanged",
+          "repl/state_index.offsets",
+          "repl/state_index.whole_set"
         ],
         "literals": [
-          "native/services/repl/layout.h:85 kWriterWorld 0x08",
-          "native/services/repl/layout.h:86 kWriterEntry 0x18",
-          "native/services/repl/layout.h:87 kWriterCtx 0x20",
-          "native/services/repl/layout.h:89 kWriterTick 0x38",
-          "native/services/repl/layout.h:90 kWriterSeq 0x3c",
-          "native/services/repl/layout.h:101 kCtxUnchanged 0x8db78",
           "native/services/repl/layout.h:112 kMachineSlotStride 8",
           "native/services/repl/layout.h:49 Batch layout (machine +0x10, sent +0x14, size 24)",
           "native/services/repl/layout.h:121 kRegDescriptors 0x08",
@@ -562,8 +614,16 @@
           "native/services/repl/layout.h:131 kDescUsage 0xb0",
           "native/services/repl/layout.h:132 kCodecStride 0x28",
           "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
-          "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
           "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)"
+        ],
+        "symbols": [
+          "@repl/literals.writer",
+          "@repl/literals.writer_ctx",
+          "@repl/literals.writer_tick",
+          "@repl/literals.writer_seq",
+          "@repl/literals.ctx_unchanged",
+          "@repl/literals.index_offsets",
+          "@repl/literals.index_whole"
         ]
       },
       "hooks": [
@@ -615,7 +675,7 @@
         "native/services/repl/layout.h:80-149"
       ],
       "confidence": "checked",
-      "note": "every detour calls the original once and returns its result; the stats and watches only record (reads through compiled-in WriterArgs, context and registry offsets: layout.h)"
+      "note": "every detour calls the original once and returns its result; the stats and watches only record (reads through the captured WriterArgs, unchanged-counter and state-index offsets, captured_layout.h, and compiled-in registry offsets: layout.h). Send watches and captures also read the entity record's template (spawn/record.template): without it they refuse alone (KILN_ERR_UNAVAILABLE) and the row stays on (0.2.0-dev.32.15)"
     },
     "repl.schema": {
       "kind": "sigdb-feature",

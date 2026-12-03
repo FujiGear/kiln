@@ -7,6 +7,7 @@ KILN_RELEASE_TEST_ROOT can point at an immutable export to reproduce failures be
 import contextlib
 import base64
 import gzip
+import hashlib
 import importlib.util
 import io
 import json
@@ -444,6 +445,37 @@ class LinuxReleaseTests(unittest.TestCase):
         scanner.scan_bytes("docs/review-summary.de.md", "KFC4-Profilanalyse für Enshrouded\n\nSteam-Build 1.".encode())
         scanner.scan_bytes("big.kfc_data", b"x" * 5000)  # the name alone still counts
         self.assertEqual(scanner.problems, ["big.kfc_data: game data (a KFC container)"])
+
+    def test_the_pinned_save_backup_fixture_passes_and_every_other_ksd_is_a_save(self):
+        """pr-q4's 6-byte world0.ksd (schema/fixtures/save-backup) passes the leak scan in the source archive with its
+        pinned bytes only; the same path with other bytes, and any other .ksd, is a save file."""
+        rel = "schema/fixtures/save-backup/client/20261204T120000Z-1a2b3c4d5e6f/steam-12345/world0.ksd"
+        fixture = (HERE.parent.parent / rel).read_bytes()
+        self.assertEqual((len(fixture), hashlib.sha256(fixture).hexdigest()), release.PINNED_FIXTURES[rel])
+
+        def scan(files):
+            src = self.dir / "src.tar.gz"
+            with tarfile.open(src, "w:gz") as t:
+                for name, data in files.items():
+                    info = tarfile.TarInfo("kiln-0.2.0-dev.32.15/" + name)
+                    info.size = len(data)
+                    t.addfile(info, io.BytesIO(data))
+            scanner = release.Scanner([], str(self.dir))
+            scanner.scan_file(str(src), "source/kiln-0.2.0-dev.32.15-src.tar.gz")
+            return [p.split("!", 1)[1] for p in scanner.problems]
+
+        where = "kiln-0.2.0-dev.32.15/" + rel
+        self.assertEqual(scan({rel: fixture}), [])
+        self.assertEqual(scan({rel: b"world1"}), [where + ": a save file"])
+        self.assertEqual(scan({rel: fixture + b"\n"}), [where + ": a save file"])
+        other = rel.replace("world0.ksd", "world1.ksd")
+        self.assertEqual(scan({rel: fixture, other: fixture}), ["kiln-0.2.0-dev.32.15/" + other + ": a save file"])
+        # outside the source archive the name alone still counts, the pinned bytes included
+        scanner = release.Scanner([], str(self.dir))
+        scanner.scan_name("kiln-0.2.0-dev.32.15-linux-x64.zip!" + rel, fixture)
+        scanner.scan_name(rel, fixture)
+        scanner.scan_name("source/kiln-0.2.0-dev.32.15-src.tar.gz!kiln-0.2.0-dev.32.15/saves/world0.ksd", fixture)
+        self.assertEqual(len(scanner.problems), 3, scanner.problems)
 
     def test_short_key_password_is_not_ignored(self):
         password = self.dir / "updater.key.password"

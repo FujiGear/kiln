@@ -13,6 +13,29 @@ entity, and the change is replicated and saved like a vanilla one. Evidence and 
 | Managed | `managed/services/Kiln.Items/` → `kiln/host/Kiln.Items.dll` (namespace `Kiln`, class `Items`) |
 | Test | `mods/tests/items-test/` (PASS / FAIL lines in kiln.log; v3: `MovesTest.cs`; v5: `EquipTest.cs`); `mods/tests/equipment-sets-test/` (v6); `managed/tests/Kiln.Items.Tests` (offline); `mods/tests/craftmatch-test/` (rarity, level, perks of made items); `mods/tests/fuel-test/` (water, three boots); `native/services/items/tests/run.sh` (host tests under Wine); `mods/tests/instances-test/` (entity refs, item instances, following items) |
 
+## Build-derived transaction layout (since 0.2.0-dev.32.15)
+
+Kiln reads the transaction's attribute-registry, owner, selection and empty-state accessor locations from the game's
+initializer. The operation-record type, item, amount, item entity, emptied-slot marker and stride also come from
+sigdb captures, rather than fixed offsets in the service. Checked takes, replacement, giving, recipes and equipment
+giving use these same captured fields. Mod call shapes and supported-build behaviour are unchanged.
+
+If an accessor capture is missing, disagrees or falls outside the transaction, Kiln holds inventory transactions
+(`items.transaction`, and so everything built on it) instead of using an older layout. If an operation-record capture
+is missing or falls outside the record, only what reads a transaction's operation list is refused, with a reason:
+gives, takes, recipes and replacements (`Unavailable`; the items status reports transactions unavailable, with the
+reason in its detail), give-and-equip, gem forge actions, gear upgrade payments and stack item costs, and station fills (no fill flags;
+a fill answers `Unavailable`). Moves, transfers, sorting, and dye, craft and lock payments stay on. The runtime log
+says which captures were refused. This is a partial literal migration: setup-block layouts, other component layouts and hook
+qualification bytes still have separate guards and remaining backlog.
+
+### Recipe-result arguments
+
+The second literal batch also captures the recipe's workshop, station-level and NPC requirements, plus the NPC fields
+of the station argument synthesized by `Items.GiveRecipeResult`. These checks belong only to `items.recipe`: a missing
+capture refuses recipe-result gives, not ordinary gives, takes, moves, equipment or other transaction users. The
+synthesized argument is bounds-checked before the transaction starts. No mod call shape changes.
+
 ## Persistent player storage (since 0.2.0-dev.30.7)
 
 `Items.RegisterPlayerStorage` registers an independent inventory for each player, persisted by Kiln.Saves and paired
@@ -1624,6 +1647,12 @@ kiln-items.dll; capability `items.tool_wear_debit`.
 - **What stays the game's:** the skill roll that can save a debit, the clamp at 0 (a cost larger than what is left ends
   at 0), the break notice, save, reload and repair. The armor a hit debits and a torch's burn-down are never touched.
   Only the authoritative server world of the process is acted on (a dedicated server, or the host's own game).
+- **Which game builds:** where the build record of the running exe qualifies `items.tool_wear_debit` (its `qualified`
+  entry, [sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build), since 0.2.0-dev.32.15; before, a
+  list of exe hashes in `wear.h`): the two debit sites read compiler-specific frames, so matching signatures are not
+  enough. Today: servers 26430253, 27054986 and 27094742 (lab, `toolwear-test` below) and client 26430625 (static).
+  Elsewhere the capability is off with `policy` and "this game build (...) has no approved description of the debit's
+  frames". A new build is a record entry after the frames are read and the lab passes, no code change.
 - **Hooks:** installed when a mod first sets a valid tool-wear rule, before the rule is published, rather than at startup; they remain installed until process exit even after all rules are removed. The host’s prediction and joined players still use the game’s own wear rate locally: this service does not reconcile their bars with the server, so early breaks, correction timing and repair display remain unconfirmed. Check `16b-g` currently covers the host only and does not require wearing the tool to zero.
 - **Rules:** the calling mod's. Setting it again replaces it (same `ToolWearRule`); across mods the latest set is in
   effect, and disposing it reveals the one before. A rule goes when its mod unloads. Rules last for the process: they
@@ -1666,12 +1695,13 @@ its rule spends 6 with its durability event, and the mod's rule is back after th
 On server 27054986 (d6037fd6, lab `dev32-gurp-wear`, 2026-12-01) the same run, native owner included, is 12 of 12 PASS: the
 debit's frames read again statically first (`ToolWearUpdate` the same code but for addresses, `ActorSpawnUpdate` the same
 frames, every `items/spawn.*` capture equal, the two programs' contracts unchanged in `sigdb/programs/server/d6037fd6…`),
-then `wear.h` approves that build as well; `native/services/items/tests/wear_catalog_test.py` checks every approved build
-against its program catalog.
+then its build record qualifies the debit as well (before 0.2.0-dev.32.15: `wear.h` approved it);
+`native/services/items/tests/wear_catalog_test.py` checks every build whose record qualifies it against its program
+catalog.
 On server hotfix 27094742 (3eda8e4e, lab `dev32-gu2709-wear` on the SteamCMD copy, 2026-12-03) the same run is 12 of 12
 PASS as well, native owner included: statically `ToolWearUpdate` and `ActorSpawnUpdate` are 27054986's code at the same
-addresses and `sigdb/programs/server/3eda8e4e…` equals d6037fd6's program catalog but for the build ids, then `wear.h`
-approves it.
+addresses and `sigdb/programs/server/3eda8e4e…` equals d6037fd6's program catalog but for the build ids, then its
+build record qualifies it.
 
 **Limits (not run):** worker threads: the two programs whose debits a rule changes (`durability_loss`,
 `actor_spawn_entity`) run on the world thread also in parallel mode, by their flags, so the hooks ran on one thread;

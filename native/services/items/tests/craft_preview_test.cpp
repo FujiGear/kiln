@@ -3,6 +3,7 @@
 // Since 0.2.0-dev.31.12 also the alternate payer (RecipePayAlt, client 26430625 0x3f9700) the real preview takes: its
 // descriptor byte tx+0xb0 is 0x40 (docs/re/stations.md §10.5). alt_pay below mirrors that function's control flow.
 #include "../stations.cpp"
+#include "station_layout_fixture.h"
 #include <cstdarg>
 #include <string>
 #include <map>
@@ -150,6 +151,7 @@ const void* KILN_CALL service(KilnStr name,uint32_t) {
 }
 }
 int main() {
+    seed_station_layout(kitems::G);
     using namespace kitems;
     int checks=0,failed=0;
 #define CHECK(x) do {++checks;if(!(x)){++failed;std::printf("FAIL %d %s\n",__LINE__,#x);}}while(0)
@@ -203,6 +205,18 @@ int main() {
     uint32_t display=99;
     CHECK(craft_adjust_impl(7,10,4,nullptr,&display)==0); // no status-as-count shortcut, even with stock
     CHECK(run()==0 && fixture::payment_calls==1); // linked-only authorized stock, native material shortage only
+    {
+        const bool stock = G.stock_layout.ok, fill = G.fill_layout.ok;
+        G.stock_layout.ok = G.fill_layout.ok = false;
+        CHECK(run()==0 && E.tx_ok && G.preview_layout.ok); // unrelated server layout loss does not stop the client preview
+        G.stock_layout.ok = stock; G.fill_layout.ok = fill;
+        G.preview_layout.ok = false;
+        CHECK(run()==4 && E.tx_ok && G.stack_layout.ok); // its own capture loss keeps the native result
+        G.preview_layout.ok = true;
+        G.stack_layout.ok = false;
+        CHECK(run()==4 && E.tx_ok && G.preview_layout.ok);
+        G.stack_layout.ok = true;
+    }
     CHECK(!t_preview.tx && !t_preview_diag); // scope never leaks to a real craft, another recipe or another worker
     CHECK(craft_preview_impl(tx,&costs,1,1,nullptr,g_preview_paid,4)==4);
     stock[1].count=1;t_set_craft_stock(stock,2);CHECK(run()==4); // every ingredient, not just the displayed recipe count

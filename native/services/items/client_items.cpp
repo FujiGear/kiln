@@ -442,14 +442,15 @@ KilnResult KILN_CALL t_position(KilnEntity entity, KilnVec3* out) {
     if (entity == 0 || !out) return KILN_ERR_INVALID_ARGUMENT;
     uintptr_t world = 0;
     if (const KilnResult g = reads_gate(&world); g != KILN_OK) return g;
+    if (!kw::g_transform_source.positions(kw::kTransformMinSize)) return KILN_ERR_UNAVAILABLE;  // not reflected on this build
     TransformRead r{world, entity, {}, false};
     if (!read_transform(&r)) {
         CILOGW("client items: reading entity %u's transform in the client world faulted", entity);
         return KILN_ERR_INTERNAL;
     }
-    KilnTransform t{};
-    if (!r.found || !kw::transform_decode(r.bytes, kw::kTransformMinSize, &t)) return KILN_ERR_NOT_FOUND;
-    *out = t.position;
+    KilnVec3 position{};
+    if (!r.found || !kw::transform_position(r.bytes, kw::kTransformMinSize, &position)) return KILN_ERR_NOT_FOUND;
+    *out = position;
     return KILN_OK;
 }
 

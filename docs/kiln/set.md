@@ -177,7 +177,10 @@ mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-s
   - `after`: needs code after the original. Kiln has a typed kiln.hooks raw link for `combat_xp`, the only catalog
     target that allows it. It is installed with the first such rule and stays.
 - **Catalog targets `combat_xp` and `hit`**: SET's signatures and field declarations, checked at startup (build,
-  unique pattern, anchors). SET lists client builds 1792148057, 1792507660 and 1793791052. Kiln additionally enables
+  unique pattern, anchors). Which builds is build record data since 0.2.0-dev.32.15 (see [Game builds](#game-builds)):
+  the record of a build a target was checked on qualifies `set.combat_xp` / `set.hit`. SET lists client builds
+  1792148057, 1792507660 and 1793791052; Kiln has a build record (and an exe) of the last one only, client 26430625,
+  which qualifies both. Kiln additionally enables
   `combat_xp` on the dedicated-server builds 1793791038 (server 26430253, RVA `0x937270`), 1796113531 (server
   27054986, RVA `0x948570`) and 1796228137 (server hotfix 27094742, RVA `0x948b00`, 27054986's code moved): on each the
   pattern resolves uniquely and the anchors match; on the first two the headless lab exercised
@@ -192,7 +195,7 @@ mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-s
 
   | Id | On Kiln |
   |---|---|
-  | `game_build` | compatible on SET's three client builds and on the server builds 1793791038 and 1796113531 (Kiln's lab) and 1796228137 (static check and a smoke lab) |
+  | `game_build` | compatible where the build record qualifies `set.game_build`: client 26430625 (1793791052, one of SET's three) and the server builds 1793791038 and 1796113531 (Kiln's lab) and 1796228137 (static check and a smoke lab). Since 0.2.0-dev.32.15 not on SET's two October client builds (1792148057, 1792507660): Kiln has no record of them |
   | `resources` | kiln.assets is there. The game's data is checked on a world's thread (the first step of a world you host, or the first `Features()` there); until then, as in the main menu, it counts as available and SET tools show "not checked yet". `Res` itself needs a world's thread |
   | `english_names` | always (item and template names; other tags need the client text catalog) |
   | `game_options`, `field_of_view` | never: "Not available on Kiln" |
@@ -224,6 +227,24 @@ mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-s
 - **`load()`**: a function built with `load()` belongs to the mod that registers it (Kiln did this before 0.2.0).
 - **Log lines** use SET 0.2.0's wording (`Mod Loaded:`, `Mod Failed:`, `Mod Skipped:`, `Hook '...' removed`).
 
+
+## Game builds
+Which game builds kiln-set was checked on is build record data (since 0.2.0-dev.32.15; before, SET 0.2.0's
+`kTestedBuilds` link stamps in `src/game.h` and a link-stamp list per catalog target in `src/contracts.cpp`). The
+record of the running exe (`sigdb/builds/<side>/<sha256>.json`, its `qualified` entries,
+[sigport.md "Qualified on this build"](sigport.md#qualified-on-this-build)) says:
+
+| Entry | Turns on | Records today |
+|---|---|---|
+| `set.game_build` | `Features().game_build` compatible | client 26430625 (static: SET 0.2.0 lists its stamp), servers 26430253 and 27054986 (lab), 27094742 (static, smoke lab) |
+| `set.combat_xp` | the catalog target `combat_xp` (its pattern and anchors are still checked) | the same four |
+| `set.hit` | the catalog target `hit` | client 26430625 |
+
+kiln-set asks the core once at start (`KilnApi.feature("qualified/set.<name>")`); a target the record does not qualify
+is off with `Untested build`, as before. `GetGameBuild()` still reports the exe's link stamp. A new build is record
+entries after the static check and the lab (below), no code change: `python3 tools/sigport/build_record.py qualify
+server <sha256> set.combat_xp --level lab --evidence "..."`. SET's two October client builds (link stamps 1792148057
+and 1792507660) have no exe or record in Kiln, so since 0.2.0-dev.32.15 all three are off there.
 ## Remaining overlay differences
 The SET tools implement the 0.2 settings/change callbacks, compatibility, inspector, reporting and rule diagnostics
 listed above, including nearest-first sorting, scalar watches, a last-session notice and explicit clipboard copying.

@@ -20,6 +20,7 @@
 #include "kiln_assets_internal.h"
 #include "services/kiln_profile.h"
 #include "texture_rgba.h"
+#include "texture_layout.h"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -102,28 +103,21 @@ KilnResult texture_override_img(KilnOwner owner, const KilnAssetKey* key, const 
         return rr;
     }
     rb.resize(rn);
-    // Both UiTextureResource (56 B) and RenderTextureResource (72 B) start with a ResourceContentReference
-    // {ContentHash hash(16)} ... but their size/format fields differ. Read from reflection-derived offsets.
-    uint32_t w = 0, h = 0, format = 0, levels = 1;
-    HashK old{};
-    if (key->type == KILN_ASSET_TYPE_UI_TEXTURE && rn >= 56) {
-        std::memcpy(&old, rb.data(), 16);
-        std::memcpy(&w, rb.data() + 0x28, 4);
-        std::memcpy(&h, rb.data() + 0x2c, 4);
-        format = rb[0x31];
-        levels = rb[0x32] ? rb[0x32] : 1;
-    } else if (rn >= 72) {  // RenderTextureResource: width u16 @0, height u16 @2, levelCount u8 @8, format u8 @0xa, content @0x10
-        uint16_t w16, h16;
-        std::memcpy(&w16, rb.data() + 0, 2);
-        std::memcpy(&h16, rb.data() + 2, 2);
-        w = w16, h = h16;
-        levels = rb[8] ? rb[8] : 1;
-        format = rb[0xa];
-        std::memcpy(&old, rb.data() + 0x10, 16);
-    } else {
-        *why = "unrecognised texture resource";
+    if (key->type != texture_layout::kUiTexture && key->type != texture_layout::kRenderTexture) {
+        *why = "unrecognised texture resource";  // a caller error, not a missing layout
         return KILN_ERR_INVALID_ARGUMENT;
     }
+    const auto* types = texture_layout::type_api(g_api);
+    texture_layout::Layout layout;
+    if (!texture_layout::load_layout(types, key->type, &layout, why)) return KILN_ERR_UNAVAILABLE;
+    texture_layout::Header desc;
+    if (!texture_layout::read_header(layout, rb.data(), rn, &desc)) {
+        *why = "unreadable texture resource";
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    const uint32_t w = desc.w, h = desc.h, format = desc.format, levels = desc.levels;
+    HashK old{};
+    std::memcpy(&old, desc.hash, sizeof old);
     Rgba sized = (img.w == w && img.h == h) ? img : resize(img, w, h);
     std::vector<uint8_t> enc = encode_texture(sized, format, levels, why);
     if (enc.empty()) return KILN_ERR_INVALID_ARGUMENT;
@@ -146,7 +140,7 @@ KilnResult texture_override_img(KilnOwner owner, const KilnAssetKey* key, const 
     } else {
         KilnContentHash nh{};
         op_blob_add(owner, enc.data(), enc.size(), &nh);
-        std::memcpy(rb.data() + (key->type == KILN_ASSET_TYPE_UI_TEXTURE ? 0 : 0x10), &nh, 16);
+        std::memcpy(rb.data() + layout.hash, &nh, sizeof nh);
         op_resource_put(owner, key, rb.data(), rb.size(), KILN_ASSET_PUT_OVERRIDE);
     }
     LOGI("assets: retexture %s -> %ux%u %s (%zu bytes, %u mip%s)", key_str({{0}, key->type, key->part}).c_str(), w, h,

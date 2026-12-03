@@ -253,7 +253,7 @@ internal static unsafe class FakeUiValues
         public void Log(ulong owner, LogLevel level, string text) { lock (Logs) Logs.Add($"{level}: {text}"); }
         public bool TableHidden;
         public nint Service(string name, uint minVersion) => name == UiValuesNative.Service && !TableHidden ? (nint)Table :
-            name == "kiln.ui" ? (nint)FakeUiTable.Table : name == "kiln.caps" ? Caps : 0;
+            name == "kiln.ui" ? (nint)FakeUiTable.Table : name == "kiln.caps" ? Caps : name == "kiln.types" ? FakeHudTypes.DefaultTable : 0;
         public ulong OwnerCreate(string id) => 99;
     }
 }
@@ -777,6 +777,27 @@ public sealed unsafe class UiValuesTests : IDisposable
         if (before is { } b) (c.HasBefore, c.Before) = (1, new UiValuesNative.BarValue { Fraction = b, Current = 1, Maximum = 2 });
         if (after is { } a) (c.HasAfter, c.After) = (1, new UiValuesNative.BarValue { Fraction = a, Current = 1, Maximum = 2 });
         ((delegate* unmanaged[Cdecl]<UiValuesNative.ValueChange*, void*, void>)FakeUiValues.ChangeFn)(&c, null);
+    }
+
+    [Fact]
+    public void A_change_identity_maps_the_receiving_builds_screen_and_refuses_missing_reflection()
+    {
+        var previous = Backend.Current;
+        try
+        {
+            using var sub = Events.On<UiValueChangedEvent>(_ => { });
+            var change = new UiValuesNative.ValueChange
+            {
+                ChangeKind = UiValuesNative.ChangeAdded,
+                Identity = new UiValuesNative.Identity { UiState = 7, HudScreen = 200 },
+            };
+            Backend.Current = new HudReflectionBackend(previous, new FakeHudTypes(("Backpack", 200)));
+            var translated = Assert.IsType<UiValueChangedEvent>(UiValueEvents.Translate(&change));
+            Assert.Equal(HudScreen.Backpack, translated.Identity.Screen.Hud);
+            Backend.Current = new HudReflectionBackend(previous, null);
+            Assert.Null(UiValueEvents.Translate(&change));
+        }
+        finally { Backend.Current = previous; }
     }
 
     [Fact]

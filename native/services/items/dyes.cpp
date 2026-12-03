@@ -149,9 +149,10 @@ bool entry_access(const uint64_t* it,Access* a,uint32_t* player,void** bases){
 }
 bool tx_access(void* tx,Access* a){
  __try {
+  if(!E.tx_layout_ok)return false;
   const auto* w=static_cast<uint64_t*>(tx);a->ctx=reinterpret_cast<void*>(w[0]);a->items=reinterpret_cast<void*>(w[1]);
-  a->acc[A_INVENTORY]=w[4];a->acc[A_EMPTY]=w[0x14];a->acc[A_SETUP]=w[3];a->acc[A_ITEMSTATE]=w[5];
-  a->acc[A_OWNER]=w[0x12];a->acc[A_SLOTSEL]=w[0x1d];return validate_access(a);
+  a->acc[A_INVENTORY]=w[4];a->acc[A_EMPTY]=get<uint64_t>(tx,E.tx_empty_state);a->acc[A_SETUP]=w[3];a->acc[A_ITEMSTATE]=w[5];
+  a->acc[A_OWNER]=get<uint64_t>(tx,E.tx_owner);a->acc[A_SLOTSEL]=get<uint64_t>(tx,E.tx_slot_selection);return validate_access(a);
  }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 bool guards(void* tx){__try {return !(get<uint8_t>(tx,0xb0)&0x40)&&get<uintptr_t>(tx,0xa0)!=0;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}}

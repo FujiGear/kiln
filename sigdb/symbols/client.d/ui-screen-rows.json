@@ -1,0 +1,201 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.ui.screenrows (lane ui-screen-rows, EMBER #14b, 0.2.0-dev.32.15): mods' rows on the game's own screens, drawn with the game's own widgets (docs/kiln/services/game-screen-rows.md). A screen is DATA: feature ui.screen_rows.<keen::HudScreenType name> and, under ui/screen_rows.<name>., the sites its rows go to: values.before / values.after (label/value rows in the screen's stat list, drawn with the recipe captured there: ValueFrame, ValueWidth with value_width, ValueRow(label, value, next), ValueEnd, the frame offsets value_frame and value_node) and actions.before / actions.after (clickable rows among the screen's menu entries, drawn with ui/SystemMenuEntry). A site that is not defined is a place the screen does not offer (AltarUpgrade has no actions.before, by the owner's decision: a press in the frame a Before row goes could reach the game's Upgrade button, which spends the player's materials); a feature that does not resolve leaves only its screen off with a reason. Kiln draws a screen's rows only while the game shows that screen (UiApp + ui/ui.data -> state, state + ui/state.play -> play, play + ui/play.hud_screen) and hooks a shared address once. Static analysis of clients 26430625, 27054636, 27063612 and 27093864 (EntityAltarUi, the Flame Altar's UI for HUD 11..17); RVAs in comments are evidence, never fallback addresses. Python check: native/services/ui/tests/ui_screen_rows_sigdb_test.py.",
+  "symbols": {
+    "ui/screen_rows.FlameAltar.values.before": {
+      "comment": "Site: the game's stat list on the Flame Altar's pages (EntityAltarUi, client 27093864 0xbd0087, 26430625 0xbc4be7), after the list's horizontal container opened and was sized, before its first stat block (Flame level): `cmp byte ptr [play + hud], FlameUpgrade` (7 or 8 bytes, no rip-relative operand, not a branch target inside). kiln.ui.screenrows' mid hook draws Kiln's value rows placed before the game's. Captures the game's stat-block recipe from the first block: the list frame (rbp + value_list), the block's child frame (rbp + value_frame, its node at rbp + value_node), ValueFrame(frame, 0) (UiChildFrame), ValueWidth(node, *value_width) (the block's fixed width). The client 26430625 strategy differs only in the play register (r14: REX 41).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "F3 0F 10 0D ?? ?? ?? ?? 48 8D 8D {ui/screen_rows.FlameAltar.value_list:d32} 44 0F 29 AC 24 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 41 0F 28 C1 41 0F 14 C0 66 48 0F 7E C2 E8 ?? ?? ?? ?? 80 BE ?? ?? ?? ?? 0E 75 06 41 0F 28 CF EB 04 41 0F 28 C9 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 33 D2 48 8D 8D {ui/screen_rows.FlameAltar.value_frame:d32} E8 {ui/screen_rows.FlameAltar.ValueFrame:rel32} F3 0F 10 0D {ui/screen_rows.FlameAltar.value_width:rel32} 48 8B 8D {ui/screen_rows.FlameAltar.value_node:d32} E8 {ui/screen_rows.FlameAltar.ValueWidth:rel32}",
+          "offset": 54
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "F3 0F 10 0D ?? ?? ?? ?? 48 8D 8D {ui/screen_rows.FlameAltar.value_list:d32} 44 0F 29 AC 24 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 41 0F 28 C1 41 0F 14 C0 66 48 0F 7E C2 E8 ?? ?? ?? ?? 41 80 BE ?? ?? ?? ?? 0E 75 06 41 0F 28 CF EB 04 41 0F 28 C9 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 33 D2 48 8D 8D {ui/screen_rows.FlameAltar.value_frame:d32} E8 {ui/screen_rows.FlameAltar.ValueFrame:rel32} F3 0F 10 0D {ui/screen_rows.FlameAltar.value_width:rel32} 48 8B 8D {ui/screen_rows.FlameAltar.value_node:d32} E8 {ui/screen_rows.FlameAltar.ValueWidth:rel32}",
+          "offset": 54
+        }
+      ]
+    },
+    "ui/screen_rows.FlameAltar.values.after": {
+      "comment": "Site: after the game's last stat block (Shroud time) on the same list (27093864 0xbd04f3, 26430625 0xbc5057): `lea rcx, [rbp + value_list]; call UiFrameEnd`, the list's end. kiln.ui.screenrows' mid hook draws Kiln's value rows placed after the game's. Captures the block's row widget ValueRow(label, value, next) (GameText pointers; next drawn with the game's upgrade arrow only when not empty) and its end ValueEnd (UiFrameEnd); value_frame and value_list must agree with the before site's captures (one list).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "F2 0F 11 8D ?? ?? ?? ?? E8 {ui/screen_rows.FlameAltar.ValueRow:rel32} 48 8D 8D {ui/screen_rows.FlameAltar.value_frame:d32} E8 {ui/screen_rows.FlameAltar.ValueEnd:rel32} 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 8D {ui/screen_rows.FlameAltar.value_list:d32} E8 {ui/screen_rows.FlameAltar.ValueEnd:rel32}",
+          "offset": 37
+        }
+      ]
+    },
+    "ui/screen_rows.FlameAltar.actions.before": {
+      "comment": "Site: the Flame Altar main page's menu entries (HUD FlameAltar), before its first entry (27093864 0xbd1316, 27054636 0xbd0e13, 27063612 0xbd0db3, 26430625 0xbc5e62): the merge after the page's optional notice text, `cmp qword ptr [rbp + ...], 0` (`cmp [rbp + ...], rsi` on 26430625) that picks the one-entry or the two-entry row. kiln.ui.screenrows' mid hook draws Kiln's action rows placed before the game's entries with the game's menu entry widget ui/SystemMenuEntry, in the page's own entry column.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "66 89 9D 42 03 00 00 E8 ?? ?? ?? ?? EB 02 33 DB 48 83 BD ?? ?? ?? ?? 00 0F 84 ?? ?? ?? ?? 0F 57 C9 48 8D 8D",
+          "offset": 16
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "66 89 B5 42 03 00 00 E8 ?? ?? ?? ?? 48 39 B5 ?? ?? ?? ?? 0F 84 ?? ?? ?? ?? 0F 57 C9 48 8D 8D",
+          "offset": 12
+        }
+      ]
+    },
+    "ui/screen_rows.FlameAltar.actions.after": {
+      "comment": "Site: right after the main page's last menu entry (the one that leads to AltarDeactivate) returned (27093864 0xbd16f3, 27054636 0xbd11f0, 27063612 0xbd1190, 26430625 0xbc6247): `test al, al; movzx ecx, ...; mov edx, AltarDeactivate`, before the footer. kiln.ui.screenrows' mid hook (every register kept) draws Kiln's action rows placed after the game's entries.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "0F 11 89 90 00 00 00 48 89 81 A0 00 00 00 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 40 0F B6 CF BA 0F 00 00 00 0F 45 CA F6 86",
+          "offset": 26
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "0F 11 89 90 00 00 00 48 89 81 A0 00 00 00 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 0F B6 CB BA 0F 00 00 00 0F 45 CA 41 F6 86",
+          "offset": 26
+        }
+      ]
+    },
+    "ui/screen_rows.AltarUpgrade.values.before": {
+      "comment": "The same stat-list site as ui/screen_rows.FlameAltar.values.before (the game draws one list on its FlameAltar, AltarUpgrade and AltarDeactivate pages); AltarUpgrade's own names so its feature stands alone. kiln.ui.screenrows hooks an address once and draws the rows of the screen the game shows now (play + ui/play.hud_screen).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "F3 0F 10 0D ?? ?? ?? ?? 48 8D 8D {ui/screen_rows.AltarUpgrade.value_list:d32} 44 0F 29 AC 24 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 41 0F 28 C1 41 0F 14 C0 66 48 0F 7E C2 E8 ?? ?? ?? ?? 80 BE ?? ?? ?? ?? 0E 75 06 41 0F 28 CF EB 04 41 0F 28 C9 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 33 D2 48 8D 8D {ui/screen_rows.AltarUpgrade.value_frame:d32} E8 {ui/screen_rows.AltarUpgrade.ValueFrame:rel32} F3 0F 10 0D {ui/screen_rows.AltarUpgrade.value_width:rel32} 48 8B 8D {ui/screen_rows.AltarUpgrade.value_node:d32} E8 {ui/screen_rows.AltarUpgrade.ValueWidth:rel32}",
+          "offset": 54
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "F3 0F 10 0D ?? ?? ?? ?? 48 8D 8D {ui/screen_rows.AltarUpgrade.value_list:d32} 44 0F 29 AC 24 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 41 0F 28 C1 41 0F 14 C0 66 48 0F 7E C2 E8 ?? ?? ?? ?? 41 80 BE ?? ?? ?? ?? 0E 75 06 41 0F 28 CF EB 04 41 0F 28 C9 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 33 D2 48 8D 8D {ui/screen_rows.AltarUpgrade.value_frame:d32} E8 {ui/screen_rows.AltarUpgrade.ValueFrame:rel32} F3 0F 10 0D {ui/screen_rows.AltarUpgrade.value_width:rel32} 48 8B 8D {ui/screen_rows.AltarUpgrade.value_node:d32} E8 {ui/screen_rows.AltarUpgrade.ValueWidth:rel32}",
+          "offset": 54
+        }
+      ]
+    },
+    "ui/screen_rows.AltarUpgrade.values.after": {
+      "comment": "The same list end as ui/screen_rows.FlameAltar.values.after, AltarUpgrade's own names. On this page the game's Flame level block shows its next value with the upgrade arrow: a row's next value is drawn the same way.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "F2 0F 11 8D ?? ?? ?? ?? E8 {ui/screen_rows.AltarUpgrade.ValueRow:rel32} 48 8D 8D {ui/screen_rows.AltarUpgrade.value_frame:d32} E8 {ui/screen_rows.AltarUpgrade.ValueEnd:rel32} 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 8D {ui/screen_rows.AltarUpgrade.value_list:d32} E8 {ui/screen_rows.AltarUpgrade.ValueEnd:rel32}",
+          "offset": 37
+        }
+      ]
+    },
+    "ui/screen_rows.AltarUpgrade.actions.after": {
+      "comment": "Site: the end of the upgrade page's upgradeLayoutParent column, after the button and its note text (27093864 0xbd0b2b, 27054636 0xbd0628, 27063612 0xbd05c8, 26430625 0xbc5676): `lea rcx, [rbp + ...]; call UiFrameEnd`. kiln.ui.screenrows' mid hook draws Kiln's action rows placed after the game's button, the page's only action site (no actions.before: a row there that goes would move the Upgrade button into its place for one frame, and a press in that frame spends materials).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "33 D2 E8 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 57 10 48 8D 8D ?? ?? ?? ?? 41 B0 01",
+          "offset": 19
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/screen_rows.FlameAltar.value_list": {
+      "comment": "the stat list's frame: rbp + this (both sites capture it; they agree)"
+    },
+    "ui/screen_rows.FlameAltar.value_frame": {
+      "comment": "a stat block's child frame: rbp + this (Kiln draws its rows in a frame of its own)"
+    },
+    "ui/screen_rows.FlameAltar.value_node": {
+      "comment": "the block frame's node: rbp + this (value_node - value_frame is the node's offset in a frame)"
+    },
+    "ui/screen_rows.AltarUpgrade.value_list": {
+      "comment": "the stat list's frame: rbp + this (both sites capture it; they agree)"
+    },
+    "ui/screen_rows.AltarUpgrade.value_frame": {
+      "comment": "a stat block's child frame: rbp + this (Kiln draws its rows in a frame of its own)"
+    },
+    "ui/screen_rows.AltarUpgrade.value_node": {
+      "comment": "the block frame's node: rbp + this (value_node - value_frame is the node's offset in a frame)"
+    }
+  },
+  "features": {
+    "ui.screen_rows.FlameAltar": {
+      "symbols": [
+        "ui/EntityAltarUi",
+        "ui/screen_rows.FlameAltar.values.before",
+        "ui/screen_rows.FlameAltar.values.after",
+        "ui/screen_rows.FlameAltar.ValueFrame",
+        "ui/screen_rows.FlameAltar.ValueWidth",
+        "ui/screen_rows.FlameAltar.value_width",
+        "ui/screen_rows.FlameAltar.ValueRow",
+        "ui/screen_rows.FlameAltar.ValueEnd",
+        "ui/screen_rows.FlameAltar.actions.before",
+        "ui/screen_rows.FlameAltar.actions.after",
+        "ui/SystemMenuEntry",
+        "ui/UiApp"
+      ],
+      "constants": [
+        "ui/screen_rows.FlameAltar.value_list",
+        "ui/screen_rows.FlameAltar.value_frame",
+        "ui/screen_rows.FlameAltar.value_node",
+        "ui/ui.data",
+        "ui/state.play",
+        "ui/state.ui_state",
+        "ui/play.hud_screen"
+      ]
+    },
+    "ui.screen_rows.AltarUpgrade": {
+      "symbols": [
+        "ui/EntityAltarUi",
+        "ui/screen_rows.AltarUpgrade.values.before",
+        "ui/screen_rows.AltarUpgrade.values.after",
+        "ui/screen_rows.AltarUpgrade.ValueFrame",
+        "ui/screen_rows.AltarUpgrade.ValueWidth",
+        "ui/screen_rows.AltarUpgrade.value_width",
+        "ui/screen_rows.AltarUpgrade.ValueRow",
+        "ui/screen_rows.AltarUpgrade.ValueEnd",
+        "ui/screen_rows.AltarUpgrade.actions.after",
+        "ui/SystemMenuEntry",
+        "ui/UiApp"
+      ],
+      "constants": [
+        "ui/screen_rows.AltarUpgrade.value_list",
+        "ui/screen_rows.AltarUpgrade.value_frame",
+        "ui/screen_rows.AltarUpgrade.value_node",
+        "ui/ui.data",
+        "ui/state.play",
+        "ui/state.ui_state",
+        "ui/play.hud_screen"
+      ]
+    }
+  }
+}

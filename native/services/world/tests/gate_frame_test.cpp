@@ -6,6 +6,7 @@
 // turn (load order, sameTurn), holds at the after-programs point against the game's own changes, revert on removal,
 // stale keys, unproven position fields, the old write paths noted under their owner, the teleport action with its receipt,
 // and the program slots' read. Run by test-gate-frame.sh (ASan/UBSan).
+#include "transform_fixture.h"
 #include <algorithm>
 #include <nlohmann/json.hpp>
 
@@ -989,7 +990,21 @@ void test_gen0_burst_beside_the_gate() {
 
 }  // namespace
 
+void test_missing_transform_mapping() {
+    Fixture f;
+    const auto owner = f.mod("missing-transform-mapping");
+    kw::g_transform_source.scale = -1;
+    const auto ticket = f.put(owner, GF::kScaleX, 11, 1.5);
+    ticks(f, 2);
+    check(res(*f.g, ticket).outcome == KILN_GATE_REFUSED && has(res(*f.g, ticket).reason, "gate:unmapped"),
+          "missing scale mapping refuses the write with gate:unmapped");
+    check(f.world.submitted_entities.empty(), "missing scale mapping queues no tracked writes");
+    transform_fixture();
+}
+
 int main() {
+    transform_fixture();
+    test_missing_transform_mapping();
     test_ai_target_same_cell_backlog_order();
     test_ai_target_field_contract();
     test_ai_target_pending_once_and_game_change();

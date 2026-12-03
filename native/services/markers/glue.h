@@ -18,6 +18,7 @@
 #define KILN_MARKERS_GLUE_H
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "kiln_api.h"
@@ -91,6 +92,9 @@ KilnResult link_clear_sent(KilnOwner owner, KilnEntity recipient, KilnMarkerResu
 KilnResult link_suppress_sent(KilnOwner owner, KilnEntity recipient, KilnStr key, KilnMarkerResult* r);
 void link_release_owner(KilnOwner owner);     // release_owner: the owner's sent records
 extern const KilnMarkersBridgeApi kBridgeTable;
+// Whether this build's record pairs that client build with that catalog (catalog.h map_pair_query, through the core's
+// KilnApi.feature; both lower-case hex). False before kiln_plugin_main or on a core without the answer (fail closed).
+bool map_pair_qualified(std::string_view client_exe, std::string_view catalog_sha256);
 // markers.cpp: the link took a verified client's icon catalog (a dedicated server): markers.catalog is available from
 // here and CatalogChanged goes out for role 0 at the next server step.
 void catalog_from_link();

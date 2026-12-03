@@ -163,9 +163,11 @@ int main() {
     CHECK(sha256_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
           "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
 
-    // the one game build
-    CHECK(binding_for("5D9EF2F140B8ED49E30DBEE655841B89D08BAEC20F799A1817E171A18A850C77") == &kClient26430625);
-    CHECK(binding_for("0000000000000000000000000000000000000000000000000000000000c0ffee") == nullptr);
+    // the one binding, selected by the build record ("qualified": "dllmod.binding" with "26430625"); none without it
+    CHECK(binding_for([](const std::string& f) { return f == "qualified/dllmod.binding/26430625"; }) == &kClient26430625);
+    CHECK(binding_for([](const std::string& f) { return f == "qualified/dllmod.binding/27054636"; }) == nullptr);
+    CHECK(binding_for([](const std::string&) { return false; }) == nullptr);
+    CHECK(binding_for({}) == nullptr);
 
     std::printf("%s (%d failed)\n", g_failed ? "FAILED" : "logic_test: all passed", g_failed);
     return g_failed ? 1 : 0;

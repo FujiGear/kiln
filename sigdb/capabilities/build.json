@@ -666,10 +666,10 @@
             "build/world.levels",
             "build/level.stride"
           ],
-          "literals": [
-            "native/services/engine/profiles.g.h:1255 ecsWriteLayout (exact-exe ShroudForge profile, sha256-matched; no automatic port)"
-          ],
-          "at": "native/services/build/voxel_tasks.cpp:121"
+          "at": "native/services/build/voxel_tasks.cpp:121",
+          "engineProfile": [
+            "ecsWriteLayout"
+          ]
         }
       ],
       "api": [

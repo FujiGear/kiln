@@ -58,6 +58,18 @@ does too, so the patterns sigport writes match the same bytes in the game:
   into the copy.
 - The uniqueness rule (exactly one hit), constant votes, fixed values, features, build records and the
   verified-build policy are unchanged. They run on the same results.
+- **Strategies must agree** (since 0.2.0-dev.32.15; `sigdb_check.py` has had the rule offline). A symbol resolves to
+  the first strategy that matches once, but when it has more than one, every strategy that matches exactly once must
+  name that same address, or the symbol is unresolved: `strategies disagree: <name> is <rva>, <name>.find[<j>] gives
+  <rva>` (in kiln.log, `sigdb-report.json` and the feature's capability row), and only the features that need it turn
+  off. Two strategies that each match once but name different places mean at least one of them finds the wrong code,
+  and Kiln cannot tell which, so it uses neither. Judged once everything is resolved; scoped
+  strategies count, probes and one-strategy symbols are not judged, mod fragments follow the same rule. Kiln's build
+  overrides for a mod's symbol ([hooks.md](hooks.md#mod-shipped-symbols-coremods-that-survive-game-updates)) are a
+  fallback: a symbol is judged against the strategies of the kind in use (the mod's own, or Kiln's overrides when
+  none of the mod's matched), never one kind against the other, so the mod's unique answer still wins. On every
+  build with a record today (clients 26430625, 27054636, 27063612, 27093864; servers 26430253, 27054986, 27094742)
+  no symbol disagrees.
 - **Fallback.** sigdb scans the live `.text` as before, and logs a warning, when the file can't be mapped or parsed,
   its `.text` isn't the loaded one (build timestamp, image size, RVA or size differ), or more than 1% of its bytes
   differ from the live code. Hooks (a jump out of the image, a redirected call) never decide it. Bytes that differ in
@@ -191,6 +203,17 @@ python3 tools/sigport/build_record.py server <exe> --refresh --unhold capability
 python3 tools/sigport/build_record.py check                 # validates the holds of every record
 ```
 
+### Session holds (since 0.2.0-dev.32.15)
+The core holds a feature for the rest of a session when kiln.hooks refuses an entry detour on a symbol it needs because
+the symbol is not where a function starts by the exe's exception table ([services/hooks.md](services/hooks.md#entry-detours-land-where-a-function-starts-since-020-dev3215)):
+the features of the refused link's own definitions that list a symbol at that address, and `sig/<symbol>`. Kiln's
+definitions when the link is Kiln's own (the core or one of Kiln's services), the fragments the mod loaded when it is
+a mod's; a mod's link never holds Kiln's features. A session hold reads like a record hold (`sigdb::feature()`, `KilnApi.feature()` and
+`Capabilities.Is` say off, the row is `unavailable` for `policy` with `game test pending: <reason> (held on this game
+build)`, `Capability.IsHeld` is true), with one kiln.log line `hold: feature <name> is off for this session:
+<reason>`. It never turns anything on, the record's holds stay as they are, and it lasts until the process ends (a
+mod fragment that is loaded again starts without them, and the next refused hook holds them again). On the builds above no entry detour Kiln makes is refused.
+
 `--hold` and `--unhold` work on `--refresh` (`--hold` also on a new record); a refresh keeps the holds as they are and
 warns about one that no longer fits; a plain write over a record with holds is refused. `check` refuses, on every record
 of a side (the core applies the holds of whichever record matches the running exe): a list that is not one, an entry
@@ -214,6 +237,76 @@ nothing (never a load error). A service outside kiln-core asks `KilnApi.feature(
 not held and qualified (an older core knows no such name and answers off). A new game build is one more entry, measured
 and checked by the feature's own `*_sigdb_test.py` against that exe; nothing is compiled in. The older one-build form
 (`"exe_sha256"` without values) still qualifies its exe.
+
+## Qualified on this build
+Since 0.2.0-dev.32.15 a build record may say what Kiln **qualified** on that exe beyond its names resolving: a layout
+read off it, frame descriptions checked in a lab, a pairing with a peer build. It is the other half of the holds: a hold
+keeps something off where it resolves; a qualification is the per-build "yes" a service needs before it turns something
+on. Before, seven services kept their own list of exe hashes or link stamps in code; they are now these entries, so a
+new game build needs record entries for them and no code change:
+
+| Name | Service | What the entry says | Before 0.2.0-dev.32.15 |
+|---|---|---|---|
+| `build.filtered_terrain` | kiln.tools terrain carve | the carve kernel, dispatch and building removal were read on this exe | `terrain_carve.cpp` exact_build |
+| `tools.presentation` | kiln.tools presentation hooks | the hooked functions (a server: the material lookup only) were read on this exe | `presentation.cpp` hash compares |
+| `items.tool_wear_debit` | kiln.toolwear | the debit's producer frames hold on this exe | `wear.h` kApproved |
+| `npcspeech.close` | kiln.npcspeech | the close path was measured on this exe | `npcspeech.cpp` kCloseMeasuredClient |
+| `markers.map_pair` | kiln.markers | with `"<client exe sha256>/<catalog sha256>"` values: the client builds and icon catalog this exe pairs with for the native map (a client: itself) | `markers/catalog.cpp` kPairs |
+| `set.game_build`, `set.combat_xp`, `set.hit` | kiln-set | Features().game_build, and the catalog targets checked on this exe | `set/src/game.h` kTestedBuilds, `contracts.cpp` link stamps |
+| `dllmod.binding` | kiln-dllmod | with the binding's name (`"26430625"`): which compiled binding holds on this exe | `dllmod/src/package.h` exe SHA |
+
+```json
+"qualified": {
+  "items.tool_wear_debit": {"level": "lab", "date": "2026-12-01", "evidence": "lab dev32-gurp-wear: toolwear-test 12 PASS 0 FAIL"},
+  "markers.map_pair": {"level": "static", "date": "2026-12-03", "evidence": "...",
+                       "with": ["9dc2f50d…/a9d93909…", "20f1d447…/a9d93909…"]}
+}
+```
+
+- An object keyed by name (`[A-Za-z0-9._-]`, at most 96 bytes, never a `/`), each entry `level` (`static`, `lab` or
+  `seen`, as for names: `sigdb/builds/README.md`), `date`, a one-line `evidence`, and optionally `with`: the values it
+  holds with (1 to 256 bytes of `A-Z a-z 0-9 . _ - : /`). Sorted by name, right after `holds` (or `note`). Absent: none.
+- The core reads it at boot under every policy, verified record or not (like the holds; a service that also needs a
+  verified build asks for that itself), and answers through `KilnApi.feature`:
+  - `"qualified/<name>"`: for a sigdb feature, on, not held, and qualified here (this record, or its definition's
+    measured-build qualification above; where the definition lists this exe, the values it measured still have to
+    hold, whatever the record says); for a name that is no feature (a service's own), the record lists it;
+  - `"qualified/<name>/<value>"`: the same, and `<value>` is exactly one of the entry's `with` values (a definition's
+    qualification has none).
+  The record never turns anything on by itself: the service still checks its own symbols, bytes and policy, and a hold
+  still wins. `sigdb-report.json` lists the entries under `qualified`; kiln.log has one `build record: qualified on
+  this game build: ...` line.
+- Fail closed, the safe side as for holds: an entry with a bad name, level or `with`, or a name given twice, qualifies
+  nothing (a kiln.log warning naming it; the others still count); a `qualified` that is not an object or is given
+  twice, or a record that is unreadable or for another exe or side, qualifies nothing (a warning). No record: nothing
+  qualified, so on a game build Kiln has not seen every one of these services stays off with its reason ("this build's
+  record does not qualify ...").
+- **Older cores** (0.2.0-dev.32.15 and before) do not read the key and answer `qualified/<name>` off for a name that is
+  no feature; their services still carry their own lists. A record and its core ship together.
+
+```sh
+python3 tools/sigport/build_record.py qualify server <sha256> items.tool_wear_debit --level lab --date 2026-12-03 \
+    --evidence "lab dev32-gu2709-wear: toolwear-test 12 PASS 0 FAIL"
+python3 tools/sigport/build_record.py qualify client <sha256> markers.map_pair --with <client sha256>/<catalog sha256> \
+    --level static --evidence "..."            # repeat --with; an entry is replaced whole, so repeat the values it kept
+python3 tools/sigport/build_record.py qualify server <sha256> --drop set.combat_xp
+python3 tools/sigport/build_record.py check   # validates every record's "qualified"
+```
+
+`qualify` works on an existing record (no exe needed: the record names it), refuses a name no Kiln code asks for (no
+`"qualified/<name>"` literal outside tests: a typo), and keeps everything else of the record as it is; `--refresh`
+keeps the entries. `check` refuses what the core would ignore. Where each service's entry comes from (which test or
+lab) is in its own doc; `native/core/tests/caps_test.cpp` pins what the repository's records qualify (the move kept
+every recorded exe's on/off state: the 0.2.0-dev.32.15 release notes).
+
+## Shipping a port without a release: build packs
+
+Since 0.2.0-dev.32.15, a port's data for a new exe can reach players before the next Kiln release, as a build pack.
+That data is the record, the definitions changes (as an overlay over the release's definitions), the regmap record and
+the engine profile. `tools/packs/buildpack.py build --base <release>` makes the pack from the ported tree, and the
+release session publishes it with `tools/packs/publish.sh`. The launcher and kilnctl install it; the core uses it only
+while the release has no verified record of the exe. `tools/packs/replay.py` proves that the release's data plus the
+pack resolves exactly like the ported tree. See [build-packs.md](build-packs.md).
 
 ## How it works
 ### 1. Function features (`exeinfo.py`, cached per exe sha in `~/.cache/kiln/sigport/`)
@@ -368,6 +461,61 @@ exe rows, and with `KILN_FPTOOL` the core's pass on them). Measured when the twi
 function entry of both exes' exception tables, 26,200 on the server and 39,406 on the client, gives the same
 fingerprint in both passes.
 
+## Site contracts of mid links (since 0.2.0-dev.32.15)
+A symbol a mid link uses can carry a site contract ([services/hooks.md](services/hooks.md#mid-link-site-contracts-since-020-dev3215)):
+`"site"` inside the symbol's entry, or under a file's top-level `"sites"` section (Kiln's own are in
+`server.d/sites-<service>.json`, which the client composes like any shared file, and `client.d/sites-<service>-client.json`
+for client-only symbols; a name with two blocks is an error).
+
+```json
+"sites": {
+  "locks/client.LockRowCount": {
+    "reads": { "r14": ["lea r14, [r15+?]"], "r8": ["add r8d, dword [r10+rdx*8+?]"] },
+    "writes": { "r8": ["use: mov dword [rbp+?], r8d"] },
+    "wildcards": { "r14": "41 0F B7 ?? leaves the movzx's ModRM open (ecx or ebx by build); r14 is pinned by the literal 45 8B 9E earlier in the match" }
+  }
+}
+```
+
+- **Operands**: `rax` to `r15` (the 64-bit name; a write to `r14d` counts for `r14`), `xmm0` to `xmm15`, `flags`, and stack or
+  object slots `[reg+0x10]`, `[rbp-0x18]`, `[rsp+{constant}]`. A slot named by a constant takes the constant's
+  resolved value; a `d8` hole captures a displacement unsigned, so `{name:s8}` (or `:s32`) reads it signed
+  (`[rbp+{ui/held.slot:s8}]` for `rbp-0x20`). A slot whose constant does not resolve is left out of the check and
+  noted.
+- **`reads`**: operand -> the accepted texts of the last instruction before the site that sets it (`entry` when the
+  walk from the function's exception-table entry finds none; the walk starts at the first of the parts that run on into
+  the site's and skips definitions in code that leaves before the site:
+  [services/hooks.md](services/hooks.md#mid-link-site-contracts-since-020-dev3215)). **`writes`**: operand -> the accepted texts of the first instruction
+  behind the site that uses (`use: ...`) or overwrites (`kill: ...`) it. A text is Zydis' Intel form as the core prints
+  it; `?` stands for one number. Several texts: any may match (builds differ). An operand with no accepted text yet is
+  "Unknown" and holds; run the check and copy the texts it prints.
+- **`pins`**: operands the contract does not measure but the pattern must keep pinned (the pins rule below).
+- **`wildcards`**: operand -> why a `??` over it is safe (the pins rule accepts the finding and prints the reason). The
+  core reads and ignores it.
+- `comment` as anywhere else.
+
+The **pins rule** ("never wildcard pins"): inside a strategy's single match, an instruction that uses an operand the
+block names (reads, writes, pins) must not have `??` over that operand's encoding: a register's prefix, REX, opcode,
+ModRM or SIB bytes, or a slot's displacement bytes. A typed hole is a capture, not a wildcard (the service gets the
+value and checks what it relies on, and the captures of one constant must agree); a multi-byte `nop`'s operands are
+padding. A finding is fixed in the pattern (a literal byte or a typed hole) or accepted under `wildcards` with its
+proof. `sigdb_check.py` prints one line per finding:
+
+```
+FAIL  pin locks/client.LockRowCount.find[0] has a wildcard over r14 in `movzx ecx, word ptr [r14 + 0xdc]` (rva 0xbf73be, pattern bytes 71)
+  ok  pin locks/client.LockRowCount.find[0] has a wildcard over r14 in `movzx ecx, word ptr [r14 + 0xdc]` (rva 0xbf73be, pattern bytes 71) (accepted: <why>)
+```
+
+`sigdb_check.py` lists every contract. With `--fptool <kiln-fptool>` it compares each with the code by the core's own
+pass (`ok  site <name>: match: r14 (read), r8 (read), r8 (written): as measured`, or `FAIL  site <name>: mismatch: ...`
+with the operand, the code's text and the accepted ones); without it, only whether the symbol resolves. The pins rule
+runs either way. `kiln-fptool <exe> <request.json>` answers `{"sites": {"<name>": {"rva": ..., "site": {...},
+"constants": {...}}}}` with each site's texts and verdict, which is how a contract is written for a new site.
+
+`port.py` carries contracts as they are (it edits patterns only). It does not yet compare them on the new build: run
+`sigdb_check.py --fptool` on the new exe before a record is made, and update the accepted texts (or fix the definition)
+for every site that fails; the core holds the features of a failing contract until then.
+
 ## Benchmarks (`bench.py`)
 | Run | Symbols P / R | Constants P / R |
 |---|---|---|
@@ -472,7 +620,19 @@ each base's origin, the alias check. The old build is the newest cached exe with
 section's sigport baseline); its record carries the id history. Lab files of another mapping (`regmapDigest`) are set
 aside, and a tree whose regmap/common differs from the instance's deployed one blocks.
 
-The record is `verified` only when every step ran with its inputs. A row is `ok` when every step proved it, `unproven`
+Since **0.2.0-dev.32.15**, `regproof --carry-from <previous record>` compares exact root and member-path layouts
+before the lab. With `--tree`, `--side`, `--old-exe`, `--new-exe` and an outside-tree `--out` (or reflection dumps and a
+candidate `--record`), it produces a read-only provisional record: a previously proven row with matching hashes carries,
+while a different or incomplete layout stays Unproven with a reason. **All layout-dependent writes remain held for the
+lab.** The record is explicitly `provenBy: carry`, never a lab claim; its proof text names the source record and hashes.
+No instance is marked. See [regmap's exact-layout carry](../../regmap/README.md#exact-layout-carry-since-020-dev3215).
+
+Combine `--carry-from` with the ordinary `--evidence` lab inputs, or with `--mirror` plus that client's old exe/dump,
+to record the same carry evidence in a complete lab/mirror proof. Fresh successful samples still decide writes and a
+failed sample stays refused. Knowledge query resources now enter the reflection closure automatically, so matching
+knowledge-kind / skill-point family layouts no longer need a hand `--accept` for a missing closure.
+
+The complete lab record is `verified` only when every step ran with its inputs. A row is `ok` when every step proved it, `unproven`
 (with its reason in the record's `reasons`, kept off) when only lab evidence is missing, `changed` when the build changed
 what it maps or a lab step disproved it. It is marked into the instance's `kiln/regmap/server/` only when the build record was
 marked, and keeps a verified record unless `kilnctl regproof <name> --mark --replace` (the old one stays as
@@ -601,6 +761,53 @@ running build**.
 
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
+
+Since 0.2.0-dev.32.15, the first items-service literal batch uses `@items/InventoryTxInit.accessors` to capture the
+transaction's attribute registry, owner, selection and empty-state locations, and
+`@items/InventoryRemoveItems.emptied` for the removal record's emptied-slot byte. The service shares the existing
+`items/op.*` captures with its transaction readers and station-fill ledgers. `items.transaction` lists the accessor
+probe and captures; a missing or disagreeing one holds it. The op-record captures are not in `items.transaction` (some
+come from `items.received`'s probes): the service checks them itself and, when one is missing or outside the record,
+refuses only the op-list readers with a reason, so a lost op capture never takes moves, transfers or payments down.
+The service also rejects fields outside the captured transaction/record size.
+`native/services/items/tests/transaction_layout_sigdb_test.py --exe <static-copy> ...` checks historical value parity
+and both kinds of lost anchor without running the exes. Hook-installation literals are not
+part of this batch and must retain their existing qualification until migrated separately.
+
+Since **0.2.0-dev.32.15**, `server.d/pr-s5-repl-layout.json` captures replication reader layouts (shared with the
+client). The `@repl/literals.*` probes are dependencies of the exact features that read them, and of no other; a
+probe's missing or ambiguous anchor holds those features even if another old binding still resolves. The state-map
+probes are anchored in items' hash-map readers, so they are inputs of `repl.filter` and `repl.loopback` only, never
+`repl.observe`: without them kiln.repl refuses `peer_entities` alone. The watch template pointer reuses
+`spawn/record.template`, which is no feature input either (send watches and captures refuse alone). The runtime
+rejects invalid captured displacements and state-index regions outside its scratch. When porting, run
+`native/services/repl/tests/layout_sigdb_test.py --exe <copy>` for each supported executable; it checks
+historical-value parity and that each lost anchor holds exactly its readers, without installed-game defaults.
+The second items batch captures station payment/fill fields from InventoryTxInit, player-source fields from
+BaseStockForPlayer and its permissions accessor, the cost-stack count from InventoryPay, and recipe-result argument
+fields from RecipeApply's requirements checker. These are independent service-local layout checks, except the recipe
+requirements, which belong only to `items.recipe`, and the player-record fields, which the four link features that check
+a link's player (`crafting.sources`, `items.lock_sources`, `crafting.respec_sources`, `crafting.build_sources`) list.
+Do not add their dependencies to `items.transaction`, `stations.read` or the shared `stations.fill` primitive: those
+also serve unrelated readers. Every capture has a reader, and every layout query follows that reader's own feature
+check. The negative tests in
+`native/services/items/tests/station_layout_sigdb_test.py` require the exact feature set held by each lost probe;
+`station_layout_runtime_test.sh` checks reader-local refusals, independent groups and that disabled features query no
+layout constants. The all-build value and existing-feature parity proof is separate from these negative cases.
+
+Since 0.2.0-dev.32.15 kiln.knowledge's quest builders (`native/services/quests/questbuild.cpp`) read every layout they
+write by name: five tables (constants, sizes, fields with the width Kiln reads, base classes, enum values) resolved
+through kiln.types once all services are loaded, plus `quests/blob.count`, the `BlobArray` count's offset captured
+from the game's `StaticWorldFind` / `StaticPlayerFind` (`@quests/StaticFind.blob`, two strategies). The capture is
+no feature's input: a row that does not resolve turns off only the parts that use it, with the row named, and
+`quests.knowledge` stays on. Without the capture that is every part with a `BlobArray` or `BlobString` (knowledge,
+journal, NPC roster, template, dialogue line, knowledge query; kiln.knowledge's object lists), not the dialogue events
+(flat records). The Mother Flame's two captures (`@players/AttrFind.result`, `@players/AttrInfo.slot`)
+are inputs of `quests.flame` alone, the feature of their only reader (flame.cpp). `native/services/quests/tests/
+quest_layout_types_test.py --exe <static-copy> ...` parses the same tables, resolves each row on each exe as
+`kiln_game_enum.hpp` does, checks every build gives one value equal to the host tests' fixture
+(`tests/quest_layout_fixture.h`) and the replaced literal, and that each lost capture holds exactly its features
+(the blob capture none, a flame capture `quests.flame` and nothing else).
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,

@@ -7,7 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import * as api from "../api/commands";
-import type { BuildCheck, GameInstall, RunnerInfo, StartMode, StartSettings } from "../api/commands";
+import type { BuildCheck, GameInstall, PackNote, RunnerInfo, StartMode, StartSettings } from "../api/commands";
 import { qk, usePoll } from "../api/hooks";
 import { t, useT } from "../i18n";
 import { Banner, Button, Field, Modal, PathPicker, Segmented, Select, toast } from "../ui";
@@ -159,6 +159,26 @@ function runnerLabel(r: RunnerInfo): string {
 
 function quote(v: string): string {
   return /^[\w./:=,@+-]*$/.test(v) && v !== "" ? v : `"${v.replace(/(["\\$`])/g, "\\$1")}"`;
+}
+
+/** (0.2.0-dev.32.15) Data-only build packs (docs/kiln/build-packs.md), in players' words "downloaded support for this
+ *  game version": the pack that stands in for Kiln's data of this game build until a Kiln update includes it, and the
+ *  packs Kiln withdrew at the last read of the index, with Kiln's reason. The pack's id only in the hover. Nothing when
+ *  there is neither. */
+export function BuildPackNote({ pack, compact }: { pack: PackNote | null | undefined; compact?: boolean }) {
+  const t = useT();
+  if (!pack || (!pack.used && !pack.removed.length)) return null;
+  const date = pack.created ? pack.created.slice(0, 10) : "";
+  const lines = [
+    ...(pack.used ? [<span key="used" data-testid="build-pack-used" title={pack.used}>{t("gameStart.packUsed", { date })}</span>] : []),
+    ...pack.removed.map((r) => <span key={`removed-${r.id}`} data-testid="build-pack-removed" title={r.id}>{t("gameStart.packRemoved", { reason: r.reason })}</span>),
+  ];
+  if (compact) return <span className="k-item-sub" data-testid="build-pack">{lines}</span>;
+  return (
+    <Banner tone={pack.removed.length ? "warn" : "info"} title={t("gameStart.packTitle")}>
+      <span data-testid="build-pack" style={{ display: "grid", gap: 4 }}>{lines}</span>
+    </Banner>
+  );
 }
 
 /** The plain sentence for a game build Kiln does not know, with the docs link; nothing for a known build. The exe's

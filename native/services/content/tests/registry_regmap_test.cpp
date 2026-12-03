@@ -406,6 +406,91 @@ int main(int argc, char** argv) {
         CHECK(stray.mapping("items", "rolled", &why) == Mapping::Unproven && why.find("items - Copy.json") != std::string::npos &&
               why.find("repair or reinstall Kiln") != std::string::npos && why.find("kilnctl") == std::string::npos);
         fs::remove(d / "common" / "items - Copy.json");
+        // ---- build packs (since 0.2.0-dev.32.15, pr-b5's rule): lab-proven over carry over nothing; a record proven by a
+        // lab on this server (markedLocally) is never replaced; same or better replaces; worse is kept aside, not applied
+        {
+            const fs::path pack = d / "pack-regmap";
+            fs::create_directories(pack / "server");
+            const auto rec = [&](const fs::path& dir, const std::string& game_build, const std::string& members) {
+                fs::create_directories(dir / "server");
+                std::ofstream(dir / "server" / (sha + ".json")) << R"({"regmap": 1, "side": "server", "exeSha256": ")" + sha +
+                    R"(", "gameBuild": ")" + game_build + R"(", "regmapDigest": ")" + digest + R"(", )" + members +
+                    R"("rows": {"items.rolled": "ok"}})";
+            };
+            struct Case {
+                const char* local;  // members of kiln/regmap's record (nullptr: none)
+                const char* pack;   // members of the pack's
+                bool used;
+                const char* what;
+            };
+            const Case cases[] = {
+                {R"("verified": true, "provenBy": "lab", "markedLocally": true, )", R"("verified": true, "provenBy": "lab", )", false,
+                 "a record proven by a lab on this server is never replaced"},
+                {R"("verified": true, "markedLocally": true, )", R"("verified": true, "provenBy": "lab", )", false,
+                 "nor one marked here before provenBy"},
+                {R"("verified": true, "provenBy": "lab", )", R"("verified": true, "provenBy": "carry", )", false,
+                 "carry does not replace lab"},
+                {R"("verified": true, "provenBy": "mirror", )", R"("verified": true, "provenBy": "carry", )", false,
+                 "carry does not replace a client mirror"},
+                {R"("verified": true, "provenBy": "lab", )", R"("verified": true, "provenBy": "lab", )", true, "lab replaces lab"},
+                {R"("verified": true, )", R"("verified": true, "provenBy": "mirror", )", true, "mirror replaces a record before provenBy"},
+                {R"("verified": true, "provenBy": "carry", )", R"("verified": true, "provenBy": "lab", )", true, "lab replaces carry"},
+                {R"("verified": true, "provenBy": "carry", )", R"("verified": true, "provenBy": "carry", )", true, "carry replaces carry"},
+                {nullptr, R"("verified": true, "provenBy": "carry", )", true, "carry stands in for nothing"},
+                {R"("verified": false, )", R"("verified": true, "provenBy": "carry", )", true, "carry replaces an unverified record"},
+                {R"("verified": true, "provenBy": "carry", )", R"("verified": false, "provenBy": "lab", )", false,
+                 "an unverified pack record is kept aside"},
+                {nullptr, R"("verified": false, )", false, "an unverified pack record never stands in, not even for nothing"},
+                {nullptr, R"("verified": true, "provenBy": "oracle", )", false, "a provenBy this Kiln does not know is nothing"},
+                {R"("verified": true, "provenBy": "carry", "markedLocally": true, )", R"("verified": true, "provenBy": "lab", )", true,
+                 "lab replaces a carry record marked here"},
+            };
+            for (const Case& c : cases) {
+                fs::remove(d / "server" / (sha + ".json"));
+                if (c.local) rec(d, "1", c.local);
+                rec(pack, "2", c.pack);
+                map::RegMap rm2;
+                errs.clear();
+                CHECK(map::load_dir(d.string(), "server", sha, pack.string(), &rm2, &errs));
+                const bool used = rm2.has_build && rm2.build.game_build == "2";
+                if (used != c.used || !has(errs, c.used ? "is used" : "kept aside")) std::fprintf(stderr, "FAIL pack rank: %s\n", c.what);
+                CHECK(used == c.used);
+                CHECK(has(errs, c.used ? "is used" : "kept aside"));
+                if (!c.used && c.local) CHECK(rm2.has_build && rm2.build.game_build == "1");
+            }
+            // a pack record proven on another regmap/common enables nothing: never stands in for a carry
+            rec(d, "1", R"("verified": true, "provenBy": "carry", )");
+            std::ofstream(pack / "server" / (sha + ".json")) << R"({"regmap": 1, "side": "server", "exeSha256": ")" + sha +
+                R"(", "gameBuild": "2", "verified": true, "provenBy": "lab", "regmapDigest": ")" + std::string(64, 'b') + R"(", "rows": {}})";
+            map::RegMap other_common;
+            errs.clear();
+            CHECK(map::load_dir(d.string(), "server", sha, pack.string(), &other_common, &errs) && other_common.build.game_build == "1");
+            // one that says it was marked on this server is still a pack's: used as lab, never as this server's own
+            rec(d, "1", R"("verified": true, "provenBy": "lab", )");
+            rec(pack, "2", R"("verified": true, "provenBy": "lab", "markedLocally": true, )");
+            map::RegMap claims;
+            errs.clear();
+            CHECK(map::load_dir(d.string(), "server", sha, pack.string(), &claims, &errs) && claims.build.game_build == "2" &&
+                  !claims.build.marked_locally);
+            // one of another exe, or one that does not read: kept aside
+            std::ofstream(pack / "server" / (sha + ".json")) << R"({"regmap": 1, "side": "server", "exeSha256": ")" + std::string(64, 'c') +
+                R"(", "gameBuild": "2", "verified": true, "provenBy": "lab", "regmapDigest": ")" + digest + R"(", "rows": {}})";
+            map::RegMap wrong;
+            errs.clear();
+            CHECK(map::load_dir(d.string(), "server", sha, pack.string(), &wrong, &errs) && wrong.build.game_build == "1" &&
+                  has(errs, "does not read"));
+            std::ofstream(pack / "server" / (sha + ".json")) << "{";
+            map::RegMap broken;
+            errs.clear();
+            CHECK(map::load_dir(d.string(), "server", sha, pack.string(), &broken, &errs) && broken.build.game_build == "1");
+            // no pack folder, or none for this exe: load_dir as before
+            map::RegMap none;
+            errs.clear();
+            CHECK(map::load_dir(d.string(), "server", sha, std::string(), &none, &errs) && none.build.game_build == "1" && !has(errs, "build pack"));
+            fs::remove(pack / "server" / (sha + ".json"));
+            CHECK(map::load_dir(d.string(), "server", sha, pack.string(), &none, &errs) && none.build.game_build == "1" && !has(errs, "build pack"));
+            fs::remove_all(pack);
+        }
         record(R"("regmapDigest": "not hex", )");
         map::RegMap bad;
         errs.clear();
