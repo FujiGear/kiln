@@ -78,6 +78,9 @@ pub struct PortReport {
     pub defs_unchanged: bool,
     /// Explicit containment plan for an incomplete port; the ordinary gate and deployed-definitions checks remain.
     pub partial_markable: bool,
+    /// port.py's summary.tree_check_mismatches is an empty list: the written tree resolves as the port did. A report
+    /// that lists a name, or does not say, is never markable (complete or not).
+    pub tree_matches: bool,
     pub holds: Vec<serde_json::Value>,
     pub symbols: (u64, u64),
     pub constants: (u64, u64),
@@ -98,7 +101,8 @@ pub struct PortReport {
 
 impl PortReport {
     pub fn markable(&self) -> bool {
-        self.must_port.is_empty() && (self.complete || (self.partial_markable && !self.holds.is_empty()))
+        self.must_port.is_empty() && self.tree_matches
+            && (self.complete || (self.partial_markable && !self.holds.is_empty()))
     }
     pub fn record(&self) -> PathBuf {
         self.out.join(format!("builds/server/{}.json", self.new_sha))
@@ -159,8 +163,8 @@ pub fn parse_report(text: &str, out: PathBuf) -> Result<PortReport> {
         complete: s["complete"].as_bool().unwrap_or(false),
         defs_unchanged: s["defs_unchanged"].as_bool().unwrap_or(false),
         partial_markable: s["partial"]["markable"].as_bool().unwrap_or(false)
-            && s["partial"]["uncovered"].as_array().is_some_and(|a| a.is_empty())
-            && strings(s, &["tree_check_mismatches"]).is_empty(),
+            && s["partial"]["uncovered"].as_array().is_some_and(|a| a.is_empty()),
+        tree_matches: s["tree_check_mismatches"].as_array().is_some_and(|a| a.is_empty()),
         holds: s["partial"]["holds"].as_array().cloned().unwrap_or_default(),
         symbols: (n("symbols", "ported"), n("symbols", "resolved_old")),
         constants: (n("constants", "ported"), n("constants", "resolved_old")),
@@ -255,7 +259,7 @@ mod tests {
 
     #[test]
     fn partial_report_can_mark_only_with_the_same_explicit_holds() {
-        let j = r#"{"new":{"sha256":"ab"},"summary":{"complete":false,"defs_unchanged":true,
+        let j = r#"{"new":{"sha256":"ab"},"summary":{"complete":false,"defs_unchanged":true,"tree_check_mismatches":[],
             "partial":{"markable":true,"holds":[{"feature":"a","reason":"unproven Fn"}],"uncovered":[]}}}"#;
         let r = parse_report(j, PathBuf::from("/o")).unwrap();
         assert!(r.markable());
@@ -272,6 +276,39 @@ mod tests {
         assert!(!parse_report(&blocked, PathBuf::new()).unwrap().markable());
         let must = j.replace("\"complete\":false", "\"must_port\":{\"failed\":[\"Fn\"]},\"complete\":false");
         assert!(!parse_report(&must, PathBuf::new()).unwrap().markable());
+    }
+
+    /// Each blocker refuses the mark on its own, whatever the partial plan says: a written-tree mismatch (or a report
+    /// that does not say there is none), definitions the instance does not run as they are, a plan that is not
+    /// markable or holds nothing, and a hold without a feature or a reason.
+    #[test]
+    fn every_blocker_refuses_a_partial_mark() {
+        let j = r#"{"new":{"sha256":"ab"},"summary":{"complete":false,"defs_unchanged":true,"tree_check_mismatches":[],
+            "partial":{"markable":true,"holds":[{"feature":"a","reason":"unproven Fn"}],"uncovered":[]}}}"#;
+        let rec = serde_json::json!({"sha256":"ab","side":"server","verified":false,
+            "holds":[{"feature":"a","reason":"unproven Fn"}]});
+        assert!(parse_report(j, PathBuf::new()).unwrap().markable());
+        let blocked = |text: String| {
+            let r = parse_report(&text, PathBuf::new()).unwrap();
+            assert!(!r.markable(), "{text}");
+            assert!(verified_candidate(&r, rec.clone(), "green gate").is_err(), "{text}");
+        };
+        blocked(j.replace("\"tree_check_mismatches\":[]", "\"tree_check_mismatches\":[\"Fn\"]"));
+        blocked(j.replace("\"tree_check_mismatches\":[],", ""));
+        blocked(j.replace("\"markable\":true", "\"markable\":false"));
+        blocked(j.replace("{\"feature\":\"a\",\"reason\":\"unproven Fn\"}", ""));
+        blocked(j.replace("\"uncovered\":[]", "\"uncovered\":null"));
+        // a complete report is refused on a written-tree mismatch too
+        blocked(j.replace("\"complete\":false", "\"complete\":true")
+            .replace("\"tree_check_mismatches\":[]", "\"tree_check_mismatches\":[\"Fn\"]"));
+        let undeployed = parse_report(&j.replace("\"defs_unchanged\":true", "\"defs_unchanged\":false"), PathBuf::new()).unwrap();
+        assert!(undeployed.markable() && verified_candidate(&undeployed, rec.clone(), "green gate").is_err());
+        for hold in [r#"{"feature":"a","reason":" "}"#, r#"{"capability":"a","reason":"why"}"#] {
+            let r = parse_report(&j.replace("{\"feature\":\"a\",\"reason\":\"unproven Fn\"}", hold), PathBuf::new()).unwrap();
+            let mut with = rec.clone();
+            with["holds"] = serde_json::json!([serde_json::from_str::<serde_json::Value>(hold).unwrap()]);
+            assert!(verified_candidate(&r, with, "green gate").is_err(), "{hold}");
+        }
     }
 
     #[test]
