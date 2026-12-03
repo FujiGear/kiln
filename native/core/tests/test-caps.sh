@@ -44,7 +44,7 @@ need(0 <= v < b < g1 and body.count("build_holds(") == 1 and body.count("gate_ho
      "the record's holds are read once, right after its verified answer, and handed to the gate")
 need(g1 < at("native_mods::discover(verified)") and g1 < at("native_mods::run_early()") and g1 < at("early_plugins::run()"),
      "capability holds are in the gate before any native mod or early plugin runs")
-r, w = at("sigdb::load_and_resolve(definitions)"), at("sigdb::write_report(")
+r, w = at("sigdb::load_and_resolve(definitions"), at("sigdb::write_report(")
 need(0 <= r < g2 < w and g2 < at("caps::core_rows(hooks, verified, f.safe_idle)") and g2 < at("svc::init_all()"),
      "feature holds go to sigdb after the resolve, before the report, the rows and the services")
 need(re.search(r"if \(resolved\) \{\s*gate_holds\(holds, sigdb::set_holds\(holds\)\);", body) is not None,

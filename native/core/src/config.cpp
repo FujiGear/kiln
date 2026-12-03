@@ -15,6 +15,7 @@ namespace kiln {
 namespace {
 Config g_config;
 nlohmann::json g_doc;  // kiln.json as read, for apply_side
+std::filesystem::path g_build_pack;  // the build pack boot chose for this exe (packs.h), empty for none
 
 int parse_level(const std::string& s) {
     if (s == "error") return KILN_LOG_ERROR;
@@ -246,9 +247,16 @@ void apply_side(uint32_t side) {
     }
 }
 
+void set_build_pack(const std::filesystem::path& dir) { g_build_pack = dir; }
+
+std::filesystem::path build_record_file(uint32_t side, const std::string& sha256) {
+    const auto rel = std::filesystem::path(L"builds") / to_wide(side == KILN_SIDE_CLIENT ? "client" : "server") /
+                     to_wide(sha256 + ".json");
+    return g_build_pack.empty() ? paths().sigdb / rel : g_build_pack / L"sigdb" / rel;
+}
+
 bool build_verified(uint32_t side, const std::string& sha256, std::string* note) {
-    const auto file = paths().sigdb / L"builds" / to_wide(side == KILN_SIDE_CLIENT ? "client" : "server") /
-                      to_wide(sha256 + ".json");
+    const auto file = build_record_file(side, sha256);
     std::ifstream in(file);
     if (!in) {
         if (note) *note = "no build record";
@@ -277,7 +285,7 @@ std::vector<BuildHold> build_holds(uint32_t side, const std::string& sha256) {
     static constexpr const char* kNoReason = "Kiln keeps it off on this game build (its build record gives no reason)";
     std::vector<BuildHold> out;
     const char* side_text = side == KILN_SIDE_CLIENT ? "client" : "server";
-    const auto file = paths().sigdb / L"builds" / to_wide(side_text) / to_wide(sha256 + ".json");
+    const auto file = build_record_file(side, sha256);
     std::ifstream in(file);
     if (!in) return out;
     nlohmann::json doc;
@@ -346,7 +354,7 @@ std::vector<BuildHold> build_holds(uint32_t side, const std::string& sha256) {
 std::vector<BuildQualification> build_qualifications(uint32_t side, const std::string& sha256) {
     std::vector<BuildQualification> out;
     const char* side_text = side == KILN_SIDE_CLIENT ? "client" : "server";
-    const auto file = paths().sigdb / L"builds" / to_wide(side_text) / to_wide(sha256 + ".json");
+    const auto file = build_record_file(side, sha256);
     std::ifstream in(file);
     if (!in) return out;
     nlohmann::json doc;
