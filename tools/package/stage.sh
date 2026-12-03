@@ -386,6 +386,28 @@ for side in server client; do
   mkdir -p "$r/$side"
   cp "$repo"/regmap/$side/*.json "$r/$side/" 2>/dev/null || true
 done
+# The overlay keeps SF's catalog one file per exe: a fork file of the same exe under another name would make SF's
+# exact-match rule (and kiln-shroudforge's game-build check) find two profiles and refuse that build.
+if [[ -d $stage/shroudforge/kiln/plugins/shroudforge/profiles ]]; then
+  python3 -I - "$stage/shroudforge/kiln/plugins/shroudforge/profiles" <<'PY'
+import json, pathlib, sys
+seen = {}
+for f in sorted(pathlib.Path(sys.argv[1]).rglob("*.json")):
+    if "mod-profiles" in f.parts or f.name.startswith("beta_"):
+        continue
+    try:
+        p = json.loads(f.read_text(encoding="utf-8"))
+    except ValueError:
+        continue
+    image = p.get("image") if isinstance(p, dict) else None
+    if not isinstance(image, dict) or not isinstance(image.get("sha256"), str) or str(p.get("id", "")).startswith("beta_"):
+        continue
+    key = (p.get("target"), image["sha256"], image.get("timestamp"), image.get("size"))
+    if key in seen:
+        sys.exit(f"stage: ShroudForge's profile catalog has two profiles for one exe: {seen[key].name} and {f.name}")
+    seen[key] = f
+PY
+fi
 # a mod folder the way deploy-server.sh copies it: without the shared Kiln.* assemblies, *.deps.json and
 # *.runtimeconfig.json, except the entry assembly and the manifest's exports (+ their pdbs)
 stage_mod() {  # <built mod folder> <component> <id>
