@@ -35,6 +35,7 @@
 #include "login_diagnostic.h"
 #include "kiln_hook.hpp"
 #include "player_scan.h"
+#include "record_layout.h"
 #include "services/kiln_client.h"
 #include "services/kiln_players.h"
 #include "services/kiln_world.h"
@@ -76,6 +77,7 @@ using GetComponentFn = void (*)(Slice* out, uintptr_t world, uint32_t hash, uint
 uintptr_t a_is = 0, a_set = 0, a_reach = 0, a_spent = 0, a_reset = 0, a_ui = 0;
 GetComponentFn g_get_component = nullptr;
 int64_t L_unlocked = 0x80, L_records = 0, L_masks = 0, L_record = 0x44;
+request::Unlocked g_reset_layout;
 kiln::RawHook h_is, h_set, h_reach, h_spent, h_reset, h_ui;
 std::atomic<uint32_t> g_level{0};
 std::string g_why;
@@ -360,11 +362,12 @@ int ui_level(uint32_t id, const uint8_t* masks, const uint8_t* levels, void* tre
 // SkillNodeSet S 0x91fe90 writes a node without levels as level 1 and takes its id out on an unlearn). 0: not there,
 // -1: unreadable.
 int list_level(uint32_t id, const uint8_t* unlocked) {
+    if (!g_reset_layout.slots) return -1;
     __try {
-        for (int i = 0; i < 256; ++i) {
+        for (uint32_t i = 0; i < g_reset_layout.slots; ++i) {
             uint32_t v;
-            std::memcpy(&v, unlocked + 4 + i * 4, 4);
-            if (v == id) return unlocked[0x804 + i] >> 5;
+            std::memcpy(&v, unlocked + g_reset_layout.ids + i * sizeof v, sizeof v);
+            if (v == id) return unlocked[g_reset_layout.levels + i] >> 5;
         }
         return 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -552,11 +555,13 @@ int32_t spent_game(const uint8_t* masks, const uint8_t* levels, void* tree) {
 
 // SEH part of the reset hook: the unlocked list before / after.
 bool copy_list(uint8_t* iter, uint8_t* out, uint8_t** unlocked) {
+    if (!g_reset_layout.slots) return false;
     __try {
         *unlocked = *reinterpret_cast<uint8_t**>(iter + L_unlocked);
         if (!*unlocked) return false;
-        std::memcpy(out, *unlocked + 4, 0x400);
-        std::memcpy(out + 0x400, *unlocked + 0x804, 0x100);
+        const size_t ids = size_t{g_reset_layout.slots} * sizeof(uint32_t);
+        std::memcpy(out, *unlocked + g_reset_layout.ids, ids);
+        std::memcpy(out + ids, *unlocked + g_reset_layout.levels, g_reset_layout.slots);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -569,13 +574,14 @@ void reset_with_costs(uint8_t* iter, char paid) {
     // a pending unlock's discount belongs to the unlock's cost check only, never to a respec's price
     t_pending.on = false;
     if (!g_cost_any.load(std::memory_order_relaxed)) return reset_game(iter, paid);
-    alignas(8) uint8_t before[0x500], after[0x500];
+    const size_t bytes = size_t{g_reset_layout.slots} * (sizeof(uint32_t) + sizeof(uint8_t));
+    std::vector<uint8_t> before(bytes), after(bytes);
     uint8_t* u = nullptr;
-    const bool have = copy_list(iter, before, &u);
+    const bool have = copy_list(iter, before.data(), &u);
     reset_game(iter, paid);
     uint8_t* u2 = nullptr;
-    if (!have || !copy_list(iter, after, &u2) || u2 != u) return;
-    if (std::memcmp(before, after, sizeof before) == 0) return;  // refused (a paid respec without the items): nothing reset
+    if (!have || !copy_list(iter, after.data(), &u2) || u2 != u) return;
+    if (std::memcmp(before.data(), after.data(), bytes) == 0) return;  // refused (a paid respec without the items): nothing reset
     const uint64_t key = owner_of(u);
     if (!key) return;
     // a respec, or the join check's free reset: nothing is taken any more, so nothing was paid either
@@ -587,7 +593,6 @@ void reset_with_costs(uint8_t* iter, char paid) {
     });
 }
 
-request::Unlocked g_reset_layout;
 int saved_node_count(uint8_t* iter) {
     if (!g_reset_layout.slots) return -1;
     __try {
@@ -611,20 +616,21 @@ void hk_reset(uint8_t* iter, char paid) {
 
 void reset_game(uint8_t* iter, char paid) {
     if (!g_any.load(std::memory_order_relaxed)) return h_reset.call<void>(iter, paid);
-    alignas(8) uint8_t before[0x500], after[0x500];
+    const size_t bytes = size_t{g_reset_layout.slots} * (sizeof(uint32_t) + sizeof(uint8_t));
+    std::vector<uint8_t> before(bytes), after(bytes);
     uint8_t* u = nullptr;
-    const bool have = copy_list(iter, before, &u);
+    const bool have = copy_list(iter, before.data(), &u);
     h_reset.call<void>(iter, paid);
     uint8_t* u2 = nullptr;
-    if (!have || !copy_list(iter, after, &u2) || u2 != u) return;
+    if (!have || !copy_list(iter, after.data(), &u2) || u2 != u) return;
     // done: the list changed, or there was no game node unlocked (nothing to pay for, nothing to change)
     bool any = false;
-    for (int i = 0; i < 256 && !any; ++i) {
+    for (uint32_t i = 0; i < g_reset_layout.slots && !any; ++i) {
         uint32_t id;
-        std::memcpy(&id, before + i * 4, 4);
-        any = diagnostic::unlocked_slot(id, before[0x400 + i]);
+        std::memcpy(&id, before.data() + i * sizeof id, sizeof id);
+        any = diagnostic::unlocked_slot(id, before[size_t{g_reset_layout.slots} * sizeof(uint32_t) + i]);
     }
-    const bool changed = std::memcmp(before, after, sizeof before) != 0;
+    const bool changed = std::memcmp(before.data(), after.data(), bytes) != 0;
     if (!changed && any) return;  // a paid respec the game refused
     const uint64_t key = owner_of(u);
     if (!key) return;
@@ -640,23 +646,24 @@ void reset_game(uint8_t* iter, char paid) {
 
 // ---- client: the screen's records ----
 bool write_records(uintptr_t play, const uint32_t* order, size_t count, uint64_t key) {
+    const auto layout = records::resolve_writer(g_api);
+    if (!layout.ok()) return false;  // no write, and no change to shadow hooks or the read-only client view
     __try {
-        const uintptr_t map = play + static_cast<uintptr_t>(L_records);
-        const uint64_t cap = *reinterpret_cast<const uint64_t*>(map + 0x10);
-        const uint64_t* bits = *reinterpret_cast<const uint64_t* const*>(map + 0x08);
-        const uint32_t* keys = *reinterpret_cast<const uint32_t* const*>(map + 0x28);
-        uint8_t* vals = *reinterpret_cast<uint8_t* const*>(map + 0x40);
+        const uint64_t cap = *reinterpret_cast<const uint64_t*>(play + layout.map.cap);
+        const uint64_t* bits = *reinterpret_cast<const uint64_t* const*>(play + layout.map.bits);
+        const uint32_t* keys = *reinterpret_cast<const uint32_t* const*>(play + layout.map.keys);
+        uint8_t* vals = *reinterpret_cast<uint8_t* const*>(play + layout.map.values);
         if (!cap || (cap & (cap - 1)) || !bits || !keys || !vals) return false;
         for (size_t i = 0; i < count; ++i) {
             const uint32_t id = order[i];
             uint64_t slot = id & (cap - 1);
             for (uint64_t n = 0; n < cap && ((bits[slot >> 6] >> (slot & 63)) & 1); ++n) {
                 if (keys[slot] == id) {
-                    uint8_t* rec = vals + slot * static_cast<uint64_t>(L_record);
+                    uint8_t* rec = vals + slot * static_cast<uint64_t>(layout.size);
                     const uint8_t lv = level_of(key, id);
-                    rec[0x41] = lv;
-                    rec[0x42] = 0;
-                    rec[0x43] = lv > 0 ? 1 : 0;
+                    rec[layout.level] = lv;
+                    rec[layout.low] = 0;
+                    rec[layout.unlocked] = lv > 0 ? 1 : 0;
                     break;
                 }
                 slot = (slot + 1) & (cap - 1);
@@ -680,7 +687,9 @@ void hk_ui(void* ctx) {
     if (!play || !ns) return;
     if (!write_records(play, ns->order.data(), ns->order.size(), g_client_key.load())) {
         g_ui_fault = true;
-        logf(KILN_LOG_WARN, "skills: the skill-tree screen's records did not write: shadow nodes show as locked there");
+        const auto layout = records::resolve_writer(g_api);
+        logf(KILN_LOG_WARN, "skills: the skill-tree screen's records did not write: %s; shadow nodes show as locked there",
+             layout.ok() ? "the record copy faulted" : layout.why);
     }
 }
 
@@ -744,7 +753,7 @@ bool init(const KilnApi* api, KilnOwner owner) {
 void ready() {
     const auto* types = static_cast<const KilnTypesApi*>(g_api->service(kstr(KILN_TYPES_SERVICE), 1));
     const std::string reset_why = request::detail::unlocked(types, &g_reset_layout);
-    if (!reset_why.empty()) logf(KILN_LOG_WARN, "skills: free-reset observation unavailable: %s", reset_why.c_str());
+    if (!reset_why.empty()) logf(KILN_LOG_WARN, "skills: native unlock levels and reset observation unavailable: %s", reset_why.c_str());
     W = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
     C = static_cast<const KilnClientApi*>(g_api->service(kstr("kiln.client"), 1));
     P = static_cast<const KilnPlayersApi*>(g_api->service(kstr(KILN_PLAYERS_SERVICE), KILN_PLAYERS_VERSION));

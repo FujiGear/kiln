@@ -15,6 +15,13 @@ Two ways for a mod to add talents:
 
 Evidence and layouts: `docs/re/abilities.md` §4 "Expanding the skill tree".
 
+Since 0.2.0-dev.32.14, the screen's records map is read at the offsets captured from this build's own screen code.
+Shadow-node screen writes also require captures of all three record bytes (level, low bits and unlocked). If a write
+capture is missing, Kiln leaves the screen records alone and logs why; it does not disable the shadow table, tree
+expansion, login guard or the read-only client view for that writer-only value. Native-list level reads and reset
+snapshots use the reflected `UnlockedSkillNodes.knownSkillNodes` and `unlockLevel` fields and their lengths, rather than
+compiled offsets or snapshot sizes. Missing reflection disables only those observations and is logged.
+
 | Layer | Where |
 |---|---|
 | Symbols | `sigdb/symbols/server.d/skills.json` (shared by the client), client overlay `client.d/skills.json` (the screen) |

@@ -28,6 +28,7 @@
 #include "../../core/src/gate_schema.g.h"
 #include "../../core/src/services/client_gate.h"
 #include "client_view_logic.h"
+#include "record_layout.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_skills_client.h"
@@ -53,6 +54,7 @@ std::atomic<bool> g_on{false}, g_fault{false};
 std::atomic<uint64_t> g_read_ms{0};
 int64_t g_records = 0, g_record_size = 0x44, g_total = 0, g_spent = 0, g_available = 0, g_rec_level = 0x41,
         g_rec_unlocked = 0x43, g_tree_data = 0x20, g_tree_ids = 0x150;
+records::Map g_record_map;
 
 std::mutex g_mu;  // the copy and the detail
 struct Copy {
@@ -148,10 +150,10 @@ bool take(uintptr_t w, KilnEntity player, uint64_t step, Copy* c, const char** w
     std::unordered_map<uint32_t, size_t> at;  // node id -> its bytes in the resource
     for (size_t i = 0; i < arr.node_count; ++i) at.emplace(rd<uint32_t>(nodes.data(), i * kNode), i * kNode);
     // the screen's records map
-    const uintptr_t map = play + static_cast<uintptr_t>(g_records);
     uintptr_t bits = 0, keys = 0, vals = 0;
     uint64_t cap = 0;
-    if (!raw(&bits, map + 0x08) || !raw(&cap, map + 0x10) || !raw(&keys, map + 0x28) || !raw(&vals, map + 0x40))
+    if (!raw(&bits, play + g_record_map.bits) || !raw(&cap, play + g_record_map.cap) ||
+        !raw(&keys, play + g_record_map.keys) || !raw(&vals, play + g_record_map.values))
         return fault("the screen's records were read"), *why = "faulted", false;
     std::vector<uint64_t> bitv;
     std::vector<uint32_t> keyv;
@@ -294,20 +296,16 @@ KilnResult init(const KilnApi* api, KilnOwner owner) {
     } else if (!api->feature(str(kFeature))) {
         set_detail("skills.client_view did not resolve on this game build");
     } else {
-        int64_t unlock_levels = 0, map_cap = 0, map_values = 0, level_index = 0, cap_at = 0, bits_at = 0, keys_at = 0, values_at = 0;
+        g_record_map = records::resolve_map(api);  // only after this feature's own check
+        int64_t unlock_levels = 0, level_index = 0;
         const bool consts = cst("skills/ui.records", &g_records) && cst("skills/ui.record_size", &g_record_size) &&
                             cst("skills/ui.points_total", &g_total) && cst("skills/ui.points_spent", &g_spent) &&
                             cst("skills/ui.points_available", &g_available) && cst("skills/ui.rec_level", &g_rec_level) &&
                             cst("skills/ui.rec_unlocked", &g_rec_unlocked) && cst("skills/tree.data", &g_tree_data) &&
                             cst("skills/tree.ids", &g_tree_ids) && cst("skills/ui.unlock_levels", &unlock_levels) &&
-                            cst("skills/ui.map_cap", &map_cap) && cst("skills/ui.map_values", &map_values) &&
-                            cst("skills/node.level_index", &level_index) && cst("skills/ui.records_cap_at", &cap_at) &&
-                            cst("skills/ui.records_bits_at", &bits_at) && cst("skills/ui.records_keys_at", &keys_at) &&
-                            cst("skills/ui.records_values_at", &values_at);
+                            cst("skills/node.level_index", &level_index);
         const char* why = !consts ? "a constant of skills.client_view is missing"
-                          : (bits_at != g_records + 0x08 || cap_at != g_records + 0x10 || keys_at != g_records + 0x28 ||
-                             values_at != g_records + 0x40 || map_cap != 0x10 || map_values != 0x40)
-                              ? "the screen's records map is not where Kiln reads it"
+                          : !g_record_map.ok() ? g_record_map.why
                           : level_index != static_cast<int64_t>(F::level_index) ? "the node's levelIndex moved"
                           : (g_rec_level < 0 || g_rec_unlocked < 0 || g_rec_level >= g_record_size || g_rec_unlocked >= g_record_size)
                               ? "the screen's record layout does not check out"

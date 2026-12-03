@@ -555,6 +555,12 @@ running build**.
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
 
+Skill-screen records (since 0.2.0-dev.32.14) illustrate narrow dependencies: the existing map captures feed the reader
+and writer, while `skills/ui.rec_low` is needed only by the shadow-node screen writer. It is checked there, after the
+screen hook's own feature check; it is not an input of `skills.shadow` or the read-only client view. A missing write
+capture leaves the other skill features unchanged. The static regression removes each record/map probe and checks the
+exact feature-state differences; the host fixture removes each writer capture before a write.
+
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
 services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game; tests, cook tools, the C ABI headers

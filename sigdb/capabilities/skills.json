@@ -131,16 +131,22 @@
           "at": "native/services/skills/skills.cpp:1237-1405"
         },
         {
-          "what": "the client's skill-tree screen records of shadow nodes (level +0x41, +0x42, unlocked +0x43)",
+          "what": "after the screen hook, shadow-node records written only when their map and three byte captures resolve (record_layout.h); missing writer-only bytes leave shadow hooks and the read-only view unchanged",
           "via": [
             "skills/TreeUi"
           ],
           "constants": [
-            "skills/ui.records"
-          ],
-          "literals": [
-            "native/services/skills/shadow.cpp:599 records HashMap: bits +0x08, capacity +0x10, keys +0x28, values +0x40",
-            "native/services/skills/shadow.cpp:611 record level +0x41, +0x42, unlocked +0x43"
+            "skills/ui.record_size",
+            "skills/ui.records",
+            "skills/ui.records_bits_at",
+            "skills/ui.records_cap_at",
+            "skills/ui.records_keys_at",
+            "skills/ui.records_values_at",
+            "skills/ui.map_cap",
+            "skills/ui.map_values",
+            "skills/ui.rec_level",
+            "skills/ui.rec_low",
+            "skills/ui.rec_unlocked"
           ],
           "at": "native/services/skills/shadow.cpp:596-621"
         }
@@ -191,8 +197,15 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/skills/client_view.cpp:305 the records map must sit at +0x08 bits, +0x10 capacity, +0x28 keys, +0x40 values (and map_cap 0x10, map_values 0x40)",
           "native/services/skills/client_view.cpp:41 SkillTreeNode / link sizes and offsets checked against compiled ones (kNode, kLink)"
+        ],
+        "constants": [
+          "skills/ui.records_bits_at",
+          "skills/ui.records_cap_at",
+          "skills/ui.records_keys_at",
+          "skills/ui.records_values_at",
+          "skills/ui.map_cap",
+          "skills/ui.map_values"
         ]
       },
       "api": [
@@ -322,9 +335,14 @@
         ],
         "literals": [
           "native/services/skills/shadow.cpp:76 UnlockedSkillNodes pointer at iter +0x80 when skills/login.unlocked is missing",
-          "native/services/skills/shadow.cpp:362 a node's level = unlocked[0x804 + i] >> 5, ids at +4",
-          "native/services/skills/shadow.cpp:536 copies 0x400 B of ids and 0x100 B of levels around Reset",
           "native/services/skills/shadow.cpp:85 component hashes fnv(keen::ecs::PlayerSkillsUi / UnlockedSkillNodes / PlayerState) map addresses to players"
+        ],
+        "layouts": [
+          "keen::ecs::UnlockedSkillNodes@size",
+          "keen::ecs::UnlockedSkillNodes.knownSkillNodes",
+          "keen::ecs::UnlockedSkillNodes.unlockLevel",
+          "keen::SkillNodeId@size",
+          "keen::SkillUnlockLevel@size"
         ]
       },
       "hooks": [
@@ -400,18 +418,22 @@
       ],
       "writes": [
         {
-          "what": "after the game's per-frame screen update, shadow nodes' level and unlocked flag written into the screen's records",
+          "what": "after the screen hook, shadow-node records written only when their map and three byte captures resolve (record_layout.h); missing writer-only bytes leave shadow hooks and the read-only view unchanged",
           "via": [
             "skills/TreeUi"
           ],
           "constants": [
+            "skills/ui.record_size",
             "skills/ui.records",
-            "skills/ui.record_size"
-          ],
-          "literals": [
-            "native/services/skills/shadow.cpp:599 records HashMap: bits +0x08, capacity +0x10, keys +0x28, values +0x40",
-            "native/services/skills/shadow.cpp:611 record level +0x41, +0x42 = 0, unlocked +0x43",
-            "native/services/skills/shadow.cpp:76 record size 0x44 when the constant is missing"
+            "skills/ui.records_bits_at",
+            "skills/ui.records_cap_at",
+            "skills/ui.records_keys_at",
+            "skills/ui.records_values_at",
+            "skills/ui.map_cap",
+            "skills/ui.map_values",
+            "skills/ui.rec_level",
+            "skills/ui.rec_low",
+            "skills/ui.rec_unlocked"
           ],
           "at": "native/services/skills/shadow.cpp:596-621"
         }
@@ -424,7 +446,7 @@
         "native/services/skills/shadow.cpp:596-640"
       ],
       "confidence": "checked",
-      "note": "the detour calls the original first, unchanged, then writes UI records (so the hook itself is observe, the write is after it). client_view.cpp captures the same map offsets as constants; shadow.cpp still uses literals."
+      "note": "The hook itself is unchanged. The post-hook record writer separately resolves only the map and record captures it reads; a missing writer capture leaves all shadow hooks and other skill features as they were."
     },
     "skills.tree_load": {
       "kind": "sigdb-feature",

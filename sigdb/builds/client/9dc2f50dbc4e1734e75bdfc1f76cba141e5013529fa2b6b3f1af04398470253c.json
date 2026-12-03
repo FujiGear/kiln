@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
     "symbols": 1691,
-    "constants": 1680,
+    "constants": 1681,
     "features": 396
   },
   "features": {
@@ -2668,6 +2668,7 @@
     "skills/ui.points_spent": "0x738",
     "skills/ui.points_total": "0x734",
     "skills/ui.rec_level": "0x41",
+    "skills/ui.rec_low": "0x42",
     "skills/ui.rec_unlocked": "0x43",
     "skills/ui.record_size": "0x44",
     "skills/ui.records": "0x44c768",
@@ -7170,6 +7171,7 @@
         "skills/ui.points_spent": "static",
         "skills/ui.points_total": "static",
         "skills/ui.rec_level": "static",
+        "skills/ui.rec_low": "static",
         "skills/ui.rec_unlocked": "static",
         "skills/ui.records_bits_at": "static",
         "skills/ui.records_cap_at": "static",
