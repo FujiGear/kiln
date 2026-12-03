@@ -276,6 +276,15 @@ keeps the entries. `check` refuses what the core would ignore. Where each servic
 lab) is in its own doc; `native/core/tests/caps_test.cpp` pins what the repository's records qualify (the move kept
 every recorded exe's on/off state: the 0.2.0-dev.32.14 release notes).
 
+## Shipping a port without a release: build packs
+
+Since 0.2.0-dev.32.14, a port's data for a new exe can reach players before the next Kiln release, as a build pack.
+That data is the record, the definitions changes (as an overlay over the release's definitions), the regmap record and
+the engine profile. `tools/packs/buildpack.py build --base <release>` makes the pack from the ported tree, and the
+release session publishes it with `tools/packs/publish.sh`. The launcher and kilnctl install it; the core uses it only
+while the release has no verified record of the exe. `tools/packs/replay.py` proves that the release's data plus the
+pack resolves exactly like the ported tree. See [build-packs.md](build-packs.md).
+
 ## How it works
 ### 1. Function features (`exeinfo.py`, cached per exe sha in `~/.cache/kiln/sigport/`)
 Functions from `.pdata` with chained unwind entries folded into their primary function, plus leaf functions found as

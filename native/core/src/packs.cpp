@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: exempt kiln-record (Kiln's own pack files under <game>/kiln/packs: never game memory)
+// gate: exempt kiln record (Kiln's own pack files under <game>/kiln/packs: never game memory)
 // Data-only build packs: which installed pack, if any, stands in for the release's data of the running exe (packs.h,
 // docs/kiln/build-packs.md). Reads files under <game>/kiln/packs only; never writes, never fetches.
 #include "packs.h"
