@@ -149,7 +149,7 @@ public static class BaseMembers
 
     /// <summary>Every membership Kiln holds now, by altar id. Any thread.</summary>
     /// <exception cref="KilnUnavailableException"><c>bases.members</c> is off.</exception>
-    [AnyThread, RequiresCapability(Capability)]
+    [AnyThread, RequiresCapability("bases.members")]
     public static IReadOnlyList<BaseMembership> All
     {
         get
@@ -161,7 +161,7 @@ public static class BaseMembers
 
     /// <summary>The membership kept by this Flame Altar (its own id, <see cref="BaseAltar.Id"/>); null when none. Any thread.</summary>
     /// <exception cref="KilnUnavailableException"><c>bases.members</c> is off.</exception>
-    [AnyThread, RequiresCapability(Capability)]
+    [AnyThread, RequiresCapability("bases.members")]
     public static BaseMembership? Get(BaseId altar)
     {
         BaseMembersCore.CheckRead("BaseMembers.Get");
@@ -172,7 +172,7 @@ public static class BaseMembers
     /// null when none has. Any thread.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="base"/> is null.</exception>
     /// <exception cref="KilnUnavailableException"><c>bases.members</c> is off.</exception>
-    [AnyThread, RequiresCapability(Capability)]
+    [AnyThread, RequiresCapability("bases.members")]
     public static BaseMembership? Of(BaseInfo @base)
     {
         ArgumentNullException.ThrowIfNull(@base);
@@ -195,7 +195,7 @@ public static class BaseMembers
     /// <exception cref="ArgumentNullException"><paramref name="members"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException"><c>bases.members</c> is off.</exception>
-    [ServerOnly, TickThreadOnly, RequiresCapability(Capability)]
+    [ServerOnly, TickThreadOnly, RequiresCapability("bases.members")]
     public static BaseMembershipResult Set(BaseId altar, ulong owner, IReadOnlyCollection<ulong> members, bool keep = true)
     {
         BaseMembersCore.CheckWrite("BaseMembers.Set");
@@ -215,7 +215,7 @@ public static class BaseMembers
     /// <see cref="BaseMembershipRefusal.NotSaved"/> (Kiln's file could not be written: it stays).</returns>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException"><c>bases.members</c> is off.</exception>
-    [ServerOnly, TickThreadOnly, RequiresCapability(Capability)]
+    [ServerOnly, TickThreadOnly, RequiresCapability("bases.members")]
     public static BaseMembershipResult Remove(BaseId altar)
     {
         BaseMembersCore.CheckWrite("BaseMembers.Remove");
@@ -313,7 +313,7 @@ public static partial class Bases
     /// var check = Bases.MayBuild(player, target);
     /// if (!check.Allowed) { Notices.Show(player.Entity, $"Not in {check.DisplayName}: {check.Reason}"); return; }
     /// </code></example>
-    [ServerOnly, TickThreadOnly, RequiresCapability(MayBuildCapability)]
+    [ServerOnly, TickThreadOnly, RequiresCapability("bases.may_build")]
     public static BaseBuildCheck MayBuild(Player player, WorldPosition position)
     {
         ArgumentNullException.ThrowIfNull(player);
@@ -326,7 +326,7 @@ public static partial class Bases
     /// <exception cref="ArgumentNullException"><paramref name="player"/> or <paramref name="base"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException"><c>bases.may_build</c> is off.</exception>
-    [ServerOnly, TickThreadOnly, RequiresCapability(MayBuildCapability)]
+    [ServerOnly, TickThreadOnly, RequiresCapability("bases.may_build")]
     public static BaseBuildCheck MayBuild(Player player, BaseInfo @base)
     {
         ArgumentNullException.ThrowIfNull(player);
