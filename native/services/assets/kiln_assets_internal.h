@@ -12,8 +12,8 @@
  * changes in [offset, offset + length) into it now, as its 250 ms pass would (Kiln's words keep Kiln's value), and answers
  * 1; else 0 and nothing happens. For a reader about to use a range of a resource that another writer may have just changed
  * (kiln.players' 32-bit KnowledgePoints sum asks for the reward table before it adds, so the game's join check sees a value
- * written just before it). Any thread; one short lock, a call of the game's resource lookup, no allocation for a range of
- * at most 64 KiB; never throws.
+ * written just before it). Any thread; one short lock and a call of the game's resource lookup; a range of at most
+ * 4 KiB is read on the stack, a longer one on the heap; never throws.
  */
 #pragma once
 #include <stddef.h>
