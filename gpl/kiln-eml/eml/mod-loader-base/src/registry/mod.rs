@@ -7,7 +7,7 @@ use parking_lot::{Mutex, MutexGuard};
 use crate::{alias::{Path, PathBuf}, log::{info, warn}, IoError, ModEnvironmentErrorReport, ModError, ModErrorReport};
 
 pub use manifest::*;
-pub use fs::{FileSystem, ReadFailure}; // kiln-eml: ReadFailure
+pub use fs::{FileSystem, ReadFailure, check_mod_zip}; // kiln-eml: ReadFailure, check_mod_zip
 // (kiln-eml's early phase looks up what the containment check asks Wine)
 pub use fs::prime_wine_within; // kiln-eml: prime_wine_within
 

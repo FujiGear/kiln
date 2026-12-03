@@ -40,7 +40,8 @@ sha2 = "0.10"
 camino.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-zip = { version = "9.4.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# (the same features as mod-loader-base's: see there)
+zip = { version = "9.4.2", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "xz", "zstd"] }
 # The SF-dialect startup pass (the type session on): the shared Lua/core layer (MIT) under the GPL session. Its serde_json
 # preserve_order reaches this whole graph; JSON this plugin writes sorts its keys explicitly (ownership.rs).
 mlua.workspace = true

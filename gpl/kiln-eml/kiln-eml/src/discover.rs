@@ -4,7 +4,6 @@
 //! gets an entry in the state file, loaded or not, with the reason.
 
 use std::io::Read;
-use std::path::Component;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use mod_loader::ModManifest;
@@ -884,18 +883,8 @@ pub fn classify(path: &Utf8Path) -> Result<ModManifest, String> {
     } else if path.is_file() {
         let file = std::fs::File::open(path).map_err(|e| format!("{e}"))?;
         let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("not a readable zip: {e}"))?;
-        if zip.len() > 50000 { return Err("zip exceeds 50000 entries".into()); }
-        let mut total = 0u64;
-        for i in 0..zip.len() {
-            let f = zip.by_index(i).map_err(|e| e.to_string())?;
-            let name = f.name().map_err(|e| e.to_string())?;
-            if f.enclosed_name().is_none() || name.contains('\\') || name.contains(':') || std::path::Path::new(name.as_ref()).components().any(|c| !matches!(c, Component::Normal(_)))
-                || f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-                return Err("unsafe zip entry".into());
-            }
-            total = total.checked_add(f.size()).ok_or("zip size overflow")?;
-            if total > 512 * 1024 * 1024 { return Err("zip exceeds 512 MiB uncompressed".into()); }
-        }
+        // the loader's own check (unsafe paths, links, passwords, unread methods, size limits), so a zip this lets through opens
+        mod_loader::check_mod_zip(&mut zip)?;
         fn text(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Result<String, String> {
             let mut f = zip.by_name(name).map_err(|e| e.to_string())?;
             if f.size() > 1024 * 1024 { return Err("manifest exceeds 1 MiB".into()); }
@@ -1470,6 +1459,37 @@ mod tests {
             z.finish().unwrap();
             assert!(classify(&path).is_err());
         }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Mod zips made by other tools (mod-loader-base's fixtures: 7-Zip's methods, Python's Zstandard).
+    #[allow(dead_code)]
+    mod mod_zips {
+        include!("../../eml/mod-loader-base/tests/fixtures/mod_zips.rs");
+    }
+
+    #[test]
+    fn zip_classification_takes_every_method_eml_read_and_names_the_rest() {
+        use mod_zips::*;
+        let d = tmp("zip-methods");
+        let path = d.join("mod.zip");
+        // EML 0.2.0's zip 4.2.0 read these (its default features; LZMA only in name): a mod zipped with one still runs
+        for hex in [SEVENZIP_DEFLATE64, SEVENZIP_BZIP2, SEVENZIP_LZMA, SEVENZIP_XZ, PYTHON_ZSTD] {
+            std::fs::write(&path, unhex(hex)).unwrap();
+            assert_eq!(classify(&path).unwrap().id, "m");
+        }
+        // and not PPMd: skipped with a reason that says what to do, not "compression method not supported: 98"
+        std::fs::write(&path, unhex(SEVENZIP_PPMD)).unwrap();
+        assert_eq!(classify(&path).unwrap_err(), "zip entry \"mod.json\" uses Ppmd compression, which Kiln cannot \
+            read: zip the mod again with Deflate (the usual setting)");
+        // names Windows reserves for devices are files like any other inside a zip (nothing is extracted)
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (name, text) in [("mod.json", r#"{"id":"m","name":"m","version":"1.0.0"}"#), ("src/mod.lua", ""), ("src/aux.lua", "")] {
+            z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut z, text.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        assert_eq!(classify(&path).unwrap().id, "m");
         std::fs::remove_dir_all(d).unwrap();
     }
 

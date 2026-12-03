@@ -16,5 +16,8 @@ semver.workspace = true
 
 tracing.workspace = true
 
-# kiln-eml: patched zip, with the same stored/deflate support as Kiln's other archive readers.
-zip = { version = "9.4.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# kiln-eml: zip 9 (zip 4.2.0 has RUSTSEC-2026-0367/0368/0369/0429/0545/0548), reading what EML 0.2.0 read with zip
+# 4.2.0's default features (stored, deflate, deflate64, bzip2, xz, zstd) and lzma, which zip 4.2.0 had on but could not
+# decode in 7-Zip's LZMA zips (registry/fs.rs READABLE). Not aes-crypto (no password is ever given, so encrypted
+# entries are refused either way), ppmd or legacy-zip (zip 4.2.0 never read them).
+zip = { version = "9.4.2", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "xz", "zstd"] }
