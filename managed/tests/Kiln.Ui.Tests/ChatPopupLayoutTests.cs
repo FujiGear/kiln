@@ -25,6 +25,7 @@ public sealed unsafe class ChatPopupLayoutTests : IDisposable
     private readonly List<int> _scrollRows = [];
     private readonly List<string> _errors = [];
     private readonly List<uint> _chatOps = [];  // the completion slot's operations, in order
+    private readonly List<uint> _listOpen = [];  // op 2's list_open, in order (2: a chat line's choices list has the keys)
     private float _padX = 40, _padY = 40, _gap = 30, _font = 17, _textScale = 1;
     private float _nextHeight;
     private bool _windowVisible = true, _childVisible = true, _click;
@@ -167,6 +168,47 @@ public sealed unsafe class ChatPopupLayoutTests : IDisposable
         Seed(1);
         ChatCompletionPanel.Draw(_ui);
         Assert.Contains(1u, _chatOps);  // closed: completion is back
+    }
+
+    [Fact]
+    public void Typing_in_the_field_closes_an_open_choices_list_and_gives_Enter_back_to_the_line()
+    {
+        // review-chat-choices: a list the player clicked open held the field's Enter for as long as it stayed open (15
+        // seconds unused), so a player who clicked a line, then typed a message and pressed Enter ran the selected choice (a
+        // /tp, a server callback) instead of sending the message. Typing means the player moved on: the list closes, a key
+        // that came with the edit is dropped, and the keys are the game's again.
+        var copied = new List<string>();
+        ChatLineActions.CopyText = t =>
+        {
+            copied.Add(t);
+            return true;
+        };
+        ChatActionPopup.ChatOpen = () => true;
+        try
+        {
+            ChatLineActions.Remember(null, 1, ChatLinesCodec.Write(new ChatRichLine(0x80000021, ChatLineCategory.Mod, "m",
+                ChatText.Of("a").OnClick(ClickAction.Copy("a")).Append(ChatText.Of("b").OnClick(ClickAction.Copy("b"))))));
+            _search.Active = 0;
+            Assert.True(ChatLineActions.Click(0x80000021, 100, 800));
+            ChatActionPopup.Draw(_ui);
+            Assert.Equal(2u, _listOpen.Last());  // the list has the field's keys
+            ChatActionPopup.Draw(_ui);
+            Assert.True(ChatActionPopup.IsOpen);  // the field unchanged: it stays
+
+            // the player types ("/he" -> "/hel"); the Enter that sends it comes with the edit
+            _completion.Text[3] = (byte)'l';
+            _completion.TextLen = _completion.Cursor = 4;
+            _completion.Action = UiNative.ChatActionChoose;
+            ChatActionPopup.Draw(_ui);
+            Assert.False(ChatActionPopup.IsOpen);
+            Assert.Empty(copied);                // no choice ran
+            Assert.Equal(0u, _listOpen.Last());  // kiln.ui hands Enter back: the next one sends the line
+        }
+        finally
+        {
+            ChatLineActions.ResetForTests();
+            ChatActionPopup.ChatOpen = ChatActionPopup.NativeChatOpen;
+        }
     }
 
     [Fact]
@@ -339,6 +381,7 @@ public sealed unsafe class ChatPopupLayoutTests : IDisposable
     private static int Chat(UiNative.ChatCompletion* io)
     {
         _test._chatOps.Add(io->Operation);
+        if (io->Operation == 2) _test._listOpen.Add(io->ListOpen);
         if (io->Operation == 1) *io = _test._completion;
         return 0;
     }

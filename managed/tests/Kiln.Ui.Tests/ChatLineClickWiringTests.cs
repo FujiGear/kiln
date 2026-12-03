@@ -15,7 +15,7 @@ namespace Kiln.ChatLineClickWiringTests;
 [Collection(UiSerial.Name)]
 public sealed unsafe class ChatLineClickWiringTests : IDisposable
 {
-    private const uint One = 0x80000011u, Several = 0x80000012u;
+    private const uint One = 0x80000011u, Several = 0x80000012u, Other = 0x80000013u;
     private static readonly object Link = new();
 
     private static UiNativeChatLineRects.LineRect[] _lines = [];
@@ -28,6 +28,8 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
     private static readonly List<(string Label, uint? HeaderHovered)> SelectableLooks = [];  // null: the look's own
     private static readonly List<(float X0, float Y0, float X1, float Y1, uint Rgba, float Thickness)> Rects = [];
     private static readonly List<uint> Hovers = [];  // what kiln.ui's set_hover_capture was given, in order
+    private static readonly List<(uint Slot, float X)> Vars = [];                       // the pushed style variable stack
+    private static readonly List<(string Title, float? Border)> Windows = [];           // each Begin and its WindowBorderSize
 
     private readonly IKilnBackend _previous;
     private readonly List<(object? Link, uint Id, byte Index)> _clicks = [];
@@ -45,6 +47,10 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         FakeUiTable.Table->Base.PushColor = &PushColor;
         FakeUiTable.Table->Base.PopColor = &PopColor;
         FakeUiTable.Table->Base.DrawRectIn = &DrawRectIn;
+        FakeUiTable.Table->Base.PushVar = &PushVar;
+        FakeUiTable.Table->Base.PopVar = &PopVar;
+        Vars.Clear();
+        Windows.Clear();
         Colors.Clear();
         SelectableLooks.Clear();
         Rects.Clear();
@@ -87,7 +93,21 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte Begin(NativeStr title, byte* open, uint flags) => 1;
+    private static byte Begin(NativeStr title, byte* open, uint flags)
+    {
+        var border = Vars.LastOrDefault(v => v.Slot == (uint)UiStyleVar.WindowBorderSize);
+        Windows.Add((title.ToString(), Vars.Any(v => v.Slot == (uint)UiStyleVar.WindowBorderSize) ? border.X : null));
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PushVar(uint slot, float x, float y) => Vars.Add((slot, x));
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PopVar(uint n)
+    {
+        for (var i = 0; i < n && Vars.Count > 0; i++) Vars.RemoveAt(Vars.Count - 1);
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte Hovered() => 1;
@@ -280,6 +300,76 @@ public sealed unsafe class ChatLineClickWiringTests : IDisposable
         Assert.Equal(0u, look.HeaderHovered!.Value & 0xFF);  // the selectable draws nothing itself
         foreach (var r in Rects.Where(r => r.X0 < 470 && r.X1 > 37 && r.Y0 < 543 && r.Y1 > 489 && r.Thickness == 0))
             Assert.True((r.Rgba & 0xFF) < 128 || r.Y1 - r.Y0 <= 3, $"a fill over the line's text: {r}");  // a wash or the underline
+    }
+
+    [Fact]
+    public void The_list_and_the_line_draw_their_own_edges_with_no_window_border_clipping_them()
+    {
+        // review-chat-choices: the look's WindowBorderSize (its hairline) insets an ImGui window's clip rectangle; the list
+        // and the hovered line have no ImGui background or border of their own (NoBackground), so that inset cut the
+        // list's hairline edge away on every side and a pixel off the line's gold underline.
+        Deliver(Several, ChatText.Of("Copy").OnClick(ClickAction.Copy("x")).Append(ChatText.Of("Run").OnClick(ClickAction.Run("/home"))));
+        _lines = [Line(800, Several)];
+        Frame(100, 810);
+        Frame(100, 810);
+        Assert.Contains(Windows, w => w.Title.EndsWith("###kiln.chat.actions", StringComparison.Ordinal) && w.Border == 0);
+        Assert.Contains(Windows, w => w.Title.EndsWith("###kiln.chat.line", StringComparison.Ordinal) && w.Border == 0);
+        Assert.DoesNotContain(Windows, w => w.Title.Contains("###kiln.chat.", StringComparison.Ordinal) && w.Border != 0);
+    }
+
+    [Fact]
+    public void Clicking_another_line_while_a_list_is_open_puts_its_list_on_that_line_in_the_text_column()
+    {
+        // review-chat-choices: while one line's list is open, hovering another line does not take it over (by design), so a
+        // click on that other line opened its list without knowing the line: at the pointer, as wide as the widest list,
+        // which near the column's right end reached over the chat's scroll bar.
+        Deliver(Several, ChatText.Of("Copy").OnClick(ClickAction.Copy("x")).Append(ChatText.Of("Run").OnClick(ClickAction.Run("/home"))));
+        Deliver(Other, ChatText.Of("[< prev]").OnClick(ClickAction.Run("/help 1"))
+            .Append(" ").Append(ChatText.Of("[next >]").OnClick(ClickAction.Run("/help 3"))));
+        _lines = [Line(776, Other), Line(800, Several)];
+        Frame(100, 810);
+        Frame(100, 810, press: true);
+        Assert.True(ChatActionPopup.IsOpen);
+        Assert.Equal(new[] { "Copy", "Run" }, ChatActionPopup.Rows);
+
+        Frame(520, 786);  // the other line, near the text column's right end: the open list stays
+        Assert.Equal(new[] { "Copy", "Run" }, ChatActionPopup.Rows);
+        Frame(520, 786, press: true);
+        Assert.Equal(new[] { "[< prev]", "[next >]" }, ChatActionPopup.Rows);
+        Assert.True(ChatActionPopup.IsOpen);
+        Assert.Equal(new ChatLineRect(40, 776, 500, 24, Other, 1), ChatActionPopup.ShownLine);  // its own line: its column
+        Assert.Empty(_clicks);
+    }
+
+    [Fact]
+    public void An_open_list_follows_its_line_as_the_log_scrolls_and_closes_when_the_line_is_gone()
+    {
+        // review-chat-choices: an open list kept the place and the keys of a line that new lines had pushed up the log, or
+        // out of it (until 15 seconds unused).
+        Deliver(Several, ChatText.Of("Copy").OnClick(ClickAction.Copy("x")).Append(ChatText.Of("Run").OnClick(ClickAction.Run("/home"))));
+        _lines = [Line(800, Several)];
+        Frame(100, 810);
+        Frame(100, 810, press: true);
+        Assert.True(ChatActionPopup.IsOpen);
+        Frame(100, 300);  // the pointer went elsewhere: an open list stays
+        Assert.True(ChatActionPopup.IsOpen);
+
+        _lines = [Line(752, Several), Line(776, One), Line(800, Other)];  // new lines pushed it up
+        Frame(100, 300);
+        Assert.True(ChatActionPopup.IsOpen);
+        Assert.Equal(752f, ChatActionPopup.ShownLine!.Value.Y);
+
+        _lines = [];
+        _surfaces = 1;  // a frame kiln.ui refused (nothing published, the chat still open): kept, as Live keeps it
+        Frame(100, 300);
+        Assert.True(ChatActionPopup.IsOpen);
+        _surfaces = null;
+
+        _lines = [Line(776, One), Line(800, Other)];  // scrolled out of the chat: the list goes with it
+        Frame(100, 300);
+        Assert.False(ChatActionPopup.IsOpen);
+        Assert.Null(ChatActionPopup.Rows);
+        Assert.Empty(_clicks);
     }
 
     // UiEngine's chat panels in its order, then the frame's hover decision

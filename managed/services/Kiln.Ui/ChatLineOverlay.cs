@@ -144,7 +144,9 @@ internal static class ChatLineOverlay
 
     internal static void Draw(UiDraw ui)
     {
-        if (!UiNativeChatLineRects.Read(Lines, out var surfaces, out _) || Lines.Count == 0 || ui.Pointer is not { } p)
+        var read = UiNativeChatLineRects.Read(Lines, out var surfaces, out _);
+        if (read) ChatActionPopup.Track(Lines);  // the choices list follows its line as the log scrolls, and goes with it
+        if (!read || Lines.Count == 0 || ui.Pointer is not { } p)
         {
             ChatActionPopup.PointerAway();
             return;
@@ -163,6 +165,7 @@ internal static class ChatLineOverlay
         try
         {
             using (ui.PushVar(UiStyleVar.WindowPadding, 0, 0))
+            using (ui.PushVar(UiStyleVar.WindowBorderSize, 0))  // the look's would clip the highlight's edges
             using (ui.PushColor(UiColorSlot.Header, ChatChoiceLook.Clear))
             using (ui.PushColor(UiColorSlot.HeaderHovered, ChatChoiceLook.Clear))  // never a fill over the line's text
             using (ui.PushColor(UiColorSlot.HeaderActive, ChatChoiceLook.Clear))

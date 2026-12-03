@@ -200,7 +200,10 @@ The client side of `Click` and `Log` in Caps (lane chat-click-native; code `nati
   moves on to the next line), and takes the mouse over the line and a list of several only. A click on
   the line runs its only action; with several, the list stays open and takes the chat field's keys through kiln.ui's chat
   key router (chat completion slot op 2 with `list_open` 2; Up/Down and Tab/Shift+Tab move, Enter or the pad's A runs,
-  Esc or B closes; none of them reach the game's field, so Enter does not send the line; typing still edits the field).
+  Esc or B closes; none of them reach the game's field, so Enter does not send the line, nor does the held Enter's
+  auto-repeat after the pick). Typing in the field closes the list and gives the keys back, so Enter then sends what was
+  typed. The list follows its line as the log scrolls and closes when the line leaves the chat. The keys need Tab
+  completion on (the default; kiln.ui's chat completion slot); without it the list is mouse only and Esc closes it.
   Before 0.2.0-dev.32.13 the hovered line got an opaque fill (the look's hover colour) that hid its text and a
   "Click for N choices" tooltip. Nowhere else does Kiln take the mouse. A line whose rectangle has no layout
   yet (its first frame) or is more than 12 text lines tall is not clickable. Needs the chat field's rectangle: Tab

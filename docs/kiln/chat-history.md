@@ -116,8 +116,10 @@ button stays the game's.
   On a game build without the keyboard's definitions Y stays the game's and the line says so; the other buttons work.
 ## Clicking lines from the server (0.2.0-dev.32.11)
 On a Kiln server (and in worlds you host or play offline), mods can make their chat lines clickable. Open the chat and
-point at such a line: a tooltip says what a click does ("Click to run /home", "Click to copy", "Click to open a link to
-example.com"). Click it to do that; a line with several actions opens a small menu (Escape closes it).
+point at such a line: its choices show at once in a small list touching the line, each with what it does ("Click to run
+/home", "Click to copy", "Click to open a link to example.com"). A line with one choice: click the line to do it. A line
+with several (since 0.2.0-dev.32.13): click a row, or click the line to keep the list open and pick with Up/Down or Tab
+and Enter (a controller: the D-pad and A); Esc (B) closes it, and so does typing in the chat field.
 - **Run** a command: the server runs it as if you had typed it, with your rights. It is not added to your history.
 - **Put in chat**: the text goes into the chat field, for you to edit and send.
 - **Copy**: the text goes to your clipboard.

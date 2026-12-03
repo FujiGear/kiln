@@ -11,9 +11,11 @@
 // A click on the line itself runs a single action at once; with several
 // the list stays open and takes the keyboard of the focused chat field (kiln.ui's chat key router, list_open 2): Up/Down
 // and Tab/Shift+Tab move, Enter (pad A) runs, Esc (pad B) closes; none of these reach the game's field meanwhile (Enter
-// does not send the line), typing still edits it. The shown list closes when the pointer leaves the line and the list; an
-// open one with a pick, Esc, a closed chat, a new server link, Ctrl+R or 15 seconds unused. It takes the mouse while
-// hovered, as the completion list does.
+// does not send the line, not even its held auto-repeat after the pick). Typing in the field closes it: the player moved
+// on, and their Enter sends what they typed. The list follows its line as the log scrolls. The shown list closes when the
+// pointer leaves the line and the list, or its line leaves the chat; an open one with a pick, Esc, typing, its line gone
+// from the chat, a closed chat, a new server link, Ctrl+R or 15 seconds unused. It takes the mouse while hovered, as the
+// completion list does.
 namespace Kiln;
 
 /// <summary>Where a chat line's choices go and how big they are (pure; Kiln.Ui.Tests). Sizes are UI units times the
@@ -155,6 +157,8 @@ internal static class ChatActionPopup
         public int Selected = open ? 0 : -1;
         public long Seen = now;           // the pointer over the line or the list, or the player's last key
         public bool Keys;                 // kiln.ui gave the list the field's keys this frame
+        public uint KeysField;            // the field (and its text) when the list first had its keys: an edit closes it
+        public string? KeysText;
 
         // A list to point into (several choices, or clicked open). A line's single choice is only shown, like a tooltip in
         // the game's look: it never takes the mouse, so the pointer moves on to the line above as ever.
@@ -168,6 +172,10 @@ internal static class ChatActionPopup
 
     private static Drawn? _drawn;
 
+    // the line the pointer showed last, with its chat's extent (render thread): a click on another line while one list is
+    // open opens that line's list on it (Open)
+    private static (ChatLineRect Line, float Top, float Bottom)? _hovered;
+
     // kiln.ui's chat key router gives the field's keys to an open list (UiNative.ChatChoices); handed back once it closes
     private static bool _keysHeld;
 
@@ -176,6 +184,9 @@ internal static class ChatActionPopup
 
     /// <summary>Open (clicked): it has the keyboard; the completion list stands aside meanwhile.</summary>
     internal static bool IsOpen => Volatile.Read(ref _state) is { Open: true };
+
+    /// <summary>The line the shown or open list belongs to and sits on (tests).</summary>
+    internal static ChatLineRect? ShownLine => Volatile.Read(ref _state)?.Line;
 
     /// <summary>The row the keyboard is on (an open list), else -1 (tests).</summary>
     internal static int Selected => Volatile.Read(ref _state) is { Open: true } s ? s.Selected : -1;
@@ -196,6 +207,7 @@ internal static class ChatActionPopup
     internal static void Show(ChatLineRect line, IReadOnlyList<ChatLineAction> actions, float pointerX, float top, float bottom)
     {
         var now = ChatLineActions.Now();
+        _hovered = (line, top, bottom);
         var s = Volatile.Read(ref _state);
         if (s is not null && s.Tag2 == line.Id)
         {
@@ -220,7 +232,8 @@ internal static class ChatActionPopup
     }
 
     /// <summary>The player clicked line <paramref name="tag2"/> (at <paramref name="x"/>, <paramref name="y"/>), which has
-    /// several actions: its list stays open, with the keyboard on its first row.</summary>
+    /// several actions: its list stays open, with the keyboard on its first row. On the line the pointer showed (<see
+    /// cref="Show"/>, also while another line's list was open), else at the click.</summary>
     internal static void Open(uint tag2, IReadOnlyList<ChatLineAction> actions, float x, float y)
     {
         var now = ChatLineActions.Now();
@@ -232,8 +245,36 @@ internal static class ChatActionPopup
             s.Seen = now;
             return;
         }
-        Volatile.Write(ref _state, new State(tag2, actions.ToArray(), new ChatLineRect(x, y, 0, 0, tag2, 0), x, 0, 0, true, now));
+        var (line, top, bottom) = _hovered is { } h && h.Line.Id == tag2 && h.Line.Width > 0
+            ? h
+            : (new ChatLineRect(x, y, 0, 0, tag2, 0), 0f, 0f);
+        Volatile.Write(ref _state, new State(tag2, actions.ToArray(), line, x, top, bottom, true, now));
         Volatile.Write(ref _drawn, null);
+    }
+
+    /// <summary>The chat's clickable lines kiln.ui published for the last UI frame (the chat line overlay reads them each
+    /// frame): the list follows its line as the log scrolls, and goes when its line has left the chat (new lines pushed it
+    /// out, or it is no longer clickable) while that chat still publishes others, so an open list never keeps the field's
+    /// keys for a line the player no longer sees. A frame with nothing published for its chat (kiln.ui refused that
+    /// frame's layout; the chat open) keeps it as it is, as <see cref="Live"/> does. Render thread.</summary>
+    internal static void Track(IReadOnlyList<ChatLineRect> lines)
+    {
+        if (Volatile.Read(ref _state) is not { } s || s.Line.Width <= 0) return;  // opened at a click, its line unknown
+        var others = false;
+        foreach (var l in lines)
+        {
+            if (l.Surface != s.Line.Surface) continue;
+            if (l.Id != s.Tag2)
+            {
+                others = true;
+                continue;
+            }
+            s.Line = l;
+            s.Top = ChatChoiceLayout.Top(lines, l);
+            s.Bottom = ChatChoiceLayout.Bottom(lines, l);
+            return;
+        }
+        if (others) Close();
     }
 
     internal static void Close()
@@ -307,7 +348,21 @@ internal static class ChatActionPopup
     {
         if (s is { Open: true } && UiNative.ChatInput() is { } field)
         {
-            if (field.Action != 0 && !Keyboard((int)field.Action)) s = Volatile.Read(ref _state);
+            // The player typed (or the field changed otherwise: a history recall, another field): they moved on from the
+            // list, which closes, and the field's keys are the game's again, so their Enter sends what they typed. A key
+            // that came with the edit is dropped: an Enter right after typing was meant for the line, never for a choice.
+            var text = UiNative.ChatText(field);
+            if (s.KeysText is null)
+            {
+                s.KeysField = field.Field;
+                s.KeysText = text;
+            }
+            else if (s.KeysField != field.Field || !string.Equals(s.KeysText, text, StringComparison.Ordinal))
+            {
+                Close();
+                s = null;
+            }
+            if (s is not null && field.Action != 0 && !Keyboard((int)field.Action)) s = Volatile.Read(ref _state);
             if (s is { Open: true } && ReferenceEquals(s, Volatile.Read(ref _state)) && UiNative.ChatChoices(field.Field, field.Revision))
             {
                 _keysHeld = true;
@@ -386,6 +441,7 @@ internal static class ChatActionPopup
             if (pointer is { } p && p.X >= x && p.Y >= y && p.X < x + width && p.Y < y + height) s.Seen = ChatLineActions.Now();
             using var pad = ui.PushVar(UiStyleVar.WindowPadding, 0, 0);
             using var gap = ui.PushVar(UiStyleVar.ItemSpacing, 0, 0);
+            using var border = ui.PushVar(UiStyleVar.WindowBorderSize, 0);  // the look's would clip the edge drawn below
             using var c1 = ui.PushColor(UiColorSlot.Header, ChatChoiceLook.Clear);  // the rows' colours are drawn below
             using var c2 = ui.PushColor(UiColorSlot.HeaderHovered, ChatChoiceLook.Clear);
             using var c3 = ui.PushColor(UiColorSlot.HeaderActive, ChatChoiceLook.Clear);
@@ -450,6 +506,7 @@ internal static class ChatActionPopup
     internal static void ResetForTests()
     {
         Close();
+        _hovered = null;
         _keysHeld = false;
     }
 }
