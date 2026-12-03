@@ -189,6 +189,38 @@ public sealed unsafe class BaseMembersTests : IDisposable
         Assert.Null(BaseMembersCore.Store.Get(Altar1));
     }
 
+    // work-49 decision (k12 review): the caps hold on read too; a file over them is broken, like a corrupt one
+    [Fact]
+    public void A_file_over_the_caps_is_broken_and_names_the_cap()
+    {
+        using var kiln = Kiln();
+        Directory.CreateDirectory(Path.GetDirectoryName(FileOf(kiln))!);
+        var many = string.Join(",", Enumerable.Range(1, BaseMembers.MaxMembers + 1).Select(i => $"\"{76561198000001000UL + (ulong)i}\""));
+        File.WriteAllText(FileOf(kiln), $$$"""{"format":1,"bases":[{"altar":"{{{A1}}}","owner":"{{{Ann}}}","members":[{{{many}}}]}]}""");
+        BaseMembersCore.ResetForTests();
+        Assert.False(BaseMembers.Available);
+        var row = Capabilities.Get(BaseMembers.Capability);
+        Assert.Equal(CapabilityReason.Faulted, row.Reason);
+        Assert.Contains($"{BaseMembers.MaxMembers} members", row.ReasonText);
+        Assert.Equal(Bases.MayBuildCapability, kiln.Run(() => Assert.Throws<KilnUnavailableException>(() => Bases.MayBuild(P(Ann), InBase))).Capability);
+
+        var rows = string.Join(",", Enumerable.Range(1, BaseMembers.MaxRecords + 1)
+            .Select(i => $$$"""{"altar":"{{{new Guid(i, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)}}}","owner":"{{{Ann}}}"}"""));
+        File.WriteAllText(FileOf(kiln), $$$"""{"format":1,"bases":[{{{rows}}}]}""");
+        BaseMembersCore.ResetForTests();
+        Assert.False(BaseMembers.Available);
+        row = Capabilities.Get(BaseMembers.Capability);
+        Assert.Equal(CapabilityReason.Faulted, row.Reason);
+        Assert.Contains($"{BaseMembers.MaxRecords}", row.ReasonText);
+        Assert.Null(BaseMembersCore.Store.Get(new BaseId(new Guid(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1))));
+        // at the caps: read
+        var at = string.Join(",", Enumerable.Range(1, BaseMembers.MaxMembers).Select(i => $"\"{76561198000001000UL + (ulong)i}\""));
+        File.WriteAllText(FileOf(kiln), $$$"""{"format":1,"bases":[{"altar":"{{{A1}}}","owner":"{{{Ann}}}","members":[{{{at}}}]}]}""");
+        BaseMembersCore.ResetForTests();
+        Assert.True(BaseMembers.Available);
+        Assert.Equal(BaseMembers.MaxMembers, BaseMembers.Get(Altar1)!.Members.Count);
+    }
+
     [Fact]
     public void Both_rows_need_the_bases_read()
     {

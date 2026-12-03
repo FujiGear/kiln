@@ -311,7 +311,7 @@ public sealed class BaseTests : AdminTest
         _guard.Sync();
         Assert.Equal([Ann], members.Records[A1.ToString()].Members);
         // another mod wrote the base's members since: Kiln.Admin leaves them when its own owners go
-        members.Records[A1.ToString()] = (Bo, [Cy], true);
+        members.Records[A1.ToString()] = (Bo, [Cy], true, "other-mod");
         Set($$$"""{"altar":"{{{A1}}}","players":[]}""");
         Assert.Null(_store.Get(A1.ToString()));
         _guard.Sync();
@@ -333,6 +333,44 @@ public sealed class BaseTests : AdminTest
         members.Refuse = null;
         _guard.Sync();
         Assert.Equal([Bo], members.Records[A2.ToString()].Members);
+    }
+
+    // work-49 decision (k12 review): Kiln.Admin never replaces or removes a membership another mod wrote; it writes only where
+    // there is none or the one there is its own, and says so once per altar.
+    [Fact]
+    public void Kiln_Admin_never_replaces_or_removes_members_another_mod_wrote()
+    {
+        var members = new BaseMembersFake();
+        members.Records[A1.ToString()] = (Bo, [Cy], true, "other-mod");  // there before this start (kept by Kiln)
+        _guard = new BaseProtector(_world, _store, _teams, () => _now, Log, members);
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Ann}}}"]}""");
+        _guard.Sync();
+        _guard.Sync();
+        Assert.Equal((Bo, true, "other-mod"), (members.Records[A1.ToString()].Owner, members.Records[A1.ToString()].Kept, members.Records[A1.ToString()].By));
+        Assert.Equal(0, members.Writes);
+        lock (Backend.Lines) Assert.Single(Backend.Lines, l => l.Contains("other-mod", StringComparison.Ordinal) && l.Contains(A1.ToString(), StringComparison.OrdinalIgnoreCase));
+        // its owners change, then go: still left as they are
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Ann}}}","{{{Bo}}}"]}""");
+        _guard.Sync();
+        Set($$$"""{"altar":"{{{A1}}}","players":[]}""");
+        _guard.Sync();
+        Assert.Equal("other-mod", members.Records[A1.ToString()].By);
+        Assert.Equal(0, members.Writes);
+        lock (Backend.Lines) Assert.Single(Backend.Lines, l => l.Contains("other-mod", StringComparison.Ordinal) && l.Contains(A1.ToString(), StringComparison.OrdinalIgnoreCase));
+        // the other mod takes its record away: there is none, so Kiln.Admin gives its owners
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Ann}}}"]}""");
+        members.Records.Remove(A1.ToString());
+        _guard.Sync();
+        Assert.Equal([Ann], members.Records[A1.ToString()].Members);
+        Assert.Equal((false, "kiln-admin"), (members.Records[A1.ToString()].Kept, members.Records[A1.ToString()].By));
+        // another mod writes over Kiln.Admin's later: left alone at Kiln.Admin's next change and when its owners go
+        members.Records[A1.ToString()] = (Cy, [], false, "other-mod");
+        Set($$$"""{"altar":"{{{A1}}}","players":["{{{Bo}}}"]}""");
+        _guard.Sync();
+        Assert.Equal((Cy, "other-mod"), (members.Records[A1.ToString()].Owner, members.Records[A1.ToString()].By));
+        Set($$$"""{"altar":"{{{A1}}}","players":[]}""");
+        _guard.Sync();
+        Assert.Equal((Cy, "other-mod"), (members.Records[A1.ToString()].Owner, members.Records[A1.ToString()].By));
     }
 
     [Fact]

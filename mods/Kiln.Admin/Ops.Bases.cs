@@ -195,7 +195,9 @@ internal interface IBaseMembers
 {
     /// <summary>The store works here now (<c>bases.members</c> on, a server world's bases read).</summary>
     bool Available { get; }
-    (ulong Owner, IReadOnlyList<ulong> Members, bool Kept)? Get(string altar);
+    /// <summary>The mod id Kiln.Admin's own writes carry (<c>BaseMembership.By</c>).</summary>
+    string Self { get; }
+    (ulong Owner, IReadOnlyList<ulong> Members, bool Kept, string By)? Get(string altar);
     /// <summary>Writes the altar's members (no owner, not kept by Kiln). Null when done, else why not.</summary>
     string? Set(string altar, IReadOnlyList<ulong> members);
     /// <summary>Takes the altar's members away (none there counts as done). Null when done, else why not.</summary>
@@ -333,7 +335,7 @@ internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore
         foreach (var altar in _given.Keys.Where(a => !want.ContainsKey(a)).ToList())
         {
             // still what Kiln.Admin gave (no owner, not kept, the same members)? Otherwise another mod's now: left as it is
-            if (members.Get(altar) is (0, { } now, false) && now.SequenceEqual(_given[altar]) && Refused(altar, members.Remove(altar))) continue;
+            if (members.Get(altar) is (0, { } now, false, _) && now.SequenceEqual(_given[altar]) && Refused(altar, members.Remove(altar))) continue;
             _given.Remove(altar);
         }
     }
@@ -455,11 +457,14 @@ internal static partial class Ops
     {
         public bool Available => Kiln.BaseMembers.Available;
 
-        public (ulong Owner, IReadOnlyList<ulong> Members, bool Kept)? Get(string altar)
+        // what Kiln writes as By for Kiln.Admin: its mod id, as seen on its own last write (the mod's context names it)
+        public string Self { get; private set; } = "kiln-admin";
+
+        public (ulong Owner, IReadOnlyList<ulong> Members, bool Kept, string By)? Get(string altar)
         {
             try
             {
-                return Kiln.BaseMembers.Get(Altar(altar)) is { } m ? (m.Owner, m.Members, m.Kept) : null;
+                return Kiln.BaseMembers.Get(Altar(altar)) is { } m ? (m.Owner, m.Members, m.Kept, m.By) : null;
             }
             catch (KilnUnavailableException)
             {
@@ -467,7 +472,13 @@ internal static partial class Ops
             }
         }
 
-        public string? Set(string altar, IReadOnlyList<ulong> members) => Write(() => Kiln.BaseMembers.Set(Altar(altar), 0, members, keep: false));
+        public string? Set(string altar, IReadOnlyList<ulong> members) => Write(() =>
+        {
+            var r = Kiln.BaseMembers.Set(Altar(altar), 0, members, keep: false);
+            if (r is { Ok: true, Membership: { } m }) Self = m.By;
+            return r;
+        });
+
         public string? Remove(string altar) => Write(() => Kiln.BaseMembers.Remove(Altar(altar)), noneIsDone: true);
 
         private static BaseId Altar(string altar) => new(Guid.Parse(altar));

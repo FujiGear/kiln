@@ -90,18 +90,19 @@ internal sealed class BaseWorldFake : IBaseWorld
 internal sealed class BaseMembersFake : IBaseMembers
 {
     public bool Available { get; set; } = true;
-    public readonly Dictionary<string, (ulong Owner, IReadOnlyList<ulong> Members, bool Kept)> Records = new(StringComparer.OrdinalIgnoreCase);
+    public string Self => "kiln-admin";
+    public readonly Dictionary<string, (ulong Owner, IReadOnlyList<ulong> Members, bool Kept, string By)> Records = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Set: every write is refused with this reason.</summary>
     public string? Refuse;
     public int Writes;
 
-    public (ulong Owner, IReadOnlyList<ulong> Members, bool Kept)? Get(string altar) => Records.TryGetValue(altar, out var r) ? r : null;
+    public (ulong Owner, IReadOnlyList<ulong> Members, bool Kept, string By)? Get(string altar) => Records.TryGetValue(altar, out var r) ? r : null;
 
     public string? Set(string altar, IReadOnlyList<ulong> members)
     {
         Writes++;
         if (Refuse is { } why) return why;
-        Records[altar] = (0, members.ToArray(), false);
+        Records[altar] = (0, members.ToArray(), false, Self);
         return null;
     }
 
