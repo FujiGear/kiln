@@ -560,9 +560,10 @@ typedef struct KilnRenderApi {
      *   total face limit (the old faces stay; faces_info's refusal is FACE_LIMIT) or the batch is not live.
      * faces_options: replaces a live batch's flags, origin, depth mode, bias and priority (moving or hiding it costs
      *   no face copy). KILN_ERR_UNAVAILABLE: not live.
-     * faces_info: KILN_ERR_NOT_FOUND for an unknown handle; KILN_ERR_INVALID_ARGUMENT for a short record.
+     * faces_info: KILN_ERR_INVALID_ARGUMENT for a short record.
      * faces_release: ends one (idempotent). faces_clear: ends every batch of the owner and forgets them all.
-     * faces_status: counts, the budget, and why faces or depth are off. KILN_ERR_NOT_FOUND: an unknown batch handle. */
+     * faces_set, faces_options, faces_info, faces_release: KILN_ERR_NOT_FOUND for an unknown handle (or one faces_clear forgot).
+     * faces_status: counts, the budget, and why faces or depth are off; KILN_ERR_INVALID_ARGUMENT for a short record. */
     KilnResult(KILN_CALL* faces_create)(KilnOwner owner, const KilnRenderFaceBatch* batch, const KilnRenderFace* faces,
                                         uint32_t count, KilnHandle* out);
     KilnResult(KILN_CALL* faces_set)(KilnHandle batch, const KilnRenderFace* faces, uint32_t count);

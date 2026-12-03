@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+// kiln.render v7's world faces (faces.cpp, run from faces_depth.cpp's command in the game's command buffer): the game's
+// scene depth (R32 float, reverse Z, SHADER_READ_ONLY_OPTIMAL as the game declared it) copied unchanged into Kiln's
+// image (render size, GENERAL). Compiled by gen_faces.sh into faces_spv.h.
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+layout(set = 0, binding = 0) uniform sampler2D src;
+layout(set = 0, binding = 1, r32f) uniform writeonly image2D dst;
+layout(push_constant) uniform Size { uvec2 size; } p;
+void main() {
+    uvec2 id = gl_GlobalInvocationID.xy;
+    if (id.x >= p.size.x || id.y >= p.size.y) return;
+    imageStore(dst, ivec2(id), vec4(texelFetch(src, ivec2(id), 0).r, 0.0, 0.0, 0.0));
+}
