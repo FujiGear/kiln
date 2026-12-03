@@ -556,8 +556,9 @@ measured (0x248 bytes, Find's) turns the row off with that size. A node shows at
 zoom × position (game UI units), mapped to client pixels with the game's UI scale (`kiln.ui.theme`) as `MapView` does.
 Reads answer from that copy on any thread (`View.AgeMilliseconds`).
 
-Capability `skills.canvas` (sigdb, `client.d/skills-canvas.json`): qualified on client 27063612 only, the build Find's
-offsets are for; on 27054636 every name resolves the same but the feature stays off until its offsets are checked there;
+Capability `skills.canvas` (sigdb, `client.d/skills-canvas.json`): qualified on client 27063612, the build Find's
+offsets are for, and on 27054636, where every name resolves to the same value and the page's code (its draw function,
+the probe's functions, the state store's lookup and what they call) is the same instructions (checked statically);
 26430625 has another layout and stays off. Off on a dedicated server and after a fault (until the game restarts). Not
 yet tried in a real game: the probe, the walk, the copy, the glide and the highlights' place on the screen are proven
 on static copies of the game and in host tests only (`native/services/skills/tests/canvas_test.sh`,

@@ -304,7 +304,7 @@
         "native/services/skills/canvas_logic.h:103-246"
       ],
       "confidence": "checked",
-      "note": "from GreeneyeDS' Find (find-enshrouded, MIT): walks the UI system's state store for the tree and canvas blocks by their per-build hashes and sizes, copies the view and node records under SEH; qualified only on client 27063612 (the build Find's offsets are for). Not run in a game here."
+      "note": "from GreeneyeDS' Find (find-enshrouded, MIT): walks the UI system's state store for the tree and canvas blocks by their per-build hashes and sizes, copies the view and node records under SEH; qualified on client 27063612 (the build Find's offsets are for) and on 27054636 (the same names, values and page code, checked statically). Not run in a game here."
     },
     "skills.functions": {
       "kind": "sigdb-feature",
