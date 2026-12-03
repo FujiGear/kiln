@@ -166,7 +166,12 @@ internal static unsafe class MapNative
     public static MapViewData? ReadView()
     {
         if (ViewOverride is { } o) return o();
-        var t = T;
+        return ReadViewFrom(T);
+    }
+
+    // Exercises the real ABI call with old/new native writers in the host tests.
+    internal static MapViewData? ReadViewFrom(Table* t)
+    {
         if (t == null || t->ReadView == null) return null;
         View v = default;
         v.Size = (uint)sizeof(View);

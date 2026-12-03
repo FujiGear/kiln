@@ -135,7 +135,7 @@ void measured() {
     // map.hover (ge-map-bits): the hit test's site, the map screen's tooltip entry and the list entry's fields, as on all
     // three measured clients
     fake::rows.insert("map.hover");
-    fake::symbols["ui/MapHoverTest"] = 0x9000;
+    fake::symbols["ui/MapHoverRead"] = 0x9000;
     fake::constants["map/screen.tooltip"] = 0x28;
     fake::constants["markers/entry.position"] = 0x10;
     fake::constants["markers/entry.z"] = 0x20;

@@ -204,6 +204,25 @@ def run(exe):
             cross.append(t)
     check(len(cross) >= 1, f'{build}: MapCanvas passes the screen (rcx = rbx) to the crosshair window, which reads '
                            f'[rsi+{tooltip:#x}] ({[hex(t) for t in cross]})')
+    read_site = found['ui/MapHoverRead']['rva']
+    check(read_site in cross and root_of(funcs, img, read_site)[0] == read_site,
+          f'{build}: ui/MapHoverRead is that hover-card entry; rcx is the live map screen')
+    entry = list(md.disasm(img[read_site:read_site + 32], read_site))
+    check([(i.mnemonic, i.op_str) for i in entry[:3]] ==
+          [('mov', 'rax, rsp'), ('push', 'rbp'), ('push', 'rbx')] and sum(i.size for i in entry[:3]) == 5,
+          f'{build}: the mid replaces three whole position-independent entry instructions (5 bytes)')
+    # The long-jump fallback also contains only position-independent prologue instructions (through lea rbp,[rax-...]).
+    patch_end = read_site
+    for i in entry:
+        if patch_end - read_site >= 14:
+            break
+        check(not i.mnemonic.startswith(('j', 'call', 'ret')) and 'rip' not in i.op_str,
+              f'{build}: long-jump window instruction {i.address:#x} is position independent')
+        patch_end += i.size
+    body = insns(md, img, funcs, read_site)
+    into = [i for i in body if i.mnemonic.startswith('j') and i.op_str.startswith('0x') and
+            read_site < int(i.op_str, 16) < patch_end]
+    check(not into, f'{build}: the hover card has no branch into the relocated prologue')
 
     # 5. the name's loca tag
     rx, _, _ = parse(hov['symbols']['@map/EntryLoca']['find'][0]['pattern'])

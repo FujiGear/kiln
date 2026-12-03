@@ -1748,9 +1748,9 @@
           "at": "native/core/src/services/ui_map.cpp:1122"
         },
         {
-          "symbol": "ui/MapHoverTest",
+          "symbol": "ui/MapHoverRead",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:1104"
+          "at": "native/core/src/services/ui_map.cpp:1116"
         }
       ],
       "api": [
@@ -4354,9 +4354,9 @@
       },
       "hooks": [
         {
-          "symbol": "ui/MapHoverTest",
+          "symbol": "ui/MapHoverRead",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map.cpp:1104"
+          "at": "native/core/src/services/ui_map.cpp:1116"
         }
       ],
       "api": [
@@ -4366,15 +4366,15 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-hover.json:1",
-        "native/core/src/services/ui_map.cpp:136-168",
-        "native/core/src/services/ui_map.cpp:226-228",
-        "native/core/src/services/ui_map.cpp:1018-1050",
-        "native/core/src/services/ui_map.cpp:1103-1120",
+        "native/core/src/services/ui_map.cpp:142-178",
+        "native/core/src/services/ui_map.cpp:235-241",
+        "native/core/src/services/ui_map.cpp:1032-1064",
+        "native/core/src/services/ui_map.cpp:1115-1132",
         "native/core/tests/map_hover_sigdb_test.py:1",
         "managed/services/Kiln.Map/MapGameMarker.cs:88-153"
       ],
       "confidence": "checked",
-      "note": "ge-map-bits (0.2.0-dev.32.12; Greeneye's gap row 5). A mid at MapCanvas's clear of the map screen's hovered and tooltip entries before its hit test: it notes rbx (the screen) in the frame's collector, registers untouched. After the UI frame kiln.map reads the screen's tooltip entry and copies the list entry's position, type, marker id and loca tag (fault-safe reads; nothing written). Qualified for clients 26430625, 27054636, 27063612 with their measured fields; static analysis only."
+      "note": "ge-map-bits (0.2.0-dev.32.12; Greeneye's gap row 5). A mid at the game's hover-card function entry (ui/MapHoverRead): rcx is the live map screen. It copies the tooltip entry's position, type, marker id and loca tag through fault-safe reads at the game's own use, registers untouched. Only copied numbers and their client session survive until frame publication; a session change drops the hover. No game pointer is retained or text pointer read. Qualified for clients 26430625, 27054636, 27063612 with their measured fields; static analysis only."
     }
   }
 }

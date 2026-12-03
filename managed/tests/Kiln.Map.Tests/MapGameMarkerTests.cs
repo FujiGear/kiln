@@ -82,12 +82,28 @@ public sealed class MapGameMarkerTests : MapTestBase, IDisposable
     {
         // kiln.markers.map's row of the same icon at the same point: the game's entry is Kiln's own row
         Markers.Add(new MapMarkerRow(MarkerSource.Local, 0x5a1c0de1, new WorldPosition(3215.6, 87, 2051.5), "modA", "spire"));
-        Assert.Null(ViewOf(Hovered()).GameMarker);
+        Assert.Null(ViewOf(Hovered(marker: 0, tag: 0)).GameMarker);
         // another icon, or another point: the game's
         Markers[0] = Markers[0] with { Icon = 7 };
-        Assert.NotNull(ViewOf(Hovered()).GameMarker);
+        Assert.NotNull(ViewOf(Hovered(marker: 0, tag: 0)).GameMarker);
         Markers[0] = new MapMarkerRow(MarkerSource.Local, 0x5a1c0de1, new WorldPosition(3220, 87, 2051.75), "modA", "spire");
-        Assert.NotNull(ViewOf(Hovered()).GameMarker);
+        Assert.NotNull(ViewOf(Hovered(marker: 0, tag: 0)).GameMarker);
+    }
+
+    [Theory]
+    [InlineData(0xfeedbeefu, 0u)]
+    [InlineData(0u, 0x7155u)]
+    public void AGameMarkerIdentityIsNotKilnsAnonymousRowEvenAtTheSamePoint(uint marker, uint tag)
+    {
+        Markers.Add(new MapMarkerRow(MarkerSource.Local, 0x5a1c0de1, new WorldPosition(3215.5, 87.25, 2051.75), "modA", "spire"));
+        Assert.NotNull(ViewOf(Hovered(marker: marker, tag: tag)).GameMarker);
+    }
+
+    [Fact]
+    public void TheHalfMetreDedupeIsARadiusNotASquare()
+    {
+        Markers.Add(new MapMarkerRow(MarkerSource.Local, 0x5a1c0de1, new WorldPosition(3215.9, 87.25, 2052.15), "modA", "spire"));
+        Assert.NotNull(ViewOf(Hovered(marker: 0, tag: 0)).GameMarker);
     }
 
     [Fact]

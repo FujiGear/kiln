@@ -88,12 +88,21 @@ internal static class MapGameMarkers
     /// <summary>The game marker of a hover, or null when the entry is one of Kiln's own rows.</summary>
     internal static MapGameMarker? From(MapHoverData h)
     {
-        IReadOnlyList<MapMarkerRow> rows;
-        try { rows = MapNative.ReadMarkers(); }
-        catch (Exception) { rows = []; }
-        foreach (var r in rows)
-            if (r.Icon == h.Type && Math.Abs(r.Position.X - h.X) <= SameRowMetres && Math.Abs(r.Position.Z - h.Z) <= SameRowMetres)
-                return null;
+        // encode_entry clears Kiln's marker id and loca tag. A game marker with either identity is never our row,
+        // even when a mod deliberately places the same icon at the same point.
+        if (h.Marker == 0 && h.NameTag == 0)
+        {
+            IReadOnlyList<MapMarkerRow> rows;
+            try { rows = MapNative.ReadMarkers(); }
+            catch (Exception) { rows = []; }
+            foreach (var r in rows)
+            {
+                if (r.Icon != h.Type) continue;
+                var dx = r.Position.X - h.X;
+                var dz = r.Position.Z - h.Z;
+                if (dx * dx + dz * dz <= SameRowMetres * SameRowMetres) return null;
+            }
+        }
         var icon = new MarkerIcon(h.Type);
         var (name, source) = NameOf(h.NameTag, icon);
         return new MapGameMarker(icon, new WorldPosition(h.X, h.Y, h.Z), h.Marker, h.NameTag, name, source);

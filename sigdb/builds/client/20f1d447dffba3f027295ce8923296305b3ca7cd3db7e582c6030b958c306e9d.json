@@ -8,7 +8,7 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1648,
+    "symbols": 1649,
     "constants": 1590,
     "features": 380
   },
@@ -1384,6 +1384,7 @@
     "ui/MainMenuSettingsB": "0xc38b18",
     "ui/MapCanvasDraw": "0xd959f0",
     "ui/MapCenteringOpen": "0xc3bc1f",
+    "ui/MapHoverRead": "0xc3be20",
     "ui/MapHoverTest": "0xc437c6",
     "ui/MapViewFocus": "0xdaaa30",
     "ui/NativeTextDraw": "0xb2b6f0",
@@ -5857,6 +5858,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@map/EntryLoca": "static",
+        "ui/MapHoverRead": "static",
         "ui/MapHoverTest": "static"
       },
       "constants": {

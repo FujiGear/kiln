@@ -66,10 +66,12 @@ why not ("" when they are): a dedicated server, another game build (sigdb featur
 (the first UI frame after the first use of `Map`).
 
 How: in each UI frame the game's map hit-tests its markers under the mouse cursor and keeps the nearest as the map
-screen's hover entry; its hover card names that entry. kiln.map notes the map screen at that hit test (a mid link that
-only reads a register) and, after the frame, copies the entry the card names (its 32.32 fixed-point position, type,
-marker id and name tag). Kiln's own markers are rows in the same game list: an entry with a Kiln row's icon at that row's
-point (0.5 m) is not a game marker. Read only: nothing of the game's markers is shown, hidden, retyped or filtered. A
+screen's hover entry; its hover card names that entry. At the hover-card function's entry, kiln.map copies the entry's
+32.32 fixed-point position, type, marker id and name tag through fault-safe reads. Only those copied numbers survive
+until the frame is published; no game pointer is retained, and a changed client session discards the hover. Kiln's own
+markers are anonymous rows in the same game list: only an entry with zero marker id and name tag, a Kiln row's icon and
+within a 0.5 m radius of that row in x/z is deduplicated. An anonymous game marker in that radius cannot be distinguished
+by this heuristic. Read only: nothing of the game's markers is shown, hidden, retyped or filtered. A
 controller-driven map has no mouse cursor and no hover card. The game's side: [docs/re/map.md](../../re/map.md) "The
 marker under the cursor". The knowledge is the same GreeneyeDS's The Worst Map Mod uses (MIT): its `MapHoveredIcon`
 export reads the game's hovered marker's position with height; Kiln reads the game's own field per build from sigdb.
@@ -320,7 +322,7 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
 | `map.open` | sigdb | `Map.Open`: toggleHudScreen from GameUiFrame's insertion point (the same builds; kiln.types names the HUD screens) |
 | `map.center` | sigdb | `Map.CenterOn`: the map's own focus, called from Kiln's map-draw link (the same builds) |
 | `map.zoom` | sigdb | `Map.CenterOn`'s zoom step and `Map.State.ZoomStep`: the map's zoom buttons' fields (the same builds) |
-| `map.hover` | sigdb | `MapView.GameMarker`: the game's marker under the cursor, a mid at the map's hit test (the same builds; since 0.2.0-dev.32.12) |
+| `map.hover` | sigdb | `MapView.GameMarker`: the game's marker under the cursor, a mid at the game's hover-card read (the same builds; since 0.2.0-dev.32.12) |
 
 A missing symbol turns `map.view` off with the reason, and Kiln.Map's rows follow; the game's own map works as without
 Kiln. The view is read only; the control writes only what its operations say (the close decision, the tab, a zoom step).

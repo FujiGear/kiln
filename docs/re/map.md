@@ -728,16 +728,22 @@ hovered marker (its `MarkerTitleTextHook` and `MapHoveredIcon` export: position 
   +0x38`) for 0 and passes it as `edx` to the loca lookup (`0xd3d529` / `0xd55b49` / `0xd559f9`).
 
 ### What Kiln does with it
-- A mid at the clear (`ui/MapHoverTest`; window: the two 4-byte stores, whole instructions, nothing in MapCanvas branches
-  into it) notes `rbx`, the map screen, in the frame's collector. Nothing is changed.
-- After the UI frame (kiln.map's GameUiFrame link, where the view is published), when the map was drawn and the mid ran
-  that frame: `[screen + map/screen.tooltip]`, and when it is not null the entry's x, y, z (`markers/entry.position`,
-  `markers/entry.z`), type (`markers/entry.type`), marker id (`markers/entry.tag`) and loca tag (`map/entry.loca`), each a
-  fault-safe read. Type 0 or a position outside Kiln's marker bounds (x, z in [-1000, 12000], y in [-1000, 5000]) drops
-  that frame's hover. The fields are measured per build (the same on all three); feature `map.hover` is qualified for the
-  three SHAs only.
-- Kiln's own map rows are entries of the same list: Kiln.Map does not report an entry with a Kiln row's icon at that
-  row's point (0.5 m) as a game marker.
+- `ui/MapHoverTest` remains a static evidence anchor for the clear and hit test, not an installed hook. The installed
+  mid is `ui/MapHoverRead`, the crosshair window's function entry (`0xc2eea0` / `0xc3be90` / `0xc3be20`). Its caller
+  passes the live screen in `rcx`. The first three instructions (`mov rax, rsp; push rbp; push rbx`) total 5 bytes;
+  the long-jump window is also whole position-independent prologue instructions, with no branch into it. The static
+  test proves the unique pattern, caller/register provenance, tooltip read and both relocation windows on all three builds.
+- At that mid, before the game's own use: `[screen + map/screen.tooltip]`, and when it is not null the entry's x, y, z
+  (`markers/entry.position`, `markers/entry.z`), type (`markers/entry.type`), marker id (`markers/entry.tag`) and loca tag
+  (`map/entry.loca`), each a fault-safe read. No entry index is computed or walked: the game's tooltip selects a normal
+  or special list entry or the attention record. No text pointer is read; only a loca tag goes to Kiln's existing text
+  service. Type 0 or a position outside Kiln's marker bounds (x, z in [-1000, 12000], y in [-1000, 5000]) drops the hover.
+  The collector retains only copied numbers and their client session until publication; a session change discards them.
+  Closing the map or retiring/reusing a screen/list later in the frame cannot cause a post-frame pointer read. The fields
+  are measured per build (the same on all three); feature `map.hover` is qualified for the three SHAs only.
+- Kiln's own map rows have zero marker id and loca tag (`encode_entry` clears them). Kiln.Map deduplicates only an
+  anonymous entry with a Kiln row's icon within a 0.5 m x/z radius; nonzero game ids/tags are never hidden. Anonymous
+  game entries in that radius remain ambiguous.
 
 ### Not proven without a game client
 That the tooltip entry is set in every frame the hover card shows (a pad-driven map has no mouse hover); that the

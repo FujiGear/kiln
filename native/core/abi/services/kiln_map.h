@@ -52,9 +52,10 @@
  *
  * The game's own marker under the cursor (0.2.0-dev.32.12, lane ge-map-bits; KilnMapView grew to 168 bytes, a caller's
  * 128-byte v1 struct still works): in each UI frame the map's own hit test picks the marker its tooltip names, the
- * entry the game's map then shows its hover card for (the map screen's tooltip entry, map/screen.tooltip). Kiln reads it
- * after the frame, through a mid at that hit test (ui/MapHoverTest: it only notes the map screen), and copies that list
- * entry's numbers: its position with its height (32.32 fixed point), its marker type, its marker id and its name's loca
+ * entry the game's map then shows its hover card for (the map screen's tooltip entry, map/screen.tooltip). A mid at the
+ * hover-card function entry (ui/MapHoverRead, rcx = the live map screen) copies the entry's numbers through fault-safe
+ * reads; no game pointer survives until publication after the frame, and a changed client session discards the copy.
+ * Its numbers: position with height (32.32 fixed point), marker type, marker id and its name's loca
  * tag (markers/entry.*, map/entry.loca). Nothing is written and no game function is called. Only the mouse's: with a
  * controller the game names another entry (no hover). A Kiln marker the game shows is also a list entry: Kiln.Map tells
  * it apart by Kiln's own rows (kiln.markers.map). Sigdb feature map.hover, qualified per build; KILN_MAP_STATE_HOVER.
