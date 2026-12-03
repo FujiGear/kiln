@@ -65,7 +65,9 @@ for a package's `config.txt` (section 5.0, "A reused pass leaves its exports as 
 (branch `1.8.2` at `a70349c9`, tag `v1.8.2-dev.46718503453`), merged into that branch as fork branch
 `kiln-dev32.8-sync` (`3e78236f`, merge `d2906eac`): `version.json` version `1.8.2`; runtime ABI 12 and the bootstrap
 exports unchanged; every Kiln patch kept. The adapter accepts 1.8.2 beside 1.7.8 to 1.8.1, bundled and installed
-(`src/contract.h`). Section 11a lists what 1.8.2 changes next to Kiln.
+(`src/contract.h`). Section 11a lists what 1.8.2 changes next to Kiln. The release after 0.2.0-dev.32.13 pins fork
+branch `kiln-dev32.13-server-27094742` (`a00c96b9`, on `808a4791`): Kiln's static port of the dedicated server hotfix
+27094742's profile (`sigdb/engine/README.md`).
 
 ## 1. How ShroudForge loads (source facts)
 
