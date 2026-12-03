@@ -160,6 +160,41 @@ class GemForgeSignatures(unittest.TestCase):
         resolve = symbols['ui/GemForgeSelectResolve']['rva']
         view = struct.unpack('<b', bytes([want['view']]))[0]
         self.assertEqual(bytes.fromhex('f20f104240f20f1145') + bytes([(view + 0x40) & 0xff]), self.image.img[resolve - 10:resolve])
+        # since 0.2.0-dev.32.14 that last store is a capture of the build (the core holds the feature unless it is the
+        # view slot + ui/view.stride - 8), not bytes compiled into Kiln
+        self.assertEqual((view + 0x40) & 0xff, constants['ui/gemforge.selectedViewLast']['value'])
+        self.assertIn('captures', constants['ui/gemforge.selectedViewLast']['source'])
+
+    def test_sources_layout_is_the_builds(self):
+        """ui.gemforge.sources reads and writes the view and the selection at sigdb's offsets (0.2.0-dev.32.14): each is
+        what kiln.ui.values compiled in before (0.2.0-dev.32.13) on this build. The selection and the view's item,
+        count, item entity, level and rarity are captures; the key's page (+0), slot (+4) and the stride (0x48) are
+        fixed values the hooked resolve loop's own pattern pins (cmp [rdx], eax; cmp [rdx+4], r10b; add rdx, 0x48)."""
+        _, constants, features = self.resolved
+        self.assertTrue(features.get('ui.gemforge.sources'))
+        old = {'ui/gemforge.selected': 0x10, 'ui/view.inventoryPage': 0, 'ui/view.slotIndex': 4, 'ui/view.item': 8,
+               'ui/view.count': 0x10, 'ui/view.pide': 0x14, 'ui/view.level': 0x24, 'ui/view.rarity': 0x2c,
+               'ui/view.stride': 0x48}
+        listed = set(self.doc['features']['ui.gemforge.sources']['constants'])
+        for name, value in old.items():
+            self.assertIn(name, listed, name)
+            self.assertTrue(constants[name]['ok'], name)
+            self.assertEqual(value, constants[name]['value'], name)
+            if name not in ('ui/view.inventoryPage', 'ui/view.slotIndex', 'ui/view.stride'):
+                self.assertIn('captures', constants[name]['source'], name)
+        pattern = self.doc['symbols']['ui/GemForgeSelectResolve']['find'][0]['pattern']
+        for pinned in ('39 02 75 ?? 44 38 52 04', '48 83 C2 48'):
+            self.assertIn(pinned, pattern)
+
+    def test_lost_resolve_holds_only_sources(self):
+        """The resolve's pattern carries ui/gemforge.selectedViewLast: a build where it does not match holds
+        ui.gemforge.sources and no other feature."""
+        _, _, base = self.resolved
+        doc = copy.deepcopy(self.doc)
+        doc['symbols']['ui/GemForgeSelectResolve']['find'] = [{'pattern': 'DE AD BE EF 11 22 33 44 55 66 77 88'}]
+        _, constants, after = self.resolve(doc)
+        self.assertFalse(constants['ui/gemforge.selectedViewLast']['ok'])
+        self.assertEqual({'ui.gemforge.sources'}, {n for n in base if base[n] != after.get(n)})
 
     def test_count_call_elsewhere_disables_sources(self):
         """A price test whose call is not the named function's: the hole's capture disagrees with that symbol, which fails

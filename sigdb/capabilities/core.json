@@ -2973,16 +2973,17 @@
         ],
         "constants": [
           "ui/gemforge.switchMap",
-          "ui/gemforge.switchTargets"
+          "ui/gemforge.switchTargets",
+          "ui/gemforge.selected",
+          "ui/gemforge.selectedView",
+          "ui/gemforge.selectedViewLast",
+          "ui/view.stride"
         ],
         "capabilities": [
           "kiln.items"
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:620 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_sources.cpp:246 0x10 (ui/gemforge.selected must equal it)",
-          "native/core/src/services/ui_values_sources.cpp:212 measured site bytes of GemForgeSelectResolve / AffordSlot / AffordUpgrade",
-          "native/core/src/services/ui_values_sources.cpp:218 measured resolve copy bytes before the hook",
           "native/core/src/services/ui_values_sources.cpp:74 15 (item category of a gem)"
         ]
       },
@@ -3018,7 +3019,17 @@
             "native/core/src/services/ui_values_sources.cpp:132 0 / 8 (array header data and count read at +0, +8)",
             "native/core/src/services/ui_values_sources.cpp:148 data / count / capacity (Kiln's header layout)"
           ],
-          "at": "native/core/src/services/ui_values_sources.cpp:165"
+          "at": "native/core/src/services/ui_values_sources.cpp:165",
+          "constants": [
+            "ui/view.inventoryPage",
+            "ui/view.slotIndex",
+            "ui/view.item",
+            "ui/view.count",
+            "ui/view.pide",
+            "ui/view.level",
+            "ui/view.rarity",
+            "ui/view.stride"
+          ]
         },
         {
           "what": "the selected view of a chest key the player's model does not hold: written into the resolve's stack slot and rcx set to its item (the action's command then carries the chest's slot to the server)",
@@ -3026,12 +3037,20 @@
             "ui/GemForgeSelectResolve"
           ],
           "constants": [
-            "ui/gemforge.selected"
+            "ui/gemforge.selected",
+            "ui/gemforge.selectedView",
+            "ui/gemforge.selectedViewLast",
+            "ui/view.inventoryPage",
+            "ui/view.slotIndex",
+            "ui/view.item",
+            "ui/view.count",
+            "ui/view.pide",
+            "ui/view.level",
+            "ui/view.rarity",
+            "ui/view.stride"
           ],
           "literals": [
-            "native/core/src/services/ui_values_sources.cpp:173 rdi+0x10 / rbp-0x18 (selected key, found item)",
-            "native/core/src/services/ui_values_sources.cpp:179 rbp-0x20 (the selected view's stack slot, 0x48 bytes)",
-            "native/core/src/services/ui_values_sources.cpp:180 rcx (the item the next call looks up)"
+            "native/core/src/services/ui_values_sources.cpp:221 rcx (the item the next call looks up)"
           ],
           "at": "native/core/src/services/ui_values_sources.cpp:179"
         },
@@ -3042,11 +3061,15 @@
             "ui/GemForgeAffordUpgrade"
           ],
           "literals": [
-            "native/core/src/services/ui_values_sources.cpp:188 r13+0x10 (selected key)",
             "native/core/src/services/ui_values_sources.cpp:191 r10d (material)",
             "native/core/src/services/ui_values_sources.cpp:197 esi (have), capped 0x7fffffff"
           ],
-          "at": "native/core/src/services/ui_values_sources.cpp:197"
+          "at": "native/core/src/services/ui_values_sources.cpp:197",
+          "constants": [
+            "ui/gemforge.selected",
+            "ui/view.inventoryPage",
+            "ui/view.slotIndex"
+          ]
         }
       ],
       "api": [
@@ -3061,7 +3084,7 @@
         "native/core/src/services/ui_values_service.cpp:559-612"
       ],
       "confidence": "checked",
-      "note": "the server decides the rows (Kiln.Abilities GemSources); the hooks go in at the first rows. Every write is a register or stack slot fixed by measured instruction bytes, not a sigdb capture"
+      "note": "the server decides the rows (Kiln.Abilities GemSources); the hooks go in at the first rows. Since 0.2.0-dev.32.14 every offset the hooks read or write is sigdb's (the selection, the view's fields, the view slot and the copy's last store, ui/gemforge.selectedViewLast); the instructions each mid relies on are pinned by its pattern and the live code must still be the exe file's there. The registers (esi/eax have, r15d cost, r10d material, rcx item) are fixed by those patterns"
     },
     "ui.hud.banner": {
       "kind": "sigdb-feature",
@@ -3385,7 +3408,8 @@
           "ui/view.fuel",
           "ui/view.fuelMax",
           "ui/view.level",
-          "ui/view.rarity"
+          "ui/view.rarity",
+          "ui/slot.resultBytes"
         ],
         "capabilities": [
           "ui.screens"
@@ -3393,8 +3417,7 @@
         "literals": [
           "native/core/src/services/ui_values_service.cpp:620 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
           "native/core/src/services/ui_values_internal.h:338 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_slots.cpp:218 22 / 41 / 28 (HudScreenType numbers: chest, chest-style transfer, factory; the screens whose container is proven)",
-          "native/core/src/services/ui_values_slots.cpp:40 0x20 (kSlotResultBytes; ui/slot.resultBytes must equal it)"
+          "native/core/src/services/ui_values_slots.cpp:218 22 / 41 / 28 (HudScreenType numbers: chest, chest-style transfer, factory; the screens whose container is proven)"
         ]
       },
       "hooks": [

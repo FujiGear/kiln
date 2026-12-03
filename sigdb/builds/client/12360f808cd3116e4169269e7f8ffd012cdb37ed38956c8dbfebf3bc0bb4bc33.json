@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
     "symbols": 1718,
-    "constants": 1767,
+    "constants": 1768,
     "features": 403
   },
   "features": {
@@ -3039,6 +3039,7 @@
     "ui/gemforge.mode": "0x0",
     "ui/gemforge.selected": "0x10",
     "ui/gemforge.selectedView": "0xf0",
+    "ui/gemforge.selectedViewLast": "0x30",
     "ui/gemforge.socketCount": "0x6b48",
     "ui/gemforge.sockets": "0x6b40",
     "ui/gemforge.switchMap": "0xc71a54",
@@ -5759,6 +5760,7 @@
         "ui/gemforge.mode": "static",
         "ui/gemforge.selected": "static",
         "ui/gemforge.selectedView": "static",
+        "ui/gemforge.selectedViewLast": "static",
         "ui/gemforge.socketCount": "static",
         "ui/gemforge.sockets": "static",
         "ui/gemforge.switchMap": "static",

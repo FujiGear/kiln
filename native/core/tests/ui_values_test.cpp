@@ -2045,6 +2045,25 @@ void slots_basics() {
           "copy: the right frame number of another session is stale");
 }
 
+// Since 0.2.0-dev.32.14 the ItemSlot result's size is the build's (sigdb ui/slot.resultBytes), not a size of Kiln's: a
+// build with a larger result installs; state bytes that overlap the rect or leave the result refuse.
+void slots_result_from_build() {
+    prime_slots();
+    fake::constants["ui/slot.resultBytes"] = 0x30;
+    fake::constants["ui/slot.hoverCandidate"] = 0x20;
+    const KilnOwner o = fake::owner("mod:slots-result");
+    uint32_t req = 0;
+    KilnUiSlotsFrame fr{};
+    fr.size = sizeof fr;
+    CHECK(T()->copy_slots(o, 0, 0, &fr, nullptr, 0, &req) == KILN_OK && fake::mids.size() == 1 && fake::raws.size() == 2,
+          "slots: a 0x30-byte result with its state at +0x20 (the build's sizes) installs");
+    prime_slots();
+    fake::constants["ui/slot.hoverCandidate"] = 8;  // inside the rect
+    const KilnOwner p = fake::owner("mod:slots-result2");
+    CHECK(T()->copy_slots(p, 0, 0, &fr, nullptr, 0, &req) != KILN_OK || fake::raws.empty(),
+          "slots: state bytes that overlap the rect: refused, nothing hooked");
+}
+
 void slots_budget_and_nesting() {
     prime_slots();
     const KilnOwner o = fake::owner("mod:slots");
@@ -3102,6 +3121,7 @@ int main() {
     changes_eviction_and_faults();
     changes_from_the_bars();
     slots_basics();
+    slots_result_from_build();
     slots_budget_and_nesting();
     slots_holders();
     slots_chest_server_entity();

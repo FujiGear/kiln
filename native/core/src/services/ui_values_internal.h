@@ -33,6 +33,7 @@
 #include "services/kiln_ui_inventory.h"
 #include "services/kiln_ui_item_detail.h"
 #include "services/kiln_ui_slots.h"
+#include "services/kiln_ui_snapshot.h"
 #include "services/kiln_ui_tints.h"
 #include "services/kiln_ui_chest.h"
 #include "services/kiln_map.h"
@@ -380,7 +381,11 @@ bool game_read(uintptr_t at, T* out) {
 }
 
 // ---- the item view (ui_values_bars.cpp) ----
-inline constexpr size_t kViewBytes = 0x48;  // the ItemView prefix (ui/view.stride); a detail record's first 0x48 bytes
+// The ItemView prefix Kiln copies (a detail record's first bytes): a buffer size, checked where the layout is loaded
+// against the build's sigdb ui/view.stride (pinned by @ui/ViewFill.fields' pattern), which refuses a build whose views
+// differ (load_view_layout, ui_values_sources.cpp src_install_locked).
+// kiln-game-value: sigdb ui/view.stride (checked where loaded: every reader refuses a build whose stride differs)
+inline constexpr size_t kViewBytes = 0x48;
 struct ViewLayout {                         // offsets inside the prefix (sigdb ui/view.*)
     int64_t page = 0, index = 0, item = 0, count = 0, pide = 0, durability = 0, durability_max = 0, fuel = 0,
             fuel_max = 0, level = 0, rarity = 0;
@@ -402,10 +407,10 @@ uint32_t units_per_charge(uintptr_t play);  // max(1, the water charge amount) t
 // providers run. Everything is borrowed for the call and holds no game pointer: copy what you keep. Tagged with the
 // client world's session and step (kiln.client) and GetTickCount64 milliseconds. Not called without a local player or
 // when the update's capture was ambiguous. The observer must not fault (it is core code; no SEH guard).
-struct StageRow {  // the layout of chapter 09's KilnUiInventoryRow
+struct StageRow {  // the layout of chapter 09's KilnUiInventoryRow (Kiln's own ABI, kiln_ui_snapshot.h)
     uint32_t holder, inventory_page, slot_index, item, count, pide;
 };
-static_assert(sizeof(StageRow) == 24);
+static_assert(sizeof(StageRow) == sizeof(KilnUiInventoryRow) && offsetof(StageRow, pide) == offsetof(KilnUiInventoryRow, pide));
 inline constexpr uint32_t kStageRowsMax = 512;  // rows carried; rows_total says when there were more
 enum : uint32_t {
     kStageVitals = 1,     // health / stamina / mana and their maxima are the game's
@@ -474,8 +479,10 @@ struct CallScope {
 // One detail occurrence: ItemDetail's own record, copied while ItemDetail runs on this thread (ui_values_lines.cpp
 // keeps the innermost on a thread-local stack; a nested detail gets its own).
 inline constexpr uint32_t kNativeLines = 16;
-// KilnUiLine flags of a native line (KUI_LINE_* in the public header since 0.2.0-dev.29.19)
-inline constexpr uint32_t kLineColorMask = 0x0f, kLineSmall = 0x10, kLineAfterStats = 0x100, kLineFlagsKnown = 0x11f;
+// KilnUiLine flags of a native line: Kiln's own ABI, the public header's KUI_LINE_* (since 0.2.0-dev.29.19)
+inline constexpr uint32_t kLineColorMask = KUI_LINE_COLOR_MASK, kLineSmall = KUI_LINE_SMALL,
+                          kLineAfterStats = KUI_LINE_AFTER_STATS,
+                          kLineFlagsKnown = KUI_LINE_COLOR_MASK | KUI_LINE_SMALL | KUI_LINE_AFTER_STATS;
 // KilnUiLineColor, then two probe-only sources (the stats block's buff icon tints, Q6 of the client session)
 inline constexpr uint32_t kColorDefault = 0, kColorPositive = 1, kColorNegative = 2, kColorCommon = 3,
                           kColorUncommon = 4, kColorRare = 5, kColorEpic = 6, kColorLegendary = 7, kColorUnique = 8,
