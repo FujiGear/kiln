@@ -2197,6 +2197,8 @@
       "stopToRestoreModsOff": "Pare o servidor para restaurar este backup",
       "modsOff": "antes de iniciar sem mods",
       "modsOffHint": "Feito antes de um início que carregou o mundo sem os mods do Kiln: o save e os registros do mundo do Kiln de antes desse início.",
+      "newBuild": "antes de uma nova versão do jogo",
+      "newBuildHint": "Feito pelo Kiln no primeiro início de uma versão do jogo que ele ainda não tinha verificado, antes de qualquer mod rodar: o save e os registros do mundo do Kiln de antes desse início.",
       "restore": "Restaurar",
       "title": "Backups",
       "subRunning": "Um backup agora é feito logo após um save novo.",
@@ -3741,7 +3743,8 @@
       "manual": "manual",
       "restore": "antes de restaurar",
       "withoutMods": "antes de iniciar sem mods",
-      "unverified": "antes de um início não verificado"
+      "unverified": "antes de um início não verificado",
+      "newBuild": "antes de uma nova versão do jogo"
     },
     "title": "Backups",
     "when": "Quando",

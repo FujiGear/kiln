@@ -1270,6 +1270,9 @@ export interface SaveBackup {
    *  build with policy verified-only), or may ("ask": an unverified build, policy ask, no Continue from the launcher).
    *  (0.2.0-dev.32.9) "safe-idle": a dedicated server's Kiln without its symbol definitions (server backups only). */
   withoutMods?: "vanilla" | "no-mods" | "unverified" | "ask" | "safe-idle" | null;
+  /** (0.2.0-dev.32.14) Made by Kiln's core in the game folder (kiln/backups/new-build) before the first start of a game build
+   *  it has no verified record of, whoever started it (the launcher or Steam's Play button): that exe's SHA-256. */
+  newBuild?: string | null;
 }
 export interface EditorSaveFile {
   path: string;
@@ -1456,8 +1459,9 @@ export interface ServerBackup {
   created: string;
   bytes: number;
   /** (0.2.0-dev.32.9) "mods-off": made by a start whose world loads without Kiln's mods (the save and Kiln's world
-   *  records; restored with the server stopped). */
-  source: "kilnctl" | "kiln" | "mods-off";
+   *  records; restored with the server stopped). (0.2.0-dev.32.14) "new-build": made by Kiln's core at the first start of a
+   *  server build it has no verified record of, before any mod ran (the same contents, restored the same way). */
+  source: "kilnctl" | "kiln" | "mods-off" | "new-build";
 }
 export interface ServerQuery {
   name: string;

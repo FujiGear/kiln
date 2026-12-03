@@ -2156,6 +2156,8 @@
       "stopToRestoreModsOff": "이 백업을 복원하려면 서버를 멈추세요",
       "modsOff": "모드 없이 시작 전",
       "modsOffHint": "Kiln 모드 없이 월드를 불러온 시작 전에 만든 백업: 그 시작 전의 세이브와 Kiln 월드 기록.",
+      "newBuild": "새 게임 버전 전",
+      "newBuildHint": "Kiln이 아직 검증하지 않은 게임 버전을 처음 시작할 때, 모드가 실행되기 전에 만든 백업: 그 시작 전의 세이브와 Kiln 월드 기록.",
       "restore": "복원",
       "title": "백업",
       "subRunning": "지금 백업하면 새로 저장한 직후에 만들어집니다.",
@@ -3671,7 +3673,8 @@
       "manual": "수동",
       "restore": "복원 전",
       "withoutMods": "모드 없이 실행 전",
-      "unverified": "검증되지 않은 실행 전"
+      "unverified": "검증되지 않은 실행 전",
+      "newBuild": "새 게임 버전 전"
     },
     "title": "백업",
     "when": "시각",

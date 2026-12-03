@@ -2156,6 +2156,8 @@
       "stopToRestoreModsOff": "このバックアップを復元するにはサーバーを停止してください",
       "modsOff": "Mod なしの起動前",
       "modsOffHint": "Kiln の Mod なしでワールドを読み込んだ起動の前に作成：その起動前のセーブと Kiln のワールド記録。",
+      "newBuild": "新しいゲームバージョンの前",
+      "newBuildHint": "Kiln がまだ検証していないゲームバージョンの初回起動時、Mod が動く前に作成：その起動前のセーブと Kiln のワールド記録。",
       "restore": "復元",
       "title": "バックアップ",
       "subRunning": "今バックアップすると、新しくセーブした直後に作成されます。",
@@ -3671,7 +3673,8 @@
       "manual": "手動",
       "restore": "復元前",
       "withoutMods": "モッドなし起動前",
-      "unverified": "未検証の起動前"
+      "unverified": "未検証の起動前",
+      "newBuild": "新しいゲームバージョンの前"
     },
     "title": "バックアップ",
     "when": "日時",

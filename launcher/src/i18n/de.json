@@ -2197,6 +2197,8 @@
       "stopToRestoreModsOff": "Stoppe den Server, um diese Sicherung wiederherzustellen",
       "modsOff": "vor Start ohne Mods",
       "modsOffHint": "Erstellt vor einem Start, der die Welt ohne Kilns Mods geladen hat: der Spielstand und Kilns Weltdaten von vor diesem Start.",
+      "newBuild": "vor neuer Spielversion",
+      "newBuildHint": "Von Kiln beim ersten Start einer noch nicht geprüften Spielversion erstellt, bevor ein Mod lief: der Spielstand und Kilns Weltdaten von vor diesem Start.",
       "restore": "Wiederherstellen",
       "title": "Sicherungen",
       "subRunning": "Eine Sicherung jetzt wird direkt nach einem frischen Speichern erstellt.",
@@ -3741,7 +3743,8 @@
       "manual": "manuell",
       "restore": "vor Wiederherstellung",
       "withoutMods": "vor einem Start ohne Mods",
-      "unverified": "vor einem ungeprüften Start"
+      "unverified": "vor einem ungeprüften Start",
+      "newBuild": "vor neuer Spielversion"
     },
     "title": "Sicherungen",
     "when": "Wann",

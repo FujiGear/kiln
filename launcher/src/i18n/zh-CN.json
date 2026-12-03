@@ -2157,6 +2157,8 @@
       "stopToRestoreModsOff": "请先停服，再还原此备份。",
       "modsOff": "无模组启动前",
       "modsOffHint": "在一次不带 Kiln 模组加载世界的启动之前创建：该次启动前的存档和 Kiln 世界记录。",
+      "newBuild": "新游戏版本前",
+      "newBuildHint": "Kiln 在首次启动一个尚未验证的游戏版本时、任何模组运行之前创建：该次启动前的存档和 Kiln 世界记录。",
       "restore": "还原",
       "title": "备份",
       "subRunning": "将先保存当前世界，再立即备份。",
@@ -4122,7 +4124,8 @@
       "manual": "手动",
       "restore": "还原前",
       "withoutMods": "不加载模组启动前",
-      "unverified": "未验证版本启动前"
+      "unverified": "未验证版本启动前",
+      "newBuild": "新游戏版本前"
     },
     "title": "备份",
     "when": "时间",
