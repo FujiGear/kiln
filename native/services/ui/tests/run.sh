@@ -234,7 +234,7 @@ done
 wait
 objs=("$out/imgui.o" "$out/imgui_draw.o" "$out/imgui_tables.o" "$out/imgui_widgets.o")
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
-    -I"$here/stubs" -I"$here/../../../core/abi" -I"$imgui" \
+    -I"$here/stubs" -I"$here/../../../core/abi" -I"$imgui" -I"$imgui/vulkan-headers/include" \
     "$here/render_host_test.cpp" "${objs[@]}" -o "$out/render_host_test"
 "$out/render_host_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \

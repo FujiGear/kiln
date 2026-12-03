@@ -1607,12 +1607,12 @@
         {
           "symbol": "upscale/client.PassRecord",
           "mode": "steer",
-          "at": "native/services/ui/faces_depth.cpp:262"
+          "at": "native/services/ui/faces_depth.cpp:265"
         },
         {
           "symbol": "upscale/client.CmdExecute",
           "mode": "steer",
-          "at": "native/services/ui/faces_depth.cpp:258"
+          "at": "native/services/ui/faces_depth.cpp:261"
         }
       ],
       "writes": [
@@ -1639,7 +1639,7 @@
             "upscale/client.cmd.type_at",
             "upscale/client.cmd.last"
           ],
-          "at": "native/services/ui/faces_depth.cpp:116"
+          "at": "native/services/ui/faces_depth.cpp:119"
         }
       ],
       "api": [
@@ -1649,7 +1649,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/world-faces.json:154",
-        "native/services/ui/faces_depth.cpp:175-185",
+        "native/services/ui/faces_depth.cpp:178-188",
         "native/services/ui/faces.cpp:96",
         "managed/services/Kiln.Ui/UiCapabilities.cs:215",
         "tools/sigport/tests/test_world_faces_depth.py:150-180"
