@@ -84,7 +84,7 @@ internal static unsafe class UiCaps
         // Ui.GameHints / Ui.GameCompass (0.2.0-dev.32.13): kiln-core's kiln.ui.gamehud; the rows themselves are the sigdb
         // features, lowered by kiln-core where the bar's hooks or the compass's layout cannot be (another build, a refused hook)
         GameHudNative.ReportRows();
-        // Ui.GameScreenRows (0.2.0-dev.32.14): kiln-core's kiln.ui.screenrows; each screen's row is its sigdb feature
+        // Ui.GameScreenRows (0.2.0-dev.32.15): kiln-core's kiln.ui.screenrows; each screen's row is its sigdb feature
         // (ui.screen_rows.<screen>), lowered by kiln-core where its sites cannot be (another build, a refused hook, a fault)
         GameScreenRowsNative.ReportRows();
         // Collected lines have one production consumer: the overlay's Item details window.

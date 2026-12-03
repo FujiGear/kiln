@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.ui.screenrows v1, client only, since 0.2.0-dev.32.14 (EMBER #14b). A mod's rows on the game's own screens, drawn
+ * kiln.ui.screenrows v1, client only, since 0.2.0-dev.32.15 (EMBER #14b). A mod's rows on the game's own screens, drawn
  * with the game's own widgets: label/value rows in a screen's stat list (with an optional "next" value, drawn with the
  * game's upgrade arrow) and clickable action rows among a screen's menu entries. Managed mods use Kiln.Ui's
  * Ui.GameScreenRows; native plugins use this table. docs/kiln/services/game-screen-rows.md.

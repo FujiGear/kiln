@@ -2,7 +2,7 @@
 // gate: binder localUi (rows a mod draws on the game's own screens on this client, beside kiln.ui.values and its
 // siblings: the client-owned kind localUi, schema/registry/localUi.json; Kiln.Ui's GameScreenRows is its managed caller
 // and a native plugin may call the table with its own owner; nothing of it reaches another player; DESIGN 8.1 G15)
-// kiln.ui.screenrows v1 (abi/services/kiln_ui_screenrows.h, since 0.2.0-dev.32.14, EMBER #14b): a mod's rows on the
+// kiln.ui.screenrows v1 (abi/services/kiln_ui_screenrows.h, since 0.2.0-dev.32.15, EMBER #14b): a mod's rows on the
 // game's own screens, drawn with the game's own widgets; docs/kiln/services/game-screen-rows.md.
 //
 // A screen is sigdb data (sigdb/symbols/client.d/ui-screen-rows.json): the feature ui.screen_rows.<name>, name a

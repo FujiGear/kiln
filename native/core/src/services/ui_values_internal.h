@@ -190,7 +190,7 @@ struct Env {
     // kiln.map v3: the game's FogDiscover fn(fow, xz, range) (the next of Kiln's link: the game's own code) under a
     // structured-exception guard; false = it faulted.
     bool (*call_fog)(uintptr_t fn, uintptr_t fow, const float* xz, float range) = nullptr;
-    // ---- kiln.ui.screenrows (ui_native_screenrows.cpp, 0.2.0-dev.32.14) ----
+    // ---- kiln.ui.screenrows (ui_native_screenrows.cpp, 0.2.0-dev.32.15) ----
     // Every feature sigdb defines for this side (resolved or not); a screen is the feature ui.screen_rows.<name>.
     std::vector<std::string> (*features)() = nullptr;
     // A mid hook whose handler gets `user` (kiln.hooks' own user pointer).
@@ -238,7 +238,7 @@ size_t hudline_texts_for_tests();  // the texts kiln.ui.hudline keeps for the ga
 // kiln.ui.gamehud v1 (ui_native_gamehud.cpp, 0.2.0-dev.32.13): Kiln.Ui's GameHints in the game's key-hint bar, the game
 // compass's layout for GameCompass
 const KilnUiGameHudApi* gamehud_table();
-// kiln.ui.screenrows v1 (ui_native_screenrows.cpp, 0.2.0-dev.32.14): mods' rows on the game's own screens
+// kiln.ui.screenrows v1 (ui_native_screenrows.cpp, 0.2.0-dev.32.15): mods' rows on the game's own screens
 const KilnUiScreenRowsApi* screenrows_table();
 void screenrows_owner_retired(KilnOwner owner);  // its rows and presses go
 void screenrows_reset_for_tests();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Ui.GameScreenRows (0.2.0-dev.32.14, EMBER #14b) without the game: kiln.ui.screenrows' struct layouts, what a row hands
+// Ui.GameScreenRows (0.2.0-dev.32.15, EMBER #14b) without the game: kiln.ui.screenrows' struct layouts, what a row hands
 // kiln-core (texts cut at a whole character), the refusals, and the life of a mod's rows against a fake kiln-core table
 // (rows of the screen the game shows only, in order, pushed once; cleared when the screen is left or the mod unloads; a
 // press runs the row's action as its mod). kiln-core's half (the hooks, the draw, the per-owner registry) is

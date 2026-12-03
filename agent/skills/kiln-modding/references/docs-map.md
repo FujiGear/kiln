@@ -250,7 +250,7 @@ dev.31.30+ (pages in the repository's `docs/kiln/`):
 | Direct-hit PvP (`PlayerHostility`); protecting a player from enemy targeting (`Combat.Shelter`, dev.32.1+) | `services/combat.md` |
 | Server windows (`ServerUi`), server-checked choices and secret fields | `services/server-ui.md` |
 | dev.32.13+: entries in the game's own key-hint bar (`Ui.GameHints`), marks on the game's own compass (`Ui.GameCompass`) | `services/game-hud.md`; [api-ui.md](api-ui.md#the-games-key-hint-bar-and-compass-dev3213) |
-| dev.32.14+: rows on the game's own screens (`Ui.GameScreenRows`: value rows with a next value, action rows; the Flame Altar's pages) | `services/game-screen-rows.md`; [api-ui.md](api-ui.md#rows-on-the-games-own-screens-dev3214) |
+| dev.32.15+: rows on the game's own screens (`Ui.GameScreenRows`: value rows with a next value, action rows; the Flame Altar's pages) | `services/game-screen-rows.md`; [api-ui.md](api-ui.md#rows-on-the-games-own-screens-dev3215) |
 | Notices on a player's screen, places and place-change events | `services/notices.md`, `services/places.md` |
 | Villager combat, bodies and moves | `services/villager-combat.md`, `services/villager-bodies.md`, `services/villager-moves.md` |
 | Names for players (`DisplayName`, dev.31.35+) | `modding/display-names.md` |
@@ -285,7 +285,7 @@ dev.32 and its patches (pages in the repository's `docs/kiln/`; mod API 0.2.33 i
 
 dev.32+ samples: PetsSample, TamingSample, HungryCrafter, RegistryEdits, SpellRegistry, MapActionsSample.
 dev.32.9+ samples: CritMultiplies, WeaponSpeeds, TalentLoadout.
-dev.32.14+ samples: AltarRows.
+dev.32.15+ samples: AltarRows.
 
 Sample mods: Hello, SampleLib, SampleConsumer, SampleTests, BigStacks, NewItems, SpellTweaks, CreatureTweaks, EliteVukah, FireNova,
 ImpactSample, AssetSample, ModelSample, SoundSample, VfxSample, SkillTreeSample, quests-sample, NpcSample, Schematics, MenuButtons, UiSample,

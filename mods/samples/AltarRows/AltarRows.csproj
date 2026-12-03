@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Kiln.Ui Ui.GameScreenRows sample (client, 0.2.0-dev.32.14): three rows on the game's own Flame Altar screen, drawn
+  <!-- Kiln.Ui Ui.GameScreenRows sample (client, 0.2.0-dev.32.15): three rows on the game's own Flame Altar screen, drawn
        with the game's own widgets. Output folder = a deployable mod folder. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

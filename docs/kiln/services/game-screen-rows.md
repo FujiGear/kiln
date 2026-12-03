@@ -1,4 +1,4 @@
-# Rows on the game's own screens (since 0.2.0-dev.32.14)
+# Rows on the game's own screens (since 0.2.0-dev.32.15)
 
 Kiln.Ui, client only (namespace `Kiln`). `Ui.GameScreenRows` puts a mod's rows on the game's own screens, drawn by the game's
 own widgets beside the game's own rows:
@@ -55,6 +55,13 @@ Ui.GameScreenRows.Remove("goal");
 - **Action row**: a row with `OnPress`. The game draws it as one of its menu entries (mouse, keyboard and controller as the
   game's own). After the UI frame in which the player pressed it, Kiln runs `OnPress` as your mod on the game's UI thread. An
   action row has no value.
+- **Presses and places.** The game knows its menu entries by their place on the screen, not by their label, and reads a press
+  from where an entry stood when it last laid the screen out. So a row that comes, goes or moves shifts the entries after it
+  for one frame. Kiln counts a press on your row only when that row, and every row before it at its place, stood where it
+  stands now in the frame before (a press in the frame a row appears or moves is dropped; kiln.log says so at debug level).
+  Kiln cannot hold back the game's own entry: when a row before the game's entries goes, a press in that same frame can reach
+  the game's entry that moved into its place. Prefer `Place = After` for action rows (nothing of the game's moves when your
+  rows change), and avoid a `When` that switches an action row on and off while the screen shows.
 - `Place`: `After` (the default) or `Before` the game's own rows of its kind; `GameScreenRowSupport.ValuePlaces` and
   `ActionPlaces` say which the screen offers.
 - `Tooltip`: only on a screen whose own rows carry a tooltip (`GameScreenRowSupport.Tooltips`). The Flame Altar's do not, so a
@@ -130,9 +137,9 @@ whose own rows carry one and a recipe for it; no screen has one yet.
   HUD value, ready, kinds, places, rows drawn, reason). Any thread; with `KILN_UI_SCREENROWS_INSTALL` (on the tick or the UI
   thread) it also hooks every screen that resolved.
 - `set_rows(owner, hud, rows, count)`: the owner's rows on that screen from the next frame on, replacing its last set there
-  (count 0 clears). Texts are copied.
+  (count 0 clears, on any screen, also one a fault turned off). Texts are copied.
 - `take_presses(owner, out, capacity, count)`: the owner's action rows pressed since its last call (`KilnUiScreenRowPress`:
-  the row's key, the screen, the UI frame), at most 32 kept.
+  the row's key, the screen, the UI frame), at most 32 kept. A press in the frame its row came or moved is not reported.
 
 Result codes and every refusal are in the header. Retiring an owner drops its rows and presses.
 
@@ -142,7 +149,8 @@ At each site of a ready screen kiln-core places a mid-function hook that changes
 reads which screen the game shows (`UiApp`, `ui/ui.data`, the play state, `ui/play.hud_screen`) and, only for that screen,
 draws the rows set for that site's kind and place: a value row with the screen's own block recipe on Kiln's own frame buffer
 (the child frame, its width, the game's row widget with label, value and next, the frame's end), an action row with the game's
-menu entry `ui/SystemMenuEntry`, whose activation becomes a press for the row's owner. The texts handed to the game are Kiln's
+menu entry `ui/SystemMenuEntry`, whose activation becomes a press for the row's owner when the row stood in the same place
+the frame before (kiln-core keeps each action site's last rows and kiln.ui's UI frame). The texts handed to the game are Kiln's
 thread-local copies, kept for several frames. A fault while drawing turns that screen off (its row goes off with the reason);
 nothing is drawn on a screen that is not ready.
 
@@ -151,8 +159,9 @@ nothing is drawn on a screen that is not ready.
 Not yet seen in a running game. Read from the game's code (`ui/EntityAltarUi`) on the four clients and checked statically only:
 
 - the rows' look and spacing beside the game's blocks and entries, on both altar pages;
-- that a press on an action row activates as the game's own entries do (mouse, keyboard, controller);
+- that a press on an action row activates as the game's own entries do (mouse, keyboard, controller), and that a press in
+  the frame a row comes or moves is dropped as the host tests show;
 - the next value's arrow on the altar's main page (the game draws one only where a next value is given);
 - the one-frame delay when a screen opens.
 
-Since 0.2.0-dev.32.14.
+Since 0.2.0-dev.32.15.

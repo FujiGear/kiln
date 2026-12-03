@@ -1115,7 +1115,7 @@ the HUD went from 26 to 27 and the menu appeared in the first frame.
 **Not seen in a game:** the drawn NPC menu after Kiln's change to the record, Esc closing it, and the camera after the
 put-back.
 
-## The Flame Altar's pages: stat blocks and menu entries (clients 26430625, 27054636, 27063612, 27093864; 0.2.0-dev.32.14) **[dis]**
+## The Flame Altar's pages: stat blocks and menu entries (clients 26430625, 27054636, 27063612, 27093864; 0.2.0-dev.32.15) **[dis]**
 
 Read for `Ui.GameScreenRows` (EMBER #14b; `docs/kiln/services/game-screen-rows.md`, sigdb `sigdb/symbols/client.d/ui-screen-rows.json`).
 Static only: nothing of it has been seen in a running game.

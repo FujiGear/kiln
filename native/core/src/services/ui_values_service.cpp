@@ -906,7 +906,7 @@ KILN_SERVICE(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln:
 // prepare (Kiln.Ui calls it on the UI tick).
 KILN_SERVICE(ui_gamehud, KILN_UI_GAMEHUD_SERVICE, KILN_UI_GAMEHUD_VERSION, kiln::uivalues::gamehud_table(), &inventory_init);
 
-// Mods' rows on the game's own screens (0.2.0-dev.32.14, EMBER #14b): hooks go in at the first prepare (Kiln.Ui calls it
+// Mods' rows on the game's own screens (0.2.0-dev.32.15, EMBER #14b): hooks go in at the first prepare (Kiln.Ui calls it
 // on the UI tick); each screen is sigdb data (ui.screen_rows.<keen::HudScreenType name>).
 KILN_SERVICE(ui_screenrows, KILN_UI_SCREENROWS_SERVICE, KILN_UI_SCREENROWS_VERSION, kiln::uivalues::screenrows_table(),
              &inventory_init);

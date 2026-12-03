@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Ui.GameScreenRows (0.2.0-dev.32.14, EMBER #14b): a mod's rows on the game's own screens, drawn with the game's own
+// Ui.GameScreenRows (0.2.0-dev.32.15, EMBER #14b): a mod's rows on the game's own screens, drawn with the game's own
 // widgets: label/value rows in a screen's stat list (an optional next value with the game's upgrade arrow) and clickable
 // action rows among its menu entries. kiln-core's kiln.ui.screenrows (native/core/abi/services/kiln_ui_screenrows.h)
 // draws them; which screens take rows, and where, is sigdb data (ui.screen_rows.<HudScreenType name>), never compiled in.
@@ -10,7 +10,7 @@ using System.Text;
 
 namespace Kiln;
 
-/// <summary>What a row on a game screen is (<see cref="GameScreenRow.Kind"/>). Since 0.2.0-dev.32.14.</summary>
+/// <summary>What a row on a game screen is (<see cref="GameScreenRow.Kind"/>). Since 0.2.0-dev.32.15.</summary>
 public enum GameScreenRowKind
 {
     /// <summary>A label with a value (and an optional next value) in the screen's stat list, drawn like the game's own
@@ -20,7 +20,7 @@ public enum GameScreenRowKind
     Action,
 }
 
-/// <summary>Where a row goes on its screen, beside the game's own rows of its kind. Since 0.2.0-dev.32.14.</summary>
+/// <summary>Where a row goes on its screen, beside the game's own rows of its kind. Since 0.2.0-dev.32.15.</summary>
 public enum GameScreenRowPlace
 {
     /// <summary>After the game's own rows (the default).</summary>
@@ -31,7 +31,7 @@ public enum GameScreenRowPlace
 
 /// <summary>A mod's row on one of the game's own screens (<see cref="Ui.GameScreenRows"/>). A value row (the default) shows
 /// <see cref="Label"/> with <see cref="Value"/> (and <see cref="Next"/>); a row with <see cref="OnPress"/> is an action
-/// row. Since 0.2.0-dev.32.14.</summary>
+/// row. Since 0.2.0-dev.32.15.</summary>
 public sealed class GameScreenRow
 {
     /// <summary>A row on <paramref name="screen"/> with this label.</summary>
@@ -62,7 +62,8 @@ public sealed class GameScreenRow
     public Func<GameScreen, string?>? Next { get; init; }
 
     /// <summary>Makes the row an action row: called (on the game's UI thread, as your mod) after the UI frame in which the
-    /// player pressed the row. An action that throws takes the row off (kiln.log says why).</summary>
+    /// player pressed the row. A press in the frame the row came or moved is not counted (the game knows its entries by
+    /// place). An action that throws takes the row off (kiln.log says why).</summary>
     public Action<GameScreen>? OnPress { get; init; }
 
     /// <summary>A tooltip for the row: only on a screen whose own rows have one
@@ -87,7 +88,7 @@ public sealed class GameScreenRow
 }
 
 /// <summary>What one of the game's screens takes on this game build (<see cref="Ui.GameScreenRows.Screens"/>). Since
-/// 0.2.0-dev.32.14.</summary>
+/// 0.2.0-dev.32.15.</summary>
 public sealed class GameScreenRowSupport
 {
     internal GameScreenRowSupport(HudScreen screen, string reason, uint kinds, uint valuePlaces, uint actionPlaces, int maxRows)
@@ -159,7 +160,7 @@ public static partial class Ui
     /// them from the next frame on, only on that screen. Which screens take rows, and where, is per game build data
     /// (<see cref="Screens"/>, capability <c>ui.screen_rows.&lt;screen&gt;</c>): today the Flame Altar's main page
     /// (<see cref="HudScreen.FlameAltar"/>) and its upgrade page (<see cref="HudScreen.AltarUpgrade"/>). Client only. Read
-    /// from the game's code, not yet seen in a running game. Since 0.2.0-dev.32.14.</summary>
+    /// from the game's code, not yet seen in a running game. Since 0.2.0-dev.32.15.</summary>
     [ClientOnly]
     public static class GameScreenRows
     {
@@ -236,7 +237,7 @@ internal static unsafe class GameScreenRowsNative
     public const uint Before = 1, After = 2;
     public const int TextBytes = 128, NameBytes = 48, ReasonBytes = 160, ScreensMax = 16, RowsMax = 8;
     public const string NoService =
-        "kiln.ui.screenrows is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.14)";
+        "kiln.ui.screenrows is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.15)";
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Screen
