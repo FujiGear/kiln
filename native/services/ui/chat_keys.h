@@ -19,7 +19,8 @@ enum class Action : uint8_t {
     SelectOlder = 5, SelectNewer = 6, Dismiss = 7,
     SearchStart = 8, SearchOlder = 9, SearchNewer = 10,
     SearchAccept = 11, SearchCancel = 12, SearchBackspace = 13,
-    SearchCharacter = 14
+    SearchCharacter = 14,
+    Choose = 15  // Enter (or the pad's A) in a chat line's open choices list (Kiln.Ui ChatActionPopup)
 };
 
 // What ends a history browse: actual typed characters, not the transient
@@ -47,6 +48,8 @@ public:
             enter_down_.store(false, std::memory_order_release);
             enter_char_pending_.store(false, std::memory_order_release);
             escape_char_pending_.store(false, std::memory_order_release);
+            choice_enter_held_.store(false, std::memory_order_release);
+            choice_escape_held_.store(false, std::memory_order_release);
             keyboard_.store(false, std::memory_order_release);  // a pad keyboard request belongs to this focus
             for (auto& held : search_keys_down_) held.store(false, std::memory_order_release);
         } else {
@@ -60,10 +63,13 @@ public:
     // The lower bit enables completion. Never consume Tab with no live
     // candidates unless its list was already activated. Native chat keeps its
     // ordinary Tab behaviour when no candidates exist.
-    void completion(bool enabled, bool suggestions, bool list_open) {
-        constexpr uint8_t kEnabled = 1, kSuggestions = 2, kList = 4;
+    // `choices`: a clicked chat line's choices list is open (Kiln.Ui ChatActionPopup, 0.2.0-dev.32.13): Up/Down, Tab and
+    // Shift+Tab move its selection, Enter picks, Esc closes it; none of them reaches the game's chat field meanwhile.
+    void completion(bool enabled, bool suggestions, bool list_open, bool choices = false) {
+        constexpr uint8_t kEnabled = 1, kSuggestions = 2, kList = 4, kChoices = 8;
         const uint8_t bits = enabled ? static_cast<uint8_t>(kEnabled |
-                                (suggestions ? kSuggestions : 0) | (list_open ? kList : 0)) : 0;
+                                (suggestions ? kSuggestions : 0) | (list_open ? kList : 0) |
+                                (choices ? kChoices : 0)) : 0;
         completion_.store(bits, std::memory_order_release);
         if (!enabled) tab_character_.store(false, std::memory_order_release);
     }
@@ -92,6 +98,20 @@ public:
         pending_.clear();
         pending_.push_back({Action::SearchCancel, 0});
     }
+    // Window-thread WM_CHAR, before anything else: the Enter or Esc character paired with a keydown this router took (a
+    // search's accept or cancel, a choices list's pick or close) never reaches the game's chat field.
+    bool guarded_character(uint32_t ch) {
+        if (!focused()) return false;
+        if (ch == 0x0d && enter_char_pending_.exchange(false, std::memory_order_acq_rel)) return true;
+        if (ch == 0x1b && escape_char_pending_.exchange(false, std::memory_order_acq_rel)) return true;
+        return false;
+    }
+    bool choices_open() const {
+        constexpr uint8_t kEnabled = 1, kChoices = 8;
+        const uint8_t comp = completion_.load(std::memory_order_acquire);
+        return (comp & kEnabled) && (comp & kChoices);
+    }
+
     // Window-thread WM_CHAR. Search is deliberately separate from Enshrouded's edit.
     // The game must not see even a single typed character while this is active.
     bool search_character(uint32_t ch) {
@@ -125,12 +145,22 @@ public:
             // can deliver the WM_CHAR after the release, as with Enter.
             if (vk == kReturn) {
                 enter_down_.store(false, std::memory_order_release);
+                choice_enter_held_.store(false, std::memory_order_release);
                 // A delayed WM_CHAR can follow key-up on Proton. Keep its
                 // one-character guard until it arrives or another press starts.
             }
+            if (vk == kEscape) choice_escape_held_.store(false, std::memory_order_release);
             return false; // NEVER intercept releases, including search's
         }
         if (!focused()) return false;
+        // The rest of a held Enter or Esc whose press a chat line's choices list took (the key's auto-repeat, with its
+        // WM_CHAR) is the list's until the release, also once the pick or the close shut the list: it never sends the
+        // line (with the text a "suggest" choice just put in the field) or closes the chat.
+        if ((vk == kReturn && choice_enter_held_.load(std::memory_order_acquire)) ||
+            (vk == kEscape && choice_escape_held_.load(std::memory_order_acquire))) {
+            (vk == kReturn ? enter_char_pending_ : escape_char_pending_).store(true, std::memory_order_release);
+            return true;
+        }
         // A previous accepted Enter may not have produced WM_CHAR. Disarm
         // that stale guard on the next physical press before native chat can
         // handle a completely new Enter normally.
@@ -209,6 +239,37 @@ public:
             return true; // every other edit key is swallowed without action
         }
 
+        if (choices_open()) {
+            // A chat line's choices list (Kiln.Ui ChatActionPopup) owns these keys while it is open; typing still edits.
+            Action pick{};
+            if (mods == 0 && vk == kReturn) pick = Action::Choose;
+            else if (mods == 0 && vk == kEscape) pick = Action::Dismiss;
+            else if (mods == 0 && vk == kUp) pick = Action::SelectOlder;
+            else if (mods == 0 && vk == kDown) pick = Action::SelectNewer;
+            else if (vk == kTab && (mods == 0 || mods == kShift))
+                pick = mods == kShift ? Action::CompletePrevious : Action::CompleteNext;
+            if (pick != Action{}) {
+                // Enter and Esc are taken once per press (raw and legacy keydowns, auto-repeat) with their paired WM_CHAR,
+                // even when the queue is full: a dropped pick must never send the chat line or close the chat.
+                bool first = true;
+                if (vk == kReturn) {
+                    first = !enter_down_.exchange(true, std::memory_order_acq_rel);
+                    enter_char_pending_.store(true, std::memory_order_release);
+                    choice_enter_held_.store(true, std::memory_order_release);
+                } else if (vk == kEscape) {
+                    first = !search_keys_down_[vk].exchange(true, std::memory_order_acq_rel);
+                    escape_char_pending_.store(true, std::memory_order_release);
+                    choice_escape_held_.store(true, std::memory_order_release);
+                } else if (vk == kTab) {
+                    first = !tab_down_.exchange(true, std::memory_order_acq_rel);
+                    tab_character_.store(true, std::memory_order_release);
+                }
+                std::lock_guard lock(mu_);
+                if (first && active_.load(std::memory_order_acquire) && pending_.size() < 32) pending_.push_back({pick, 0});
+                return true;
+            }
+        }
+
         constexpr uint8_t kEnabled = 1, kSuggestions = 2, kList = 4;
         const uint8_t comp = completion_.load(std::memory_order_acquire);
         const bool completion_enabled = (comp & kEnabled) != 0;
@@ -248,8 +309,24 @@ public:
     // releases, chords and every other button are never taken. Nothing is taken while a Ctrl+R search is open.
     bool pad(uint32_t vk, uint32_t mods, bool down) {
         constexpr uint32_t kPadUp = pad::kVkFirst + 0, kPadDown = pad::kVkFirst + 1, kPadLB = pad::kVkFirst + 8,
-                           kPadRB = pad::kVkFirst + 9, kPadB = pad::kVkFirst + 13, kPadY = pad::kVkFirst + 15;
+                           kPadRB = pad::kVkFirst + 9, kPadA = pad::kVkFirst + 12, kPadB = pad::kVkFirst + 13,
+                           kPadY = pad::kVkFirst + 15;
         if (!down || mods != 0 || !focused() || searching()) return false;
+        if (choices_open()) {
+            // a chat line's open choices list: D-pad Up/Down and RB/LB move, A picks, B closes
+            Action pick{};
+            if (vk == kPadUp) pick = Action::SelectOlder;
+            else if (vk == kPadDown) pick = Action::SelectNewer;
+            else if (vk == kPadRB) pick = Action::CompleteNext;
+            else if (vk == kPadLB) pick = Action::CompletePrevious;
+            else if (vk == kPadA) pick = Action::Choose;
+            else if (vk == kPadB) pick = Action::Dismiss;
+            if (pick != Action{}) {
+                std::lock_guard lock(mu_);
+                if (active_.load(std::memory_order_acquire) && pending_.size() < 32) pending_.push_back({pick, 0});
+                return true;
+            }
+        }
         if (vk == kPadY) {
             if (!pad_keyboard_.load(std::memory_order_acquire)) return false;
             keyboard_.store(true, std::memory_order_release);
@@ -318,6 +395,8 @@ private:
     std::atomic<bool> enter_down_{false};
     std::atomic<bool> enter_char_pending_{false};
     std::atomic<bool> escape_char_pending_{false};
+    std::atomic<bool> choice_enter_held_{false};   // the held Enter's press was a choices list's pick (until its release)
+    std::atomic<bool> choice_escape_held_{false};  // the held Esc's press closed a choices list (until its release)
     std::array<std::atomic<bool>, 256> search_keys_down_{}; // dedupe raw/legacy navigation & Backspace
     std::atomic<bool> tab_character_{false};
     std::atomic<bool> tab_down_{false};

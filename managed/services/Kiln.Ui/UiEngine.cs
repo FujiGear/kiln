@@ -532,9 +532,9 @@ internal static unsafe class UiEngine
         {
             ChatCompletionPanel.Draw(ui); // non-focusable suggestions over native HUD/Social chat
             ChatSearchPanel.Draw(ui); // Ctrl+R history query and matches; native chat retains edit focus
-            ChatActionPopup.Draw(ui); // #44 phase 3: a clicked chat line's several actions (ChatLineActions); before the overlay,
-                                      // which leaves the mouse to it while the pointer is over the popup
-            ChatLineOverlay.Draw(ui); // clickable Kiln lines in the game's chat: highlight, hints, the mouse over them only
+            ChatActionPopup.Draw(ui); // #44 phase 3: a chat line's choices (ChatLineActions), shown while it is hovered, open
+                                      // with the keys once clicked; before the overlay, which leaves the mouse to the list
+            ChatLineOverlay.Draw(ui); // clickable Kiln lines in the game's chat: highlight, their choices, the mouse over them only
         }
         finally
         {

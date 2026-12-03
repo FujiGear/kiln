@@ -21,6 +21,20 @@ internal static class ChatPadHints
     internal static string Completion(in UiWidgetInput input) =>
         Completion(input, input.Device == UiInputDevice.Gamepad && UiNative.ChatPadEnabled());
 
+    /// <summary>An open chat line choices list's hint (ChatActionPopup, 0.2.0-dev.32.13: Router's choices keys): the
+    /// controller's buttons when it was used last (D-pad moves, the south face button runs, the east one closes), else
+    /// the keys.</summary>
+    internal static string Choices(in UiWidgetInput input) =>
+        Choices(input, input.Device == UiInputDevice.Gamepad && UiNative.ChatPadEnabled());
+
+    internal static string Choices(in UiWidgetInput input, bool padEnabled)
+    {
+        if (input.Device != UiInputDevice.Gamepad || !padEnabled) return KilnText.T("chat.choice.keys");
+        var (_, back) = Buttons(input.Glyphs);
+        var pick = input.Glyphs switch { UiGlyphFamily.PlayStation => "Cross", UiGlyphFamily.Switch => "B", _ => "A" };
+        return KilnText.T("chat.choice.keys_pad", ("pick", pick), ("back", back));
+    }
+
     // The native switch is authoritative (including environment overrides); older native code fails closed.
     internal static string Completion(in UiWidgetInput input, bool padEnabled)
     {
