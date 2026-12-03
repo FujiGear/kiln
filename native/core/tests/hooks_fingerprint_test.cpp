@@ -4,6 +4,7 @@
 // reads them through a Reader over the process's own memory, with a function table made from the snippet labels.
 //   native/core/tests/test-hooks-fingerprint.sh
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -387,8 +388,10 @@ void test_parse() {
 void put32(std::vector<uint8_t>& v, size_t at, uint32_t x) { std::memcpy(v.data() + at, &x, 4); }
 void put16(std::vector<uint8_t>& v, size_t at, uint16_t x) { std::memcpy(v.data() + at, &x, 2); }
 
-void test_pdata() {
-    std::puts("-- the exception table of a mapped image");
+// A mapped PE image whose exception directory (at 0x1000) holds `entries` {begin, end, unwind}, sorted by begin. Unwind
+// info at 0x1100: a function's own (version 1, no flags, no codes); at 0x1110: a chained part's, naming the entry
+// {0x2000, 0x2040, 0x1100} as its parent.
+std::vector<uint8_t> pdata_image(const std::vector<std::array<uint32_t, 3>>& entries) {
     std::vector<uint8_t> img(0x3000, 0);
     put16(img, 0, 0x5A4D);
     put32(img, 0x3C, 0x80);
@@ -397,17 +400,23 @@ void test_pdata() {
     put16(img, opt, 0x20B);
     put32(img, opt + 108, 16);
     put32(img, opt + 112 + 3 * 8, 0x1000);       // exception directory
-    put32(img, opt + 112 + 3 * 8 + 4, 4 * 12);
-    // four entries: A [0x2000,0x2040), A's chained part [0x2040,0x2080), a gap, B [0x2100,0x2110), C [0x2200,0x2210)
-    const uint32_t e[4][3] = {{0x2000, 0x2040, 0x1100}, {0x2040, 0x2080, 0x1110}, {0x2100, 0x2110, 0x1100}, {0x2200, 0x2210, 0x1100}};
-    for (int i = 0; i < 4; ++i)
-        for (int k = 0; k < 3; ++k) put32(img, 0x1000 + i * 12 + k * 4, e[i][k]);
+    put32(img, opt + 112 + 3 * 8 + 4, static_cast<uint32_t>(entries.size() * 12));
+    for (size_t i = 0; i < entries.size(); ++i)
+        for (int k = 0; k < 3; ++k) put32(img, 0x1000 + i * 12 + k * 4, entries[i][k]);
     img[0x1100] = 1;                              // version 1, no flags, no codes
     img[0x1110] = 1 | (4 << 3);                   // UNW_FLAG_CHAININFO
     img[0x1112] = 1;                              // one unwind code (rounded up to two slots)
     put32(img, 0x1110 + 4 + 4, 0x2000);           // the parent RUNTIME_FUNCTION
     put32(img, 0x1110 + 4 + 8, 0x2040);
     put32(img, 0x1110 + 4 + 12, 0x1100);
+    return img;
+}
+
+void test_pdata() {
+    std::puts("-- the exception table of a mapped image");
+    // four entries: A [0x2000,0x2040), A's chained part [0x2040,0x2080), a gap, B [0x2100,0x2110), C [0x2200,0x2210)
+    std::vector<uint8_t> img =
+        pdata_image({{0x2000, 0x2040, 0x1100}, {0x2040, 0x2080, 0x1110}, {0x2100, 0x2110, 0x1100}, {0x2200, 0x2210, 0x1100}});
     fp::Pdata p;
     check(fp::pdata_init(&p, img.data(), img.size()) && p.count == 4, "the directory is found");
     uint64_t primary = 0, next = 0;
@@ -420,6 +429,54 @@ void test_pdata() {
     fp::Pdata q;
     img[0] = 0;
     check(!fp::pdata_init(&q, img.data(), img.size()) && !fp::pdata_init(&q, nullptr, 0), "not a PE image: no table");
+}
+
+// Since 0.2.0-dev.32.14 (pr-q3): where an entry detour may land. A function starts at the begin of an entry that is not
+// a chained part, or, for a leaf function (no unwind data), in no entry at a 16-byte boundary behind int3/ret padding
+// or right where the entry before it ends. Anything else is no start; no table decides nothing.
+void test_entry_of() {
+    std::puts("-- function starts by the exception table (kiln.hooks entry detours)");
+    // A [0x2000,0x2040), A's chained part [0x2040,0x2080), a gap, B [0x2100,0x2110), C [0x2200,0x2210), and D
+    // [0x2300,0x2310), an indirect entry (its unwind field names A's RUNTIME_FUNCTION at 0x1000, low bit set)
+    std::vector<uint8_t> img = pdata_image({{0x2000, 0x2040, 0x1100}, {0x2040, 0x2080, 0x1110}, {0x2100, 0x2110, 0x1100},
+                                            {0x2200, 0x2210, 0x1100}, {0x2300, 0x2310, 0x1000 | 1}});
+    fp::Pdata p;
+    check(fp::pdata_init(&p, img.data(), img.size()) && p.count == 5, "the directory is found");
+    uint64_t f = 1;
+    auto is = [&](uint64_t rva, int before, fp::Entry want, uint64_t function, const char* what) {
+        f = 1;
+        const fp::Entry got = fp::entry_of(p, rva, before, &f);
+        check(got == want && f == function, what, std::string(fp::entry_name(got)) + " function 0x" + [&] {
+            char b[24];
+            std::snprintf(b, sizeof b, "%llx", static_cast<unsigned long long>(f));
+            return std::string(b);
+        }());
+    };
+    is(0x2000, 0xCC, fp::Entry::Start, 0x2000, "the begin of a function's first part is a start");
+    is(0x2100, 0x00, fp::Entry::Start, 0x2100, "a start whatever the byte before it");
+    is(0x2010, 0x90, fp::Entry::Inside, 0x2000, "inside a function: not a start, and the function is named");
+    is(0x2040, 0xC3, fp::Entry::Part, 0x2000, "the begin of a chained part is no start: it belongs to its first part");
+    is(0x2050, 0xCC, fp::Entry::Inside, 0x2000, "inside a chained part is inside its first part");
+    is(0x2300, 0xCC, fp::Entry::Part, 0x2000, "an indirect entry (unwind data of another entry) is a part");
+    is(0x2090, 0xCC, fp::Entry::Leaf, 0, "in no entry, 16-byte aligned behind int3 padding: a leaf function starts");
+    is(0x2090, 0xC3, fp::Entry::Leaf, 0, "in no entry, 16-byte aligned right behind a ret: a leaf function starts");
+    is(0x2080, 0x48, fp::Entry::Leaf, 0, "in no entry, 16-byte aligned where the entry before it ends: a leaf function");
+    is(0x2110, 0x00, fp::Entry::Leaf, 0, "the same behind a function's own entry");
+    is(0x2090, 0x00, fp::Entry::Between, 0, "in no entry behind other bytes: no start");
+    is(0x2094, 0xCC, fp::Entry::Between, 0, "in no entry, not 16-byte aligned: no start");
+    is(0x2088, 0xCC, fp::Entry::Between, 0, "8-byte aligned is not enough");
+    is(0x1FF0, 0xCC, fp::Entry::Leaf, 0, "before the first entry, aligned behind padding: a leaf function");
+    is(0x1FF0, -1, fp::Entry::Between, 0, "the byte before unknown and no entry before it: no start");
+    is(0x2400, 0xCC, fp::Entry::Leaf, 0, "behind the last entry, aligned behind padding: a leaf function");
+    const fp::Pdata none;
+    f = 1;
+    check(fp::entry_of(none, 0x2000, 0xCC, &f) == fp::Entry::NoTable && f == 0, "no exception table: nothing can be said");
+    check(fp::entry_of(p, 0x2000, 0xCC, nullptr) == fp::Entry::Start, "the function out-parameter may be null");
+    check(std::string(fp::entry_name(fp::Entry::Start)) == "start" && std::string(fp::entry_name(fp::Entry::Leaf)) == "leaf" &&
+              std::string(fp::entry_name(fp::Entry::Inside)) == "inside" && std::string(fp::entry_name(fp::Entry::Part)) == "part" &&
+              std::string(fp::entry_name(fp::Entry::Between)) == "between" &&
+              std::string(fp::entry_name(fp::Entry::NoTable)) == "no table",
+          "every kind has a name");
 }
 
 }  // namespace
@@ -553,6 +610,7 @@ int main(int argc, char** argv) {
     test_check();
     test_parse();
     test_pdata();
+    test_entry_of();
     if (vectors) test_vectors(vectors, false);
     else check(false, "the shared vector file", "not given (test-hooks-fingerprint.sh passes it)");
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
