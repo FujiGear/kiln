@@ -16,7 +16,8 @@
 //
 // Rules are keyed on the entity as the glider's are (rules.cpp glide_rules): the server world's per-entity rules, else
 // the local player's for the local player (a joined client's prediction). The hooks go in late, as glider steering's
-// (steer.cpp): on the tick after the first world on which some rule set carries the rule; until then the game's code is
+// (steer.cpp): on the tick after the first world on which some rule set carries the rule (the server world's tick; since
+// 0.2.0-dev.32.17 also a joined game's client world tick, where no server world steps); until then the game's code is
 // untouched (other loaders patch these programs' iterator calls; Kiln's sites are elsewhere in them). Every body runs
 // under a structured-exception guard: a fault counts, and the game's value stands.
 #include <windows.h>
@@ -125,8 +126,8 @@ void hk_limit(safetyhook::Context& c) {
 
 // Places one late hook when its rule is in some snapshot: 1 placed, -1 failed (it stays off), 0 nothing to do.
 int place(Late& h, bool wanted) {
-    if (!h.ready.load(std::memory_order_relaxed) || h.tried.load(std::memory_order_relaxed) || !wanted) return 0;
-    h.tried.store(true);
+    // tried once, by whichever world's tick asks first (the server world's, or a joined game's client world's)
+    if (!h.ready.load(std::memory_order_relaxed) || !wanted || h.tried.exchange(true)) return 0;
     const auto rva = static_cast<unsigned long long>(h.site - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)));
     h.hook.install(g_api, g_owner, h.site, h.handler, h.site_name);
     if (!h.hook) {

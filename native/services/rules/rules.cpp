@@ -70,6 +70,8 @@ static_assert(sizeof(KilnRulesPlayer) == 76 && offsetof(KilnRulesPlayer, player_
               offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72);
 static_assert(sizeof(KilnRulesStatus) == 256 && offsetof(KilnRulesStatus, detail) == 64 &&
               offsetof(KilnRulesStatus, zone_forced) == 224);
+static_assert(sizeof(KilnRulesLanding) == 32 && offsetof(KilnRulesLanding, fall_speed) == 28);  // since 0.2.0-dev.32.17
+static_assert(offsetof(KilnRulesApi, landing) == offsetof(KilnRulesApi, set_by) + sizeof(void*), "landing appends after set_by");
 
 namespace {
 
@@ -1253,13 +1255,10 @@ void resolve_build_programs() {
          static_cast<unsigned long long>(f[2] ? f[2] - base : 0), static_cast<unsigned long long>(f[3] ? f[3] - base : 0));
 }
 
-void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
-    if (kiln_rules_steer::tick() < 0) {
-        g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
-        std::lock_guard lock(g_detail_mu);
-        g_detail = g_detail == "every hook installed" ? "off on this build: glider steering (hook failed)"
-                                                      : g_detail + ", glider steering (hook failed)";
-    }
+// NoGlider's and FallSpeed's late hooks (falls.cpp): placed on the tick after the first world on which a rule set carries
+// the rule. Run by the server world's tick, and by a joined game's client world tick (no server world steps there, and its
+// prediction needs the hooks for the rules the server sent).
+void place_falls() {
     if (const uint32_t failed = kiln_rules_falls::tick()) {
         g_hooks &= ~failed;
         const char* what = failed == KILN_RULES_HOOK_NO_GLIDER ? "no glider (hook failed)"
@@ -1268,10 +1267,27 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
         std::lock_guard lock(g_detail_mu);
         g_detail = g_detail == "every hook installed" ? std::string("off on this build: ") + what : g_detail + ", " + what;
     }
+}
+
+void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
+    if (kiln_rules_steer::tick() < 0) {
+        g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
+        std::lock_guard lock(g_detail_mu);
+        g_detail = g_detail == "every hook installed" ? "off on this build: glider steering (hook failed)"
+                                                      : g_detail + ", glider steering (hook failed)";
+    }
+    place_falls();
     kiln_rules_flight::refresh();
     kiln_rules_noclip::tick();
     resolve_build_programs();
     if (g_client_guards && t && t->step % 30 == 0) refresh_player_from_server();
+}
+
+// since 0.2.0-dev.32.17: a joined game's client world tick (a hosting game's server world tick runs on_pre instead)
+void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
+    KilnSessionInfo session{};
+    session.size = sizeof session;
+    if (g_api->session && g_api->session(&session) == KILN_OK && session.state == KILN_SESSION_REMOTE) place_falls();
 }
 
 void clear_all() {
@@ -1437,6 +1453,7 @@ void fill_status(KilnRulesStatus* out) {
 const KilnRulesApi kTable = {
     {sizeof(KilnRulesApi), KILN_RULES_VERSION}, &t_set, &t_clear, &t_get, &t_set_local, &t_status,
     &kiln_rules_creative::map_reveal, &kiln_rules_creative::creative_status, &kiln_rules_noclip::state, &t_set_by,
+    &kiln_rules_landing::read,
 };
 
 // ============================================================================================= boot ============
@@ -1595,6 +1612,11 @@ void install() {
         g_hooks |= kiln_rules_view_ranges::install(g_api, g_owner, view_off);  // rejects dedicated servers itself
         if (!view_off.empty()) note(view_off.c_str());
     }
+    {  // since 0.2.0-dev.32.17: the landing read's sigdb half (on_ready adds the reflection's)
+        std::string landing_off;
+        kiln_rules_landing::install(g_api, landing_off);
+        if (!landing_off.empty()) note(landing_off.c_str());
+    }
     {
         std::lock_guard lock(g_detail_mu);
         g_detail = off.empty() ? "every hook installed" : "off on this build: " + off;
@@ -1690,6 +1712,14 @@ void KILN_CALL on_ready(void*) {
         (hooks & KILN_RULES_HOOK_CURSOR) != 0, (hooks & KILN_RULES_HOOK_CURSOR_REPORTED) != 0);
     LOGI("active altar placement %s, removal %s", g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT ? "on" : "OFF",
          g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL ? "on" : "OFF");
+    {  // since 0.2.0-dev.32.17: the landing read, where the build's reflection agrees with sigdb
+        std::string landing_off;
+        g_hooks |= kiln_rules_landing::resolve(types, landing_off);
+        if (!landing_off.empty()) {
+            std::lock_guard lock(g_detail_mu);
+            g_detail = g_detail == "every hook installed" ? "off on this build: " + landing_off : g_detail + ", " + landing_off;
+        }
+    }
     const auto& i = kiln_rules_bits::g_input;
     if (!types)
         LOGW("kiln.types is not loaded: no glider boost or flight input bits and no build-cursor waivers (the game's own "
@@ -1711,6 +1741,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
+    if (api->side() == KILN_SIDE_CLIENT) api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
     // Published even with every hook off: set/get work, status() says what is off.
     return api->register_service(owner, KilnStr{KILN_RULES_SERVICE, std::strlen(KILN_RULES_SERVICE)}, &kTable);
 }
@@ -1745,5 +1776,6 @@ bool any_altar_rules() { return g_altar_slots.load(std::memory_order_relaxed) !=
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out) { return cursor_rules_of(cursor_ctx, out); }
 bool program_rules(void* program_ctx, KilnRulesPlayer* out) { return glide_rules(program_ctx, out); }
 bool actor_gliding(void* actor) { return fn.actor_state && fn.actor_state(actor, kHangGliding); }
+uint32_t local_entity() { return local_player(); }
 #endif
 }  // namespace kiln_rules_bridge

@@ -30,6 +30,8 @@ bool actor_gliding(void* actor);  // the Actor is gliding (its HangGliding state
 // Exact live counts, lock-free: some snapshot carries KILN_RULES_NO_GLIDER / a fall_speed other than 1 now.
 bool any_no_glider();
 bool any_fall_speed();
+// The local player's entity id in this game (kiln.client's state), 0 when there is none (a dedicated server, no world).
+uint32_t local_entity();
 }  // namespace kiln_rules_bridge
 
 namespace kiln_rules_creative {
@@ -135,3 +137,13 @@ uint64_t blocked();  // steps a glider was kept closed
 uint64_t falls();    // steps a top falling speed was scaled
 uint64_t faults();
 }  // namespace kiln_rules_falls
+
+namespace kiln_rules_landing {
+// The landing read (landing.cpp; feature rules.landing; since 0.2.0-dev.32.17): resolves the sigdb half at boot (`off`
+// says why not); resolve() finishes it from on_ready, once kiln.types answers, and returns KILN_RULES_HOOK_LANDING when
+// the build's reflection agrees. Nothing is hooked or written.
+uint32_t install(const KilnApi* api, std::string& off);
+uint32_t resolve(const KilnTypesApi* types, std::string& off);
+bool on();
+KilnResult KILN_CALL read(KilnEntity entity, KilnRulesLanding* out);  // kiln_rules.h landing()
+}  // namespace kiln_rules_landing
