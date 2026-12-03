@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "items": {
+    "add": [
+      {
+        "guid": "d805b5d8-a784-4ad6-bf31-2ba833f0b80c",
+        "name": "Fixture_Relay_Look",
+        "base": "fixture-relays.relay-sconce",
+        "icon": "item:fixture-relays.relay-brazier"
+      }
+    ]
+  },
+  "recipes": {
+    "add": [
+      {
+        "guid": "b5517a0b-6e5b-4347-8460-bb30ec3f88ab",
+        "name": "Fixture_Relay_Recipe",
+        "base": "Weapon_Fixture_Sword",
+        "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ],
+        "outputs": [
+          { "item": "fixture-relays.relay-sconce", "count": 1 },
+          { "item": "fixture-relays.relay-brazier", "count": 1 },
+          { "item": "fixture-relays.relay-hanging", "count": 1 }
+        ]
+      }
+    ]
+  }
+}

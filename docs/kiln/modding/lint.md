@@ -795,6 +795,15 @@ Fix: give the row an id of its own, or move the text field to an interactive win
 ### KL401 unknown-reference
 Warning by default; an error where the reader refuses the file or the node (game-tree links, a talent node's `requires`).
 A name, id or GUID that neither the game nor the mods have. References to the game need the catalog.
+
+Known item names include items made by `blocks/*.json`, as well as `content/*.json` definitions. In a data pack, a
+block-made item is named `<mod-id>.<block-key>` (also in `item:` look references), not its display name, bare block key
+or `Was`. This covers spells, weapons, items, wands, armor, stations, props, cosmetics, containers, doors, beds, seats,
+blueprints, hair, beards, building materials and building tools. Terrain materials count only with `placeable: true`;
+terrain brushes only when a linted building tool names them. An ability with an `item` defines
+`<mod-id>.<ability-key>.item`; an ability without one defines no item. Items from other mods checked together still
+need a dependency or `loadAfter`, as for data-pack items ([KL206](#kl206-undeclared-dependency)).
+
 ```text
 content/x.json:6:12: warning KL401: no item with GUID 9e6c2a10-9b1e-4c3a-8d7f-1e2a3b4c5d60 in the game or the mods
 skills/x.json:51:6: error KL401: no skill node with id 0xdeadbeef in the game or the mods

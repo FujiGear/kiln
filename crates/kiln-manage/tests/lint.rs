@@ -116,6 +116,107 @@ fn fixture_cases() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// Like Flamebound Ledger's relay looks: blocks make the prop items; a data pack borrows their looks and crafts them.
+#[test]
+fn block_generated_items_are_known_to_data_packs() {
+    let case = fixtures().join("block-generated-items");
+    let o = LintOptions { catalog: Some(fixtures().join("catalog/client.json")), ..Default::default() };
+    let r = run(&[case.clone()], &o);
+    assert!(r.diagnostics.iter().all(|d| d.severity < Severity::Warning), "{}", r.to_text());
+
+    // A single-file/editor lint still reads the blocks in the rest of the mod.
+    let path = case.join("content/relays.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let r = lint::lint_text(&path, &text, &o);
+    assert!(r.diagnostics.iter().all(|d| d.severity < Severity::Warning), "{}", r.to_text());
+}
+
+#[test]
+fn block_generated_items_do_not_hide_missing_items() {
+    let path = fixtures().join("block-generated-items/content/relays.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let o = LintOptions { catalog: Some(fixtures().join("catalog/client.json")), ..Default::default() };
+    // A part is not an item, and neither a display name nor Was is the current debug name. Bare block keys and
+    // colon-qualified block references are not the dotted item names a content pack reads.
+    for missing in ["fixture-relays.missing", "fixture-relays.glow", "fixture-relays.amber", "fixture-relays.old-sconce", "Relay Sconce", "relay-sconce", "fixture-relays:relay-sconce"] {
+        let text = text.replace("fixture-relays.relay-sconce", missing);
+        let r = lint::lint_text(&path, &text, &o);
+        assert!(r.diagnostics.iter().any(|d| d.code == "KL401" && d.message.contains(&format!("no item \"{missing}\""))), "{missing}:\n{}", r.to_text());
+    }
+}
+
+#[test]
+fn block_generated_items_match_item_producing_kinds() {
+    let dir = tmp("block-generated-kinds");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    std::fs::create_dir_all(dir.join("content")).unwrap();
+    std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"fixture-kinds","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+    let mut blocks = serde_json::json!({"format": 1});
+    let mut names = Vec::new();
+    for (section, block) in [
+        ("spells", serde_json::json!({"name":"Spell", "cast":{}, "delivery":{"type":"projectile", "onImpact":[{"heal":1}]}})),
+        ("weapons", serde_json::json!({"name":"Weapon", "class":"sword"})),
+        ("items", serde_json::json!({"name":"Item"})),
+        ("wands", serde_json::json!({"name":"Wand", "primary":{"cast":{}, "delivery":{"type":"projectile", "onImpact":[{"heal":1}]}}})),
+        ("armor", serde_json::json!({"name":"Armor", "slot":"ring"})),
+        ("stations", serde_json::json!({"name":"Station"})),
+        ("props", serde_json::json!({"name":"Prop", "visual":{"like":"Material_Fixture_Logs"}})),
+        ("cosmetics", serde_json::json!({"name":"Cosmetic", "slot":"head", "look":{"like":"Material_Fixture_Logs"}})),
+        ("containers", serde_json::json!({"name":"Container"})),
+        ("doors", serde_json::json!({"name":"Door"})),
+        ("beds", serde_json::json!({"name":"Bed"})),
+        ("seats", serde_json::json!({"name":"Seat"})),
+        ("blueprints", serde_json::json!({"name":"Blueprint", "cells":[["#"]]})),
+        ("hair", serde_json::json!({"name":"Hair", "look":{"like":"Material_Fixture_Logs"}})),
+        ("beards", serde_json::json!({"name":"Beard", "look":{"like":"Material_Fixture_Logs"}})),
+        ("buildingMaterials", serde_json::json!({"name":"Building material"})),
+        ("terrainMaterials", serde_json::json!({"name":"Terrain material", "placeable":true})),
+        ("buildingTools", serde_json::json!({"name":"Tool", "brushes":["brush", "fixture-kinds:qualified-brush"], "primary":{"mode":"remove"}, "secondary":{"mode":"remove"}})),
+    ] {
+        blocks[section] = serde_json::json!({section.to_ascii_lowercase():block});
+        names.push(format!("fixture-kinds.{}", section.to_ascii_lowercase()));
+    }
+    blocks["terrainMaterials"]["not-placeable"] = serde_json::json!({"name":"Ore"});
+    blocks["terrainBrushes"] = serde_json::json!({"brush":{"name":"Brush", "radius":1}, "qualified-brush":{"name":"Qualified brush", "radius":2}, "unowned":{"name":"Unowned", "radius":1}});
+    blocks["abilities"] = serde_json::json!({"with-item":{"name":"Ability", "delivery":{"type":"self", "effects":[{"heal":1}]}, "item":{"name":"Ability item"}}, "no-item":{"name":"Ability without item", "delivery":{"type":"self", "effects":[{"heal":1}]}}});
+    names.extend(["fixture-kinds.brush", "fixture-kinds.qualified-brush", "fixture-kinds.with-item.item"].map(str::to_string));
+    std::fs::write(dir.join("blocks/kinds.json"), blocks.to_string()).unwrap();
+    let path = dir.join("content/items.json");
+    let mut content = serde_json::json!({"format":1, "recipes":{"add":[{"guid":"b5517a0b-6e5b-4347-8460-bb30ec3f88ab", "name":"Fixture_Kinds_Recipe", "base":"Weapon_Fixture_Sword", "inputs":[{"item":"Material_Fixture_Logs", "count":1}], "outputs":names.iter().map(|name| serde_json::json!({"item":name, "count":1})).collect::<Vec<_>>()}]}});
+    std::fs::write(&path, content.to_string()).unwrap();
+    let o = LintOptions { catalog: Some(fixtures().join("catalog/client.json")), ..Default::default() };
+    let r = run(&[dir], &o);
+    assert!(r.diagnostics.iter().all(|d| d.severity < Severity::Warning), "{}", r.to_text());
+
+    for missing in ["fixture-kinds.not-placeable", "fixture-kinds.unowned", "fixture-kinds.with-item", "fixture-kinds.no-item.item"] {
+        content["recipes"]["add"][0]["outputs"] = serde_json::json!([{"item":missing, "count":1}]);
+        let r = lint::lint_text(&path, &content.to_string(), &o);
+        assert!(r.diagnostics.iter().any(|d| d.code == "KL401" && d.message.contains(missing)), "{missing}:\n{}", r.to_text());
+    }
+}
+
+#[test]
+fn block_generated_items_keep_profile_dependency_checks() {
+    let dir = tmp("block-generated-dependency");
+    std::fs::create_dir_all(dir.join("content")).unwrap();
+    let manifest = dir.join("kiln.mod.json");
+    let mut doc = serde_json::json!({"id":"fixture-consumer", "version":"1.0.0", "apiVersion":"0.2", "side":"both", "clients":"kiln", "license":"MIT"});
+    std::fs::write(&manifest, doc.to_string()).unwrap();
+    let content = std::fs::read_to_string(fixtures().join("block-generated-items/content/relays.json")).unwrap()
+        .replace("Fixture_Relay_", "Fixture_Consumer_")
+        .replace("d805b5d8-a784-4ad6-bf31-2ba833f0b80c", "d805b5d8-a784-4ad6-bf31-2ba833f0b80d")
+        .replace("b5517a0b-6e5b-4347-8460-bb30ec3f88ab", "b5517a0b-6e5b-4347-8460-bb30ec3f88ac");
+    std::fs::write(dir.join("content/relays.json"), content).unwrap();
+    // No game catalog: known mod items still resolve, but a reference to another mod still needs its dependency.
+    let o = LintOptions { profile: Some(fixtures().join("block-generated-items")), ..opts() };
+    let r = run(&[dir.clone()], &o);
+    assert_eq!(r.diagnostics.iter().filter(|d| d.code == "KL206").count(), 5, "{}", r.to_text());
+    doc["dependencies"] = serde_json::json!({"fixture-relays":"*"});
+    std::fs::write(&manifest, doc.to_string()).unwrap();
+    let r = run(&[dir], &o);
+    assert!(r.diagnostics.iter().all(|d| d.severity < Severity::Warning), "{}", r.to_text());
+}
+
 // ------------------------------------------------------------------------------------------- cross-checks ----
 
 fn tmp(name: &str) -> PathBuf {
