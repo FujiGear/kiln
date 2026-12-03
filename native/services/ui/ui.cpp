@@ -28,6 +28,7 @@
 #include "image_budget.h"
 #include "ui.h"
 #include "character_preview.h"
+#include "render_texture.h"
 #include "load_hook.h"
 #include "slider.h"
 #include "overlay_guard_runtime.h"
@@ -926,7 +927,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     const bool game = game_install();
     render_install();  // kiln.render's camera (screen drawing works without it)
     outline_init();    // kiln.render's outlines: what sigdb found; hooks only with the first request
-    info->on_ready = [](void*) { game_ready(); preview_ready(g_api, g_owner); };
+    info->on_ready = [](void*) { game_ready(); preview_ready(g_api, g_owner); rtex::ready(g_api, g_owner); };
     // the process exits with code 0 (kiln_api.h on_unload: under Wine, and on Windows where kiln.json turns it on): the
     // scrolling pause menu's crash guard knows the game did not end in its calls (menu_scroll.cpp), and the overlay's
     // crash guard that the overlay's start did not end it (overlay_guard.cpp); chat history's last file write is done

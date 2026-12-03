@@ -1,0 +1,582 @@
+// SPDX-License-Identifier: MIT
+// kiln.render v5's render textures (0.2.0-dev.32.13), the pure core: records and their owners, the limits and refusals,
+// the capture schedule with its per-frame and per-second budget, the end of textures (release, owner, world, device),
+// the capability row, and read-back pixels to 8-bit sRGB RGBA. No Vulkan call, no game memory and no OS call: the glue
+// (render_texture.cpp) drives it from the overlay's frame (vk.cpp) and the C table, the host test
+// (tests/render_texture_test.cpp) with a fake GPU record. Every function expects the caller's lock (one Core per process).
+// The idea of a picture taken from the game's presented frame and shown on a plane in the world follows GreeneyeDS' Town
+// Portals (MIT, town-portals-enshrouded): its snapshots and its tile renderer. No code or game value of it is used here.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <unordered_map>
+#include <vector>
+#ifndef VK_NO_PROTOTYPES
+#define VK_NO_PROTOTYPES
+#endif
+#include <vulkan/vulkan.h>
+#include "services/kiln_caps.h"
+#include "services/kiln_render.h"
+
+namespace krtex {
+
+inline constexpr uint32_t kMaxSide = 4096;
+inline constexpr uint32_t kOwnerTextures = 16, kTotalTextures = 64;
+inline constexpr uint64_t kOwnerBytes = 128ull << 20, kTotalBytes = 512ull << 20;
+// Counted per pixel at creation: the widest swapchain format Kiln copies (RGBA16F, scRGB). Read-back adds as much again.
+inline constexpr uint64_t kBytesPerPixel = 8;
+inline constexpr uint32_t kFrameCaptures = 4;
+inline constexpr uint64_t kFramePixels = 3840ull * 2160;         // destination pixels per overlay frame
+inline constexpr uint64_t kSecondPixels = 30ull * 1920 * 1080;   // destination pixels per second, all textures
+inline constexpr uint32_t kMinIntervalMs = 16, kMaxIntervalMs = 3600000;
+inline constexpr size_t kEndedKept = 256;  // ended records an owner keeps answering until texture_clear (oldest go)
+
+inline constexpr uint32_t kKnownCaptureFlags = KILN_RENDER_CAPTURE_REPEAT | KILN_RENDER_CAPTURE_READBACK | KILN_RENDER_CAPTURE_STOP;
+
+inline void say(char (&out)[128], const char* text) { std::snprintf(out, sizeof out, "%s", text ? text : ""); }
+
+// What the overlay knows now (the glue fills it at each frame and when the overlay's state changes).
+struct Backend {
+    bool client = true;         // a game client process (kiln.ui answers for this process)
+    uint32_t overlay = 0;       // kui::vk::overlay_vk_state: 0 not drawing yet, 1 drawing with Vulkan, 2 off
+    char overlay_why[160] = "";
+    bool swapchain = false;     // a drawable swapchain of the game window was seen
+    bool readable = true;       // it was created with TRANSFER_SRC usage
+    bool blittable = true;      // its format can be blitted from, and to an image of the same format
+    uint32_t format = 0, colorspace = 0;
+};
+
+// Why a texture or a capture cannot be made here now; KILN_RENDER_TEXTURE_OK: it can (or waits for the overlay).
+inline uint32_t backend_refusal(const Backend& b, char (&why)[128]) {
+    why[0] = 0;
+    if (!b.client) {
+        say(why, "render textures exist only in a game client");
+        return KILN_RENDER_TEXTURE_NO_BACKEND;
+    }
+    if (b.overlay == 2) {
+        std::snprintf(why, sizeof why, "Kiln's overlay does not draw in this session: %s", *b.overlay_why ? b.overlay_why : "its drawing is off");
+        return KILN_RENDER_TEXTURE_OVERLAY_OFF;
+    }
+    if (b.swapchain && !b.readable) {
+        say(why, "the game's swapchain cannot be copied from (made without TRANSFER_SRC usage: the surface does not offer it)");
+        return KILN_RENDER_TEXTURE_UNREADABLE;
+    }
+    if (b.swapchain && !b.blittable) {
+        std::snprintf(why, sizeof why, "the game's picture format (VkFormat %u) cannot be blitted on this GPU", b.format);
+        return KILN_RENDER_TEXTURE_FORMAT;
+    }
+    return KILN_RENDER_TEXTURE_OK;
+}
+
+struct CapRow {
+    uint32_t state = KILN_CAP_UNAVAILABLE, reason = KILN_CAP_REASON_SERVICE_MISSING;
+    char text[192] = "";
+};
+// ui.render_texture: side, the overlay's drawing, the swapchain's usage and format, in that order.
+inline CapRow capability_row(const Backend& b) {
+    CapRow r;
+    char why[128];
+    switch (backend_refusal(b, why)) {
+        case KILN_RENDER_TEXTURE_OK:
+            if (b.overlay != 1) {
+                r.state = KILN_CAP_PENDING;
+                r.reason = KILN_CAP_REASON_SESSION;
+                std::snprintf(r.text, sizeof r.text, "waiting for Kiln's overlay to start drawing with Vulkan on the game's device");
+            } else {
+                r.state = KILN_CAP_AVAILABLE;
+                r.reason = KILN_CAP_REASON_NONE;
+            }
+            return r;
+        case KILN_RENDER_TEXTURE_NO_BACKEND: r.reason = KILN_CAP_REASON_WRONG_SIDE; break;
+        default: r.reason = KILN_CAP_REASON_FAULTED; break;
+    }
+    r.state = KILN_CAP_UNAVAILABLE;
+    std::snprintf(r.text, sizeof r.text, "%s", why);
+    return r;
+}
+
+struct Texture {
+    KilnHandle handle = 0, image = 0;  // image: its kiln.ui image record (the draws' handle)
+    KilnOwner owner = 0;
+    uint32_t session = 0;              // the client world it was made in (0: none)
+    uint32_t width = 0, height = 0;
+    uint32_t state = KILN_RENDER_TEXTURE_WAITING, reason = KILN_RENDER_TEXTURE_OK, refusal = KILN_RENDER_TEXTURE_OK;
+    uint64_t counted = 0;              // bytes counted against the budgets while live
+    bool readback = false;             // read-back memory counted
+    // the capture asked for
+    bool pending = false, repeat = false, want_pixels = false;
+    float x0 = 0, y0 = 0, x1 = 1, y1 = 1;
+    uint32_t interval_ms = 0;
+    uint64_t due_ms = 0, queued_ms = 0;
+    // what the last captures left
+    uint32_t format = 0, colorspace = 0;
+    bool covered = false;
+    uint64_t captures = 0, frame = 0;
+    uint64_t recorded = 0;             // the overlay frame that recorded a capture not confirmed yet (frame_end)
+    bool recorded_pixels = false, recorded_covered = false;
+    uint32_t recorded_format = 0, recorded_colorspace = 0;
+    uint64_t recorded_frame = 0;
+    uint64_t pixels_serial = 0;        // the confirmed frame whose read-back the buffer holds (ready once done)
+    void* gpu = nullptr;               // the glue's GPU record: null until the first capture made it
+    uint64_t ended = 0;                // order of ending (0: live)
+    char detail[128] = "";
+    bool live() const { return state == KILN_RENDER_TEXTURE_WAITING || state == KILN_RENDER_TEXTURE_READY; }
+};
+
+// One capture to record this frame.
+struct Job {
+    KilnHandle handle = 0;
+    uint32_t width = 0, height = 0;
+    float x0 = 0, y0 = 0, x1 = 1, y1 = 1;
+    bool pixels = false;
+};
+// What the glue frees once nothing in flight uses it: a GPU record, and the kiln.ui image record to free (now).
+struct Retired {
+    void* gpu = nullptr;
+    KilnHandle image = 0;
+};
+
+// The source rectangle of a capture in pixels of a w x h picture (x0 < x1, y0 < y1, inside it); false: empty.
+inline bool source_rect(float x0, float y0, float x1, float y1, uint32_t w, uint32_t h, int32_t (&out)[4]) {
+    const auto px = [](float v, uint32_t n) { return static_cast<int32_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * static_cast<float>(n))); };
+    out[0] = px(x0, w);
+    out[1] = px(y0, h);
+    out[2] = px(x1, w);
+    out[3] = px(y1, h);
+    return out[2] > out[0] && out[3] > out[1];
+}
+
+class Core {
+    std::unordered_map<KilnHandle, Texture> t_;
+    std::unordered_map<KilnHandle, KilnHandle> by_image_;
+    std::deque<std::pair<uint64_t, uint64_t>> window_;  // (ms, destination pixels) of the captures of the last second
+    uint64_t ended_seq_ = 0, captures_ = 0, deferred_ = 0;
+
+    uint64_t owner_bytes(KilnOwner o) const {
+        uint64_t n = 0;
+        for (const auto& [h, t] : t_)
+            if (t.owner == o && t.live()) n += t.counted;
+        return n;
+    }
+    uint64_t total_bytes() const {
+        uint64_t n = 0;
+        for (const auto& [h, t] : t_)
+            if (t.live()) n += t.counted;
+        return n;
+    }
+    uint32_t live_count(KilnOwner o, bool all) const {
+        uint32_t n = 0;
+        for (const auto& [h, t] : t_)
+            if (t.live() && (all || t.owner == o)) ++n;
+        return n;
+    }
+    // Ends a live texture (terminal state, reason, words); its GPU record and image go to `out`.
+    void end_locked(Texture& t, uint32_t state, uint32_t reason, const char* why, std::vector<Retired>& out) {
+        if (!t.live() && t.state != KILN_RENDER_TEXTURE_UNAVAILABLE) return;
+        t.state = state;
+        t.reason = reason;
+        say(t.detail, why);
+        t.pending = t.repeat = t.want_pixels = false;
+        t.counted = 0;
+        t.ended = ++ended_seq_;
+        if (t.gpu || t.image) out.push_back({t.gpu, t.image});
+        if (t.image) by_image_.erase(t.image);
+        t.gpu = nullptr;
+        t.image = 0;
+        trim_ended(t.owner);
+    }
+    void trim_ended(KilnOwner owner) {
+        size_t n = 0;
+        uint64_t oldest = UINT64_MAX;
+        KilnHandle drop = 0;
+        for (const auto& [h, t] : t_)
+            if (t.owner == owner && t.ended) {
+                ++n;
+                if (t.ended < oldest) oldest = t.ended, drop = h;
+            }
+        if (n > kEndedKept && drop) t_.erase(drop);
+    }
+    uint64_t window_pixels(uint64_t now) {
+        while (!window_.empty() && now - window_.front().first >= 1000) window_.pop_front();
+        uint64_t n = 0;
+        for (const auto& [ms, px] : window_) n += px;
+        return n;
+    }
+
+public:
+    // A texture for `owner` (0: Kiln's own). Refusals still make a record (FAILED or UNAVAILABLE with its reason and words), so the caller
+    // always gets a handle it can ask. make_image(width, height) makes its kiln.ui image record (0: none, kiln.ui is full).
+    template <typename MakeImage>
+    KilnResult create(KilnHandle handle, KilnOwner owner, uint32_t w, uint32_t h, uint32_t session, const Backend& b,
+                      MakeImage&& make_image) {
+        if (!handle || w < 1 || h < 1 || w > kMaxSide || h > kMaxSide) return KILN_ERR_INVALID_ARGUMENT;
+        Texture t;
+        t.handle = handle;
+        t.owner = owner;
+        t.session = session;
+        t.width = w;
+        t.height = h;
+        const uint64_t bytes = uint64_t{w} * h * kBytesPerPixel;
+        const uint32_t refusal = backend_refusal(b, t.detail);
+        const auto fail = [&](uint32_t reason, const char* why) {
+            t.state = KILN_RENDER_TEXTURE_FAILED;
+            t.reason = reason;
+            say(t.detail, why);
+            t.ended = ++ended_seq_;
+        };
+        if (refusal == KILN_RENDER_TEXTURE_NO_BACKEND || refusal == KILN_RENDER_TEXTURE_OVERLAY_OFF) {
+            t.state = KILN_RENDER_TEXTURE_UNAVAILABLE;
+            t.reason = refusal;
+            t.ended = ++ended_seq_;
+        } else if (live_count(owner, false) >= kOwnerTextures) {
+            fail(KILN_RENDER_TEXTURE_OWNER_LIMIT, "the mod holds 16 live render textures already: release one first");
+        } else if (live_count(owner, true) >= kTotalTextures) {
+            fail(KILN_RENDER_TEXTURE_TOTAL_LIMIT, "64 live render textures exist (all mods): release one first");
+        } else if (owner_bytes(owner) + bytes > kOwnerBytes || total_bytes() + bytes > kTotalBytes) {
+            fail(KILN_RENDER_TEXTURE_MEMORY_LIMIT, "over the render textures' memory budget (128 MiB a mod, 512 MiB in all)");
+        } else if (!(t.image = make_image(w, h))) {
+            fail(KILN_RENDER_TEXTURE_IMAGE_LIMIT, "kiln.ui holds 960 overlay images already: free some first");
+        } else {
+            t.counted = bytes;
+            t.detail[0] = 0;
+            by_image_[t.image] = handle;
+        }
+        t_[handle] = t;
+        if (t.ended) trim_ended(owner);
+        return KILN_OK;
+    }
+
+    // texture_capture: validates, then queues (replacing a waiting or repeating request) or refuses with a reason.
+    KilnResult capture(KilnHandle handle, const KilnRenderCapture* r, uint64_t now, const Backend& b) {
+        if (!r || r->size < sizeof(KilnRenderCapture) || (r->flags & ~kKnownCaptureFlags) || r->reserved) return KILN_ERR_INVALID_ARGUMENT;
+        auto it = t_.find(handle);
+        if (it == t_.end()) return KILN_ERR_NOT_FOUND;
+        Texture& t = it->second;
+        if (r->flags & KILN_RENDER_CAPTURE_STOP) {
+            t.pending = t.repeat = false;
+            t.refusal = KILN_RENDER_TEXTURE_OK;
+            return KILN_OK;
+        }
+        float x0 = r->x0, y0 = r->y0, x1 = r->x1, y1 = r->y1;
+        if (x0 == 0 && y0 == 0 && x1 == 0 && y1 == 0) x1 = y1 = 1;
+        const auto unit = [](float v) { return std::isfinite(v) && v >= 0 && v <= 1; };
+        if (!unit(x0) || !unit(y0) || !unit(x1) || !unit(y1) || x1 <= x0 || y1 <= y0) return KILN_ERR_INVALID_ARGUMENT;
+        const bool repeat = (r->flags & KILN_RENDER_CAPTURE_REPEAT) != 0;
+        if (repeat && (r->interval_ms < kMinIntervalMs || r->interval_ms > kMaxIntervalMs)) return KILN_ERR_INVALID_ARGUMENT;
+        char why[128];
+        uint32_t refusal = t.live() ? backend_refusal(b, why) : (t.reason ? t.reason : static_cast<uint32_t>(KILN_RENDER_TEXTURE_RELEASED));
+        if (refusal == KILN_RENDER_TEXTURE_OK && (r->flags & KILN_RENDER_CAPTURE_READBACK) && !t.readback) {
+            const uint64_t more = uint64_t{t.width} * t.height * kBytesPerPixel;
+            if (owner_bytes(t.owner) + more > kOwnerBytes || total_bytes() + more > kTotalBytes) {
+                refusal = KILN_RENDER_TEXTURE_MEMORY_LIMIT;
+                say(why, "reading the pixels back would go over the render textures' memory budget");
+            } else {
+                t.readback = true;
+                t.counted += more;
+            }
+        }
+        t.refusal = refusal;
+        if (refusal != KILN_RENDER_TEXTURE_OK) {
+            if (t.live()) say(t.detail, why);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        t.pending = true;
+        t.repeat = repeat;
+        t.want_pixels = (r->flags & KILN_RENDER_CAPTURE_READBACK) != 0;
+        t.x0 = x0, t.y0 = y0, t.x1 = x1, t.y1 = y1;
+        t.interval_ms = repeat ? r->interval_ms : 0;
+        t.due_ms = t.queued_ms = now;
+        if (t.reason != KILN_RENDER_TEXTURE_PICTURE_CHANGED) t.detail[0] = 0;
+        return KILN_OK;
+    }
+
+    // The captures to record in this overlay frame: due ones, oldest first, within kFrameCaptures and kFramePixels (the
+    // oldest always goes, if the second's budget has room) and kSecondPixels. `now` in ms.
+    std::vector<Job> plan(uint64_t now) {
+        std::vector<Texture*> due;
+        for (auto& [h, t] : t_)
+            if (t.live() && t.pending && !t.recorded && t.due_ms <= now) due.push_back(&t);
+        std::sort(due.begin(), due.end(), [](const Texture* a, const Texture* b) {
+            return a->queued_ms != b->queued_ms ? a->queued_ms < b->queued_ms : a->handle < b->handle;
+        });
+        std::vector<Job> jobs;
+        uint64_t frame = 0, second = window_pixels(now);
+        for (Texture* t : due) {
+            const uint64_t px = uint64_t{t->width} * t->height;
+            const bool fits = jobs.size() < kFrameCaptures && (jobs.empty() || frame + px <= kFramePixels) && second + px <= kSecondPixels;
+            if (!fits) continue;
+            frame += px;
+            second += px;
+            jobs.push_back({t->handle, t->width, t->height, t->x0, t->y0, t->x1, t->y1, t->want_pixels});
+        }
+        if (jobs.size() < due.size()) ++deferred_;
+        return jobs;
+    }
+
+    // The glue recorded job `handle` into overlay frame `serial` (present count `frame`) from a picture of this format.
+    void recorded(KilnHandle handle, uint64_t serial, uint64_t frame, uint64_t now, uint32_t format, uint32_t colorspace,
+                  bool covered, bool pixels) {
+        auto it = t_.find(handle);
+        if (it == t_.end() || !it->second.live()) return;
+        Texture& t = it->second;
+        t.recorded = serial;
+        t.recorded_frame = frame;
+        t.recorded_format = format;
+        t.recorded_colorspace = colorspace;
+        t.recorded_covered = covered;
+        t.recorded_pixels = pixels;
+        window_.push_back({now, uint64_t{t.width} * t.height});
+        ++captures_;
+        if (t.repeat) {
+            t.due_ms = now + t.interval_ms;
+            t.queued_ms = t.due_ms;
+        } else {
+            t.pending = false;
+        }
+    }
+    // A job the glue could not record: the capture is dropped with this refusal (FORMAT, UNREADABLE), or the texture fails
+    // (GPU_MEMORY, ended to `out`).
+    void job_failed(KilnHandle handle, uint32_t reason, const char* why, std::vector<Retired>& out) {
+        auto it = t_.find(handle);
+        if (it == t_.end() || !it->second.live()) return;
+        Texture& t = it->second;
+        if (reason == KILN_RENDER_TEXTURE_GPU_MEMORY) {
+            end_locked(t, KILN_RENDER_TEXTURE_FAILED, reason, why, out);
+            return;
+        }
+        t.pending = t.repeat = false;
+        t.refusal = reason;
+        say(t.detail, why);
+    }
+    // Overlay frame `serial` is over: submitted, its captures count (READY from now: later frames on the queue see them);
+    // not submitted, they never ran and wait for the next frame.
+    void frame_end(uint64_t serial, bool submitted, uint64_t now) {
+        for (auto& [h, t] : t_) {
+            if (!t.recorded || t.recorded != serial) continue;
+            t.recorded = 0;
+            if (!t.live()) continue;
+            if (!submitted) {
+                if (!t.repeat) t.pending = true;
+                t.due_ms = t.queued_ms = now;
+                continue;
+            }
+            ++t.captures;
+            t.frame = t.recorded_frame;
+            t.format = t.recorded_format;
+            t.colorspace = t.recorded_colorspace;
+            t.covered = t.recorded_covered;
+            if (t.recorded_pixels) t.pixels_serial = serial;
+            t.state = KILN_RENDER_TEXTURE_READY;
+            t.reason = KILN_RENDER_TEXTURE_OK;
+            t.detail[0] = 0;
+        }
+    }
+    // The swapchain's picture is now of this format: READY textures captured in another one stop drawing until captured again.
+    void picture(uint32_t format, uint32_t colorspace) {
+        for (auto& [h, t] : t_)
+            if (t.state == KILN_RENDER_TEXTURE_READY && (t.format != format || t.colorspace != colorspace)) {
+                t.state = KILN_RENDER_TEXTURE_WAITING;
+                t.reason = KILN_RENDER_TEXTURE_PICTURE_CHANGED;
+                t.pixels_serial = 0;
+                say(t.detail, "the game's picture format changed since the capture (SDR and HDR): capture it again");
+            }
+    }
+
+    Texture* find(KilnHandle handle) {
+        auto it = t_.find(handle);
+        return it == t_.end() ? nullptr : &it->second;
+    }
+    // The texture a kiln.ui image record belongs to (live ones only).
+    Texture* by_image(KilnHandle image) {
+        auto it = by_image_.find(image);
+        return it == by_image_.end() ? nullptr : find(it->second);
+    }
+
+    KilnResult release(KilnHandle handle, std::vector<Retired>& out) {
+        auto it = t_.find(handle);
+        if (it == t_.end()) return KILN_ERR_NOT_FOUND;
+        end_locked(it->second, KILN_RENDER_TEXTURE_ENDED, KILN_RENDER_TEXTURE_RELEASED, "the texture was released", out);
+        return KILN_OK;
+    }
+    // texture_clear (forget: also the owner's ended records) and the owner's retirement.
+    void end_owner(KilnOwner owner, uint32_t reason, bool forget, std::vector<Retired>& out) {
+        for (auto& [h, t] : t_)
+            if (t.owner == owner)
+                end_locked(t, KILN_RENDER_TEXTURE_ENDED, reason,
+                           reason == KILN_RENDER_TEXTURE_OWNER ? "its mod unloaded" : "the texture was released", out);
+        if (forget) std::erase_if(t_, [&](const auto& kv) { return kv.second.owner == owner; });
+    }
+    // The client world `session` started (started) or stops. Started: textures of another world end, and those made
+    // outside a world (session 0: the main menu) join this one. Stopping: this world's textures end.
+    void world(uint32_t session, bool started, std::vector<Retired>& out) {
+        for (auto& [h, t] : t_) {
+            if (!t.live()) continue;
+            if (started && !t.session) t.session = session;
+            else if (started ? t.session != session : t.session == session)
+                end_locked(t, KILN_RENDER_TEXTURE_ENDED, KILN_RENDER_TEXTURE_WORLD,
+                           "the client world it was made in ended (left the game, joined another)", out);
+        }
+    }
+    // Ends the live textures whose GPU record `match` names (a device that goes away or is replaced).
+    template <typename Match>
+    void end_gpu(Match&& match, const char* why, std::vector<Retired>& out) {
+        for (auto& [h, t] : t_)
+            if (t.live() && t.gpu && match(t.gpu)) end_locked(t, KILN_RENDER_TEXTURE_ENDED, KILN_RENDER_TEXTURE_DEVICE, why, out);
+    }
+
+    // texture_info. pixels(texture): its read-back pixels are readable now (the frame that copied them completed and no
+    // newer copy into the same buffer is under way).
+    template <typename Pixels>
+    KilnResult info(KilnHandle handle, KilnRenderTextureInfo* out, Pixels&& pixels) const {
+        if (!out || out->size < sizeof(KilnRenderTextureInfo)) return KILN_ERR_INVALID_ARGUMENT;
+        const auto it = t_.find(handle);
+        if (it == t_.end()) return KILN_ERR_NOT_FOUND;
+        const Texture& t = it->second;
+        const uint32_t size = out->size;
+        std::memset(out, 0, sizeof *out);
+        out->size = size;
+        out->state = t.state;
+        out->reason = t.reason;
+        out->width = t.width;
+        out->height = t.height;
+        out->format = t.format;
+        out->refusal = t.refusal;
+        const auto flag = [](bool on, uint32_t bit) { return on ? bit : 0u; };
+        out->flags = flag(t.pending, KILN_RENDER_TEXTURE_PENDING) | flag(t.repeat, KILN_RENDER_TEXTURE_REPEATING) |
+                     flag(t.covered && t.captures, KILN_RENDER_TEXTURE_COVERED) |
+                     flag(t.live() && t.pixels_serial && pixels(t), KILN_RENDER_TEXTURE_PIXELS);
+        out->captures = t.captures;
+        out->frame = t.frame;
+        std::snprintf(out->detail, sizeof out->detail, "%s", t.detail);
+        return KILN_OK;
+    }
+    KilnResult status(KilnRenderTextureStatus* out, const Backend& b, uint64_t bytes_held) const {
+        if (!out || out->size < sizeof(KilnRenderTextureStatus)) return KILN_ERR_INVALID_ARGUMENT;
+        const uint32_t size = out->size;
+        std::memset(out, 0, sizeof *out);
+        out->size = size;
+        const CapRow row = capability_row(b);
+        out->available = row.state == KILN_CAP_AVAILABLE;
+        for (const auto& [h, t] : t_)
+            if (t.live()) {
+                ++out->live;
+                if (t.pending) ++out->pending;
+            }
+        out->bytes = bytes_held;
+        out->captures = captures_;
+        out->deferred = deferred_;
+        std::snprintf(out->detail, sizeof out->detail, "%s", row.text);
+        return KILN_OK;
+    }
+    // A capture is due now (not recorded yet).
+    bool any_due(uint64_t now) const {
+        for (const auto& [h, t] : t_)
+            if (t.live() && t.pending && !t.recorded && t.due_ms <= now) return true;
+        return false;
+    }
+    template <typename F>
+    void each_live(F&& f) {
+        for (auto& [h, t] : t_)
+            if (t.live()) f(t);
+    }
+    // When the next capture is due (ms; UINT64_MAX: none waits). The overlay draws a frame at a present from then on.
+    uint64_t next_due() const {
+        uint64_t due = UINT64_MAX;
+        for (const auto& [h, t] : t_)
+            if (t.live() && t.pending && !t.recorded) due = std::min(due, t.due_ms);
+        return due;
+    }
+    size_t size() const { return t_.size(); }
+};
+
+// ---- read-back pixels to 8-bit sRGB RGBA ----
+// Bytes a pixel of a swapchain format Kiln copies takes; 0: not one Kiln copies (those swapchains refuse captures).
+inline uint32_t bytes_per_pixel(uint32_t format) {
+    switch (format) {
+        case VK_FORMAT_B8G8R8A8_UNORM: case VK_FORMAT_B8G8R8A8_SRGB: case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB:
+        case VK_FORMAT_A2B10G10R10_UNORM_PACK32: case VK_FORMAT_A2R10G10B10_UNORM_PACK32:
+            return 4;
+        case VK_FORMAT_R16G16B16A16_SFLOAT:
+            return 8;
+        default:
+            return 0;
+    }
+}
+inline uint8_t encode_srgb(float linear) {
+    const float v = std::clamp(linear, 0.0f, 1.0f);
+    const float e = v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+    return static_cast<uint8_t>(std::lround(std::clamp(e, 0.0f, 1.0f) * 255.0f));
+}
+// SMPTE ST 2084 (PQ) code value 0..1 to cd/m².
+inline float pq_to_nits(float e) {
+    constexpr float m1 = 2610.0f / 16384.0f, m2 = 2523.0f / 4096.0f * 128.0f, c1 = 3424.0f / 4096.0f,
+                    c2 = 2413.0f / 4096.0f * 32.0f, c3 = 2392.0f / 4096.0f * 32.0f;
+    const float p = std::pow(std::clamp(e, 0.0f, 1.0f), 1.0f / m2);
+    return 10000.0f * std::pow(std::max(p - c1, 0.0f) / (c2 - c3 * p), 1.0f / m1);
+}
+inline float half_to_float(uint16_t h) {
+    const uint32_t sign = (h >> 15) & 1, exp = (h >> 10) & 0x1f, mant = h & 0x3ff;
+    float v;
+    if (exp == 0) v = std::ldexp(static_cast<float>(mant), -24);
+    else if (exp == 31) v = mant ? 0.0f : 65504.0f;  // NaN reads as black, infinity as the largest value
+    else v = std::ldexp(static_cast<float>(mant | 0x400), static_cast<int>(exp) - 25);
+    return sign ? -v : v;
+}
+// Graphics white for HDR pictures, as kiln.screen reads them (screen.md): 203 cd/m² is SDR white; scRGB 1.0 is 80 cd/m².
+inline constexpr float kSdrWhiteNits = 203.0f, kScRgbNits = 80.0f;
+
+// Converts one row-major picture (pitch bytes per row) of `format` in `colorspace` to RGBA8 sRGB, alpha 255. HDR10 (PQ,
+// BT.2020 primaries converted to sRGB's) and scRGB are mapped with SDR white at 203 cd/m² and clipped above it (no tone
+// mapping: highlights clip); 10-bit sRGB keeps its encoded values.
+inline bool to_rgba8(uint32_t format, uint32_t colorspace, const uint8_t* src, size_t pitch, uint32_t w, uint32_t h, uint8_t* dst) {
+    if (!src || !dst || !bytes_per_pixel(format) || pitch < size_t{w} * bytes_per_pixel(format)) return false;
+    const bool pq = colorspace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+    for (uint32_t y = 0; y < h; ++y) {
+        const uint8_t* row = src + y * pitch;
+        uint8_t* o = dst + size_t{y} * w * 4;
+        for (uint32_t x = 0; x < w; ++x, o += 4) {
+            o[3] = 255;
+            switch (format) {
+                case VK_FORMAT_B8G8R8A8_UNORM: case VK_FORMAT_B8G8R8A8_SRGB:
+                    o[0] = row[x * 4 + 2], o[1] = row[x * 4 + 1], o[2] = row[x * 4 + 0];
+                    break;
+                case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB:
+                    o[0] = row[x * 4 + 0], o[1] = row[x * 4 + 1], o[2] = row[x * 4 + 2];
+                    break;
+                case VK_FORMAT_A2B10G10R10_UNORM_PACK32: case VK_FORMAT_A2R10G10B10_UNORM_PACK32: {
+                    uint32_t v;
+                    std::memcpy(&v, row + x * 4, 4);
+                    float c[3] = {static_cast<float>(v & 0x3ff) / 1023.0f, static_cast<float>((v >> 10) & 0x3ff) / 1023.0f,
+                                  static_cast<float>((v >> 20) & 0x3ff) / 1023.0f};
+                    if (format == VK_FORMAT_A2R10G10B10_UNORM_PACK32) std::swap(c[0], c[2]);  // bits 0..9 are blue there
+                    if (!pq) {
+                        for (int i = 0; i < 3; ++i) o[i] = static_cast<uint8_t>(std::lround(c[i] * 255.0f));
+                        break;
+                    }
+                    float l[3];  // linear BT.2020 relative to SDR white, then BT.709 primaries (ITU-R BT.2087)
+                    for (int i = 0; i < 3; ++i) l[i] = pq_to_nits(c[i]) / kSdrWhiteNits;
+                    o[0] = encode_srgb(1.6605f * l[0] - 0.5876f * l[1] - 0.0728f * l[2]);
+                    o[1] = encode_srgb(-0.1246f * l[0] + 1.1329f * l[1] - 0.0083f * l[2]);
+                    o[2] = encode_srgb(-0.0182f * l[0] - 0.1006f * l[1] + 1.1187f * l[2]);
+                    break;
+                }
+                case VK_FORMAT_R16G16B16A16_SFLOAT: {
+                    uint16_t v[4];
+                    std::memcpy(v, row + x * 8, 8);
+                    const float scale = colorspace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT ? kScRgbNits / kSdrWhiteNits : 1.0f;
+                    for (int i = 0; i < 3; ++i) o[i] = encode_srgb(half_to_float(v[i]) * scale);
+                    break;
+                }
+                default:
+                    return false;
+            }
+        }
+    }
+    return true;
+}
+
+}  // namespace krtex

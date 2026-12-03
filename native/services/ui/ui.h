@@ -112,11 +112,16 @@ extern std::atomic<uint32_t> g_footer_demand;  // Kiln's mark next to its line i
 extern std::atomic<uint32_t> g_graphics_demand;  // the graphics readout (graphics.cpp)
 extern std::atomic<uint32_t> g_chat_completion_demand; // focused native slash-command suggestions (issue #44)
 extern std::atomic<uint32_t> g_chat_click_demand;      // clickable Kiln lines in a chat that frees the mouse (chat_click.cpp)
+extern std::atomic<uint64_t> g_texture_due_ms;         // kiln.render's next capture (now_ms; UINT64_MAX: none) (render_texture.cpp)
+inline bool texture_capture_due() {
+    const uint64_t due = g_texture_due_ms.load(std::memory_order_relaxed);
+    return due != UINT64_MAX && now_ms() >= due;
+}
 inline bool want_draw() {
     return overlay_draws() && (capturing() || g_demand.load(std::memory_order_relaxed) > 0 || g_render_demand.load(std::memory_order_relaxed) > 0 ||
                                     g_footer_demand.load(std::memory_order_relaxed) > 0 || g_graphics_demand.load(std::memory_order_relaxed) > 0 ||
                                     g_chat_completion_demand.load(std::memory_order_relaxed) > 0 ||
-                                    g_chat_click_demand.load(std::memory_order_relaxed) > 0);
+                                    g_chat_click_demand.load(std::memory_order_relaxed) > 0 || texture_capture_due());
 }
 bool in_frame();  // the calling thread is inside the overlay frame's callbacks (drawing calls work)
 

@@ -52,6 +52,9 @@ struct Desc {
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkExtent2D extent{};
     VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    // Counted in kMaxExternal. A render texture (render_texture.cpp, 0.2.0-dev.32.13) is not: its descriptor set is one of
+    // kiln.ui's images (its image record counts in image_budget.h's kMaxImages).
+    bool counted = true;
 };
 
 // The overlay device's calls (vk.cpp: the real ones with ImGui's Vulkan backend; the host test: fakes).
@@ -112,7 +115,9 @@ public:
     uint64_t add(const Desc& d) {
         if (!d.image || (!d.view && d.view_info.format == VK_FORMAT_UNDEFINED) || !d.extent.width || !d.extent.height) return 0;
         std::lock_guard lk(mu_);
-        if (entries_.size() >= kMaxExternal) return 0;
+        if (d.counted && std::count_if(entries_.begin(), entries_.end(), [](const auto& kv) { return kv.second.d.counted; }) >=
+                             static_cast<std::ptrdiff_t>(kMaxExternal))
+            return 0;
         Entry e;
         e.d = d;
         e.d.view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -382,7 +387,7 @@ ExternalTexture register_external_image(VkImage image, VkImageView view, VkForma
                                         VkDevice device = VK_NULL_HANDLE);
 ExternalTexture register_external_image(VkImage image, const VkImageViewCreateInfo& view, VkFormat format, VkExtent2D extent,
                                         VkImageLayout expected = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                        VkDevice device = VK_NULL_HANDLE);
+                                        VkDevice device = VK_NULL_HANDLE, bool counted = true);
 void release_external(ExternalTexture id);
 uint64_t last_use(ExternalTexture id);  // the overlay submission marker of the last frame that sampled it (0: never)
 bool use_done(uint64_t marker);         // that submission (and every earlier one) completed or never reached the GPU
@@ -397,6 +402,7 @@ uint64_t external_generation();         // moves when textures were dropped (swa
 // on the game's device), 2 off for the session (why says why).
 uint32_t overlay_vk_state(char (*why)[160] = nullptr);
 VkDevice overlay_device();              // the device ImGui's Vulkan backend draws with (null before it started)
-// Called (outside the overlay's locks) after overlay_vk_state changed.
+// Called (outside the overlay's locks) after overlay_vk_state changed. Up to four listeners (kiln.preview, render
+// textures); setting one twice keeps one.
 void set_overlay_listener(void (*fn)());
 }  // namespace kui::vk
