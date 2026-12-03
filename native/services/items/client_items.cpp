@@ -456,9 +456,11 @@ KilnResult KILN_CALL t_position(KilnEntity entity, KilnVec3* out) {
 KilnResult KILN_CALL t_submit(KilnOwner owner, uint64_t expected_session, const KilnItemsClientMove* move, uint32_t* move_id) {
     if (move_id) *move_id = 0;
     if (!move || !move_id || !owner || move->size < sizeof(KilnItemsClientMove)) return KILN_ERR_INVALID_ARGUMENT;
-    if (retired(owner)) return KILN_ERR_REVOKED;
-    if (!g_api || g_api->side() != KILN_SIDE_CLIENT || g_off.load() || g_moves.load() == 0) return KILN_ERR_UNAVAILABLE;
+    // Serialize the retirement check with enqueueing: cleanup must not drop this owner's queue and then have a
+    // submit that passed an earlier check put another move back into it.
     std::lock_guard lock(g_mu);
+    if (g_retired.count(owner)) return KILN_ERR_REVOKED;
+    if (!g_api || g_api->side() != KILN_SIDE_CLIENT || g_off.load() || g_moves.load() == 0) return KILN_ERR_UNAVAILABLE;
     if (ensure_checked() != KILN_OK) return KILN_ERR_UNAVAILABLE;
     if (cm::check(*move) != KILN_OK || g_values.amount[move->amount] < 0 || (move->flag && g_values.flag[move->flag] < 0))
         return KILN_ERR_INVALID_ARGUMENT;

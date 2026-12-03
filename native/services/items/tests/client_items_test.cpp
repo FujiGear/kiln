@@ -242,6 +242,10 @@ static void queue() {
     uint32_t id = 0, first = 0;
     for (uint32_t i = 0; i < KILN_ITEMS_CLIENT_MAX_QUEUED; ++i) CHECK(full.add(a, 1, m, 5000, i ? &id : &first) == KILN_OK);
     CHECK(full.add(a, 1, m, 5000, &id) == KILN_ITEMS_CLIENT_ERR_BUSY);
+    CHECK(full.take(5000, 1000, &e));
+    CHECK(full.queued() == KILN_ITEMS_CLIENT_MAX_QUEUED);
+    CHECK(full.add(a, 1, m, 5000, &id) == KILN_ITEMS_CLIENT_ERR_BUSY);  // the in-flight move still occupies a place
+    full.finish(e, KILN_ITEMS_CLIENT_MOVE_SENT, 1000, 5000);
     for (uint32_t i = 0; i < KILN_ITEMS_CLIENT_MAX_KEPT; ++i) {
         full.drop(KILN_ITEMS_CLIENT_MOVE_DROPPED);
         full.add(a, 1, m, 5000, &id);

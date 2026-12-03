@@ -119,7 +119,7 @@ public:
     // KILN_OK with *id, or KILN_ITEMS_CLIENT_ERR_BUSY.
     KilnResult add(KilnOwner owner, uint64_t session, const KilnItemsClientMove& m, uint64_t now, uint32_t* id) {
         expire(now);
-        if (queued_.size() >= KILN_ITEMS_CLIENT_MAX_QUEUED) return KILN_ITEMS_CLIENT_ERR_BUSY;
+        if (queued() >= KILN_ITEMS_CLIENT_MAX_QUEUED) return KILN_ITEMS_CLIENT_ERR_BUSY;
         Entry e;
         e.id = next_id_++;
         if (!next_id_) next_id_ = 1;  // ids never 0

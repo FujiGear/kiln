@@ -726,7 +726,7 @@ if (ClientItems.ReadsAvailable && ClientItems.MovesAvailable && Client.HasLocalP
     {
         var at = ClientItems.Position(chest);                 // where it is, for "near me"
         var name = ClientItems.ContainerName(chest);          // a player's Rename, or null
-        if (at is { } p && Near(p) && ClientItems.Read(chest) is { Items: > 0 })
+        if (at is { } p && Near(p) && ClientItems.Read(chest) is { UsedSlots: > 0 })
         {
             var r = ClientItems.QuickStack(chest);            // the game's quick stack into it (the R key held)
             if (!r.Ok) Log.Info($"not sent: {r.Reason}");
