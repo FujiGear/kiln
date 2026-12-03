@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.skills.canvas (kiln-skills.dll, feature skills.canvas, lane gel-skilltree, 0.2.0-dev.32.14; Greeneye gap row 15): the game's own skill-tree page on the client: a copy of its view (zoom, centre, pivot, the view's size, middle and widget rectangle) and its nodes (id, type, uiPosition), and the game's own glide of the view. Every piece comes from GreeneyeDS' Find mod (find-enshrouded src/skills.cpp, MIT; 'build of 2026-12-01'): every way to the skill tree (the Skills page, the Skills tab of the tabbed menu and the backpack, Reskill) ends in its page function skills/TreePage(respec, ...), which Kiln links; before the page draws, Kiln finds the UI system behind a widget node of an empty layer of its own (skills/UiLayerBegin, ui/UiScopeOpen, skills/UiScopeClose, skills/UiLayerEnd: Find's probe), walks the system's hash-keyed state store for the tree block (its hash and size are the ones the page passes to ui/UiFrameState, captured here per build) and takes its canvas block (whose hash the page passes to the canvas maker; its size is inside the maker), copies the canvas numbers and the node entries' records, and writes a glide as Find does: from = the centre drawn, centre = target = the point, glide start = the UI clock's now (UiApp's frame context, ui/UiApp). A node shows at view origin + middle + pivot - scaled + zoom * uiPosition (UI units). Static only: the hashes, sizes and the four probe functions resolve on clients 27054636 and 27063612 (26430625 has another layout: the canvas lookup does not resolve, so the feature is off there); the fixed offsets are Find's for the build it was ported to (27063612), and 27054636 qualifies because the page's code and its callees are the same instructions there (review-gel-skilltree). Nothing of it was run here. Proofs: native/services/skills/tests/canvas_sigdb_test.py.",
+  "comment": "kiln.skills.canvas (kiln-skills.dll, feature skills.canvas, lane gel-skilltree, 0.2.0-dev.32.14; Greeneye gap row 15): the game's own skill-tree page on the client: a copy of its view (zoom, centre, pivot, the view's size, middle and widget rectangle) and its nodes (id, type, uiPosition), and the game's own glide of the view. Every piece comes from GreeneyeDS' Find mod (find-enshrouded src/skills.cpp, MIT; 'build of 2026-12-01'): every way to the skill tree (the Skills page, the Skills tab of the tabbed menu and the backpack, Reskill) ends in its page function skills/TreePage(respec, ...), which Kiln links; before the page draws, Kiln finds the UI system behind a widget node of an empty layer of its own (skills/UiLayerBegin, ui/UiScopeOpen, skills/UiScopeClose, skills/UiLayerEnd: Find's probe), walks the system's hash-keyed state store for the tree block (its hash and size are the ones the page passes to ui/UiFrameState, captured here per build) and takes its canvas block (whose hash the page passes to the canvas maker; its size is inside the maker), copies the canvas numbers and the node entries' records, and writes a glide as Find does: from = the centre drawn, centre = target = the point, glide start = the UI clock's now (UiApp's frame context, ui/UiApp). A node shows at view origin + middle + pivot - scaled + zoom * uiPosition (UI units). Static only: the hashes, sizes and the four probe functions resolve on clients 27054636, 27063612 and 27093864 (26430625 has another layout: the canvas lookup does not resolve, so the feature is off there); the fixed offsets are Find's for the build it was ported to (27063612), and 27054636 and 27093864 qualify because the page's code and its callees are the same instructions there (review-gel-skilltree; 27093864: int3214). Nothing of it was run here. Proofs: native/services/skills/tests/canvas_sigdb_test.py.",
   "symbols": {
     "skills/TreePage": {
       "comment": "The skill tree's page function (Find: FUN_140cba6f0 in the build of 2026-11-04; 27054636 0xcd3130, 27063612 0xcd2fc0): every way to the tree ends in it. Two 32-bit arguments (respec, ...). Entry: mov rax, rsp; mov [rax+10h], edx; mov [rax+8], ecx; pushes; lea rbp.",
@@ -382,9 +382,59 @@
               "ui/node.rect": 276,
               "ui/scope.node": 8
             }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "skills/tree.hash_lo": 1779647525,
+              "skills/tree.hash_hi": 1671955884,
+              "skills/tree.state_size": 24072,
+              "skills/canvas.hash_lo": 1628105270,
+              "skills/canvas.hash_hi": 1396689836,
+              "skills/canvas.node_system": 72,
+              "skills/canvas.store_buckets": 472,
+              "skills/canvas.store_mask": 504,
+              "skills/canvas.entry_hash": 8,
+              "skills/canvas.entry_next": 16,
+              "skills/canvas.entry_record": 32,
+              "skills/canvas.record_hash": 56,
+              "skills/canvas.record_size": 72,
+              "skills/canvas.record_data": 96,
+              "skills/canvas.state_size": 584,
+              "skills/tree.canvas": 64,
+              "skills/tree.entries": 128,
+              "skills/tree.entry_size": 80,
+              "skills/tree.count": 20608,
+              "skills/tree.entry_node": 72,
+              "skills/node.id": 0,
+              "skills/node.type": 4,
+              "skills/node.position": 20,
+              "skills/canvas.glide_start": 8,
+              "skills/canvas.zoom": 16,
+              "skills/canvas.widget": 24,
+              "skills/canvas.centre": 32,
+              "skills/canvas.target": 48,
+              "skills/canvas.pivot": 392,
+              "skills/canvas.from": 424,
+              "skills/canvas.view_size": 448,
+              "skills/canvas.middle": 456,
+              "skills/canvas.scaled": 464,
+              "skills/canvas.app_time": 16,
+              "skills/canvas.time_now": 8,
+              "skills/canvas.probe_order": 22,
+              "skills/probe.layer_full": 1,
+              "skills/probe.layer_index": 4294967295,
+              "skills/probe.layer_flags": 0,
+              "skills/probe.text_len": 8,
+              "skills/probe.text_hash": 16,
+              "skills/probe.text_size": 24,
+              "ui/node.rect": 276,
+              "ui/scope.node": 8
+            }
           }
         ],
-        "runtime_requirement": "kiln.skills.canvas (canvas.cpp init) requires one of these client SHAs (qualified/skills.canvas) as well as the symbols and constants; canvas_sigdb_test.py checks the page's anchors, its two state lookups and their captures on each client exe, each build's measured constants, and that 26430625 stays off. 27063612 is the build Find's offsets are for; 27054636 (review-gel-skilltree, static): every constant resolves to the same value, and skills/TreePage, the probe's four functions, ui/UiFrameState, ui/UiStateIsNew and the page's direct callees are the same instructions on both (relocations aside; canvas_sigdb_test.py), as the page's call tree three calls deep is (176 functions). Not run in a game."
+        "runtime_requirement": "kiln.skills.canvas (canvas.cpp init) requires one of these client SHAs (qualified/skills.canvas) as well as the symbols and constants; canvas_sigdb_test.py checks the page's anchors, its two state lookups and their captures on each client exe, each build's measured constants, and that 26430625 stays off. 27063612 is the build Find's offsets are for; 27054636 (review-gel-skilltree, static): every constant resolves to the same value, and skills/TreePage, the probe's four functions, ui/UiFrameState, ui/UiStateIsNew and the page's direct callees are the same instructions on both (relocations aside; canvas_sigdb_test.py), as the page's call tree three calls deep is (176 functions). 27093864 (the December 3 hotfix client; int3214, static, coordinator decision): every constant resolves to 27063612's value, and the page's functions and the 60 functions they call are the same instructions as on 27063612 (relocations aside; canvas_sigdb_test.py check 6). Not run in a game."
       }
     }
   }

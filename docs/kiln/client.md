@@ -220,7 +220,7 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
   `time` (`.json`; patterns that differ on the client). The newest client build records are 27093864
   (`sigdb/builds/client/12360f80….json`, a static port from 27063612), 27063612
   (`sigdb/builds/client/20f1d447….json`) and 27054636 (`9dc2f50d….json`), all verified, with 400 features declared and
-  all 400 on (`skills.canvas` also needs a qualified build: 27054636 and 27063612). Since 0.2.0-dev.32.14
+  all 400 on (`skills.canvas` also needs a qualified build: all three are). Since 0.2.0-dev.32.14
   `ui.gemforge.sources`, `stations.stock_ui` and `net.client_guard` are on there (the guard ported to the newer create
   reader, [network](../re/network.md) "The guard on a Kiln client"), and the client no longer declares
   `net.disconnect`, the dedicated server's ([network](network.md#admission)). All

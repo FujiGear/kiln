@@ -6,19 +6,21 @@ gel-skilltree, 0.2.0-dev.32.14) on explicit read-only client exes; nothing is ru
     python3 -I native/services/skills/tests/canvas_sigdb_test.py [client.exe ...]
 
 Without arguments it takes KILN_CLIENT_EXE and the three measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries
-(26430625, 27054636, 27063612) when they exist; a missing exe is skipped, and with none the test is. Per exe:
+(26430625, 27054636, 27063612, 27093864) when they exist; a missing exe is skipped, and with none the test is. Per exe:
   1. every pattern of skills-canvas.json matches exactly once (the page's state lookups inside skills/TreePage);
-  2. on 27054636 and 27063612 the composed client set resolves skills.canvas, the tree lookup calls Kiln's own
+  2. on 27054636, 27063612 and 27093864 the composed client set resolves skills.canvas, the tree lookup calls Kiln's own
      ui/UiFrameState and ui/UiStateIsNew, and the captured hashes and sizes are the ones GreeneyeDS' Find has for the
      build of 2026-12-01 (find-enshrouded src/skills.cpp: tree 0x63a805ac6a134425 / 0x5e08, canvas 0x533fcbac610aea36);
-  3. 27054636 and 27063612 are the feature's qualification, each with its measured constants this exe's (the fixed ones
+  3. 27054636, 27063612 and 27093864 are the feature's qualification, each with its measured constants this exe's (the fixed ones
      the file's own values);
   4. on 26430625 (another layout: Find's notes give it other hashes and offsets) the canvas lookup does not resolve, so
      the feature is off there;
   5. with 27054636 and 27063612 both given (review-gel-skilltree: why 27054636 qualifies on static evidence alone): the
      feature's functions (skills/TreePage, the probe's four, ui/UiFrameState, ui/UiStateIsNew) and every function they
      call are the same instructions on both, byte for byte but for relocations (rel32 targets out of the function,
-     rip-relative displacements, image-relative table addresses that moved with their section or function).
+     rip-relative displacements, image-relative table addresses that moved with their section or function);
+  6. with 27063612 and 27093864 both given (int3214: why 27093864, the December 3 hotfix client, qualifies on static
+     evidence alone): the same comparison between those two.
 """
 import copy
 import hashlib
@@ -36,9 +38,11 @@ from sigdb_check import Resolver, parse  # noqa: E402
 BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77': 26430625,
          '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c': 27054636,
-         '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612}
+         '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612,
+         '12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33': 27093864}
 checks = 0
-SAME_CODE = (27054636, 27063612)  # the builds whose page code is compared (5.)
+SAME_CODE = ((27054636, 27063612), (27063612, 27093864))  # the builds whose page code is compared (5., 6.)
+QUALIFIED = (27054636, 27063612, 27093864)
 
 
 def check(ok, text):
@@ -165,7 +169,7 @@ def one(exe, parts, doc):
         if 'value' in d:
             check(c[name] == d['value'], f'{build}: {name} = {d["value"]:#x}')
     row = next((b for b in feat['qualification']['builds'] if b['exe_sha256'] == sha), None)
-    if build in (27054636, 27063612):
+    if build in QUALIFIED:
         check(row is not None and row['steam_build'] == build, f'{build}: skills.canvas is qualified for this build')
         check(set(row['constants']) == set(feat['constants']) and all(c[n] == v for n, v in row['constants'].items()),
               f'{build}: skills.canvas\'s measured constants are this exe\'s')
@@ -176,15 +180,15 @@ def one(exe, parts, doc):
 SEEN = {}
 
 
-def same_page_code(feat):
-    """5.: the feature's functions and their callees are the same code on 27054636 and 27063612."""
-    (a, fa), (b, fb) = SEEN[SAME_CODE[0]], SEEN[SAME_CODE[1]]
+def same_page_code(feat, pair):
+    """5. and 6.: the feature's functions and their callees are the same code on the pair's two builds."""
+    (a, fa), (b, fb) = SEEN[pair[0]], SEEN[pair[1]]
     bounds = (fn_bounds(a), fn_bounds(b))
     roots = [n for n in feat['symbols'] if not n.startswith('@') and n != 'ui/UiApp']
     pairs, n = [], 0
     for name in roots:
         why, calls = same_code(a, fa[name]['rva'], b, fb[name]['rva'], bounds)
-        check(why is None, f'{name} is the same code on {SAME_CODE[0]} and {SAME_CODE[1]} ({why or "relocations aside"})')
+        check(why is None, f'{name} is the same code on {pair[0]} and {pair[1]} ({why or "relocations aside"})')
         pairs += [(name, x, y) for x, y in calls]
     seen = set()
     for name, x, y in pairs:
@@ -203,7 +207,7 @@ def main(argv):
     if not exes:
         if os.environ.get('KILN_CLIENT_EXE'):
             exes.append(os.environ['KILN_CLIENT_EXE'])
-        for b in ('client-26430625', 'client-27054636', 'client-27063612'):
+        for b in ('client-26430625', 'client-27054636', 'client-27063612', 'client-27093864'):
             p = BIN / b / 'enshrouded.exe'
             if p.is_file():
                 exes.append(str(p))
@@ -219,8 +223,9 @@ def main(argv):
             doc[k].update(copy.deepcopy(d.get(k, {})))
     for exe in exes:
         one(exe, parts, doc)
-    if all(b in SEEN for b in SAME_CODE):
-        same_page_code(parts['skills-canvas.json']['features']['skills.canvas'])
+    for pair in SAME_CODE:
+        if all(b in SEEN for b in pair):
+            same_page_code(parts['skills-canvas.json']['features']['skills.canvas'], pair)
     print(f'skills canvas sigdb: {checks} checks passed')
     return 0
 

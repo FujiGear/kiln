@@ -56,7 +56,7 @@ Both ways need `"side": "both"`, `"clients": "mod"`. Comments allowed, trailing 
   `FindNodes(text)`), highlights nodes by id, ids or display name for the calling mod (`Highlight(..., SkillTreeHighlightStyle)`:
   colour, `Ring`/`Disc`/`Square`, pulse, `Duration`; `Unhighlight`, `ClearHighlights`), and glides the view with the game's
   own glide (`CenterOn(id | name | canvas point)`, `PanBy(pixels)`). Ask `SkillTreeCanvas.Available` (row `skills.canvas`,
-  `SkillTreeCanvas.Capability`) first: on only for client builds 27054636 and 27063612; `View` and `Nodes` throw
+  `SkillTreeCanvas.Capability`) first: on only for client builds 27054636, 27063612 and 27093864; `View` and `Nodes` throw
   `KilnUnavailableException` when it is off. Every call that acts returns `SkillTreeCanvasResult` (`Ok`, `Refusal`: `NotOpen`,
   `UnknownNode`, `Unavailable`, `NotOnClient`, `InvalidArgument`; `Reason`) and never throws for the game's state; a name matches a
   node's `DisplayName` exactly (case ignored) and can be many nodes. Highlights are drawn by Kiln over the page, end with their
