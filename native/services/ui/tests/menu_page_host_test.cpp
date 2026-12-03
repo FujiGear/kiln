@@ -62,8 +62,9 @@ static bool fake_credits() {
     ++g_credits_calls;
     return g_credits_result;
 }
-// UiPlaySound(ctx, &sound) and the UiApp global it reads: ctx -> config (+0xc8) -> sound (+0x124f0)
-alignas(16) static uint8_t g_config[0x12600];
+// UiPlaySound(ctx, &sound) and the UiApp global it reads: ctx -> config (+0xc8) -> sound (+0x12b18 on clients 27054636
+// and 27063612: 8 bytes off a 16-byte boundary, which an aligned 16-byte load faults on; +0x124f0 on 26430625)
+alignas(16) static uint8_t g_config[0x12c00];
 alignas(16) static uint8_t g_ctx[0x100];
 static uintptr_t g_ui_app = 0;  // the global: holds the context pointer
 static uint64_t g_sound_seen = 0;
@@ -102,7 +103,7 @@ static void sigdb_26430625() {
     g_constants = {{"ui/pregame.page", 0x24c},   {"ui/pregame.page_credits", 6}, {"ui/pregame.page_main_menu", 3},
                    {"ui/pregame.main_menu", 8},  {"ui/sys.frame_arg", 0x10},     {"ui/sys.canvas_w", 0x30},
                    {"ui/sys.canvas_h", 0x34},    {"ui/sys.viewport", 0x38},      {"ui/sys.px_per_unit", 0x48},
-                   {"ui/ui.config", 0xc8},       {"ui/cfg.sound_entry_cancel", 0x124f0},
+                   {"ui/ui.config", 0xc8},       {"ui/cfg.sound_entry_cancel", 0x12b18},
                    {"ui/sys.popups", 0x120},     {"ui/popups.error", 0x550}};
 }
 
@@ -166,7 +167,7 @@ int main() {
     *reinterpret_cast<uintptr_t*>(g_ctx + 0xc8) = reinterpret_cast<uintptr_t>(g_config);
     g_ui_app = reinterpret_cast<uintptr_t>(g_ctx);
     const uint64_t marker = 0x5eed5eedull;
-    std::memcpy(g_config + 0x124f0, &marker, 8);
+    std::memcpy(g_config + 0x12b18, &marker, 8);
 
     // ---- feature missing (another build): no hook, the MODS entry and the keys keep today's behaviour ----
     g_features.clear();

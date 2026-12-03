@@ -174,7 +174,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/key_name
 # the window procedure chain (another mod subclassing the game window after Kiln): fake window functions
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/chain_host" "$here/wndproc_chain_test.cpp" -o "$out/wndproc_chain_test"
 "$out/wndproc_chain_test"
-g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+# (UBSan errors stop it: a misaligned read of the game's config, as the cancel sound's was until 0.2.0-dev.32.12, fails)
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/menu_page_host_test.cpp" -o "$out/menu_page_host_test"
 # the game's popup panels over its UI, for Ui.Inventory's marks (popups.cpp, GitHub issue 117): a fake builder, frame and
 # node, the error popup byte; and the sigdb definitions' anchors on the client exe when it is installed (read only)
