@@ -543,12 +543,17 @@ typedef struct KilnKnowledgeShareStatus {
     uint32_t queue_limit;        /* the operations a step may hold in all: the queue's capacity less a margin of 1/64
                                     (2016 of 2048, the limit shared-progression mods keep to) */
     uint32_t guarded_ids;        /* ids experience_guard holds, all players and mods together */
-    uint32_t reserved;
+    uint8_t quest_guard;         /* since kf-quest-xp (0.2.0-dev.32.13): experience_guard also withholds the XP
+                                    trigger_quest_rewards pays for a guarded quest entry id (quests.quest_rewards, its
+                                    hooks in and not faulted); 0 in a status of size 216 from before */
+    uint8_t reserved8[3];
     uint64_t experience_dropped; /* XP entries taken out by NO_EXPERIENCE grants and catch-ups since the start */
     uint64_t experience_withheld; /* XP entries experience_guard took out since the start */
     uint64_t catch_up_grants;    /* grants applied by catch-ups since the start */
     char reason[160];            /* why a part is off, "" when all is on */
-} KilnKnowledgeShareStatus;      /* 216 bytes */
+    uint64_t quest_experience_withheld; /* since kf-quest-xp: XP experience_guard kept from quest rewards since the start
+                                           (the amounts; size 224) */
+} KilnKnowledgeShareStatus;      /* 224 bytes (216 before kf-quest-xp, 0.2.0-dev.32.13) */
 
 typedef struct KilnKnowledgeApi {
     KilnServiceHeader header; /* { sizeof(KilnKnowledgeApi), KILN_KNOWLEDGE_VERSION } */
@@ -661,8 +666,12 @@ typedef struct KilnKnowledgeApi {
      *   finishes first; grants applied before stay); NOT_FOUND when it is final or unknown.
      * experience_guard: replaces the ids this owner withholds XP for, for one player (count 0: none). From then on the XP
      *   entry the game's per-player knowledge apply queues for one of these ids for that player is taken back out before
-     *   the game pays it, whatever made the change (the player's own play, the game's triggers, a Kiln grant). Only the
-     *   knowledge's own experienceGainId: quest rewards and other XP are not touched. The ids of every owner count; they
+     *   the game pays it, whatever made the change (the player's own play, the game's triggers, a Kiln grant). With
+     *   share_status.quest_guard (kf-quest-xp) a guarded id that is a journal quest's entry id (its "rewarded" mark) also
+     *   keeps the XP trigger_quest_rewards pays for that quest: the mark is set, nothing is paid or announced, and
+     *   kiln.progression posts KILN_PROG_EVENT_EXPERIENCE_WITHHELD with the amounts. Other XP is not touched. UNAVAILABLE
+     *   without quest_guard when an id is a quest's entry id (or the journal is not read yet), as its reward would still
+     *   be paid (capability quests.quest_reward_guard). The ids of every owner count; they
      *   are dropped when the player leaves, the world stops or that owner unloads. Catch-ups are cancelled on owner
      *   unload too; catchup_start and experience_guard refuse revoked owners (REVOKED) or missing owner cleanup
      *   (UNAVAILABLE). Tick thread. INVALID_ARGUMENT: player 0 or above 64, count above 65536, ids

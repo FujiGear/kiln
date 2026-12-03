@@ -34,6 +34,47 @@ public sealed unsafe class KnowledgeShareTests
         return KnowledgeNative.Ok;
     }
 
+    private static uint _shareSize;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareStatusOf(KnowledgeNative.ShareStatus* st)
+    {
+        var size = Math.Min(st->Size, _shareSize);   // as the native side answers: at most its own size
+        var full = new KnowledgeNative.ShareStatus { Guard = 1, QuestGuard = 1, QuestExperienceWithheld = 750 };
+        Buffer.MemoryCopy(&full, st, size, size);
+        st->Size = size;
+        return KnowledgeNative.Ok;
+    }
+
+    [Fact]
+    public void The_quest_reward_part_of_the_share_status_needs_its_size()
+    {
+        var field = typeof(KnowledgeNative).GetField("_table", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var saved = field.GetValue(null);
+        var t = (KnowledgeNative.ShareTable*)NativeMemory.AllocZeroed((nuint)sizeof(KnowledgeNative.ShareTable));
+        try
+        {
+            t->V29.V1.Header.Size = (uint)sizeof(KnowledgeNative.ShareTable);
+            t->ShareStatusFn = &ShareStatusOf;
+            field.SetValue(null, Pointer.Box(t, typeof(KnowledgeNative.Table*)));
+            _shareSize = 224;
+            var s = Knowledge.ShareStatus!;
+            Assert.True(s.ExperienceGuard && s.QuestRewardGuard);
+            Assert.Equal(750ul, s.QuestExperienceWithheld);
+            Assert.Contains("quest rewards on", s.ToString());
+            _shareSize = 216;   // a kiln.knowledge from before kf-quest-xp: its byte 40 was reserved
+            s = Knowledge.ShareStatus!;
+            Assert.True(s.ExperienceGuard);
+            Assert.False(s.QuestRewardGuard);
+            Assert.Equal(0ul, s.QuestExperienceWithheld);
+        }
+        finally
+        {
+            field.SetValue(null, saved);
+            NativeMemory.Free(t);
+        }
+    }
+
     [Fact]
     public void The_layouts_match_kiln_knowledge_h()
     {
@@ -44,7 +85,11 @@ public sealed unsafe class KnowledgeShareTests
         Assert.Equal(48, (int)((byte*)&r.Step - (byte*)&r));
         Assert.Equal(32, sizeof(KnowledgeNative.CatchUpRequest));
         Assert.Equal(200, sizeof(KnowledgeNative.CatchUpStatus));
-        Assert.Equal(216, sizeof(KnowledgeNative.ShareStatus));
+        Assert.Equal(224, sizeof(KnowledgeNative.ShareStatus));   // 216 before kf-quest-xp
+        KnowledgeNative.ShareStatus ss = default;
+        Assert.Equal(28, (int)((byte*)&ss.QuestGuard - (byte*)&ss));
+        Assert.Equal(32, (int)((byte*)&ss.ExperienceDropped - (byte*)&ss));
+        Assert.Equal(216, (int)((byte*)&ss.QuestExperienceWithheld - (byte*)&ss));
         Assert.Equal(320, sizeof(KnowledgeNative.ShareTable));
         KnowledgeNative.ShareTable t = default;
         Assert.Equal(264, (int)((byte*)&t.ShareStatusFn - (byte*)&t));

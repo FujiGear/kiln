@@ -114,6 +114,10 @@ Kiln.KnowledgeShareStatus.PlayerObjects.get -> int
 Kiln.KnowledgeShareStatus.PlayerObjects.init -> void
 Kiln.KnowledgeShareStatus.QueueLimit.get -> int
 Kiln.KnowledgeShareStatus.QueueLimit.init -> void
+Kiln.KnowledgeShareStatus.QuestExperienceWithheld.get -> ulong
+Kiln.KnowledgeShareStatus.QuestExperienceWithheld.init -> void
+Kiln.KnowledgeShareStatus.QuestRewardGuard.get -> bool
+Kiln.KnowledgeShareStatus.QuestRewardGuard.init -> void
 Kiln.KnowledgeShareStatus.Reason.get -> string!
 Kiln.KnowledgeShareStatus.Reason.init -> void
 Kiln.KnowledgeShareStatus.RunningCatchUps.get -> int

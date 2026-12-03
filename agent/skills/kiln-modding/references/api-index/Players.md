@@ -235,8 +235,10 @@ enum: VanityHead, VanityUpperBody, VanityArms, VanityLowerBody, VanityFeet, Armo
 - `Amount { get; } -> uint` — The XP the game announced.
 - `Entity { get; } -> EntityId` — The player's entity.
 - `Player { get; } -> Player?` — The player (null if they left in the meantime).
+- `QuestEntryId { get; } -> uint` — The journal quest this XP rewards: its entry id (`JournalQuest.EntryId`, the knowledge id the game marks as...
 - `Source { get; } -> ExperienceSource` — What it was for, as the game says (the label the HUD shows).
 - `Step { get; } -> ulong` — The server-world step it was seen in.
+- `Withheld { get; } -> bool` — True: a quest reward `KnowledgeScope.WithholdExperience` kept from being paid (its...
 
 ## PlayerGlideEvent — A player started or stopped gliding.
 - `Duration { get; } -> TimeSpan` — How long the glide lasted (wall time); zero at the start.

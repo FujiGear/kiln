@@ -179,6 +179,7 @@
     "quests.npc": true,
     "quests.npc_pages": true,
     "quests.objects": true,
+    "quests.quest_rewards": true,
     "repl.filter": true,
     "repl.loopback": true,
     "repl.messages.server": true,
@@ -673,6 +674,8 @@
     "quests/NpcRegistryVersion": "0x93ef10",
     "quests/ProgramEntity": "0x65b870",
     "quests/QueryEval": "0xa2d5f0",
+    "quests/QuestReward": "0x1bbbb0",
+    "quests/QuestRewardPaid": "0x1bbd05",
     "quests/StaticPlayerFind": "0x99fdb0",
     "quests/StaticWorldFind": "0x99fee0",
     "repl/AckProcess": "0x677080",
@@ -1538,6 +1541,8 @@
     "quests/npcreg.npcs": "0x20",
     "quests/npcreg.state": "0x98",
     "quests/npcreg.version": "0x90",
+    "quests/qreward.amount": "0x8",
+    "quests/qreward.stride": "0xc",
     "quests/queue.capacity": "0x800",
     "quests/queue.count": "0x8",
     "quests/queue.entries": "0xc",
@@ -3087,6 +3092,24 @@
       },
       "features": {
         "survivors.assignment.layout": "static"
+      }
+    },
+    "dev32-kf-quest-xp": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@quests/QuestReward.call": "static",
+        "@quests/QuestReward.xp": "static",
+        "quests/QuestReward": "static",
+        "quests/QuestRewardPaid": "static"
+      },
+      "constants": {
+        "quests/qreward.amount": "static",
+        "quests/qreward.stride": "static"
+      },
+      "features": {
+        "quests.quest_rewards": "static"
       }
     },
     "dev32-knowledge-share": {
