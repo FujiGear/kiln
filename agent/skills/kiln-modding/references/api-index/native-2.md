@@ -337,7 +337,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_loot.h `KilnLootApi.status` @24 `0.2.35`
 
 ## services/kiln_map.h — service `kiln.map`
-### KilnMapApi — 72 bytes
+### KilnMapApi — 80 bytes
 - kiln_map.h `KilnMapApi.view` @8 `0.2.33` — The view of the last completed UI frame (out->size set first).
 - kiln_map.h `KilnMapApi.state` @16 `0.2.39` — v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- The screen...
 - kiln_map.h `KilnMapApi.request` @24 `0.2.39` — Asks for 'req' (above).
@@ -346,6 +346,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.fog_reveal` @48 `upcoming` — Reveals the disc 'req' names on the explored map: the player's progress, saved with the character (above).
 - kiln_map.h `KilnMapApi.fog_range` @56 `upcoming` — Scales the discovery range the game paints round the local player at each step by 'scale' (in...
 - kiln_map.h `KilnMapApi.zoom_steps` @64 `upcoming` — The map's zoom steps (above): 'scales' in the order the zoom goes, from the widest view (the smallest...
+- kiln_map.h `KilnMapApi.invalidate_markers` @72 `upcoming` — v3 optional tail (since 0.2.0-dev.32.13): header.size must cover this member.
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
 ### KilnMarkersApi — 144 bytes

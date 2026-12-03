@@ -31,7 +31,55 @@
       "comment": "replicate_map_markers_for_ui's hidden-marker test (26430625 0x316290, 27054636 0x319760, 27063612 0x319760): rax = the marker's visibility component; none: je markers/replicate.no_state to the entry's fill (the game's own path for a marker without visibility, which shows it); else cmp byte [rax], 0 (Hidden) and je past the marker. kiln.markers' mid at the first instruction (mov rax, [rsp + 0x58]: 5 bytes, no branch into it) sends a marker on the no-visibility path while a Show rule is set; the entry then takes the visibility byte 0 (Hidden) at the fill's own visibility copy, and kiln.markers keeps only the rows of the shown types. Worst Map's patch site 1 NOPs the second je instead.",
       "find": [
         {
-          "pattern": "48 8B 44 24 58 48 85 C0 74 {markers/replicate.no_state:d8} 80 38 00 0F 84 ?? ?? 00 00 48 8B 44 24 50"
+          "pattern": "48 8B 44 24 58 48 85 C0 74 {markers/replicate.no_state:d8} 80 38 {markers/visibility.hidden:d8} 0F 84 ?? ?? 00 00 48 8B 44 24 50"
+        }
+      ]
+    },
+    "ui/MapRebuildMarkers": {
+      "comment": "Worst Map RebuildPinListsHook / kCanonicalRebuildPinListsPrologue and fnRebuildPinListsTail. The same function entry on clients 26430625 (0xda4770), 27054636 (0xdbdc70), 27063612 (0xdbdb60). Its argument is the live map state; no pointer is kept across frames.",
+      "find": [
+        {
+          "pattern": "40 55 41 54 41 55 48 8D 6C 24 F0 48 81 EC 10 01 00 00 48 8B 05 ?? ?? ?? ?? 4C 8B E9 48 8B 90 D0 00 00 00 48 8B 02 48 85 C0 75 05 45 33 E4 EB 04"
+        }
+      ]
+    },
+    "@map/MarkerCacheDirty": {
+      "comment": "The rebuild itself sets and tests its dirty byte. Setting this byte before the original makes it rebuild even at an unchanged list count. Worst Map RefreshMapMarkers uses this same byte. Both offsets must agree; the set value is captured, not compiled into Kiln.",
+      "find": [
+        {
+          "pattern": "41 C6 85 {map/cache.dirty:d32} {map/cache.dirty_value:d8} 49 8D 8C 24 ?? ?? ?? ?? 41 80 BD {map/cache.dirty:d32} 00",
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 512
+          }
+        }
+      ]
+    },
+    "@markers/VisibilityHint": {
+      "comment": "Worst Map fnDrawPinTail: the game tests the entry visibility against Hint. Same unique tail on the three qualified clients; the visibility field votes with the existing entry layout.",
+      "find": [
+        {
+          "pattern": "48 8B 7A 08 4C 8B F2 4C 8B 7A 10 4C 8B E9 44 0F 29 B4 24 B0 02 00 00 44 0F 29 BC 24 A0 02 00 00 80 7F {markers/entry.visibility:d8} {markers/visibility.hint:d8}"
+        }
+      ]
+    },
+    "@markers/VisibilityVisible": {
+      "comment": "The replicate default entry visibility (Visible) at the same writes already guarded by @markers/Entry. Worst Map names the same enum in GameShowsMarker / MarkerNotDiscovered.",
+      "find": [
+        {
+          "pattern": "89 46 {markers/entry.tag:d8} 0F 10 07 0F 11 46 {markers/entry.position:d8} F2 0F 10 4F 10 F2 0F 11 4E {markers/entry.z:d8} C6 46 {markers/entry.visibility:d8} {markers/visibility.visible:d8} 4C 8B 54 24"
+        }
+      ]
+    },
+    "@markers/VisibilityCompleted": {
+      "comment": "Worst Map DrawWorldMapMarkerIconHook / fnDrawWorldMapMarkerIconTail names markers/MapIconDraw. The game reads the entry visibility as Completed at 26430625 0xd7ad10, 27054636 0xd94170, 27063612 0xd94060. Capture both the field (voting with the entry and Hint probes) and the game byte, not a fixed ordinal.",
+      "find": [
+        {
+          "pattern": "F3 44 0F 10 44 24 28 41 80 7E {markers/entry.visibility:d8} {markers/visibility.completed:d8} 4C 8B B4 24 78 02 00 00 0F 85",
+          "scope": {
+            "symbol": "markers/MapIconDraw",
+            "size": 4096
+          }
         }
       ]
     }
@@ -53,6 +101,24 @@
       "min_votes": 1
     },
     "markers/replicate.no_state": {
+      "min_votes": 1
+    },
+    "map/cache.dirty": {
+      "min_votes": 2
+    },
+    "map/cache.dirty_value": {
+      "min_votes": 1
+    },
+    "markers/visibility.hidden": {
+      "min_votes": 1
+    },
+    "markers/visibility.hint": {
+      "min_votes": 1
+    },
+    "markers/visibility.visible": {
+      "min_votes": 1
+    },
+    "markers/visibility.completed": {
       "min_votes": 1
     }
   },
@@ -171,6 +237,99 @@
           }
         ],
         "runtime_requirement": "kiln.markers' Show rules for hidden game markers (surfaces.cpp: a mid at the replicate's hidden test) require one of these client SHAs and the measured branch; map_native_sigdb_test.py checks the window (whole instructions, no branch into it) and the redirect target on each build."
+      }
+    },
+    "map.markers.refresh": {
+      "symbols": [
+        "ui/MapRebuildMarkers",
+        "@map/MarkerCacheDirty"
+      ],
+      "constants": [
+        "map/cache.dirty",
+        "map/cache.dirty_value"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "map/cache.dirty": 49588,
+              "map/cache.dirty_value": 1
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "map/cache.dirty": 49588,
+              "map/cache.dirty_value": 1
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "map/cache.dirty": 49588,
+              "map/cache.dirty_value": 1
+            }
+          }
+        ],
+        "runtime_requirement": "Only on these measured clients, behind map.view. kiln.map hooks the live map rebuild argument on its UI thread; an invalidation writes only its named dirty byte before the original and never keeps a map-state pointer. Missing names or a failed guarded write turn this feature off with a reason."
+      }
+    },
+    "markers.game_visibility": {
+      "symbols": [
+        "markers/ReplicateHiddenTest",
+        "@markers/VisibilityHint",
+        "@markers/VisibilityVisible",
+        "markers/MapIconDraw",
+        "@markers/VisibilityCompleted"
+      ],
+      "constants": [
+        "markers/visibility.hidden",
+        "markers/visibility.hint",
+        "markers/visibility.visible",
+        "markers/visibility.completed"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "markers/visibility.hidden": 0,
+              "markers/visibility.hint": 1,
+              "markers/visibility.visible": 2,
+              "markers/visibility.completed": 3
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "markers/visibility.hidden": 0,
+              "markers/visibility.hint": 1,
+              "markers/visibility.visible": 2,
+              "markers/visibility.completed": 3
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "markers/visibility.hidden": 0,
+              "markers/visibility.hint": 1,
+              "markers/visibility.visible": 2,
+              "markers/visibility.completed": 3
+            }
+          }
+        ],
+        "runtime_requirement": "kiln-markers translates in both directions between its public visibility protocol and these per-build game bytes. Missing, duplicate or unknown values refuse the game-row feature before any row is written; there is never an ordinal fallback."
       }
     }
   }

@@ -750,8 +750,30 @@ running client was used.
   visibility Hidden (0); after the step kiln-markers keeps only the Show types' hidden rows and gives them the rule's
   visibility. The game's other uses of the visibility (the compass, the world labels, the other lists) are not touched.
 
+### Shared marker-layer invalidation and visibility (review-gel-native-map) **[dis] [host]**
+
+Worst Map supplies the reference (`RefreshMapMarkers`, `RebuildPinListsHook`, the canonical rebuild prologue and its
+unique tail, `fnDrawPinTail`, `GameShowsMarker`): no additional REA or runtime client was used. The rebuild entry is
+`0xda4770` / `0xdbdc70` / `0xdbdb60` on clients 26430625 / 27054636 / 27063612. Its own dirty-byte set and test agree on
+`map/cache.dirty` (all three: `0xc1b4`); `map/cache.dirty_value` is captured from its set (1). Setting that byte on the
+live argument before the original makes it rebuild even at an unchanged list count. Kiln uses this one-byte mechanism,
+not a kept map pointer or Worst Map's additional map-state reset. `map.markers.refresh` qualifies both names per build.
+
+The optional `KilnMapApi.invalidate_markers` tail (since 0.2.0-dev.32.13) queries readiness or requests a revision. Every
+map drawn in a pending UI frame receives the named byte; the revision is consumed only after a rebuild was reached.
+kiln-markers requests this after a changed rule presentation, including restoration after clear/unload; unchanged looks
+are not invalidated every step. A missing/unqualified name, failed hook or guarded write fault refuses rule writes and
+is visible in `markers.game_rules` / `map.markers.refresh`. The read-only rows have an independent guard.
+
+`markers.game_visibility` qualifies named game bytes in public-ordinal order. Hidden is captured at the replicate's
+skip test, Hint at Worst Map's pin tail, Visible at the replicate's entry default, and Completed at the reference's
+marker-icon draw reader. All four are captured from each executable and pinned in its measured-build record. `GameVisibility` translates both writes and snapshots; an unresolved,
+duplicate or unknown byte refuses before any write. A host build with deliberately different game bytes covers both
+directions. Source-row and presentation caches clear on a new client world or UI object, and mark/drop versus check/set
+share the same owner mutex. No game enum number or refresh offset is compiled into this runtime path.
+
 ### Not proven without a game client
-That a reveal's tiles upload and draw at once and save with the character as the game's own discover's do; how a
+That the invalidation updates every open-map icon and tooltip on the next frame, and a reveal's tiles upload and draw at once and save with the character as the game's own discover's do; how a
 scaled range looks while walking; that the zoom window's slide feels like the game's own step at the ends; that a hidden
 marker Shown as Hint or Visible draws and tooltips as the game's own markers of that visibility; the list's 1024-entry
 room with every hidden marker listed.

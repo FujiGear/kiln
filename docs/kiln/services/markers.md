@@ -283,7 +283,9 @@ nothing is drawn partly.
 | `markers.send` | server markers and the built-in receiver's link |
 | `markers.map_text` | the game's own map tooltip shows a marker's `Text` (`MarkerMapLabel.NativeTooltip`): `markers.map` and the game build's tooltip check (sigdb `markers.map_tooltip_text`); `WrongSide` on a dedicated server, which sends such markers through `markers.send` |
 | `markers.map_color` | a custom-pin map icon takes the nearest of the game's 8 pin colours to `Rgba` ([Map colours](#map-colours)): `markers.map` and the game build's pin colour check (sigdb `markers.map_pin_color`); never refuses (off: white pins); `WrongSide` on a dedicated server |
-| `markers.game_rows` | since 0.2.0-dev.32.13: rules on the game's own map markers and their rows (`Kiln.Map`'s `MapGameMarkers`, [map.md](map.md#the-games-own-markers-mapgamemarkers)): `markers.client_map` and the step link; `WrongSide` on a dedicated server |
+| `markers.game_rows` | since 0.2.0-dev.32.13: the game's own map rows with per-build visibility translation (`Kiln.Map`'s `MapGameMarkers`, [map.md](map.md#the-games-own-markers-mapgamemarkers)): `markers.client_map` and the step link; `WrongSide` on a dedicated server |
+| `markers.game_rules` | since 0.2.0-dev.32.13: nonempty `MapGameMarkers.SetRules`, guarded by `RulesAvailable` / `RulesUnavailableReason`; needs the shared `map.markers.refresh` bridge and atomic owner retirement, else Retype/Hide/Show refuse |
+| `markers.game_visibility` | since 0.2.0-dev.32.13: qualified per-build `Hidden`/`Hint`/`Visible`/`Completed` translation, never public ordinals written into game memory |
 | `markers.game_hidden` | since 0.2.0-dev.32.13: `MapGameMarkerRule.Show` lists the game's hidden markers (sigdb's measured builds; kiln-markers reports it off where it cannot use it) |
 
 ## What it cannot do (v1)

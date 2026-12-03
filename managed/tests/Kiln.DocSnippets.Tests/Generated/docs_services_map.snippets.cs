@@ -164,7 +164,7 @@ namespace DocSnippets.docs_services_map_8
         public async Task Run()
         {
 #line 341 "docs/kiln/services/map.md"
-if (!MapGameMarkers.Available) return;   // markers.game_rows: MapGameMarkers.UnavailableReason says why
+if (!MapGameMarkers.RulesAvailable) return; // MapGameMarkers.RulesUnavailableReason says why (also guards the rows)
 var rules = MapGameMarkers.SetRules(
     MapGameMarkerRule.Hide(chestType),                              // types of the game's icon catalog (Markers.Icons)
     MapGameMarkerRule.Retype(wellType, shrineType),

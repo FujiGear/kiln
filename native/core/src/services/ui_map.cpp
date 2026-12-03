@@ -963,7 +963,9 @@ void hk_map_frame(void* sys10, void* p2) {
     MapCollect c;
     c.sys10 = reinterpret_cast<uintptr_t>(sys10);
     t_map = &c;
+    map_native_frame_begin();
     g_map_frame_next(sys10, p2);
+    map_native_frame_end();
     t_map = nullptr;
     publish_map(c, reinterpret_cast<uintptr_t>(sys10));
     control_after_frame(c);
@@ -1211,7 +1213,8 @@ KilnResult KILN_CALL map_request(KilnOwner owner, const KilnMapRequest* req, Kil
 }
 
 const KilnMapApi g_map_api = {{sizeof(KilnMapApi), KILN_MAP_VERSION}, &map_view, &map_state, &map_request,
-                               &map_fog, &map_fog_read, &map_fog_reveal, &map_fog_range, &map_zoom_steps};
+                               &map_fog, &map_fog_read, &map_fog_reveal, &map_fog_range, &map_zoom_steps,
+                               &map_invalidate_markers};
 
 }  // namespace
 

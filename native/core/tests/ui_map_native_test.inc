@@ -295,11 +295,68 @@ void zoom_steps() {
     CHECK(g.view[ctl::zl.step_count] == 4, "a retired owner's steps go");
 }
 
+using CacheFn = void (*)(void*);
+using CacheApiFn = KilnResult(KILN_CALL*)(uint32_t);
+CacheFn cache_link = nullptr;
+std::vector<uint8_t> cache_screens[2] = {std::vector<uint8_t>(128), std::vector<uint8_t>(128)};
+int cache_refreshed = 0;
+void cache_game(void* p) {
+    auto* screen = static_cast<uint8_t*>(p);
+    if (screen[32] == 7) ++cache_refreshed;
+    screen[32] = 0;
+}
+void cache_frame(void*, void*) {
+    for (auto& screen : cache_screens) cache_link(screen.data());
+}
+void cache_invalidation() {
+    const auto* t = map_table();
+    const size_t at = offsetof(KilnMapApi, zoom_steps) + sizeof(void*);
+    CHECK(t->header.size >= at + sizeof(void*), "the map exposes a shared marker-cache invalidation bridge");
+    if (t->header.size < at + sizeof(void*)) return;
+    const auto ask = *reinterpret_cast<const CacheApiFn*>(reinterpret_cast<const uint8_t*>(t) + at);
+    ctl::reset(); measured();
+    fake::rows.insert("map.markers.refresh");
+    fake::symbols["ui/MapRebuildMarkers"] = 0xa000;
+    fake::constants["map/cache.dirty"] = 32;
+    fake::constants["map/cache.dirty_value"] = 7; // deliberately not the game's byte
+    CHECK(ask(1) == KILN_ERR_UNAVAILABLE, "cache refresh waits until its UI-thread hook is installed");
+    ctl::ready();
+    for (auto& r : fake::raws) {
+        if (r.target == 0xa000) {
+            *r.original = reinterpret_cast<void*>(&cache_game);
+            cache_link = reinterpret_cast<CacheFn>(r.fn);
+        }
+        if (r.target == 0x1000) *r.original = reinterpret_cast<void*>(&cache_frame);
+    }
+    CHECK(cache_link && ask(0) == KILN_OK, "the qualified cache refresh hook is ready");
+    if (!cache_link) return;
+    FakeGame g;
+    cache_refreshed = 0;
+    frame_hook()(g.sys10(), nullptr);
+    CHECK(cache_refreshed == 0, "a status query does not invalidate a layer");
+    CHECK(ask(1) == KILN_OK && ask(1) == KILN_OK, "marker changes request a refresh without reaching game memory");
+    frame_hook()(g.sys10(), nullptr);
+    CHECK(cache_refreshed == 2, "one frame refreshes each drawn map's dirty byte by sigdb names");
+    frame_hook()(g.sys10(), nullptr);
+    CHECK(cache_refreshed == 2, "an unchanged presentation does not rebuild the map every frame");
+    const auto write = env().write;
+    env().write = [](uintptr_t, const void*, size_t) { return false; };
+    ask(1);
+    frame_hook()(g.sys10(), nullptr);
+    CHECK(ask(0) == KILN_ERR_UNAVAILABLE &&
+              std::find(fake::rows_off.begin(), fake::rows_off.end(), "map.markers.refresh") != fake::rows_off.end(),
+          "a cache write fault refuses more invalidations and lowers its capability row");
+    env().write = write;
+    ctl::reset(); measured();
+    CHECK(ask(1) == KILN_ERR_UNAVAILABLE, "a missing cache feature refuses instead of guessing a layout");
+}
+
 void run() {
     install();
     fog_read_and_reveal();
     reveal_boundaries();
     owner_retirement_is_atomic();
     zoom_steps();
+    cache_invalidation();
 }
 }  // namespace nat

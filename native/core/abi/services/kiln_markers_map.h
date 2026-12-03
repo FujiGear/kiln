@@ -21,7 +21,9 @@
  * is saved and nothing changes in the world: retiring the owner or an empty list gives the game's own rows back at the
  * next step. The compass, the world labels and the game's other lists (labels, special) are not changed.
  *   - Capability rows: markers.game_rows (rules and the snapshot: the map list's guards, markers.client_map, and the
- *     end of each client step, markers.client_map_steps) and markers.game_hidden (SHOW: a mid at the replicate's
+ *     end of each client step, markers.client_map_steps, and markers.game_visibility's named per-build translation),
+ *     markers.game_rules (writes: also needs kiln.map's shared map.markers.refresh and owner retirement), and
+ *     markers.game_hidden (SHOW: a mid at the replicate's
  *     hidden test sends a hidden marker down the game's own path for a marker without visibility while a SHOW rule is
  *     set; the sigdb feature with its measured-build qualification). Without markers.game_hidden, SHOW rules are taken
  *     and kept but show nothing (the game never lists the hidden rows).
@@ -55,7 +57,8 @@ typedef struct KilnMarkerMapRow {
 /* KilnMarkerGameRule.action */
 enum { KILN_MARKER_GAME_HIDE = 1u, KILN_MARKER_GAME_SHOW = 2u, KILN_MARKER_GAME_RETYPE = 3u };
 
-/* The game's visibility byte of a map entry (keen's MapMarkerVisibility) */
+/* Kiln's stable public visibility protocol. Translated to/from the running build's game byte using the qualified
+ * markers/visibility.* sigdb constants (markers.game_visibility), never written as a raw ordinal. */
 enum {
     KILN_MARKER_GAME_HIDDEN = 0u,
     KILN_MARKER_GAME_HINT = 1u,
@@ -82,7 +85,7 @@ typedef struct KilnMarkerGameRow {
     uint32_t size;       /* the caller sets rows[0].size to its stride (>= sizeof v2); written rows keep it */
     uint32_t type;       /* the type the game wrote */
     uint32_t shown_type; /* the type it is drawn as (type unless RETYPED; 0 when REMOVED) */
-    uint32_t visibility; /* the game's visibility byte (KILN_MARKER_GAME_*) */
+    uint32_t visibility; /* public KILN_MARKER_GAME_* visibility, translated from the game's original byte */
     uint32_t flags;      /* KILN_MARKER_GAME_ROW_* */
     uint32_t loca_id;    /* the marker's loca id (the game's key for its name; 0 none) */
     KilnVec3 position;   /* metres */
@@ -96,8 +99,11 @@ typedef struct KilnMarkersMapApi {
     /* Replaces `owner`'s rules with `rules` (count 0: none). INVALID_ARGUMENT: owner 0, rules null with count > 0,
      * count above KILN_MARKERS_MAP_RULES_MAX, a rule's size too small, an unknown action, type 0, a RETYPE to 0 or a
      * SHOW visibility outside HINT..COMPLETED, two rules for one type. NOT_FOUND: a RETYPE to a type the loaded icon
-     * catalog does not have. UNAVAILABLE: a dedicated server or markers.game_rows off. REVOKED: a retired owner. Any
-     * thread; they apply from the next client step. */
+     * catalog does not have. UNAVAILABLE: a dedicated server, or nonempty rules without markers.game_rows and
+     * markers.game_rules (qualified visibility translation, owner retirement and map.markers.refresh). The capability
+     * rows say why: Retype, Hide and Show all need the cache refresh and never guess a missing build's values. Empty
+     * rules may always clear a live client's owner, even after a feature went off. REVOKED: a retired owner (checked
+     * atomically with publication against mark/drop). Any thread; they apply from the next client step. */
     KilnResult(KILN_CALL* set_game_rules)(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t count);
     /* The game's rows of the normal map list at the last client step, as the game wrote them, with what the rules did
      * (flags, shown_type). Results as rows(): rows[0].size the stride (>= sizeof KilnMarkerGameRow), *count the rows

@@ -205,6 +205,9 @@ bool map_installed();         // the hooks are in (the tick ran the installer an
 uint32_t map_zoom_room();     // map.zoom's room for scales now, 0 off
 void map_native_plan();       // plan_map, after the control's plan
 void map_native_hook();       // install_map, after the control's mids
+void map_native_frame_begin(); // GameUiFrame: the marker-cache revision this frame must show
+void map_native_frame_end();   // only a frame that reached the cache rebuild consumes the revision
+KilnResult KILN_CALL map_invalidate_markers(uint32_t request);
 void map_native_tick(bool installed);  // every post-frame UI tick after the install (the main thread)
 void map_native_draw(uintptr_t view, const MapZoomFields& f);  // MapCanvasDraw after the game drew the map
 void map_native_owner_retired(KilnOwner owner);

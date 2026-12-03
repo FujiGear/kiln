@@ -41,14 +41,17 @@ using namespace mapnative;
 constexpr const char* kFogRow = "map.fog";
 constexpr const char* kRevealRow = "map.fog.reveal";
 constexpr const char* kZoomStepsRow = "map.zoom";
+constexpr const char* kMarkerRefreshRow = "map.markers.refresh";
 // kiln-game-value: not a game value: Kiln's link order (the innermost link, next to the game's code)
 constexpr int32_t kDiscoverPriority = -1000;
 
 using DiscoverFn = void (*)(void* fow, const float* xz, float range);
 
 struct FogPlan {
-    bool read = false, reveal = false, zoom = false;
-    std::string why_read, why_reveal, why_zoom;
+    bool read = false, reveal = false, zoom = false, marker_refresh = false;
+    std::string why_read, why_reveal, why_zoom, why_refresh;
+    uintptr_t marker_rebuild = 0;
+    int64_t cache_dirty = 0, cache_dirty_value = 0;
     uintptr_t discover = 0;
     int64_t tiles = 0, depth = 0, texels = 0, edge_shift = 0, tile_shift = 0;
     float texel = 0;  // metres a texel (1 / the game's texels per metre)
@@ -99,6 +102,40 @@ bool g_window_desc = true;           // the view's order of the list (the game's
 std::vector<float> g_game_steps;     // the game's own steps the view held when the window took it
 
 KilnMapFog g_fog_latest{};  // nmu: the last UI tick's
+
+// Shared map/markers invalidation (Worst Map RefreshMapMarkers / RebuildPinListsHook). The live map-state argument
+// reaches this hook only on the game's UI thread. No game pointer is remembered: every map drawn in a pending frame
+// gets the build's dirty byte before the original's own cache test, even if its list count has not changed.
+using MarkerRebuildFn = void (*)(void*);
+MarkerRebuildFn g_marker_rebuild_next = nullptr;
+std::atomic<bool> g_marker_refresh_on{false};
+std::atomic<uint64_t> g_marker_revision{0};
+uint64_t g_marker_applied = 0; // UI thread only
+struct MarkerFrame { uint64_t revision = 0; bool active = false, pending = false, seen = false; };
+thread_local MarkerFrame t_marker_frame;
+
+void hk_marker_rebuild(void* state) {
+    if (t_marker_frame.active && t_marker_frame.pending && g_marker_refresh_on.load()) {
+        int64_t offset = 0;
+        uint8_t value = 0;
+        {
+            std::lock_guard lk(nmu());
+            offset = g_plan.cache_dirty;
+            value = static_cast<uint8_t>(g_plan.cache_dirty_value);
+        }
+        if (state && env().write && env().write(reinterpret_cast<uintptr_t>(state) + static_cast<uintptr_t>(offset),
+                                               &value, sizeof value)) {
+            t_marker_frame.seen = true;
+        } else {
+            g_marker_refresh_on = false;
+            const char* why = "map.markers.refresh: writing the live map's dirty byte faulted";
+            { std::lock_guard lk(nmu()); g_plan.why_refresh = why; }
+            if (env().row_off) env().row_off(kMarkerRefreshRow, why);
+            logf(KILN_LOG_ERROR, "kiln.map: %s; marker rule changes are refused", why);
+        }
+    }
+    g_marker_rebuild_next(state);
+}
 
 void reveal_end_locked(const Reveal& q, uint32_t status, uint32_t why, const char* text) {
     RevealEnd e{};
@@ -282,6 +319,20 @@ void map_native_plan() {
             p.reveal = true;
     }
     if (feature(kZoomStepsRow, &p.why_zoom)) p.zoom = true;
+    if (feature(kMarkerRefreshRow, &p.why_refresh)) {
+        if (!sig_symbol("ui/MapRebuildMarkers", &p.marker_rebuild) ||
+            !sig_constant("map/cache.dirty", &p.cache_dirty) || p.cache_dirty < 0 || p.cache_dirty > 0x100000 ||
+            !sig_constant("map/cache.dirty_value", &p.cache_dirty_value) || p.cache_dirty_value <= 0 || p.cache_dirty_value > 255)
+            p.why_refresh = "map.markers.refresh: the live map's dirty field/value did not resolve on this build";
+        else if (!env().write || !env().hook_raw)
+            p.why_refresh = "map.markers.refresh: this core cannot guard the dirty-byte write or link the rebuild";
+        else
+            p.marker_refresh = true;
+    }
+    if (!p.marker_refresh && env().row_available && env().row_available(kMarkerRefreshRow)) {
+        if (env().row_off) env().row_off(kMarkerRefreshRow, p.why_refresh.c_str());
+        logf(KILN_LOG_WARN, "kiln.map: %s; marker rule changes are refused", p.why_refresh.c_str());
+    }
     std::lock_guard lk(nmu());
     g_plan = p;
     g_read_on = p.read;
@@ -292,6 +343,18 @@ void map_native_hook() {
     {
         std::lock_guard lk(nmu());
         p = g_plan;
+    }
+    if (p.marker_refresh) {
+        const KilnResult refresh_rc = env().hook_raw(p.marker_rebuild, "map.markers.refresh/MapRebuildMarkers", 0,
+            reinterpret_cast<void*>(&hk_marker_rebuild), reinterpret_cast<void**>(&g_marker_rebuild_next));
+        if (refresh_rc == KILN_OK && g_marker_rebuild_next) {
+            g_marker_refresh_on = true;
+        } else {
+            const char* why = "map.markers.refresh: linking the map's marker-layer rebuild failed";
+            { std::lock_guard lk(nmu()); g_plan.why_refresh = why; }
+            if (env().row_off) env().row_off(kMarkerRefreshRow, why);
+            logf(KILN_LOG_ERROR, "kiln.map: %s; marker rule changes are refused", why);
+        }
     }
     if (!p.reveal) return;
     const KilnResult rc = env().hook_raw(p.discover, "map.fog/FogDiscover", kDiscoverPriority,
@@ -304,6 +367,31 @@ void map_native_hook() {
     std::lock_guard lk(nmu());
     g_plan.why_reveal = "map.fog.reveal: linking the game's discover failed";
     logf(KILN_LOG_ERROR, "kiln.map: linking the game's discover failed (%d): no reveals, no discovery range", rc);
+}
+
+void map_native_frame_begin() {
+    t_marker_frame = MarkerFrame{};
+    t_marker_frame.active = true;
+    t_marker_frame.revision = g_marker_revision.load();
+    t_marker_frame.pending = t_marker_frame.revision != g_marker_applied;
+}
+
+void map_native_frame_end() {
+    if (t_marker_frame.pending && t_marker_frame.seen && g_marker_refresh_on.load())
+        g_marker_applied = t_marker_frame.revision;
+    t_marker_frame = MarkerFrame{};
+}
+
+KilnResult KILN_CALL map_invalidate_markers(uint32_t request) {
+    if (request > 1) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        if (!env().client_side || !env().client_side() || !map_native_ensure() || !map_installed() ||
+            !g_marker_refresh_on.load()) return KILN_ERR_UNAVAILABLE;
+        if (request) ++g_marker_revision;
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
 }
 
 // kiln.ui's post-frame UI tick (the main thread): the explored map's header for fog(), the reveals that ended or waited
@@ -463,6 +551,11 @@ void map_native_reset_for_tests() {
     g_window_gen = 0;
     g_game_steps.clear();
     g_fog_latest = KilnMapFog{};
+    g_marker_rebuild_next = nullptr;
+    g_marker_refresh_on = false;
+    g_marker_revision = 0;
+    g_marker_applied = 0;
+    t_marker_frame = MarkerFrame{};
 }
 
 // ---- the table's v3 functions (ui_map.cpp's g_map_api) ----

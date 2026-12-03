@@ -338,7 +338,7 @@ draw a type with another type's icon, or draw the markers the game hides because
 filter a player sees (a legend with switches) is a mod's; Kiln gives the mechanism.
 
 ```csharp
-if (!MapGameMarkers.Available) return;   // markers.game_rows: MapGameMarkers.UnavailableReason says why
+if (!MapGameMarkers.RulesAvailable) return; // MapGameMarkers.RulesUnavailableReason says why (also guards the rows)
 var rules = MapGameMarkers.SetRules(
     MapGameMarkerRule.Hide(chestType),                              // types of the game's icon catalog (Markers.Icons)
     MapGameMarkerRule.Retype(wellType, shrineType),
@@ -353,6 +353,28 @@ foreach (var m in MapGameMarkers.Current) Log.Info($"{m.DisplayName} at {m.Posit
   the catalog does not have is an `ArgumentException`); `Show` draws the type's hidden markers with the look it names
   (`Hint`, `Visible`, `Completed`). Rules match the type the game wrote, never a type a rule gave. For a type with rules
   of several mods, the newest mod's rule wins.
+- **Availability and refusal.** `MapGameMarkers.Available` / `UnavailableReason` describe the read-only rows.
+  `RulesAvailable` / `RulesUnavailableReason` also require `markers.game_rules`: the owner-retirement callback and
+  kiln.map's per-build `map.markers.refresh` hook must be ready. A nonempty `SetRules` throws
+  `KilnUnavailableException("markers.game_rules")` if that bridge is absent, unqualified, still waiting for its first UI
+  tick, or faulted. This includes `Retype`, `Hide` and `Show`; no operation guesses a refresh offset. Clearing and a
+  handle's disposal can still drop earlier rules when refresh went off. A new/unknown build refuses until its names and
+  qualification are supplied, without disabling the independent read-only rows.
+- **The cached icon layer.** The game caches a slot's type, even while its position is live. When the rules change the
+  presentation (including a new type at an unchanged count, another kept order, or the last rule going), kiln-markers
+  asks kiln.map to invalidate it. The next UI frame writes only the build's named dirty byte on each live map-state
+  argument, before the game's original rebuild. Requests coalesce; an unchanged presentation does not force a rebuild
+  every frame. No map pointer is kept across frames or worlds. Guided by Worst Map's `RefreshMapMarkers` and
+  `RebuildPinListsHook` (GreeneyeDS, MIT).
+- **Visibility translation.** `MapGameMarkerVisibility` is a stable Kiln protocol, not raw game bytes. The
+  `markers.game_visibility` feature supplies named per-build `Hidden`, `Hint`, `Visible` and `Completed` bytes. Kiln
+  translates both a `Show` write and `Current`'s visibility. Missing/duplicate translation values or an unknown live
+  byte refuse the feature before any row is written; there is no ordinal fallback.
+- **Ownership and threads.** Retiring an owner atomically marks it and drops its rules against a late setter. Native
+  fog range, zoom and reveal publication likewise checks retirement under its state lock: a stale earlier alive check
+  cannot reinstall a setting or queue a reveal after unload. The managed range, zoom and marker-rule handles serialize
+  their native update, newest-handle publication and disposal, so an old handle on another thread cannot clear a newer
+  setting. Remembered source rows are cleared on a new world or UI object.
 - **Nothing is saved and nothing changes in the world.** The game fills its map list again at every step; after each
   client step kiln-markers applies the rules to the game's rows, before its own (Kiln.Markers') rows go in. When the
   rules go, the game's own markers are back at the next step. The compass, the world labels and the game's other marker
@@ -368,9 +390,14 @@ foreach (var m in MapGameMarkers.Current) Log.Info($"{m.DisplayName} at {m.Posit
   marker, else its type's name: never null or empty) and `TypeDisplayName`. Kept while a mod has rules or read them
   within 2 seconds: the first read starts it and may be empty.
 - **Builds.** `markers.game_rows` needs kiln-markers' map list guards and its step link (`markers.client_map`,
-  `markers.client_map_steps`); `markers.game_hidden` is a sigdb feature measured statically on clients 26430625,
+  `markers.client_map_steps`) and `markers.game_visibility`; writes also need `markers.game_rules` and
+  `map.markers.refresh`. These features and `markers.game_hidden` are measured statically on clients 26430625,
   27054636 and 27063612. The game's side: [docs/re/map.md](../../re/map.md), "Hidden markers". **Not seen in a game
   yet.**
+
+The current record for client 26430625 still has its pre-existing `markers.client_map` guard unresolved, so game-row
+reads and rules refuse there even though the new visibility and refresh names resolve. Both newer clients resolve the
+base list guard. Kiln does not guess the missing older-build list piece to advertise rule support.
 
 ## Threads
 
@@ -406,7 +433,10 @@ foreach (var m in MapGameMarkers.Current) Log.Info($"{m.DisplayName} at {m.Posit
 | `map.zoom` | sigdb | `Map.CenterOn`'s zoom step, `Map.State.ZoomStep` and `Map.SetZoomSteps`: the map's zoom fields (the same builds) |
 | `map.fog` | sigdb | `MapFog.Read`, `MapFog.Grid`: the explored map read (the same builds) |
 | `map.fog.reveal` | sigdb | `MapFog.Reveal`, `MapFog.ScaleDiscoveryRange`: Kiln's link on the game's discover (the same builds) |
-| `markers.game_rows` | kiln-markers | `MapGameMarkers`: rules on the game's rows of the map list and their snapshot; wrong side on a server |
+| `markers.game_rows` | kiln-markers | `MapGameMarkers.Current`, `Available`: the game rows with per-build visibility translation; wrong side on a server |
+| `markers.game_rules` | kiln-markers | `MapGameMarkers.SetRules`, `RulesAvailable`: writes also require shared cache invalidation and owner retirement |
+| `markers.game_visibility` | sigdb, kiln-markers | named per-build visibility translation, in both directions; missing/unknown bytes refuse |
+| `map.markers.refresh` | sigdb, core | shared native `kiln.map` invalidation: the live map's named dirty byte before its rebuild (the same three builds) |
 | `markers.game_hidden` | sigdb, kiln-markers | `MapGameMarkerRule.Show`'s hidden markers (the same builds; kiln-markers reports it off where it cannot use it) |
 
 A missing symbol turns `map.view` off with the reason, and Kiln.Map's rows follow; the game's own map works as without

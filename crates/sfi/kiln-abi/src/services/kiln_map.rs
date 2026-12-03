@@ -177,4 +177,5 @@ pub struct KilnMapApi {
     pub fog_reveal: Option<unsafe extern "C" fn(KilnOwner, *const KilnMapReveal, KilnMapDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
     pub fog_range: Option<unsafe extern "C" fn(KilnOwner, f32) -> KilnResult>,
     pub zoom_steps: Option<unsafe extern "C" fn(KilnOwner, *const f32, u32) -> KilnResult>,
+    pub invalidate_markers: Option<unsafe extern "C" fn(u32) -> KilnResult>,
 }

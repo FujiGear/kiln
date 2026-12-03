@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1650,
-    "constants": 1593,
-    "features": 382
+    "symbols": 1655,
+    "constants": 1599,
+    "features": 384
   },
   "features": {
     "abilities.attributes": true,
@@ -182,6 +182,7 @@
     "map.close": true,
     "map.fog": true,
     "map.fog.reveal": true,
+    "map.markers.refresh": true,
     "map.open": true,
     "map.tabs": true,
     "map.view": true,
@@ -192,6 +193,7 @@
     "markers.client_map": true,
     "markers.client_map_steps": true,
     "markers.game_hidden": true,
+    "markers.game_visibility": true,
     "markers.map_pin_color": true,
     "markers.map_tooltip_text": true,
     "markers.personal_pins": true,
@@ -1388,6 +1390,7 @@
     "ui/MainMenuSettingsB": "0xc38b18",
     "ui/MapCanvasDraw": "0xd959f0",
     "ui/MapCenteringOpen": "0xc3bc1f",
+    "ui/MapRebuildMarkers": "0xdbdb60",
     "ui/MapViewFocus": "0xdaaa30",
     "ui/NativeTextDraw": "0xb2b6f0",
     "ui/NativeTextLine": "0xb23c60",
@@ -2058,6 +2061,8 @@
     "locks/paid.left": "0x58",
     "locks/paid.result": "0x50",
     "locks/paid.tx": "0x1f0",
+    "map/cache.dirty": "0xc1b4",
+    "map/cache.dirty_value": "0x1",
     "map/centering.scope": "0x60",
     "map/fog.depth": "0x4",
     "map/fog.edge_shift": "0x5",
@@ -2104,6 +2109,10 @@
     "markers/replicate.no_state": "0x9",
     "markers/special.capacity_offset": "0x3ea058",
     "markers/special.count": "0x3ea050",
+    "markers/visibility.completed": "0x3",
+    "markers/visibility.hidden": "0x0",
+    "markers/visibility.hint": "0x1",
+    "markers/visibility.visible": "0x2",
     "models/chain2.directMaxStepNs": "0x1f78a40",
     "models/cloth.maxColliderParticles": "0x20",
     "models/cloth.maxStepNs": "0x5f5e100",
@@ -5864,21 +5873,34 @@
       "symbols": {
         "@map/FogDiscover.head": "static",
         "@map/FogDiscover.tile": "static",
+        "@map/MarkerCacheDirty": "static",
+        "@markers/VisibilityCompleted": "static",
+        "@markers/VisibilityHint": "static",
+        "@markers/VisibilityVisible": "static",
         "map/FogTexelScale": "static",
-        "markers/ReplicateHiddenTest": "static"
+        "markers/ReplicateHiddenTest": "static",
+        "ui/MapRebuildMarkers": "static"
       },
       "constants": {
+        "map/cache.dirty": "static",
+        "map/cache.dirty_value": "static",
         "map/fog.depth": "static",
         "map/fog.edge_shift": "static",
         "map/fog.texels": "static",
         "map/fog.tile_shift": "static",
         "map/fog.tiles": "static",
-        "markers/replicate.no_state": "static"
+        "markers/replicate.no_state": "static",
+        "markers/visibility.completed": "static",
+        "markers/visibility.hidden": "static",
+        "markers/visibility.hint": "static",
+        "markers/visibility.visible": "static"
       },
       "features": {
         "map.fog": "static",
         "map.fog.reveal": "static",
-        "markers.game_hidden": "static"
+        "map.markers.refresh": "static",
+        "markers.game_hidden": "static",
+        "markers.game_visibility": "static"
       }
     },
     "map-view": {

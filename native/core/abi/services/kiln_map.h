@@ -310,6 +310,14 @@ typedef struct KilnMapApi {
      * map. INVALID_ARGUMENT: owner 0, count 1 or above KILN_MAP_ZOOM_STEPS_MAX, scales null with count > 0, a scale not
      * finite or <= 0, scales not rising. UNAVAILABLE: a server or map.zoom off. REVOKED: a retired owner. Any thread. */
     KilnResult(KILN_CALL* zoom_steps)(KilnOwner owner, const float* scales, uint32_t count);
+
+    /* v3 optional tail (since 0.2.0-dev.32.13): header.size must cover this member. Shared map/markers cache
+     * invalidation, guided by Worst Map (GreeneyeDS, MIT). request 0: query readiness, 1: request a rebuild of every
+     * map drawn in the next UI frame. Requests coalesce; no game pointer or memory is reached by this call. The UI
+     * hook writes the qualified build's named dirty byte on the live map-state argument before the original rebuild.
+     * Any thread. INVALID_ARGUMENT: request > 1. UNAVAILABLE: server, map.view or map.markers.refresh unavailable,
+     * its UI hook still pending, or a guarded write faulted (the capability row and kiln.log say why). */
+    KilnResult(KILN_CALL* invalidate_markers)(uint32_t request);
 } KilnMapApi;
 
 #ifdef __cplusplus
@@ -320,7 +328,8 @@ static_assert(offsetof(KilnMapView, map_x) == 40 && offsetof(KilnMapView, world_
               "KilnMapView v1 layout");
 static_assert(offsetof(KilnMapApi, view) == 8, "KilnMapApi v1 layout");
 static_assert(offsetof(KilnMapApi, state) == 16 && offsetof(KilnMapApi, request) == 24, "KilnMapApi v2 layout");
-static_assert(sizeof(KilnMapApi) == 72 && offsetof(KilnMapApi, fog) == 32 && offsetof(KilnMapApi, fog_read) == 40 &&
+static_assert(sizeof(KilnMapApi) == 80 && offsetof(KilnMapApi, invalidate_markers) == 72 &&
+                  offsetof(KilnMapApi, fog) == 32 && offsetof(KilnMapApi, fog_read) == 40 &&
                   offsetof(KilnMapApi, fog_reveal) == 48 && offsetof(KilnMapApi, fog_range) == 56 &&
                   offsetof(KilnMapApi, zoom_steps) == 64,
               "KilnMapApi v3 layout");

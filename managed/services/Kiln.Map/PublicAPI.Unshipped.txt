@@ -139,6 +139,8 @@ static Kiln.MapGameMarkers.Available.get -> bool
 static Kiln.MapGameMarkers.CanShowHidden.get -> bool
 static Kiln.MapGameMarkers.ClearRules() -> void
 static Kiln.MapGameMarkers.Current.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapGameMarker!>!
+static Kiln.MapGameMarkers.RulesAvailable.get -> bool
+static Kiln.MapGameMarkers.RulesUnavailableReason.get -> string!
 static Kiln.MapGameMarkers.SetRules(params Kiln.MapGameMarkerRule![]! rules) -> System.IDisposable!
 static Kiln.MapGameMarkers.SetRules(System.Collections.Generic.IEnumerable<Kiln.MapGameMarkerRule!>! rules) -> System.IDisposable!
 static Kiln.MapGameMarkers.UnavailableReason.get -> string!

@@ -56,6 +56,8 @@ public sealed class MapFogTests : MapTestBase
     {
         Assert.Equal(32, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.ReadFog)));
         Assert.Equal(64, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.ZoomSteps)));
+        Assert.Equal(72, MapNative.V3Size); // an older v3 without the optional bridge still serves fog and zoom
+        Assert.Equal(72, (int)Marshal.OffsetOf<MapNative.Table>(nameof(MapNative.Table.InvalidateMarkers)));
         Assert.Equal(208, sizeof(MapNative.Fog));
         Assert.Equal(16, (int)Marshal.OffsetOf<MapNative.Fog>(nameof(MapNative.Fog.TexelMetres)));
         Assert.Equal(24, (int)Marshal.OffsetOf<MapNative.Fog>(nameof(MapNative.Fog.Width)));
@@ -218,9 +220,39 @@ public sealed class MapFogTests : MapTestBase
     }
 
     [Fact]
+    public void MissingInvalidationRefusesRulesWithoutDisablingReadOnlyRows()
+    {
+        var rulesOn = false;
+        var rowsOn = true;
+        MapGameMarkerCalls.CapOverride = cap => cap switch
+        {
+            "markers.game_rows" => (rowsOn, "markers.game_visibility is missing on this build"),
+            "markers.game_rules" => (rulesOn, "map.markers.refresh did not resolve on this build"),
+            _ => (true, ""),
+        };
+        var calls = 0;
+        MapGameMarkerCalls.SetOverride = (_, _) => { calls++; return MapNative.Ok; };
+        Assert.True(MapGameMarkers.Available);
+        Assert.False(MapGameMarkers.RulesAvailable);
+        Assert.False(MapGameMarkers.CanShowHidden);
+        Assert.Contains("map.markers.refresh", MapGameMarkers.RulesUnavailableReason);
+        var refused = Assert.Throws<KilnUnavailableException>(() =>
+            MapGameMarkers.SetRules(MapGameMarkerRule.Retype(new MarkerIcon(10), new MarkerIcon(11))));
+        Assert.Equal("markers.game_rules", refused.Capability);
+        Assert.Equal(0, calls);
+        MapGameMarkers.ClearRules(); // clearing remains safe without an invalidation hook
+        Assert.Equal(1, calls);
+        rulesOn = true;
+        Assert.True(MapGameMarkers.RulesAvailable && MapGameMarkers.CanShowHidden);
+        rowsOn = false;
+        Assert.False(MapGameMarkers.Available || MapGameMarkers.RulesAvailable);
+        Assert.Contains("markers.game_visibility", MapGameMarkers.RulesUnavailableReason);
+    }
+
+    [Fact]
     public void GameMarkerRulesGoToKilnMarkersAndRowsComeBackNamed()
     {
-        var caps = new Dictionary<string, bool> { ["markers.game_rows"] = true, ["markers.game_hidden"] = false };
+        var caps = new Dictionary<string, bool> { ["markers.game_rows"] = true, ["markers.game_rules"] = true, ["markers.game_hidden"] = false };
         MapGameMarkerCalls.CapOverride = n => (caps[n], caps[n] ? "" : $"{n} is off");
         var sent = new List<MapNative.GameRule[]>();
         var rc = MapNative.Ok;

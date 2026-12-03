@@ -29,6 +29,7 @@
 
 #include "kiln_hook.hpp"
 #include "services/kiln_hooks.h"
+#include "services/kiln_map.h"
 #include "services/kiln_render.h"
 #include "services/kiln_ui.h"
 
@@ -58,6 +59,8 @@ KilnStr str(const char* s) { return KilnStr{s, std::strlen(s)}; }
 // ---- the native map ---------------------------------------------------------------------------------------------------
 
 MapLayout g_layout;
+void reset_game_rows(); // a new client world or UI object must not reuse remembered original rows
+void update_game_rules_row();
 bool g_map_guards = false;        // markers.client_map resolved and its layout is the measured one
 std::string g_map_static_off;     // why not (the row's text)
 uint32_t g_map_static_reason = KILN_CAP_REASON_SYMBOL_MISSING;
@@ -227,6 +230,7 @@ void latch_map(const char* why) {
     g_map_latch_reason = why;
     logf(KILN_LOG_WARN, "markers: %s: native map icons are off until the game restarts", why);
     update_map_row();
+    update_game_rules_row();
 }
 
 struct AppendCall {
@@ -266,6 +270,7 @@ uint8_t* ui_data(uint64_t epoch) {
         g_ui_epoch = epoch;
         g_ui = ui;
         g_appended = Appended{};
+        reset_game_rows();
     }
     return reinterpret_cast<uint8_t*>(g_ui);
 }
@@ -481,6 +486,7 @@ bool steps_setup() {
 // visibility byte (Hidden 0) and the rules here keep only the SHOW types' rows. docs/re/map.md "Hidden markers".
 
 constexpr char kGameRows[] = "markers.game_rows";
+constexpr char kGameRules[] = "markers.game_rules";
 // the sigdb feature's row: kiln-markers reports it unavailable too where it cannot use it (an unmeasured build, a
 // missing step link): the registry shows the worst report, so Kiln.Map's CanShowHidden reads the row alone
 constexpr char kGameHidden[] = "markers.game_hidden";
@@ -489,19 +495,29 @@ constexpr char kGameHidden[] = "markers.game_hidden";
 constexpr uintptr_t kHiddenJeEnd = 10;
 // kiln-game-value: not a game value: Kiln's own bound in milliseconds (a game_rows() reader keeps the snapshot alive)
 constexpr uint64_t kSnapshotKeepMs = 2000;
-bool g_game_on = false;    // markers.game_rows: the list's guards and the step link hold
-uint32_t g_game_tag = 0;   // markers/entry.tag: the entry's loca id (0: not read)
+std::atomic<bool> g_game_on{false}; // markers.game_rows: measured list, step link and visibility translation
+uint32_t g_game_tag = 0;             // markers/entry.tag, resolved (never a guessed offset)
+GameVisibility g_game_visibility;   // qualified per-build bytes in public-ordinal order
 std::atomic<uint64_t> g_game_asked_ms{0};
 uint64_t g_game_step = 0;
-std::vector<uint8_t> g_game_after;  // the game's rows as the rules left them (with a RETYPE: an unchanged list is skipped)
-std::vector<GameRowInfo> g_game_info;
+GameRowPass g_game_pass;
+bool g_had_game_rules = false;      // one more pass after the last rule goes, so the cached looks are restored
+const KilnMapApi* g_map_cache = nullptr;
+std::atomic<bool> g_game_rules_on{false};
+bool g_game_retirement = false;
+int g_game_rules_reported = -1;
+std::string g_game_rules_text;
+
+void reset_game_rows() {
+    g_game_pass.clear();
+    g_had_game_rules = false;
+    game_snapshot().clear();
+}
 kiln::MidHook2 g_hidden_hook;
 bool g_hidden_ok = false;  // markers.game_hidden resolved and qualified for this build
 int g_hidden_state = 0;    // 0 not asked, 1 in, -1 refused (kiln.log says why)
 uintptr_t g_hidden_site = 0, g_hidden_to = 0;
 std::atomic<bool> g_show_on{false};
-std::mutex g_retired_mu;
-std::vector<KilnOwner> g_retired;  // owners kiln.hooks said are retiring (set_game_rules answers REVOKED)
 
 uint64_t steady_ms() {
     return static_cast<uint64_t>(
@@ -514,30 +530,72 @@ void on_hidden_test(KilnRegisters& r) {
 }
 
 void KILN_CALL game_owner_retiring(KilnOwner owner, void*) {
-    game_rules().drop(owner);
-    std::lock_guard lk(g_retired_mu);
-    g_retired.push_back(owner);
+    game_rules().drop(owner); // GameRules atomically marks retired and drops, under the same mutex as set
+}
+
+void update_game_rules_row() {
+    std::string why;
+    if (!g_game_on.load() || g_map_latched)
+        why = "needs markers.game_rows with its measured visibility translation and healthy map list";
+    else if (!g_game_retirement)
+        why = "kiln.hooks could not subscribe owner retirement: rules are refused instead of outliving a mod";
+    else if (!g_map_cache)
+        why = "needs kiln.map's shared marker-cache invalidation (map.markers.refresh, since 0.2.0-dev.32.13)";
+    else if (g_map_cache->invalidate_markers(0) != KILN_OK)
+        why = g.api->feature(str("map.markers.refresh"))
+            ? "map.markers.refresh: its UI-thread hook is not ready (or went off); try after a completed UI frame"
+            : "map.markers.refresh is unavailable on this build: Retype, Hide and Show rules are refused (kiln.log says why)";
+    const bool on = why.empty();
+    g_game_rules_on = on;
+    if (g_game_rules_reported == static_cast<int>(on) && g_game_rules_text == why) return;
+    g_game_rules_reported = on;
+    g_game_rules_text = why;
+    report(kGameRules, on ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+           on ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SERVICE_MISSING, why.c_str());
 }
 
 // surfaces_ready, after steps_setup: markers.game_rows' row, the hidden test's site, the owners' retirement.
 void game_setup(bool steps) {
-    if (!steps) {
-        report(kGameRows, KILN_CAP_UNAVAILABLE, g_map_guards ? KILN_CAP_REASON_SYMBOL_MISSING : g_map_static_reason,
-               g_map_guards ? "needs the end of each client step (markers.client_map_steps)"
-                            : "needs the native map list's guards (markers.client_map)");
+    auto unavailable = [&](const char* why) {
+        report(kGameRows, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, why);
         report(kGameHidden, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "needs markers.game_rows");
+        update_game_rules_row();
+    };
+    if (!steps) {
+        unavailable(g_map_guards ? "needs the end of each client step (markers.client_map_steps)"
+                                  : "needs the native map list's guards (markers.client_map)");
         return;
     }
     int64_t tag = 0;
-    if (constant("markers/entry.tag", &tag) && tag > 0 && tag + 4 <= static_cast<int64_t>(g_layout.entry_size))
-        g_game_tag = static_cast<uint32_t>(tag);
+    if (!constant("markers/entry.tag", &tag) || tag < 0 || tag + 4 > static_cast<int64_t>(g_layout.entry_size)) {
+        unavailable("markers/entry.tag did not resolve to a field of the measured entry");
+        return;
+    }
+    g_game_tag = static_cast<uint32_t>(tag);
+    const char* names[] = {"markers/visibility.hidden", "markers/visibility.hint", "markers/visibility.visible",
+                           "markers/visibility.completed"};
+    bool visibility = g.api->feature(str("qualified/markers.game_visibility"));
+    for (size_t i = 0; i < g_game_visibility.bytes.size() && visibility; ++i) {
+        int64_t value = -1;
+        visibility = constant(names[i], &value) && value >= 0 && value <= 255;
+        if (visibility) g_game_visibility.bytes[i] = static_cast<uint8_t>(value);
+    }
+    if (!visibility || !g_game_visibility.valid()) {
+        unavailable("markers.game_visibility: the per-build Hidden/Hint/Visible/Completed translation is missing or invalid");
+        return;
+    }
     const auto* hooks = static_cast<const KilnHooksApi*>(g.api->service(str(KILN_HOOKS_SERVICE), KILN_HOOKS_VERSION));
     KilnHandle h = 0;
-    if (hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof hooks->subscribe_owner_retiring &&
-        hooks->subscribe_owner_retiring)
-        hooks->subscribe_owner_retiring(g.owner, &game_owner_retiring, nullptr, &h);
+    g_game_retirement = hooks &&
+        hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof hooks->subscribe_owner_retiring &&
+        hooks->subscribe_owner_retiring && hooks->subscribe_owner_retiring(g.owner, &game_owner_retiring, nullptr, &h) == KILN_OK && h;
+    const auto* map = static_cast<const KilnMapApi*>(g.api->service(str(KILN_MAP_SERVICE), 1));
+    if (map && map->header.version >= 3 &&
+        map->header.size >= offsetof(KilnMapApi, invalidate_markers) + sizeof map->invalidate_markers && map->invalidate_markers)
+        g_map_cache = map;
     g_game_on = true;
     report(kGameRows, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    update_game_rules_row(); // plans the core's hook; rule writes wait for the first completed UI tick
     uintptr_t site = 0;
     int64_t skip = 0;
     g_hidden_ok = g.api->feature(str("qualified/markers.game_hidden")) &&
@@ -557,12 +615,14 @@ void game_setup(bool steps) {
 
 // step_end: whether the game's rows are wanted at this step (rules set, or a reader asked for the snapshot).
 bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot) {
-    if (!g_game_on || g_map_latched) {
+    update_game_rules_row();
+    if (!g_game_on.load() || g_map_latched) {
         g_show_on = false;
         return false;
     }
-    *rules = game_rules().get();
-    *snapshot = steady_ms() < g_game_asked_ms.load() + kSnapshotKeepMs;
+    static const auto none = std::make_shared<const RuleSet>();
+    *rules = g_game_rules_on.load() ? game_rules().get() : none;
+    *snapshot = !(*rules)->rules.empty() || steady_ms() < g_game_asked_ms.load() + kSnapshotKeepMs;
     if ((*rules)->show && g_hidden_ok && g_hidden_state == 0) {
         g_hidden_state = g_hidden_hook.install(g.api, g.owner, g_hidden_site, &on_hidden_test, "markers/ReplicateHiddenTest")
                              ? 1
@@ -576,7 +636,7 @@ bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot) {
             logf(KILN_LOG_INFO, "markers: the game's hidden map markers are listed while a SHOW rule is set (markers.game_hidden)");
     }
     g_show_on = (*rules)->show && g_hidden_state == 1;
-    return !(*rules)->rules.empty() || *snapshot;
+    return !(*rules)->rules.empty() || *snapshot || g_had_game_rules;
 }
 
 struct GameCall {
@@ -585,6 +645,7 @@ struct GameCall {
     bool snapshot;
     bool done;  // the list changed (or the snapshot was taken)
     ListState state;
+    bool changed = false, refused = false;
 };
 
 // The game's rows under game_step's fault guard (C++ objects live here, not in the guarded frame).
@@ -598,17 +659,15 @@ void game_apply(GameCall* c) {
     uint8_t* data = reinterpret_cast<uint8_t*>(at);
     const bool tail = tail_is_ours(c->ui, g_layout, g_appended, count);
     const uint64_t game = tail ? g_appended.base : count;
-    const size_t bytes = static_cast<size_t>(game) * g_layout.entry_size;
-    if (c->rules->retype && g_game_after.size() == bytes && std::memcmp(data, g_game_after.data(), bytes) == 0) return;
     uint64_t kept = 0;
-    const uint64_t total = apply_game_rules(data, game, count, g_layout, g_game_tag, *c->rules, &kept,
-                                            c->snapshot ? &g_game_info : nullptr);
+    const uint64_t total = g_game_pass.apply(data, game, count, g_layout, g_game_tag, *c->rules, g_game_visibility,
+                                            &kept, &c->changed);
+    if (total == kGameRowsRefused) { c->refused = true; return; }
     if (total != count) std::memcpy(h + 8, &total, 8);
-    if (tail) g_appended.base = kept;  // kiln.markers' rows moved down behind the kept ones
-    if (c->rules->retype)
-        g_game_after.assign(data, data + static_cast<size_t>(kept) * g_layout.entry_size);
-    else
-        g_game_after.clear();
+    if (tail) {
+        g_appended.base = kept; // own rows moved behind the kept game rows; restore may reclaim some of their room
+        g_appended.n = total - kept;
+    }
     c->done = true;
 }
 
@@ -625,7 +684,20 @@ void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot) {
     GameCall c{ui, &rules, snapshot, false, ListState::Ok};
     if (!guarded_game(&c)) return latch_map("changing the game's rows of the native map list faulted");
     if (c.state != ListState::Ok) return latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
-    if (c.done && snapshot) game_snapshot().publish(g_game_info, ++g_game_step);
+    if (c.refused) {
+        g_game_on = false;
+        g_show_on = false;
+        game_snapshot().clear();
+        report(kGameRows, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+               "markers.game_visibility: a live game byte is not in this build's translation; no rows were written");
+        update_game_rules_row();
+        return;
+    }
+    if (c.done && c.changed && (g_had_game_rules || !rules.rules.empty())) {
+        if (!g_map_cache || g_map_cache->invalidate_markers(1) != KILN_OK) update_game_rules_row();
+    }
+    g_had_game_rules = !rules.rules.empty();
+    if (c.done && snapshot) game_snapshot().publish(g_game_pass.info(), ++g_game_step);
 }
 
 // ---- the drawn surfaces: world labels and the compass strip (S6) -------------------------------------------------------
@@ -810,7 +882,7 @@ void post_frame(const std::vector<uint32_t>& world, const std::vector<uint32_t>&
 void surfaces_ready() {
     if (g.side != KILN_SIDE_CLIENT) {
         static const char kSide[] = "drawn and native map surfaces are a game client's; a server sends markers (markers.send)";
-        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameHidden}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
+        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, kGameHidden}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
         return;
     }
     g_render = static_cast<const KilnRenderApi*>(g.api->service(str(KILN_RENDER_SERVICE), 1));
@@ -850,8 +922,7 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
         g_ui = 0;
         g_ui_epoch = 0;
         map_hits().clear();
-        game_snapshot().clear();
-        g_game_after.clear();
+        reset_game_rows();
         // the frame callback draws nothing from here; the lease goes
         publish_frame(nullptr);
         g_drawn_at.clear();
@@ -865,6 +936,7 @@ void surfaces_client_post(std::vector<Note>* notes) {
     uint64_t epoch = 0;
     g.store->world_epoch(KILN_WORLD_CLIENT, &epoch);
     update_map_row();
+    update_game_rules_row();
     update_nameplates_row();
     g.store->snapshot_client(&g_rows);
     if (g_rows.empty() && !g_vis.size() && !g_appended.n) {
@@ -920,13 +992,16 @@ KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
     const KilnResult rc = check_game_rules(rules, count, &catalog_has, nullptr);
     if (rc != KILN_OK) return rc;
-    if (g.side != KILN_SIDE_CLIENT || !g_game_on) return KILN_ERR_UNAVAILABLE;
-    {
-        std::lock_guard lk(g_retired_mu);
-        if (std::find(g_retired.begin(), g_retired.end(), owner) != g_retired.end()) return KILN_ERR_REVOKED;
+    if (g.side != KILN_SIDE_CLIENT || (count && (!g_game_on.load() || !g_game_rules_on.load())))
+        return KILN_ERR_UNAVAILABLE;
+    if (count && (!g_map_cache || g_map_cache->invalidate_markers(0) != KILN_OK)) {
+        g_game_rules_on = false;
+        report(kGameRules, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+               "map.markers.refresh went off: nonempty rules, including Retype, are refused");
+        return KILN_ERR_UNAVAILABLE;
     }
-    game_rules().set(owner, rules, count);
-    return KILN_OK;
+    return game_rules().set(owner, rules, count); // retired check and publication share the retirement/drop mutex
+
 }
 
 KilnResult game_rows_copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step) {

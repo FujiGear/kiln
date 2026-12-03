@@ -41,6 +41,8 @@ internal static unsafe class MapNative
         public delegate* unmanaged[Cdecl]<ulong, Reveal*, delegate* unmanaged[Cdecl]<Result*, void*, void>, void*, ulong*, int> FogReveal;
         public delegate* unmanaged[Cdecl]<ulong, float, int> FogRange;
         public delegate* unmanaged[Cdecl]<ulong, float*, uint, int> ZoomSteps;
+        // Optional v3 tail, native map/markers bridge only; header size must cover it before it is read.
+        public delegate* unmanaged[Cdecl]<uint, int> InvalidateMarkers;
     }
 
     // ---- v2 ----
@@ -63,8 +65,8 @@ internal static unsafe class MapNative
     public const int ZoomStepsMax = 32;
     public const float FogRangeMin = 0.0625f, FogRangeMax = 64f;
 
-    /// <summary>The table's size with its v3 members.</summary>
-    public static readonly int V3Size = sizeof(Table);
+    /// <summary>The original v3 prefix (through ZoomSteps), independent of the optional invalidation tail.</summary>
+    public static readonly int V3Size = sizeof(ServiceHeader) + 8 * sizeof(nint);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Fog

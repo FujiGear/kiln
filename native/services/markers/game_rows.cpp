@@ -52,8 +52,9 @@ KilnResult check_game_rules(const KilnMarkerGameRule* rules, uint32_t n, bool (*
     return KILN_OK;
 }
 
-void GameRules::set(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t n) {
+KilnResult GameRules::set(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t n) {
     std::lock_guard lk(mu_);
+    if (retired_.count(owner)) return KILN_ERR_REVOKED;
     owned_.erase(std::remove_if(owned_.begin(), owned_.end(), [&](const Owned& o) { return o.owner == owner; }), owned_.end());
     if (n) {
         Owned o{owner, next_++, {}};
@@ -61,10 +62,12 @@ void GameRules::set(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t n
         owned_.push_back(std::move(o));
     }
     publish_locked();
+    return KILN_OK;
 }
 
 void GameRules::drop(KilnOwner owner) {
     std::lock_guard lk(mu_);
+    retired_.insert(owner);
     const size_t before = owned_.size();
     owned_.erase(std::remove_if(owned_.begin(), owned_.end(), [&](const Owned& o) { return o.owner == owner; }), owned_.end());
     if (owned_.size() != before) publish_locked();
@@ -100,9 +103,28 @@ void GameRules::publish_locked() {
     set_ = std::move(s);
 }
 
+bool GameVisibility::valid() const {
+    for (size_t i = 0; i < bytes.size(); ++i)
+        for (size_t j = 0; j < i; ++j)
+            if (bytes[i] == bytes[j]) return false;
+    return true;
+}
+
+bool GameVisibility::from_game(uint8_t byte, uint32_t* value) const {
+    for (uint32_t i = 0; i < bytes.size(); ++i)
+        if (bytes[i] == byte) { *value = i; return true; }
+    return false;
+}
+
 uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const MapLayout& l, uint32_t tag,
-                          const RuleSet& rules, uint64_t* kept, std::vector<GameRowInfo>* info) {
+                          const RuleSet& rules, const GameVisibility& visibility, uint64_t* kept,
+                          std::vector<GameRowInfo>* info) {
     const uint32_t size = l.entry_size;
+    if (!visibility.valid()) return kGameRowsRefused;
+    for (uint64_t i = 0; i < game; ++i) {
+        uint32_t value = 0;
+        if (!visibility.from_game(data[i * size + l.visibility], &value)) return kGameRowsRefused;
+    }
     if (info) info->clear();
     uint64_t out = 0;
     for (uint64_t i = 0; i < game; ++i) {
@@ -110,7 +132,8 @@ uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const Ma
         uint32_t type = 0, loca = 0;
         std::memcpy(&type, e + l.type, 4);
         if (tag + 4 <= size) std::memcpy(&loca, e + tag, 4);
-        const uint8_t vis = e[l.visibility];
+        uint32_t vis = 0;
+        visibility.from_game(e[l.visibility], &vis); // preflight above succeeded; snapshots expose public ordinals
         GameRowInfo row{type, type, vis, 0, loca, unfixed(e + l.position), unfixed(e + l.position + 8), unfixed(e + l.z)};
         const GameRule* r = rules.find(type);
         bool keep = true;
@@ -120,7 +143,7 @@ uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const Ma
             // a hidden row is listed only while a SHOW rule is set (the mid at the replicate's hidden test)
             keep = r && r->action == KILN_MARKER_GAME_SHOW;
             if (keep) {
-                e[l.visibility] = static_cast<uint8_t>(r->value);
+                e[l.visibility] = visibility.to_game(r->value);
                 row.flags |= KILN_MARKER_GAME_ROW_SHOWN;
             }
         } else if (r && r->action == KILN_MARKER_GAME_RETYPE) {
@@ -141,6 +164,49 @@ uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const Ma
     // kiln.markers' own rows follow the kept ones
     if (out != game && total > game) std::memmove(data + out * size, data + game * size, (total - game) * size);
     return out + (total - game);
+}
+
+uint64_t GameRowPass::apply(uint8_t* data, uint64_t game, uint64_t total, const MapLayout& l, uint32_t tag,
+                            const RuleSet& rules, const GameVisibility& visibility, uint64_t* kept, bool* changed) {
+    *changed = false;
+    if (game > total || total > l.capacity || !l.entry_size) return kGameRowsRefused;
+    const size_t bytes = static_cast<size_t>(game) * l.entry_size;
+    // An empty freshly refilled list is indistinguishable from a previous all-hidden result: never resurrect rows
+    // from that case. The next nonempty refill supplies the original rows again.
+    const bool same = game && have_after_ && after_.size() == bytes && std::memcmp(data, after_.data(), bytes) == 0;
+    std::vector<uint8_t> source;
+    if (same) source = source_;
+    else if (bytes) source.assign(data, data + bytes);
+    const uint64_t original = source.size() / l.entry_size;
+    if (original > l.capacity) return kGameRowsRefused;
+    const uint64_t tail = std::min<uint64_t>(total - game, l.capacity - original);
+    std::vector<uint8_t> work = source;
+    if (tail) work.insert(work.end(), data + bytes, data + bytes + static_cast<size_t>(tail) * l.entry_size);
+    std::vector<GameRowInfo> info;
+    const uint64_t count = apply_game_rules(work.data(), original, original + tail, l, tag, rules, visibility, kept, &info);
+    if (count == kGameRowsRefused) return count; // neither the game nor the remembered source changes on a refusal
+    std::vector<Look> looks;
+    for (uint64_t i = 0; i < *kept; ++i) {
+        const uint8_t* e = work.data() + i * l.entry_size;
+        Look look{};
+        std::memcpy(&look.type, e + l.type, sizeof look.type);
+        look.visibility = e[l.visibility];
+        if (tag + sizeof look.loca <= l.entry_size) std::memcpy(&look.loca, e + tag, sizeof look.loca);
+        looks.push_back(look);
+    }
+    *changed = looks != looks_;
+    if (count) std::memcpy(data, work.data(), static_cast<size_t>(count) * l.entry_size);
+    source_ = std::move(source);
+    const size_t after_bytes = static_cast<size_t>(*kept) * l.entry_size;
+    after_.assign(work.begin(), work.begin() + after_bytes);
+    looks_ = std::move(looks);
+    info_ = std::move(info);
+    have_after_ = true;
+    return count;
+}
+
+void GameRowPass::clear() {
+    source_.clear(); after_.clear(); looks_.clear(); info_.clear(); have_after_ = false;
 }
 
 void GameRowsSnapshot::publish(std::vector<GameRowInfo> rows, uint64_t step) {

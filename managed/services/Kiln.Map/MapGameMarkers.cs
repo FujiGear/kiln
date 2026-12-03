@@ -150,16 +150,27 @@ public static class MapGameMarkers
     /// <summary>The most rules one mod may set.</summary>
     public const int MaxRules = MapNative.MarkersRulesMax;
 
-    /// <summary>Rules and <see cref="Current"/> work here (capability <c>markers.game_rows</c>).</summary>
+    /// <summary><see cref="Current"/> works here (capability <c>markers.game_rows</c>); the running build's visibility
+    /// bytes are translated to <see cref="MapGameMarkerVisibility"/>. For writes, also check <see cref="RulesAvailable"/>.</summary>
     [AnyThread, CapabilityGuard("markers.game_rows")]
     public static bool Available => MapGameMarkerCalls.Can(MapGameMarkerCalls.RowsCap, out _);
 
+    /// <summary>Nonempty <see cref="SetRules(MapGameMarkerRule[])"/> works here: the rows, their per-build visibility
+    /// translation, the shared map-layer invalidation and owner-retirement callback are ready. Since 0.2.0-dev.32.13.</summary>
+    [AnyThread, CapabilityGuard("markers.game_rows", "markers.game_rules")]
+    public static bool RulesAvailable => Available && MapGameMarkerCalls.Can(MapGameMarkerCalls.RulesCap, out _);
+
+    /// <summary>Why nonempty rules (including Retype) are refused here, or "" when available. Since 0.2.0-dev.32.13.</summary>
+    [AnyThread]
+    public static string RulesUnavailableReason => !MapGameMarkerCalls.Can(MapGameMarkerCalls.RowsCap, out var why)
+        ? why : MapGameMarkerCalls.Can(MapGameMarkerCalls.RulesCap, out why) ? "" : why;
+
     /// <summary><see cref="MapGameMarkerAction.Show"/> rules draw the hidden markers here (capability
     /// <c>markers.game_hidden</c>).</summary>
-    [AnyThread, CapabilityGuard("markers.game_rows", "markers.game_hidden")]
-    public static bool CanShowHidden => Available && MapGameMarkerCalls.Can(MapGameMarkerCalls.HiddenCap, out _);
+    [AnyThread, CapabilityGuard("markers.game_rows", "markers.game_rules", "markers.game_hidden")]
+    public static bool CanShowHidden => RulesAvailable && MapGameMarkerCalls.Can(MapGameMarkerCalls.HiddenCap, out _);
 
-    /// <summary>Why the rules are not available here ("" when they are).</summary>
+    /// <summary>Why the read-only rows are not available here ("" when they are).</summary>
     [AnyThread]
     public static string UnavailableReason => MapGameMarkerCalls.Can(MapGameMarkerCalls.RowsCap, out var why) ? "" : why;
 
@@ -170,12 +181,13 @@ public static class MapGameMarkers
     /// <returns>Dispose it to drop the rules (if they are still this mod's newest).</returns>
     /// <exception cref="ArgumentException">Null, more than <see cref="MaxRules"/>, two rules for one type, or a
     /// <see cref="MapGameMarkerAction.Retype"/> to a type the icon catalog does not have.</exception>
-    /// <exception cref="KilnUnavailableException"><c>markers.game_rows</c> is off here.</exception>
-    [AnyThread, RequiresCapability("markers.game_rows")]
+    /// <exception cref="KilnUnavailableException"><c>markers.game_rows</c> or <c>markers.game_rules</c> is off here
+    /// (see <see cref="RulesUnavailableReason"/>); missing invalidation or translation never writes a guessed value.</exception>
+    [AnyThread, RequiresCapability("markers.game_rows"), RequiresCapability("markers.game_rules")]
     public static IDisposable SetRules(params MapGameMarkerRule[] rules) => SetRules((IEnumerable<MapGameMarkerRule>)rules);
 
     /// <inheritdoc cref="SetRules(MapGameMarkerRule[])"/>
-    [AnyThread, RequiresCapability("markers.game_rows")]
+    [AnyThread, RequiresCapability("markers.game_rows"), RequiresCapability("markers.game_rules")]
     public static IDisposable SetRules(IEnumerable<MapGameMarkerRule> rules)
     {
         ArgumentNullException.ThrowIfNull(rules);
@@ -205,7 +217,7 @@ public static class MapGameMarkers
 
 internal static unsafe class MapGameMarkerCalls
 {
-    public const string RowsCap = "markers.game_rows", HiddenCap = "markers.game_hidden";
+    public const string RowsCap = "markers.game_rows", HiddenCap = "markers.game_hidden", RulesCap = "markers.game_rules";
 
     /// <summary>Tests: a capability's state (name -> on, why) instead of the registry's.</summary>
     internal static Func<string, (bool On, string Why)>? CapOverride;
@@ -258,6 +270,7 @@ internal static unsafe class MapGameMarkerCalls
         lock (Lock)
         {
             if (!Can(RowsCap, out var why)) throw new KilnUnavailableException(RowsCap, why);
+            if (rules.Length != 0 && !Can(RulesCap, out why)) throw new KilnUnavailableException(RulesCap, why);
             var mod = ModContext.CurrentMod;
             if (mod is { Alive: false }) throw new KilnUnavailableException(RowsCap, "the mod is unloading");
             // the mod's own native owner (retired at its unload: kiln-markers drops its rules), else Kiln.Map's
@@ -281,7 +294,9 @@ internal static unsafe class MapGameMarkerCalls
                 case MapNative.NotFound: throw new ArgumentException("a Retype rule draws as a type the icon catalog does not have", nameof(rules));
                 case MapNative.InvalidArgument: throw new ArgumentException("kiln-markers refused the rules (an argument it does not take)", nameof(rules));
                 case MapNative.Revoked: throw new KilnUnavailableException(RowsCap, "the mod is unloading");
-                default: throw new KilnUnavailableException(RowsCap, Can(RowsCap, out var w) ? $"kiln-markers answered {rc}" : w);
+                default:
+                    var cap = rules.Length == 0 ? RowsCap : RulesCap;
+                    throw new KilnUnavailableException(cap, Can(cap, out var w) ? $"kiln-markers answered {rc}" : w);
             }
             var h = new Handle(owner);
             if (native.Length == 0) Newest.Remove(owner);

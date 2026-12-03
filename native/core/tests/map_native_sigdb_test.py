@@ -37,7 +37,7 @@ BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77': 26430625,
          '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c': 27054636,
          '20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d': 27063612}
-FEATURES = ('map.fog', 'map.fog.reveal', 'markers.game_hidden')
+FEATURES = ('map.fog', 'map.fog.reveal', 'markers.game_hidden', 'map.markers.refresh', 'markers.game_visibility')
 checks = 0
 
 
@@ -66,7 +66,7 @@ rules = parts['rules.json']
 code = (ROOT / 'native/core/src/services/ui_map_native.cpp').read_text()
 used = {u for u in re.findall(r'"((?:map|rules)/[A-Za-z0-9_.]+)"', code) if not u.startswith('map.fog/')}
 gated = set()
-for f in ('map.fog', 'map.fog.reveal'):
+for f in ('map.fog', 'map.fog.reveal', 'map.markers.refresh'):
     gated |= set(nat['features'][f]['symbols']) | set(nat['features'][f]['constants'])
 gated |= {'map/FogTexelScale'}  # captured by @map/FogDiscover.head (a rel32 hole of a map.fog symbol)
 gated |= set(ctl['features']['map.zoom']['symbols']) | set(ctl['features']['map.zoom']['constants'])
@@ -95,7 +95,7 @@ def run(exe, h):
         for k in ('symbols', 'constants', 'features'):
             doc[k].update(copy.deepcopy(d.get(k, {})))
     found, consts, feats = Resolver(image, copy.deepcopy(doc)).run()
-    check(all(feats.get(f) for f in FEATURES), f'{build}: map.fog, map.fog.reveal and markers.game_hidden resolve')
+    check(all(feats.get(f) for f in FEATURES), f'{build}: all five map/marker features resolve')
     for name, sym in nat['symbols'].items():
         for st in sym['find']:
             rx, _, _ = parse(st['pattern'])
@@ -151,6 +151,28 @@ def run(exe, h):
                 if site < i.operands[0].imm < site + 5:
                     into.append(hex(i.address))
     check(not into, f'{build}: nothing in the replicate {root:#x} branches into the mid\'s 5 bytes {into}')
+
+
+    # Worst Map's rebuild entry and dirty-byte contract on each qualified build. No cached game pointer is used.
+    rebuild = found['ui/MapRebuildMarkers']['rva']
+    check(h['root_of'](funcs, img, rebuild)[0] == rebuild, f'{build}: the marker-layer rebuild is a function entry')
+    rx, _, _ = parse(nat['symbols']['@map/MarkerCacheDirty']['find'][0]['pattern'])
+    dirty = rx.search(img, rebuild, rebuild + 512).start() # capture-only probes intentionally have no exported RVA
+    ins = list(md.disasm(img[dirty:dirty + 32], dirty))
+    check(ins[0].mnemonic == 'mov' and ins[0].operands[0].size == 1 and
+          ins[0].operands[0].mem.disp == c['map/cache.dirty'] and ins[0].operands[1].imm == c['map/cache.dirty_value'] and
+          ins[2].mnemonic == 'cmp' and ins[2].operands[0].size == 1 and
+          ins[2].operands[0].mem.disp == c['map/cache.dirty'] and ins[2].operands[1].imm == 0,
+          f'{build}: the game sets and tests the same captured dirty byte before rebuilding its cached looks')
+    into = []
+    for b, e, _ in h['chunks'](funcs, img, rebuild):
+        for i in md.disasm(img[b:e], b):
+            if (i.mnemonic.startswith('j') or i.mnemonic == 'call') and i.operands and i.operands[0].type == X86_OP_IMM:
+                if rebuild < i.operands[0].imm < rebuild + 18:
+                    into.append(hex(i.address))
+    check(not into, f'{build}: nothing branches into the rebuild hook entry window {into}')
+    check(tuple(c[f'markers/visibility.{name}'] for name in ('hidden', 'hint', 'visible', 'completed')) == (0, 1, 2, 3),
+          f'{build}: the qualified visibility constants match Worst Map\'s public meanings (no compiled-in runtime ordinals)')
 
 
 exes = sys.argv[1:] or [p for p in [os.environ.get('KILN_CLIENT_EXE')] +

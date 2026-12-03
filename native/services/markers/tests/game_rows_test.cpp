@@ -35,6 +35,7 @@ static MapLayout layout() {
     return l;
 }
 constexpr uint32_t kTag = 8;
+const GameVisibility kVisibility{{0, 1, 2, 3}}; // fake build's bytes, not a production fallback
 
 static void put(std::vector<uint8_t>& d, uint64_t i, uint32_t type, uint8_t vis, uint32_t loca, double x) {
     uint8_t* e = d.data() + i * 0xa0;
@@ -99,6 +100,9 @@ static void test_owners() {
     CHECK(s->rules.size() == 1 && s->find(5)->action == KILN_MARKER_GAME_SHOW && !s->retype, "owners: a dropped owner's go");
     r.set(2, nullptr, 0);
     CHECK(r.get()->rules.empty() && !r.get()->show, "owners: none left");
+    // A setter may have passed the glue's owner check before retirement dropped the rules.
+    CHECK(r.set(1, a, 2) == KILN_ERR_REVOKED && r.get()->rules.empty(),
+          "owners: a late set cannot reinstall a retired owner's rules");
 }
 
 static void test_apply() {
@@ -120,7 +124,7 @@ static void test_apply() {
     r.set(1, rules, 4);
     uint64_t kept = 0;
     std::vector<GameRowInfo> info;
-    const uint64_t total = apply_game_rules(d.data(), 6, 8, l, kTag, *r.get(), &kept, &info);
+    const uint64_t total = apply_game_rules(d.data(), 6, 8, l, kTag, *r.get(), kVisibility, &kept, &info);
     CHECK(kept == 3 && total == 5, "apply: three game rows kept, kiln.markers' two after them (%llu, %llu)",
           static_cast<unsigned long long>(kept), static_cast<unsigned long long>(total));
     CHECK(loca_at(d, 0) == 1001 && type_at(d, 0) == 50, "apply: the chest first, drawn as 50 (no chain to 99)");
@@ -137,8 +141,13 @@ static void test_apply() {
     // no rules: nothing moves
     std::vector<uint8_t> before = d;
     GameRules none;
-    CHECK(apply_game_rules(d.data(), 3, 5, l, kTag, *none.get(), &kept, nullptr) == 5 && kept == 3 && d == before,
+    CHECK(apply_game_rules(d.data(), 3, 5, l, kTag, *none.get(), kVisibility, &kept, nullptr) == 5 && kept == 3 && d == before,
           "apply: no rules change nothing");
+
+    put(d, 0, 11, 201, 1001, 2.0); // a game byte the build's translation does not name
+    before = d;
+    apply_game_rules(d.data(), 1, 1, l, kTag, *r.get(), kVisibility, &kept, nullptr);
+    CHECK(d == before, "apply: an unknown game visibility is refused before any row is written");
 
     GameRowsSnapshot snap;
     snap.publish(info, 42);
@@ -154,10 +163,51 @@ static void test_apply() {
     CHECK(snap.copy(rows, 8, &count, &step) == KILN_ERR_INVALID_ARGUMENT, "snapshot: a stride too small");
 }
 
+static void test_translation_and_refresh() {
+    const MapLayout l = layout();
+    const GameVisibility shifted{{7, 9, 11, 13}}; // every game byte deliberately differs from the public ordinal
+    std::vector<uint8_t> d(l.capacity * l.entry_size);
+    put(d, 0, 10, 7, 1000, 1.0);
+    put(d, 1, 11, 11, 1001, 2.0);
+    GameRules r;
+    const KilnMarkerGameRule rules[] = {rule(KILN_MARKER_GAME_SHOW, 10, KILN_MARKER_GAME_HINT),
+                                      rule(KILN_MARKER_GAME_RETYPE, 11, 50), rule(KILN_MARKER_GAME_RETYPE, 50, 99)};
+    r.set(9, rules, 3);
+    GameRowPass pass;
+    uint64_t kept = 0;
+    bool changed = false;
+    CHECK(pass.apply(d.data(), 2, 2, l, kTag, *r.get(), shifted, &kept, &changed) == 2 && changed &&
+              d[l.visibility] == 9 && pass.info()[0].visibility == KILN_MARKER_GAME_HIDDEN &&
+              pass.info()[1].visibility == KILN_MARKER_GAME_VISIBLE && type_at(d, 1) == 50,
+          "translation: public SHOW writes the build's byte, snapshots translate back, Retype invalidates at the same count");
+    CHECK(pass.apply(d.data(), 2, 2, l, kTag, *r.get(), shifted, &kept, &changed) == 2 && !changed && type_at(d, 1) == 50,
+          "refresh: the unchanged list neither chains a Retype nor requests a rebuild every step");
+    r.set(9, nullptr, 0);
+    CHECK(pass.apply(d.data(), 2, 2, l, kTag, *r.get(), shifted, &kept, &changed) == 1 && changed && type_at(d, 0) == 11,
+          "refresh: clearing rules restores original types and removes the hidden row even without a game refill");
+    put(d, 0, 12, 13, 1002, 3.0);
+    CHECK(pass.apply(d.data(), 1, 1, l, kTag, *r.get(), shifted, &kept, &changed) == 1 && changed &&
+              pass.info()[0].visibility == KILN_MARKER_GAME_COMPLETED,
+          "refresh: a different presentation at the same count invalidates, and Completed translates from the game");
+    const auto before = d;
+    const GameVisibility unresolved{};
+    CHECK(pass.apply(d.data(), 1, 1, l, kTag, *r.get(), unresolved, &kept, &changed) == kGameRowsRefused && d == before,
+          "translation: a missing or duplicate table refuses before any game write");
+    const auto retype = rule(KILN_MARKER_GAME_RETYPE, 12, 50);
+    r.set(9, &retype, 1);
+    pass.apply(d.data(), 1, 1, l, kTag, *r.get(), shifted, &kept, &changed);
+    const auto next = rule(KILN_MARKER_GAME_RETYPE, 50, 99);
+    r.set(9, &next, 1);
+    pass.clear(); // another world or another UI object, whose fresh row happens to match our previous output
+    CHECK(pass.apply(d.data(), 1, 1, l, kTag, *r.get(), shifted, &kept, &changed) == 1 && type_at(d, 0) == 99,
+          "lifetime: a reset cannot reuse the previous world's remembered source rows");
+}
+
 int main() {
     test_checks();
     test_owners();
     test_apply();
+    test_translation_and_refresh();
     std::printf("game_rows_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

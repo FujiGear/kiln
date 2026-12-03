@@ -4406,6 +4406,53 @@
       ],
       "confidence": "checked",
       "note": "Player progress: the reveal is permanent (the game has no un-explore) and kept only on the client (no server copy). Each reveal is logged with its owner. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT)."
+    },
+    "map.markers.refresh": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "map.view"
+        ],
+        "symbols": [
+          "ui/MapRebuildMarkers",
+          "@map/MarkerCacheDirty"
+        ],
+        "constants": [
+          "map/cache.dirty",
+          "map/cache.dirty_value"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/MapRebuildMarkers",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_map_native.cpp:1"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the live map-state dirty byte before the original marker-layer rebuild, once per requested presentation revision and UI frame, without keeping game pointers",
+          "constants": [
+            "map/cache.dirty",
+            "map/cache.dirty_value"
+          ],
+          "at": "native/core/src/services/ui_map_native.cpp:1"
+        }
+      ],
+      "api": [
+        "KilnMapApi.invalidate_markers"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/map-native.json:1",
+        "native/core/tests/ui_map_native_test.inc:1"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.32.13. Shared native map/markers invalidation. Guided by Worst Map RefreshMapMarkers and RebuildPinListsHook (GreeneyeDS, MIT). Qualified per build; failed writes lower the row."
     }
   }
 }
