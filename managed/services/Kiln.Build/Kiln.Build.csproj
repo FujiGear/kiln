@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- BaseLimitsReader (kiln.base_rules' state JSON) is tested offline next to BaseRulesBlock -->
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
+    <!-- data-pack structures' rules, book and runner (StructureCore.cs) are tested offline -->
+    <InternalsVisibleTo Include="Kiln.Terrain.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
