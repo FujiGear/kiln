@@ -10,8 +10,17 @@
           "pattern": "48 89 5C 24 10 48 89 7C 24 18 55 48 8B EC 48 83 EC 70 48 8B FA 48 8B D9 48 85 D2 75 ?? 0F 10 05 ?? ?? ?? ?? 48 B8 25 23 22 84 E4 9C F2 CB 48 89 45 C0 0F 11 01 F2 0F 10 45 C0 F2 0F 11 41 10 E9 ?? ?? ?? ?? 48 83 7A {markers/entry.label_len:d8} 00 74 ?? 48 83 C2 {markers/entry.label:d8} 48 8D 4D E0 E8 {markers/PlayerText:rel32}"
         },
         {
+          "pattern": "48 89 5C 24 10 48 89 7C 24 18 55 48 8B EC 48 83 EC 70 48 8B FA 48 8B D9 48 85 D2 75 ?? 0F 10 05 ?? ?? ?? ?? 48 B8 25 23 22 84 E4 9C F2 CB 48 89 45 C0 0F 11 01 F2 0F 10 45 C0 F2 0F 11 41 10 E9 ?? ?? ?? ?? 48 83 7A {markers/entry.label_len:d8} 00 74 ?? 48 83 C2 {markers/entry.label:d8} 48 8D 4D E0 41 B0 01 E8 {markers/PlayerText:rel32}",
+          "comment": "Client 27093864 (hotfix 12-03, 12360f80): the PlayerText call passes r8b 1 (escape, as before)."
+        },
+        {
           "pattern": "48 83 7A {markers/entry.label_len:d8} 00 74 ?? 48 83 C2 {markers/entry.label:d8} 48 8D 4D E0 E8 {markers/PlayerText:rel32} 0F 10 05 ?? ?? ?? ?? 48 8B C8 48 B8 25 23 22 84 E4 9C F2 CB",
           "offset": -68
+        },
+        {
+          "pattern": "48 83 7A {markers/entry.label_len:d8} 00 74 ?? 48 83 C2 {markers/entry.label:d8} 48 8D 4D E0 41 B0 01 E8 {markers/PlayerText:rel32} 0F 10 05 ?? ?? ?? ?? 48 8B C8 48 B8 25 23 22 84 E4 9C F2 CB",
+          "offset": -68,
+          "comment": "Client 27093864 (hotfix 12-03, 12360f80): the PlayerText call passes r8b 1 (escape, as before)."
         }
       ]
     },
@@ -32,11 +41,15 @@
       "find": [
         {
           "pattern": "48 89 5C 24 08 48 89 7C 24 18 55 48 8D AC 24 30 FC FF FF 48 81 EC D0 04 00 00 48 8D 45 C8 48 C7 45 B0 00 04 00 00 48 89 45 A0 4C 8D 45 A0 48 8D 05 ?? ?? ?? ?? 48 8B D9 48 8B 0D ?? ?? ?? ?? 33 FF 4C 8B CA"
+        },
+        {
+          "comment": "Client 27093864 (hotfix 12-03, 12360f80): a third argument (r8b: escape; 0 = the filter and a plain copy) and a larger frame.",
+          "pattern": "48 89 5C 24 08 48 89 74 24 18 48 89 7C 24 20 55 48 8D AC 24 20 FC FF FF 48 81 EC E0 04 00 00 48 8D 45 D8 48 C7 45 C0 00 04 00 00 48 89 45 B0 41 0F B6 F8"
         }
       ]
     },
-    "@markers/PlayerText.escape": {
-      "comment": "the escape argument of its format: one character set, escaped with '\\\\' (0x5c)",
+    "markers/PlayerTextEscape": {
+      "comment": "the escape argument of its format: one character set, escaped with '\\\\' (0x5c). Was the probe @markers/PlayerText.escape (a probe needs every strategy to match); one strategy per build shape. Client 27093864 (hotfix 12-03, 12360f80): the same escape values (set 0x27, count 1, '\\\\') behind the new argument's test (test dil,dil; je: taken only for r8b 0), built in other stack slots.",
       "find": [
         {
           "scope": {
@@ -44,6 +57,14 @@
             "size": 368
           },
           "pattern": "C7 44 24 20 27 00 00 00 0F 10 44 24 20 48 C7 44 24 58 01 00 00 00 F2 0F 11 4C 24 78 C6 44 24 60 5C"
+        },
+        {
+          "scope": {
+            "symbol": "markers/PlayerText",
+            "size": 368
+          },
+          "pattern": "40 84 FF 0F 84 ?? ?? ?? ?? 0F 10 44 24 40 48 8D 05 ?? ?? ?? ?? C7 44 24 20 27 00 00 00 48 89 45 90 48 8D 05 ?? ?? ?? ?? 48 89 44 24 28 48 8D 45 80 0F 11 45 80 48 89 44 24 30 0F 10 44 24 20 48 C7 45 98 01 00 00 00 F2 0F 10 4C 24 30 F2 0F 11 4C 24 78 C6 45 A0 5C",
+          "offset": 21
         }
       ]
     },
@@ -84,7 +105,7 @@
         "markers/MapName",
         "@markers/MapName.order",
         "markers/PlayerText",
-        "@markers/PlayerText.escape",
+        "markers/PlayerTextEscape",
         "markers/TooltipTexts",
         "@markers/Crosshair.title",
         "@markers/Append.label"
