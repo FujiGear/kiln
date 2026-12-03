@@ -8,8 +8,8 @@
   "verified": true,
   "note": "Server 27094742 (Steam build of 2026-12-02 16:15 UTC, game version 8d78244d, a hotfix of 27054986): sigport port from 27054986 plus per-build strategies for world/StepPrograms, abilities/ParallelAffinity and events/PlayerMaskTest (gu-27094742). Verified by lab gu-27094742 on the anonymous SteamCMD copy (policy any, the 32.13 release Kiln with this tree's sigdb): 985/986 symbols and 1022/1022 constants resolved, SimStep hooked, the 11 self-test mods' summaries identical to a 27054986 baseline on the same Kiln, a lab bot joined, played and left. Off on this exe for want of per-build data or approvals, not sigdb: registry rows (no regmap record yet), kiln.engine readers and world ecs/named reads and writes (no engine profile), tools actions, filtered terrain and material lookup (exact-build lists), tool wear (no approved frames), the markers catalog's map pair.",
   "declared": {
-    "symbols": 986,
-    "constants": 1023,
+    "symbols": 987,
+    "constants": 1024,
     "features": 254
   },
   "features": {
@@ -582,6 +582,7 @@
     "locks/LockPaid": "0xa6cf3",
     "net/CreateEntityReader": "0x601250",
     "net/CreateTemplateCall": "0x60140a",
+    "net/CreateTemplateMiss": "0x601380",
     "net/MachineLogin": "0x7b9940",
     "net/OnlineAllocPacket": "0x9dd890",
     "net/PacketPoolAlloc": "0x9dd920",
@@ -1393,6 +1394,7 @@
     "net/channel": "0xc",
     "net/channel.mode": "0x3",
     "net/create.entity": "0x3cc0",
+    "net/create.guid": "0x10",
     "net/create.parent": "0x3cd0",
     "net/gs.machine_count": "0x11",
     "net/gs.machines": "0x16a0",
@@ -3803,6 +3805,7 @@
         "@net.state_in_heap": "static",
         "net/CreateEntityReader": "static",
         "net/CreateTemplateCall": "static",
+        "net/CreateTemplateMiss": "static",
         "net/MachineLogin": "static",
         "net/OnlineAllocPacket": "static",
         "net/PacketPoolAlloc": "static",
@@ -3829,6 +3832,7 @@
         "net/channel": "static",
         "net/channel.mode": "static",
         "net/create.entity": "static",
+        "net/create.guid": "static",
         "net/create.parent": "static",
         "net/gs.machine_count": "static",
         "net/gs.machines": "static",
@@ -4255,7 +4259,7 @@
         "@rules/GlideStep.xform": "static",
         "@rules/Input.camera": "static",
         "@rules/Input.mask": "static",
-        "@rules/Input.stick": "unresolved",
+        "@rules/Input.stick": "static",
         "@rules/Input.trigger": "static",
         "@rules/Loco.input": "static",
         "@rules/ResolveActorCollider.dynloco": "static",
@@ -4367,9 +4371,6 @@
         "rules.shroud": "static",
         "rules.storage": "static",
         "rules.zone": "static"
-      },
-      "unresolved": {
-        "@rules/Input.stick": "no match"
       }
     },
     "saves": {

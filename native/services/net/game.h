@@ -27,6 +27,7 @@ struct Layout {
     int64_t entity_map_cap = -1, entity_records = -1, rec_parent = -1, rec_template = -1, rec_id = -1;
     int64_t player_state_map = -1;      // a player's replication object -> entity id to state map
     int64_t create_entity = -1, create_parent = -1;  // create reader's frame: rbp + these
+    int64_t create_guid = -1;                         // the create's template GUID there (readers since 27054636)
     int64_t gs_session = -1;            // GameServer -> the session (net.disconnect; the socket set's first word too)
     // net.packet_pool (server-stall, dev.32.9): session -> provider wrapper -> online object -> its packet pool (inline), and
     // the pool's counters (docs/re/network.md "The receive livelock")

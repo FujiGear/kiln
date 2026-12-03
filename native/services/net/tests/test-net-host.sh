@@ -5,14 +5,16 @@
 # (outbound.cpp: nothing sent once the game's shutdown begins; bounded retries) and Kiln's hold on channel 12 at the game's
 # machine loop (machine_loop_test.cpp: a frame queued after Kiln's drain never reaches the game's free) and the watch over
 # the game's network session (health_test.cpp: the packet pool, the game's trouble lines, the stall watchdog, the receive
-# budget, the tick-stats "net" section), under ASan/UBSan and then TSan.
+# budget, the tick-stats "net" section) and the guard's bookkeeping on a Kiln client's create path (create_guard_test.cpp:
+# the creates of this connection Kiln or the game dropped, so their children are dropped too; both reader shapes), under
+# ASan/UBSan and then TSan.
 #   native/services/net/tests/test-net-host.sh
 # Build output: $KILN_OUT/net-host-tests (KILN_OUT default native/build).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../../build}/net-host-tests
 mkdir -p "$out"
-cxx=${CXX:-clang++}
+cxx=${CXX:-$(command -v clang++ || command -v g++ || echo clang++)}  # clang++ here, g++ in the runner's WSL
 flags=(-std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fno-sanitize-recover=all)
 "$cxx" "${flags[@]}" -fsanitize=address,undefined "$here/session_io_test.cpp" "$here/../session_io.cpp" -o "$out/session_io_test"
 "$out/session_io_test"
@@ -28,3 +30,7 @@ timeout 600 "$out/outbound_test-tsan"
 timeout 600 "$out/health_test-asan"
 "$cxx" "${flags[@]}" -fsanitize=thread "$here/health_test.cpp" "$here/../health.cpp" -o "$out/health_test-tsan"
 timeout 600 "$out/health_test-tsan"
+"$cxx" "${flags[@]}" -fsanitize=address,undefined "$here/create_guard_test.cpp" "$here/../create_guard.cpp" -o "$out/create_guard_test-asan"
+timeout 600 "$out/create_guard_test-asan"
+"$cxx" "${flags[@]}" -fsanitize=thread "$here/create_guard_test.cpp" "$here/../create_guard.cpp" -o "$out/create_guard_test-tsan"
+timeout 600 "$out/create_guard_test-tsan"

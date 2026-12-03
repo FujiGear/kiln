@@ -367,7 +367,7 @@ Marks: **[dump]** read from a crash dump, **[log]** real logs, **[dis]** read in
   `rbp+0x3cb0`, `rbp+0x3cc0` (captured in `@net.create_fields`).
 - Dropping resumes at `0x961d18`, the branch the game takes when that call returns nothing: it frees what the argument set up, returns an empty result, and `0x9c70ee` discards the
   message. Hooking the miss branch itself (`0x961cc9`) would have cost nothing on a hit, but `0x961ccc` is a jump target inside the 5 bytes the hook overwrites.
-- Cost: the hook's stub plus one test per create, and a kiln.assets `resource_is_new` lookup for a found template (the first entity of each Kiln-only template is logged: `net: this game creates entity N of the Kiln template <guid> (TemplateInfo ...)`); a second test, and a set lookup for a create with a parent, only after something was dropped on this connection.
+- Cost: the hook's stub plus one test per create, and a kiln.assets `resource_is_new` lookup for a found template (the first entity of each Kiln-only template is logged: `net: this game creates entity N of the Kiln template <guid> (TemplateInfo ...)`); only after something was dropped on this connection, the guard's lock and a set lookup per create (a create that goes on clears its id from the dropped ones, since 0.2.0-dev.32.14).
 - `0x987910`'s other callers: `0x990645` is the hosted server's writer, with a template it read from a live entity. `0x96256d` is an update that carries a GUID, which is only reached once the
   reader has found the entity (`0x96235e` returns early otherwise), so its template is known. Not guarded.
 
@@ -376,16 +376,27 @@ Marks: **[dump]** read from a crash dump, **[log]** real logs, **[dis]** read in
   `[ecs%c] Could not find entity template '%k' while processing a replication message. Are the game files corrupted?`
   and an empty result), so a missing template no longer reaches `net/CreateTemplateCall` (C2 `0x96848a`, r14 always a
   `TemplateInfo` there) and no longer crashes the client. The GUID moved from `xmm6` to the frame (`[rbp+0x10]`), the
-  entity and parent to `rbp+0x3cc0`, `rbp+0x3cd0`. The guard's shape is pinned by `@net.create_guard_shape` (the GUID in
-  `xmm6`, a miss falling into the call with r14 = 0): it fails on 27054636, so `net.client_guard` stays off there (kiln.log
-  says the game drops such creates itself; no line names the server mod) instead of reading `xmm6`. Porting it means a
-  hook on the game's miss branch to learn the dropped ids (children) and name the template. `markers.anchors.client`
-  reads only the frame there and resolves on both clients.
+  entity and parent to `rbp+0x3cc0`, `rbp+0x3cd0`. `markers.anchors.client` reads only the frame there and resolves on
+  both clients.
+- The guard on those readers (0.2.0-dev.32.14; clients 27054636, 27063612, 27093864, servers 27054986, 27094742 for
+  `lab_selftest`) **[dis]**: `net/CreateTemplateMiss` is the game's miss branch (C2 `0x968400`, reader + `0x130`; every
+  branch of the lookup that misses lands there: reader + `0xac`, `0xdd`, `0x15b`, `0x16b`, `0x173` and the loop's exit),
+  and a second mid hook there only reads: the entity from the frame and the GUID from `rbp + net/create.guid` (a capture
+  of the store `movdqa [rbp+0x10], xmm0`; the game's own line names the same `[rbp+0x10]`). It names the template once
+  per connection (`net: this game has no template ...`, as on 26430625) and records the id, so that the call
+  (`net/CreateTemplateCall`, reader + `0x1ba`) drops that create's children, resuming on the same failure branch (call +
+  `0x11`, unchanged; `xmm6` is saved before the call there, so that branch restores what it expects). Both hooks or
+  none. On 26430625's reader `net/CreateTemplateMiss` resolves at the call itself (the `xor r12d, r12d; mov r14, r12`
+  merge falls into it) and the guard works as before. `@net.create_guard_shape` now pins only what holds on both
+  readers (the call's result test, the failure branch's start); the per-shape facts moved to `net/CreateTemplateMiss`'s
+  two strategies. No branch lands inside 14 bytes of either hook site
+  (`tools/sigport/tests/test_net_client_guard.py`, all 7 builds). Not run in a game or a lab yet: a nettest guard lab on
+  server 27054986 or 27094742 would run it on the game's reader.
 
 | What follows a dropped create | What happens |
 |---|---|
 | Later updates | the update reader `0x962260` looks the entity up first and returns empty on a miss (`0x96235e`). Discarded before `processMessage`, so its `Entity %,u not found` line doesn't fill the log |
-| Children | dropped too, by parent id, grandchildren included. A child that arrives before its parent is dropped stays, without a parent; the game's priority heap doesn't promise parents first, so it already has to allow that. Not run |
+| Children | dropped too, by parent id, grandchildren included. A child that arrives before its parent is dropped stays, without a parent; the game's priority heap doesn't promise parents first, so it already has to allow that. An id is a dropped parent only until a create of it goes on (since 0.2.0-dev.32.14; should the server give a destroyed entity's id to a new one, that one's children are not dropped). Not run |
 | A destroy | `0x9a2a10` looks the id up first and returns on a miss |
 | Acks | Corrected dev.28 [static] [lab]: acks name **message sequence numbers**, separate from the header tick. The server records per-peer state/baselines; a dropped create does not request the missing template. Hold late templates on the server rather than relying on this guard to retry |
 | Ids in components | as for a withheld entity: the client already handles ids it doesn't have. Not audited one by one |
@@ -472,8 +483,11 @@ does not need the client). kiln.net uses it only when the login failure cannot r
   gives the index), the session pointer and the command reach `kickMachine`, and the server goes on. A remote machine was
   never kicked: the lab has no game connection.
 - Not traced: the session's teardown after `removePeer` down to the GameServer's machine slot (expected as for a timed-out
-  peer). The client exe has the same functions (its record resolves `net/SessionKickMachine` at `0xa6edc0`), but its
-  command layout was not checked: `net.disconnect` is off there.
+  peer). The client exe has the same functions (`net/SessionKickMachine` at `0xa6edc0` on 26430625, through
+  `@net.account_kick`), but its command layout differs and was not checked (`@net.session_kick_command` matches no client
+  build). kiln.net uses the session kick in the server exe only (a hosted world keeps a refused peer blocked), so since
+  0.2.0-dev.32.14 the client declares none of these names (`sigdb/symbols/client.d/dev28-15a-net-admission.json`) and
+  does not report `net.disconnect` as off.
 
 ## Not verified / open
 1. The per-message maximum at runtime (expected 8192 or 16384 bytes): real-client frames were small (≤ 336 bytes);

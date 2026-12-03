@@ -534,9 +534,14 @@
       "class": 3,
       "hooks": [
         {
+          "symbol": "net/CreateTemplateMiss",
+          "mode": "observe",
+          "at": "native/services/net/net.cpp:2139"
+        },
+        {
           "symbol": "net/CreateTemplateCall",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2107"
+          "at": "native/services/net/net.cpp:2140"
         }
       ],
       "writes": [
@@ -550,17 +555,18 @@
             "net/create.parent"
           ],
           "literals": [
-            "native/services/net/net.cpp:2106 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
+            "native/services/net/net.cpp:2138 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
           ],
-          "at": "native/services/net/net.cpp:2106"
+          "at": "native/services/net/net.cpp:2138"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2102-2110",
-        "native/services/net/net.cpp:1367-1384"
+        "native/services/net/net.cpp:2128-2159",
+        "native/services/net/net.cpp:1341-1415",
+        "native/services/net/create_guard.cpp:22-40"
       ],
       "confidence": "checked",
-      "note": "a Kiln client's guard on the network create: the mid hook resumes on the call's failure branch for a create it refuses"
+      "note": "a Kiln client's guard on the network create: the mid hook resumes on the call's failure branch for a create it refuses. Readers since client 27054636 drop a create of a template they lack on their own branch (net/CreateTemplateMiss, observed only: Kiln names the template and drops that create's children at the call); client 26430625's reader falls into the call (CreateTemplateMiss is the call there)"
     },
     "net.create_game_drops": {
       "kind": "sigdb-feature",
@@ -570,8 +576,8 @@
       "producer": "kiln.net",
       "class": 1,
       "evidence": [
-        "native/services/net/net.cpp:2111-2120",
-        "sigdb/symbols/client.d/net.json:283"
+        "native/services/net/net.cpp:2151-2158",
+        "sigdb/symbols/client.d/net.json:290"
       ],
       "confidence": "checked",
       "note": "a probe only: on a build where the game itself drops a create of an unknown template, kiln.net says so in its log; nothing is hooked or written"

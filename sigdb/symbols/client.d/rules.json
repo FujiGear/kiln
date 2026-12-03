@@ -306,15 +306,9 @@
         {"scope": {"symbol": "rules/CursorFlags", "size": 512}, "pattern": "48 8B D7 48 8B CE E8 ?? ?? ?? ?? 44 0F B6 C0 8B 13 8B CA 0F BA EA 0C 0F BA F1 0C 41 80 F8 1F 0F 45 D1 8B C2 0F BA EA 0F 0F BA F0 0F 41 80 F8 1E 0F 45 D0 89 13 44", "offset": 53}
       ]
     },
-    "@rules/Input.stick": {
-      "find": [
-        {"pattern": "84 C0 0F 85 ?? ?? ?? ?? F3 0F 10 83 {rules/input.stick:d32} F3 0F 10 93 C4 02 00 00 41 0F 14 C7 F2 0F 11 87 8C 01 00 00 F3 0F 11 97 94 01 00 00"},
-        {"pattern": "F3 41 0F 10 87 C0 02 00 00 F3 41 0F"}
-      ]
-    },
     "rules/InputStickRead": {
+      "comment": "the client's port (27054636 and later: PlayerInput in r15) of server.d's site; the whole pattern, so that both stick loads stay pinned (x +0x2c0, y +0x2c4 the local forward axis: a moved forward field turns rules.glide_stick off). Since 0.2.0-dev.32.14 without the shorter strategy the port put first, which ended inside the x load and left y unchecked",
       "find": [
-        {"pattern": "84 C0 0F 85 ?? ?? ?? ?? F3 41 0F 10 87 C0 02 00"},
         {"pattern": "84 C0 0F 85 ?? ?? ?? ?? F3 41 0F 10 87 C0 02 00 00 F3 41 0F 10 97 C4 02 00 00 41 0F 14 C7 F2 0F 11 87 8C 01 00 00 F3 0F 11 97 94 01 00 00"}
       ]
     },
