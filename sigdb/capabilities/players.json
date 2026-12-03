@@ -67,7 +67,7 @@
           "constants": [
             "players/attr.level"
           ],
-          "at": "native/services/players/progression.cpp:1021-1045"
+          "at": "native/services/players/progression.cpp:1023-1047"
         }
       ],
       "evidence": [
@@ -194,7 +194,7 @@
             "players/attr.level",
             "players/attr.xp"
           ],
-          "at": "native/services/players/progression.cpp:1021-1045"
+          "at": "native/services/players/progression.cpp:1023-1047"
         }
       ],
       "api": [
@@ -202,7 +202,7 @@
       ],
       "evidence": [
         "native/services/players/kiln_progression.h:41",
-        "native/services/players/progression.cpp:1786-1830"
+        "native/services/players/progression.cpp:1829-1873"
       ],
       "confidence": "checked"
     },
@@ -501,7 +501,7 @@
             "players/attr.pending",
             "players/attr.need"
           ],
-          "at": "native/services/players/progression.cpp:1021-1045"
+          "at": "native/services/players/progression.cpp:1023-1047"
         }
       ],
       "api": [
@@ -509,9 +509,9 @@
         "Progression.SetLevel"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:1786-1790",
-        "native/services/players/progression.cpp:1021-1045",
-        "native/services/players/progression.cpp:735-780"
+        "native/services/players/progression.cpp:1829-1833",
+        "native/services/players/progression.cpp:1023-1047",
+        "native/services/players/progression.cpp:737-782"
       ],
       "confidence": "checked"
     },
@@ -540,15 +540,15 @@
             "players/event.xp_gained",
             "players/event.xp_gained_size"
           ],
-          "at": "native/services/players/progression.cpp:314"
+          "at": "native/services/players/progression.cpp:316"
         }
       ],
       "api": [
         "Progression"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:1809-1812",
-        "native/services/players/progression.cpp:314"
+        "native/services/players/progression.cpp:1852-1855",
+        "native/services/players/progression.cpp:316"
       ],
       "confidence": "checked"
     },
@@ -670,15 +670,15 @@
             "players/know.skill_points",
             "players/know.block_stride"
           ],
-          "at": "native/services/players/progression.cpp:305"
+          "at": "native/services/players/progression.cpp:307"
         }
       ],
       "api": [
         "Progression.SkillPoints"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:1796-1808",
-        "native/services/players/progression.cpp:305"
+        "native/services/players/progression.cpp:1839-1851",
+        "native/services/players/progression.cpp:307"
       ],
       "confidence": "checked"
     },
@@ -704,15 +704,15 @@
             "players/SkillNodeById",
             "players/SkillReachable"
           ],
-          "at": "native/services/players/progression.cpp:248"
+          "at": "native/services/players/progression.cpp:250"
         }
       ],
       "api": [
         "Progression.Skills"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:1791-1795",
-        "native/services/players/progression.cpp:248"
+        "native/services/players/progression.cpp:1834-1838",
+        "native/services/players/progression.cpp:250"
       ],
       "confidence": "checked"
     },
@@ -739,18 +739,48 @@
         {
           "symbol": "players/KnowledgePoints",
           "mode": "steer",
-          "at": "native/services/players/progression.cpp:363"
+          "at": "native/services/players/progression.cpp:365"
         }
       ],
       "api": [
         "Progression.SkillPoints"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:356-398",
+        "native/services/players/progression.cpp:358-400",
         "sigdb/symbols/server.d/progression.json:119"
       ],
       "confidence": "checked",
       "note": "Same live knowledge flags and effective resource table as the game, summed in 32 bits. Individual resource amounts remain bytes. Entry detour does not execute the game's wrapping 8-bit body or interfere with UTL's in-body patches."
+    },
+    "players.xp_gained": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.progression",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "world.programs"
+        ],
+        "features": [
+          "players.progression"
+        ]
+      },
+      "api": [
+        "PlayerExperienceGainedEvent",
+        "ProgressionStatus.ExperienceGains"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/dev32-knowledge-share.json:50-56",
+        "sigdb/symbols/server.d/dev32-knowledge-share.json:111-119",
+        "native/services/players/progression.cpp:1325-1359",
+        "native/services/players/progression.cpp:2050-2053"
+      ],
+      "confidence": "checked",
+      "note": "XPGainedEvent read by the host-only program kiln_players_xp_gained (kiln.world program_events); observe only"
     }
   }
 }
