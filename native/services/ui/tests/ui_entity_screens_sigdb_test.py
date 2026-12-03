@@ -41,7 +41,8 @@ SHA = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"    # cl
 SHA2 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c"   # client 27054636 (0.2.0-dev.32.6)
 SHA3 = "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d"   # client 27063612 (hotfix: 27054636's code moved)
 SERVERS = {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",  # 26430253
-           "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605"}  # 27054986
+           "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",  # 27054986
+           "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956"}  # 27094742
 UNSCOPED = {"ui/EntityScreenUpdate", "ui/EntityScreenSetter", "ui/EntityScreenDispatch"}
 HUD_STATION, HUD_NPC, HUD_FACTORY, HUD_NO_UI = 25, 27, 28, 51
 
