@@ -45,18 +45,18 @@
       "class": 3,
       "inputs": {
         "features": ["limits.altar_ui_layout"],
-        "capabilities": ["kiln.hooks", "hooks.code_state"]
+        "capabilities": ["kiln.hooks", "hooks.read_original", "hooks.code_state"]
       },
       "hooks": [
         {
           "symbol": "limits/AltarUiFill",
           "mode": "steer",
-          "at": "native/services/content/registry/stage_service.cpp:1061"
+          "at": "native/services/content/registry/altar_ui_guard.cpp:110"
         }
       ],
       "evidence": [
-        "native/services/content/registry/altar_ui_guard.h:22",
-        "native/services/content/registry/stage_service.cpp:1016"
+        "native/services/content/registry/altar_ui_guard.h:27",
+        "native/services/content/registry/altar_ui_guard.cpp:26"
       ],
       "confidence": "checked",
       "note": "redirects the existing base-index comparison to skip an altar when the fixed UI vector is full"

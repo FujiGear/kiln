@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1691,
-    "constants": 1680,
-    "features": 396
+    "symbols": 1694,
+    "constants": 1687,
+    "features": 397
   },
   "features": {
     "abilities.attributes": true,
@@ -177,6 +177,7 @@
     "items.transfer": true,
     "items.transfer.sort": true,
     "items.volume": true,
+    "limits.altar_ui_layout": true,
     "log.mirror": true,
     "log.write": true,
     "map.center": true,
@@ -819,6 +820,8 @@
     "items/WriteComponentTick": "0x9b9640",
     "items/WriteOther": "0x9b9020",
     "limits/AltarLimit": "0xeb6670",
+    "limits/AltarUiFill": "0x31d790",
+    "limits/AltarUiNext": "0x31d9ee",
     "limits/GiftRange": "0xeb6640",
     "locks/InventoryItemCount": "0xeb2b40",
     "locks/LockCountRet": "0x2c8317",
@@ -2110,6 +2113,13 @@
     "items/world.program_stride": "0x1f30",
     "limits/altars.cap": "0x10",
     "limits/altars.table": "0x1b8",
+    "limits/ui.array": "0x44ede0",
+    "limits/ui.capacity": "0x38",
+    "limits/ui.count": "0x44ede8",
+    "limits/ui.grow": "0x40",
+    "limits/ui.list": "0x28",
+    "limits/ui.stride": "0xbc8",
+    "limits/ui.used": "0x30",
     "locks/client.row_amount": "0xde",
     "locks/client.row_item": "0xd8",
     "locks/client.ui_count": "0x6a8",
@@ -3293,6 +3303,28 @@
         "abilities.natives": "static",
         "abilities.programs": "static",
         "abilities.sequences": "static"
+      }
+    },
+    "altar-ui-guard": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@limits/AltarUiNextStep": "static",
+        "limits/AltarUiFill": "static",
+        "limits/AltarUiNext": "static"
+      },
+      "constants": {
+        "limits/ui.array": "static",
+        "limits/ui.capacity": "static",
+        "limits/ui.count": "static",
+        "limits/ui.grow": "static",
+        "limits/ui.list": "static",
+        "limits/ui.stride": "static",
+        "limits/ui.used": "static"
+      },
+      "features": {
+        "limits.altar_ui_layout": "static"
       }
     },
     "assets": {

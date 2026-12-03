@@ -7,7 +7,8 @@ installed only for a value that is not the game's. Both fields apply at the next
   smaller of `balance.altarsPerFlameLevel` at the world's flame level and this, so raise both to allow more (`balance.altarsPerFlameLevel[n]`).
   Past 16 the game's bases still count 16: altars past the 16th give build zones without the base features.
   On supported Kiln clients, the base menus list up to 32 altars per base and safely skip surplus entries.
-  This also protects opened saves and joined worlds with large bases. Check
+  The guard arms before loading a world because saved and joined bases can exceed the client’s placement limits.
+  Kiln logs the first time a full menu list skips an altar. Check
   `Capabilities.Is("limits.altar_ui_guard")` for the installed guard and
   `Capabilities.Why("limits.altar_ui_guard")` for its state. A dedicated server has no base menus.
 - `"field": "giftingRange", "op": 500`: how far apart two players may be to give each other an item, in metres (the game's own is 50).

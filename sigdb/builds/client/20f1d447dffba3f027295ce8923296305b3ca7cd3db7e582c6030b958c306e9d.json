@@ -8,7 +8,7 @@
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
   "declared": {
-    "symbols": 1692,
+    "symbols": 1694,
     "constants": 1687,
     "features": 397
   },
@@ -821,6 +821,7 @@
     "items/WriteOther": "0x9b8f90",
     "limits/AltarLimit": "0xeb7150",
     "limits/AltarUiFill": "0x31d790",
+    "limits/AltarUiNext": "0x31d9ee",
     "limits/GiftRange": "0xeb7120",
     "locks/InventoryItemCount": "0xeb3620",
     "locks/LockCountRet": "0x2c8317",
@@ -3309,7 +3310,9 @@
       "date": "2026-12-03",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "limits/AltarUiFill": "static"
+        "@limits/AltarUiNextStep": "static",
+        "limits/AltarUiFill": "static",
+        "limits/AltarUiNext": "static"
       },
       "constants": {
         "limits/ui.array": "static",

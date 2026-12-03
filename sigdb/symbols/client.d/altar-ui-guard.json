@@ -6,8 +6,19 @@
     "limits/AltarUiFill": {
       "find": [
         {
-          "pattern": "44 0F B6 7D ?? 41 8B C7 4D 3B BD {limits/ui.count:d32} 0F 83 ?? ?? ?? ?? 4D 8B B5 {limits/ui.array:d32} 48 69 F0 {limits/ui.stride:d32} 49 8B 54 36 {limits/ui.used:d8} 49 8D 3C 36 48 FF C2 4C 8D 47 {limits/ui.capacity:d8} 48 89 55 ?? 49 3B 10 76 ?? 48 8B 47 {limits/ui.grow:d8} 48 85 C0 0F 84 ?? ?? ?? ?? 48 F7 DA 48 8D 4F {limits/ui.list:d8} 45 33 C0 FF D0",
+          "pattern": "44 0F B6 7D ?? 41 8B C7 4D 3B BD {limits/ui.count:d32} 0F 83 {limits/AltarUiNext:rel32} 4D 8B B5 {limits/ui.array:d32} 48 69 F0 {limits/ui.stride:d32} 49 8B 54 36 {limits/ui.used:d8} 49 8D 3C 36 48 FF C2 4C 8D 47 {limits/ui.capacity:d8} 48 89 55 ?? 49 3B 10 76 ?? 48 8B 47 {limits/ui.grow:d8} 48 85 C0 0F 84 ?? ?? ?? ?? 48 F7 DA 48 8D 4F {limits/ui.list:d8} 45 33 C0 FF D0",
           "offset": 8
+        }
+      ]
+    },
+    "@limits/AltarUiNextStep": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "limits/AltarUiNext",
+            "size": 35
+          },
+          "pattern": "41 B8 48 00 00 00 48 8D 54 24 ?? 49 8B CC E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 4C 8B BC 24 ?? ?? ?? ??"
         }
       ]
     }
@@ -15,7 +26,9 @@
   "features": {
     "limits.altar_ui_layout": {
       "symbols": [
-        "limits/AltarUiFill"
+        "limits/AltarUiFill",
+        "limits/AltarUiNext",
+        "@limits/AltarUiNextStep"
       ],
       "constants": [
         "limits/ui.array",

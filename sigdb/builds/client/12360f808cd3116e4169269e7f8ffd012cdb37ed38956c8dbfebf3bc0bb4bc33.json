@@ -8,7 +8,7 @@
   "verified": true,
   "note": "0.2.0-dev.32.13: static port from client 27063612 (1104/1106 symbols, 1677/1679 constants by port.py, the rest reworked: ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only; the player-text path's new escape argument (callers pass 1, the old path) and StepPrograms/ParallelAffinity in server 27094742's shape: new strategies); no client lab",
   "declared": {
-    "symbols": 1692,
+    "symbols": 1694,
     "constants": 1687,
     "features": 397
   },
@@ -821,6 +821,7 @@
     "items/WriteOther": "0x9b92d0",
     "limits/AltarLimit": "0xeb77e0",
     "limits/AltarUiFill": "0x31d8c0",
+    "limits/AltarUiNext": "0x31db1e",
     "limits/GiftRange": "0xeb77b0",
     "locks/InventoryItemCount": "0xeb3cb0",
     "locks/LockCountRet": "0x2c8447",
@@ -3309,7 +3310,9 @@
       "date": "2026-12-03",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "limits/AltarUiFill": "static"
+        "@limits/AltarUiNextStep": "static",
+        "limits/AltarUiFill": "static",
+        "limits/AltarUiNext": "static"
       },
       "constants": {
         "limits/ui.array": "static",

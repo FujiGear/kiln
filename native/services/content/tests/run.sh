@@ -23,9 +23,10 @@ bash "$here/loot_test.sh"  # kiln.loot's pure listener loop and owner snapshots,
 # Static input files only; loot_sigdb_test.py never launches or modifies either executable.
 echo "== loot_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/altar_ui_guard_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/loot_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
 else
-  echo "SKIP loot context signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+  echo "SKIP altar UI guard and loot context signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
 fi
 # Static input files only; shown_self_sigdb_test.py never launches or modifies an executable.
 echo "== shown_self_sigdb_test.py"

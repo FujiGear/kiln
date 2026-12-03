@@ -3,8 +3,12 @@
 #pragma once
 
 #include <cstdint>
+#include "kiln_api.h"
 
 namespace kc::registry::altar_ui {
+
+// On service ready, before a saved or joined world can load. Publishes the installation result.
+void arm(const KilnApi* api, KilnOwner owner);
 
 // The fill's operands describe the two neighboring UI array fields and the
 // fixed vector inside each base info. Check their relationships before using them.
@@ -30,8 +34,9 @@ inline uintptr_t checked_base(const Layout& layout, uintptr_t ui, uintptr_t base
     const uintptr_t list = bases + base * layout.stride + layout.list;
     const auto used = *reinterpret_cast<const uint64_t*>(list + 8);
     const auto capacity = *reinterpret_cast<const uint64_t*>(list + 16);
+    if (used < capacity) return base;
     const auto allocator = *reinterpret_cast<const uintptr_t*>(list + 32);
-    return used >= capacity && (allocator & ~uintptr_t{1}) == 0 ? count : base;
+    return (allocator & ~uintptr_t{1}) == 0 ? count : base;
 }
 
 } // namespace kc::registry::altar_ui
