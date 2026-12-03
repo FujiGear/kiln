@@ -4,11 +4,24 @@
 use crate::*;
 pub type KilnUiEntityScreenDoneFn = Option<unsafe extern "C" fn(*const KilnUiEntityScreenResult, *mut core::ffi::c_void)>;
 pub type KilnUiEntityScreenAskFn = Option<unsafe extern "C" fn(u64, KilnEntity, u32, *mut core::ffi::c_void) -> u32>;
+pub type KilnUiEntityNavEventFn = Option<unsafe extern "C" fn(*const KilnUiEntityNavEvent, *mut core::ffi::c_void)>;
+pub const KILN_UI_ENTITY_NAV_ENDED: u32 = 3;
+pub const KILN_UI_ENTITY_NAV_END_BY_MOD: u32 = 4;
+pub const KILN_UI_ENTITY_NAV_END_CLOSED: u32 = 1;
+pub const KILN_UI_ENTITY_NAV_END_FAILED: u32 = 6;
+pub const KILN_UI_ENTITY_NAV_END_NOT_SHOWN: u32 = 2;
+pub const KILN_UI_ENTITY_NAV_END_UNAVAILABLE: u32 = 5;
+pub const KILN_UI_ENTITY_NAV_END_WORLD_CHANGED: u32 = 3;
+pub const KILN_UI_ENTITY_NAV_LABEL: u32 = 128;
+pub const KILN_UI_ENTITY_NAV_MAX: u32 = 16;
+pub const KILN_UI_ENTITY_NAV_SELECTED: u32 = 2;
+pub const KILN_UI_ENTITY_NAV_SHOWN: u32 = 1;
+pub const KILN_UI_ENTITY_NAV_WAIT_FRAMES: u32 = 120;
 pub const KILN_UI_ENTITY_SCREENS_FRAMES: u32 = 30;
 pub const KILN_UI_ENTITY_SCREENS_REASON: u32 = 192;
 pub const KILN_UI_ENTITY_SCREENS_SERVER_FRAMES: u32 = 600;
 pub const KILN_UI_ENTITY_SCREENS_SERVICE: &[u8] = b"kiln.ui.entityscreens\0";
-pub const KILN_UI_ENTITY_SCREENS_VERSION: u32 = 2;
+pub const KILN_UI_ENTITY_SCREENS_VERSION: u32 = 3;
 pub const KILN_UI_ENTITY_SCREENS_WAITING: u32 = 16;
 pub const KILN_UI_ENTITY_SCREENS_YES_MS: u32 = 2000;
 pub const KILN_UI_ENTITY_SCREEN_CANCELLED: u32 = 3;
@@ -65,6 +78,39 @@ pub struct KilnUiEntityScreenResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnUiEntityNavStatus {
+    pub size: u32,
+    pub available: u32,
+    pub screens: u32,
+    pub open: u32,
+    pub reason: [core::ffi::c_char; 192],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiEntityNav {
+    pub size: u32,
+    pub count: u32,
+    pub selected: u32,
+    pub reserved: u32,
+    pub labels: *const *const core::ffi::c_char,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiEntityNavEvent {
+    pub size: u32,
+    pub kind: u32,
+    pub session: u64,
+    pub target: KilnEntity,
+    pub screen: u32,
+    pub selected: u32,
+    pub why: u32,
+    pub reason: [core::ffi::c_char; 192],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnUiEntityScreensApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnUiEntityScreenStatus) -> KilnResult>,
@@ -72,4 +118,9 @@ pub struct KilnUiEntityScreensApi {
     pub cancel: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
     pub link: Option<unsafe extern "C" fn(KilnUiEntityScreenAskFn, *mut core::ffi::c_void) -> KilnResult>,
     pub answer: Option<unsafe extern "C" fn(u64, u32, *const core::ffi::c_char) -> KilnResult>,
+    pub nav_status: Option<unsafe extern "C" fn(*mut KilnUiEntityNavStatus) -> KilnResult>,
+    pub nav_begin: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, *const KilnUiEntityNav, KilnUiEntityNavEventFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
+    pub nav_set: Option<unsafe extern "C" fn(KilnOwner, u64, *const KilnUiEntityNav) -> KilnResult>,
+    pub nav_switch: Option<unsafe extern "C" fn(KilnOwner, u64, KilnEntity, u32, KilnUiEntityScreenDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
+    pub nav_end: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
 }
