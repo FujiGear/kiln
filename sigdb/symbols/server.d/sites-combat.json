@@ -1,0 +1,223 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Mid-link site contracts of combat (since 0.2.0-dev.32.14; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "combat/AttrChangeRecord": {
+      "reads": {
+        "rbx": [
+          "mov ebx, eax"
+        ],
+        "r13": [
+          "mov r13d, eax"
+        ],
+        "r14": [
+          "mov r14d, eax"
+        ],
+        "rdi": [
+          "mov edi, dword [rdi]"
+        ]
+      }
+    },
+    "combat/DamageFinal": {
+      "reads": {
+        "rbp": [
+          "entry"
+        ]
+      }
+    },
+    "combat/DamageQueued": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rbp": [
+          "entry"
+        ]
+      }
+    },
+    "combat/DamageQueuedFallback": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rbp": [
+          "entry"
+        ]
+      }
+    },
+    "combat/FallCheck": {
+      "reads": {
+        "rbp": [
+          "entry"
+        ],
+        "r15": [
+          "entry"
+        ],
+        "[rbp+{combat/fall.frame:s8}]": [
+          "entry"
+        ]
+      }
+    },
+    "combat/FallStore": {
+      "reads": {
+        "rax": [
+          "mov rax, qword [rbp-?]"
+        ]
+      },
+      "writes": {
+        "xmm6": [
+          "use: movss dword [rax+?], xmm6"
+        ]
+      }
+    },
+    "combat/RegenAdd": {
+      "reads": {
+        "rax": [
+          "cvttss2si eax, xmm6"
+        ],
+        "r13": [
+          "entry"
+        ]
+      },
+      "writes": {
+        "rax": [
+          "use: add dword [r8+rcx*4], eax"
+        ]
+      }
+    },
+    "speed/BowTiming": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rbp": [
+          "entry"
+        ],
+        "r12": [
+          "entry"
+        ]
+      }
+    },
+    "speed/ColliderCreate": {
+      "reads": {
+        "rcx": [
+          "mov rcx, qword [rbp+?]"
+        ],
+        "rdx": [
+          "mov edx, dword [rax]"
+        ],
+        "r8": [
+          "mov r8d, ebx"
+        ],
+        "r9": [
+          "lea r9, [rsp+?]"
+        ],
+        "r14": [
+          "lea r14, [rax+?]"
+        ],
+        "rbp": [
+          "entry"
+        ],
+        "[rbp+{speed/col.event}]": [
+          "lea rcx, [rbp+{speed/col.event}]"
+        ]
+      }
+    },
+    "speed/ColliderMove": {
+      "reads": {
+        "rcx": [
+          "mov rcx, qword [rbp+?]"
+        ],
+        "rsi": [
+          "entry"
+        ],
+        "r8": [
+          "lea r8, [rsp+?]"
+        ],
+        "r14": [
+          "lea r14, [rax+?]"
+        ],
+        "rbp": [
+          "entry"
+        ],
+        "[rbp+{speed/col.event}]": [
+          "lea rcx, [rbp+{speed/col.event}]"
+        ]
+      }
+    },
+    "speed/ContactWriter": {
+      "reads": {
+        "r13": [
+          "add r13, ?"
+        ]
+      },
+      "writes": {
+        "r13": [
+          "use: mov rdx, qword [r13+?]"
+        ]
+      }
+    },
+    "speed/GraphBind": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rbp": [
+          "entry"
+        ]
+      }
+    },
+    "speed/GraphEval": {
+      "reads": {
+        "rcx": [
+          "entry"
+        ],
+        "r8": [
+          "entry"
+        ],
+        "xmm3": [
+          "entry"
+        ]
+      },
+      "writes": {
+        "xmm3": [
+          "use: movaps xmm6, xmm3"
+        ]
+      }
+    },
+    "speed/HandSlots": {
+      "reads": {
+        "r15": [
+          "entry"
+        ],
+        "[rsp+{speed/hand.buffer}]": [
+          "mov rax, qword [rsp+{speed/hand.buffer}]"
+        ]
+      }
+    },
+    "speed/ImpactContacts": {
+      "reads": {
+        "rbp": [
+          "entry"
+        ],
+        "rsi": [
+          "entry"
+        ],
+        "[rbp+{speed/impact.entity}]": [
+          "entry"
+        ]
+      }
+    },
+    "speed/SeqClock": {
+      "reads": {
+        "rax": [
+          "call rel"
+        ],
+        "rbx": [
+          "mov rbx, rdx"
+        ]
+      }
+    }
+  }
+}
