@@ -10,6 +10,7 @@
 #include "terrain.h"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -279,6 +280,54 @@ std::string with_surface(const ojson& j, const ojson* surface) {
     copy["surface"] = *surface;
     return copy.dump();
 }
+
+// A "scaledShapes" block (ScaledShapeBlock): {"of": a game shape's Kiln id, "scale": 2..4} and the item's fields Kiln.Blocks reads, or from code
+// {"item": GUID, "of", "scale"}. Its size and cells come from the game's shape when the tables merge (resolve_scaled).
+void read_scaled_shape(const std::string& name, const ojson& j, const ModFile& mf, Shape* sh, std::vector<std::string>* errors) {
+    const std::string label = "block scaledShape " + name;
+    auto fail = [&](const std::string& field, const std::string& why) { errors->push_back(label + (field.empty() ? "" : ", " + field) + ": " + why); };
+    if (!valid_name(name)) return fail("", "a block name takes letters, digits, '-', '_' and '.'");
+    if (!j.is_object()) return fail("", "expected an object");
+    sh->mod = mf.mod;
+    sh->block = name;
+    sh->dependencies = mf.dependencies;
+    std::string was, item;
+    for (auto f = j.begin(); f != j.end(); ++f) {
+        const std::string& k = f.key();
+        if (k == "of") {
+            const std::string key = f->is_string() ? game_item_key(f->get<std::string>()) : "";
+            if (key.empty()) fail(k, "takes a game shape's Kiln id, game:<its name> (WorldTables.GameShapes lists them); " + f->dump() + " is not one");
+            else sh->scale_of = "game:" + key;
+        } else if (k == "scale") {
+            if (!f->is_number_integer() || f->get<int64_t>() < kMinShapeScale || f->get<int64_t>() > kMaxShapeScale) fail(k, f->dump() + ": a shape scales by 2, 3 or 4");
+            else sh->scale = static_cast<uint32_t>(f->get<int64_t>());
+        } else if (k == "item") {
+            if (!f->is_string() || !Guid::parse(f->get<std::string>(), &sh->item) || sh->item.zero()) fail(k, "takes the item's GUID");
+            item = f->is_string() ? f->get<std::string>() : "";
+        } else if (k == "was") {
+            if (!f->is_string() || !valid_name(f->get<std::string>())) fail(k, "takes the block's old name");
+            else was = f->get<std::string>();
+        } else if (k == "name") {
+            if (!f->is_string() || f->get<std::string>().empty()) fail(k, "takes the name players read (leave it out for the game shape's name and the scale)");
+        } else if (k == "description" || k == "recipe" || k == "tweak" || k == "comment") {
+            // the item's fields, Kiln.Blocks' to read
+        } else {
+            fail(k, "is not a field of a scaled shape; there are of, scale, name, description, recipe, was, tweak");
+        }
+    }
+    if (!j.contains("of")) fail("of", "is required: the game shape's Kiln id, game:<its name>");
+    if (!j.contains("scale")) fail("scale", "is required: 2, 3 or 4");
+    if (!errors->empty()) return;
+    if (mf.clients != "mod")
+        return fail("", "mod " + mf.mod + " says \"clients\": \"" + mf.clients + "\", and a new shape has to be on every player's game. Set \"clients\": \"mod\" in kiln.mod.json");
+    if (item.empty()) sh->item = derive_guid(mf.mod, "item", was.empty() ? name : was);
+    sh->item_id = item_id_of(sh->item);
+    ojson n = ojson::object();
+    n["item"] = sh->item.text();
+    n["of"] = sh->scale_of;
+    n["scale"] = sh->scale;
+    sh->definition = n.dump();
+}
 }  // namespace
 
 void read_blocks(const ojson& doc, ModFile* out) {
@@ -400,6 +449,17 @@ void read_blocks(const ojson& doc, ModFile* out) {
                     continue;
                 }
                 out->shapes.push_back(std::move(sh));
+            }
+    }
+    if (auto it = doc.find("scaledShapes"); it != doc.end()) {
+        if (!it->is_object()) err("scaledShapes: expected block name -> block");
+        else
+            for (auto b = it->begin(); b != it->end(); ++b) {
+                std::vector<std::string> errors;
+                Shape sh;
+                read_scaled_shape(b.key(), b.value(), *out, &sh, &errors);
+                for (const auto& e : errors) err(e);
+                if (errors.empty()) out->shapes.push_back(std::move(sh));
             }
     }
     if (auto section=doc.find("buildingMaterialPools"); section!=doc.end()) {
@@ -1717,7 +1777,7 @@ bool merge_shapes(const Bytes& table, const Layouts& L, const std::vector<Shape>
     std::vector<const Shape*> in;
     for (const Shape& s : shapes) {
         if (!have.insert(s.item_id).second) {
-            refused->push_back("block blueprint " + s.block + " (mod " + s.mod + "): its item's id is taken in the shapes table: two shapes with one name?");
+            refused->push_back(shape_label(s) + ": its item's id is taken in the shapes table: two shapes with one name?");
             continue;
         }
         in.push_back(&s);
@@ -1753,6 +1813,165 @@ bool merge_shapes(const Bytes& table, const Layouts& L, const std::vector<Shape>
     wr<int32_t>(out->data() + L.blueprints, static_cast<int32_t>(at - L.blueprints));
     wr<uint32_t>(out->data() + L.blueprints + 4, static_cast<uint32_t>(total));
     return true;
+}
+
+std::string shape_label(const Shape& s) { return std::string(s.scaled() ? "block scaledShape " : "block blueprint ") + s.block + " (mod " + s.mod + ")"; }
+
+// ---- scaled game shapes ------------------------------------------------------------------------------------------
+bool read_shape_entries(const Bytes& table, const Layouts& L, const std::set<uint32_t>& skip, std::vector<ShapeEntry>* out, std::string* why) {
+    out->clear();
+    ArrayView v;
+    if (!L.bp_stride || !array_at(table, L.blueprints, L.bp_stride, &v)) {
+        *why = "the blueprint items don't read as their layout says";
+        return false;
+    }
+    const size_t base = v.base ? static_cast<size_t>(v.base - table.data()) : 0;
+    for (uint32_t i = 0; i < v.count; ++i) {
+        const size_t e = base + size_t{i} * L.bp_stride;
+        ShapeEntry s;
+        s.item_id = rd<uint32_t>(table.data() + e + L.bp_item);
+        if (skip.count(s.item_id)) continue;
+        s.x = rd<uint32_t>(table.data() + e + L.bp_size);
+        s.y = rd<uint32_t>(table.data() + e + L.bp_size + 4);
+        s.z = rd<uint32_t>(table.data() + e + L.bp_size + 8);
+        s.compressed = table[e + L.bp_compressed] != 0;
+        const uint64_t cells = uint64_t{s.x} * s.y * s.z;
+        ArrayView d;
+        // an entry whose cells don't fill its box is no shape Kiln can scale: left out
+        if (!cells || s.x > 1024 || s.y > 1024 || s.z > 1024 || !array_at(table, static_cast<uint32_t>(e + L.bp_data), 1, &d) ||
+            d.count != (s.compressed ? (cells + 7) / 8 : cells))
+            continue;
+        s.data.assign(d.base, d.base + d.count);
+        out->push_back(std::move(s));
+    }
+    return true;
+}
+
+bool scale_cells(uint32_t x, uint32_t y, uint32_t z, bool compressed, const Bytes& data, uint32_t k, Bytes* out) {
+    const uint64_t n = uint64_t{x} * y * z;
+    if (!k || !n || data.size() != (compressed ? (n + 7) / 8 : n)) return false;
+    const uint64_t X = uint64_t{x} * k, Y = uint64_t{y} * k, Z = uint64_t{z} * k, N = X * Y * Z;
+    if (N > (uint64_t{1} << 24)) return false;
+    Bytes b(compressed ? (N + 7) / 8 : N, 0);
+    for (uint64_t cz = 0; cz < Z; ++cz)
+        for (uint64_t cy = 0; cy < Y; ++cy)
+            for (uint64_t cx = 0; cx < X; ++cx) {
+                const uint64_t from = cx / k + x * (cy / k + y * (cz / k)), to = cx + X * (cy + Y * cz);
+                if (!compressed) b[to] = data[from];
+                else if ((data[from / 8] >> (from % 8)) & 1) b[to / 8] |= static_cast<uint8_t>(1u << (to % 8));
+            }
+    *out = std::move(b);
+    return true;
+}
+
+bool scale_model(const Bytes& model, const ModelLayout& M, uint32_t k, Bytes* out, std::string* why) {
+    ArrayView d;
+    if (!M.size || model.size() < M.size || uint64_t{M.size_field} + 12 > M.size || M.terrain >= M.size || uint64_t{M.data} + 8 > M.size ||
+        !array_at(model, M.data, 1, &d)) {
+        *why = "the preview model doesn't read as its layout says";
+        return false;
+    }
+    const uint32_t x = rd<uint32_t>(model.data() + M.size_field), y = rd<uint32_t>(model.data() + M.size_field + 4), z = rd<uint32_t>(model.data() + M.size_field + 8);
+    Bytes cells;
+    if (uint64_t{x} * y * z != d.count || !scale_cells(x, y, z, false, Bytes(d.base, d.base + d.count), k, &cells)) {
+        *why = "the preview model's cells don't fill its size";
+        return false;
+    }
+    Bytes b(model.begin(), model.begin() + M.size);
+    wr<uint32_t>(b.data() + M.size_field, x * k);
+    wr<uint32_t>(b.data() + M.size_field + 4, y * k);
+    wr<uint32_t>(b.data() + M.size_field + 8, z * k);
+    pad4(&b);
+    const size_t at = b.size();
+    b.insert(b.end(), cells.begin(), cells.end());
+    wr<int32_t>(b.data() + M.data, static_cast<int32_t>(at - M.data));
+    wr<uint32_t>(b.data() + M.data + 4, static_cast<uint32_t>(cells.size()));
+    *out = std::move(b);
+    return true;
+}
+
+std::string stable_item_name(const std::string& debug_name) {
+    std::string s = debug_name;
+    for (char& c : s) {
+        const auto u = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(c)));
+        c = (u >= 'a' && u <= 'z') || (u >= '0' && u <= '9') || u == '_' || u == '.' || u == '-' ? static_cast<char>(u) : '_';
+    }
+    return s;
+}
+
+std::string game_item_id(const std::string& debug_name, const Guid& item, bool shared) {
+    return "game:" + stable_item_name(debug_name) + (shared ? "~" + item.text().substr(0, 8) : "");
+}
+
+std::string game_item_key(const std::string& id) {
+    static const std::string kGame = "game:";
+    if (id.size() <= kGame.size() || id.compare(0, kGame.size(), kGame) != 0) return "";
+    std::string key = id.substr(kGame.size());
+    // the ~ suffix of a shared name is the GUID's hex: kept as it is, in lower case
+    const size_t tilde = key.find('~');
+    std::string suffix = tilde == std::string::npos ? "" : key.substr(tilde);
+    for (char& c : suffix) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return stable_item_name(key.substr(0, tilde)) + suffix;
+}
+
+const GameShape* find_game_shape(const std::vector<GameShape>& shapes, const std::string& id, std::string* why) {
+    const std::string key = game_item_key(id);
+    std::vector<std::string> shared;
+    for (const GameShape& g : shapes) {
+        if (!key.empty() && g.id == "game:" + key) return &g;
+        if (!key.empty() && g.id.rfind("game:" + key + "~", 0) == 0) shared.push_back(g.id);
+    }
+    if (!shared.empty()) {
+        *why = id + " names more than one game item: write ";
+        for (size_t i = 0; i < shared.size(); ++i) *why += (i ? " or " : "") + shared[i];
+    } else {
+        *why = id + " is no game shape on this build (WorldTables.GameShapes lists them)";
+    }
+    return nullptr;
+}
+
+uint64_t filled_cells(bool compressed, const Bytes& data) {
+    uint64_t n = 0;
+    for (uint8_t b : data) n += compressed ? static_cast<uint64_t>(std::popcount(b)) : b;
+    return compressed ? n : (n + 127) / 255;
+}
+
+std::string scale_refusal(uint32_t x, uint32_t y, uint32_t z, uint32_t k) {
+    if (k < kMinShapeScale || k > kMaxShapeScale) return "scale " + std::to_string(k) + ": a shape scales by 2, 3 or 4";
+    const uint64_t X = uint64_t{x} * k, Y = uint64_t{y} * k, Z = uint64_t{z} * k;
+    const std::string box = std::to_string(X) + " x " + std::to_string(Y) + " x " + std::to_string(Z);
+    const uint64_t side = std::max({X, Y, Z});
+    if (side > kMaxShapeCells)
+        return "x" + std::to_string(k) + " makes it " + box + ", and a side of " + std::to_string(side) + " cells is past the " + std::to_string(kMaxShapeCells) +
+               " a shape fits in (" + std::to_string(kMaxShapeCells / 2) + " m)";
+    if (X * Y * Z > kMaxPreviewCells)
+        return "x" + std::to_string(k) + " makes its preview " + box + " = " + std::to_string(X * Y * Z) + " cells, past the " + std::to_string(kMaxPreviewCells) +
+               " a shape's preview holds";
+    return "";
+}
+
+std::string resolve_scaled(Shape* s, const ShapeEntry& base, const std::string& base_name, const Bytes* base_model, const ModelLayout* M) {
+    s->x = s->y = s->z = 0;
+    s->bits.clear();
+    s->model.clear();
+    if (std::string why = scale_refusal(base.x, base.y, base.z, s->scale); !why.empty()) return why;
+    Bytes cells;
+    if (!scale_cells(base.x, base.y, base.z, base.compressed, base.data, s->scale, &cells)) return "the game's cells of " + base_name + " don't fill its size";
+    const uint32_t X = base.x * s->scale, Y = base.y * s->scale, Z = base.z * s->scale;
+    Bytes model;
+    std::string why;
+    // the game's own preview at k times its size (it draws a stair's or a slope's spaces as the game does); one that doesn't read or is
+    // another size than the cells is left out, and the cells make it (voxel_model)
+    if (base_model && M && scale_model(*base_model, *M, s->scale, &model, &why) &&
+        (rd<uint32_t>(model.data() + M->size_field) != X || rd<uint32_t>(model.data() + M->size_field + 4) != Y || rd<uint32_t>(model.data() + M->size_field + 8) != Z))
+        model.clear();
+    s->x = X, s->y = Y, s->z = Z;
+    s->bits = std::move(cells);
+    s->terrain_brush = !base.compressed;
+    s->base_name = base_name;
+    s->base_item_id = base.item_id;
+    s->model = std::move(model);
+    return "";
 }
 
 Bytes voxel_model(const Shape& s, const ModelLayout& M) {

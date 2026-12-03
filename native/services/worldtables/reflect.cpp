@@ -264,6 +264,33 @@ bool read_model_layout(const uint8_t* image_base, size_t image_size, ModelLayout
     return r.ok;
 }
 
+bool read_item_model_refs(const uint8_t* image_base, size_t image_size, ItemModelRefs* out, std::string* why) {
+    Image img{image_base, image_size, {}, {}};
+    if (!img.open()) {
+        *why = "the game's image has no data sections";
+        return false;
+    }
+    const std::string none;
+    Reader r{img, none, why};
+    const uint8_t* item = r.type("keen::ItemInfo");
+    uint32_t equipment = 0, voxel = 0, terrain = 0;
+    const uint8_t* eq = nullptr;
+    const uint8_t* voxel_type = nullptr;
+    const uint8_t* terrain_type = nullptr;
+    r.field_rec(item, "equipment", &equipment, &eq);
+    eq = r.resolved(eq);
+    r.field_rec(eq, "voxelObject", &voxel, &voxel_type);
+    r.field_rec(eq, "terrainVoxelObject", &terrain, &terrain_type);
+    // each a reference: a GUID, inside the item
+    if (r.ok && (r.size_of(r.resolved(voxel_type)) != 16 || r.size_of(r.resolved(terrain_type)) != 16 || uint64_t{equipment} + voxel + 16 > r.size_of(item) ||
+                 uint64_t{equipment} + terrain + 16 > r.size_of(item)))
+        r.fail("an item's preview model reference is not a GUID on this build");
+    if (!r.ok) return false;
+    out->voxel_object = equipment + voxel;
+    out->terrain_voxel_object = equipment + terrain;
+    return true;
+}
+
 bool read_crafting_prop_layout(const uint8_t* image_base, size_t image_size, CraftingPropLayout* C, std::string* why) {
     Image img{image_base, image_size, {}, {}};
     if (!img.open()) {

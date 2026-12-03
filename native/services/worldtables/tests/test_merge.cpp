@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.worldtables' portable part on the host: see run.sh.
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -10,6 +11,7 @@
 #include <tuple>
 
 #include "merge.h"
+#include "preview.h"
 #include "terrain.h"
 #include "reflect.h"
 #include "pool_registration.h"
@@ -870,6 +872,180 @@ void pool_registration_test() {
     check("pool-receipt.capacity-never-deferred",!capacity.reply.ok && capacity.reply.reason_code==KILN_DEFINE_CAPACITY_EXCEEDED && writes==2);
 }
 
+// Scaled game shapes (K11, ScaledShapeBlock): the section, the scaling of a shape's cells and its preview, the bounds and the refusals.
+void scaled_shapes_test() {
+    const Layouts L = layouts();
+    // a blueprint-items table: a block item (1x1x1), the game's 4 m door wall (8x8x1, bits) and a terrain ramp (2x1x2, fill bytes)
+    auto table_of = [&](const std::vector<ShapeEntry>& es) {
+        Bytes t(8, 0);
+        wr<int32_t>(t, 0, 8), wr<uint32_t>(t, 4, static_cast<uint32_t>(es.size()));
+        t.resize(8 + es.size() * 28, 0);
+        for (size_t i = 0; i < es.size(); ++i) {
+            const size_t e = 8 + i * 28;
+            while (t.size() % 4) t.push_back(0);
+            const size_t at = t.size();
+            t.insert(t.end(), es[i].data.begin(), es[i].data.end());
+            wr<uint32_t>(t, e, es[i].item_id);
+            wr<uint32_t>(t, e + 4, es[i].x), wr<uint32_t>(t, e + 8, es[i].y), wr<uint32_t>(t, e + 12, es[i].z);
+            wr<int32_t>(t, e + 16, static_cast<int32_t>(int64_t(at) - int64_t(e + 16))), wr<uint32_t>(t, e + 20, static_cast<uint32_t>(es[i].data.size()));
+            t[e + 24] = es[i].compressed ? 1 : 0;
+        }
+        return t;
+    };
+    const ShapeEntry block{0x100, 1, 1, 1, true, {0x01}};
+    const ShapeEntry door{0xa0d02cc7, 8, 8, 1, true, {0xc3, 0xc3, 0xc3, 0xc3, 0xc3, 0xff, 0xff, 0xff}};
+    const ShapeEntry ramp{0x6e501ffd, 2, 1, 2, false, {0xff, 0x40, 0xbf, 0x00}};
+    const Bytes table = table_of({block, door, ramp});
+    std::string why;
+    std::vector<ShapeEntry> found;
+    check("scaled.reads-the-tables-shapes", read_shape_entries(table, L, {0x100}, &found, &why) && found.size() == 2 && found[0].item_id == door.item_id &&
+                                                found[0].x == 8 && found[0].data == door.data && found[0].compressed && found[1].item_id == ramp.item_id && !found[1].compressed &&
+                                                found[1].data == ramp.data, why);
+    check("scaled.a-table-that-does-not-read", !read_shape_entries(Bytes(4, 0), L, {}, &found, &why) && !why.empty(), why);
+
+    // cells: x2 of a 2x1x1 bit shape "#." is a 4x2x2 shape whose left half is full
+    Bytes out;
+    check("scaled.cells-x2", scale_cells(2, 1, 1, true, Bytes{0x01}, 2, &out) && out == Bytes{0x33, 0x33}, out.empty() ? "" : std::to_string(out[0]));
+    // the door wall x2: 16x16x2, 2 * (2 * 44) * 2 cells... every cell of the original becomes 8
+    check("scaled.door-x2-counts", scale_cells(8, 8, 1, true, door.data, 2, &out) && out.size() == 16 * 16 * 2 / 8, std::to_string(out.size()));
+    size_t full = 0;
+    for (uint8_t b : out) full += static_cast<size_t>(std::popcount(b));
+    check("scaled.door-x2-cells", full == 44 * 8, std::to_string(full));
+    // cell (x, y, z) of the result is cell (x/2, y/2, z/2): the door's opening (bottom rows, x 2..5) stays open, scaled
+    auto bit = [&](uint32_t X, uint32_t Y, uint32_t x, uint32_t y, uint32_t z) { const uint32_t i = x + X * (y + Y * z); return (out[i / 8] >> (i % 8)) & 1; };
+    check("scaled.door-x2-opening", bit(16, 16, 4, 0, 0) == 0 && bit(16, 16, 11, 9, 1) == 0 && bit(16, 16, 3, 0, 1) == 1 && bit(16, 16, 12, 15, 0) == 1 && bit(16, 16, 4, 10, 0) == 1);
+    // fill bytes (terrain) scale the same way, each byte k^3 times
+    check("scaled.fill-x2", scale_cells(2, 1, 2, false, ramp.data, 2, &out) && out.size() == 4 * 2 * 4 && out[0] == 0xff && out[1] == 0xff && out[2] == 0x40 &&
+                                out[4 * 2 * 4 - 1] == 0x00 && out[4 * 2 * 2] == 0xbf,
+          std::to_string(out.size()));
+    check("scaled.cells-refuse-short-data", !scale_cells(8, 8, 1, true, Bytes{0xff}, 2, &out) && !scale_cells(2, 1, 2, false, Bytes{1, 2, 3}, 2, &out) &&
+                                                !scale_cells(1, 1, 1, true, Bytes{1}, 0, &out));
+
+    // the bounds: 2..4, 32 cells a side, a ghost of at most 4096 cells (Kiln's, not the game's)
+    check("scaled.bounds-ok", scale_refusal(8, 8, 1, 4).empty() && scale_refusal(8, 8, 8, 2).empty() && scale_refusal(1, 1, 1, 2).empty());
+    check("scaled.bounds-factor", scale_refusal(8, 8, 1, 1).find("2, 3 or 4") != std::string::npos && scale_refusal(8, 8, 1, 5).find("2, 3 or 4") != std::string::npos,
+          scale_refusal(8, 8, 1, 5));
+    check("scaled.bounds-side", scale_refusal(10, 8, 8, 4).find("40 cells") != std::string::npos, scale_refusal(10, 8, 8, 4));
+    check("scaled.bounds-ghost", scale_refusal(9, 9, 8, 2).find("5184") != std::string::npos && scale_refusal(9, 9, 8, 2).find("4096") != std::string::npos,
+          scale_refusal(9, 9, 8, 2));
+
+    // ids: a Kiln id names a game item by its debug name in lower case
+    check("scaled.game-item-key", game_item_key("game:Blueprint_Voxel_Block_Wall_Door_4m") == "blueprint_voxel_block_wall_door_4m" &&
+                                      game_item_key("game:blueprint_voxel_block_wall_door_4m") == "blueprint_voxel_block_wall_door_4m" &&
+                                      game_item_key("mymod:wall").empty() && game_item_key("Blueprint_Voxel_Block_Wall_Door_4m").empty() && game_item_key("game:").empty() &&
+                                      game_item_key("game:Wall Door~0A1B2C3D") == "wall_door~0a1b2c3d");
+    check("scaled.stable-name", stable_item_name("Blueprint_Voxel_Roof_Corner_Out_4m") == "blueprint_voxel_roof_corner_out_4m" && stable_item_name("A b+C.d-e") == "a_b_c.d-e");
+    Guid g1, g2;
+    Guid::parse("88da13e8-af1b-4c7b-b718-c39d7f0a0a36", &g1), Guid::parse("6b3ab8a5-b3e4-4b94-a99c-42022c2c5b95", &g2);
+    check("scaled.game-item-id", game_item_id("Blueprint_Voxel_Roof_Corner_Out_4m", g1, false) == "game:blueprint_voxel_roof_corner_out_4m" &&
+                                     game_item_id("Blueprint_Twin", g1, true) == "game:blueprint_twin~88da13e8");
+    // a Kiln id finds its game shape; a name two items share needs its ~ suffix; an id that is no shape is refused with where to look
+    const std::vector<GameShape> game_shapes = {{"game:blueprint_voxel_block_wall_door_4m", "Blueprint_Voxel_Block_Wall_Door_4m", g1, g2, door},
+                                                {"game:blueprint_twin~88da13e8", "Blueprint_Twin", g1, Guid{}, ramp},
+                                                {"game:blueprint_twin~6b3ab8a5", "Blueprint_Twin", g2, Guid{}, ramp}};
+    const GameShape* hit = find_game_shape(game_shapes, "game:Blueprint_Voxel_Block_Wall_Door_4m", &why);
+    check("scaled.find-game-shape", hit == &game_shapes[0] && find_game_shape(game_shapes, "game:blueprint_twin~6B3AB8A5", &why) == &game_shapes[2]);
+    check("scaled.find-shared-name", !find_game_shape(game_shapes, "game:blueprint_twin", &why) &&
+                                         why.find("game:blueprint_twin~88da13e8 or game:blueprint_twin~6b3ab8a5") != std::string::npos,
+          why);
+    check("scaled.find-no-shape", !find_game_shape(game_shapes, "game:wood_logs", &why) && why.find("WorldTables.GameShapes") != std::string::npos, why);
+
+    // the section: "of" + "scale", every player needs the mod; the item follows the block's name (or was)
+    ModFile mf;
+    mf.mod = "big", mf.file = "blocks/s.json", mf.clients = "mod";
+    read_blocks(parse_relaxed(R"({"scaledShapes": {
+        "door-x2": {"of": "game:blueprint_voxel_block_wall_door_4m", "scale": 2, "name": "Big Door Wall"},
+        "ramp-x3": {"of": "game:blueprint_terrain_whitebox_2x2_ramp_22", "scale": 3, "was": "old-ramp"},
+        "bad-scale": {"of": "game:blueprint_voxel_block_wall_door_4m", "scale": 5},
+        "bad-of": {"of": "mymod:wall", "scale": 2},
+        "bad-field": {"of": "game:blueprint_voxel_block_wall_door_4m", "scale": 2, "cells": [["#"]]}}})"),
+                &mf);
+    const Shape* d2 = nullptr;
+    const Shape* r3 = nullptr;
+    for (const Shape& s : mf.shapes) (s.block == "door-x2" ? d2 : r3) = &s;
+    check("scaled.section-reads", mf.shapes.size() == 2 && d2 && r3 && d2->scaled() && d2->scale == 2 && d2->scale_of == "game:blueprint_voxel_block_wall_door_4m" &&
+                                      d2->item == derive_guid("big", "item", "door-x2") && r3->item == derive_guid("big", "item", "old-ramp") && d2->bits.empty(),
+          std::to_string(mf.shapes.size()));
+    auto has_error = [&](const ModFile& m, const std::string& a, const std::string& b) {
+        return std::any_of(m.errors.begin(), m.errors.end(), [&](const std::string& e) { return e.find(a) != std::string::npos && e.find(b) != std::string::npos; });
+    };
+    check("scaled.section-refuses-a-factor", has_error(mf, "block scaledShape bad-scale", "2, 3 or 4"));
+    check("scaled.section-refuses-a-mod-id", has_error(mf, "block scaledShape bad-of", "a game shape's Kiln id"));
+    check("scaled.section-refuses-cells", has_error(mf, "block scaledShape bad-field", "cells"));
+    ModFile kiln;
+    kiln.mod = "k", kiln.file = "x", kiln.clients = "kiln";
+    read_blocks(parse_relaxed(R"({"scaledShapes": {"w": {"of": "game:blueprint_voxel_block_wall_door_4m", "scale": 2}}})"), &kiln);
+    check("scaled.needs-clients-mod", kiln.shapes.empty() && has_error(kiln, "block scaledShape w", "clients"));
+    // the code form (Kiln.Blocks sends the item's GUID) has the same normal form
+    ModFile code;
+    code.mod = "big", code.file = "code", code.clients = "mod";
+    read_blocks(parse_relaxed(R"({"scaledShapes": {"door-x2": {"item": ")" + derive_guid("big", "item", "door-x2").text() +
+                              R"(", "of": "game:blueprint_voxel_block_wall_door_4m", "scale": 2}}})"),
+                &code);
+    check("scaled.code-form-same", code.shapes.size() == 1 && d2 && code.shapes[0].definition == d2->definition, code.errors.empty() ? "" : code.errors[0]);
+    check("scaled.label", d2 && shape_label(*d2) == "block scaledShape door-x2 (mod big)");
+
+    // resolved against the game's door wall and its model: 16x16x2 cells, the ghost the game's model at twice its size
+    const ModelLayout M{24, 0, 12, 20};
+    Shape door_shape;
+    door_shape.bits = door.data, door_shape.x = 8, door_shape.y = 8, door_shape.z = 1;
+    const Bytes game_model = voxel_model(door_shape, M);
+    Shape s2 = d2 ? *d2 : Shape{};
+    check("scaled.resolves", resolve_scaled(&s2, door, "Blueprint_Voxel_Block_Wall_Door_4m", &game_model, &M).empty() && s2.x == 16 && s2.y == 16 && s2.z == 2 &&
+                                 s2.bits.size() == 64 && !s2.terrain_brush && s2.base_name == "Blueprint_Voxel_Block_Wall_Door_4m" && s2.base_item_id == door.item_id);
+    Bytes direct;
+    check("scaled.model-is-the-games-scaled", scale_model(game_model, M, 2, &direct, &why) && s2.model == direct && direct.size() == 24 + 16 * 16 * 2 &&
+                                                  rd<uint32_t>(direct, 0) == 16 && rd<uint32_t>(direct, 8) == 2 && direct[20] == 0,
+          why);
+    // the scaled model is what the cells would draw: the same picture as the game's at twice the size
+    check("scaled.model-matches-cells", s2.model == voxel_model(s2, M));
+    Shape r = r3 ? *r3 : Shape{};
+    check("scaled.terrain-resolves", resolve_scaled(&r, ramp, "Blueprint_Terrain_Whitebox_2x2_Ramp_22", nullptr, &M).empty() && r.terrain_brush && r.x == 6 && r.y == 3 &&
+                                         r.z == 6 && r.bits.size() == 6 * 3 * 6 && r.model.empty());
+    Shape too_big = d2 ? *d2 : Shape{};
+    too_big.scale = 4;
+    const ShapeEntry roof{0x408d7a6a, 9, 9, 8, true, Bytes((9 * 9 * 8 + 7) / 8, 0xff)};
+    const std::string refusal = resolve_scaled(&too_big, roof, "Blueprint_Voxel_Roof_Straight_4m", nullptr, &M);
+    check("scaled.refuses-past-the-bounds", refusal.find("36 cells") != std::string::npos && too_big.bits.empty(), refusal);
+    // what a placement fills: the door wall's 44 cells, x2 352; the ramp's fill bytes over 255 (0xff + 0x40 + 0xbf: 2 cells)
+    check("scaled.filled-cells", filled_cells(true, door.data) == 44 && filled_cells(true, s2.bits) == 352 && filled_cells(false, ramp.data) == 2,
+          std::to_string(filled_cells(false, ramp.data)));
+    check("scaled.model-refuses-a-wrong-model", !scale_model(Bytes(8, 0), M, 2, &direct, &why) && !why.empty(), why);
+}
+
+// The client's room for a shape's ghost (preview.h): the captures of client 27063612 (sigdb/symbols/client.d/shape-preview.json), what
+// Kiln makes of them, and the captures it refuses.
+void shape_preview_test() {
+    preview::Layout l;
+    l.data = 0x20, l.count = 0x28, l.capacity = 0x30, l.allocator = 0x40, l.inline_data = 0x48, l.inline_cap = 0x400, l.inline_bytes = 0x800;
+    l.bits = 0x848, l.bits_capacity = 0x850, l.bits_allocator = 0x858, l.bits_inline = 0x860, l.bits_inline_cap = 0x400;
+    l.rotate_allocator = 0x40, l.alloc_slot = 8, l.free_slot = 0x10, l.tag = 1;
+    check("preview.layout-checks", preview::check(l).empty(), preview::check(l));
+    check("preview.cell-bytes", l.cell_bytes() == 2);
+    // the game's own room holds 1024 cells: nothing to give; past it (a 16 x 16 x 8 ghost) the whole 4096, as 16-bit cells and 64-bit words of bits
+    check("preview.room-none-in-the-games-room", preview::room_for(l, 0).cells == 0 && preview::room_for(l, 1024).cells == 0);
+    const preview::Room r = preview::room_for(l, 16 * 16 * 8);
+    check("preview.room-past-it", r.cells == 4096 && r.data_bytes == 8192 && r.bits_bytes == 512, std::to_string(r.data_bytes));
+    check("preview.room-none-past-4096", preview::room_for(l, 4097).cells == 0 && preview::room_for(l, uint64_t{1} << 40).cells == 0);
+    // refused: a field that is no word, an array whose words aren't in a row, inline cells over the bitset, a bitset room of part words,
+    // a game room already 4096, one allocator slot for both functions, a tag no low bit
+    auto refused = [&](const char* name, auto edit, const char* says) {
+        preview::Layout b = l;
+        edit(b);
+        const std::string why = preview::check(b);
+        check(name, why.find(says) != std::string::npos, why);
+    };
+    refused("preview.refuses-odd-offset", [](preview::Layout& b) { b.capacity = 0x31; }, "not a word");
+    refused("preview.refuses-split-array", [](preview::Layout& b) { b.allocator = 0x38; }, "not one small array");
+    refused("preview.refuses-overlap", [](preview::Layout& b) { b.inline_bytes = 0x1000, b.inline_cap = 0x800; }, "overlap");
+    refused("preview.refuses-part-cells", [](preview::Layout& b) { b.inline_bytes = 0x801; }, "whole cells");
+    refused("preview.refuses-bitset", [](preview::Layout& b) { b.bits_inline_cap = 0x3f0; }, "whole words");
+    refused("preview.refuses-big-room", [](preview::Layout& b) { b.inline_cap = 4096, b.inline_bytes = 8192, b.bits = 0x2048, b.bits_capacity = 0x2050, b.bits_allocator = 0x2058, b.bits_inline = 0x2060; },
+            "already holds");
+    refused("preview.refuses-one-slot", [](preview::Layout& b) { b.free_slot = 8; }, "two slots");
+    refused("preview.refuses-tag", [](preview::Layout& b) { b.tag = 3; }, "low bit");
+}
+
 int main(int argc, char** argv) {
     // ids follow Kiln.Blocks' BlockIds.Derive (the same GUID on every machine)
     check("guid.derive", derive_guid("wt-mat-a", "material", "brick-a").text() == "0bc0dd61-53c2-5d22-926f-005393ba84b7", derive_guid("wt-mat-a", "material", "brick-a").text());
@@ -1251,6 +1427,8 @@ int main(int argc, char** argv) {
     jsonc_test();
     crafting_props_test();
     registry_yield_test();
+    scaled_shapes_test();
+    shape_preview_test();
     std::printf("%d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;
 }
