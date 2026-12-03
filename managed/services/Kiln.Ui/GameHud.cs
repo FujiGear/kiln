@@ -1,0 +1,644 @@
+// SPDX-License-Identifier: MIT
+// Ui.GameHints and Ui.GameCompass (0.2.0-dev.32.13): a mod's entries in the game's own key-hint bar and its marks on the
+// game's own compass. kiln-core's kiln.ui.gamehud (native/core/abi/services/kiln_ui_gamehud.h) puts the entries into the
+// game's bar and reports the compass's layout; this keeps the mods' registrations, picks what shows each UI frame (the
+// screen, the mod's condition, the device in use) and draws the compass marks. After Greeneye's MIT mods (GreeneyeDS /
+// Greeneye0: Quick Deposit, The Worst Map Mod, Find); docs/kiln/services/game-hud.md.
+#pragma warning disable KILNX033 // UiGameLook (scale, art) and UiWidgets.Input (the device in use): Kiln's own experimental surface
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Kiln;
+
+/// <summary>One entry of a mod in the game's key-hint bar (<see cref="Ui.GameHints"/>): a key cap or controller glyph and a
+/// label, drawn by the game like its own entries. Since 0.2.0-dev.32.13.</summary>
+public sealed class GameHint
+{
+    /// <summary>An entry with this label. Set <see cref="Key"/>, <see cref="Pad"/> or <see cref="Binding"/> for its glyph.</summary>
+    /// <param name="label">The text beside the glyph, as the game draws its own (literal text, or one per game language).</param>
+    public GameHint(UiText label)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        Label = label;
+    }
+
+    /// <summary>The text beside the glyph: literal (not a localization key), one per game language if you like
+    /// (<see cref="UiText.Of"/>). 1..128 UTF-8 bytes in every language, no NUL.</summary>
+    public UiText Label { get; }
+
+    /// <summary>The keyboard key or mouse button the game draws while the player uses the keyboard and mouse: a key with
+    /// Ctrl, Shift or Alt ("Ctrl+G"), or the middle or a side mouse button. <see cref="KeyChord.None"/>: nothing on the
+    /// keyboard (the entry is left out there). A key the game has no key cap for shows without one; the wheel cannot
+    /// show.</summary>
+    public KeyChord Key { get; init; }
+
+    /// <summary>The controller button the game draws while the player uses a controller ("Pad:A", "Pad:LB+X": at most
+    /// three held buttons). <see cref="KeyChord.None"/>: nothing on a controller (the entry is left out there).</summary>
+    public KeyChord Pad { get; init; }
+
+    /// <summary>A key binding whose key the entry shows, followed as the player rebinds it: its key goes to the keyboard
+    /// half, or to the controller half for a "Pad:" key. <see cref="Key"/> and <see cref="Pad"/> win where they are set.</summary>
+    public KeyBinding? Binding { get; init; }
+
+    /// <summary>The game's screens the entry shows on (<see cref="GameScreen.Hud"/>); null or empty: every screen with a
+    /// hint bar.</summary>
+    public IReadOnlyList<HudScreen>? Screens { get; init; }
+
+    /// <summary>Shows the entry only while this answers true (called on the game's UI thread once a UI frame while the
+    /// screen matches, as your mod; keep it short). A condition that throws takes the entry off (kiln.log says why).
+    /// Null: always.</summary>
+    public Func<GameScreen, bool>? When { get; init; }
+
+    /// <summary>Kiln's entries are ordered by this (lower first, then in the order they were set). They come before the
+    /// game's own.</summary>
+    public int Order { get; init; }
+
+    /// <summary>The label in the game's language now; never null.</summary>
+    public string DisplayName => Label.ToString();
+}
+
+/// <summary>A mark of a mod on the game's own compass (<see cref="Ui.GameCompass"/>). Since 0.2.0-dev.32.13.</summary>
+public sealed class GameCompassMark
+{
+    /// <summary>A mark at this world position.</summary>
+    /// <param name="position">Where the mark points to.</param>
+    public GameCompassMark(WorldPosition position) => Position = position;
+
+    /// <summary>Where the mark points to: its bearing from the camera's pivot (the character in third person).</summary>
+    public WorldPosition Position { get; }
+
+    /// <summary>The mark's colour (the game's star art is tinted with it). Default: Kiln's gold.</summary>
+    public Color Color { get; init; } = new(255, 208, 64);
+
+    /// <summary>The mark's shape where <see cref="Image"/> is null. Default <see cref="GameCompassGlyph.Star"/>.</summary>
+    public GameCompassGlyph Glyph { get; init; } = GameCompassGlyph.Star;
+
+    /// <summary>A picture of your own instead of <see cref="Glyph"/> (tinted with <see cref="Color"/>).</summary>
+    public UiImage? Image { get; init; }
+
+    /// <summary>The mark's size in the game's UI units (a pixel of a 1920x1080 screen; it scales with the game's UI).
+    /// 8..96, default 24.</summary>
+    public float Size { get; init; } = 24;
+
+    /// <summary>Only within this many metres of the camera's pivot; 0 (the default): at any distance.</summary>
+    public float MaxDistance { get; init; }
+
+    /// <summary>What the mark is, for Kiln's tools and logs (not drawn). Null: <see cref="DisplayName"/> says
+    /// "Compass mark".</summary>
+    public string? Label { get; init; }
+
+    /// <summary><see cref="Label"/>, or "Compass mark"; never null.</summary>
+    public string DisplayName => string.IsNullOrEmpty(Label) ? "Compass mark" : Label;
+}
+
+/// <summary>A compass mark's shape (<see cref="GameCompassMark.Glyph"/>). Since 0.2.0-dev.32.13.</summary>
+public enum GameCompassGlyph
+{
+    /// <summary>The game's own star art (icons.genericIcons.star5), a drawn star while it loads or where it is missing.</summary>
+    Star,
+    /// <summary>A diamond.</summary>
+    Diamond,
+    /// <summary>A dot.</summary>
+    Dot,
+}
+
+/// <summary>Where a world position sits on the game's compass this frame (<see cref="Ui.GameCompass.TryPlace"/>).
+/// Since 0.2.0-dev.32.13.</summary>
+/// <param name="Center">The point on the compass in screen pixels.</param>
+/// <param name="Bearing">Radians from the view's heading: negative left, positive right.</param>
+/// <param name="PixelsPerUnit">Screen pixels per game UI unit this frame (multiply a size in UI units by it).</param>
+public readonly record struct GameCompassPlace(Vector2 Center, float Bearing, float PixelsPerUnit);
+
+/// <summary>The answer of <see cref="Ui.GameHints.Set"/> and <see cref="Ui.GameCompass.Set"/>. Since 0.2.0-dev.32.13.</summary>
+/// <param name="Ok">The entry or mark is kept (it shows where its conditions hold).</param>
+/// <param name="Reason">Why not, in plain words; empty when <paramref name="Ok"/>.</param>
+public readonly record struct GameHudResult(bool Ok, string Reason)
+{
+    internal static readonly GameHudResult Kept = new(true, "");
+    internal static GameHudResult No(string why) => new(false, why);
+}
+
+public static partial class Ui
+{
+    /// <summary>A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of
+    /// the game's menu screens (the inventory, a chest, a crafting screen): a key cap or glyph and a label, drawn by the game
+    /// like its own, the glyph for the device in use. Entries are kept by id, per mod; each UI frame Kiln shows those whose
+    /// screens and condition match and that have a binding on the device in use, at most 8, before the game's own, on the
+    /// screen's main bar (where a screen draws two, the one with more entries). The entry only shows a key: act on the key
+    /// yourself (a <see cref="KeyBinding"/>). Client only; capability <c>ui.game_hints</c> (a client build whose hint bar
+    /// Kiln found). Read from the game's code, not yet seen in a running game. Since 0.2.0-dev.32.13.</summary>
+    [ClientOnly]
+    public static class GameHints
+    {
+        /// <summary>The capability row: <c>ui.game_hints</c>.</summary>
+        public const string Capability = "ui.game_hints";
+
+        /// <summary>Entries shown in one bar at most (every mod together).</summary>
+        public const int MaxShown = 8;
+
+        /// <summary>Entries can show here (capability <c>ui.game_hints</c>): a game client whose hint bar Kiln found, with
+        /// kiln-core's kiln.ui.gamehud. <see cref="UnavailableReason"/> says why not. Any thread.</summary>
+        [AnyThread, CapabilityGuard(Capability)]
+        public static bool Available => GameHintsRuntime.Available(out _);
+
+        /// <summary>Why <see cref="Available"/> is false, in plain words; empty when it is true. Any thread.</summary>
+        [AnyThread]
+        public static string UnavailableReason => GameHintsRuntime.Available(out var why) ? "" : why;
+
+        /// <summary>Adds or replaces your mod's entry <paramref name="id"/>. Refused (not kept, <see cref="GameHudResult.Reason"/>
+        /// says why) where entries cannot show (<see cref="Available"/>), and for a label that is empty or over 128 UTF-8
+        /// bytes in a language, or an entry with no key, no controller button and no binding. Any thread.</summary>
+        /// <param name="id">Your mod's name for the entry (any text; another mod's ids are its own).</param>
+        /// <param name="hint">The entry.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="hint"/> is null.</exception>
+        [AnyThread]
+        public static GameHudResult Set(string id, GameHint hint) => GameHintsRuntime.Set(UiModCalls.Caller, id, hint);
+
+        /// <summary>Takes your mod's entry <paramref name="id"/> away; false when there was none. Any thread.</summary>
+        /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+        [AnyThread]
+        public static bool Remove(string id) => GameHintsRuntime.Remove(UiModCalls.Caller, id);
+
+        /// <summary>Takes all of your mod's entries away (unloading the mod does too). Any thread.</summary>
+        [AnyThread]
+        public static void Clear() => GameHintsRuntime.RemoveOwnedBy(UiModCalls.Caller);
+    }
+
+    /// <summary>A mod's marks on the game's own compass, the strip of bearings at the top of the play HUD (Kiln's own compass
+    /// strip is another thing: Markers). Kiln draws each mark over the game's compass at its bearing from the camera's pivot,
+    /// with the game's star art by default, on the play HUD only (not over the game's menus). Kept by id, per mod. The
+    /// compass's place and scale are the game's as measured (they follow the game's UI scale); a game setting that hides the
+    /// compass does not hide the marks. Client only; capability <c>ui.game_compass</c>. Read from the game's code, not yet
+    /// seen in a running game. Since 0.2.0-dev.32.13.</summary>
+    [ClientOnly]
+    public static class GameCompass
+    {
+        /// <summary>The capability row: <c>ui.game_compass</c>.</summary>
+        public const string Capability = "ui.game_compass";
+
+        /// <summary>Marks can show here (capability <c>ui.game_compass</c>): a game client whose compass Kiln found, with
+        /// kiln-core's kiln.ui.gamehud, Kiln's drawing (kiln.render) and the camera. <see cref="UnavailableReason"/> says
+        /// why not. Any thread.</summary>
+        [AnyThread, CapabilityGuard(Capability)]
+        public static bool Available => GameCompassRuntime.Available(out _);
+
+        /// <summary>Why <see cref="Available"/> is false, in plain words; empty when it is true. Any thread.</summary>
+        [AnyThread]
+        public static string UnavailableReason => GameCompassRuntime.Available(out var why) ? "" : why;
+
+        /// <summary>Adds or replaces your mod's mark <paramref name="id"/>. Refused (not kept, <see cref="GameHudResult.Reason"/>
+        /// says why) where marks cannot show (<see cref="Available"/>), for a size outside 8..96, a negative
+        /// <see cref="GameCompassMark.MaxDistance"/>, or a position that is not finite. At most 256 marks per mod. Any
+        /// thread.</summary>
+        /// <param name="id">Your mod's name for the mark.</param>
+        /// <param name="mark">The mark.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="mark"/> is null.</exception>
+        [AnyThread]
+        public static GameHudResult Set(string id, GameCompassMark mark) => GameCompassRuntime.Set(UiModCalls.Caller, id, mark);
+
+        /// <summary>Takes your mod's mark <paramref name="id"/> away; false when there was none. Any thread.</summary>
+        /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+        [AnyThread]
+        public static bool Remove(string id) => GameCompassRuntime.Remove(UiModCalls.Caller, id);
+
+        /// <summary>Takes all of your mod's marks away (unloading the mod does too). Any thread.</summary>
+        [AnyThread]
+        public static void Clear() => GameCompassRuntime.RemoveOwnedBy(UiModCalls.Caller);
+
+        /// <summary>Where <paramref name="position"/> sits on the game's compass in <paramref name="frame"/>, to draw a mark
+        /// of your own there: false while marks cannot show, the camera is not known, or the bearing is past the compass's
+        /// ends.</summary>
+        /// <param name="frame">The frame being drawn (in your <see cref="RenderFrameEvent"/> handler).</param>
+        /// <param name="position">A world position.</param>
+        /// <param name="place">Its place on the compass.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="frame"/> is null.</exception>
+        [AnyThread]
+        public static bool TryPlace(RenderFrameEvent frame, WorldPosition position, out GameCompassPlace place)
+        {
+            ArgumentNullException.ThrowIfNull(frame);
+            return GameCompassRuntime.TryPlace(frame, position, out place);
+        }
+    }
+}
+
+/// <summary>kiln-core's kiln.ui.gamehud v1 (kiln_ui_gamehud.h).</summary>
+internal static unsafe class GameHudNative
+{
+    public const string Service = "kiln.ui.gamehud";
+    public const uint Version = 1;
+    public const uint Hints = 1, Compass = 2;
+    public const int LabelBytes = 128;
+    public const string NoService = "kiln.ui.gamehud is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.13)";
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Hint
+    {
+        public uint Key, KeyMods, Pad, PadMods, LabelLen, Reserved;
+        public fixed byte Label[LabelBytes];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct State
+    {
+        public uint Size, Ready, Hints, Reserved;
+        public ulong Bars;
+        public float CompassY, CompassUnitsPerRadian, CompassHalfSpan;
+        public uint Reserved2;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Table
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<uint, State*, int> Prepare;
+        public delegate* unmanaged[Cdecl]<Hint*, uint, int> SetHints;
+    }
+
+    private static Table* _t;
+    private static int _tried;
+
+    internal static Table* T
+    {
+        get
+        {
+            if (_t == null && Interlocked.Exchange(ref _tried, 1) == 0)
+            {
+                Table* t = null;
+                try { t = Services.Get<Table>(Service, Version); }
+                catch (Exception e) when (e is InvalidOperationException or TypeLoadException or DllNotFoundException) { }
+                if (t != null && t->Header.Size >= sizeof(Table) && t->Prepare != null && t->SetHints != null) _t = t;
+            }
+            return _t;
+        }
+    }
+
+    /// <summary>prepare(kinds): installs what they need once; the state now (default when the table is missing or refused).</summary>
+    internal static State Prepare(uint kinds)
+    {
+        var s = new State { Size = (uint)sizeof(State) };
+        var t = T;
+        if (t == null || t->Prepare(kinds, &s) != 0) return default;
+        return s;
+    }
+
+    internal static bool SetHints(ReadOnlySpan<Hint> hints)
+    {
+        var t = T;
+        if (t == null) return false;
+        fixed (Hint* p = hints) return t->SetHints(p, (uint)hints.Length) == 0;
+    }
+
+    internal static void ReportRows()
+    {
+        if (T != null) return;
+        ServiceCaps.LowerOff(Ui.GameHints.Capability, CapabilityReason.ServiceOlder, NoService);
+        ServiceCaps.LowerOff(Ui.GameCompass.Capability, CapabilityReason.ServiceOlder, NoService);
+    }
+}
+
+/// <summary>The mods' hint entries and what the bar shows each UI frame.</summary>
+internal static unsafe class GameHintsRuntime
+{
+    private sealed class Entry(ModContext? mod, string id, GameHint hint, long seq)
+    {
+        public readonly ModContext? Mod = mod;
+        public readonly string Id = id;
+        public readonly GameHint Hint = hint;
+        public readonly long Seq = seq;
+    }
+
+    private static readonly object Lock = new();
+    private static readonly List<Entry> Entries = new();
+    private static long _seq;
+    private static int _prepared;  // 0 not yet, 1 ready, -1 refused
+    private static GameHudNative.Hint[] _pushed = [];
+    private static readonly GameHudNative.Hint[] Scratch = new GameHudNative.Hint[Ui.GameHints.MaxShown];
+
+    internal static bool Available(out string why)
+    {
+        if (GameHudNative.T == null) { why = GameHudNative.NoService; return false; }
+        if (Volatile.Read(ref _prepared) < 0) { why = "Kiln could not hook the game's key-hint bar (see kiln.log)"; return false; }
+        if (!Capabilities.Is(Ui.GameHints.Capability)) { why = Capabilities.Why(Ui.GameHints.Capability); return false; }
+        why = "";
+        return true;
+    }
+
+    /// <summary>A label's refusal, or null: 1..128 UTF-8 bytes, no NUL, in every language it has.</summary>
+    internal static string? LabelProblem(UiText label)
+    {
+        foreach (var lang in label.Languages)
+        {
+            var text = label.For(lang);
+            var n = Encoding.UTF8.GetByteCount(text);
+            if (n == 0) return $"the label is empty ({lang})";
+            if (n > GameHudNative.LabelBytes) return $"the label is over {GameHudNative.LabelBytes} UTF-8 bytes ({lang})";
+            if (text.Contains('\0')) return $"the label holds a NUL ({lang})";
+        }
+        return null;
+    }
+
+    internal static GameHudResult Set(ModContext? mod, string id, GameHint hint)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(hint);
+        UiModCalls.RequireAlive(mod);
+        if (!Available(out var why)) return GameHudResult.No(why);
+        if (LabelProblem(hint.Label) is { } bad) return GameHudResult.No(bad);
+        if (hint.Key == KeyChord.None && hint.Pad == KeyChord.None && hint.Binding == null)
+            return GameHudResult.No("the entry has no key, no controller button and no binding");
+        if (hint.Key != KeyChord.None && hint.Key.IsPad) return GameHudResult.No("Key is a controller button: set it as Pad");
+        if (hint.Pad != KeyChord.None && !hint.Pad.IsPad) return GameHudResult.No("Pad is not a controller button (\"Pad:A\")");
+        UiModCalls.Watch(mod);  // unload takes its entries away (UiEngine.Retire -> RemoveOwnedBy)
+        lock (Lock)
+        {
+            var at = Entries.FindIndex(e => ReferenceEquals(e.Mod, mod) && e.Id == id);
+            var entry = new Entry(mod, id, hint, at >= 0 ? Entries[at].Seq : ++_seq);
+            if (at >= 0) Entries[at] = entry;
+            else Entries.Add(entry);
+        }
+        Ui.Screens.EnsureTickInternal();
+        return GameHudResult.Kept;
+    }
+
+    internal static bool Remove(ModContext? mod, string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        lock (Lock) return Entries.RemoveAll(e => ReferenceEquals(e.Mod, mod) && e.Id == id) > 0;
+    }
+
+    internal static void RemoveOwnedBy(ModContext? mod)
+    {
+        lock (Lock) Entries.RemoveAll(e => ReferenceEquals(e.Mod, mod));
+    }
+
+    /// <summary>The keyboard half and the controller half an entry shows now (None: nothing there).</summary>
+    internal static (KeyChord Key, KeyChord Pad) Halves(GameHint h)
+    {
+        var key = h.Key;
+        var pad = h.Pad;
+        if (h.Binding is { Disposed: false } b)
+        {
+            if (b.Key.IsPad) { if (pad == KeyChord.None) pad = b.Key; }
+            else if (key == KeyChord.None) key = b.Key;
+        }
+        if (key != KeyChord.None && MouseKeys.IsWheel(key.VirtualKey)) key = KeyChord.None;  // no key cap for a wheel notch
+        return (key, pad);
+    }
+
+    /// <summary>The entries to show on <paramref name="screen"/> for the device in use, in order, at most MaxShown.
+    /// Runs each condition as its mod; a condition that throws takes its entry off.</summary>
+    internal static List<(GameHint Hint, KeyChord Key, KeyChord Pad)> Pick(GameScreen screen, bool gamepad)
+    {
+        Entry[] all;
+        lock (Lock) all = Entries.OrderBy(e => e.Hint.Order).ThenBy(e => e.Seq).ToArray();
+        var shown = new List<(GameHint, KeyChord, KeyChord)>();
+        foreach (var e in all)
+        {
+            if (shown.Count >= Ui.GameHints.MaxShown) break;
+            var h = e.Hint;
+            if (h.Screens is { Count: > 0 } screens && !screens.Contains(screen.Hud)) continue;
+            var (key, pad) = Halves(h);
+            if (gamepad ? pad == KeyChord.None : key == KeyChord.None) continue;
+            if (h.When is { } when)
+            {
+                var show = false;
+                if (!UiModCalls.Invoke(e.Mod, s => show = when(s), screen, $"Ui.GameHints entry '{e.Id}' When"))
+                {
+                    lock (Lock) Entries.Remove(e);
+                    continue;
+                }
+                if (!show) continue;
+            }
+            shown.Add((h, key, pad));
+        }
+        return shown;
+    }
+
+    internal static GameHudNative.Hint ToNative(GameHint h, KeyChord key, KeyChord pad, string language)
+    {
+        var n = new GameHudNative.Hint
+        {
+            Key = key.VirtualKey, KeyMods = (uint)(key.Mods & (KeyMods.Ctrl | KeyMods.Shift | KeyMods.Alt)),
+            Pad = pad.VirtualKey, PadMods = (uint)(pad.Mods & (KeyMods.PadLB | KeyMods.PadRB | KeyMods.PadLT | KeyMods.PadRT)),
+        };
+        var text = h.Label.For(language);
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var len = Math.Min(bytes.Length, GameHudNative.LabelBytes);
+        while (len > 0 && len < bytes.Length && (bytes[len] & 0xC0) == 0x80) len--;  // whole characters only
+        for (var i = 0; i < len; i++) n.Label[i] = bytes[i];
+        n.LabelLen = (uint)len;
+        return n;
+    }
+
+    private static bool Same(ReadOnlySpan<GameHudNative.Hint> a, GameHudNative.Hint[] b) =>
+        a.Length == b.Length && MemoryMarshal.AsBytes(a).SequenceEqual(MemoryMarshal.AsBytes(b.AsSpan()));
+
+    /// <summary>Every UI frame on the game's UI thread (Ui.Screens' tick): what the bar shows from the next frame on.</summary>
+    internal static void Tick(GameScreen screen)
+    {
+        bool any;
+        lock (Lock) any = Entries.Count > 0;
+        if (!any && _pushed.Length == 0) return;
+        if (_prepared == 0)
+        {
+            var s = GameHudNative.Prepare(GameHudNative.Hints);
+            Volatile.Write(ref _prepared, (s.Ready & GameHudNative.Hints) != 0 ? 1 : -1);
+        }
+        if (_prepared < 0) return;
+        var count = 0;
+        if (any)
+        {
+            var gamepad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
+            var language = GameLanguage.KeyOf(screen.LanguageId);
+            foreach (var (h, key, pad) in Pick(screen, gamepad))
+                Scratch[count++] = ToNative(h, key, pad, language);
+        }
+        var now = Scratch.AsSpan(0, count);
+        if (Same(now, _pushed)) return;
+        if (GameHudNative.SetHints(now)) _pushed = now.ToArray();
+    }
+}
+
+/// <summary>The mods' compass marks, drawn over the game's compass on the play HUD.</summary>
+internal static unsafe class GameCompassRuntime
+{
+    private const int MaxPerMod = 256;
+    private const string StarArt = "icons.genericIcons.star5";  // the game's star (Find draws it on the compass)
+
+    private sealed record Mark(ModContext? Mod, string Id, GameCompassMark Value);
+
+    private static readonly object Lock = new();
+    private static Mark[] _marks = [];
+    private static int _subscribed;
+    private static int _layoutState;  // 0 not asked, 1 known, -1 not available
+    private static (float Y, float UnitsPerRadian, float HalfSpan) _layout;
+
+    internal static bool Available(out string why)
+    {
+        if (GameHudNative.T == null) { why = GameHudNative.NoService; return false; }
+        if (Volatile.Read(ref _layoutState) < 0) { why = "kiln-core did not report the game compass's layout (see kiln.log)"; return false; }
+        if (!Capabilities.Is(Ui.GameCompass.Capability)) { why = Capabilities.Why(Ui.GameCompass.Capability); return false; }
+        if (!RenderNative.Available) { why = "kiln.render (Kiln's drawing) is not here"; return false; }
+        if (!Capabilities.Is("render.camera")) { why = $"the camera is not known: {Capabilities.Why("render.camera")}"; return false; }
+        why = "";
+        return true;
+    }
+
+    internal static GameHudResult Set(ModContext? mod, string id, GameCompassMark mark)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(mark);
+        UiModCalls.RequireAlive(mod);
+        if (!Available(out var why)) return GameHudResult.No(why);
+        if (!(mark.Size is >= 8 and <= 96)) return GameHudResult.No("Size is outside 8..96 UI units");
+        if (!(mark.MaxDistance >= 0) || float.IsInfinity(mark.MaxDistance)) return GameHudResult.No("MaxDistance is negative or not finite");
+        var p = mark.Position;
+        if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z)) return GameHudResult.No("the position is not finite");
+        UiModCalls.Watch(mod);  // unload takes its marks away (UiEngine.Retire -> RemoveOwnedBy)
+        lock (Lock)
+        {
+            var at = Array.FindIndex(_marks, m => ReferenceEquals(m.Mod, mod) && m.Id == id);
+            if (at < 0 && _marks.Count(m => ReferenceEquals(m.Mod, mod)) >= MaxPerMod)
+                return GameHudResult.No($"the mod has {MaxPerMod} marks already");
+            var next = (Mark[])_marks.Clone();
+            if (at >= 0) next[at] = new Mark(mod, id, mark);
+            else next = [.. next, new Mark(mod, id, mark)];
+            _marks = next;
+        }
+        Subscribe();
+        return GameHudResult.Kept;
+    }
+
+    internal static bool Remove(ModContext? mod, string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        lock (Lock)
+        {
+            var next = _marks.Where(m => !(ReferenceEquals(m.Mod, mod) && m.Id == id)).ToArray();
+            var removed = next.Length != _marks.Length;
+            _marks = next;
+            return removed;
+        }
+    }
+
+    internal static void RemoveOwnedBy(ModContext? mod)
+    {
+        lock (Lock) _marks = _marks.Where(m => !ReferenceEquals(m.Mod, mod)).ToArray();
+    }
+
+    private static void Subscribe()
+    {
+        if (Interlocked.Exchange(ref _subscribed, 1) != 0) return;
+        try { Events.On<RenderFrameEvent>(Draw); }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException)
+        {
+            UiEngine.Log(LogLevel.Info, $"Ui.GameCompass: no marks on this side: {e.Message}");
+        }
+    }
+
+    private static bool Layout(out (float Y, float UnitsPerRadian, float HalfSpan) layout)
+    {
+        if (Volatile.Read(ref _layoutState) == 0)
+        {
+            var s = GameHudNative.Prepare(GameHudNative.Compass);
+            if ((s.Ready & GameHudNative.Compass) != 0 && s.CompassY > 0 && s.CompassUnitsPerRadian > 0 && s.CompassHalfSpan > 0)
+            {
+                _layout = (s.CompassY, s.CompassUnitsPerRadian, s.CompassHalfSpan);
+                Volatile.Write(ref _layoutState, 1);
+            }
+            else Volatile.Write(ref _layoutState, -1);
+        }
+        layout = _layout;
+        return Volatile.Read(ref _layoutState) > 0;
+    }
+
+    /// <summary>The bearing of <paramref name="to"/> from <paramref name="from"/> relative to <paramref name="headingDegrees"/>,
+    /// in (-pi, pi]: negative left, positive right (0 north +z, east +x on the right, as RenderCamera.Heading).</summary>
+    internal static double RelativeBearing(WorldPosition from, WorldPosition to, double headingDegrees)
+    {
+        var bearing = Math.Atan2(to.X - from.X, to.Z - from.Z);
+        var rel = bearing - headingDegrees * Math.PI / 180;
+        rel = Math.IEEERemainder(rel, 2 * Math.PI);
+        return rel <= -Math.PI ? rel + 2 * Math.PI : rel;
+    }
+
+    /// <summary>Screen pixels per game UI unit: the game's own where Kiln reads it, else min(width / 1920, height / 1080).</summary>
+    internal static float PixelsPerUnit(float width, float height, UiScaleInfo scale) =>
+        scale.FromGame && scale.PixelsPerUnit > 0 ? scale.PixelsPerUnit : Math.Min(width / 1920f, height / 1080f);
+
+    internal static bool Place(float width, float height, float ppu, (float Y, float UnitsPerRadian, float HalfSpan) layout,
+        double rel, out GameCompassPlace place)
+    {
+        place = default;
+        if (!(Math.Abs(rel) <= layout.HalfSpan) || !(ppu > 0)) return false;
+        place = new GameCompassPlace(new Vector2(width / 2 + (float)rel * layout.UnitsPerRadian * ppu, layout.Y * ppu), (float)rel, ppu);
+        return true;
+    }
+
+    internal static bool TryPlace(RenderFrameEvent frame, WorldPosition position, out GameCompassPlace place)
+    {
+        place = default;
+        var cam = frame.Camera;
+        if (!Available(out _) || !cam.Valid || !Layout(out var layout)) return false;
+        var ppu = PixelsPerUnit(frame.Width, frame.Height, UiGameLook.Scale);
+        return Place(frame.Width, frame.Height, ppu, layout, RelativeBearing(cam.Pivot, position, cam.Heading), out place);
+    }
+
+    private static void Draw(RenderFrameEvent ev)
+    {
+        var marks = Volatile.Read(ref _marks);
+        if (marks.Length == 0 || !ev.PlayHudShown) return;
+        var cam = ev.Camera;
+        if (!cam.Valid || !Layout(out var layout)) return;
+        var ppu = PixelsPerUnit(ev.Width, ev.Height, UiGameLook.Scale);
+        var pivot = cam.Pivot;
+        var heading = cam.Heading;
+        UiImage? star = null;
+        var starAsked = false;
+        foreach (var m in marks)
+        {
+            var v = m.Value;
+            if (v.MaxDistance > 0 && pivot.DistanceTo(v.Position) > v.MaxDistance) continue;
+            if (!Place(ev.Width, ev.Height, ppu, layout, RelativeBearing(pivot, v.Position, heading), out var at)) continue;
+            var half = v.Size * ppu / 2;
+            var image = v.Image;
+            if (image == null && v.Glyph == GameCompassGlyph.Star)
+            {
+                if (!starAsked) { star = UiGameLook.ArtAt(StarArt)?.Image; starAsked = true; }
+                image = star;
+            }
+            if (image != null)
+            {
+                ev.PlayHud.ImageCentered(image, at.Center.X, at.Center.Y, half * 2, half * 2, v.Color);
+                continue;
+            }
+            Shape(ev.PlayHud, v.Glyph, at.Center, half, v.Color);
+        }
+    }
+
+    private static void Shape(RenderDraw d, GameCompassGlyph glyph, Vector2 c, float r, Color color)
+    {
+        switch (glyph)
+        {
+            case GameCompassGlyph.Dot:
+                d.FillCircle(c.X, c.Y, r * 0.6f, color);
+                break;
+            case GameCompassGlyph.Diamond:
+                Span<Vector2> diamond = [new(c.X, c.Y - r), new(c.X + r * 0.7f, c.Y), new(c.X, c.Y + r), new(c.X - r * 0.7f, c.Y)];
+                d.FillPolygon(diamond, color);
+                break;
+            default:
+                // a five-pointed star: the centre fan of its ten corners (FillPolygon wants a convex outline)
+                Span<Vector2> star = stackalloc Vector2[10];
+                for (var i = 0; i < 10; i++)
+                {
+                    var a = -Math.PI / 2 + i * Math.PI / 5;
+                    var rr = i % 2 == 0 ? r : r * 0.45f;
+                    star[i] = new Vector2(c.X + (float)(Math.Cos(a) * rr), c.Y + (float)(Math.Sin(a) * rr));
+                }
+                for (var i = 0; i < 10; i++) d.FillTriangle(c, star[i], star[(i + 1) % 10], color);
+                break;
+        }
+    }
+}

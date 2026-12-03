@@ -81,6 +81,9 @@ internal static unsafe class UiCaps
         // lowered by kiln-core where it cannot be (another build, a refused hook, a fault)
         if (UiEntityScreens.T == null)
             ServiceCaps.LowerOff(Ui.EntityScreensCapability, CapabilityReason.ServiceOlder, UiEntityScreens.NoService);
+        // Ui.GameHints / Ui.GameCompass (0.2.0-dev.32.13): kiln-core's kiln.ui.gamehud; the rows themselves are the sigdb
+        // features, lowered by kiln-core where the bar's hooks or the compass's layout cannot be (another build, a refused hook)
+        GameHudNative.ReportRows();
         // Collected lines have one production consumer: the overlay's Item details window.
         ServiceCaps.LowerFeatures(Service, "ui.values.tooltip_lines");
         if (!RenderNative.Available) ServiceCaps.LowerFeatures(Render, "render.camera", Ui.World.OutlineCapability);
