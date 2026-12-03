@@ -21,6 +21,19 @@ inline bool field(const KilnTypesApi* types, const char* type, const char* name,
     *out = static_cast<int64_t>(at);
     return true;
 }
+// Whether `base` is `type` or one of its base classes (KilnTypeInfo.inner of a struct; a base sits at offset 0).
+inline bool derives(const KilnTypesApi* types, const char* type, const char* base) {
+    const KilnType* want = types->type_by_name(KilnStr{base, std::strlen(base)});
+    const KilnType* t = types->type_by_name(KilnStr{type, std::strlen(type)});
+    for (int depth = 0; want && t && depth < 8; ++depth) {
+        if (t == want) return true;
+        KilnTypeInfo ti{};
+        ti.size = sizeof ti;
+        if (types->type_info(t, &ti) != KILN_OK || ti.kind != KILN_TYPE_STRUCT) return false;
+        t = ti.inner;
+    }
+    return false;
+}
 inline Body common(const KilnTypesApi* types, const char* type, const char* actor, const char* target, const char* id, bool timestamp) {
     Body b;
     if (!types || !types->type_by_name || !types->type_info || !types->type_field) return b;
@@ -28,8 +41,9 @@ inline Body common(const KilnTypesApi* types, const char* type, const char* acto
     if (!b.size || b.size > 255 || !field(types, type, actor, sizeof(uint32_t), b.size, &b.actor) ||
         !field(types, type, target, sizeof(uint32_t), b.size, &b.target) ||
         !field(types, type, id, sizeof(uint32_t), b.size, &b.id)) return b;
-    // Only the emitter reads the timestamp. A missing timestamp must not hold event observation or cancellation.
-    if (timestamp) field(types, "keen::ecs::GameEvent", "timeStamp", sizeof(int64_t), b.size, &b.time);
+    // Only the emitter reads the timestamp. A missing timestamp must not hold event observation or cancellation. The
+    // offset is GameEvent's own, so it is this event's only when GameEvent is one of its bases; otherwise no injection.
+    if (timestamp && derives(types, type, "keen::ecs::GameEvent")) field(types, "keen::ecs::GameEvent", "timeStamp", sizeof(int64_t), b.size, &b.time);
     b.why = nullptr;
     return b;
 }

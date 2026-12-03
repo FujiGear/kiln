@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <string>
 #include "fake_types.h"
 #include "nlohmann/json.hpp"
 #include "../event_layout.h"
@@ -36,15 +38,27 @@ namespace {
 int emits = 0;
 uint8_t bytes[128] = {};
 }
+// A struct's base class, as the dump's "inner" names it (fake_types answers no inner; kiln.types does).
+std::map<std::string, std::string> bases;
+KilnResult KILN_CALL based_type_info(const KilnType* type, KilnTypeInfo* out) {
+    const auto rc = fake_types::type_info(type, out);
+    if (rc == KILN_OK)
+        if (const auto it = bases.find(std::string(out->qualified_name.ptr, out->qualified_name.len)); it != bases.end())
+            out->inner = fake_types::handle(fake_types::current->find(it->second));
+    return rc;
+}
 void load(const std::filesystem::path& path, fake_types::Catalog& c) {
     std::ifstream f(path); const auto d = nlohmann::json::parse(f);
+    bases.clear();
     for (const auto& t : d["types"]) {
         uint8_t kind = t.value("kind", 0); const uint32_t size = t.value("size", 0u);
         if (kind == KILN_TYPE_TYPEDEF) kind = size == 1 ? KILN_TYPE_U8 : size == 2 ? KILN_TYPE_U16 : size == 4 ? KILN_TYPE_U32 : KILN_TYPE_U64;
         std::vector<fake_types::Field> fields;
         if (kind == KILN_TYPE_STRUCT && t.contains("fields"))
             for (const auto& field : t["fields"]) fields.push_back({field.value("name", ""), field.value("type", ""), field.value("offset", 0ull)});
-        c.add(t.value("qualifiedName", ""), size, kind, 0, std::move(fields));
+        const auto name = t.value("qualifiedName", "");
+        c.add(name, size, kind, 0, std::move(fields));
+        if (kind == KILN_TYPE_STRUCT && t.contains("inner") && t["inner"].is_string()) bases[name] = t["inner"];
     }
 }
 int main(int argc, char** argv) {
@@ -62,7 +76,7 @@ int main(int argc, char** argv) {
     for (const char* side : {"client", "server"})
         for (const auto& path : std::filesystem::directory_iterator(std::filesystem::path(argv[1]) / "sigdb/types" / side)) {
             if (path.path().stem() == "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f") continue;
-            fake_types::Catalog c; load(path.path(), c); const auto api = fake_types::api(&c);
+            fake_types::Catalog c; load(path.path(), c); auto api = fake_types::api(&c); api.type_info = &based_type_info;
             events::current = events::resolve(&api); const auto l = events::current;
             assert(l.craft.emit_ok() && l.craft.size == 0x38 && l.craft.actor == 8 && l.craft.target == 12 && l.craft.id == 16 && l.craft.amount == 20 && l.craft.time == 0);
             assert(l.accept.emit_ok() && l.accept.size == 24 && l.accept.actor == 8 && l.accept.target == 12 && l.accept.id == 16);
@@ -104,6 +118,23 @@ int main(int argc, char** argv) {
             assert(dispatches == 3 && received.kind == KILN_GAMEPLAY_PICKUP && received.position.x == 1 && received.position.y == 2 &&
                    received.position.z == 3 && received.id == 42 && received.amount == 2 && received.actor == 7 && received.target == 9 &&
                    received.extra == 111 && received.id2 == 3 && received.op == 1);
+            // An event that no longer derives from GameEvent: GameEvent's timestamp offset is not its own, so no injection
+            // of it (observation and cancellation stay), and the other kinds keep theirs.
+            // (craft lost recipeAmount above, so the interaction request carries this case.)
+            const auto accept_base = bases["keen::ecs::AcceptOfferedInteractionEvent"];
+            bases["keen::ecs::AcceptOfferedInteractionEvent"] = "keen::ecs::Event";
+            const auto no_base = events::resolve(&api);
+            assert(no_base.accept.ok() && !no_base.accept.emit_ok() && no_base.accept.time < 0 && no_base.loot.emit_ok() &&
+                   no_base.pickup.ok() && no_base.accepted.ok() && no_base.declined.ok());
+            KilnGameplayInject offer{}; offer.kind = KILN_GAMEPLAY_INJECT_INTERACT; offer.actor = 7; offer.target = 9; offer.id = 42;
+            g_slot_accept = 0;
+            events::current = l; emits = 0; emit_one(nullptr, iter, offer); assert(emits == 1);  // the slot is live
+            events::current = no_base; emits = 0; emit_one(nullptr, iter, offer); assert(emits == 0);
+            std::memcpy(record.data() + 8, bytes, sizeof bytes); dispatches = 0; cancel = true;  // observation and cancel stay
+            on_record(record.data(), H.accept_offer, no_base.accept.size);
+            assert(dispatches == 1 && rd32(record.data()) == H.declined);
+            cancel = false; g_slot_accept = -1;
+            bases["keen::ecs::AcceptOfferedInteractionEvent"] = accept_base; events::current = l;
             auto* game_event = c.find("keen::ecs::GameEvent"); game_event->fields.clear(); game_event->count = 0;
             const auto no_time = events::resolve(&api);
             assert(no_time.accept.ok() && !no_time.accept.emit_ok() && no_time.loot.ok() && !no_time.loot.emit_ok() && no_time.pickup.ok());
@@ -111,5 +142,5 @@ int main(int argc, char** argv) {
             ++builds;
         }
     assert(builds == 7);
-    std::puts("event layout: 129 checks passed across seven reflected builds");
+    std::puts("event layout: every check passed across seven reflected builds (base-class timestamp included)");
 }

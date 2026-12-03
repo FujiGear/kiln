@@ -11,7 +11,8 @@ Since 0.2.0-dev.32.14, pending craft, interaction, loot, pickup and interaction-
 fields and sizes from this build's reflection. A missing field stops only the event kind that reads or writes it;
 other kinds and the building, spawning and teleport features keep their existing gates. Cancellation of an interaction
 or loot request also requires the reflected decline payload to fit in the original record. Injected craft, interaction
-and loot requests check their own payload before emission; a missing timestamp affects injection, not observation.
+and loot requests check their own payload before emission; a missing timestamp, or a request event that no longer
+derives from `GameEvent` (whose timestamp Kiln writes), affects injection, not observation.
 The per-job buffer and delivery-queue contracts are unchanged.
 
 ## Using it from a mod
