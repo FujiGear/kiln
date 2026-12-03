@@ -435,6 +435,126 @@ static void live_diff_accessors(const char* dir) {
 // Descriptors of typed links (dev.28): `sig` in a symbol's entry or under "sigs", checked against the function's code
 // as the exe file has it; "sig/<symbol>" is a feature. The test image's code: root = mov rax, imm64; call helper;
 // then "scoped" = mov eax, [rcx+0x1234]; ret.
+// Since 0.2.0-dev.32.14 (pr-s4): mid-link site contracts. Each one is checked against the code around its site when the
+// definitions resolve; one that does not hold, cannot be decided or cannot be read holds every feature naming a symbol at
+// its address for the session (load_and_resolve, load_fragment), and kiln.hooks asks site_check before a mid link.
+static void site_contracts(const char* dir) {
+    Loaded x;
+    // the live image's headers and an exception table at rva 0x2800: the function at kFunc, [0x1010, 0x1027)
+    std::memcpy(x.live.data(), x.pe.file.data(), 0x400);
+    put<uint32_t>(x.live, 0x58 + 112 + 3 * 8, 0x2800);  // IMAGE_DIRECTORY_ENTRY_EXCEPTION
+    put<uint32_t>(x.live, 0x58 + 112 + 3 * 8 + 4, 12);
+    put<uint32_t>(x.live, 0x2800, TestPe::kFunc);
+    put<uint32_t>(x.live, 0x2804, TestPe::kFunc + 0x17);
+    put<uint32_t>(x.live, 0x2808, 0x2900);
+    x.live[0x2900] = 1;
+    sigdb::init_code();
+    const uintptr_t base = kiln::test_image.base, fn = base + TestPe::kFunc;
+    const auto file = std::filesystem::path(dir) / "sites.json";
+    {
+        // kFunc: 48 B8 <imm64> (mov rax, imm64) | +10 E8 <rel32> (call helper) | +15 8B 81 34 12 00 00 (mov eax,
+        // [rcx+0x1234]) | +21 C3
+        std::ofstream out(file);
+        out << R"({"format":1,"symbols":{
+          "s/good":{"find":[{"pattern":"8B 81 34 12 00 00 C3"}],
+                    "site":{"reads":{"rax":["call rel"],"rcx":["call rel"]},"writes":{"rax":["kill: mov eax, dword [rcx+0x1234]"]}}},
+          "s/slot":{"find":[{"pattern":"8B 81 {s.field:d32} C3"}]},
+          "s/bad":{"find":[{"pattern":"E8 ?? ?? ?? ?? 8B 81"}]},
+          "s/unbound":{"find":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"}]},
+          "s/odd":{"find":[{"pattern":"34 12 00 00 C3"}]}
+        },"sites":{
+          "s/slot":{"writes":{"[rcx+{s.field}]":["use: mov eax, dword [rcx+{s.field}]"]}},
+          "s/bad":{"reads":{"rax":["mov eax, 0x1"]}},
+          "s/unbound":{"reads":{"[rsp+{s.none}]":["entry"]}},
+          "s/odd":{"reads":["r14d"]},
+          "s/missing":{"reads":{"rax":["entry"]}}
+        },"features":{"f.good":{"symbols":["s/good"]},"f.slot":{"symbols":["s/slot"]},"f.bad":{"symbols":["s/bad"]},
+                      "f.mixed":{"symbols":["s/good","s/bad"]},"f.unbound":{"symbols":["s/unbound"]},"f.odd":{"symbols":["s/odd"]}}})";
+    }
+    {
+        sigdb::Resolver r;
+        CHECK(r.load(file, ""), "site: a file with site blocks and a sites section loads");
+        r.resolve();
+        sigdb::SiteInfo info;
+        CHECK(r.site("s/good", &info) && info.status == sigdb::SigStatus::Match && info.address == fn + 15 &&
+                  info.fingerprint.find(R"("rax":"call rel")") != std::string::npos,
+              "site: a contract in the symbol's entry holds (got '%s')", info.text.c_str());
+        CHECK(r.site("s/slot", &info) && info.status == sigdb::SigStatus::Match,
+              "site: a slot named by a constant the symbol captures (got '%s')", info.text.c_str());
+        CHECK(r.site("s/bad", &info) && info.status == sigdb::SigStatus::Mismatch &&
+                  info.text == "rax (read by the link): the code before the site sets it with `mov rax, imm64`, the contract "
+                               "accepts `mov eax, 0x1`",
+              "site: a register set otherwise is a mismatch, in words (got '%s')", info.text.c_str());
+        CHECK(r.site("s/unbound", &info) && info.status == sigdb::SigStatus::Unknown &&
+                  info.text == "constant s.none (a slot of the contract) did not resolve",
+              "site: a slot whose constant did not resolve decides nothing (got '%s')", info.text.c_str());
+        CHECK(r.site("s/odd", &info) && info.status == sigdb::SigStatus::Bad && info.address == fn + 17 &&
+                  info.text.rfind("the site contract is malformed: ", 0) == 0,
+              "site: a malformed contract on a resolved symbol (got '%s')", info.text.c_str());
+        CHECK(r.site("s/missing", &info) && info.status == sigdb::SigStatus::Unresolved && info.text == "not defined" &&
+                  info.address == 0,
+              "site: a contract for a name nothing defines");
+        const auto failed = r.failed_sites();
+        CHECK(failed.size() == 3, "site: three resolved sites whose contracts do not hold (%zu)", failed.size());
+        std::string why;
+        CHECK(r.site_failure(fn + 10, &why) &&
+                  why.rfind("s/bad: the mid-link site contract does not hold on this game build: rax (read by the link)", 0) == 0 &&
+                  !r.site_failure(fn + 15, &why) && !r.site_failure(base, &why),
+              "site: site_failure names the failed site's symbol and reason; a site that holds and a place without one pass");
+        CHECK(r.feature("f.bad") && r.feature("f.good"), "site: resolve alone holds nothing (load_and_resolve applies the holds)");
+        const auto report = std::filesystem::path(dir) / "sites-report.json";
+        r.write_report(report);
+        std::ifstream in(report);
+        const auto doc = nlohmann::json::parse(in, nullptr, false);
+        CHECK(doc.is_object() && doc["sites"]["s/good"].value("status", "") == "match" &&
+                  doc["sites"]["s/bad"].value("status", "") == "mismatch" && doc["sites"]["s/odd"].value("status", "") == "bad" &&
+                  doc["sites"]["s/good"]["fingerprint"]["reads"].value("rcx", "") == "call rel",
+              "site: the report has every contract's status, words and the code's texts");
+        in.close();
+        std::filesystem::remove(report);
+    }
+    // the core's own load: the holds are applied, and kiln.hooks' question is answered
+    CHECK(sigdb::load_and_resolve(file), "site: the core loads the definitions");
+    std::string reason;
+    CHECK(!sigdb::feature("f.bad") && !sigdb::feature("f.mixed") && !sigdb::feature("f.unbound") && !sigdb::feature("f.odd") &&
+              sigdb::feature("f.good") && sigdb::feature("f.slot"),
+          "site: every feature naming a symbol at a failed site is off for the session; the others stay on");
+    CHECK(sigdb::held("f.bad", &reason) &&
+              reason.rfind("s/bad: the mid-link site contract does not hold on this game build: rax (read by the link)", 0) == 0,
+          "site: held() gives the contract's reason (got '%s')", reason.c_str());
+    uintptr_t a = 0;
+    CHECK(sigdb::symbol("s/bad", &a) && a == fn + 10, "site: the symbol itself still resolves");
+    std::string why;
+    CHECK(!sigdb::site_check(fn + 10, &why) && why == reason && sigdb::site_check(fn + 15, &why) && sigdb::site_check(base, &why),
+          "site: site_check refuses the failed site with the same reason and passes the others");
+    sigdb::SiteInfo info;
+    CHECK(sigdb::site("s/good", &info) && info.status == sigdb::SigStatus::Match &&
+              (sigdb::site_symbols() == std::vector<std::string>{"s/bad", "s/good", "s/missing", "s/odd", "s/slot", "s/unbound"}),
+          "site: site() and site_symbols() read the core's contracts");
+    // a mod's fragment with its own contract that does not hold: its feature is held, the core's are untouched
+    const auto frag = std::filesystem::path(dir) / "sites-m.json";
+    {
+        std::ofstream out(frag);
+        out << R"({"format":1,"symbols":{"m/at":{"find":[{"pattern":"8B 81 34 12 00 00 C3"}],
+                                             "site":{"reads":{"rcx":["mov rcx, rdx"]}}}},
+                   "features":{"m/f":{"symbols":["m/at"]}}})";
+    }
+    std::string err;
+    CHECK(sigdb::load_fragment("m", frag, {}, nullptr, &err), "site: a fragment with a contract loads (%s)", err.c_str());
+    const auto rows = sigdb::fragment_features("m");
+    CHECK(rows.size() == 1 && rows[0].name == "m/f" && !rows[0].ok && rows[0].held.find("m/at: the mid-link site contract") == 0,
+          "site: the fragment's feature is held with the reason");
+    CHECK(sigdb::site_check(fn + 15, &why) && sigdb::feature("f.good") && sigdb::site("m/at", &info) &&
+              info.status == sigdb::SigStatus::Mismatch,
+          "site: a fragment's contract holds only the fragment's features: the core's feature and kiln.hooks' answer at "
+          "that address stay (a mod's measurement never takes Kiln's links away)");
+    sigdb::unload_fragment("m");
+    std::filesystem::remove(frag);
+    sigdb::g_core = sigdb::Resolver{};
+    sigdb::g_core_loaded = false;
+    std::filesystem::remove(file);
+}
+
 static void sig_blocks(const char* dir) {
     Loaded x;
     uint8_t* fn = x.live.data() + TestPe::kFunc + 15;  // "scoped", hooked in the live image by another engine
@@ -1032,6 +1152,7 @@ int main(int argc, char** argv) {
     function_starts(argv[1]);
     live_diff_accessors(argv[1]);
     sig_blocks(argv[1]);
+    site_contracts(argv[1]);
     in_place_patch(argv[1]);
     hook_guard();
     diff_budget();

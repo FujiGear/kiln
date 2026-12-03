@@ -69,6 +69,10 @@ struct Reader {
     // start of that function (chained parts resolved to their first part). *next is the start of the first function
     // with unwind data behind `addr` (UINT64_MAX when none).
     bool (*function)(void* ctx, uint64_t addr, uint64_t* primary, uint64_t* next) = nullptr;
+    // Optional (the site pass, compute_site): true when `addr` is inside an exception-table entry, [*begin, *end) being
+    // that entry's own range (a chained part is its own range here). False: *begin is the end of the last entry before
+    // `addr` (0 when none), *end the begin of the first entry behind it (UINT64_MAX when none).
+    bool (*part)(void* ctx, uint64_t addr, uint64_t* begin, uint64_t* end) = nullptr;
 };
 
 struct Fingerprint {
@@ -168,6 +172,8 @@ bool pdata_init(Pdata* out, const uint8_t* image, size_t image_size);
 // By RVA. True when `rva` is inside an entry: *primary = the begin RVA of its first part. *next = the begin RVA of
 // the first entry behind `rva` (UINT64_MAX when none).
 bool pdata_lookup(const Pdata& p, uint64_t rva, uint64_t* primary, uint64_t* next);
+// By RVA, Reader::part's answer: the entry `rva` is in (its own range), else the gap it is in.
+bool pdata_part(const Pdata& p, uint64_t rva, uint64_t* begin, uint64_t* end);
 
 // Where an address stands by the exception table (since 0.2.0-dev.32.14), for kiln.hooks' rule that an entry detour (a
 // raw, structured, v1 or typed link; never a mid link) lands where a function starts. The compiler gives every function
@@ -185,5 +191,72 @@ enum class Entry : uint8_t {
 const char* entry_name(Entry e);  // "start" | "leaf" | "inside" | "part" | "between" | "no table"
 // By RVA. `before` is the byte at rva - 1 in the exe file (-1 when unknown). *function (may be null) as above, else 0.
 Entry entry_of(const Pdata& p, uint64_t rva, int before, uint64_t* function);
+
+// ---- mid-link site contracts (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md "Mid-link site contracts") ----
+// A mid link runs inside a function and relies on what the game's code keeps in registers, flags and stack slots at
+// that place. A game update can leave the symbol's pattern matching while that changes (client 27054636 kept the input
+// message's step in r12d where the link read r14d; server 27054986 moved the lock payment's result from rsp+0x58 to
+// rsp+0x50). A site contract names what the link reads and writes there and, per operand, the instruction texts it was
+// measured with; sigdb checks it against the exe file's code when the definitions load and kiln.hooks refuses a mid
+// link on a site whose contract does not hold. The pass (the contract; tools/sigport/fptool runs this code):
+//   1. The anchor: the begin of the exception-table entry the site is in (its own part, chained or not). A site in no
+//      entry (a leaf function) anchors at the closest place at or before it, on a 16-byte boundary and at most 4 KiB
+//      back, that is where the entry before it ends or sits behind an int3 or ret byte. No table, or no such place:
+//      unknown.
+//   2. Instructions are decoded one after the other from the anchor; the decode must land on the site (else unknown:
+//      the site is not on an instruction boundary there). At most kSiteMaxInstructions.
+//   3. A read operand's text is the last instruction before the site that writes the register (any width, hidden
+//      operands included; a call writes rax rcx rdx r8-r11 and xmm0-5), that writes the flags (CF PF AF ZF SF OF; a call
+//      too), or whose memory operand is the slot ([base + disp], no index; any access, lea included). None: "entry".
+//   4. A write operand's text is about the first instruction at or after the site that touches it, walking on (an
+//      unconditional `jmp rel` is followed, a conditional jump falls through, at most kSiteUseInstructions):
+//      "use: <text>" when it reads it (a call reads rcx rdx r8 r9 xmm0-3; ret reads rax, xmm0 and the callee-saved
+//      registers), "kill: <text>" when it only writes it (a call writes the volatile ones and the flags), "end: ret"
+//      for ret otherwise, "none" when nothing touches it.
+//   5. Text: the mnemonic (with lock/rep), then the visible operands: registers by name, memory as
+//      `<size> [base+index*scale+disp]` (no size for lea; `rip` without its displacement; a slot whose displacement is
+//      a sigdb constant as `{name}`), immediates in hex at their size (relative targets "rel", 64-bit immediates "imm64").
+//      So nothing in it depends on where the image is loaded.
+constexpr uint32_t kSiteMaxInstructions = 40000;
+constexpr uint32_t kSiteUseInstructions = 64;
+constexpr uint64_t kSiteLeafReach = 4096;
+
+enum class SiteKind : uint8_t { Reg, Flags, Slot };
+struct SiteOperand {
+    SiteKind kind = SiteKind::Reg;
+    int reg = -1;               // Reg: 0-15 rax..r15, 16-31 xmm0..xmm15. Slot: the base register (0-15)
+    int64_t disp = 0;           // Slot: the displacement (a constant's value once bound)
+    std::string name;           // as written: "r14", "xmm6", "flags", "[rsp+0x58]", "[rbp+{locks/paid.tx}]"
+    std::string constant;       // Slot: the sigdb constant its displacement comes from ("" = written as a number)
+    bool bound = true;          // Slot with a constant: false until bind_site gave it a value
+    std::vector<std::string> accepted;  // the texts accepted for it (empty: none declared yet)
+};
+struct Site {
+    std::vector<SiteOperand> reads, writes;
+    std::vector<SiteOperand> pins;  // more operands the definition's patterns must not wildcard (sigdb_check)
+};
+// One `site` block: {"reads": {"r14": ["mov r14d, r8d"]}, "writes": {"rax": ["use: test al, al"]}, "pins": ["rsi"]}.
+// Operands: rax..r15, xmm0..xmm15, "flags", "[<gpr>+<hex>]" / "[<gpr>-<hex>]" / "[<gpr>+{<constant>}]". False with
+// `error` on anything else, an operand listed twice in one section, or a section that is neither.
+bool parse_site(std::string_view json_text, Site* out, std::string* error);
+// Gives every constant slot its value. `lookup` answers a sigdb constant; false (with the name in `missing`) when one
+// does not resolve.
+bool bind_site(Site* site, bool (*lookup)(void* ctx, const std::string& name, int64_t* value), void* ctx,
+               std::string* missing);
+
+struct SiteFingerprint {
+    bool ok = false;     // false: the code there could not be followed (`why`)
+    std::string why;
+    uint64_t anchor = 0;
+    uint32_t insns = 0;  // decoded from the anchor to the site
+    std::vector<std::string> reads, writes;  // per operand, the contract's order
+};
+SiteFingerprint compute_site(const Reader& reader, uint64_t site, const Site& contract);
+// Match: every operand's text is one the contract accepts. Mismatch: one is not (`text` names it, what the code has and
+// what the contract accepts). Unknown: the code could not be followed, or an operand has no accepted text. `text`
+// always says what was compared.
+Verdict check_site(const Site& contract, const SiteFingerprint& f, std::string* text);
+// {"result":"ok"|"unknown","why":..,"anchor":"0x..","insns":N,"reads":{"r14":"mov r14d, r8d"},"writes":{..}}
+std::string site_json(const Site& contract, const SiteFingerprint& f);
 
 }  // namespace kiln::hooks::fp

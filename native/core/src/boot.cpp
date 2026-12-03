@@ -719,6 +719,19 @@ static bool entry_check(uintptr_t target, std::string* why) {
     return false;
 }
 
+// kiln.hooks' site rule (since 0.2.0-dev.32.14; docs/kiln/services/hooks.md "Mid-link site contracts"), asked by the
+// hooks engine before a mid link on a target in the exe is written. A sigdb symbol there whose site contract does not
+// hold on this build (the registers, flags or stack slots its links rely on moved) refuses the link; every feature naming
+// a symbol there is held for the session (sigdb::hold_at; the resolve held them already, this catches a fragment loaded
+// later), its kiln.caps rows with it. No contract there: written as asked.
+static bool site_check(uintptr_t target, std::string* why) {
+    if (sigdb::site_check(target, why)) return true;
+    const sigdb::SessionHolds held = sigdb::hold_at(target, *why);
+    if (!held.features.empty()) caps::features_changed(held.features);
+    for (const std::string& id : held.fragments) caps::fragment_rows(id);
+    return false;
+}
+
 void boot() {
     snapshot_entry();  // before anything loads a DLL
     init_paths();
@@ -817,6 +830,7 @@ void boot() {
         gate_holds(holds, sigdb::set_holds(holds));  // before the report, the rows and every service
         sigdb::write_report(paths().logs / L"sigdb-report.json");
         hooks::chain::set_entry_check(&entry_check);  // before the tick hook, the services and every mod's hook
+        hooks::chain::set_site_check(&site_check);
     }
 
     const bool hooks = resolved && allow_mods;

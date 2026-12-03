@@ -117,9 +117,49 @@ __asm__(
     "  int3\n"
     ".att_syntax prefix\n");
 
+// Since 0.2.0-dev.32.14 (pr-s4): code around mid-link sites. st_fn .. st_fn_end is one function with an exception-table
+// entry (site_part below); st_leaf is a leaf function behind int3 padding, in no entry.
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    ".p2align 4, 0xcc\n"
+    SNIPPET(st_fn)
+    "  push rbx\n"
+    "  sub rsp, 0x60\n"
+    "  mov rbx, rcx\n"
+    "  mov r14d, r8d\n"
+    "  lea rcx, [rsp+0x58]\n"
+    "  call st_fn\n"
+    "  cmp r14d, dword ptr [r12+0xc]\n"
+    SNIPPET(st_site)
+    "  mov eax, dword ptr [rsp+0x58]\n"
+    SNIPPET(st_jcc)
+    "  jne 1f\n"
+    "  mov dword ptr [rsp+0x58], 0\n"
+    "  jmp 2f\n"
+    "1:\n"
+    "  mov edx, r9d\n"
+    "2:\n"
+    "  mov ecx, edx\n"
+    "  add rsp, 0x60\n"
+    "  pop rbx\n"
+    "  ret\n"
+    SNIPPET(st_fn_end)
+    "  int3\n"
+    ".p2align 4, 0xcc\n"
+    SNIPPET(st_leaf)
+    "  mov eax, ecx\n"
+    SNIPPET(st_leaf_site)
+    "  add eax, edx\n"
+    "  ret\n"
+    SNIPPET(st_end)
+    "  int3\n"
+    ".att_syntax prefix\n");
+
 extern "C" {
 extern const uint8_t fp_time[], fp_through[], fp_thunk[], fp_indirect[], fp_stack[], fp_idioms[], fp_call[],
     fp_branches[], fp_cmov[], fp_retf[], fp_loop[], fp_blind[], fp_tail[], fp_bad[], fp_end[];
+extern const uint8_t st_fn[], st_site[], st_jcc[], st_fn_end[], st_leaf[], st_leaf_site[], st_end[];
 }
 
 namespace {
@@ -479,6 +519,175 @@ void test_entry_of() {
           "every kind has a name");
 }
 
+
+// ---- since 0.2.0-dev.32.14 (pr-s4): mid-link site contracts (hooks_fingerprint.h compute_site, check_site) ----
+uint64_t u(const uint8_t* p) { return reinterpret_cast<uint64_t>(p); }
+size_t site_bytes(void*, uint64_t addr, uint8_t* out, size_t n) {
+    const uint64_t lo = u(st_fn), hi = u(st_end) + 1;
+    if (addr < lo || addr >= hi) return 0;
+    n = static_cast<size_t>(std::min<uint64_t>(n, hi - addr));
+    std::memcpy(out, reinterpret_cast<const void*>(addr), n);
+    return n;
+}
+uint64_t g_part_gap_begin = 0;  // what site_part says the gap before a place in no entry begins at (0: st_fn_end)
+bool site_part(void*, uint64_t addr, uint64_t* begin, uint64_t* end) {
+    if (addr >= u(st_fn) && addr < u(st_fn_end)) {
+        *begin = u(st_fn), *end = u(st_fn_end);
+        return true;
+    }
+    *begin = g_part_gap_begin ? g_part_gap_begin : u(st_fn_end);
+    *end = UINT64_MAX;
+    return false;
+}
+fp::Site site_of(const char* json_text) {
+    fp::Site s;
+    std::string err;
+    if (!fp::parse_site(json_text, &s, &err)) check(false, "site block parses", err);
+    return s;
+}
+fp::SiteFingerprint site_fp(uint64_t at, const fp::Site& s, bool table = true) {
+    fp::Reader r;
+    r.bytes = &site_bytes;
+    r.part = table ? &site_part : nullptr;
+    return fp::compute_site(r, at, s);
+}
+std::string texts(const std::vector<std::string>& v) {
+    std::string out;
+    for (const std::string& t : v) out += (out.empty() ? "" : " | ") + t;
+    return out;
+}
+
+void test_site_pass() {
+    std::puts("-- mid-link sites: the last definition before the site, the first use behind it");
+    const fp::Site c = site_of(R"({"reads":["rbx","r14","r12","rax","rcx","r8","flags","[rsp+0x58]","xmm6"],
+                                   "writes":["rax","[rsp+0x58]","flags","rdx","r9","rbx","rcx","r12","[rsp+0x20]"]})");
+    const fp::SiteFingerprint f = site_fp(u(st_site), c);
+    check(f.ok && f.anchor == u(st_fn) && f.insns == 7, "the code is followed from its entry's begin to the site", f.why);
+    const std::vector<std::string> reads = {"mov rbx, rcx", "mov r14d, r8d", "entry", "call rel", "call rel", "call rel",
+                                            "cmp r14d, dword [r12+0xc]", "lea rcx, [rsp+0x58]", "entry"};
+    check(f.reads == reads, "reads: the last write of each register (a call writes the volatile ones), of the flags, and "
+                            "the last reference to the slot; none: entry", texts(f.reads));
+    const std::vector<std::string> writes = {"kill: mov eax, dword [rsp+0x58]", "use: mov eax, dword [rsp+0x58]", "use: jnz rel",
+                                             "use: mov ecx, edx", "end: ret", "kill: pop rbx", "kill: mov ecx, edx",
+                                             "use: ret", "end: ret"};
+    check(f.writes == writes, "writes: the first instruction that reads or only writes it (a jmp is followed, a jcc falls "
+                              "through; ret reads the callee-saved registers)", texts(f.writes));
+    const fp::Site k = site_of(R"({"reads":{"[rsp+{t/slot}]":["lea rcx, [rsp+{t/slot}]"]},"writes":{"flags":"use: jnz rel"}})");
+    fp::Site bound = k;
+    std::string missing;
+    check(!fp::bind_site(&bound, nullptr, nullptr, &missing) && missing == "t/slot" && !bound.reads[0].bound,
+          "a slot's constant without a lookup: not bound, named");
+    const fp::SiteFingerprint unbound = site_fp(u(st_site), bound);
+    check(!unbound.ok && unbound.why == "constant t/slot has no value", "an unbound slot is not computed", unbound.why);
+    auto lookup = [](void*, const std::string& n, int64_t* v) {
+        if (n != "t/slot") return false;
+        *v = 0x58;
+        return true;
+    };
+    check(fp::bind_site(&bound, lookup, nullptr, &missing) && bound.reads[0].disp == 0x58 && bound.reads[0].bound,
+          "bind_site gives the slot the constant's value");
+    const fp::SiteFingerprint kf = site_fp(u(st_site), bound);
+    std::string text;
+    check(kf.ok && kf.reads == std::vector<std::string>{"lea rcx, [rsp+{t/slot}]"} &&
+              fp::check_site(bound, kf, &text) == fp::Verdict::Match,
+          "a slot named by a sigdb constant is written with its name, so the text is the same on every build", texts(kf.reads));
+    const fp::SiteFingerprint jf = site_fp(u(st_jcc), site_of(R"({"writes":["flags"]})"));
+    check(jf.ok && jf.writes == std::vector<std::string>{"use: jnz rel"}, "a link right before a jcc: the jcc uses the flags",
+          texts(jf.writes));
+    const fp::SiteFingerprint lf = site_fp(u(st_leaf_site), site_of(R"({"reads":["rax","rcx","rdx"]})"));
+    check(lf.ok && lf.anchor == u(st_leaf) && lf.reads == std::vector<std::string>{"mov eax, ecx", "entry", "entry"},
+          "a site in no entry anchors where its leaf function starts (16-byte boundary behind int3)", texts(lf.reads) + lf.why);
+    const fp::SiteFingerprint at_start = site_fp(u(st_fn), site_of(R"({"reads":["rcx","flags"]})"));
+    check(at_start.ok && at_start.insns == 0 && at_start.reads == std::vector<std::string>{"entry", "entry"},
+          "a site at the function's first instruction: everything comes from its caller");
+    const fp::SiteFingerprint mid_insn = site_fp(u(st_site) + 1, c);
+    check(!mid_insn.ok && mid_insn.why.find("not on an instruction boundary") != std::string::npos,
+          "a site inside an instruction cannot be followed", mid_insn.why);
+    const fp::SiteFingerprint no_table = site_fp(u(st_site), c, false);
+    check(!no_table.ok && no_table.why.find("no exception table") != std::string::npos, "no exception table: unknown",
+          no_table.why);
+    if (u(st_leaf_site) % 16 != 0) {
+        g_part_gap_begin = u(st_leaf_site);  // the gap starts at the site: no function start can be before it
+        const fp::SiteFingerprint lost = site_fp(u(st_leaf_site), c);
+        check(!lost.ok && lost.why.find("no function start was found") != std::string::npos,
+              "in no entry and no function start before it: unknown", lost.why);
+        g_part_gap_begin = 0;
+    }
+}
+
+void test_site_check() {
+    std::puts("-- mid-link site contracts: the verdict and its words");
+    std::string text;
+    const fp::Site good = site_of(R"({"reads":{"r14":["mov r14, r9","mov r14d, r8d"],"[rsp+0x58]":"lea rcx, [rsp+0x58]"},
+                                      "writes":{"flags":["use: jnz rel"]},"pins":["rsi"],"comment":"measured on two builds"})");
+    check(good.pins.size() == 1 && good.pins[0].reg == 6, "pins are parsed (rsi)");
+    check(fp::check_site(good, site_fp(u(st_site), good), &text) == fp::Verdict::Match &&
+              text == "r14 (read), [rsp+0x58] (read), flags (written): as measured",
+          "every operand's text is one the contract accepts: match", text);
+    const fp::Site moved = site_of(R"({"reads":{"r14":["mov r14, r9"],"r12":["mov r12d, r8d"]}})");
+    check(fp::check_site(moved, site_fp(u(st_site), moved), &text) == fp::Verdict::Mismatch &&
+              text == "r14 (read by the link): the code before the site sets it with `mov r14d, r8d`, the contract accepts "
+                      "`mov r14, r9`",
+          "a register the code now sets otherwise: mismatch, with what the code has and what was measured (U2)", text);
+    const fp::Site gone = site_of(R"({"reads":{"r12":["mov r12d, r8d"]}})");
+    check(fp::check_site(gone, site_fp(u(st_site), gone), &text) == fp::Verdict::Mismatch &&
+              text == "r12 (read by the link): nothing before the site in its code sets it, the contract accepts `mov r12d, r8d`",
+          "a register nothing sets any more", text);
+    const fp::Site slot = site_of(R"({"reads":{"[rsp+0x50]":["lea rcx, [rsp+0x50]"]}})");
+    check(fp::check_site(slot, site_fp(u(st_site), slot), &text) == fp::Verdict::Mismatch &&
+              text.rfind("[rsp+0x50] (read by the link): nothing before the site", 0) == 0,
+          "a stack slot the code no longer uses there: mismatch (U3b, U3c)", text);
+    const fp::Site w = site_of(R"({"writes":{"rax":["use: test eax, eax"],"flags":["use: jnz rel"]}})");
+    check(fp::check_site(w, site_fp(u(st_site), w), &text) == fp::Verdict::Mismatch &&
+              text == "rax (written by the link): the code behind the site has `kill: mov eax, dword [rsp+0x58]`, the contract "
+                      "accepts `use: test eax, eax`",
+          "a written register the code behind the site overwrites first", text);
+    const fp::Site open = site_of(R"({"reads":["rbx"],"writes":{"flags":["use: jnz rel"]}})");
+    check(fp::check_site(open, site_fp(u(st_site), open), &text) == fp::Verdict::Unknown &&
+              text == "rbx has no accepted text yet; the code has `mov rbx, rcx`",
+          "an operand without an accepted text decides nothing (unknown), and prints what to accept", text);
+    const fp::Site mixed = site_of(R"({"reads":{"rbx":[],"r14":["nope"]}})");
+    check(fp::check_site(mixed, site_fp(u(st_site), mixed), &text) == fp::Verdict::Mismatch,
+          "a mismatch outweighs an undeclared operand", text);
+    check(fp::check_site(good, site_fp(u(st_site), good, false), &text) == fp::Verdict::Unknown &&
+              text.find("no exception table") != std::string::npos,
+          "code that cannot be followed: unknown, with why", text);
+    const std::string j = fp::site_json(good, site_fp(u(st_site), good));
+    check(j == R"({"result":"ok","insns":7,"reads":{"r14":"mov r14d, r8d","[rsp+0x58]":"lea rcx, [rsp+0x58]"},"writes":{"flags":"use: jnz rel"}})",
+          "site_json", j);
+    const std::string jn = fp::site_json(good, site_fp(u(st_site), good, false));
+    check(jn.rfind(R"({"result":"unknown","why":"the exe has no exception table)", 0) == 0, "site_json of unknown code", jn);
+}
+
+void test_site_parse() {
+    std::puts("-- mid-link site contracts: the block");
+    fp::Site s;
+    std::string err;
+    check(fp::parse_site(R"({"reads":["rax","r15","xmm0","xmm15","flags","[rbp-0x10]","[r14+0x8]","[rsp+{a/b.c}]"]})", &s, &err) &&
+              s.reads.size() == 8 && s.reads[1].reg == 15 && s.reads[2].reg == 16 && s.reads[3].reg == 31 &&
+              s.reads[4].kind == fp::SiteKind::Flags && s.reads[5].kind == fp::SiteKind::Slot && s.reads[5].reg == 5 &&
+              s.reads[5].disp == -0x10 && s.reads[6].reg == 14 && s.reads[6].disp == 8 && s.reads[7].constant == "a/b.c" &&
+              !s.reads[7].bound && s.reads[0].accepted.empty(),
+          "operands: registers, xmm, flags, slots with a number or a constant", err);
+    auto bad = [&](const char* text, const char* want, const char* what) {
+        err.clear();
+        const bool ok = fp::parse_site(text, &s, &err);
+        check(!ok && err.find(want) != std::string::npos, what, err);
+    };
+    bad(R"({"reads":["r14d"]})", "\"r14d\" is no operand", "a sub-register is named by its full register");
+    bad(R"({"reads":["xmm16"]})", "\"xmm16\" is no operand", "xmm16 and up are not Win64 registers Kiln saves");
+    bad(R"({"reads":["xmm01"]})", "\"xmm01\" is no operand", "no leading zero");
+    bad(R"({"reads":["[rsp+58]"]})", "\"[rsp+58]\" is no operand", "a slot's offset is hex with 0x");
+    bad(R"({"reads":["[rsp-{a}]"]})", "\"[rsp-{a}]\" is no operand", "a constant is added, never subtracted");
+    bad(R"({"reads":["[rip+0x10]"]})", "\"[rip+0x10]\" is no operand", "rip is no slot base");
+    bad(R"({"reads":["rax","rax"]})", "reads lists rax twice", "an operand twice");
+    bad(R"({"read":["rax"]})", "\"read\" is not part of a site block", "an unknown key");
+    bad(R"({"reads":5})", "reads is an object", "a section of the wrong type");
+    bad(R"({"pins":{"rax":["x"]}})", "pins is a list of operands", "pins carry no texts");
+    bad(R"({"reads":{"rax":5}})", "reads.rax: a text or a list of texts", "a text that is no string");
+    bad(R"([1])", "a site block is an object", "not an object");
+    bad(R"({"reads":)", "not JSON", "not JSON");
+}
 }  // namespace
 
 // ---- the vector file shared with the Python twin (tools/sigport/tests/fingerprint-vectors.json) ----
@@ -611,6 +820,9 @@ int main(int argc, char** argv) {
     test_parse();
     test_pdata();
     test_entry_of();
+    test_site_pass();
+    test_site_check();
+    test_site_parse();
     if (vectors) test_vectors(vectors, false);
     else check(false, "the shared vector file", "not given (test-hooks-fingerprint.sh passes it)");
     std::printf("%d passed, %d failed\n", g_pass, g_fail);

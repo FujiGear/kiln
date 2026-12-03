@@ -3,9 +3,13 @@
 // tools/sigport/sigdb_check.py. Reads the exe as data (it is never run), lays its sections out at their RVAs and
 // answers a request file:
 //   kiln-fptool <exe> <request.json>
-//   request:  {"structs": {...}, "sigs": {"<symbol>": {"rva": 1234, "sig": {...}}}, "rvas": [1234, ...]}
+//   request:  {"structs": {...}, "sigs": {"<symbol>": {"rva": 1234, "sig": {...}}}, "rvas": [1234, ...],
+//              "sites": {"<symbol>": {"rva": 1234, "site": {...}, "constants": {"<name>": 88}}}}
 //   output:   {"sigs": {"<symbol>": {"verdict": "match|mismatch|unknown|bad", "text": "...", "fingerprint": {...}}},
-//              "rvas": {"0x4d2": {...fingerprint...}}}
+//              "rvas": {"0x4d2": {...fingerprint...}},
+//              "sites": {"<symbol>": {"verdict": "match|mismatch|unknown|bad", "text": "...", "fingerprint": {...}}}}
+// A site's "constants" give the values of the sigdb constants its slots name (mid-link site contracts, since
+// 0.2.0-dev.32.14).
 // Build: tools/sigport/fptool/build.sh (host compiler, the vendored Zydis).
 #include <cstdint>
 #include <cstdio>
@@ -77,6 +81,15 @@ size_t bytes(void* ctx, uint64_t addr, uint8_t* out, size_t n) {
 bool function(void* ctx, uint64_t addr, uint64_t* primary, uint64_t* next) {
     return fp::pdata_lookup(static_cast<const Image*>(ctx)->pdata, addr, primary, next);
 }
+bool part(void* ctx, uint64_t addr, uint64_t* begin, uint64_t* end) {
+    return fp::pdata_part(static_cast<const Image*>(ctx)->pdata, addr, begin, end);
+}
+bool constant(void* ctx, const std::string& name, int64_t* value) {
+    const json& c = *static_cast<const json*>(ctx);
+    if (!c.is_object() || !c.contains(name) || !c[name].is_number_integer()) return false;
+    *value = c[name].get<int64_t>();
+    return true;
+}
 
 }  // namespace
 
@@ -103,6 +116,7 @@ int main(int argc, char** argv) {
     reader.ctx = &img;
     reader.bytes = &bytes;
     reader.function = img.has_pdata ? &function : nullptr;
+    reader.part = img.has_pdata ? &part : nullptr;
     json out;
     out["sigs"] = json::object();
     out["rvas"] = json::object();
@@ -134,6 +148,29 @@ int main(int argc, char** argv) {
             std::snprintf(key, sizeof key, "0x%llx", static_cast<unsigned long long>(v.get<uint64_t>()));
             out["rvas"][key] = json::parse(fp::to_json(fp::compute(reader, v.get<uint64_t>())));
         }
+    if (req.contains("sites")) {
+        out["sites"] = json::object();
+        for (auto& [name, e] : req["sites"].items()) {
+            json r;
+            fp::Site site;
+            std::string missing;
+            const json consts = e.contains("constants") ? e["constants"] : json::object();
+            if (!fp::parse_site(e["site"].dump(), &site, &err)) {
+                r["verdict"] = "bad";
+                r["text"] = err;
+            } else if (!fp::bind_site(&site, &constant, const_cast<json*>(&consts), &missing)) {
+                r["verdict"] = "unknown";
+                r["text"] = "constant " + missing + " did not resolve";
+            } else {
+                const fp::SiteFingerprint f = fp::compute_site(reader, e["rva"].get<uint64_t>(), site);
+                std::string text;
+                r["verdict"] = fp::verdict_name(fp::check_site(site, f, &text));
+                r["text"] = text;
+                r["fingerprint"] = json::parse(fp::site_json(site, f));
+            }
+            out["sites"][name] = r;
+        }
+    }
     std::cout << out.dump(2) << "\n";
     return 0;
 }
