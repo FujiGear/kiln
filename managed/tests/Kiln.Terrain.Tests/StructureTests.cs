@@ -369,4 +369,20 @@ public sealed class StructureTests : IDisposable
         Assert.Null(runner.List().Single(s => s.Id == "pack-mod:tower").Placed);
         Assert.False(runner.Forget("pack-mod:nothing"));
     }
+
+    [Fact]
+    public void The_api_is_off_by_its_row_and_a_blank_id_or_event_is_a_bad_argument_first()
+    {
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        kiln.Step(2);
+        kiln.Capabilities.Override("build.structures", false, "switched off by the test");
+        Assert.False(kiln.Run(() => Build.StructuresAvailable));
+        Assert.Equal("build.structures", Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => Build.Structures)).Capability);
+        Assert.Equal("build.structures", Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => (object)Build.PlaceStructure("pack-mod:tower"))).Capability);
+        Assert.Equal("build.structures", Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => (object)Build.RaiseStructureEvent("rain"))).Capability);
+        Assert.Equal("build.structures", Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => Build.ForgetStructure("pack-mod:tower"))).Capability);
+        Assert.Throws<ArgumentException>(() => kiln.Run(() => (object)Build.PlaceStructure(" ")));
+        Assert.Throws<ArgumentException>(() => kiln.Run(() => (object)Build.RaiseStructureEvent("")));
+        Assert.Throws<ArgumentException>(() => kiln.Run(() => Build.ForgetStructure(" ")));
+    }
 }
