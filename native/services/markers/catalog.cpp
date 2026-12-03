@@ -242,6 +242,15 @@ constexpr BuildPair kPairs[] = {
     // kiln-game-value: kept: as the row above (gu-27094742, 12-03; the owner's call)
     {"3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
      "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
+    // client hotfix Steam 27093864 (2026-12-03) with both servers of that game build: its icon registry and the 43 icon
+    // textures read from a copy of its archive are byte-identical to 27063612's, so the same 43 rows, 37 with the map
+    // surface, and the same digest
+    // kiln-game-value: kept: as the rows above, the build pair's only home until the G4 record and tool exist (gc-27093864, 12-03; the owner's call)
+    {"d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+     "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
+    // kiln-game-value: kept: as the row above (gc-27093864, 12-03; the owner's call)
+    {"3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+     "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
 };
 }  // namespace
 

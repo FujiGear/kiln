@@ -343,6 +343,21 @@ void holder_and_store() {
     CHECK(pair_of_client("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956") == nullptr);
     CHECK(pair_of_client("9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c") == q &&
           pair_of_client("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == h);
+    // client hotfix 27093864 (12360f80, 2026-12-03; its icon registry and the 43 textures byte-identical to 27063612's, read
+    // the same way: 43 rows, 37 for the map, the same digest): it pairs with both servers of that game build
+    const BuildPair* n1 = pair_of_client("12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33");
+    CHECK(n1 && n1 != h && n1 != q && std::strcmp(n1->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0 &&
+          std::strcmp(n1->server_exe, "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605") == 0);
+    CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+                         "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33") == n1);
+    const BuildPair* n2 = pair_of_server("3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+                                         "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33");
+    CHECK(n2 && n2 != n1 && n2 != s1 && n2 != s2 && std::strcmp(n2->client_exe, "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33") == 0 &&
+          std::strcmp(n2->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0);
+    CHECK(pair_of_server("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+                         "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33") == nullptr);
+    CHECK(pair_of_server("12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33") == nullptr);
+    CHECK(pair_of_client("20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d") == h);
     kmk_test::end("M13: warm-up refusal, world-only without a catalog, fast travel refused, the build pair");
 }
 
