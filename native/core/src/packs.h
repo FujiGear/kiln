@@ -16,7 +16,9 @@
 // (created, then id) when the release has no record of the exe, or when its record is not verified and the pack was
 // created on a later UTC day than the release's build stamp (+YYYYMMDD.<git>; a stamp without a date never yields).
 // The active pack's files replace the release's for that exe as one unit: the record, the overlay over the release's
-// definitions, the regmap record (kiln.content, through KILN_PATH_PACK) and the engine profile.
+// definitions and the regmap record (kiln.content, through KILN_PATH_PACK, when it ranks the same or better). The
+// engine profile is no file the core reads: the installer lands the standing-in pack's copy where kiln.engine and
+// ShroudForge read profiles, only where the catalog has no profile of the exe (kiln_manage::buildpacks::land).
 #pragma once
 #include <cstdint>
 #include <filesystem>

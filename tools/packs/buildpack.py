@@ -10,7 +10,8 @@ A pack is a zip of JSON files and nothing else:
   sigdb/overlay/<side>.json                   the definitions overlay: what the pack's tree defines differently from
                                               the release it targets (sides.py's overlay rules)          when they differ
   regmap/<side>/<exe sha256>.json             the regmap record (kiln.content's registry proof)          when there is one
-  sigdb/engine/<side>/<steam build>.json      the ShroudForge engine profile (runtime JSON, pr-b4)       when there is one
+  sigdb/engine/<side>/<steam build>.json      the engine profile (kiln.engine + ShroudForge; the installer   when there is
+                                              lands it in their catalogs where they have none of the exe)  one, not the base's
   sigdb/types|typealias|programs/<side>/<exe sha256>.json   the type dump, alias table and program catalog: inputs
                                               of the compiled Kiln.Game variants; carried, read by no runtime yet
 
@@ -367,9 +368,15 @@ def build(tree, exes, kiln_min, kiln_max, base=None, created=None, pack_id=None,
             data = tree.read(p)
             if data is not None:
                 prof = json.loads(data)
+                had = base.read(p) if base is not None else None
                 if (prof.get("image") or {}).get("sha256") != sha:
                     log(f"warning: {p} is the profile of another exe; left out")
+                elif had == data:
+                    log(f"{p}: the base ships it already, byte for byte; left out")
                 else:
+                    if had is not None and ((json.loads(had).get("image") or {}).get("sha256") == sha):
+                        log(f"warning: {p}: the base ships another profile of this exe; where Kiln has its own, the "
+                            "installer keeps the pack's kept aside (a pack never adds a second profile of an exe)")
                     add("engine", p, data, side, sha=sha, build=steam)
     overlay = {}
     changed = {}
@@ -645,6 +652,28 @@ def read_zip(data):
     return files
 
 
+EXE = {"server": "enshrouded_server.exe", "client": "enshrouded.exe"}
+
+
+def engine_problems(doc, side):
+    """an engine profile as kiln.engine's catalog (native/services/engine/profiles.cpp) and ShroudForge's match it to the
+    running exe: its identity is read first, and a profile of this exe that does not read holds the whole catalog"""
+    out = []
+    pid = doc.get("id")
+    if not isinstance(pid, str) or not pid:
+        out.append("the profile has no id")
+    elif pid.startswith("beta_"):
+        out.append("a beta profile (the catalogs skip those)")
+    if doc.get("target") != EXE.get(side):
+        out.append(f"target is not {EXE.get(side, 'the exe of side ' + str(side))}")
+    img = doc.get("image") if isinstance(doc.get("image"), dict) else {}
+    for k in ("timestamp", "size"):
+        v = img.get(k)
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 0xFFFFFFFF:
+            out.append(f"image.{k} is not a 32-bit count")
+    return out
+
+
 def validate(data, entry=None, kiln=None):
     """[problem] of a pack's zip bytes (and of its index entry, and for a running Kiln version)."""
     problems = []
@@ -709,6 +738,7 @@ def validate(data, entry=None, kiln=None):
         problems += [f"{rel}: {p}" for p in record_problems(docs[rel], side, sha)]
         if docs[rel] is not None and isinstance(docs[rel], dict) and bool(docs[rel].get("verified")) != b.get("verified"):
             problems.append(f"{MANIFEST}: build {sha[:12]} verified is not its record's")
+    profiled = {}
     for p, doc in docs.items():
         if doc is None or not isinstance(doc, dict):
             continue
@@ -725,6 +755,10 @@ def validate(data, entry=None, kiln=None):
             img = doc.get("image") if isinstance(doc.get("image"), dict) else {}
             if img.get("sha256") not in seen or e.get("exe") != img.get("sha256"):
                 problems.append(f"{p}: the profile's image.sha256 is no exe of the pack")
+            problems += [f"{p}: {x}" for x in engine_problems(doc, side)]
+            if img.get("sha256") in profiled:
+                problems.append(f"{p}: two engine profiles of exe {str(img.get('sha256'))[:12]} ({profiled[img.get('sha256')]} and this)")
+            profiled.setdefault(img.get("sha256"), p)
         elif parts[1] in INERT:
             if doc.get("exe_sha256") != parts[-1][:-5] or doc.get("side") != side:
                 problems.append(f"{p}: names another exe or side")

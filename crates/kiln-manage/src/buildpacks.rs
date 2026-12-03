@@ -431,22 +431,39 @@ pub fn sync(client: &Client, t: &Target, now: &str) -> Result<SyncReport> {
         report.lines.push("Kiln is not in this game folder: no build pack is needed".into());
         return Ok(report);
     }
+    let fetched = fetch(client, t, now, &mut report);
+    // the engine profiles follow what is installed now, also after a failed download (a withdrawal may have gone first)
+    report.lines.extend(land(t.game, t.side, t.sha256, t.kiln));
+    match fetched {
+        Ok(()) => {
+            write_report(t.game, &report);
+            Ok(report)
+        }
+        Err(mut e) => {
+            if !report.lines.is_empty() {
+                e.message = format!("{} (before it: {})", e.message, report.lines.join("; "));
+            }
+            Err(e)
+        }
+    }
+}
+
+#[cfg(feature = "zip")]
+fn fetch(client: &Client, t: &Target, now: &str, report: &mut SyncReport) -> Result<()> {
     let r = client.send(Request::get(INDEX_URL).header("Accept", "application/json").max_response(MAX_INDEX))?;
     if r.status != 200 {
         return Err(Error::new(ErrorCode::Network, format!("the build pack index answered {}", r.status)));
     }
     let (index, bad) = parse_index(&r.body)?;
     report.lines.extend(bad.into_iter().map(|b| format!("index: {b} (left out)")));
-    apply_withdrawals(t.game, &index, t.kiln, &mut report);
+    apply_withdrawals(t.game, &index, t.kiln, report);
     if crate::direct::known_in_game(t.game, t.side, t.sha256) == Some(true) {
         report.lines.push(format!("Kiln {} has a verified record of this game build: no build pack is needed", t.kiln));
-        write_report(t.game, &report);
-        return Ok(report);
+        return Ok(());
     }
     let Some(best) = choose(&index, t.side, t.sha256, t.kiln) else {
         report.lines.push(format!("no build pack for this game build ({} exe {}) and Kiln {} yet", t.side, &t.sha256[..t.sha256.len().min(12)], t.kiln));
-        write_report(t.game, &report);
-        return Ok(report);
+        return Ok(());
     };
     let there = installed(t.game).into_iter().any(|p| p.entry.as_ref().is_ok_and(|e| e.id == best.id && e.manifest_sha256 == best.manifest_sha256 && !e.withdrawn));
     if there {
@@ -462,8 +479,7 @@ pub fn sync(client: &Client, t: &Target, now: &str) -> Result<SyncReport> {
         report.lines.push(format!("installed build pack {} ({}) for this game build: Kiln uses it from the next start", best.id, best.created));
         report.installed = Some(best.id.clone());
     }
-    write_report(t.game, &report);
-    Ok(report)
+    Ok(())
 }
 
 fn write_report(game: &Path, report: &SyncReport) {
@@ -566,6 +582,238 @@ pub fn note(game: &Path, side: &str, sha256: &str, kiln: Option<&str>) -> Option
     Some(PackNote { used, created, verified, removed: last.as_ref().map(|l| l.removed.clone()).unwrap_or_default(), checked: last.map(|l| l.checked) })
 }
 
+/// Where kiln.engine reads a side's engine profiles (`<ENGINE_DIR>/<side>/`; tools/package/stage.sh lays them there).
+pub const ENGINE_DIR: &str = "kiln/sigdb/engine";
+/// The bundled ShroudForge runtime's profile catalog; stage.sh overlays the same files at `enshrouded/<side>/`.
+pub const SF_PROFILES: &str = "kiln/plugins/shroudforge/profiles";
+const LANDED: &str = ".landed.json";
+const MAX_CATALOG: usize = 4096;
+
+/// An engine profile a pack put in a catalog (`kiln/packs/.landed.json`). Only these are ever replaced or removed, and
+/// only while they hold the bytes the pack wrote.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Landed {
+    /// From the game folder, '/'-separated.
+    pub path: String,
+    /// The sha256 of the bytes written: a file that changed since (a Kiln install laid its own there) is no longer the pack's.
+    pub sha256: String,
+    pub pack: String,
+    /// The exe the profile is of.
+    pub exe: String,
+}
+
+/// The engine profiles packs landed in a game folder.
+pub fn landed(game: &Path) -> Vec<Landed> {
+    std::fs::read(game.join(PACKS_DIR).join(LANDED)).ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .filter(|v| v.get("format").and_then(Value::as_u64) == Some(1))
+        .and_then(|v| v.get("files").cloned())
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
+}
+
+fn write_landed(game: &Path, files: &[Landed]) -> Result<()> {
+    let p = game.join(PACKS_DIR).join(LANDED);
+    if files.is_empty() {
+        return match std::fs::remove_file(&p) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io(&p, "removing")(e)),
+            _ => Ok(()),
+        };
+    }
+    let root = game.join(PACKS_DIR);
+    std::fs::create_dir_all(&root).map_err(io(&root, "creating"))?;
+    crate::util::write_atomic(&p, &serde_json::to_vec_pretty(&serde_json::json!({ "format": 1, "files": files })).unwrap_or_default())
+}
+
+fn exe_name(side: &str) -> &'static str {
+    if side == "server" { "enshrouded_server.exe" } else { "enshrouded.exe" }
+}
+
+fn file_sha(p: &Path) -> Option<String> {
+    let m = std::fs::symlink_metadata(p).ok()?;
+    (m.is_file() && m.len() <= MAX_FILE).then(|| std::fs::read(p).ok().map(|b| crate::hash::sha256_hex(&b))).flatten()
+}
+
+/// The exe a profile is of, as kiln.engine and ShroudForge match profiles to the running exe: (target, image sha256,
+/// image timestamp, image size). None for a file that is no profile, or a beta one (both skip those, as stage.sh does).
+fn identity(bytes: &[u8]) -> Option<(String, String, Option<u64>, Option<u64>)> {
+    let v: Value = serde_json::from_slice(bytes).ok()?;
+    let id = v.get("id")?.as_str()?;
+    if id.is_empty() || id.starts_with("beta_") {
+        return None;
+    }
+    let img = v.get("image")?;
+    Some((v.get("target")?.as_str()?.to_string(), img.get("sha256")?.as_str()?.to_ascii_lowercase(),
+          img.get("timestamp").and_then(Value::as_u64), img.get("size").and_then(Value::as_u64)))
+}
+
+/// The profiles in a catalog folder (`deep`: and its subfolders, ShroudForge's mod-profiles aside) that are of the exe
+/// `sha256` for `target`, sorted. Any timestamp and size: one exe is one exe.
+fn naming(dir: &Path, deep: bool, target: &str, sha256: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut todo = vec![(dir.to_path_buf(), 0usize)];
+    let mut seen = 0usize;
+    while let Some((d, depth)) = todo.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            seen += 1;
+            if seen > MAX_CATALOG {
+                break;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                if deep && depth < 4 && name != "mod-profiles" {
+                    todo.push((e.path(), depth + 1));
+                }
+            } else if ft.is_file() && name.ends_with(".json") && !name.starts_with("beta_")
+                && e.metadata().is_ok_and(|m| m.len() <= MAX_FILE)
+                && let Ok(b) = std::fs::read(e.path())
+                && identity(&b).is_some_and(|(t, s, ..)| t == target && s == sha256)
+            {
+                out.push(e.path());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The engine profile of the exe in an installed pack, listed in its manifest with these bytes: (file name, bytes).
+fn pack_profile(game: &Path, e: &Entry, side: &str, sha256: &str) -> Option<(String, Vec<u8>)> {
+    let dir = game.join(PACKS_DIR).join(&e.id);
+    let m: Value = serde_json::from_slice(&std::fs::read(dir.join(MANIFEST)).ok()?).ok()?;
+    let prefix = format!("sigdb/engine/{side}/");
+    for f in m.get("files")?.as_array()? {
+        let Some(path) = f.get("path").and_then(Value::as_str) else { continue };
+        let Some(name) = path.strip_prefix(&prefix) else { continue };
+        if !allowed_path(path) {
+            continue;
+        }
+        let Ok(b) = std::fs::read(dir.join(path)) else { continue };
+        if f.get("sha256").and_then(Value::as_str) != Some(crate::hash::sha256_hex(&b).as_str()) {
+            continue;
+        }
+        let whole = |n: Option<u64>| n.is_some_and(|n| n <= u64::from(u32::MAX));
+        if identity(&b).is_some_and(|(t, s, ts, size)| t == exe_name(side) && s == sha256 && whole(ts) && whole(size)) {
+            return Some((name.to_string(), b));
+        }
+    }
+    None
+}
+
+/// Puts the engine profile of the pack standing in for the exe ([`standing_in`]) where kiln.engine and the bundled
+/// ShroudForge runtime read profiles, as tools/package/stage.sh lays them: `kiln/sigdb/engine/<side>/` and, with
+/// ShroudForge installed, its catalog's `enshrouded/<side>/`. Never a second profile of an exe: where a catalog has one
+/// of the exe already (Kiln's or ShroudForge's own, under any name) the pack's is kept aside there, and a file of the
+/// same name that is not the pack's is never replaced. The pack standing in (the newest) replaces an older pack's
+/// landing (same or better); when no pack stands in any more (withdrawn, made for another Kiln, Kiln's own verified
+/// record, the game updated to another exe) its landings are removed. Only what [`landed`] lists, still with the bytes
+/// the pack wrote, is ever replaced or removed. Lines for the log.
+pub fn land(game: &Path, side: &str, sha256: &str, kiln: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    if side != "server" && side != "client" {
+        return lines;
+    }
+    let want = standing_in(game, side, sha256, kiln)
+        .and_then(|(e, _)| pack_profile(game, &e, side, sha256).map(|(name, b)| (e.id, name, b)));
+    let mut dests: Vec<(String, bool)> = Vec::new();
+    if let Some((_, name, _)) = &want {
+        dests.push((format!("{ENGINE_DIR}/{side}/{name}"), false));
+        if game.join("kiln/plugins/shroudforge").is_dir() {
+            dests.push((format!("{SF_PROFILES}/enshrouded/{side}/{name}"), true));
+        }
+    }
+    let ours = |l: &Landed| file_sha(&game.join(&l.path)).as_deref() == Some(l.sha256.as_str());
+    let mut ledger: Vec<Landed> = Vec::new();
+    for l in landed(game) {
+        if !ours(&l) {
+            continue; // changed or gone since: not the pack's any more, left alone
+        }
+        if l.exe == sha256 && dests.iter().any(|(d, _)| *d == l.path) {
+            ledger.push(l);
+            continue;
+        }
+        match std::fs::remove_file(game.join(&l.path)) {
+            Ok(()) => lines.push(format!("removed engine profile {} (build pack {}): no pack stands in for it now", l.path, l.pack)),
+            Err(e) => {
+                lines.push(format!("engine profile {} (build pack {}) could not be removed yet: {e}", l.path, l.pack));
+                ledger.push(l);
+            }
+        }
+    }
+    if let Some((id, _, bytes)) = &want {
+        let sha = crate::hash::sha256_hex(bytes);
+        for (rel, deep) in &dests {
+            let path = game.join(rel);
+            let mine = ledger.iter().position(|l| l.path == *rel);
+            let root = if *deep { game.join(SF_PROFILES) } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
+            let catalog = if *deep { "ShroudForge's catalog" } else { "Kiln's engine profiles" };
+            let other = naming(&root, *deep, exe_name(side), sha256).into_iter().find(|p| mine.is_none() || *p != path);
+            if let Some(o) = other {
+                let shown = o.strip_prefix(game).unwrap_or(&o).to_string_lossy().replace('\\', "/");
+                if let Some(i) = mine {
+                    let l = ledger.remove(i);
+                    if let Err(e) = std::fs::remove_file(&path) {
+                        lines.push(format!("engine profile {rel} (build pack {}) could not be removed yet: {e}", l.pack));
+                        ledger.push(l);
+                    }
+                }
+                lines.push(format!("kept aside the engine profile of build pack {id} for {catalog}: {shown} is this exe's profile there already (a pack never adds a second)"));
+                continue;
+            }
+            if mine.is_none() && std::fs::symlink_metadata(&path).is_ok() {
+                lines.push(format!("kept aside the engine profile of build pack {id} for {catalog}: {rel} is there and is not the pack's"));
+                continue;
+            }
+            if let Some(i) = mine.filter(|&i| ledger[i].sha256 == sha) {
+                ledger[i].pack = id.clone();
+                continue;
+            }
+            let written = path.parent().map_or(Ok(()), |d| std::fs::create_dir_all(d).map_err(io(d, "creating")))
+                .and_then(|()| crate::util::write_atomic(&path, bytes));
+            match written {
+                Ok(()) => {
+                    ledger.retain(|l| l.path != *rel);
+                    ledger.push(Landed { path: rel.clone(), sha256: sha.clone(), pack: id.clone(), exe: sha256.to_string() });
+                    lines.push(format!("landed the engine profile of build pack {id} in {rel}"));
+                }
+                Err(e) => lines.push(format!("the engine profile of build pack {id} could not be written to {rel}: {}", e.message)),
+            }
+        }
+    }
+    if let Err(e) = write_landed(game, &ledger) {
+        lines.push(format!("the list of landed engine profiles could not be written: {}", e.message));
+    }
+    lines
+}
+
+/// Removes every engine profile a pack landed that still holds the bytes the pack wrote: before a Kiln install or
+/// uninstall lays or removes its own catalogs (install.rs), so a release never meets a pack's file as a foreign one.
+/// [`land`] puts back what still stands in after an install. Lines for the log.
+pub fn unland_all(game: &Path) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut left = Vec::new();
+    for l in landed(game) {
+        let p = game.join(&l.path);
+        if file_sha(&p).as_deref() != Some(l.sha256.as_str()) {
+            continue;
+        }
+        match std::fs::remove_file(&p) {
+            Ok(()) => lines.push(format!("removed engine profile {} of build pack {} before the install", l.path, l.pack)),
+            Err(e) => {
+                lines.push(format!("engine profile {} of build pack {} could not be removed: {e}", l.path, l.pack));
+                left.push(l);
+            }
+        }
+    }
+    if let Err(e) = write_landed(game, &left) {
+        lines.push(format!("the list of landed engine profiles could not be written: {}", e.message));
+    }
+    lines
+}
+
 #[cfg(all(test, feature = "zip"))]
 mod tests {
     use super::*;
@@ -574,8 +822,8 @@ mod tests {
     use serde_json::json;
     use std::io::Write;
 
-    const SHA: &str = "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956";
-    const OTHER: &str = "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33";
+    const SHA: &str = "5e7e5e7e5e7e5e7e5e7e5e7e5e7e5e7e5e7e5e7e5e7e5e7e5e7e5e7e5e7e5e7e";
+    const OTHER: &str = "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1";
     const KILN: &str = "0.2.0-dev.32.14";
     const NOW: &str = "2026-12-04T10:00:00Z";
 
@@ -753,7 +1001,7 @@ mod tests {
         assert!(list.is_empty(), "an id listed twice: neither is used");
         assert_eq!(bad.len(), 3, "{bad:?}");
         assert!(parse_index(br#"{"format": 2, "packs": []}"#).is_err());
-        for p in ["kiln-pack.json", "sigdb/overlay/server.json", "sigdb/engine/client/27093864.json", &format!("regmap/server/{SHA}.json")] {
+        for p in ["kiln-pack.json", "sigdb/overlay/server.json", "sigdb/engine/client/12345678.json", &format!("regmap/server/{SHA}.json")] {
             assert!(allowed_path(p), "{p}");
         }
         for p in ["sigdb/overlay/both.json", "sigdb/engine/server/0123.json", "regmap/common/items.json", "sigdb/builds/server/x.json", "a/../kiln-pack.json"] {
@@ -772,6 +1020,139 @@ mod tests {
         assert!(standing_in(&game, "server", SHA, KILN).is_none(), "no build date: the release's");
         std::fs::write(game.join(format!("kiln/sigdb/builds/server/{SHA}.json")), json!({"sha256": SHA, "verified": true}).to_string()).unwrap();
         assert!(standing_in(&game, "server", SHA, "0.2.0-dev.32.14+20261203.8bfea76").is_none(), "a verified own record always wins");
+        let _ = std::fs::remove_dir_all(&game);
+    }
+
+    /// An engine profile as kiln.engine and ShroudForge match it (target, image sha256, timestamp, size).
+    fn profile(sha: &str, id: &str) -> Vec<u8> {
+        serde_json::to_vec_pretty(&json!({"schemaVersion": 2, "id": id, "target": "enshrouded_server.exe",
+            "image": {"sha256": sha, "timestamp": 1764000000u64, "size": 60000000u64}, "provenance": {"status": "read-validated"}})).unwrap()
+    }
+
+    /// The files under `dir` (recursive) whose profile names `sha`.
+    fn profiles_of(dir: &Path, sha: &str) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        let mut todo = vec![dir.to_path_buf()];
+        while let Some(d) = todo.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    todo.push(p);
+                } else if std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                    .is_some_and(|v| v["image"]["sha256"] == sha) {
+                    out.push(p);
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn engine_profiles_land_once_where_stage_sh_puts_them_and_go_with_the_pack() {
+        let game = scratch("engine");
+        let engine = game.join("kiln/sigdb/engine/server");
+        let sf = game.join("kiln/plugins/shroudforge/profiles");
+        std::fs::create_dir_all(&engine).unwrap();
+        std::fs::create_dir_all(sf.join("enshrouded/server")).unwrap();
+        // what Kiln shipped: another exe's profile in both catalogs
+        std::fs::write(engine.join("26430253.json"), profile(OTHER, "kiln-26430253")).unwrap();
+        std::fs::write(sf.join("enshrouded/server/26430253.json"), profile(OTHER, "kiln-26430253")).unwrap();
+        let name = "sigdb/engine/server/12345679.json";
+        let (a, ea) = pack("p-a", "2026-12-04T09:00:00Z", (KILN, KILN), &[(name, &profile(SHA, "a"))]);
+        let t = FakeTransport::new();
+        t.reply(Method::Get, INDEX_URL, Reply::json(200, &index(&[&ea])));
+        t.reply(Method::Get, &format!("{BASE_URL}p-a.zip"), Reply::bytes(200, &a));
+        let r = run(&t, &game).unwrap();
+        assert_eq!(r.installed.as_deref(), Some("p-a"), "{:?}", r.lines);
+        // landed in kiln/sigdb/engine/<side> and the ShroudForge overlay, as stage.sh lays them; one file per exe
+        assert_eq!(profiles_of(&engine, SHA), vec![engine.join("12345679.json")], "{:?}", r.lines);
+        assert_eq!(profiles_of(&sf, SHA), vec![sf.join("enshrouded/server/12345679.json")]);
+        assert_eq!(std::fs::read(engine.join("12345679.json")).unwrap(), profile(SHA, "a"));
+        assert_eq!(landed(&game).len(), 2);
+
+        // a newer pack: its profile replaces the older pack's (same or better), never beside it
+        let (b, eb) = pack("p-b", "2026-12-05T09:00:00Z", (KILN, KILN), &[(name, &profile(SHA, "b"))]);
+        let t = FakeTransport::new();
+        t.reply(Method::Get, INDEX_URL, Reply::json(200, &index(&[&ea, &eb])));
+        t.reply(Method::Get, &format!("{BASE_URL}p-b.zip"), Reply::bytes(200, &b));
+        let r = run(&t, &game).unwrap();
+        assert_eq!(r.installed.as_deref(), Some("p-b"), "{:?}", r.lines);
+        assert_eq!(profiles_of(&engine, SHA).len(), 1);
+        assert_eq!(profiles_of(&sf, SHA).len(), 1);
+        assert_eq!(std::fs::read(sf.join("enshrouded/server/12345679.json")).unwrap(), profile(SHA, "b"));
+
+        // ShroudForge has its own profile of this exe under another name: the pack's comes out of SF's catalog (never
+        // two), and stays in Kiln's, which has none of its own
+        std::fs::write(sf.join("enshrouded/server/sf-own.json"), profile(SHA, "sf")).unwrap();
+        let t = FakeTransport::new();
+        t.reply(Method::Get, INDEX_URL, Reply::json(200, &index(&[&ea, &eb])));
+        let r = run(&t, &game).unwrap();
+        assert_eq!(profiles_of(&sf, SHA), vec![sf.join("enshrouded/server/sf-own.json")], "{:?}", r.lines);
+        assert!(r.lines.iter().any(|l| l.contains("kept aside") && l.contains("sf-own.json")), "{:?}", r.lines);
+        assert_eq!(profiles_of(&engine, SHA), vec![engine.join("12345679.json")]);
+
+        // withdrawn: the pack's files go, Kiln's and ShroudForge's own stay
+        let mut wb = eb.clone();
+        wb["withdrawn"] = json!(true);
+        wb["reason"] = json!("a wrong profile");
+        let mut wa = ea.clone();
+        wa["withdrawn"] = json!(true);
+        wa["reason"] = json!("replaced by p-b");
+        let t = FakeTransport::new();
+        t.reply(Method::Get, INDEX_URL, Reply::json(200, &index(&[&wa, &wb])));
+        let r = run(&t, &game).unwrap();
+        assert!(profiles_of(&engine, SHA).is_empty(), "{:?}", r.lines);
+        assert_eq!(profiles_of(&sf, SHA), vec![sf.join("enshrouded/server/sf-own.json")]);
+        assert!(engine.join("26430253.json").is_file() && sf.join("enshrouded/server/26430253.json").is_file());
+        assert!(landed(&game).is_empty());
+        let _ = std::fs::remove_dir_all(&game);
+    }
+
+    #[test]
+    fn a_profile_kiln_has_is_never_replaced_or_doubled() {
+        let game = scratch("engine-own");
+        let engine = game.join("kiln/sigdb/engine/server");
+        std::fs::create_dir_all(&engine).unwrap();
+        let name = "sigdb/engine/server/12345679.json";
+        let (a, ea) = pack("p-a", "2026-12-04T09:00:00Z", (KILN, KILN), &[(name, &profile(SHA, "a"))]);
+        // the file name the pack uses holds another exe's profile: not replaced
+        std::fs::write(engine.join("12345679.json"), profile(OTHER, "x")).unwrap();
+        let t = FakeTransport::new();
+        t.reply(Method::Get, INDEX_URL, Reply::json(200, &index(&[&ea])));
+        t.reply(Method::Get, &format!("{BASE_URL}p-a.zip"), Reply::bytes(200, &a));
+        let r = run(&t, &game).unwrap();
+        assert_eq!(r.installed.as_deref(), Some("p-a"));
+        assert_eq!(std::fs::read(engine.join("12345679.json")).unwrap(), profile(OTHER, "x"), "{:?}", r.lines);
+        assert!(r.lines.iter().any(|l| l.contains("kept aside")), "{:?}", r.lines);
+        assert!(landed(&game).is_empty());
+        // Kiln's own profile of the exe (any name): the pack's is kept aside
+        std::fs::remove_file(engine.join("12345679.json")).unwrap();
+        std::fs::write(engine.join("kiln-own.json"), profile(SHA, "kiln")).unwrap();
+        let t = FakeTransport::new();
+        t.reply(Method::Get, INDEX_URL, Reply::json(200, &index(&[&ea])));
+        let r = run(&t, &game).unwrap();
+        assert_eq!(profiles_of(&engine, SHA), vec![engine.join("kiln-own.json")], "{:?}", r.lines);
+        // landed, then a Kiln install lays its own file on the same path: unland_all leaves Kiln's file alone
+        std::fs::remove_file(engine.join("kiln-own.json")).unwrap();
+        assert!(land(&game, "server", SHA, KILN).iter().any(|l| l.contains("landed")));
+        assert_eq!(landed(&game).len(), 1);
+        std::fs::write(engine.join("12345679.json"), profile(SHA, "release")).unwrap();
+        unland_all(&game);
+        assert_eq!(std::fs::read(engine.join("12345679.json")).unwrap(), profile(SHA, "release"));
+        assert!(landed(&game).is_empty());
+        // ... and removes the pack's own landing when it is still the pack's
+        assert!(land(&game, "server", SHA, KILN).iter().any(|l| l.contains("kept aside")), "Kiln's file is there");
+        std::fs::remove_file(engine.join("12345679.json")).unwrap();
+        land(&game, "server", SHA, KILN);
+        assert!(engine.join("12345679.json").is_file());
+        unland_all(&game);
+        assert!(!engine.join("12345679.json").exists());
+        // a verified own record: the pack no longer stands in, nothing of it stays landed
+        land(&game, "server", SHA, KILN);
+        std::fs::write(game.join(format!("kiln/sigdb/builds/server/{SHA}.json")), json!({"sha256": SHA, "verified": true}).to_string()).unwrap();
+        land(&game, "server", SHA, KILN);
+        assert!(!engine.join("12345679.json").exists() && landed(&game).is_empty());
         let _ = std::fs::remove_dir_all(&game);
     }
 }

@@ -64,6 +64,11 @@ def record(side, sha, verified=True, **extra):
     return r
 
 
+def engine_profile(side, sha, pid):
+    return {"id": pid, "target": "enshrouded_server.exe" if side == "server" else "enshrouded.exe",
+            "image": {"sha256": sha, "size": 4096, "timestamp": 1}}
+
+
 def write_tree(root, server, client=CLIENT, with_parts=True):
     root = Path(root)
     sym = root / "sigdb" / "symbols"
@@ -92,7 +97,7 @@ def write_tree(root, server, client=CLIENT, with_parts=True):
             e = root / "sigdb" / "engine" / side
             e.mkdir(parents=True, exist_ok=True)
             build = 2 if side == "server" else 3
-            (e / f"{build}.json").write_text(json.dumps({"id": f"x-{build}", "image": {"sha256": sha, "size": 1, "timestamp": 1}}))
+            (e / f"{build}.json").write_text(json.dumps(engine_profile(side, sha, f"x-{build}")))
     return root
 
 
@@ -284,6 +289,58 @@ def rezip(data, edit):
     files = {i.filename: zipfile.ZipFile(io.BytesIO(data)).read(i) for i in zipfile.ZipFile(io.BytesIO(data)).infolist()}
     edit(files)
     return bp.zip_bytes(files)
+
+
+class EngineTests(Fixture):
+    """engine profiles: what kiln.engine and ShroudForge read is what a pack carries (pr-b4's catalog rules)"""
+    REL = "sigdb/engine/server/2.json"
+
+    def refile(self, data, doc):
+        def edit(f):
+            f[self.REL] = bp.canonical(doc)
+            m = json.loads(f["kiln-pack.json"])
+            for e in m["files"]:
+                if e["path"] == self.REL:
+                    e["sha256"], e["size"] = bp.sha256(f[self.REL]), len(f[self.REL])
+            f["kiln-pack.json"] = bp.canonical(m)
+        return rezip(data, edit)
+
+    def test_identity_as_the_catalog_reads_it(self):
+        _id, data, _e, _m = self.make()
+        self.assertEqual(bp.validate(data), [])
+        for change, needle in ((dict(id="beta_x"), "beta"), (dict(id=""), "id"), (dict(target="enshrouded.exe"), "target"),
+                               (dict(image={"sha256": SRV, "size": 4096}), "timestamp"),
+                               (dict(image={"sha256": SRV, "size": 1 << 32, "timestamp": 1}), "size")):
+            doc = engine_profile("server", SRV, "x-2")
+            doc.update(change)
+            p = bp.validate(self.refile(data, doc))
+            self.assertTrue(any(needle in x and self.REL in x for x in p), f"{change}: {p}")
+
+    def test_one_profile_per_exe(self):
+        _id, data, _e, _m = self.make()
+        extra = "sigdb/engine/server/7.json"
+
+        def add(f):
+            f[extra] = f[self.REL]
+            m = json.loads(f["kiln-pack.json"])
+            m["files"].append({**next(e for e in m["files"] if e["path"] == self.REL), "path": extra})
+            f["kiln-pack.json"] = bp.canonical(m)
+        p = bp.validate(rezip(data, add))
+        self.assertTrue(any("two engine profiles" in x for x in p), p)
+
+    def test_a_profile_the_base_ships_already(self):
+        e = Path(self.base.root) / "sigdb" / "engine" / "server"
+        e.mkdir(parents=True)
+        (e / "2.json").write_bytes((Path(self.tree.root) / self.REL).read_bytes())
+        lines = []
+        _id, data, _e, m = self.make(log=lines.append)
+        self.assertNotIn(self.REL, zipfile.ZipFile(io.BytesIO(data)).namelist(), "the base has it byte for byte: left out")
+        self.assertTrue(any("ships it already" in x for x in lines), lines)
+        (e / "2.json").write_text(json.dumps(engine_profile("server", SRV, "older")))
+        lines = []
+        _id, data, _e, m = self.make(log=lines.append)
+        self.assertIn(self.REL, zipfile.ZipFile(io.BytesIO(data)).namelist())
+        self.assertTrue(any("kept aside" in x for x in lines), lines)
 
 
 class ValidateTests(Fixture):

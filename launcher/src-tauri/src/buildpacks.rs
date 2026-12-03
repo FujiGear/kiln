@@ -63,7 +63,7 @@ pub fn sync_one(transport: &dyn kiln_manage::net::Transport, f: &Folder, log: fn
             true
         }
         Err(e) => {
-            log("packs", &format!("{}: the build pack index was not read ({}); nothing changed", f.game.display(), e.message));
+            log("packs", &format!("{}: the build pack index was not read ({}); nothing new was installed", f.game.display(), e.message));
             false
         }
     }
@@ -140,7 +140,7 @@ mod tests {
         let t = FakeTransport::new();
         t.reply(Method::Get, buildpacks::INDEX_URL, Reply::NotSent);
         assert!(!sync_one(&t, &f, log));
-        assert!(LINES.lock().unwrap().iter().any(|l| l.contains("nothing changed")));
+        assert!(LINES.lock().unwrap().iter().any(|l| l.contains("nothing new was installed")));
         let _ = std::fs::remove_dir_all(&game);
     }
 }

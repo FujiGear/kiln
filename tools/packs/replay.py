@@ -13,9 +13,10 @@ never run), sigdb_check's resolver (the core's offline twin) resolves
   C  --tree's definitions (what the newer release loads),
 and B is compared with C: every feature's state, every symbol (resolved, address) and constant (resolved, value). The
 pack's build record and regmap record are compared with --tree's byte for byte (the core and kiln.content read them
-whole). Last, the code-side differences: files outside the data folders that name the exe (its sha256's first 16 hex
-digits or its Steam build) in --tree and not in --base, tests left out. A pack cannot carry those; they are the list of
-what needs code. The same list at --head (the core that loads the pack, HEAD by default) is what still needs code there.
+whole), and so is the engine profile kiln.engine would read (--base's own of the exe, else the pack's landed copy).
+Last, the code-side differences: files outside the data folders that name the exe (its sha256's first 16 hex digits or
+its Steam build) in --tree and not in --base, tests left out. A pack cannot carry those; they are the list of what
+needs code. The same list at --head (the core that loads the pack, HEAD by default) is what still needs code there.
 Exit 0 when B matches C on every exe, 1 when not.
 """
 import argparse
@@ -113,6 +114,14 @@ def main(argv=None):
             e[f"{part}_same"] = files.get(rel) == want if want is not None else (rel not in files)
         needles = [sha[:16]]
         steam = next((b.get("steam_build") for b in manifest["builds"] if b["sha256"] == sha), None)
+        # the engine profile kiln.engine and ShroudForge read on this exe: --base's own when it has one of the exe (the
+        # installer never lands a second), else the pack's landed copy (kiln_manage::buildpacks::land)
+        rel = bp.PARTS["engine"].format(side=side, build=steam) if steam else None
+        want = tree.read(rel) if rel else None
+        had = base.read(rel) if rel else None
+        if had is not None and (json.loads(had).get("image") or {}).get("sha256") != sha:
+            had = None
+        e["engine_same"] = (had if had is not None else files.get(rel)) == want
         if steam:
             needles.append(str(steam))
         root = Path(a.repo)
@@ -120,11 +129,13 @@ def main(argv=None):
         e["needs_code"] = sorted(code_mentions(root, a.tree, needles) - in_base)
         e["needs_code_at_head"] = sorted(code_mentions(root, head, needles) - in_base)
         report["exes"][f"{side}:{sha}"] = e
-        same = not (e["features_B_vs_C"] or e["symbols_B_vs_C"] or e["constants_B_vs_C"]) and e["record_same"] and e["regmap_same"]
+        same = (not (e["features_B_vs_C"] or e["symbols_B_vs_C"] or e["constants_B_vs_C"]) and e["record_same"]
+                and e["regmap_same"] and e["engine_same"])
         ok = ok and same
         print(f"  features on: A {e['features']['A_on']}, B {e['features']['B_on']}, C {e['features']['C_on']} of {e['features']['of']}; "
               f"B vs C: {len(e['features_B_vs_C'])} features, {len(e['symbols_B_vs_C'])} symbols, {len(e['constants_B_vs_C'])} constants "
-              f"differ; record {'same' if e['record_same'] else 'DIFFERS'}, regmap {'same' if e['regmap_same'] else 'DIFFERS'}")
+              f"differ; record {'same' if e['record_same'] else 'DIFFERS'}, regmap {'same' if e['regmap_same'] else 'DIFFERS'}, "
+              f"engine profile {'same' if e['engine_same'] else 'DIFFERS'}")
         print(f"  A vs C (what the pack changes): {len(e['features_A_vs_C'])} features: {', '.join(e['features_A_vs_C'][:40])}")
         print(f"  needs code (outside the data and tests, names this exe in the tree only): {', '.join(e['needs_code']) or 'nothing'}")
         print(f"  of those, at the head ({head[:8]}): {', '.join(e['needs_code_at_head']) or 'nothing'}")

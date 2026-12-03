@@ -812,9 +812,15 @@ fn install_report_adding(dirs: &DataDirs, install: &GameInstall, bundle: &Path, 
     let kiln = game_dir.join(crate::paths::game::KILN);
     std::fs::create_dir_all(&kiln).map_err(io_at(&kiln, "creating"))?;
     clean_stale_staging(&kiln);
+    // engine profiles a build pack landed in Kiln's catalogs go first, so the release never meets one as a foreign
+    // file, and come back after it when the pack still stands in (buildpacks::land; since 0.2.0-dev.32.14)
+    for l in crate::buildpacks::unland_all(game_dir) { progress.report(None, &l); }
     let staging = kiln.join(format!(".staging-{}", rand_suffix()?));
     let result = install_staged(dirs, install, bundle, bundle_sha.as_deref(), &manifest, &choice, &files, old, options, &staging, progress);
     if result.is_ok() || !has_previous(&staging) { let _ = std::fs::remove_dir_all(&staging); }
+    if let (Ok(Some(r)), Ok(sha)) = (read_receipt(game_dir), crate::filecache::sha256(&exe)) {
+        for l in crate::buildpacks::land(game_dir, side_name(side), &sha.to_ascii_lowercase(), &r.runtime.version) { progress.report(None, &l); }
+    }
     result.map_err(|e| started_meanwhile(install, e))
 }
 
@@ -1394,6 +1400,8 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
         refuse_symlinks(game_dir, p)?;
     }
     let _lock = InstallLock::take(game_dir)?;
+    // engine profiles a build pack landed go with Kiln (since 0.2.0-dev.32.14)
+    for l in crate::buildpacks::unland_all(game_dir) { progress.report(None, &l); }
     // The oldest record per path is the original (an upgrade may add newer ones). Check every restore source first:
     // nothing is removed when an original cannot come back.
     let mut originals: Vec<&ReplacedFile> = Vec::new();
