@@ -4,7 +4,7 @@
 |---|---|
 | C table | `native/services/quests/kiln_knowledge.h` (`kiln.knowledge` v1, published by kiln-quests.dll) |
 | Native | `native/services/quests/knowledge.cpp` (reads, changes, events, holds, settings), `catalog.cpp` (names, NPC roster, journal, query db) |
-| Symbols | `sigdb/symbols/server.d/quests.json` (features `quests.knowledge`, `quests.changes`, `quests.journal`, `quests.npc`, `quests.dialogue`, `quests.client_input`), `sigdb/symbols/client.d/quests.json` (overlay) |
+| Symbols | `sigdb/symbols/server.d/quests.json` (features `quests.knowledge`, `quests.changes`, `quests.journal`, `quests.npc`, `quests.dialogue`, `quests.client_input`), `sigdb/symbols/client.d/quests.json` (overlay), `sigdb/symbols/server.d/dev32-knowledge-share.json` (features `quests.grant_no_xp`, `quests.objects`; [shared progression](#shared-progression-since-020-dev3213)) |
 | Managed | `managed/services/Kiln.Quests/Knowledge*.cs` (`Kiln.Knowledge`, `Kiln.Journal`, events, `KnowledgeSettings`) |
 | Admin | `mods/Kiln.Admin/Ops.Knowledge.cs` (ops + `/knowledge`, `/quests`) |
 | Settings | `kiln/config/knowledge.json` (Kiln's config "knowledge"; security checks, both off) |
@@ -185,6 +185,7 @@ uint8_t holds; KilnKnowledgeQuery q = n.query; K->query(player, &q, KILN_KNOW_MO
 | `held_ops(held)`, `decide(held, ALLOW/DENY/DEFAULT)`, `listen(kinds)` | any | holds (Kiln.Quests' pump uses them) |
 | `settings`, `configure`, `allow(ids, n)` | any | security settings (configure lasts until the file changes) |
 | `roster_world(kind, &gen, &readiness)` (+240), `roster_budget(kind, gen, &info)` (+248), `npc_unlock_at(kind, gen, id, &reply)` (+256) | any | appended in 0.2.0-dev.29 (table 264 B; check `header.size`): the roster's snapshots per world, kind 0 server / 2 client, a token = the core session's counter of that kind; `KilnCapacityInfo`, `KilnNpcUnlockReply` (40 B), readiness `KILN_NPC_UNKNOWN_ID` (7). See [npcs.md](npcs.md#the-rosters-size-since-020-dev29) |
+| `share_status`, `object_count/at(kind, …)`, `catchup_start/status/cancel`, `experience_guard(owner, player, ids, n)` (+264 .. +312) | any (`experience_guard`: tick) | appended in 0.2.0-dev.32.13 (table 320 B): [shared progression](#shared-progression-since-020-dev3213); `KILN_KNOW_REQ_NO_EXPERIENCE` on a grant request; `KilnKnowledgeResult.experience`, `experience_dropped` |
 
 ## Security (opt-in; `kiln/config/knowledge.json`)
 ```jsonc
@@ -329,7 +330,8 @@ A lab `knowledge` (Admin password in its `enshrouded_server.json`), a LOCAL char
 `Knowledge`, `Journal` and `WorldProgress` follow [the API contract](../modding/contract.md).
 
 - **Capabilities.** `kiln.knowledge` and its sigdb features `quests.knowledge`, `quests.journal`, `quests.dialogue`,
-  `quests.npc`, `quests.changes`, `quests.client_input` (lowered by Kiln.Quests at its start, the first service tick,
+  `quests.npc`, `quests.changes`, `quests.client_input`, since 0.2.0-dev.32.13 `quests.grant_no_xp`, `quests.objects`
+  and the service's rows `quests.catch_up`, `quests.experience_guard` (lowered by Kiln.Quests at its start, the first service tick,
   when the service is not loaded). The world's progress lists get no row: they are built on demand from kiln.assets'
   data (`WorldProgress.PlacesReady`, `BossesReady`, `WhenReady`), and nothing throws for them.
 - **Errors.** Without the service a call throws `KilnUnavailableException` naming `kiln.knowledge` (a
@@ -347,3 +349,84 @@ A lab `knowledge` (Admin password in its `enshrouded_server.json`), a LOCAL char
 A player's knowledge is the Gate's `playerState[c:..].knowledge` list (grant and revoke through kiln.knowledge, each mod's own
 grants put back at its removal) and its actions grantKnowledge / revokeKnowledge. grant and revoke keep their behaviour and
 tell the Gate a mod's change for a player once applied (a noted action).
+
+## Shared progression (since 0.2.0-dev.32.13)
+
+What a mod that shares progress between players needs (one player's quest steps, lore and map progress copied to the
+others): grants without their XP, every knowledge object in one list, a catch-up that raises a player to a set of values
+over several steps, and a guard that keeps chosen ids from paying XP to a player. The idea comes from StlnG's Enshrouded
+Together (a closed-source mod; only how it behaves was studied, no code of it is used). Kiln gives the mechanism; what
+is shared, with whom and when is the mod's choice. Server side; every grant goes through the game's own apply inside its
+knowledge update, so its query triggers, the world twin and replication run as for any grant.
+
+```csharp
+using Kiln;
+
+if (Knowledge.ShareStatus is not { GrantWithoutExperience: true, CatchUps: true } share) return;   // the parts on this build
+
+// one id, without the XP the game pays for it (the triggers still run)
+var r = await Knowledge.For(player).GrantWith(0x88b160c1, 1, new KnowledgeGrantOptions { SuppressExperience = true });
+// r.ExperienceQueued: the XP entries the grant queued (0 or 1), r.ExperienceDropped: taken out again
+
+// what another player has, as targets: every player object the leader has set
+var targets = Knowledge.For(leader).List().Select(s => new KnowledgeValue(s.Id, s.Value)).ToList();   // tick thread
+var c = Knowledge.CatchUp(joiner.Entity, targets, new KnowledgeCatchUpOptions { SuppressExperience = true });
+Log.Info(c.Progress.ToString());                     // "Running: 120/1450 ids (30 raised, 2 skipped), 41 grants, 0 failed"
+var done = await c.Completion;                        // Done, Cancelled, PlayerLeft or Failed (+ Reason)
+
+// while the mod shares, ids set for this player pay no knowledge XP, whoever sets them (play, triggers, grants)
+Knowledge.For(joiner).WithholdExperience(sharedIds);  // tick thread; again at each join
+
+// every static object, with its type and a name to show
+foreach (var o in Knowledge.Objects(KnowledgeObjectKind.Player))
+    if (o.PaysExperience) Log.Info($"{o.DisplayName}: {o.Type}, experience 0x{o.ExperienceId:x8}");
+```
+
+| Member | Threads | Notes |
+|---|---|---|
+| `Knowledge.ShareStatus` | any | `KnowledgeShareStatus`: `GrantWithoutExperience`, `Objects`, `CatchUps`, `ExperienceGuard` (which parts work), `WorldObjects`, `PlayerObjects`, `RunningCatchUps`, `QueueLimit` (2016 of the game's 2048), `GuardedIds`, counters, `Reason`; null without kiln.knowledge 0.2.0-dev.32.13 |
+| `scope.GrantWith(id, value, KnowledgeGrantOptions)` | any | `Grant(id, value)` with options. `SuppressExperience`: the XP entries the grant queued are taken out of the step's pending XP list right after the game's apply, before the game pays them (XP the player earns in the same step for anything else stays). `KilnUnavailableException` (`quests.grant_no_xp`) when that does not work here. `KnowledgeResult.ExperienceQueued` / `ExperienceDropped` say what happened (also filled for every other grant: `ExperienceQueued`) |
+| `Knowledge.Objects(World\|Player)` | tick | `KnowledgeObjectInfo {Id, Kind, Type, Flags, ExpectedFlags, ExperienceId, SkillPoints, CatalogName, DisplayName, DisplayNameSource, PaysExperience}`: every static object of that map in the game's order (empty before a world loads). `DisplayName`: the journal quest's, step's or NPC's text when the id is one of theirs, else from the catalog name or the id (derived) |
+| `Knowledge.CatchUp(player, values, options?)` | any | raises the player to at least these values (`KnowledgeValue(Id, Value)`: Bool 1, a Counter's count, a Flags mask), 1 .. 65,536 ids. Returns a `KnowledgeCatchUp` (`Id`, `Player`, `Progress` any time, `Completion` on the tick thread, `Cancel()`) |
+| `KnowledgeCatchUpOptions` | | `SuppressExperience`; `StartNow` (do not wait for the character record); `GrantsPerStep` (0 = 256); `KeepQueueBelow` (a lower limit than `QueueLimit` for this one) |
+| `scope.WithholdExperience(ids)` | tick, a player scope | replaces this mod's guarded ids for the player (empty: none). The knowledge XP of those ids is taken out whenever they are set for that player. The ids end when the player leaves. `KilnUnavailableException` (`quests.experience_guard`) when the guard does not work here |
+
+**How a catch-up runs.** It waits for the world's first knowledge update and for the player's character record (it
+arrives ~3.5 s after a join and is written straight into the map, which would undo grants made before it; up to 600
+steps, then it starts anyway; `StartNow` skips the wait, and a record that arrives later makes it check every id again).
+Then, each step inside the game's knowledge update (after the game's own queue and Kiln's single requests), it reads
+each id's value when its turn comes and grants what is missing: a Bool once, a Counter the missing amount in one grant, a
+Flags object one grant per missing flag the object has. Ids the player gained meanwhile cost nothing and values above
+the target stay, so running the same catch-up again is safe; there are no "add" batches that would count twice. A step's
+grants stay below `QueueLimit` together with the game's operations and Kiln's requests (the limit the game's own queue
+keeps, less a margin), at most `GrantsPerStep` per catch-up; up to 64 catch-ups run at once, in turns. A catch-up ends
+`PlayerLeft` when the player's knowledge block is released and does not resume when they come back (start a new one: ids
+already reached cost no grant); `Failed` when the world stops or the game's apply faults. Grants applied before a cancel
+stay.
+
+**What is not there, and why.**
+- No callback that runs inside the game's step for every XP gain (`return false` to cancel): managed code in the game's
+  knowledge update for every grant of every player is the kind of hook Kiln keeps out of the step. The guard is the same
+  decision made natively from data the mod hands over (the ids). To see XP as it is paid, subscribe to
+  `PlayerExperienceGainedEvent` ([progression.md](progression.md)): observe only, after the game paid it.
+- The guard covers the knowledge's own XP (`experienceGainId` of a player object). Quest rewards (`trigger_quest_rewards`
+  pays the journal quest's XP when its last step is done) are another path: not covered yet.
+- `Knowledge.Objects` lists by map (world, player), not by meaning (lore, obelisks, shroud roots, dialogue): the game's
+  objects carry no such kind; a mod tells them apart by the journal (`Journal.Quests()` steps, `CatalogName`) and its own
+  lists.
+
+**Native.** Table members appended at +264 .. +312 (`share_status`, `object_count`, `object_at`, `catchup_start`,
+`catchup_status`, `catchup_cancel`, `experience_guard`; check `header.size`), request flag `KILN_KNOW_REQ_NO_EXPERIENCE`,
+`KilnKnowledgeResult.experience` / `experience_dropped`: `kiln_knowledge.h` "shared progression". The pending XP list is
+the apply's third argument + `quests/xp.list` (`{data, count, capacity, ...}`, 8-byte entries `{player,
+experienceGainId}`; the per-player apply `quests/KnowledgeApplyPlayer` appends one per player object with an XP id whose
+value changed): Kiln reads the count before one apply and cuts it back after. The guard's detour on
+`quests/KnowledgeApplyPlayer` is installed at the first non-empty `WithholdExperience`, so a server that never uses it
+has no hook there. The object lists are the static maps' key arrays (`quests/static_map.keys`, from `StaticWorldFind` /
+`StaticPlayerFind`). Symbols: `sigdb/symbols/server.d/dev32-knowledge-share.json`; also named there for mods that read
+the game directly: `players/UpdatePlayerLevelStats`, `world/GetComponentByHash`, `world/GetComponentByHashWrite`.
+
+**Capabilities.** `quests.grant_no_xp` and `quests.objects` (sigdb features), `quests.catch_up` and
+`quests.experience_guard` (kiln.knowledge's rows: off without the in-step apply, the guard also when its detour failed);
+`players.xp_gained` for the event. Tests: `native/services/quests/tests/share_test.sh` (the catch-up book, the step
+budget, waits and turns), `KnowledgeShareTests` (Kiln.Quests.Tests: the layouts, the handle).

@@ -4,7 +4,7 @@
 |---|---|
 | C table | `native/services/players/kiln_progression.h` (`kiln.progression` v1, published by kiln-players.dll) |
 | Native | `native/services/players/progression.cpp` (next to kiln.players) |
-| Symbols | `sigdb/symbols/server.d/progression.json` (features `players.progression`, `players.skills`, `players.skill_knowledge`, `players.progression_events`) |
+| Symbols | `sigdb/symbols/server.d/progression.json` (features `players.progression`, `players.skills`, `players.skill_knowledge`, `players.progression_events`), `sigdb/symbols/server.d/dev32-knowledge-share.json` (feature `players.xp_gained`) |
 | Managed | `managed/services/Kiln.Players/Progression.cs`, `ProgressionEvents.cs` (`Kiln.Progression`, `Player.Progression`) |
 | Admin | `mods/Kiln.Admin/Ops.Progression.cs` (ops + `/level`, `/xp`, `/skillpoints`, `/skill`), launcher Players page |
 | Test mod | `mods/tests/progression-test/` |
@@ -48,7 +48,7 @@ async Task Reward(Player p)
 
 | Member | Threads | Notes |
 |---|---|---|
-| `Progression.Available`, `Status` | any | what works on this build (`Levels`, `Skills`, `SkillKnowledge`, `ExperienceEvents`, `Program`), counters, `Reason` |
+| `Progression.Available`, `Status` | any | what works on this build (`Levels`, `Skills`, `SkillKnowledge`, `ExperienceEvents`, `Program`, since 0.2.0-dev.32.13 `ExperienceGains`), counters, `Reason` |
 | `Progression.Get(EntityId)` / `player.Progression.Read()` | tick thread: live; elsewhere: the snapshot taken every 8 steps (`IsSnapshot`) | `ProgressionSnapshot`: `Level`, `LevelCap`, `Experience`, `ExperienceNeeded`, `ExperiencePending`, `SkillPoints` (unspent), `SkillPointsTotal/Spent/FromLevel/FromKnowledge/PerLevel`, `UnlockedNodes`, `GivableSkillPoints`, `AtLevelCap`, `OverBudget`; null for a player not in game |
 | `player.Progression.Level`, `Experience`, `ExperienceNeeded`, `SkillPoints`, `UnlockedNodes` | as `Read()` | shortcuts |
 | `SetLevel(level)` | any (completes on the tick thread) | 1..cap (clamped, `Reason` says so). As the game's admin command: experience 0, granted 0; needed as for a level reached by playing |
@@ -61,6 +61,7 @@ async Task Reward(Player p)
 | `Progression.UnlockedNodes(EntityId)` | tick thread | `UnlockedSkillNode`: `Id`, `Level`, `MaxLevel`, `Cost` (now), native and shadow nodes |
 | `Progression.CheckBuild(EntityId, build)` | tick thread | since 0.2.0-dev.32.11: can the player's tree be raised to a build (`SkillBuildNode(Id, Level)` list) with `Unlock` without force, and in which order. Read-only. `SkillBuildCheck`: `Ok`, `Problem`, `Node`, `Level`, `CurrentLevel`, `MaxLevel`, `PointsNeeded`, `PointsHave`, `Order`, `Reason`. See [Restoring a build](#restoring-a-build-checkbuild) |
 | `PlayerLevelChangedEvent`, `PlayerSkillsChangedEvent` | posted on the tick thread | seen in the snapshots (every 8 steps) and after Kiln's changes (`Request` = its id, 0 = the game). Not cancelable. Several level-ups between two snapshots are one event |
+| `PlayerExperienceGainedEvent {Entity, Player, Amount, Source, Step}` | posted on the tick thread, server only | since 0.2.0-dev.32.13: the game's own XP-gained event, which every source sends (knowledge such as lore and exploration, quests, combat, mining, item sets, `AddExperience`), read by the host-only program `kiln_players_xp_gained`; one event per gain, a step or two after the game paid it. Observe only (to keep a knowledge object's XP from being paid: `KnowledgeScope.WithholdExperience`, [knowledge.md](knowledge.md#shared-progression-since-020-dev3213)). Needs `Status.ExperienceGains` (capability `players.xp_gained`) |
 | `Progression.Diagnostics` | tick thread | `ExperienceForLevel(level)` (the game's table and cap), `Simulate(steps)` (the game's skill functions on a scratch tree), `ProbeAttributes(...)` (attribute lookup + formulas on a scratch component) |
 
 Changes return `Task<ProgressionResult>` (`Ok`, `Status`, `Applied`, `Reason`, `Before`, `After`). The change is applied
@@ -147,7 +148,9 @@ if (pr && pr->get(entity, &p) == KILN_OK) { /* p.level, p.experience, p.points_a
 KilnProgressionRequest rq = {sizeof rq, KILN_PROG_OP_ADD_EXPERIENCE, entity, 500};
 rq.source = 3; rq.callback = &done; uint64_t id; pr->submit(owner, &rq, &id);   /* done(result) on the tick thread */
 ```
-`result(id, &out)` polls instead of a callback (the last 64 are kept); `events(after, ...)` reads the event ring.
+`result(id, &out)` polls instead of a callback (the last 64 are kept); `events(after, ...)` reads the event ring (1,024
+since 0.2.0-dev.32.13; `KILN_PROG_EVENT_EXPERIENCE`: `old_value` = the amount, `new_value` = the source, with
+`status.xp_gained`).
 
 ## How it works
 - **Reads** go through the game's own code: the attribute lookup (`AttrFind`) on the player's Level / Experience,

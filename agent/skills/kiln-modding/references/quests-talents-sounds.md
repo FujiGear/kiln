@@ -13,6 +13,8 @@ result as "needs a client check".
 ## Progression (`Player.Progression`, service Players; works, seen with vanilla clients)
 `Read()`, `AddExperience(n, source)`, `SetLevel(n)` (cap 50), `GiveSkillPoints(n)` (up to 60), `Unlock(node, force)`,
 `Lock(node, force)`, `Respec()`. They return `Task<ProgressionResult>`: refusals are `Ok = false`, only bad arguments throw.
+`PlayerExperienceGainedEvent` (0.2.0-dev.32.13, server): every XP gain the game announces (`Amount`, `Source`), after it
+was paid; observe only. Check `Progression.Status.ExperienceGains`.
 
 ## Talents (`skills/*.json`, service Skills)
 Both ways need `"side": "both"`, `"clients": "mod"`. Comments allowed, trailing commas not. Template: `kiln new talents`. dev.28+: talents can be staged in `OnBoot`
@@ -124,6 +126,14 @@ Which NPC runs which workshop (tick thread): `Knowledge.Npcs` / `FindNpc(name)` 
 the id `Gameplay.WorkshopRecipes(workshop)` takes and `Gameplay.Recipe(id).Workshop` answers (0 there: hand crafting);
 `Stations.WorkshopName(workshop)` names it; a villager's `NpcId` matches `KnowledgeNpc.NpcId`. Page
 `docs/kiln/services/knowledge.md` "Which NPC runs which workshop".
+
+Shared progression (0.2.0-dev.32.13, server; check `Knowledge.ShareStatus` first): `Knowledge.For(p).GrantWith(id, value,
+new KnowledgeGrantOptions { SuppressExperience = true })` grants through the game's apply without that grant's XP;
+`Knowledge.Objects(KnowledgeObjectKind.World|Player)` lists every static object (type, XP id, `DisplayName`);
+`Knowledge.CatchUp(player, values, options)` raises a player to at least these values a bounded number of grants a step
+(progress, `Cancel()`, `Completion`; ends when the player leaves; safe to run again); `WithholdExperience(ids)` (tick
+thread) keeps those ids' knowledge XP from being paid to that player. No in-step XP callback, and quest-reward XP is not
+covered. Page `docs/kiln/services/knowledge.md` "Shared progression".
 
 ## NPC speech bubbles (Kiln.Npcs, dev.31.16+, mod API 0.2.23)
 The full guide to bubbles, picks, farewells, menu lines and talk pages is [api-npcs.md](api-npcs.md); this is the short form.
