@@ -229,7 +229,7 @@
         "SkillTreeCanvas.PanBy"
       ],
       "evidence": [
-        "native/services/skills/canvas.cpp:401-424",
+        "native/services/skills/canvas.cpp:442-465",
         "native/core/abi/services/kiln_skills_canvas.h:1-40"
       ],
       "confidence": "checked",
@@ -246,7 +246,7 @@
         {
           "symbol": "skills/TreePage",
           "mode": "steer",
-          "at": "native/services/skills/canvas.cpp:415"
+          "at": "native/services/skills/canvas.cpp:456"
         }
       ],
       "writes": [
@@ -264,7 +264,7 @@
             "skills/canvas.app_time",
             "skills/canvas.time_now"
           ],
-          "at": "native/services/skills/canvas_logic.h:189"
+          "at": "native/services/skills/canvas_logic.h:246"
         },
         {
           "what": "an empty probe layer of Kiln's own with one named widget, opened and closed to find the UI system (Find's probe)",
@@ -285,7 +285,7 @@
             "ui/scope.node",
             "skills/canvas.node_system"
           ],
-          "at": "native/services/skills/canvas.cpp:150"
+          "at": "native/services/skills/canvas.cpp:171"
         }
       ],
       "api": [
@@ -300,8 +300,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-canvas.json:1-5",
-        "native/services/skills/canvas.cpp:205-252",
-        "native/services/skills/canvas_logic.h:99-189"
+        "native/services/skills/canvas.cpp:226-292",
+        "native/services/skills/canvas_logic.h:103-246"
       ],
       "confidence": "checked",
       "note": "from GreeneyeDS' Find (find-enshrouded, MIT): walks the UI system's state store for the tree and canvas blocks by their per-build hashes and sizes, copies the view and node records under SEH; qualified only on client 27063612 (the build Find's offsets are for). Not run in a game here."

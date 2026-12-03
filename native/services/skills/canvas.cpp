@@ -16,7 +16,10 @@
 //                                 still says so) and its canvas block, applies a waiting glide, copies the view and the
 //                                 nodes; then the page draws.
 // A fault turns the feature off for the session (its row lowered with the reason); the game's page is never touched
-// again then. Reads and writes go through SEH guards; the probe's game calls run under one.
+// again then. Reads and writes go through SEH guards; the probe's game calls run under one. The store's walk is bounded
+// (canvas_logic.h: mask, chain, entries; nothing allocated) and a walk past its bounds is a fault; a glide writes only
+// into a canvas block this frame's walk found and the store lists; a canvas block of the measured hash listed only at
+// another size than the measured one refuses the feature (review-gel-skilltree).
 #include "canvas.h"
 
 #include <windows.h>
@@ -101,12 +104,30 @@ void lower(uint32_t reason, const char* why) {
     if (caps && caps->report) caps->report(g_owner, str(kFeature), KILN_CAP_UNAVAILABLE, reason, str(why));
 }
 
-void fault(const char* what) {
+void drop_glide_locked(const char* why);
+
+// Off for the session (the hook passes straight through from now on); a waiting glide is dropped.
+void turn_off(uint32_t reason, const char* why) {
     if (g_fault.exchange(true)) return;
+    logf(KILN_LOG_WARN, "skills: %s", why);
+    lower(reason, why);
+    std::lock_guard lock(g_mu);
+    drop_glide_locked(nullptr);
+}
+
+void fault(const char* what) {
     char why[128];
     std::snprintf(why, sizeof why, "the skill-tree page faulted while %s: off until the game restarts", what);
-    logf(KILN_LOG_WARN, "skills: %s", why);
-    lower(KILN_CAP_REASON_FAULTED, why);
+    turn_off(KILN_CAP_REASON_FAULTED, why);
+}
+
+// The canvas block's size is Find's (a fixed sigdb value, not captured from the code): a store that lists the canvas's
+// hash only at another size is another layout on this build, so the feature refuses instead of missing every frame.
+void refuse_canvas_size(uint32_t size) {
+    char why[128];
+    std::snprintf(why, sizeof why, "the skill-tree page's view block is %u bytes on this game build, not the %lld measured: off",
+                  size, static_cast<long long>(L.canvas_size));
+    turn_off(KILN_CAP_REASON_SYMBOL_MISSING, why);
 }
 
 // ---- guarded memory (no C++ objects with destructors inside __try) ----
@@ -202,7 +223,7 @@ void drop_glide_locked(const char* why) {
 }
 
 // One read of the page (UI thread, before the page draws).
-void work() {
+void work(bool glide) {
     GameMem m;
     const uint64_t now = now_ms();
     if (!g_sys || !looks_like_system(m, g_sys, L)) {
@@ -212,23 +233,34 @@ void work() {
         g_probe_ms = now;
         if (!(g_sys = probe_system(m))) return set_text(g_skip, sizeof g_skip, "the UI state store was not found yet");
     }
-    bool walk_fault = false;
-    if (!g_tree || !still_block(m, g_tree, L.tree_hash, L.tree_size, L)) g_tree = find_block(m, g_sys, L.tree_hash, L.tree_size, L, &walk_fault);
-    if (walk_fault) return fault("the UI state store was walked");
-    uintptr_t canvas = g_tree ? canvas_of(m, g_tree, L) : 0;
-    if (g_tree && !canvas) {
-        // a tree kept from another world has no canvas: look it up again (Find's TreeWithCanvas)
-        const uintptr_t fresh = find_block(m, g_sys, L.tree_hash, L.tree_size, L, &walk_fault);
+    // The kept tree while it still says so (Find's); a walk when it does not, when its canvas is gone (a tree kept from
+    // another world has none: Find's TreeWithCanvas), and always for a glide, which writes only into this frame's blocks.
+    uintptr_t canvas = 0;
+    bool fresh = false;
+    if (!glide && g_tree && still_block(m, g_tree, L.tree_hash, L.tree_size, L)) canvas = canvas_of(m, g_tree, L);
+    if (!canvas) {
+        bool walk_fault = false;
+        const PageBlocks b = page_blocks(m, g_sys, L, &walk_fault);
         if (walk_fault) return fault("the UI state store was walked");
-        if (fresh && fresh != g_tree) canvas = canvas_of(m, g_tree = fresh, L);
+        if (b.canvas_other_size) return refuse_canvas_size(b.canvas_other_size);
+        g_tree = b.tree;
+        fresh = true;
+        canvas = g_tree ? canvas_of(m, g_tree, L) : 0;
     }
     if (!g_tree || !canvas) return set_text(g_skip, sizeof g_skip, "the page's state blocks were not found this frame");
-    bool glide_fault = false;
-    {
-        std::lock_guard lock(g_mu);
-        if (g_glide.waiting) {
+    if (glide) {
+        // the write goes only into a canvas block the store lists now (not freed memory that still looks like one);
+        // one that is not listed waits for the next draw (and is dropped after the glide's wait)
+        bool walk_fault = false;
+        const bool live = listed(m, g_sys, canvas, L.canvas_hash, L.canvas_size, L, &walk_fault);
+        if (walk_fault) return fault("the UI state store was walked");
+        bool glide_fault = false;
+        {
+            std::lock_guard lock(g_mu);
             uint64_t ns = 0;
-            if (!ui_now(m, &ns)) {
+            if (!g_glide.waiting || !live) {
+                // cancelled meanwhile, or not this frame
+            } else if (!ui_now(m, &ns)) {
                 drop_glide_locked("the UI clock could not be read");
             } else if (!write_glide(m, canvas, g_glide.x, g_glide.y, ns, L)) {
                 g_glide.waiting = false;
@@ -239,11 +271,18 @@ void work() {
                 g_glides_done.fetch_add(1);
             }
         }
+        if (glide_fault) return fault("the glide was written");
     }
-    if (glide_fault) return fault("the glide was written");
     Copy c;
     const char* why = nullptr;
-    if (!read_page(m, g_tree, canvas, L, &c, &why)) return set_text(g_skip, sizeof g_skip, why ? why : "no copy");
+    bool read_fault = false;
+    if (!read_page(m, g_tree, canvas, L, &c, &why, &read_fault)) {
+        // a failed read of this frame's blocks is a fault; of a kept tree (freed memory that still looked like one), it
+        // only sends the next draw to the store again
+        if (read_fault && fresh) return fault("the page was copied");
+        if (read_fault) g_tree = 0;
+        return set_text(g_skip, sizeof g_skip, why ? why : "no copy");
+    }
     std::lock_guard lock(g_mu);
     g_copy = std::move(c);
     g_have = true;
@@ -260,10 +299,10 @@ uint64_t hk_page(uint64_t a, uint64_t b) {
         bool waiting;
         {
             std::lock_guard lock(g_mu);
-            if (g_glide.waiting && now - g_glide.asked_ms > KILN_SKILLS_CANVAS_GLIDE_WAIT_MS) drop_glide_locked("the page was not drawn in time");
+            if (g_glide.waiting && glide_expired(g_glide.asked_ms, now)) drop_glide_locked("the page was not drawn in time");
             waiting = g_glide.waiting;
         }
-        if (waiting || demanded(g_read_ms.load(std::memory_order_relaxed), now)) work();
+        if (waiting || demanded(g_read_ms.load(std::memory_order_relaxed), now)) work(waiting);
     }
     return g_page_hook.call<uint64_t>(a, b);
 }
@@ -300,6 +339,8 @@ KilnResult KILN_CALL t_state(KilnSkillsCanvasState* out) {
     out->glides_done = g_glides_done.load();
     out->glides_dropped = g_glides_dropped.load();
     std::lock_guard lock(g_mu);
+    // a glide the page did not draw in time is dropped here too (the page may never draw again)
+    if (g_glide.waiting && glide_expired(g_glide.asked_ms, now_ms())) drop_glide_locked("the page was not drawn in time");
     out->glide_waiting = g_glide.waiting;
     std::snprintf(out->detail, sizeof out->detail, "%s", !out->on ? g_detail : g_have ? "" : g_skip);
     if (g != KILN_OK) return g;

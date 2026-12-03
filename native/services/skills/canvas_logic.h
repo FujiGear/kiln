@@ -74,8 +74,11 @@ struct Mem {
 
 inline uintptr_t at(uintptr_t base, int64_t off) { return base + static_cast<uintptr_t>(off); }
 
-// Kiln's bounds on the store's walk: a mask past this, or a chain longer than this, is not walked (not game values).
-inline constexpr uint32_t kMaskMax = 1u << 22, kChainMax = 4096;
+// Kiln's bounds on the store's walk (not game values): a mask past kMaskMax is not walked; a chain longer than kChainMax
+// or a walk of more than kWalkMax entries is a bad walk (a loop, or a layout that is not this build's), so a fault.
+inline constexpr uint32_t kMaskMax = 1u << 22, kChainMax = 4096, kWalkMax = 1u << 20;
+// bucket heads read at a time, on the stack: the walk allocates nothing inside the game's frame
+inline constexpr uint32_t kHeadsChunk = 256;
 
 // The UI system looks like one: a power-of-two-minus-one mask in bounds and a bucket array.
 inline bool looks_like_system(Mem& m, uintptr_t sys, const Layout& l) {
@@ -94,32 +97,83 @@ inline bool still_block(Mem& m, uintptr_t data, uint64_t hash, int64_t size, con
     return m.rd(at(rec, l.record_hash), &h) && h == hash && m.rd(at(rec, l.record_size), &s) && s == static_cast<uint64_t>(size);
 }
 
-// The store's block with this hash and size, or 0 (the last match of the walk, as Find takes it). A failed read ends the
-// walk with 0 and *fault set.
-inline uintptr_t find_block(Mem& m, uintptr_t sys, uint64_t hash, int64_t size, const Layout& l, bool* fault) {
+// Walks the store: on(hash, size, data) for each entry of the tree's or the canvas's hash whose record header carries
+// that hash (size = the header's). False with *fault: a read failed or the walk ran past Kiln's bounds; the visits made
+// before then are not to be used.
+template <class On>
+inline bool walk_store(Mem& m, uintptr_t sys, const Layout& l, bool* fault, On&& on) {
     *fault = false;
     uint32_t mask = 0;
     uintptr_t buckets = 0;
-    if (!m.rd(at(sys, l.mask), &mask) || !m.rd(at(sys, l.buckets), &buckets)) return *fault = true, 0;
-    if (!buckets || !mask || (mask & (mask + 1)) || mask > kMaskMax) return 0;
-    std::vector<uintptr_t> heads(static_cast<size_t>(mask) + 1);
-    if (!m.read(heads.data(), buckets, heads.size() * sizeof(uintptr_t))) return *fault = true, 0;
-    uintptr_t best = 0;
-    for (uintptr_t e0 : heads) {
-        uint32_t guard = 0;
-        for (uintptr_t e = e0; e && guard < kChainMax; ++guard) {
-            uint64_t h = 0;
-            uintptr_t next = 0;
-            if (!m.rd(at(e, l.entry_hash), &h) || !m.rd(at(e, l.entry_next), &next)) return *fault = true, 0;
-            if (h == hash) {
-                uintptr_t rec = 0;
-                if (!m.rd(at(e, l.entry_record), &rec)) return *fault = true, 0;
-                if (rec && still_block(m, at(rec, l.record_data), hash, size, l)) best = at(rec, l.record_data);
+    if (!m.rd(at(sys, l.mask), &mask) || !m.rd(at(sys, l.buckets), &buckets)) return *fault = true, false;
+    if (!buckets || !mask || (mask & (mask + 1)) || mask > kMaskMax) return true;  // no store there: nothing in it
+    uintptr_t heads[kHeadsChunk];
+    uint32_t walked = 0;
+    for (uint64_t b0 = 0; b0 <= mask; b0 += kHeadsChunk) {
+        const uint32_t n = static_cast<uint32_t>(mask + 1ull - b0 < kHeadsChunk ? mask + 1ull - b0 : kHeadsChunk);
+        if (!m.read(heads, buckets + b0 * sizeof(uintptr_t), n * sizeof(uintptr_t))) return *fault = true, false;
+        for (uint32_t i = 0; i < n; ++i) {
+            uint32_t chain = 0;
+            for (uintptr_t e = heads[i]; e;) {
+                if (++chain > kChainMax || ++walked > kWalkMax) return *fault = true, false;
+                uint64_t h = 0;
+                uintptr_t next = 0;
+                if (!m.rd(at(e, l.entry_hash), &h) || !m.rd(at(e, l.entry_next), &next)) return *fault = true, false;
+                if (h == l.tree_hash || h == l.canvas_hash) {
+                    uintptr_t rec = 0;
+                    uint64_t rh = 0;
+                    uint32_t rs = 0;
+                    if (!m.rd(at(e, l.entry_record), &rec)) return *fault = true, false;
+                    // a record the store lists must read: a failed read here is a fault, not a stale block
+                    if (rec && (!m.rd(at(rec, l.record_hash), &rh) || !m.rd(at(rec, l.record_size), &rs))) return *fault = true, false;
+                    if (rec && rh == h) on(h, rs, at(rec, l.record_data));
+                }
+                e = next;
             }
-            e = next;
         }
     }
-    return best;
+    return true;
+}
+
+// The store's block with this hash (the tree's or the canvas's) and size, or 0 (the last match of the walk, as Find
+// takes it). A bad walk ends with 0 and *fault set.
+inline uintptr_t find_block(Mem& m, uintptr_t sys, uint64_t hash, int64_t size, const Layout& l, bool* fault) {
+    uintptr_t best = 0;
+    const bool ok = walk_store(m, sys, l, fault, [&](uint64_t h, uint32_t s, uintptr_t d) {
+        if (h == hash && s == static_cast<uint64_t>(size)) best = d;
+    });
+    return ok ? best : 0;
+}
+
+// The store lists the block at `data` (this hash and size) now: it is the store's, not freed memory that still looks
+// like it. The glide writes only into such a block.
+inline bool listed(Mem& m, uintptr_t sys, uintptr_t data, uint64_t hash, int64_t size, const Layout& l, bool* fault) {
+    bool found = false;
+    const bool ok = walk_store(m, sys, l, fault, [&](uint64_t h, uint32_t s, uintptr_t d) {
+        found = found || (d == data && h == hash && s == static_cast<uint64_t>(size));
+    });
+    return ok && found;
+}
+
+// One walk's view of the page's blocks: the tree (the last of the measured size, or 0), whether a canvas block of the
+// measured size is listed, and else the size of one listed at another (0: none).
+struct PageBlocks {
+    uintptr_t tree = 0;
+    bool canvas_measured = false;
+    uint32_t canvas_other_size = 0;
+};
+inline PageBlocks page_blocks(Mem& m, uintptr_t sys, const Layout& l, bool* fault) {
+    PageBlocks b;
+    const bool ok = walk_store(m, sys, l, fault, [&](uint64_t h, uint32_t s, uintptr_t d) {
+        if (h == l.tree_hash && s == static_cast<uint64_t>(l.tree_size)) b.tree = d;
+        if (h == l.canvas_hash) {
+            if (s == static_cast<uint64_t>(l.canvas_size)) b.canvas_measured = true;
+            else b.canvas_other_size = s;
+        }
+    });
+    if (!ok) return PageBlocks{};
+    if (b.canvas_measured) b.canvas_other_size = 0;
+    return b;
 }
 
 // The tree block's canvas block, when it still is one; else 0.
@@ -137,22 +191,25 @@ struct Copy {
 
 inline bool finite2(const float* v) { return std::isfinite(v[0]) && std::isfinite(v[1]); }
 
-// Copies the canvas numbers and the tree's nodes. False: a read failed or a number is out of Kiln's bounds (*why).
-inline bool read_page(Mem& m, uintptr_t tree, uintptr_t canvas, const Layout& l, Copy* out, const char** why) {
+// Copies the canvas numbers and the tree's nodes. False: a read failed (*fault set) or a number is out of Kiln's bounds
+// (*why says which).
+inline bool read_page(Mem& m, uintptr_t tree, uintptr_t canvas, const Layout& l, Copy* out, const char** why, bool* fault) {
+    *fault = false;
+    auto failed = [&](const char* w) { return *why = w, *fault = true, false; };
     float zoom = 0, centre[2] = {}, scaled[2] = {}, pivot[2] = {}, middle[2] = {}, size[2] = {}, rect[2] = {};
     uintptr_t widget = 0;
     if (!m.rd(at(canvas, l.zoom), &zoom) || !m.read(centre, at(canvas, l.centre), 8) || !m.read(scaled, at(canvas, l.scaled), 8) ||
         !m.read(pivot, at(canvas, l.pivot), 8) || !m.read(middle, at(canvas, l.middle), 8) ||
         !m.read(size, at(canvas, l.view_size), 8) || !m.rd(at(canvas, l.widget), &widget))
-        return *why = "the canvas block could not be read", false;
+        return failed("the canvas block could not be read");
     // the view's widget rectangle: where the view starts on the game's canvas (no widget: at 0, 0)
-    if (widget && !m.read(rect, at(widget, l.node_rect), 8)) return *why = "the view's widget could not be read", false;
+    if (widget && !m.read(rect, at(widget, l.node_rect), 8)) return failed("the view's widget could not be read");
     // Kiln's bounds (not game values): a zoom of a usable view, UI units of a screen
     if (!(zoom > 0.0f && zoom < 100.0f) || !finite2(centre) || !finite2(scaled) || !finite2(pivot) || !finite2(middle) ||
         !finite2(size) || !finite2(rect) || !(size[0] >= 0 && size[1] >= 0 && size[0] < 1e6f && size[1] < 1e6f))
         return *why = "the canvas numbers are out of range", false;
     uint16_t count = 0;
-    if (!m.rd(at(tree, l.tree_count), &count)) return *why = "the tree block could not be read", false;
+    if (!m.rd(at(tree, l.tree_count), &count)) return failed("the tree block could not be read");
     const int64_t room = (l.tree_count - l.tree_entries) / l.tree_entry_size;  // entries the block holds before its count
     const uint32_t n = static_cast<uint32_t>(count) > KILN_SKILLS_CANVAS_MAX_NODES ? KILN_SKILLS_CANVAS_MAX_NODES : count;
     if (room < 0 || n > static_cast<uint64_t>(room)) return *why = "the tree block's node count is out of range", false;
@@ -161,12 +218,12 @@ inline bool read_page(Mem& m, uintptr_t tree, uintptr_t canvas, const Layout& l,
     for (uint32_t i = 0; i < n; ++i) {
         const uintptr_t e = at(tree, l.tree_entries + static_cast<int64_t>(i) * l.tree_entry_size);
         uintptr_t rec = 0;
-        if (!m.rd(at(e, l.entry_node), &rec)) return *why = "a node entry could not be read", false;
+        if (!m.rd(at(e, l.entry_node), &rec)) return failed("a node entry could not be read");
         if (!rec) continue;
         KilnSkillsCanvasNode node{};
         float pos[2] = {};
         if (!m.rd(at(rec, l.node_id), &node.id) || !m.rd(at(rec, l.node_type), &node.type) || !m.read(pos, at(rec, l.node_pos), 8))
-            return *why = "a node record could not be read", false;
+            return failed("a node record could not be read");
         if (!finite2(pos)) continue;
         node.x = pos[0];
         node.y = pos[1];
@@ -203,6 +260,11 @@ inline void project(const KilnSkillsCanvasState& v, float x, float y, float* ux,
 // The demand window: a read in the last KILN_SKILLS_CANVAS_DEMAND_MS keeps the link copying.
 inline bool demanded(uint64_t last_read_ms, uint64_t now_ms) {
     return last_read_ms && now_ms >= last_read_ms && now_ms - last_read_ms <= KILN_SKILLS_CANVAS_DEMAND_MS;
+}
+
+// A glide asked at asked_ms and not written by now_ms is dropped (the page did not draw in time).
+inline bool glide_expired(uint64_t asked_ms, uint64_t now_ms) {
+    return now_ms > asked_ms && now_ms - asked_ms > KILN_SKILLS_CANVAS_GLIDE_WAIT_MS;
 }
 
 }  // namespace kiln::skills::canvas

@@ -2,7 +2,9 @@
 // kiln.skills.canvas (kiln_skills_canvas.h, since 0.2.0-dev.32.13), the pure part (canvas_logic.h) on the host, no game:
 // the ABI layout the managed side mirrors, the state store's walk (a decoy of the same hash and another size, a chain,
 // a freed block), the tree's canvas block, the copy of the view and the nodes, a node's place on the canvas, the glide's
-// writes in Find's order, a failed read, and the demand window. The layout is the sigdb one of client 27063612.
+// writes in Find's order, a failed read, and the demand window; review-gel-skilltree: a looping chain, a failed read while
+// copying, a canvas block no longer in the store, the canvas block's size on the build, a glide's wait. The layout is
+// the sigdb one of clients 27054636 and 27063612.
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -156,7 +158,8 @@ int main() {
 
     Copy c;
     const char* why = nullptr;
-    CHECK(read_page(f, tree, canvas, l, &c, &why));
+    bool rf = true;
+    CHECK(read_page(f, tree, canvas, l, &c, &why, &rf) && !rf);
     CHECK(c.nodes.size() == 2 && c.view.nodes == 2);  // the entry without a record is left out
     CHECK(c.nodes[0].id == 0xa000 && c.nodes[1].id == 0xa002 && c.nodes[1].type == 2);
     CHECK(c.nodes[1].x == 200.0f && c.nodes[1].y == -100.0f);
@@ -192,14 +195,48 @@ int main() {
     f.poison_lo = f.poison_hi = 0;
     // a count past the block's room is refused
     f.put<uint16_t>(tree + l.tree_count, 0xffff);
-    CHECK(!read_page(f, tree, canvas, l, &c, &why) && why != nullptr);
+    CHECK(!read_page(f, tree, canvas, l, &c, &why, &rf) && why != nullptr && !rf);
     f.put<uint16_t>(tree + l.tree_count, 3);
     // a zoom out of range is refused
     f.put<float>(canvas + l.zoom, 0.0f);
-    CHECK(!read_page(f, tree, canvas, l, &c, &why));
+    CHECK(!read_page(f, tree, canvas, l, &c, &why, &rf));
 
     CHECK(demanded(1000, 1000 + KILN_SKILLS_CANVAS_DEMAND_MS) && !demanded(1000, 1001 + KILN_SKILLS_CANVAS_DEMAND_MS));
     CHECK(!demanded(0, 5) && !demanded(10, 5));
+
+    // review-gel-skilltree: a bad walk is a fault, never a long stall: a chain that loops is cut at Kiln's bound
+    f.put<uintptr_t>(p.tree_e + l.entry_next, p.decoy_e);  // tree -> decoy -> tree -> ...
+    CHECK(find_block(f, p.sys, l.tree_hash, l.tree_size, l, &fault) == 0 && fault);
+    f.put<uintptr_t>(p.tree_e + l.entry_next, 0);
+    CHECK(find_block(f, p.sys, l.tree_hash, l.tree_size, l, &fault) == p.tree() && !fault);
+    // a read that fails while copying is a fault; a number out of range is not
+    f.put<float>(canvas + l.zoom, 0.5f);
+    bool read_fault = true;
+    CHECK(read_page(f, tree, canvas, l, &c, &why, &read_fault) && !read_fault);
+    f.poison_lo = p.nodes + 0x200, f.poison_hi = p.nodes + 0x210;  // the third node's record
+    CHECK(!read_page(f, tree, canvas, l, &c, &why, &read_fault) && read_fault);
+    f.poison_lo = f.poison_hi = 0;
+    f.put<float>(canvas + l.zoom, 0.0f);
+    CHECK(!read_page(f, tree, canvas, l, &c, &why, &read_fault) && !read_fault);
+    f.put<float>(canvas + l.zoom, 0.5f);
+    // the glide writes only into a canvas block the store lists now: one unlinked from the store (its header kept, as a
+    // freed block's can be) is not written
+    CHECK(listed(f, p.sys, canvas, l.canvas_hash, l.canvas_size, l, &fault) && !fault);
+    f.put<uintptr_t>(p.heads + 24, 0);
+    CHECK(!listed(f, p.sys, canvas, l.canvas_hash, l.canvas_size, l, &fault) && !fault);
+    CHECK(canvas_of(f, tree, l) == canvas);  // the header alone still says canvas
+    f.put<uintptr_t>(p.heads + 24, p.canvas_e);
+    // the canvas block's size (Find's 0x248, a fixed sigdb value) is checked against the store on each build: the store
+    // listing the canvas's hash only at another size is a refusal (with the size), not a miss
+    PageBlocks pb = page_blocks(f, p.sys, l, &fault);
+    CHECK(!fault && pb.tree == p.tree() && pb.canvas_measured && pb.canvas_other_size == 0);
+    f.put<uint32_t>(p.canvas_r + l.record_size, 0x250);
+    pb = page_blocks(f, p.sys, l, &fault);
+    CHECK(!fault && pb.tree == p.tree() && !pb.canvas_measured && pb.canvas_other_size == 0x250);
+    CHECK(canvas_of(f, tree, l) == 0);
+    f.put<uint32_t>(p.canvas_r + l.record_size, 0x248);
+    // a glide not applied within the wait is dropped
+    CHECK(!glide_expired(1000, 1000 + KILN_SKILLS_CANVAS_GLIDE_WAIT_MS) && glide_expired(1000, 1001 + KILN_SKILLS_CANVAS_GLIDE_WAIT_MS));
 
     std::printf("skills canvas: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

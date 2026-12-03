@@ -549,7 +549,10 @@ While a mod read the page in the last 5 seconds (or has highlights), Kiln copies
 UI system behind a widget of an empty layer of its own (Find's probe; again only when the system it found no
 longer checks out), walks the UI's state store for the
 tree's block and its canvas block by the hashes and sizes the page passes for them (captured per build), and copies the
-view's numbers and each node's id, type and `uiPosition`. A node shows at view origin + middle + pivot - scaled centre +
+view's numbers and each node's id, type and `uiPosition`. The walk is bounded and allocates nothing (a chain that loops
+or a store past Kiln's bounds is a fault), a failed read of the store's blocks is a fault, the glide is written only into
+a canvas block the store lists in that frame, and a store that lists the canvas block only at another size than the one
+measured (0x248 bytes, Find's) turns the row off with that size. A node shows at view origin + middle + pivot - scaled centre +
 zoom × position (game UI units), mapped to client pixels with the game's UI scale (`kiln.ui.theme`) as `MapView` does.
 Reads answer from that copy on any thread (`View.AgeMilliseconds`).
 
