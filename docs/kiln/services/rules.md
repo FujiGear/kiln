@@ -10,8 +10,8 @@ belong to this service, so they work wherever a world runs (a dedicated server, 
 |---|---|
 | C table | `native/core/abi/services/kiln_rules.h` (`kiln.rules` v1) |
 | Native | `native/services/rules/` → `kiln/services/kiln-rules.dll` (hooks: flight gate, building zone, build cursor, costs, mining, Shroud timer, glider, glider steering, character flight, NoClip) |
-| Symbols | `sigdb/symbols/server.d/rules.json` (features `rules.fly`, `rules.zone`, `rules.cursor`, `rules.costs`, `rules.storage`, `rules.dig`, `rules.shroud`, `rules.glide`, `rules.glide_stick`, `rules.glide_view`, `rules.glide_steer`, `rules.flight`, `rules.noclip`); `client.d/rules.json` extends it with the client guards |
-| Managed | `managed/services/Kiln.Rules/` → `kiln/host/Kiln.Rules.dll` (`Rules`, `PlayerRules`, `RuleScope`, `RuleSet`, `Creative`, `NoClip`) |
+| Symbols | `sigdb/symbols/server.d/rules.json` (features `rules.fly`, `rules.zone`, `rules.cursor`, `rules.costs`, `rules.storage`, `rules.dig`, `rules.shroud`, `rules.glide`, `rules.glide_stick`, `rules.glide_view`, `rules.glide_steer`, `rules.flight`, `rules.noclip`, `rules.landing`); `client.d/rules.json` extends it with the client guards |
+| Managed | `managed/services/Kiln.Rules/` → `kiln/host/Kiln.Rules.dll` (`Rules`, `PlayerRules`, `RuleScope`, `RuleSet`, `Creative`, `NoClip`, `ProtectedTeleport`) |
 | Uses | Kiln.Items (water refill policies), Kiln.Abilities (vitals), Kiln.Combat (invulnerability), Kiln.World (moving the character), Kiln.Build (keeping builds), Kiln.Network (the client's half) |
 | Tests | `managed/tests/Kiln.Rules.Tests` (how rules combine), `mods/tests/rules-test`, `mods/tests/creative-test` and `mods/tests/noclip-test` (labs), `native/services/rules/test-rules.sh` (the hooks, without a game) |
 | Evidence | `docs/re/rules.md` |
@@ -740,7 +740,10 @@ Two more rules on the character's movement, as `PlayerRules` members, `kiln:play
   message 2, the `KILN_RULES_HOOK_FALL_SPEED` bit); until then the server holds it back for that player, who falls at the
   game's speed on both sides (no correction every step). A hosting game is both sides in one process.
 
-Both hooks go in late, as glider steering's: on the tick after the first world on which a rule set carries the rule;
+Both hooks go in late, as glider steering's: on the tick after the first world on which a rule set carries the rule
+(in a game that joined a server, on its own world's step once the server's rules carry it: since 0.2.0-dev.32.17;
+before, a joined game never placed them, so its player's `FallSpeed` stayed held back and the glider opened in its
+prediction until the server put it back);
 until then the game's code is untouched (other loaders patch these programs' iterator calls; Kiln's sites are elsewhere
 in them). Each is one site per build, resolved on every pinned client and server build. A build without a site denies
 the rule (`EffectiveRules.Denied`: `noGliderUnavailable`, `fallSpeedUnavailable`) and `Rules.Status().NoGlider` /
@@ -752,6 +755,85 @@ client ignores it; an older server's message ends before it: the game's fall); t
 The game's own values (every player's falling gravity and top falling speed, one per player template) are movement-registry
 material; these rules scale whatever the template holds, per player, in areas and over time (an arena with slow falls, a
 protected town with no gliders).
+
+## Protected teleport
+Since 0.2.0-dev.32.17 (GitHub kiln#183; `ProtectedTeleport.cs`, `ProtectedTrips.cs`, native `landing.cpp`). Server only:
+a dedicated server or a game hosting the world. A teleport that waits for the ground at the destination to load before
+the player may fall, with a landing protection that lives exactly as long as the trip. For town portals, waypoints,
+`/home` and long trips, where the game's own teleport can drop a player through ground that is not there yet.
+
+```csharp
+using Kiln;
+
+if (!ProtectedTeleport.Available) return;   // capability rules.protected_teleport; Capabilities.Why says what is missing
+ProtectedTrip trip = ProtectedTeleport.To(player, target);   // tick thread
+ProtectedTeleportResult r = await trip.Completion;
+if (!r.Ok) Chat.Tell(player, $"Teleport failed: {r.Reason}");   // Refused, TimedOut, Died, ... and why
+
+// options: a longer wait for slow servers, no way back, the yaw on arrival
+ProtectedTeleport.To(player, target, new ProtectedTeleportOptions
+{
+    Timeout = TimeSpan.FromSeconds(60), Recovery = ProtectedTeleportRecovery.None, YawDegrees = 90,
+});
+```
+
+A trip goes through `ProtectedTrip.Phase`:
+
+1. **Protecting**: one rule set of the calling mod, for that player only: `FallSpeed = 0`, `NoGlider`, `NoFallDamage`
+   (label `landing protection (protected teleport N)`). The trip waits until the server's hooks apply it and the
+   player's own game reports that its hooks apply it too (the fall is predicted there), at most
+   `ProtectedTeleport.ConfirmTimeout` (10 s); otherwise `Refused` with what was missing, and nothing moved.
+2. **Moving**: the game's teleport (`Teleport.To`, with `FindGround`, `YawDegrees` and `Checkpoint` from the options).
+   A failed teleport ends the trip as `NotMoved`.
+3. **Streaming**: the player does not fall. The trip waits until the ground round the player is loaded, read from the
+   game itself: `MovementCollider.isWorldColliderReady`, the flag the game's collision step tests before it moves a
+   character (0: the step holds the character where it was). On the server it must hold 12 server steps in a row; the
+   player's game must have seen the trip's teleport (its `TeleportCount` moved on) and report the flag set for 30 of its
+   own steps in a row.
+4. **Landing**: the protection becomes `NoGlider` + `NoFallDamage`: the player falls as in the game, without damage,
+   until grounded for 12 server steps.
+5. **Settling**: the same for `Settle` (2 s, at most 10 s), then the rule set ends: `Landed`.
+
+If the ground does not load, or the player does not land, within `Timeout` (30 s by default, 5 s to 2 minutes) of the
+move, the trip protects the player again and brings them back to where they started, waiting for that ground the same
+way: `Recovered` (with the first reason), or `TimedOut` if that fails too. `Recovery = None` ends it as `TimedOut` at
+once, where the player is. `ProtectedTrip.Recovering` says when it is on its way back.
+
+**Scope.** The protection is never a general invulnerability. It applies to the teleported player only and ends with
+the trip, whichever way it ends: landed or recovered, a timeout, the player's death (`Died`), the player leaving
+(`PlayerLeft`), another teleport moving the player (`Interrupted`: the server's `TeleportCount` changed), its rule set
+taken away (disposed, cleared or denied now: `Interrupted`), `ProtectedTrip.Cancel()` (`Canceled`), the server world
+stopping (`WorldStopped`), or the mod unloading (`Completion` is canceled). Its rule set also expires by itself after
+`ProtectedTeleport.MaxDuration` (5 minutes) whatever happens. Other mods' rules are left alone and combine as always, so
+an explicit `NoGlider = false` or `FallSpeed` above 0 elsewhere, or a server whose `rules.json` disallows a part, refuses
+the trip with the reason. One trip per player: a second `To` while one runs is `Refused` (`Of(player)` gives the running
+one; `Cancel` it first to replace it).
+
+**Who can take one.** The player's game must confirm the protection and its ground, so a trip is `Refused` at once for
+a game without Kiln, Kiln older than 0.2.0-dev.32.17, Kiln without the rules channel, a game build where the read is
+off, or a player still joining. The host's own player is read in the same process. A character with no game at all (a
+lab's bot player) is read on the server only (`ClientConfirmed` false). There is no blind wait: what cannot be proven
+refuses or times out with a reason.
+
+**Builds.** The read is sigdb feature `rules.landing` (the probe `@rules/ResolveActorCollider.ready` in the collision
+step, constant `rules/collider.ready`; the `kiln.types` field offset must agree), proven on game clients 26430625,
+27054636, 27063612 and 27093864 and servers 26430253, 27054986 and 27094742. `TeleportCount.counter` comes from
+`kiln.types` by name. `ProtectedTeleport.Available` (row `rules.protected_teleport`) also needs `rules.no_glider`,
+`rules.fall_speed`, `combat.falls` (`NoFallDamage`), `world.teleport` and `kiln.playerstate`; the row's reason names
+whichever is off.
+
+**C.** `KilnRulesApi.landing(entity, KilnRulesLanding*)` (appended after `set_by`; check `header.size`;
+`KILN_RULES_HOOK_LANDING` in the status' hooks says it is on). On the server world's thread it reads a player of the
+server world; on a game's client thread its local player in the prediction world. It returns the readiness flag, the
+teleport count, the rule flags and fall speed the hooks apply now, and which NoGlider / FallSpeed hooks are placed.
+Read only. The rules channel (`kiln:rules`, still version 4) carries the trip's id at the end of the rules message, the
+`KILN_RULES_HOOK_LANDING` bit in the client's hooks message, and a new client message 3 (the landing report, sent
+when it changes while a trip runs); older peers ignore all three.
+
+**Not yet tried in a running game.** The readiness flag and the teleport count are proven from the game's code and
+the reflection on every pinned build, and the decisions are host-tested, but no trip has run with a real player yet.
+In particular, if the player's game does not see its `TeleportCount` change in its prediction world, its trips end as
+`TimedOut` / `Recovered` with "the player's game has not seen the teleport", never as a false `Landed`.
 
 ## Character flight
 `PlayerRules.CharacterFlight` (`Off`, `Unlimited`, `BuildingArea`; JSON `"characterFlight": "Unlimited"`) lets the

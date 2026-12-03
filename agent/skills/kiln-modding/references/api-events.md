@@ -106,6 +106,6 @@ time; `RestoredTo` when Kiln moved the character back to open space first). Does
 flies the character. dev.29+ fixed `/noclip` and `rules.json` handling from player reports.
 dev.32.12+ `PlayerRules.NoGlider = true` keeps the glider from opening (one already open ends as usual), and
 `PlayerRules.FallSpeed` (0..10, multiplied across sets; 0.5 = half) scales the fall outside a glide, jump height unchanged.
-Both cover a joined player's own game. FallSpeed waits per player until their Kiln confirms the hook. Without a hook the
-rule is denied (`noGliderUnavailable`, `fallSpeedUnavailable`); check `RulesStatus.NoGlider` / `FallSpeed`. Not yet
-seen in a running game.
+Both cover a joined player's own game (dev.32.17+: before, a joined game never placed the hooks). FallSpeed waits
+per player until their Kiln confirms the hook. Without a hook the rule is denied (`noGliderUnavailable`,
+`fallSpeedUnavailable`); check `RulesStatus.NoGlider` / `FallSpeed`. Not yet seen in a running game.
