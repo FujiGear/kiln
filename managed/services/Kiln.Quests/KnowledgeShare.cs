@@ -287,12 +287,13 @@ public sealed partial class KnowledgeScope
     /// <exception cref="InvalidOperationException">The world scope.</exception>
     /// <exception cref="KilnUnavailableException">The guard does not work on this build (capability
     /// <c>quests.experience_guard</c>), or an id is a quest's entry id and quest rewards cannot be withheld on this
-    /// build (capability <c>quests.quest_reward_guard</c>).</exception>
-    /// <exception cref="NotSupportedException">The player is not in game, or (since 0.2.0-dev.32.14) not ready yet: quest
-    /// rewards cannot be withheld on this build and the journal is not read yet, a world's first steps (not the capability
-    /// being off: <see cref="KnowledgeShareStatus.GuardReady"/>; await <see cref="Knowledge.WhenGuardReady"/> and set the
-    /// ids again). Before 0.2.0-dev.32.14 not ready was a <see cref="KilnUnavailableException"/> of
-    /// <c>quests.quest_reward_guard</c>.</exception>
+    /// build (capability <c>quests.quest_reward_guard</c>). Also not ready yet, as in 0.2.0-dev.32.13 (capability
+    /// <c>quests.quest_reward_guard</c>, a message that says "not ready yet"): quest rewards cannot be withheld on this
+    /// build and the journal is not read yet, a world's first steps. That is a wait, not the capability being off:
+    /// <see cref="TryWithholdExperience"/> tells it apart (<see cref="KnowledgeGuardOutcome.NotReady"/>), and
+    /// <see cref="KnowledgeShareStatus.GuardReady"/> / <see cref="Knowledge.WhenGuardReady"/> say when to set the ids
+    /// again.</exception>
+    /// <exception cref="NotSupportedException">The player is not in game.</exception>
     [TickThreadOnly]
     [RequiresCapability("quests.experience_guard")]
     public unsafe void WithholdExperience(IReadOnlyCollection<uint> ids)
@@ -306,7 +307,10 @@ public sealed partial class KnowledgeScope
             case KnowledgeGuardOutcome.Held: return;
             case KnowledgeGuardOutcome.Unavailable: throw QuestsCaps.Off("quests.experience_guard", "WithholdExperience: " + r.Reason);
             case KnowledgeGuardOutcome.QuestRewardsUnavailable: throw QuestsCaps.Off("quests.quest_reward_guard", "WithholdExperience: " + r.Reason);
-            // not the capability: a wait (not ready) or this player (not in game)
+            // a wait, not the capability being off; still the exception 0.2.0-dev.32.13 threw for it (a catch of
+            // KilnUnavailableException keeps working), its message says so; TryWithholdExperience tells it apart
+            case KnowledgeGuardOutcome.NotReady: throw QuestsCaps.Off("quests.quest_reward_guard", "WithholdExperience: " + r.Reason);
+            // this player, not the capability
             default: throw new NotSupportedException($"Knowledge.WithholdExperience ({r.Outcome}): {r.Reason}");
         }
     }

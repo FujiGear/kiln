@@ -144,7 +144,7 @@ public readonly record struct KnowledgeState(EntityId Target, uint Id, uint Valu
     public string TypeReason
     {
         get => _typeReason ?? "";
-        init => _typeReason = value;
+        init => _typeReason = string.IsNullOrEmpty(value) ? null : value;  // "" and null alike: one state equals another
     }
 
     /// <summary>True when the value is not 0.</summary>

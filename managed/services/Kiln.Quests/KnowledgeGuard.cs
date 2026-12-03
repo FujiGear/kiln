@@ -50,7 +50,8 @@ public sealed partial class KnowledgeScope
     /// player is not in game, the guard does not work here, or quest rewards cannot be withheld here. Nothing changes on a
     /// refusal. An empty list (a release) is always held. Tick thread, a player scope. Since 0.2.0-dev.32.14.</summary>
     /// <param name="ids">The knowledge ids.</param>
-    /// <exception cref="InvalidOperationException">The world scope, or not the tick thread.</exception>
+    /// <exception cref="InvalidOperationException">The world scope, not the tick thread, or this mod's access is revoked.</exception>
+    /// <exception cref="ArgumentException">More than 65,536 ids, or the entity is no player slot.</exception>
     [TickThreadOnly]
     public KnowledgeGuardResult TryWithholdExperience(IReadOnlyCollection<uint> ids) => Withhold(ids, nameof(TryWithholdExperience));
 
@@ -111,7 +112,8 @@ public static partial class Knowledge
     /// (<see cref="KnowledgeShareStatus.ExperienceGuard"/> false; null: no kiln.knowledge of 0.2.0-dev.32.13 or later), or
     /// after <paramref name="timeout"/> (default 10 minutes; <see cref="TimeSpan.Zero"/>: the status now) with the status of
     /// then. Any thread; checked at each service tick, so it completes on the tick thread (at once when it is settled
-    /// already). Since 0.2.0-dev.32.14.</summary>
+    /// already). A timeout ends only this wait; there is no cancellation token (<c>WaitAsync(token)</c> on the task ends
+    /// the caller's wait, the entry then ends at the timeout). Since 0.2.0-dev.32.14.</summary>
     /// <param name="timeout">How long to wait at most.</param>
     /// <exception cref="ArgumentOutOfRangeException">A negative timeout.</exception>
     public static Task<KnowledgeShareStatus?> WhenGuardReady(TimeSpan? timeout = null)

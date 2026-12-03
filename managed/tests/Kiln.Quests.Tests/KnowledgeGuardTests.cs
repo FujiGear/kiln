@@ -107,10 +107,10 @@ public sealed unsafe class KnowledgeGuardTests
         Assert.True(status.ExperienceGuard);
         Assert.False(status.GuardReady);
 
-        // WithholdExperience: a NotSupportedException that is not KilnUnavailableException (the capability is on)
+        // WithholdExperience: still the exception 0.2.0-dev.32.13 threw for it (a catch of KilnUnavailableException keeps
+        // working), with a message that says it is a wait
         var e = With(Full, () => Record.Exception(() => Player.WithholdExperience([0x77u])));
-        Assert.IsType<NotSupportedException>(e);
-        Assert.IsNotType<KilnUnavailableException>(e);
+        Assert.Equal("quests.quest_reward_guard", Assert.IsType<KilnUnavailableException>(e).Capability);
         Assert.Contains("not ready", e!.Message);
 
         // once the journal is read: held

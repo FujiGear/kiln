@@ -81,6 +81,8 @@ public sealed unsafe class KnowledgeListTests
             Assert.True(s.Present);
             Assert.Equal(new EntityId(1), s.Target);
         }
+        // a read type's empty reason is no part of equality: the same state made elsewhere (Get's ctor) equals it
+        Assert.Equal(new KnowledgeState(new EntityId(1), 0x10, 1, KnowledgeType.Bool, true, 0, list[0].Step), list[0]);
     }
 
     [Fact]
