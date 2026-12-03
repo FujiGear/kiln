@@ -77,7 +77,7 @@ pub fn status(instance: &ServerInstance) -> Result<ServerStatus> {
     if instance.runner == ServerRunner::Rented {
         // a rented host's process is not visible through its file access: the launcher can't tell
         return Ok(ServerStatus { id: instance.id.clone(), state: ServerState::Unknown, pid: None, uptime_s: None, last_start_s: None,
-            players: None, kiln: None, installed: None, boot: None, endpoint: None });
+            players: None, kiln: None, installed: None, boot: None, endpoint: None, pack: None });
     }
     if instance.runner == ServerRunner::Remote {
         return remote_status(instance);
@@ -121,6 +121,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         installed: installed_kiln(dir),
         boot,
         endpoint,
+        pack: pack_note(dir),
     })
 }
 
@@ -142,6 +143,17 @@ pub(super) fn read_last_start(capture: &Path, dir: &Path) -> Option<u64> {
 
 /// Kiln in a server folder: its install receipt's runtime version, else the version of a Kiln proxy put there without
 /// the installer (a deploy script; `"unknown"` when the proxy names none). None: no Kiln.
+/// The build packs of a server folder's exe (only when it has a packs folder: the status runs every few seconds; the
+/// exe's sha256 is remembered while the file is unchanged).
+fn pack_note(dir: &Path) -> Option<crate::buildpacks::PackNote> {
+    if !dir.join(crate::buildpacks::PACKS_DIR).is_dir() {
+        return None;
+    }
+    let sha = crate::filecache::sha256(&dir.join(crate::game::SERVER_EXE)).ok()?.to_ascii_lowercase();
+    let kiln = crate::install::read_receipt(dir).ok().flatten().map(|r| r.runtime.version);
+    crate::buildpacks::note(dir, "server", &sha, kiln.as_deref())
+}
+
 pub fn installed_kiln(dir: &Path) -> Option<String> {
     if let Ok(Some(r)) = crate::install::read_receipt(dir) {
         return Some(r.runtime.version);
@@ -194,6 +206,7 @@ fn remote_status(instance: &ServerInstance) -> Result<ServerStatus> {
         installed: None,
         boot: None,
         endpoint: ep,
+        pack: None,
     })
 }
 

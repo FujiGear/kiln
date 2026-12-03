@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! kilnctl: installs, deploys Kiln into and runs Enshrouded dedicated servers under Wine on Linux, without the Steam
 //! client. One instance file per server: ~/.config/kiln/instances/<name>.toml. See docs/kiln/kilnctl.md.
+mod buildpacks;
 mod bundle;
 mod capsweep;
 mod client;
@@ -160,6 +161,9 @@ enum Cmd {
     },
     /// Show the instance's state (exit 0 running, 3 stopped)
     Status { name: String },
+    /// Data-only build packs (docs/kiln/build-packs.md): read Kiln's index on frostdev.io, remove the packs Kiln
+    /// withdrew, and install the pack for the server's exe when its Kiln has no verified record of it (start does too)
+    BuildPacks { name: String },
     /// Print the game log (or Kiln's log, or the detached runner's output)
     Logs {
         name: String,
@@ -725,6 +729,7 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
         Cmd::Start { name, systemd, timeout } => ops::start(&load(&name)?, systemd, Duration::from_secs(timeout))?,
         Cmd::Stop { name, timeout } => ops::stop(&load(&name)?, timeout.map(Duration::from_secs))?,
         Cmd::Status { name } => return ops::status(&load(&name)?),
+        Cmd::BuildPacks { name } => return buildpacks::run(&load(&name)?),
         Cmd::Logs { name, lines, follow, kiln, run } => ops::logs(&load(&name)?, lines, follow, kiln, run)?,
         Cmd::Update { name, no_start, timeout, dry_run, new_exe, old, no_port, no_gate, no_mark, gate } => {
             let flow = ops::FlowArgs { gate: !no_gate, mark: !no_mark, defs: None, gate_opts: gate.opts() };
@@ -881,6 +886,8 @@ fn data_use(cmd: &Cmd) -> lock::Use {
     match cmd {
         Cmd::Init { .. } | Cmd::Install { .. } | Cmd::Prefix { .. } | Cmd::Preflight { .. } | Cmd::Run { .. } => Use::None,
         Cmd::Start { .. } | Cmd::Stop { .. } | Cmd::Status { .. } | Cmd::Logs { .. } | Cmd::Port { .. } | Cmd::Gate { .. } => Use::None,
+        // the server folder's kiln/packs only
+        Cmd::BuildPacks { .. } => Use::None,
         Cmd::List | Cmd::Cmd { .. } | Cmd::TickCompare { .. } | Cmd::Regproof { .. } | Cmd::Supervise { .. } => Use::None,
         // the game folder's kiln/state and kiln/data only (a server's or a client's), never the launcher's data root
         Cmd::Registry { .. } => Use::None,
@@ -949,7 +956,7 @@ mod data_use_tests {
             assert_eq!(use_of(args), Use::Whole, "{args:?}");
         }
         for args in [
-            &["run", "s"][..], &["start", "s"], &["stop", "s"], &["logs", "s", "--follow"], &["port", "s"], &["gate", "s"],
+            &["run", "s"][..], &["start", "s"], &["stop", "s"], &["logs", "s", "--follow"], &["port", "s"], &["gate", "s"], &["build-packs", "s"],
             &["install", "s"], &["prefix", "s"], &["status", "s"], &["list"], &["deploy", "s"], &["bundle", "verify", "k.zip"],
             &["bundle", "verify", "kiln-runtime-0.2.0"],
             &["cmd", "s", "help"], &["tick-compare", "a.jsonl", "b.jsonl"], &["pack", "verify", "p.kilnpack"],

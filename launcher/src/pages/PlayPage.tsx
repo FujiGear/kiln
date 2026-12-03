@@ -32,7 +32,7 @@ import { channelNotice } from "../api/channel";
 import { useUpdate } from "../api/update";
 import { rich, t, useT } from "../i18n";
 import { ArchText, Banner, Button, Cones, Field, KeyValue, Modal, PathPicker, TaskProgress, errorText, toast } from "../ui";
-import { StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
+import { BuildPackNote, StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
 import { WithoutModsNote, withoutModsLines } from "../components/WithoutModsNote";
 import { OverlayAnyway, overlayAsideTools } from "../components/OverlayAnyway";
 import { SendToSupport } from "../community/parts";
@@ -355,6 +355,8 @@ function Banners({ game, ctl, pending, onOffer, boot, state, nameOf }: { game: G
   }
   // (dev.29.17) the exe's build is one Kiln has no verified record of: Kiln starts with the game and stays idle
   if (s?.build && !s.build.known) out.push(<UnknownBuild key="build" build={s.build} />);
+  // (0.2.0-dev.32.14) a build pack stands in for Kiln's data of this build, or the last index read removed one
+  if (s?.build?.pack) out.push(<BuildPackNote key="build-pack" pack={s.build.pack} />);
   if (direct && setup.data?.problem && !ctl.running) {
     out.push(<Banner key="start-problem" tone="err" title={t("gameStart.cannotStart")}>{setup.data.problem}</Banner>);
   }

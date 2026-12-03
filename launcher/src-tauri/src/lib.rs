@@ -6,6 +6,8 @@
 //! `--selftest` mode.
 
 pub mod assets;
+// data-only build packs: the index on frostdev.io read every two hours for the game folders this launcher knows
+pub mod buildpacks;
 pub mod commands;
 /// The optional Discord features beside their commands: Rich Presence, the posts' refresh, reports, testers.
 pub mod community;
@@ -529,6 +531,9 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
     supervise::begin(app.clone());
     let shipped = app.clone();
     std::thread::spawn(move || commands::runtime::import_shipped(&shipped));
+    // (0.2.0-dev.32.14) data-only build packs of the game folders this launcher knows: after 20 s, then every two hours
+    // and whenever a folder's exe or Kiln changes (buildpacks.rs)
+    buildpacks::start();
     // kiln://last-server comes from the modpack watcher (commands/modpack.rs)
     commands::modpack::watch_last_server(app);
     // nxm:// links (Nexus Mods' Mod Manager Download): the start's own link, the instance lock and the link inbox

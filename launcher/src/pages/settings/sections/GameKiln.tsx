@@ -5,7 +5,7 @@ import { Check, FolderOpen, FolderPlus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import * as api from "../../../api/commands";
 import { qk, useGame, useGameStatus, useSettings } from "../../../api/hooks";
-import { StartModal, UnknownBuild, useStartWord } from "../../../components/GameStart";
+import { BuildPackNote, StartModal, UnknownBuild, useStartWord } from "../../../components/GameStart";
 import { ShroudForgeCard } from "../../../components/ShroudForgeSettings";
 import { useT } from "../../../i18n";
 import { Badge, Button, ConfirmDanger, EmptyState, IconButton, NumberInput, PathPicker, SchemaForm, Select, Skeleton, TextInput, errorText, pickPaths, toast } from "../../../ui";
@@ -136,6 +136,7 @@ function GameRow({ game: g, onForget, onStart }: { game: api.GameInstall; onForg
         </span>
         <span className="k-item-sub k-mono k-ellipsis" title={g.path}>{g.path}</span>
         <UnknownBuild build={s?.build} compact />
+        <BuildPackNote pack={s?.build?.pack} compact />
       </span>
       <IconButton label={t("settings.games.forget")} size="s" icon={<Trash2 />} onClick={onForget} />
     </div>

@@ -440,8 +440,24 @@ export interface BuildCheck {
   sha256: string;
   short: string;
   known: boolean;
-  from: "game" | "bundle";
+  /** "pack" (since 0.2.0-dev.32.14): an installed build pack stands in for Kiln's data of this exe; known is its record's verified */
+  from: "game" | "bundle" | "pack";
   policy?: BuildPolicy;
+  /** (since 0.2.0-dev.32.14) the build packs of this exe (docs/kiln/build-packs.md); left out when there is none */
+  pack?: PackNote;
+}
+/** Data-only build packs of a game's exe (kiln_manage::buildpacks::PackNote, since 0.2.0-dev.32.14). */
+export interface PackNote {
+  /** the installed pack that stands in for Kiln's data of this exe */
+  used?: string;
+  /** its manifest's created (UTC, RFC 3339) */
+  created?: string;
+  /** its build record says verified */
+  verified: boolean;
+  /** what the last read of the index removed (withdrawn by Kiln, or made for another Kiln), with the reason */
+  removed: { id: string; reason: string }[];
+  /** when the index was last read */
+  checked?: string;
 }
 export interface NewerKilnMod {
   id: string;
@@ -1365,6 +1381,8 @@ export interface ServerStatus {
   installed?: string | null;
   boot: BootJson | null;
   endpoint: AdminEndpoint | null;
+  /** (since 0.2.0-dev.32.14) the build packs of the server's exe; left out when there is none, and for a remote server */
+  pack?: PackNote;
 }
 export interface ServerSettings {
   path: string;
