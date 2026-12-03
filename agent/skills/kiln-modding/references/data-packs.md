@@ -109,6 +109,20 @@ into config values (`"impactValues.ManaCost": 30`).
     "spawnRules": [ { "replace": "Enemy_Vukah_Melee", "with": "elite_vukah", "chance": 0.2, "night": true } ] } }
 ```
 
+## Structures section (0.2.0-dev.32.16+)
+Schematics in the mod's `structures/` folder, placed by Kiln.Build as the mod (`Build.PlaceOnce`, key
+`structure:<name>`): `"once"` per world at `at` (default), on a `"command"` or on an `"event"`. Id `<mod>:<name>`.
+```json
+{ "structures": {
+    "watchtower": { "at": [3024, 902.6, 1552], "rotation": 90 },
+    "camp": { "schematic": "camp-small", "place": "command", "mode": "merge" },
+    "shrine": { "place": "event", "event": "first-flame", "at": [3100, 905, 1600] } } }
+```
+Keys: `schematic`, `place`, `at`, `rotation` (0/90/180/270), `mode`, `clearProps`, `flags` (`inBases`, `respectZones`,
+`allowAltars`, `transient`, `gameSave`), `event`, `repeat`, `displayName`. Code: `Build.PlaceStructure(id)`,
+`Build.RaiseStructureEvent(name)`, `Build.Structures`, `Build.ForgetStructure(id)`; admins `/structure`. Row
+`build.structures`; docs: `services/build.md`, "Structures in data packs".
+
 ## Assets: `assets/assets.json`
 ```json
 { "format": 1, "entries": [
