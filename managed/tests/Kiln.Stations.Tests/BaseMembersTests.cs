@@ -177,6 +177,19 @@ public sealed unsafe class BaseMembersTests : IDisposable
     }
 
     [Fact]
+    public void A_file_with_one_bad_row_is_read_for_none_of_its_rows()
+    {
+        using var kiln = Kiln();
+        Directory.CreateDirectory(Path.GetDirectoryName(FileOf(kiln))!);
+        // the first row is good; the second names a member null: nothing of the file is answered, not even the first row
+        File.WriteAllText(FileOf(kiln), $$$"""{"format":1,"bases":[{"altar":"{{{A1}}}","owner":"{{{Ann}}}","members":[]},{"altar":"{{{A2}}}","owner":"{{{Bo}}}","members":[null]}]}""");
+        BaseMembersCore.ResetForTests();
+        Assert.False(BaseMembers.Available);
+        Assert.Equal(CapabilityReason.Faulted, Capabilities.Get(BaseMembers.Capability).Reason);
+        Assert.Null(BaseMembersCore.Store.Get(Altar1));
+    }
+
+    [Fact]
     public void Both_rows_need_the_bases_read()
     {
         using var kiln = Kiln(stations: false);

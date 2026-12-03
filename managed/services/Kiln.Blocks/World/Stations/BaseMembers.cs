@@ -515,10 +515,10 @@ internal sealed class MemberStore(string path)
     private Dictionary<BaseId, BaseMembership> Load()
     {
         if (_records is not null) return _records;
-        _records = [];
+        var records = new Dictionary<BaseId, BaseMembership>();
         try
         {
-            if (!File.Exists(Path)) return _records;
+            if (!File.Exists(Path)) return _records = records;
             var f = JsonSerializer.Deserialize<FileShape>(File.ReadAllText(Path), Json) ?? throw new JsonException("the file is empty");
             if (f.Format != 1) throw new JsonException($"format {f.Format} is not one this Kiln reads");
             foreach (var row in f.Bases ?? [])
@@ -529,12 +529,15 @@ internal sealed class MemberStore(string path)
                     .Where(m => m != 0 && m != owner).Distinct().ToArray();
                 if (owner == 0 && members.Length == 0) continue;
                 var id = new BaseId(g);
-                _records[id] = new BaseMembership(id, owner, members, row.By ?? "kiln", row.Changed, kept: true);
+                records[id] = new BaseMembership(id, owner, members, row.By ?? "kiln", row.Changed, kept: true);
             }
+            _records = records;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or FormatException or OverflowException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or FormatException or OverflowException or
+                                      ArgumentException)  // ArgumentNullException: a member written as null
         {
-            // left as it is for the operator; nothing is answered from it (the rows are off) until it is fixed or removed
+            // left as it is for the operator; nothing is answered from it, not even the rows read before (the rows are off) until
+            // it is fixed or removed
             _records = [];
             _broken = $"Kiln's base members file {Path} cannot be read ({e.Message}): it is left as it is; fix or remove it";
             Backend.Current.Log(0, LogLevel.Error, "kiln.bases: " + _broken);
