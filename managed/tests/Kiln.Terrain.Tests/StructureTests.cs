@@ -190,6 +190,7 @@ public sealed class StructureTests : IDisposable
     private sealed class FakeWorld : IStructureWorld
     {
         public bool Ready { get; set; }
+        public bool On { get; set; } = true;
         public string? WorldId { get; set; } = "world-a";
         public HashSet<string> Loaded { get; } = ["pack-mod", "other"];
         public Dictionary<(string World, string Id), PlaceOnceRecord> Records { get; } = new();
@@ -257,6 +258,40 @@ public sealed class StructureTests : IDisposable
         world.WorldId = "world-b";
         runner.Tick();
         Assert.Equal(2, world.Pastes.Count);
+    }
+
+    [Fact]
+    public void Nothing_is_placed_at_the_start_while_the_row_is_off()
+    {
+        // build.structures needs build.persist: a "once" structure pasted without Kiln's save regions would be gone after a
+        // restart while its once-per-world record stays, so it would never come back
+        var (_, world, runner) = Runner();
+        world.Ready = true;
+        world.On = false;
+        runner.Tick();
+        Assert.Empty(world.Pastes);
+        world.On = true;
+        runner.Tick();
+        Assert.Single(world.Pastes);
+    }
+
+    [Fact]
+    public void A_schematic_whose_lengths_claim_more_than_the_file_holds_is_an_error_not_a_huge_allocation()
+    {
+        var good = File.ReadAllBytes(Path.Combine(_root, "pack-mod", "structures", "tower.kschem"));
+        var jlen = BitConverter.ToInt32(good, 12);
+        var at = 16 + jlen;
+        foreach (var (offset, claim) in new[] { (at, 0x7FFFFFFF), (at, 1 << 30), (12, (64 << 20) - 1) })
+        {
+            var bad = good[..(offset + 4)];
+            BitConverter.GetBytes(claim).CopyTo(bad, offset);
+            File.WriteAllBytes(Path.Combine(_root, "pack-mod", "structures", "liar.kschem"), bad);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var p = Parse("""{ "liar": { "place": "command" } }""");
+            Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 16 << 20, $"claim {claim:x} at {offset} allocated its length");
+            Assert.Contains("structures/liar.kschem", Assert.Single(p.Errors), StringComparison.Ordinal);
+            Assert.Empty(p.Rules);
+        }
     }
 
     [Fact]
