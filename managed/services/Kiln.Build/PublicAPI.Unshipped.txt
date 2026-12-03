@@ -1,1 +1,54 @@
 #nullable enable
+Kiln.PackStructure
+Kiln.PackStructure.At.get -> Kiln.WorldPosition?
+Kiln.PackStructure.ClearProps.get -> bool
+Kiln.PackStructure.DisplayName.get -> string!
+Kiln.PackStructure.Event.get -> string?
+Kiln.PackStructure.File.get -> string!
+Kiln.PackStructure.Flags.get -> Kiln.BuildFlags
+Kiln.PackStructure.Id.get -> string!
+Kiln.PackStructure.LastFailure.get -> string?
+Kiln.PackStructure.Mod.get -> string!
+Kiln.PackStructure.Mode.get -> Kiln.PasteMode
+Kiln.PackStructure.Name.get -> string!
+Kiln.PackStructure.Placed.get -> Kiln.PlaceOnceRecord?
+Kiln.PackStructure.Placement.get -> Kiln.StructurePlacement
+Kiln.PackStructure.Repeat.get -> bool
+Kiln.PackStructure.Rotation.get -> int
+Kiln.PackStructure.Schematic.get -> Kiln.Schematic!
+Kiln.PackStructure.Source.get -> string!
+Kiln.PlaceStructureOptions
+Kiln.PlaceStructureOptions.Actor.get -> Kiln.EntityId
+Kiln.PlaceStructureOptions.Actor.init -> void
+Kiln.PlaceStructureOptions.At.get -> Kiln.WorldPosition?
+Kiln.PlaceStructureOptions.At.init -> void
+Kiln.PlaceStructureOptions.PlaceStructureOptions() -> void
+Kiln.PlaceStructureOptions.Rotation.get -> int?
+Kiln.PlaceStructureOptions.Rotation.init -> void
+Kiln.StructurePlacement
+Kiln.StructurePlacement.Command = 1 -> Kiln.StructurePlacement
+Kiln.StructurePlacement.Event = 2 -> Kiln.StructurePlacement
+Kiln.StructurePlacement.Once = 0 -> Kiln.StructurePlacement
+Kiln.StructureRefusal
+Kiln.StructureRefusal.Busy = 4 -> Kiln.StructureRefusal
+Kiln.StructureRefusal.ModNotLoaded = 5 -> Kiln.StructureRefusal
+Kiln.StructureRefusal.NoPosition = 2 -> Kiln.StructureRefusal
+Kiln.StructureRefusal.None = 0 -> Kiln.StructureRefusal
+Kiln.StructureRefusal.PasteFailed = 6 -> Kiln.StructureRefusal
+Kiln.StructureRefusal.UnknownStructure = 1 -> Kiln.StructureRefusal
+Kiln.StructureRefusal.WorldNotRunning = 3 -> Kiln.StructureRefusal
+Kiln.StructureResult
+Kiln.StructureResult.AlreadyPlaced.get -> bool
+Kiln.StructureResult.DisplayName.get -> string!
+Kiln.StructureResult.Id.get -> string!
+Kiln.StructureResult.Ok.get -> bool
+Kiln.StructureResult.Paste.get -> Kiln.PasteResult?
+Kiln.StructureResult.Placed.get -> bool
+Kiln.StructureResult.Reason.get -> string?
+Kiln.StructureResult.Record.get -> Kiln.PlaceOnceRecord?
+Kiln.StructureResult.Refusal.get -> Kiln.StructureRefusal
+static Kiln.Build.ForgetStructure(string! id) -> bool
+static Kiln.Build.PlaceStructure(string! id, Kiln.PlaceStructureOptions? options = null) -> System.Threading.Tasks.Task<Kiln.StructureResult!>!
+static Kiln.Build.RaiseStructureEvent(string! name, Kiln.PlaceStructureOptions? options = null) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Kiln.StructureResult!>!>!
+static Kiln.Build.Structures.get -> System.Collections.Generic.IReadOnlyList<Kiln.PackStructure!>!
+static Kiln.Build.StructuresAvailable.get -> bool

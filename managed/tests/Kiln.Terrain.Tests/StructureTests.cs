@@ -170,14 +170,14 @@ public sealed class StructureTests : IDisposable
             Parse("""{ "tower": { "at": [2, 2, 2] } }""", source: "pack-mod/content/b.json").Rules);
         Assert.Contains("pack-mod/content/a.json", Assert.Single(warnings), StringComparison.Ordinal);
         book.Apply("pack:other", "other/content/x.json", Parse("""{ "well": { "place": "event", "event": "rain" } }""", "pack:other", "other/content/x.json").Rules);
-        Assert.Equal(["pack-mod:tower", "pack-mod:camp", "other:well"], book.All().Select(r => r.Id));
+        Assert.Equal(new[] { "pack-mod:tower", "pack-mod:camp", "other:well" }, book.All().Select(r => r.Id));
         Assert.Equal(new WorldPosition(2, 2, 2), book.Find("PACK-MOD:Tower")!.At);  // ids are found ignoring case
-        Assert.Equal(["other", "pack-mod"], book.Mods.Order());
+        Assert.Equal(new[] { "other", "pack-mod" }, book.Mods.Order());
 
         book.Revert("pack:pack-mod", "pack-mod/content/b.json");
         Assert.Equal(new WorldPosition(1, 1, 1), book.Find("pack-mod:tower")!.At);
         book.Revert("pack:pack-mod", null);
-        Assert.Equal(["other:well"], book.All().Select(r => r.Id));
+        Assert.Equal(new[] { "other:well" }, book.All().Select(r => r.Id));
         book.Revert("", null);
         Assert.Empty(book.All());
     }
@@ -274,7 +274,7 @@ public sealed class StructureTests : IDisposable
     {
         var (_, world, runner) = Runner();
 
-        var early = await runner.Place("pack-mod:camp", new StructurePlaceOptions { At = new WorldPosition(1, 2, 3) });
+        var early = await runner.Place("pack-mod:camp", new PlaceStructureOptions { At = new WorldPosition(1, 2, 3) });
         Assert.Equal(StructureRefusal.WorldNotRunning, early.Refusal);
         Assert.False(early.Ok);
         Assert.False(string.IsNullOrEmpty(early.Reason));
@@ -287,14 +287,14 @@ public sealed class StructureTests : IDisposable
         var nowhere = await runner.Place("pack-mod:camp", null);
         Assert.Equal(StructureRefusal.NoPosition, nowhere.Refusal);
 
-        var placed = await runner.Place("pack-mod:camp", new StructurePlaceOptions { At = new WorldPosition(7, 8, 9), Rotation = 3, Actor = new EntityId(42) });
+        var placed = await runner.Place("pack-mod:camp", new PlaceStructureOptions { At = new WorldPosition(7, 8, 9), Rotation = 3, Actor = new EntityId(42) });
         Assert.True(placed.Ok);
         Assert.True(placed.Placed);
         Assert.Null(placed.Reason);
         Assert.Equal(StructureRefusal.None, placed.Refusal);
         Assert.Equal(("pack-mod:camp", new WorldPosition(7, 8, 9), 3, new EntityId(42)), world.Pastes[^1]);
 
-        var again = await runner.Place("pack-mod:camp", new StructurePlaceOptions { At = new WorldPosition(7, 8, 9) });
+        var again = await runner.Place("pack-mod:camp", new PlaceStructureOptions { At = new WorldPosition(7, 8, 9) });
         Assert.True(again.Ok);
         Assert.True(again.AlreadyPlaced);  // once per world unless its rule says repeat
 
@@ -308,9 +308,9 @@ public sealed class StructureTests : IDisposable
         var (_, world, runner) = Runner();
         world.Ready = true;
         world.Hold = new TaskCompletionSource<StructureResult>();
-        var first = runner.Place("pack-mod:camp", new StructurePlaceOptions { At = new WorldPosition(1, 1, 1) });
+        var first = runner.Place("pack-mod:camp", new PlaceStructureOptions { At = new WorldPosition(1, 1, 1) });
         Assert.False(first.IsCompleted);
-        Assert.Equal(StructureRefusal.Busy, (await runner.Place("pack-mod:camp", new StructurePlaceOptions { At = new WorldPosition(1, 1, 1) })).Refusal);
+        Assert.Equal(StructureRefusal.Busy, (await runner.Place("pack-mod:camp", new PlaceStructureOptions { At = new WorldPosition(1, 1, 1) })).Refusal);
 
         world.Loaded.Remove("pack-mod");  // its scheduler drops the placement's continuations: it would never finish
         runner.Tick();
@@ -319,7 +319,7 @@ public sealed class StructureTests : IDisposable
 
         world.Loaded.Add("pack-mod");
         world.Hold = null;
-        Assert.True((await runner.Place("pack-mod:camp", new StructurePlaceOptions { At = new WorldPosition(1, 1, 1) })).Ok);
+        Assert.True((await runner.Place("pack-mod:camp", new PlaceStructureOptions { At = new WorldPosition(1, 1, 1) })).Ok);
     }
 
     [Fact]
@@ -327,10 +327,11 @@ public sealed class StructureTests : IDisposable
     {
         var (_, world, runner) = Runner();
         world.Ready = true;
-        var results = await runner.Raise("FLAME-3", new StructurePlaceOptions { At = new WorldPosition(4, 4, 4) });
-        Assert.Equal(["pack-mod:fort", "pack-mod:tent"], results.Select(r => r.Id));
+        var results = await runner.Raise("FLAME-3", new PlaceStructureOptions { At = new WorldPosition(4, 4, 4) });
+        Assert.Equal(new[] { "pack-mod:fort", "pack-mod:tent" }, results.Select(r => r.Id));
         Assert.All(results, r => Assert.True(r.Ok));
-        Assert.Contains(world.Pastes, p => p.Id == "pack-mod:fort" && p.At == new WorldPosition(4, 4, 4));
+        Assert.Contains(world.Pastes, p => p.Id == "pack-mod:fort" && p.At == new WorldPosition(5, 5, 5));  // its own point wins
+        Assert.Contains(world.Pastes, p => p.Id == "pack-mod:tent" && p.At == new WorldPosition(4, 4, 4));  // it has none
         Assert.DoesNotContain(world.Pastes, p => p.Id == "pack-mod:hut");
 
         // fort is once per world; tent repeats; without a position a rule's own point is used, and tent has none

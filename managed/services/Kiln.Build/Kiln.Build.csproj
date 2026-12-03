@@ -2,7 +2,7 @@
   <!-- Managed face of native/services/build (kiln.build): voxels, props, schematics (.kschem), the paste journal,
        PlaceOnce (recorded in WorldData) and the /build commands. Deployed to kiln/host/ and shared by every mod (mods
        reference it with Private="false" ExcludeAssets="runtime"). Uses Kiln.Saves (WorldData), Kiln.Chat (commands),
-       Kiln.World (player positions) and Kiln.Spawn (templates). -->
+       Kiln.World (player positions), Kiln.Spawn (templates) and Kiln.Content (the data-pack section "structures"). -->
   <PropertyGroup>
     <RootNamespace>Kiln</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -22,5 +22,7 @@
     <ProjectReference Include="../Kiln.World/Kiln.World.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Spawn/Kiln.Spawn.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Items/Kiln.Items.csproj" Private="false" />
+    <!-- data-pack structures: the "structures" section of content/*.json (Content.RegisterSection) -->
+    <ProjectReference Include="../Kiln.Content/Kiln.Content.csproj" Private="false" />
   </ItemGroup>
 </Project>
