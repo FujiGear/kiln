@@ -3,6 +3,7 @@
 // WorldTransform view, the HitCandidate transforms a damage request writes and the HitEventFlags bits, as the reflection
 // of every supported build has them (sigdb/types: client 26430625 .. server 27094742 agree). A name a build lacks or
 // moves turns off only what reads it: the transform view, damage requests, or one flag bit; never the others.
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -103,6 +104,10 @@ void build() {
     add({"keen::ecs::HitCandidate", 0x150, KILN_TYPE_STRUCT, "keen::ecs::HitEvent", {{"sourceTransform", "keen::WorldTransform", 0x108}}, {}});
     add({"keen::ecs::HitEventFlags", 4, KILN_TYPE_BITMASK32, "", {},
          {{"WasBlocked", 0}, {"WasParried", 1}, {"WasKillingBlow", 13}, {"WasHealing", 14}, {"ForceInterrupt", 23}}});
+    add({"keen::ecs::EntityId", 4, KILN_TYPE_STRUCT, "", {}, {}});
+    add({"keen::ecs::EntityDiedEvent", 16, KILN_TYPE_STRUCT, "", {{"deadEntityId", "keen::ecs::EntityId", 8}}, {}});
+    add({"keen::uint32", 4, KILN_TYPE_U32, "", {}, {}});
+    add({"keen::ecs::NetworkHealth", 8, KILN_TYPE_STRUCT, "", {{"health", "keen::uint32", 0}, {"healthMax", "keen::uint32", 4}}, {}});
 }
 void drop_value(const std::string& type, const std::string& name) {
     auto& v = g_types[type].values;
@@ -206,6 +211,64 @@ int main() {
         if (v.name == "WasKillingBlow") v.value = 15;
     r = resolve(fake::api());
     CHECK(r.bits.killing_blow == 0x8000);
+
+    // EntityDiedEvent (the deaths program's queue records, since 0.2.0-dev.32.14): 16 bytes, deadEntityId +8 on every
+    // supported build; missing, moved out of the record or no entity id: no death is read (combat.deaths alone)
+    {
+        int64_t rec = -1, at = -1;
+        std::string why;
+        fake::build();
+        CHECK(died_layout(fake::api(), &rec, &at, &why) && rec == 0x10 && at == 8);
+        CHECK(!died_layout(nullptr, &rec, &at, &why) && !why.empty());
+        fake::g_types.erase("keen::ecs::EntityDiedEvent");
+        CHECK(!died_layout(fake::api(), &rec, &at, &why) && why.find("EntityDiedEvent") != std::string::npos);
+        fake::build();
+        fake::g_types["keen::ecs::EntityDiedEvent"].fields[0].offset = 14;  // past the record's end
+        CHECK(!died_layout(fake::api(), &rec, &at, &why));
+        fake::build();
+        fake::g_types["keen::ecs::EntityDiedEvent"].fields[0].type = "keen::Quaternion";  // no entity id
+        CHECK(!died_layout(fake::api(), &rec, &at, &why));
+        fake::build();
+        fake::g_types["keen::ecs::EntityDiedEvent"].size = 24;  // a bigger record: followed
+        fake::g_types["keen::ecs::EntityDiedEvent"].fields[0].offset = 16;
+        CHECK(died_layout(fake::api(), &rec, &at, &why) && rec == 24 && at == 16);
+        // the hit transforms and bits are unaffected by any of this
+        r = resolve(fake::api());
+        CHECK(r.transform_ok && r.dl.ok && all_bits(r.bits));
+    }
+
+    // check_view (reflected_view.h, since 0.2.0-dev.32.14), as combat.cpp checks Kiln's NetworkHealth view for the
+    // replicated health reads: every supported build matches; a size, a moved field, a field of another size, a missing
+    // field or type, or no kiln.types: refused with the reason
+    {
+        struct View {
+            uint32_t current, max;
+        };
+        const auto check = [](std::string* why) {
+            return check_view(fake::api(), "keen::ecs::NetworkHealth", sizeof(View),
+                              {{"health", offsetof(View, current), 4}, {"healthMax", offsetof(View, max), 4}}, why);
+        };
+        std::string why;
+        fake::build();
+        CHECK(check(&why) && why.empty());
+        fake::g_types["keen::ecs::NetworkHealth"].size = 12;
+        CHECK(!check(&why) && why.find("size") != std::string::npos);
+        fake::build();
+        fake::g_types["keen::ecs::NetworkHealth"].fields[1].offset = 8;
+        why.clear();
+        CHECK(!check(&why) && why.find("healthMax") != std::string::npos);
+        fake::build();
+        fake::g_types["keen::ecs::NetworkHealth"].fields[0].type = "keen::ecs::EntityDiedEvent";  // 16 bytes
+        CHECK(!check(&why));
+        fake::build();
+        fake::g_types["keen::ecs::NetworkHealth"].fields.pop_back();
+        CHECK(!check(&why));
+        fake::build();
+        fake::g_types.erase("keen::ecs::NetworkHealth");
+        CHECK(!check(&why));
+        CHECK(!check_view(nullptr, "keen::ecs::NetworkHealth", 8, {}, &why) && why == "kiln.types is not available");
+        fake::build();
+    }
 
     std::printf("reflected_test: %s\n", g_fail ? "FAILED" : "ok");
     return g_fail ? 1 : 0;

@@ -2821,7 +2821,18 @@ void resolve() {
          E.actor_flags >= 0 ? " through the game's state test (override flag, on/off layers resolved)" : " raw bits (state test unresolved)");
     const bool singletons = g_api->size >= offsetof(KilnApi, singleton) + sizeof(void*) && g_api->singleton &&
                             g_api->server_world && feat("singletons");
-    g_health_ok = feat("combat.health") && E.attr_find && E.attr_add && E.get_component && singletons;
+    // the attribute layout the game's add-to-attribute reads (since 0.2.0-dev.32.14 captured: @combat/AttrAdd.layout,
+    // inputs of combat.health): positive disp8 operands of those reads
+    int64_t slot = -1, storage = -1, aflags = -1, count = -1;
+    const auto disp8_pos = [](int64_t v) { return v >= 0 && v < 0x80; };  // a positive disp8 (x86-64 encoding)
+    const bool attr_layout = cst("combat/attr.desc_slot", &slot) && cst("combat/attr.storage", &storage) &&
+                             cst("combat/attr.flags", &aflags) && cst("combat/attr.count", &count) && disp8_pos(slot) &&
+                             disp8_pos(storage) && disp8_pos(aflags) && disp8_pos(count);
+    g_health_ok = feat("combat.health") && E.attr_find && E.attr_add && E.get_component && singletons && attr_layout;
+    if (g_health_ok) {
+        E.attr_slot = slot, E.attr_storage = storage, E.attr_flags = aflags, E.attr_count = count;
+        E.attr_min = (std::max)({int64_t{sizeof(uint32_t)}, storage + int64_t{sizeof(uint16_t)}, aflags + 1, count + 1});
+    }
     int64_t size = 0, kind = 0, flags = 0, hc = 0;
     HitFields ent;  // the entity ids (since 0.2.0-dev.32.14 captured: @combat/HitConclusion.entities, inputs of combat.hits)
     g_hits_ok = g_health_ok && feat("combat.hits") && E.alloc_hit && E.apply_hit && E.conclusion && E.get_transform &&
@@ -2927,6 +2938,15 @@ void resolve_reflected() {
         DL = check_damage_layout(T, E.transform_ok, H.size, &why);
         if (!DL.ok) LOGW("damage requests: off (%s)", why.c_str());
     }
+    // a joined client's replicated health (the creatureState binder's replica reads): the build's NetworkHealth
+    why.clear();
+    const bool net_health = check_view(T, "keen::ecs::NetworkHealth", sizeof(cstate::NetworkHealth),
+                                       {{"health", offsetof(cstate::NetworkHealth, current), sizeof(uint32_t)},
+                                        {"healthMax", offsetof(cstate::NetworkHealth, max), sizeof(uint32_t)}},
+                                       &why);
+    kc::gatebind::set_network_health(net_health);
+    if (!net_health && kc::gatebind::registered())
+        LOGW("replicated health: off (%s): a joined client reads no creature's health through creatureState", why.c_str());
     LOGI("reflected: WorldTransform %s; HitEventFlags KillingBlow 0x%x, Healing 0x%x, ForceInterrupt 0x%x; damage record "
          "transforms %s (+0x%llx, +0x%llx)",
          E.transform_ok ? "matches" : "DIFFERS", HB.killing_blow, HB.healing, HB.force_interrupt, DL.ok ? "on" : "OFF",
@@ -2975,6 +2995,12 @@ void KILN_CALL on_ready(void*) {
     LOGI("attributes: kiln.types %s, kiln.assets %s", g_types_api ? "found" : "MISSING", g_assets_api ? "found" : "MISSING");
     g_changes = kiln_component_changes_find(g_api);  // 07 S7: Kiln's own attribute writes are named in component watches
     if (!g_deaths_ok) return;
+    // the event's own layout, by name (since 0.2.0-dev.32.14): without it no death is read
+    if (std::string why; !died_layout(g_types_api, &E.died_rec, &E.died_entity, &why)) {
+        LOGW("%s: no death events", why.c_str());
+        g_deaths_ok = false;
+        return;
+    }
     g_world_api = static_cast<const KilnWorldApi*>(
         g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
     if (!g_world_api || g_world_api->header.size < sizeof(KilnWorldApi)) {

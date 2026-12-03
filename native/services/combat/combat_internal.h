@@ -72,7 +72,7 @@ struct AttrFindResult {
     uint8_t err;
     uint8_t pad[3];
     uint32_t zero;
-    const uint8_t* info;  // +0 u32 rootId, +0xC u16 slot
+    const uint8_t* info;  // +0 u32 rootId, + Engine::attr_slot u16 index into the component's values
 };
 
 using AttrFindFn = void*(__fastcall*)(AttrFindResult* out, uint32_t id, const void* registry);
@@ -98,6 +98,14 @@ struct Engine {
     // (state | on) & ~off (an override layer), otherwise from state alone. -1 = unresolved: the raw bits are used.
     int64_t actor_flags = -1, actor_on = -1, actor_off = -1;
     int64_t evq_first = -1, evq_blocks = -1, evq_count = -1, evq_next = -1, evq_shift = -1;  // event-in queue
+    // keen::ecs::EntityDiedEvent: the queue's record size and deadEntityId (kiln.types at on_ready, since 0.2.0-dev.32.14;
+    // reflected_hit.h died_layout). -1: no death is read.
+    int64_t died_rec = -1, died_entity = -1;
+    // The AttributeComponent and the attribute descriptor as the game's add-to-attribute reads them (sigdb
+    // @combat/AttrAdd.layout, since 0.2.0-dev.32.14; inputs of combat.health): the descriptor's u16 index at
+    // info + attr_slot; the component's u16 storage offset at + attr_storage, its flags byte (bit 0 initialised) at
+    // + attr_flags, its value count (u8) at + attr_count; attr_min = the bytes that covers. -1: no attribute is read.
+    int64_t attr_slot = -1, attr_storage = -1, attr_flags = -1, attr_count = -1, attr_min = -1;
     // fall_damage_infliction mid points (docs/re/combat.md "Fall damage"): the per-entity pct test and the flip store
     uintptr_t fall_check = 0, fall_store = 0;
     int64_t fall_frame = 0;   // rbp-relative slot of the DynamicFallDamage pointer (signed)

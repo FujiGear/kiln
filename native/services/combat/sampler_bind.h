@@ -36,8 +36,6 @@ namespace kc::sampler {
 
 constexpr float kAbove = kc::speed::kSamplingAbove;  // Kiln.ActionSpeed.MeleeSamplingAbove (2.0)
 constexpr int64_t kSpacingNs = 20'000'000;   // one sample per 20 ms of sequence time (a 41 ms tick at 1x: twice as dense)
-constexpr uint32_t kHandR = 8, kHandL = 9;   // keen::AttachmentSlot HandR, HandL
-constexpr uint32_t kSlotCount = 36;          // keen::AttachmentSlot Count
 constexpr uint32_t kBoxSize = 0x60;          // the box shape's data
 constexpr uint32_t kMaxShapes = 4;           // box shapes cast per collider and sample
 constexpr uint32_t kStepBudget = 64;         // casts per world step, every collider together
@@ -55,6 +53,9 @@ struct SLayout {
     uint32_t box_type = 0x88154C34u;
     int64_t impact_entity = -0x69, impact_flags = 0x1F3, impact_done = 0x1F4, impact_stream = 0xC0;
     int64_t seq_id = 0, seq_sub = 0x170, seq_time = 0x180;  // ActionSequence (reflection)
+    // keen::AttachmentSlot HandR and HandL: since 0.2.0-dev.32.14 the build's numbers by name (action_speed.cpp on_ready;
+    // a slot index into the hand slots, below hand_end / hand_stride and the mask's 64 bits). -1: no hand is read.
+    int64_t hand_r = -1, hand_l = -1;
 };
 
 // The sigdb values a build must have (sigdb/symbols/*.d/combat-speed.json), by name: layout() refuses anything else.
@@ -106,13 +107,14 @@ inline std::optional<bool> melee_sampling_setting(std::string_view text) {
 }
 
 // ---- what the hooks call (action_speed.cpp: SEH-guarded native calls and reads; the tests: fakes) ----
-struct WorldXform {             // keen::WorldTransform (0x38): position 3 x sint64 32.32, orientation, scale
+// Kiln's view of keen::WorldTransform (position 3 x sint64 32.32, orientation, scale); since 0.2.0-dev.32.14 checked
+// against the build's reflection at on_ready (action_speed.cpp): a build where it differs turns the sampler off.
+struct WorldXform {
     int64_t pos[3];
     float rot[4];
     float scale[3];
     float pad;
 };
-static_assert(sizeof(WorldXform) == 0x38);
 struct ShapeRef {               // the shape cast's 5th argument: the shape's data and its size
     const void* data;
     uint64_t size;
@@ -253,7 +255,7 @@ class State {
 public:
     static constexpr uint32_t kImpactSlots = 64;
     Seq<StepRec>& step_of(uint32_t e) { return steps_[e]; }
-    Seq<HandRec>& hand_of(uint32_t e, uint32_t slot) { return hands_[e][slot == kHandL ? 1 : 0]; }
+    Seq<HandRec>& hand_seq(uint32_t e, bool left) { return hands_[e][left ? 1 : 0]; }
     Pending pending;
     Counters counters;
     std::atomic<uint32_t> budget_step{0}, budget_used{0};
@@ -320,15 +322,16 @@ inline void hand_slots(const KilnRegisters& r, const SLayout& L, const SEnv& env
     if (!rd(env, r.rsp + static_cast<uintptr_t>(L.hand_buffer), &comp) || !rd(env, comp, &mask)) return;
     uint8_t origin[24];
     if (!env.read(comp + static_cast<uintptr_t>(L.hand_origin), origin, sizeof origin)) return;
-    for (uint32_t hand : {kHandR, kHandL}) {
-        if (!(mask >> hand & 1) || static_cast<int64_t>(hand + 1) * L.hand_stride > L.hand_end) continue;
+    for (const int64_t hand : {L.hand_r, L.hand_l}) {
+        if (hand < 0 || hand >= 64 || !(mask >> hand & 1) || (hand + 1) * L.hand_stride > L.hand_end) continue;
+        const bool left = hand == L.hand_l;
         uint8_t slot[48];
         if (!env.read(comp + static_cast<uintptr_t>(L.hand_slots + hand * L.hand_stride), slot, sizeof slot)) continue;
         WorldXform w{};
         if (!env.slot_to_world(&w, slot, origin)) continue;
         const Pose pose = pose_of(w);
         HandRec h;
-        if (!st.hand_of(e, hand).load(&h)) h = HandRec{};
+        if (!st.hand_seq(e, left).load(&h)) h = HandRec{};
         if (melee) {
             if (h.seq != step.seq || h.sub != step.sub || !h.history.size() || h.step + 1 != step.step) {
                 // a new action (or a gap): its history starts with the pose the previous step ended on, at this
@@ -340,7 +343,7 @@ inline void hand_slots(const KilnRegisters& r, const SLayout& L, const SEnv& env
             h.step = step.step, h.seq = step.seq, h.sub = step.sub;
         }
         h.last = pose, h.last_step = env.mark.step;
-        if (st.hand_of(e, hand).store(h)) st.counters.poses.fetch_add(1, std::memory_order_relaxed);
+        if (st.hand_seq(e, left).store(h)) st.counters.poses.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -383,7 +386,7 @@ inline void collider(const KilnRegisters& r, const SLayout& L, const SEnv& env, 
         !rd(env, event + static_cast<uintptr_t>(L.event_slot), &slot) || !rd(env, r.rbp + static_cast<uintptr_t>(L.col_event), &sec) ||
         !rd(env, sec, &seq) || !rd(env, sec + 4, &sub))
         return st.counters.faults.fetch_add(1, std::memory_order_relaxed), void();
-    if (duration <= 0 || duration > kMaxWindow || start < 0 || start >= kc::speed::kTimeLimit || (slot != kHandR && slot != kHandL)) return;
+    if (duration <= 0 || duration > kMaxWindow || start < 0 || start >= kc::speed::kTimeLimit || (slot != L.hand_r && slot != L.hand_l)) return;
     if (create) {
         rec = st.impact(impact, true, env.now_ms);
         if (!rec) return;
@@ -396,7 +399,7 @@ inline void collider(const KilnRegisters& r, const SLayout& L, const SEnv& env, 
     CastPose cur{};
     if (!rd(env, create ? r.r9 : r.r8, &cur)) return st.counters.faults.fetch_add(1, std::memory_order_relaxed), void();
     HandRec hand;
-    if (!st.hand_of(source, slot).load(&hand) || hand.seq != seq || hand.sub != sub || !hand.history.size()) return;
+    if (!st.hand_seq(source, slot == L.hand_l).load(&hand) || hand.seq != seq || hand.sub != sub || !hand.history.size()) return;
     if (hand.step + 1 != env.mark.step) return st.counters.out_of_step.fetch_add(1, std::memory_order_relaxed), void();
     const int64_t now = hand.history.latest();
     Pose held;

@@ -45,6 +45,7 @@
 #include "sampler_bind.h"
 #include "speed_core.h"
 #include "combo_core.h"
+#include "reflected_view.h"
 #include "weapon_class.h"
 #include "services/kiln_action_speed.h"
 #include "services/kiln_assets.h"
@@ -1013,6 +1014,37 @@ void on_ready() {
                 sampler_off("the game's reflected layout differs from the reviewed build");
                 break;
             }
+        }
+        // since 0.2.0-dev.32.14 by name, failing closed: the hands the sampler follows (keen::AttachmentSlot HandR,
+        // HandL: slots of the captured hand buffer and bits of its 64-bit mask) and Kiln's views of
+        // keen::ecs::CollisionEvent and keen::WorldTransform. A name the build lacks or a view that differs turns the
+        // sampler off; action speed keeps working.
+        if (g_sampler_parts) {
+            const int64_t slots = g_slayout.hand_stride > 0 ? g_slayout.hand_end / g_slayout.hand_stride : 0;
+            const auto hand_ok = [slots](int64_t v) { return v >= 0 && v < slots && v < 64; };
+            int64_t hr = -1, hl = -1;
+            std::string why;
+            using ks::CollisionEvent;
+            using ks::WorldXform;
+            const bool hands = enum_value("keen::AttachmentSlot", "HandR", &hr) && enum_value("keen::AttachmentSlot", "HandL", &hl) &&
+                               hand_ok(hr) && hand_ok(hl) && hr != hl;
+            if (!hands) why = "keen::AttachmentSlot has no HandR and HandL inside the hand slots on this build (kiln.types)";
+            const bool views = hands &&
+                               kc::check_view(g_types, "keen::ecs::CollisionEvent", sizeof(CollisionEvent),
+                                       {{"entityA", offsetof(CollisionEvent, entity_a), sizeof(uint32_t)},
+                                        {"entityB", offsetof(CollisionEvent, entity_b), sizeof(uint32_t)},
+                                        {"queryId", offsetof(CollisionEvent, query_id), sizeof(uint32_t)},
+                                        {"position", offsetof(CollisionEvent, position), sizeof(CollisionEvent::position)},
+                                        {"normal", offsetof(CollisionEvent, normal), sizeof(CollisionEvent::normal)},
+                                        {"colliderFlagsB", offsetof(CollisionEvent, collider_flags_b), sizeof(uint32_t)}},
+                                       &why) &&
+                               kc::check_view(g_types, "keen::WorldTransform", sizeof(WorldXform),
+                                       {{"position", offsetof(WorldXform, pos), sizeof(WorldXform::pos)},
+                                        {"orientation", offsetof(WorldXform, rot), sizeof(WorldXform::rot)},
+                                        {"scale", offsetof(WorldXform, scale), sizeof(WorldXform::scale)}},
+                                       &why);
+            if (views) g_slayout.hand_r = hr, g_slayout.hand_l = hl;
+            else sampler_off(why.c_str());
         }
         int64_t sid = 0, sub = 0x170;
         if (field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.sequenceId", &sid)) g_layout.seq_id = sid;

@@ -13,47 +13,10 @@
 #include "combat_internal.h"
 #include "factions.h"
 #include "kiln_game_enum.hpp"
+#include "reflected_view.h"
 #include "services/kiln_types.h"
 
 namespace kc {
-
-// A field of the struct `type` or of one of its bases: kiln.types lists a base's fields on the base, at offsets that are
-// the derived struct's (single inheritance, the base first). Its offset and its type's size (typedefs off).
-inline bool reflected_field(const KilnTypesApi* T, std::string_view type, std::string_view name, int64_t* offset,
-                            uint32_t* size) {
-    if (!T || !T->type_by_name || !T->type_info || !T->type_field) return false;
-    const KilnType* t = T->type_by_name(KilnStr{type.data(), type.size()});
-    for (int depth = 0; t && depth < 16; ++depth) {  // a bounded walk: reflection is data
-        KilnTypeInfo ti{};
-        ti.size = sizeof ti;
-        if (T->type_info(t, &ti) != KILN_OK) return false;
-        if (ti.kind == KILN_TYPE_TYPEDEF) {
-            t = ti.inner;
-            continue;
-        }
-        if (ti.kind != KILN_TYPE_STRUCT) return false;
-        for (uint32_t i = 0; i < ti.field_count; ++i) {
-            KilnTypeField f{};
-            if (T->type_field(t, i, &f) != KILN_OK || !f.name.ptr || std::string_view(f.name.ptr, f.name.len) != name)
-                continue;
-            const KilnType* ft = f.type;
-            KilnTypeInfo fi{};
-            for (int k = 0; ft && k < 8; ++k) {
-                fi = KilnTypeInfo{};
-                fi.size = sizeof fi;
-                if (T->type_info(ft, &fi) != KILN_OK) return false;
-                if (fi.kind != KILN_TYPE_TYPEDEF) break;
-                ft = fi.inner;
-            }
-            if (!ft || fi.kind == KILN_TYPE_TYPEDEF) return false;
-            *offset = static_cast<int64_t>(f.offset);
-            *size = fi.type_size;
-            return true;
-        }
-        t = ti.inner == t ? nullptr : ti.inner;
-    }
-    return false;
-}
 
 // Kiln's WorldTransform (combat_internal.h) against keen::WorldTransform and keen::Quaternion: size, every field Kiln
 // reads or writes, and their sizes. False with the reason when one differs or is missing.
@@ -123,6 +86,21 @@ inline HitBits hit_bits(const KilnTypesApi* T) {
 // (a heal needs WasHealing, a forced interrupt ForceInterrupt). Other requests do not need the bits they do not set.
 inline bool damage_writable(const DamageLayout& dl, const HitBits& b, bool heal, bool force_interrupt) {
     return dl.ok && (!heal || b.healing) && (!force_interrupt || b.force_interrupt);
+}
+
+// keen::ecs::EntityDiedEvent, as the deaths program reads it from its events-in queue (engine.cpp walk_died_queue): the
+// record size and deadEntityId (an EntityId, 4 bytes, inside the record). False with the reason when one is missing.
+inline bool died_layout(const KilnTypesApi* T, int64_t* rec, int64_t* entity, std::string* why) {
+    if (!T) return *why = "kiln.types is not available", false;
+    const int64_t size = kiln::game_enum::type_size(T, "keen::ecs::EntityDiedEvent");
+    int64_t at = -1;
+    uint32_t n = 0;
+    if (size <= 0 || !reflected_field(T, "keen::ecs::EntityDiedEvent", "deadEntityId", &at, &n))
+        return *why = "keen::ecs::EntityDiedEvent or its deadEntityId is not in kiln.types on this build", false;
+    if (n != sizeof(uint32_t) || at < 0 || at > size - static_cast<int64_t>(n))
+        return *why = "keen::ecs::EntityDiedEvent.deadEntityId is not an entity id inside the event", false;
+    *rec = size, *entity = at;
+    return true;
 }
 
 // One name of keen::FactionType: its number when it fits the Faction component's byte, else -1.

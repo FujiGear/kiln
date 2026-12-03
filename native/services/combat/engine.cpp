@@ -26,20 +26,20 @@ void* component(uintptr_t world, uint32_t hash, uint32_t entity, uint64_t* size)
 }
 
 bool health_slots(const void* registry, uint8_t* comp, int32_t** cur, int32_t** max) {
-    if (!registry || !comp || !E.attr_find) return false;
+    if (!registry || !comp || !E.attr_find || E.attr_min < 0) return false;
     __try {
-        if (!(comp[6] & 1)) return false;  // AttributeComponent.flags bit 0: initialised
+        if (!(comp[E.attr_flags] & 1)) return false;  // AttributeComponent.flags bit 0: initialised
         const uint32_t root = *reinterpret_cast<const uint32_t*>(comp);
-        const uint16_t off = *reinterpret_cast<const uint16_t*>(comp + 4);
-        const uint8_t count = comp[7];
+        const uint16_t off = *reinterpret_cast<const uint16_t*>(comp + E.attr_storage);
+        const uint8_t count = comp[E.attr_count];
         AttrFindResult r{};
         E.attr_find(&r, kAttrHealth, registry);
         if (r.err || !r.info || *reinterpret_cast<const uint32_t*>(r.info) != root) return false;
-        const uint16_t s_cur = *reinterpret_cast<const uint16_t*>(r.info + 0xC);
+        const uint16_t s_cur = *reinterpret_cast<const uint16_t*>(r.info + E.attr_slot);
         AttrFindResult m{};
         E.attr_find(&m, kAttrHealthMax, registry);
         if (m.err || !m.info || *reinterpret_cast<const uint32_t*>(m.info) != root) return false;
-        const uint16_t s_max = *reinterpret_cast<const uint16_t*>(m.info + 0xC);
+        const uint16_t s_max = *reinterpret_cast<const uint16_t*>(m.info + E.attr_slot);
         if (s_cur >= count || s_max >= count) return false;
         *cur = reinterpret_cast<int32_t*>(comp + off + s_cur * 4u);
         *max = reinterpret_cast<int32_t*>(comp + off + s_max * 4u);
@@ -73,13 +73,13 @@ bool add_health(const void* registry, uint8_t* comp, int32_t delta) {
 }
 
 bool attr_lookup(const void* registry, uint32_t id, uint32_t* root, uint16_t* slot) {
-    if (!registry || !E.attr_find) return false;
+    if (!registry || !E.attr_find || E.attr_min < 0) return false;
     __try {
         AttrFindResult r{};
         E.attr_find(&r, id, registry);
         if (r.err || !r.info) return false;
         *root = *reinterpret_cast<const uint32_t*>(r.info);
-        *slot = *reinterpret_cast<const uint16_t*>(r.info + 0xC);
+        *slot = *reinterpret_cast<const uint16_t*>(r.info + E.attr_slot);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -87,12 +87,12 @@ bool attr_lookup(const void* registry, uint32_t id, uint32_t* root, uint16_t* sl
 }
 
 bool attr_values(const uint8_t* comp, uint64_t size, uint32_t root, int32_t** values, uint8_t* count) {
-    if (!comp || size < 8) return false;
+    if (!comp || E.attr_min < 0 || size < static_cast<uint64_t>(E.attr_min)) return false;
     __try {
-        if (!(comp[6] & 1)) return false;  // AttributeComponent.flags bit 0: initialised
+        if (!(comp[E.attr_flags] & 1)) return false;  // AttributeComponent.flags bit 0: initialised
         if (*reinterpret_cast<const uint32_t*>(comp) != root) return false;
-        const uint16_t off = *reinterpret_cast<const uint16_t*>(comp + 4);
-        const uint8_t n = comp[7];
+        const uint16_t off = *reinterpret_cast<const uint16_t*>(comp + E.attr_storage);
+        const uint8_t n = comp[E.attr_count];
         if (n == 0 || static_cast<uint64_t>(off) + n * 4ull > size) return false;
         *values = reinterpret_cast<int32_t*>(const_cast<uint8_t*>(comp) + off);
         *count = n;
@@ -216,10 +216,11 @@ bool copy_bytes(void* dst, const void* src, size_t n) {
 // The events-in queue of a program (what the engine puts in the iterator slot; read the same way by
 // trigger_knowledge_on_kill): u32 count at +evq_count, blocks of 1 << evq_shift bytes at *(+evq_blocks), first block
 // index (1-based, u16) at +evq_first, next index at block+evq_next; records packed from block+8, a record never
-// crossing the block end. EntityDiedEvent: 16 bytes, dead entity id at +8.
+// crossing the block end. EntityDiedEvent: E.died_rec bytes, the dead entity id at + E.died_entity (kiln.types).
 bool walk_died_queue(const uint8_t* q, uint32_t* out, uint32_t cap, uint32_t* count) {
     *count = 0;
-    if (!q || E.evq_count < 0) return false;
+    if (!q || E.evq_count < 0 || E.died_rec <= 0 || E.died_entity < 0) return false;
+    const uint32_t rec = static_cast<uint32_t>(E.died_rec), at = static_cast<uint32_t>(E.died_entity);
     __try {
         const uint32_t n = *reinterpret_cast<const uint32_t*>(q + E.evq_count);
         if (n == 0) return true;
@@ -229,16 +230,15 @@ bool walk_died_queue(const uint8_t* q, uint32_t* out, uint32_t cap, uint32_t* co
         uint16_t idx = *reinterpret_cast<const uint16_t*>(q + E.evq_first);
         const uint8_t* block = idx ? base + (idx - 1) * block_size : nullptr;
         uint32_t off = 0;
-        constexpr uint32_t kRec = 0x10;
         for (uint32_t i = 0; i < n; ++i) {
-            if (off + kRec > block_size - 8) {
+            if (off + rec > block_size - 8) {
                 idx = block ? *reinterpret_cast<const uint16_t*>(block + E.evq_next) : 0;
                 block = idx ? base + (idx - 1) * block_size : nullptr;
                 off = 0;
             }
             if (!block) return false;
-            if (*count < cap) out[*count] = *reinterpret_cast<const uint32_t*>(block + 8 + off + 8);
-            off += kRec;
+            if (*count < cap) out[*count] = *reinterpret_cast<const uint32_t*>(block + 8 + off + at);
+            off += rec;
             if (*count < cap) ++*count;
         }
         return true;

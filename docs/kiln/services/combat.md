@@ -58,6 +58,27 @@ The numbers the shelter, the villager death guard and action speed compare are r
 The hit hooks and every other feature stay on. Host tests: `tests/shelter_test.cpp`, `tests/guard_test.cpp`,
 `tests/shelter_ready_test.cpp` (`no-factions`), `tests/speed_test.cpp`.
 
+Two more layouts are read by code that runs at boot or inside hooks, so sigdb captures them from the game's own code:
+
+| What | sigdb | Without it |
+|---|---|---|
+| Where a creature's attribute values sit (the value offset, flags and count of its attribute block, and an attribute's slot) | `@combat/AttrAdd.layout` (`combat/attr.desc_slot`, `.storage`, `.flags`, `.count`), from the game's attribute add | `combat.health` is off, the same as when the attribute add itself is not found: health reads and writes answer `KILN_ERR_UNAVAILABLE`, and hits, falls and regen are off with it |
+| Where an impact variable's value sits | `@combat/pvp.IsEnemy.args` (`combat/pvp.var_offset`), from the game's isEnemy | `combat.pvp` and `combat.pvp.masks` are off, and players follow the game's own faction rules |
+
+Each probe is an input of only those features. `tests/layout_captures_sigdb_test.py --exe <static copy> ...` checks the
+values and that a lost probe turns off exactly them.
+
+These are checked by name in kiln.types at `on_ready`:
+
+| What | Reflection | Without it |
+|---|---|---|
+| Death events | `keen::ecs::EntityDiedEvent` (size, `deadEntityId`) | death events are off (`Combat.OnDeath` does not fire; kiln.log says `no death events`) |
+| A joined client's replicated health | `keen::ecs::NetworkHealth` (size, `health`, `healthMax`) | Gate reads of `creatureState` `Health`/`HealthMax` from the replica answer `KILN_ERR_UNAVAILABLE` (they also do before `on_ready`); the server's own health reads are unchanged |
+| The melee sampler's hands and views | `keen::AttachmentSlot` `HandR`, `HandL`; `keen::ecs::CollisionEvent` (size, `entityA`, `entityB`, `queryId`, `position`, `normal`, `colliderFlagsB`); `keen::WorldTransform` (size, `position`, `orientation`, `scale`) | only the extra melee sampling is off (`melee sampling: off, ...` in action speed's status); action speed and the game's own sampling keep working |
+
+Host tests: `tests/reflected_test.cpp`, `tests/sampler_test.cpp` (`hands_by_name`), `tests/gate_binder_test.cpp`,
+`tests/hostility_test.cpp` (`var_offset`).
+
 ## Managed (mods)
 
 Reference `managed/services/Kiln.Combat/Kiln.Combat.csproj` with `Private="false" ExcludeAssets="runtime"`. All calls

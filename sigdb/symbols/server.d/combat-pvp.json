@@ -55,6 +55,18 @@
         }
       ]
     },
+    "@combat/pvp.IsEnemy.args": {
+      "comment": "isEnemy's argument read (since 0.2.0-dev.32.14): the variable behind an argument handle is at data ([ctx + 0x10]) + the program's ImpactVariable[handle & 0xFFFF].offsetInBytes (24-byte entries: lea rcx, [rax + rax*2] then [r10 + rcx*8 + var_offset]). Every wrapped native reads its arguments this way (kiln.combat.hostility's Vars::var)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/pvp.IsEnemy",
+            "size": 256
+          },
+          "pattern": "0F B7 C0 45 32 C9 48 8D 0C 40 41 0F B7 54 CA {combat/pvp.var_offset:d8} 49 03 50 10"
+        }
+      ]
+    },
     "@combat/pvp.IsFriend.calls": {
       "comment": "isFriend: isFriendFaction by values (S 0x94a6f0)",
       "find": [
@@ -131,6 +143,9 @@
     "combat/pvp.acc_hierarchy": {
       "min_votes": 1
     },
+    "combat/pvp.var_offset": {
+      "min_votes": 1
+    },
     "combat/pvp.root_field": {
       "value": 4
     }
@@ -150,13 +165,15 @@
         "combat/pvp.ListElement",
         "combat/pvp.ListRemove",
         "combat/pvp.Storage",
-        "combat/pvp.Read"
+        "combat/pvp.Read",
+        "@combat/pvp.IsEnemy.args"
       ],
       "constants": [
         "combat/pvp.list_mgr",
         "combat/pvp.ctx_impact",
         "combat/pvp.acc_hierarchy",
-        "combat/pvp.root_field"
+        "combat/pvp.root_field",
+        "combat/pvp.var_offset"
       ]
     },
     "combat.pvp.masks": {
@@ -169,13 +186,15 @@
         "combat/pvp.ListElement",
         "combat/pvp.ListRemove",
         "combat/pvp.Storage",
-        "combat/pvp.Read"
+        "combat/pvp.Read",
+        "@combat/pvp.IsEnemy.args"
       ],
       "constants": [
         "combat/pvp.list_mgr",
         "combat/pvp.ctx_impact",
         "combat/pvp.acc_hierarchy",
-        "combat/pvp.root_field"
+        "combat/pvp.root_field",
+        "combat/pvp.var_offset"
       ]
     }
   }

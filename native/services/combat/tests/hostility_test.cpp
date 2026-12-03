@@ -58,16 +58,20 @@ struct FakeGame {
     }
 };
 
-// An instance's variables: slot i at offset 16 * i (handles 0xFFFF0000 | i).
+// ImpactVariable.offsetInBytes as all 7 builds' isEnemy reads it (sigdb combat/pvp.var_offset since 0.2.0-dev.32.14).
+constexpr int64_t kVarOffset = 0x0e;
+
+// An instance's variables: slot i at offset 16 * i (handles 0xFFFF0000 | i), the offset at `at` of each 24-byte entry.
 struct FakeVars {
     std::vector<uint8_t> layout = std::vector<uint8_t>(24 * 8, 0);
     std::vector<uint8_t> data = std::vector<uint8_t>(16 * 8, 0);
     uint32_t args[8] = {};
     uint32_t argc = 0;
-    FakeVars() {
+    int64_t at = kVarOffset;
+    explicit FakeVars(int64_t where = kVarOffset) : at(where) {
         for (uint16_t i = 0; i < 8; ++i) {
             const uint16_t off = static_cast<uint16_t>(16 * i);
-            std::memcpy(&layout[i * 24 + 0x0e], &off, 2);
+            std::memcpy(&layout[i * 24 + static_cast<size_t>(where)], &off, 2);
         }
     }
     template <typename T>
@@ -86,7 +90,7 @@ struct FakeVars {
         std::memcpy(&v, &data[16 * slot], sizeof v);
         return v;
     }
-    Vars view() { return Vars{args, argc, layout.data(), 8, data.data(), data.size()}; }
+    Vars view() { return Vars{args, argc, layout.data(), 8, data.data(), data.size(), at}; }
 };
 
 constexpr uint64_t A = 101, B = 202;  // two owners (mods)
@@ -233,6 +237,37 @@ void test_pair() {
     }
     const auto rows = census.rows();
     CHECK(rows.empty());  // census off: nothing recorded
+}
+
+// Since 0.2.0-dev.32.14 the variable offset is the build's (sigdb combat/pvp.var_offset). Not captured: no variable is
+// read, so every native runs as the game's; a build that moves it: the variables are read where it says.
+void test_var_offset() {
+    auto s = two_teams();
+    {
+        FakeGame g = world();
+        g.self_ = 5900;
+        FakeVars v;
+        v.none(0);
+        v.set<uint32_t>(1, 1, 2);
+        Vars lost = v.view();
+        lost.var_offset = -1;
+        CHECK(lost.var(1, 4) == nullptr && !decide_pair(*s, lost, g, IsEnemy, nullptr).decided);
+        lost.var_offset = 23;  // a u16 past the 24-byte entry: refused
+        CHECK(lost.var(1, 4) == nullptr && !decide_pair(*s, lost, g, IsEnemy, nullptr).decided);
+        CHECK(decide_pair(*s, v.view(), g, IsEnemy, nullptr).decided);
+    }
+    {
+        FakeGame g = world();
+        g.self_ = 5900;
+        FakeVars moved(0x10);
+        moved.none(0);
+        moved.set<uint32_t>(1, 1, 2);
+        const Answer a = decide_pair(*s, moved.view(), g, IsEnemy, nullptr);
+        CHECK(a.decided && a.value == 1);
+        Vars old = moved.view();
+        old.var_offset = kVarOffset;  // the old compiled offset reads the wrong bytes on that build
+        CHECK(old.var(1, 4) != moved.view().var(1, 4));
+    }
 }
 
 void test_filter_friends() {
@@ -425,6 +460,7 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     test_registry();
     test_pair();
+    test_var_offset();
     test_filter_friends();
     test_masks();
     test_leaf_mask_and_census();

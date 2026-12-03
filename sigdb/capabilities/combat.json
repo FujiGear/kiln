@@ -272,7 +272,13 @@
         "native/services/combat/combat.cpp:2415-2418"
       ],
       "confidence": "checked",
-      "note": "walks the game's event queue blocks (evq.*) and the actor state for deaths; reads only"
+      "note": "walks the game's event queue blocks (evq.*) and the actor state for deaths; reads only. Since 0.2.0-dev.32.14 the death record's size and its dead entity id come from kiln.types at on_ready: without them only death events are off",
+      "inputs": {
+        "layouts": [
+          "keen::ecs::EntityDiedEvent@size",
+          "keen::ecs::EntityDiedEvent.deadEntityId"
+        ]
+      }
     },
     "combat.falls": {
       "kind": "sigdb-feature",
@@ -457,6 +463,23 @@
         "symbols": [
           "world/CurrentEntityId",
           "world/IterNext"
+        ],
+        "enums": [
+          "keen::AttachmentSlot.HandR",
+          "keen::AttachmentSlot.HandL"
+        ],
+        "layouts": [
+          "keen::ecs::CollisionEvent@size",
+          "keen::ecs::CollisionEvent.entityA",
+          "keen::ecs::CollisionEvent.entityB",
+          "keen::ecs::CollisionEvent.queryId",
+          "keen::ecs::CollisionEvent.position",
+          "keen::ecs::CollisionEvent.normal",
+          "keen::ecs::CollisionEvent.colliderFlagsB",
+          "keen::WorldTransform@size",
+          "keen::WorldTransform.position",
+          "keen::WorldTransform.orientation",
+          "keen::WorldTransform.scale"
         ]
       },
       "hooks": [
@@ -519,7 +542,7 @@
         "native/services/combat/sampler_bind.h:70-78"
       ],
       "confidence": "guess",
-      "note": "the sampler's links are listed as installed; which of them change state (the hand capture looks read-only) was not read hook by hook"
+      "note": "the sampler's links are listed as installed; which of them change state (the hand capture looks read-only) was not read hook by hook. Since 0.2.0-dev.32.14 the hand slots (AttachmentSlot HandR/HandL), the collision event and the world transform are checked by name in kiln.types at on_ready: a mismatch turns only the sampler off (the game's own sampling stays)"
     },
     "combat.pvp": {
       "kind": "sigdb-feature",
@@ -532,6 +555,9 @@
       "inputs": {
         "capabilities": [
           "kiln.abilities"
+        ],
+        "constants": [
+          "combat/pvp.var_offset"
         ]
       },
       "hooks": [
@@ -557,7 +583,7 @@
             "combat/pvp.acc_hierarchy"
           ],
           "literals": [
-            "native/services/combat/hostility.cpp:377 pvp.ctx_impact must be 0x40, pvp.root_field 4",
+            "native/services/combat/hostility.cpp:380 pvp.ctx_impact must be 0x40, pvp.root_field 4",
             "native/services/combat/hostility_core.h:33 kExpectedEnemyMask 0xF67E (the faction leaves are asked and must answer this)"
           ],
           "at": "native/services/combat/hostility.cpp:184-200"
@@ -571,7 +597,8 @@
         "native/services/combat/hostility.cpp:369-397",
         "native/services/combat/hostility.cpp:184"
       ],
-      "confidence": "checked"
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.14 the impact variable's value offset comes from @combat/pvp.IsEnemy.args (the game's own isEnemy): without it these answers stay the game's"
     },
     "combat.pvp.masks": {
       "kind": "sigdb-feature",
@@ -584,6 +611,9 @@
       "inputs": {
         "features": [
           "combat.pvp"
+        ],
+        "constants": [
+          "combat/pvp.var_offset"
         ]
       },
       "hooks": [
@@ -600,7 +630,8 @@
             "combat/pvp.FilterFaction",
             "combat/pvp.HasFaction"
           ],
-          "at": "native/services/combat/hostility.cpp:184-200"
+          "at": "native/services/combat/hostility.cpp:184-200",
+          "literals": []
         }
       ],
       "api": [

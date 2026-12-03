@@ -9,8 +9,8 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-11-11, Kiln 0.2.0-dev+20261112.68988ae, policy any, standard lab save copied fresh for each group, one group per boot (or per run of boots): the running core resolved sigdb 447/447 symbols (355 defined, 92 captured), 542/542 constants (493 defined, 49 captured) and 146/146 features, each to the same value as the offline resolve (compared per name from sigdb-report.json); base world 24/0, players 30/0, chat+time 50/0, hooks 17/0, content 33/0, newcontent 24/0; api 74/0; settings 70/0; items 95/0 (kiln.items self-test on); combat 203/0 (watch-all); spawn 57/0 over 3 boots; gameplay 48/0; creatures 63/0; assets 17/0; rules 53/0; pacing 21/0; types 32/0 + types-peer 8/0; progression 45/0 (no player); net 168/0 with nettest 95 PASS, 0 FAIL; quests 188/0 over 3 boots; skills 124/0 over 2 boots; characters 53/0 over 3 boots; gamedata 71/0 over 2 boots (reload, restart); saves 54/0 over 8 boots (SIGINT, kill -9 x3, restore, game backup); build 79/0 over 4 boots; placeholder 34/0 over 4 boots (kill -9). Failing, so their names stay static: abilities 70/3, 70/3, 71/2 over three runs (the bow shot is refused by the core's PlaySequence guard every time, the Greet emote ran 73/66/79 steps of the 80 the test wants, the staff cast 38/35 then passed, the PC under heavy load); npcai 25/6 twice (force ready unavailable on four spawned creatures, the peacekeeper's relations not applied). Not run: emf (its probe needs third-party EMF mods). Levels: lab 1093 names in 24 services, static 42 (abilities, npcai, emf). With this record under verified-only: build verified, SimStep hooked, every server service loaded (27; audio, screen, ui and vfx skipped as client-only), 0 error lines.",
   "declared": {
-    "symbols": 1009,
-    "constants": 1063,
+    "symbols": 1011,
+    "constants": 1068,
     "features": 260
   },
   "features": {
@@ -1035,7 +1035,11 @@
     "combat/actor.state_flags": "0x1b1",
     "combat/actor.state_off": "0xbd8",
     "combat/actor.state_on": "0xbd0",
+    "combat/attr.count": "0x7",
+    "combat/attr.desc_slot": "0xc",
+    "combat/attr.flags": "0x6",
     "combat/attr.registry_map": "0x68",
+    "combat/attr.storage": "0x4",
     "combat/dmg.attack_mod": "0x38",
     "combat/dmg.attack_mod_off": "0xa4",
     "combat/dmg.crit": "0x41",
@@ -1073,6 +1077,7 @@
     "combat/pvp.ctx_impact": "0x40",
     "combat/pvp.list_mgr": "0x110",
     "combat/pvp.root_field": "0x4",
+    "combat/pvp.var_offset": "0xe",
     "combat/shelter.applied": "0x1",
     "combat/shelter.ctx_data": "0x10",
     "combat/shelter.ctx_iter": "0x30",
@@ -2298,6 +2303,7 @@
       "evidence": "lab dev25-waveend, policy any, 1 boot, Kiln 0.2.0-dev, 2026-11-12: combat-test 203/0 (boot combat) (passed/failed); the core resolved the same values as the offline resolve",
       "symbols": {
         "@combat/ApplyHit.fields": "lab",
+        "@combat/AttrAdd.layout": "static",
         "@combat/ClearPendingHits.fields": "lab",
         "@combat/DeathProgram.fields": "lab",
         "@combat/HitConclusion.calls": "lab",
@@ -2327,7 +2333,11 @@
         "combat/actor.state_flags": "lab",
         "combat/actor.state_off": "lab",
         "combat/actor.state_on": "lab",
+        "combat/attr.count": "static",
+        "combat/attr.desc_slot": "static",
+        "combat/attr.flags": "static",
         "combat/attr.registry_map": "lab",
+        "combat/attr.storage": "static",
         "combat/evq.block_shift": "lab",
         "combat/evq.blocks": "lab",
         "combat/evq.count": "lab",
@@ -2410,6 +2420,7 @@
         "@combat/pvp.FilterFriends.list": "static",
         "@combat/pvp.FilterFriends.register": "static",
         "@combat/pvp.HasFaction.register": "static",
+        "@combat/pvp.IsEnemy.args": "static",
         "@combat/pvp.IsEnemy.calls": "static",
         "@combat/pvp.IsEnemy.register": "static",
         "@combat/pvp.IsFriend.calls": "static",
@@ -2434,7 +2445,8 @@
         "combat/pvp.acc_hierarchy": "static",
         "combat/pvp.ctx_impact": "static",
         "combat/pvp.list_mgr": "static",
-        "combat/pvp.root_field": "static"
+        "combat/pvp.root_field": "static",
+        "combat/pvp.var_offset": "static"
       },
       "features": {
         "combat.pvp": "static",

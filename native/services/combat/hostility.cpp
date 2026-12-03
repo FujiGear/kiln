@@ -80,6 +80,7 @@ struct Fns {
     StorageFn storage = nullptr;
     ReadFn read = nullptr;
     int64_t list_store = 0x110, ctx_impact = 0x40, acc_hierarchy = 0x168, root_field = 4;
+    int64_t var_offset = -1;  // ImpactVariable.offsetInBytes (sigdb combat/pvp.var_offset, since 0.2.0-dev.32.14)
 };
 Fns F;
 constexpr int64_t kCtxIter = 0x30;  // NativeCtx.iter_ctx: pinned by the combat-pvp patterns (mov rcx, [r8 + 0x30])
@@ -164,7 +165,7 @@ void KILN_CALL on_call(KilnNativeCall* c, void* user) {
     const Snap* s = g_snaps.step_view();  // inside the step: nothing is freed until Post
     if (!s->any() || !c || !c->engine[2]) return;
     Game g{static_cast<uint8_t*>(c->engine[2]), c};
-    const Vars v{c->args, c->argc, static_cast<const uint8_t*>(c->layout), c->layout_count, c->data, c->data_size};
+    const Vars v{c->args, c->argc, static_cast<const uint8_t*>(c->layout), c->layout_count, c->data, c->data_size, F.var_offset};
     Census* census = g_census.on() ? &g_census : nullptr;
     Answer a;
     switch (native) {
@@ -375,7 +376,8 @@ void boot(const KilnApi* api, KilnOwner owner) {
                          fn("combat/pvp.ListRemove", &F.remove) && fn("combat/pvp.Storage", &F.storage) &&
                          fn("combat/pvp.Read", &F.read) && cst("combat/pvp.list_mgr", &F.list_store) &&
                          cst("combat/pvp.ctx_impact", &F.ctx_impact) && cst("combat/pvp.acc_hierarchy", &F.acc_hierarchy) &&
-                         cst("combat/pvp.root_field", &F.root_field) && F.ctx_impact == 0x40 && F.root_field == 4 &&
+                         cst("combat/pvp.root_field", &F.root_field) && cst("combat/pvp.var_offset", &F.var_offset) &&
+                         F.var_offset >= 0 && F.var_offset <= 24 - 2 && F.ctx_impact == 0x40 && F.root_field == 4 &&
                          F.list_store > 0 && F.list_store < 0x1000 && F.acc_hierarchy > 0 && F.acc_hierarchy < 0x1000;
     const bool leaves = fn("combat/pvp.IsEnemyFaction", &F.is_enemy) && fn("combat/pvp.IsFriendFaction", &F.is_friend);
     std::string why;

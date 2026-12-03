@@ -8,8 +8,8 @@
   "verified": true,
   "note": "Server 27094742 (Steam build of 2026-12-02 16:15 UTC, game version 8d78244d, a hotfix of 27054986): sigport port from 27054986 plus per-build strategies for world/StepPrograms, abilities/ParallelAffinity and events/PlayerMaskTest (gu-27094742). Verified by lab gu-27094742 on the anonymous SteamCMD copy (policy any, the 32.13 release Kiln with this tree's sigdb): 985/986 symbols and 1022/1022 constants resolved, SimStep hooked, the 11 self-test mods' summaries identical to a 27054986 baseline on the same Kiln, a lab bot joined, played and left. Off on this exe for want of per-build data or approvals, not sigdb: registry rows (no regmap record yet), kiln.engine readers and world ecs/named reads and writes (no engine profile), tools actions, filtered terrain and material lookup (exact-build lists), tool wear (no approved frames), the markers catalog's map pair.",
   "declared": {
-    "symbols": 1009,
-    "constants": 1063,
+    "symbols": 1011,
+    "constants": 1068,
     "features": 260
   },
   "features": {
@@ -1038,7 +1038,11 @@
     "combat/actor.state_flags": "0x1b1",
     "combat/actor.state_off": "0xbd8",
     "combat/actor.state_on": "0xbd0",
+    "combat/attr.count": "0x7",
+    "combat/attr.desc_slot": "0xc",
+    "combat/attr.flags": "0x6",
     "combat/attr.registry_map": "0x68",
+    "combat/attr.storage": "0x4",
     "combat/dmg.attack_mod": "0x38",
     "combat/dmg.attack_mod_off": "0xa4",
     "combat/dmg.crit": "0x41",
@@ -1076,6 +1080,7 @@
     "combat/pvp.ctx_impact": "0x40",
     "combat/pvp.list_mgr": "0x110",
     "combat/pvp.root_field": "0x4",
+    "combat/pvp.var_offset": "0xe",
     "combat/shelter.applied": "0x1",
     "combat/shelter.ctx_data": "0x10",
     "combat/shelter.ctx_iter": "0x30",
@@ -2314,6 +2319,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@combat/ApplyHit.fields": "static",
+        "@combat/AttrAdd.layout": "static",
         "@combat/ClearPendingHits.fields": "static",
         "@combat/DeathProgram.fields": "static",
         "@combat/HitConclusion.calls": "static",
@@ -2343,7 +2349,11 @@
         "combat/actor.state_flags": "static",
         "combat/actor.state_off": "static",
         "combat/actor.state_on": "static",
+        "combat/attr.count": "static",
+        "combat/attr.desc_slot": "static",
+        "combat/attr.flags": "static",
         "combat/attr.registry_map": "static",
+        "combat/attr.storage": "static",
         "combat/evq.block_shift": "static",
         "combat/evq.blocks": "static",
         "combat/evq.count": "static",
@@ -2426,6 +2436,7 @@
         "@combat/pvp.FilterFriends.list": "static",
         "@combat/pvp.FilterFriends.register": "static",
         "@combat/pvp.HasFaction.register": "static",
+        "@combat/pvp.IsEnemy.args": "static",
         "@combat/pvp.IsEnemy.calls": "static",
         "@combat/pvp.IsEnemy.register": "static",
         "@combat/pvp.IsFriend.calls": "static",
@@ -2450,7 +2461,8 @@
         "combat/pvp.acc_hierarchy": "static",
         "combat/pvp.ctx_impact": "static",
         "combat/pvp.list_mgr": "static",
-        "combat/pvp.root_field": "static"
+        "combat/pvp.root_field": "static",
+        "combat/pvp.var_offset": "static"
       },
       "features": {
         "combat.pvp": "static",
