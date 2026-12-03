@@ -2,12 +2,15 @@
 // From Shrouded Engine Tweaks 0.2.0 runtime/contracts.h, Copyright (c) 2026 Cacaida, MIT
 // (licenses/ShroudedEngineTweaks-LICENSE.txt). The catalog entries (patterns, anchors, fields, notes) are SET's
 // reverse engineering, unchanged. Kiln's changes: an entry names the typed return-change link Kiln has for it
-// (hk::AfterThunk), and anchors are compared with live memory through kiln.hooks (hk::matchAt).
+// (hk::AfterThunk), anchors are compared with live memory through kiln.hooks (hk::matchAt), and the game builds an entry
+// was checked on are build record data instead of a list of link stamps (since 0.2.0-dev.32.14): the entry names the
+// qualification its build records carry, docs/kiln/set.md "Game builds".
 // The interception catalog: game functions SET reverse-engineered itself, with everything a rule needs to know about
 // each and what a rule may do to it. Pointer-field writes, blocking and return changes work only on these targets; a
 // mod's own pattern gets observation and scalar argument rules (docs/architecture.md).
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,12 +26,6 @@ enum Cap : uint8_t { Args = 1, Fields = 2, Block = 4, After = 8 };
 struct Anchor {
     uint32_t offset;
     const char* bytes;
-};
-
-struct Build {
-    uint32_t build;
-    const char* pattern;
-    std::vector<Anchor> anchors;
 };
 
 // A field a rule may read and change, through the pointer in argument arg (0-based): its offset and kind (bool, i8..u64,
@@ -50,7 +47,11 @@ struct Entry {
     const char* ret;                // void, bool, i8..u64, f32, f64, or hidden (an aggregate returned through a pointer)
     uint8_t caps;
     std::vector<Field> fields;
-    std::vector<Build> builds;
+    // Kiln: what the build record of a game build this entry was checked on qualifies ("qualified/set.<name>", answered by
+    // KilnApi.feature): the entry is off on any other build, whatever its pattern finds (fail closed).
+    const char* qualified;
+    const char* pattern;            // the same on every qualified build
+    std::vector<Anchor> anchors;
     const char* note;  // from the RE: why each capability is safe on this function
     hk::AfterThunk thunk = hk::NoThunk;  // Kiln: the return-change link for an After entry (hooks.cpp)
 };
@@ -61,14 +62,17 @@ struct Status {
     std::string name;
     uintptr_t fn = 0;        // 0 while off
     std::string why;         // empty when the entry checked out
-    uint32_t contract = 0;   // the listed build whose pattern and anchors matched
     const Entry* entry = nullptr;
 };
 
-// Every entry on this image and build: well formed, the build listed, the pattern found exactly once, every anchor
-// matching. A failing entry is off; the others are unaffected. anyBuild (runtime_selftest --patterns, after a game
-// update) tries every listed build's pattern and anchors instead, newest first, to show which contract still matches.
-std::vector<Status> check(uintptr_t imageBase, uint32_t build, const std::vector<Entry>& entries, bool anyBuild = false);
+// Whether this game build's record qualifies `qualified` (an Entry's; plugin.cpp asks KilnApi.feature).
+using Qualified = std::function<bool(const char* qualified)>;
+
+// Every entry on this image: well formed, its qualification on this build's record, the pattern found exactly once,
+// every anchor matching. A failing entry is off ("Untested build" when the record does not qualify it); the others are
+// unaffected. anyBuild (after a game update) checks the pattern and anchors whatever the record says, to show which entry
+// still matches the code before its build record is written.
+std::vector<Status> check(uintptr_t imageBase, const Qualified& qualified, const std::vector<Entry>& entries, bool anyBuild = false);
 
 // The startup check's result, for rules, the Status window and Features().
 void setChecked(std::vector<Status> s);

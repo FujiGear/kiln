@@ -77,6 +77,7 @@ void ensure() {
         env.log = [](int level, const char* text) { logf(level, "%s", text); };
         env.exe = g.exe;
         env.side = g.side;
+        env.map_pair = [](std::string_view client, std::string_view catalog) { return map_pair_qualified(client, catalog); };
         g_server = std::make_unique<Server>(*g.store, *g.catalog, g_inbox[kRoleServer], env);
         g_receiver = std::make_unique<Receiver>(*g.store, *g.catalog, *g.sw, g_inbox[kRoleClient], env);
         g_bridge = std::make_unique<Bridge>(g_server.get(), g_receiver.get(), &g_inbox[kRoleServer], &g_inbox[kRoleClient]);
@@ -132,6 +133,12 @@ KilnResult KILN_CALL b_pump(uint32_t role, uint32_t max_packets, KilnMarkerSendF
 }
 
 }  // namespace
+
+bool map_pair_qualified(std::string_view client_exe, std::string_view catalog_sha256) {
+    if (!g.api || !g.api->feature) return false;
+    const std::string q = map_pair_query(client_exe, catalog_sha256);
+    return g.api->feature(KilnStr{q.data(), q.size()});
+}
 
 void link_ready() {
     ensure();

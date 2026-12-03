@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // The catalog reader over resources dumped from a game client's install (not part of run.sh: it needs the game's files).
-// Prints the catalog's digest, whether it is a verified build pair, and one row; the dumped files and the output stay out
-// of the repository. What a game update needs (until the dev.28 plan's G4 gives the pair a record and a tool): dump the
-// two kinds of resources of the new client, run this, and add the printed digest with both new exe hashes to kPairs in
-// catalog.cpp.
+// Prints the catalog's digest, the build record lines that pair it, and one row; the dumped files and the output stay out
+// of the repository. What a game update needs (the pairs are build record data since 0.2.0-dev.32.14, catalog.h): dump
+// the two kinds of resources of the new client, run this, review the rows, and run the printed
+// tools/sigport/build_record.py qualify lines for the client's record and for each server build it pairs with. No code
+// change.
 //
 //   catalog_offline <dir> <client exe sha256> [alias]
 // <dir> holds <guid>.<type as 8 hex digits>.bin per resource (the registry d165e819-...: 316be6f1; each icon texture:
@@ -70,10 +71,15 @@ int main(int argc, char** argv) {
         std::printf("catalog: refused: %s\n", why.c_str());
         return 1;
     }
-    const BuildPair* pair = pair_of_client(argv[2]);
-    const bool verified = pair && c->digest_hex() == pair->catalog_sha256;
-    std::printf("catalog: %zu rows, %u with the map surface, sha256 %s, client %s: %s\n", c->rows.size(), c->map_rows(), c->digest_hex().c_str(), argv[2],
-                verified ? "a verified build pair" : pair ? "NOT the verified digest of this client" : "no verified build pair for this client");
+    const std::string client = argv[2], digest = c->digest_hex();
+    const char* map_pair = kMapPairQualified + sizeof "qualified/" - 1;  // the record's name, "markers.map_pair"
+    std::printf("catalog: %zu rows, %u with the map surface, sha256 %s, client %s\n", c->rows.size(), c->map_rows(), digest.c_str(), client.c_str());
+    std::printf("pair it (after review): python3 tools/sigport/build_record.py qualify client %s %s --with %s/%s --level static "
+                "--date <YYYY-MM-DD> --evidence \"...\"\n"
+                "  and for each server build it pairs with (qualify replaces the entry: repeat the --with values it lists already): "
+                "python3 tools/sigport/build_record.py qualify server <server exe sha256> %s "
+                "--with %s/%s --level static --date <YYYY-MM-DD> --evidence \"...\"\n",
+                client.c_str(), map_pair, client.c_str(), digest.c_str(), map_pair, client.c_str(), digest.c_str());
     const std::string alias = argc > 3 ? argv[3] : "well_plant";
     const IconRow* row = nullptr;
     uint32_t n = 0;
@@ -86,5 +92,5 @@ int main(int argc, char** argv) {
         case Resolved::NotFound: std::printf("%s: not found\n", alias.c_str()); break;
         case Resolved::BadSyntax: std::printf("%s: not a name\n", alias.c_str()); break;
     }
-    return verified ? 0 : 3;
+    return 0;
 }

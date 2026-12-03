@@ -7,6 +7,16 @@
   "steam_build": 27054636,
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
+  "qualified": {
+    "markers.map_pair": {
+      "level": "static",
+      "date": "2026-12-01",
+      "evidence": "catalog read from a copy of its archive with tests/catalog_offline.cpp: 43 rows, 37 for the map, the same digest as 26430625's",
+      "with": [
+        "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
+      ]
+    }
+  },
   "declared": {
     "symbols": 1691,
     "constants": 1680,

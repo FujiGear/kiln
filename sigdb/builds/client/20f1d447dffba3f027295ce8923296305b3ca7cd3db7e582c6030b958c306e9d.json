@@ -7,6 +7,16 @@
   "steam_build": 27063612,
   "verified": true,
   "note": "0.2.0-dev.32.6: static port from client 27054636 (complete: 1014/1014 symbols, 1484/1484 constants; ui.confirm and ui.entity_screens: 27 strategies cut from this build, same holes, displacements only); no client lab",
+  "qualified": {
+    "markers.map_pair": {
+      "level": "static",
+      "date": "2026-12-01",
+      "evidence": "client hotfix: catalog read from a copy of its archive with tests/catalog_offline.cpp: 43 rows, 37 for the map, the same digest",
+      "with": [
+        "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
+      ]
+    }
+  },
   "declared": {
     "symbols": 1691,
     "constants": 1680,

@@ -324,11 +324,13 @@ void hk_build(void* window) {
 }
 
 // ---- since 0.2.0-dev.32.3: a topic that closes the talk ends it at the pick ----
-// The client build the close path (DialogWindow, its NPC-layer call site and the game's leave after it, SayLine's copy of
-// the entry, the box's end-action read) was measured on: client 26430625. Matching signatures alone do not qualify
-// another build. tools/sigport/tests/test_npcdialog_close.py checks the same SHA.
-constexpr const char* kCloseMeasuredClient = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+// The close path (DialogWindow, its NPC-layer call site and the game's leave after it, SayLine's copy of the entry, the
+// box's end-action read) is measured per client build: matching signatures alone do not qualify a build. Its build
+// record says so ("qualified": "npcspeech.close", docs/kiln/sigport.md "Qualified on this build"; since
+// 0.2.0-dev.32.14, before a hash in this file): client 26430625 today. A new build is a record entry
+// (tools/sigport/build_record.py qualify), no code change. tools/sigport/tests/test_npcdialog_close.py checks the record.
 constexpr const char* kCloseRow = "npcspeech.close";
+constexpr const char* kCloseQualified = "qualified/npcspeech.close";
 uintptr_t g_window_at = 0, g_layer_ret = 0;
 npcspeech::CloseLayout g_clay;
 bool g_close_ok = false;                       // resolved, measured build, layout sane (resolve_close)
@@ -355,11 +357,9 @@ void resolve_close() {
         g_close_why = std::move(why);
     };
     if (!g_api->feature(S(kCloseRow))) return off(KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb feature npcspeech.close did not resolve on this game build");
-    KilnBuildInfo bi{};
-    bi.size = sizeof bi;
-    if (g_api->build_info(&bi) != KILN_OK || std::strcmp(bi.exe_sha256, kCloseMeasuredClient) != 0)
+    if (!g_api->feature(S(kCloseQualified)))
         return off(KILN_CAP_REASON_SYMBOL_MISSING,
-                   "a topic that closes the talk is measured on client build 26430625 only; this game is another build: the talk stays open");
+                   "a topic that closes the talk is measured per game build, and this build's record does not qualify npcspeech.close: the talk stays open");
     const bool ok = g_api->symbol(S("npcdialog/DialogWindow"), &g_window_at) == KILN_OK && g_window_at &&
                     g_api->symbol(S("npcdialog/NpcLayerWindowCall"), &g_layer_ret) == KILN_OK && g_layer_ret &&
                     g_api->symbol(S("npcdialog/SayLine"), &g_say_at) == KILN_OK && g_say_at && constant("npcdialog/win.entry", &v) &&

@@ -75,7 +75,12 @@ KilnResult KILN_CALL revoke_hooks(KilnOwner owner) {
     ++hook_retirements;record("presentation hooks retired");return KILN_OK;
 }
 void KILN_CALL revoke_owner(KilnOwner owner) {CHECK(owner==child&&hook_retirements==1);++owner_retirements;record("presentation owner retired");}
-bool KILN_CALL feature(KilnStr name) {return text(name)=="world.lifecycle"||text(name)=="qualified/ui.ammo.list"||text(name)=="qualified/ui.ammo.pick";}
+// the core's answers; qualified/tools.presentation: the build record of client 26430625 qualifies it (the repository's
+// records, caps_test), a build given on the command line has no record that does
+bool KILN_CALL feature(KilnStr name) {
+    return text(name)=="world.lifecycle"||text(name)=="qualified/ui.ammo.list"||text(name)=="qualified/ui.ammo.pick"||
+        (text(name)=="qualified/tools.presentation"&&std::strcmp(reported_sha,"5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77")==0);
+}
 KilnResult KILN_CALL constant(KilnStr name,int64_t* out) {
     const std::map<std::string,int64_t> values{{"ui/ammo.group_stride",expanded?0xa20:0x648},{"ui/ammo.group_selected",expanded?0xa00:0x628},
         {"ui/ammo.group_valid",expanded?0xa08:0x630},{"ui/ammo.group_active",expanded?0x46e0:0x2bf8}};

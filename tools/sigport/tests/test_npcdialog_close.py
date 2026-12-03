@@ -90,7 +90,9 @@ class CloseDefinitions(unittest.TestCase):
 
     def test_the_service_gates_on_the_measured_build_and_the_ui_tick(self):
         source = SERVICE.read_text()
-        self.assertIn(f'kCloseMeasuredClient = "{SHA}"', source)
+        # the measured builds are build record data (since 0.2.0-dev.32.14): no exe hash in the service
+        self.assertIn(f'kCloseQualified = "qualified/{FEATURE}"', source)
+        self.assertNotRegex(source, r'"[0-9a-f]{64}"')
         self.assertIn(f'kCloseRow = "{FEATURE}"', source)
         self.assertIn("subscribe_ui_tick", source)
         # the hooks go in from the UI tick only
@@ -100,6 +102,21 @@ class CloseDefinitions(unittest.TestCase):
         tick = source.index("void KILN_CALL on_ui_tick(")
         self.assertEqual(1, len(callers))
         self.assertTrue(tick < callers[0] < source.index("}", tick + 60) + 200)
+
+
+    def test_the_measured_build_s_record_qualifies_the_close(self):
+        # client 26430625's record qualifies npcspeech.close; every record that does says on what (level, evidence)
+        qualified = {}
+        for f in sorted((ROOT / "sigdb/builds/client").glob("*.json")):
+            entry = (json.loads(f.read_text()).get("qualified") or {}).get(FEATURE)
+            if entry is not None:
+                qualified[f.stem] = entry
+        self.assertIn(SHA, qualified)
+        for sha, entry in qualified.items():
+            self.assertIn(entry.get("level"), ("static", "lab", "seen"), sha)
+            self.assertTrue(entry.get("evidence"), sha)
+        for f in (ROOT / "sigdb/builds/server").glob("*.json"):
+            self.assertNotIn(FEATURE, json.loads(f.read_text()).get("qualified") or {}, f.name)
 
 
 class CloseOnTheClient(unittest.TestCase):
