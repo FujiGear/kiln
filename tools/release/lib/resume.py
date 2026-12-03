@@ -72,6 +72,7 @@ STAGES = (
     # schemas, the launcher's i18n and data, gate files, the cook tools; test_resume.py checks every embed is listed)
     ("cli", ("Cargo.toml", "Cargo.lock", "VERSION", "crates/**", "runner/kilnctl/**", "templates/**", "schema/**",
              "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "launcher/src/i18n/**", "launcher/src/data/**",
+             "launcher/unit/fixtures/partial-mode/**",
              "native/core/gates/**", "native/core/src/profile.h", "native/services/content/tests/**",
              "native/services/vfx/cook/**", "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/sfi/**",
              "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/modelcook/**", "tools/bootsnap/**")),
