@@ -570,7 +570,6 @@ native/plugins/compat/compat.h	offset	+4	1	not a game value: the Windows PE form
 native/plugins/compat/compat.h	offset	+6	1	not a game value: the Windows PE format Kiln parses, not a game value (PE/COFF header and export directory offsets; GV-0102)
 native/plugins/compat/module_image.h	offset	+0x3c	2	not a game value: the PE format / Wine marker (PE e_lfanew and the Wine DOS stub marker; GV-0103)
 native/plugins/compat/module_image.h	offset	+0x40	2	not a game value: the PE format / Wine marker (PE e_lfanew and the Wine DOS stub marker; GV-0103)
-native/plugins/dllmod/src/package.h	build	5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77	1	pending build record field (per-feature level / hold) instead of an exact-SHA list (dllmod: exact exe SHA-256 of the build it was measured on; write; GV-0104)
 native/plugins/dllmod/src/package.h	bytes	0x0d,0x17,0x07,0xab	1	pending sigdb pattern (move the byte check into the symbol's pattern) (dllmod: game function prologue bytes compared before hooking; write; GV-0105)
 native/plugins/dllmod/src/package.h	bytes	0x18,0x56,0x48,0x83	1	pending sigdb pattern (move the byte check into the symbol's pattern) (dllmod: game function prologue bytes compared before hooking; write; GV-0105)
 native/plugins/dllmod/src/package.h	bytes	0x40,0x56,0x48,0x83	1	pending sigdb pattern (move the byte check into the symbol's pattern) (dllmod: game function prologue bytes compared before hooking; write; GV-0105)
