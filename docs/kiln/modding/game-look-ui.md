@@ -529,9 +529,11 @@ Kiln's widgets, and the plain ImGui in your windows, work with the mouse, the ke
   windowing.
 - **Hints.** `KeyHint` and `HintBar` show the key caps of the keyboard after a key or mouse press and the controller's
   glyphs after a controller press, in the family the player set (Xbox on Automatic, for now).
-- **Back.** Esc and B close the topmost pop-up or drop an edit first (`Cancelled`). In Kiln's menu they go back one step
-  at a time: a confirmation, then the page's own layer, then up one level, then to the section list, and close the menu
-  last. Esc still closes a `Ui.Screen` of yours as before.
+- **Back.** Esc and B close the topmost pop-up or drop an edit first (`Cancelled`). In Kiln's menu they close one open
+  thing per press: a confirmation, then the page's own layer, then up one level, then the menu. Where the focus is never
+  counts: with nothing open the first press closes the menu (since 0.2.0-dev.32.14; it moved the focus to the section
+  list first before). Since 0.2.0-dev.32.14 an Esc or B that closed a `Combo`'s list is that press's only effect:
+  `KeyPressed` answers false for it that frame, claimed or not. Esc still closes a `Ui.Screen` of yours as before.
 - **Texts.** On a controller, use the letter board.
 
 ### The letter board
@@ -668,11 +670,12 @@ caption only shows while a mod has a section; without one the rail is the six se
   left; draw with the widget set above. `page` (`UiMenuPageContext`) has `ModId` (your mod) and `SectionId` (which of
   your sections this is), the page's area (`Content`, screen pixels), `Scale` and `U(units)`, the device (`Gamepad`,
   `NavVisible`), routes (`Route`, `Push`, `PopToRoot`: Back pops a pushed
-  route before it moves the focus to the rail), the focus memory (`Focused(key)` when a control has the focus,
+  route before it closes the menu), the focus memory (`Focused(key)` when a control has the focus,
   `WantsFocus(key)` / `WantsDefaultFocus()` to put it back), `HoldKeys()` while a text field or key capture of yours has the
   keyboard, `ModalUp` while a confirmation is over the page, `FirstShown`, and `Close()`. Choosing your section on the
   rail again goes back to its root route.
-- **Back, hints, badge.** `Back` is asked before the menu's own steps (true: your page used the press). `Hints` lists your
+- **Back, hints, badge.** `Back` is asked before the menu's own steps (true: your page used the press to close something
+  of its own that is open; never answer true only to move the focus, since with nothing open Back closes the menu). `Hints` lists your
   page's hints (Search, a page action with its key); the menu adds Sections before them and Choose and Back after them,
   and leaves out Previous / Next (its section keys). `Badge` is the small number at your row's end (0: none).
 - **Opening it.** `Ui.OpenMenuSection(modId)` opens the menu on your first section, `Ui.OpenMenuSection(modId, "map",

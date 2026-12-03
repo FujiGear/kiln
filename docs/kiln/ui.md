@@ -1584,9 +1584,9 @@ itself through `Kiln.Hooks` ([hooks.md](hooks.md)).
 pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mods**, **Settings**, **Keys**, **Server**,
 **Conflicts**; **Tools** under Developer; since 0.2.0-dev.32.4 **Commands** after Server while the game is in a world:
 [the command browser](#commands-the-command-browser-since-020-dev324)), the section's page, and a hint bar for the device
-used last. Q / E or LB / RB
-switch sections, Esc or B goes back one step at a time and closes the menu last, the world behind is blurred (the
-player's **Blur behind menus**). The player's guide: [kiln-menu.md](kiln-menu.md); how a mod shows there (its icon, its
+used last. Q / E or LB / RB switch sections, Esc or B closes one open thing per press (a question, a list, a sub-page)
+and with nothing open the menu itself, wherever the focus is (since 0.2.0-dev.32.14: the focus is never a step of its
+own), the world behind is blurred (the player's **Blur behind menus**). The player's guide: [kiln-menu.md](kiln-menu.md); how a mod shows there (its icon, its
 settings form, its keys, its menu entry as the Mods page's main action):
 [modding/game-look-ui.md](modding/game-look-ui.md#your-mod-in-kilns-menu). **Since 0.2.0-dev.32.3** a mod may add up to two
 sections of its own to the rail, under a **Mods** caption between Conflicts and Developer: `Ui.AddMenuSection(modId,
