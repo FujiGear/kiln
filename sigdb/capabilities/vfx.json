@@ -225,10 +225,31 @@
       ],
       "evidence": [
         "native/services/vfx/game.cpp:591",
-        "native/services/vfx/game.cpp:614-615"
+        "native/services/vfx/game.cpp:614-615",
+        "managed/services/Kiln.Vfx/VfxSlots.cs:9"
       ],
       "confidence": "guess",
-      "note": "VFX instances created and their start/update driven by Kiln"
+      "note": "VFX instances created and their start/update driven by Kiln; managed named body attachments resolve the receiving client's slot by name through kiln.types, with no numeric fallback",
+      "inputs": {
+        "enums": [
+          "keen::AttachmentSlot.Root",
+          "keen::AttachmentSlot.Head",
+          "keen::AttachmentSlot.Chest",
+          "keen::AttachmentSlot.Pelvis",
+          "keen::AttachmentSlot.FootL",
+          "keen::AttachmentSlot.FootR",
+          "keen::AttachmentSlot.FootRL",
+          "keen::AttachmentSlot.FootRR",
+          "keen::AttachmentSlot.HandR",
+          "keen::AttachmentSlot.HandL",
+          "keen::AttachmentSlot.KneeR",
+          "keen::AttachmentSlot.KneeL",
+          "keen::AttachmentSlot.ArmL",
+          "keen::AttachmentSlot.Block",
+          "keen::AttachmentSlot.HandPalmR",
+          "keen::AttachmentSlot.HandPalmL"
+        ]
+      }
     },
     "vfx.relay": {
       "kind": "managed-row",

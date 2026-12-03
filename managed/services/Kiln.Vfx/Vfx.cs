@@ -96,37 +96,37 @@ public readonly record struct VfxHandle(uint Value)
 public enum Slot : byte
 {
     /// <summary>The body's root. The default of <see cref="Vfx.PlayOn"/>.</summary>
-    Root = 0,
+    Root = 0, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The head.</summary>
-    Head = 1,
+    Head = 1, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The chest.</summary>
-    Chest = 2,
+    Chest = 2, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The pelvis.</summary>
-    Pelvis = 3,
+    Pelvis = 3, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The left foot.</summary>
-    FootL = 4,
+    FootL = 4, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The right foot.</summary>
-    FootR = 5,
+    FootR = 5, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The game's second left foot slot, the left one of the <c>FootRL</c> / <c>FootRR</c> pair.</summary>
-    FootRL = 6,
+    FootRL = 6, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The game's second right foot slot, the right one of the <c>FootRL</c> / <c>FootRR</c> pair.</summary>
-    FootRR = 7,
+    FootRR = 7, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The right hand.</summary>
-    HandR = 8,
+    HandR = 8, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The left hand.</summary>
-    HandL = 9,
+    HandL = 9, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The right knee.</summary>
-    KneeR = 10,
+    KneeR = 10, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The left knee.</summary>
-    KneeL = 11,
+    KneeL = 11, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The left arm. It has no right counterpart.</summary>
-    ArmL = 12,
+    ArmL = 12, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The game's <c>Block</c> slot (a joint of the player's skeleton).</summary>
-    Block = 13,
+    Block = 13, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The right palm.</summary>
-    HandPalmR = 14,
+    HandPalmR = 14, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>The left palm.</summary>
-    HandPalmL = 15,
+    HandPalmL = 15, // kiln-game-value: not a game value: stable Kiln slot id; VfxSlots maps by name before native play
     /// <summary>One of the game's 20 generic slots (<c>Generic00</c>). Which joint, if any, it is depends on the body.</summary>
     Generic00 = 16,
     /// <summary>One of the game's 20 generic slots (<c>Generic01</c>). Which joint, if any, it is depends on the body.</summary>
@@ -731,6 +731,12 @@ internal static unsafe class VfxCore
                 VfxLog.Warn("kiln.vfx is not available here (service off, or its signatures did not resolve on this game build): nothing plays");
             return VfxHandle.None;
         }
+        uint nativeSlot = 0;
+        if ((flags & VfxNative.On) != 0 && !VfxSlots.TryNative(slot, out nativeSlot, out var slotWhy))
+        {
+            VfxLog.Warn($"VFX attachment refused: {slotWhy}");
+            return VfxHandle.None;
+        }
         // Parameters go into the block the VFX starts with (kiln.vfx), so what it spawns at once has them. The play waits until they are all
         // queued: the update that starts it may run on another thread between Play and SetParam. A play that already waits for its GUID
         // (a name resolved at the next tick) is released later anyway.
@@ -742,7 +748,7 @@ internal static unsafe class VfxCore
             Position = new VfxNative.Vec3(at),
             Scale = scale,
             Entity = entity.Value,
-            Slot = (uint)slot,
+            Slot = nativeSlot,
             VerifyRadius = verifyRadius,
             LifetimeNs = lifetimeNs,
         };
