@@ -3,11 +3,12 @@
 // §2.2 "Layouts" and §2.6-2.7). The offsets that a game update is most likely to move are captured by sigdb
 // (repl/world.objects, repl/obj.stride, repl/obj.client_ctx, repl/obj.pred_ctx, repl/world.slot_mask, repl/world.tick,
 // repl/ctx.heap; net/gs.machines; world.storage; spawn/registry.template_map*), so they fail loudly at boot. The ones here
-// are the same on both exes, read in the lab against the live game and fixed per build of the structures they belong
-// to: they sit next to a captured offset of the same structure (a context, an object, the registry) and move with it.
+// not yet migrated retain their individual game_values.tsv backlog rows. The captured reader offsets below have no
+// historical fallback; a missing capture turns off only what reads it (captured_layout.h), before any game-memory access.
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include "captured_layout.h"
 
 namespace repl {
 
@@ -82,13 +83,13 @@ struct TemplateArgs {
 
 // ---- EntityWriter (§2.6) ----
 // bool EntityWriter(WriterOut* out, const WriterArgs* args); WriterArgs lives on the queue reader's stack.
-constexpr size_t kWriterWorld = 0x08;    // World*
-constexpr size_t kWriterEntry = 0x18;    // {u32 entity; u8 kind}*
-constexpr size_t kWriterCtx = 0x20;      // the (player, channel) context
+inline const int64_t& kWriterWorld = g_read_layout.writer_world;    // World*
+inline const int64_t& kWriterEntry = g_read_layout.writer_entry;    // {u32 entity; u8 kind}*
+inline const int64_t& kWriterCtx = g_read_layout.writer_ctx;      // the (player, channel) context
 constexpr size_t kWriterMaxSize = 0x30;  // u64 channel maximum (0 = none)
-constexpr size_t kWriterTick = 0x38;     // u32 server tick
-constexpr size_t kWriterSeq = 0x3c;      // u32 this message's seq
-constexpr size_t kWriterChannel = 0x41;  // u8 0 client, 1 prediction
+inline const int64_t& kWriterTick = g_read_layout.writer_tick;     // u32 server tick
+inline const int64_t& kWriterSeq = g_read_layout.writer_seq;      // u32 this message's seq
+// (+0x41 u8 the channel, 0 client, 1 prediction: Kiln does not read it)
 struct WriterOut {
     uintptr_t record;
     uint8_t* state;
@@ -97,8 +98,8 @@ struct WriterOut {
 
 // ---- a replication context (one per machine and channel; the object's +repl/obj.client_ctx / +repl/obj.pred_ctx) ----
 constexpr uintptr_t kCtxHandshakeAcked = 0x1;   // u8: the type-2 handshake was acknowledged
-constexpr uintptr_t kCtxStateMap = 0x858;       // engine map u32 entity -> PerPlayerState*
-constexpr uintptr_t kCtxUnchanged = 0x8db78;    // u64: writer skips because nothing changed
+inline const int64_t& kCtxStateMap = g_map_layout.ctx_state_map;       // engine map u32 entity -> PerPlayerState* (g_map_ok)
+inline const int64_t& kCtxUnchanged = g_read_layout.ctx_unchanged;    // u64: writer skips because nothing changed
 constexpr uintptr_t kCtxNewList = 0x8dba0;      // newly relevant entities, 0x14 bytes each {u32 entity; ...; +0x10 u8 opts}
 constexpr uintptr_t kCtxNewCount = 0x92ba0;     // u16 count of that list
 constexpr uint32_t kCtxNewEntry = 0x14;
@@ -132,8 +133,12 @@ constexpr uintptr_t kDescUsage = 0xb0;         // u8: & 7 client channel, & 0x38
 constexpr uintptr_t kCodecStride = 0x28;
 constexpr uint32_t kMaxComponents = 640;
 
-// ---- the engine's open-addressing hash map ----
-constexpr uintptr_t kMapBits = 0x08, kMapCap = 0x10, kMapKeys = 0x28, kMapValues = 0x40, kMapCount = 0x54;
+// ---- the engine's open-addressing hash map (g_map_ok) ----
+inline const int64_t& kMapBits = g_map_layout.bits;
+inline const int64_t& kMapCap = g_map_layout.cap;
+inline const int64_t& kMapKeys = g_map_layout.keys;
+inline const int64_t& kMapValues = g_map_layout.values;
+inline const int64_t& kMapCount = g_map_layout.count;
 
 // The engine's u32 key hash (docs/re/spawn.md; net and spawn read the same maps).
 inline uint64_t map_slot(uint32_t key, uint64_t cap) {
@@ -145,8 +150,8 @@ inline uint64_t map_slot(uint32_t key, uint64_t cap) {
 // ---- a state blob {u16 size, u16 count, u32 tick, list 1, whole set, data} and its index (StateIndex) ----
 constexpr size_t kStateHeader = 8;
 constexpr size_t kIndexBytes = 0x7d0;       // the caller's buffer, zeroed before each call
-constexpr size_t kIndexOffsets = 0x280;     // u16 per component index: data at state + 8 + offset
-constexpr size_t kIndexWholeSet = 0x780;    // 640-bit mask of the entity's whole component set
+inline const int64_t& kIndexOffsets = g_index_layout.offsets;     // u16 per component index: data at state + 8 + offset
+inline const int64_t& kIndexWholeSet = g_index_layout.whole_set;    // 640-bit mask of the entity's whole component set
 
 // ---- entity message header (§2.3) ----
 enum : uint32_t { kKindFrame = 0, kKindCreate = 2, kKindUpdate = 3, kKindDestroyList = 4 };

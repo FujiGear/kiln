@@ -2,6 +2,7 @@
 // 16f S3: authored roster bodies through the real compiler and the real per-mod publisher (synthetic resources, a
 // synthetic Fisher chassis), and the admission of a mod's local body cache (bodyadmit.cpp) on in-memory mod files.
 #define main memory_regression_main
+#include "quest_layout_fixture.h"
 #include "bootpack_memory_test.cpp"
 #undef main
 
@@ -617,6 +618,7 @@ void motion_closure_units() {
 }  // namespace
 
 int main() {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them
     layout_check();
     motion_closure_units();
     lowered_clone_is_published_under_its_mod();

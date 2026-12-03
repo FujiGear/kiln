@@ -52,6 +52,7 @@ internal sealed class ProgramBuilder(string key)
     private readonly HashSet<uint> _queries = new();
     private readonly Dictionary<string, int> _named = new();
     private readonly List<LateRef> _late = new();
+    private readonly List<(LateRef Ref, Slot Slot)> _slots = new();
     private List<uint> _cur = null!;
     private int _sites;
 
@@ -110,8 +111,19 @@ internal sealed class ProgramBuilder(string key)
         return v;
     }
 
+    /// <summary>An attachment slot resolved on the build that will run this program, not from the public Slot id.</summary>
+    public int VSlot(string name, Slot slot, string block, string path)
+    {
+        // Like VLate, the authored name belongs in the program identity even before its number is known.
+        var full = $"{name}:{slot}";
+        if (_named.TryGetValue(full, out var have)) return have;
+        var v = V(full, ImpactType.Slot);
+        _slots.Add((new LateRef(v, VfxSlots.Type, slot.ToString(), block, path), slot));
+        return v;
+    }
+
     /// <summary>The program waits for values from the running game.</summary>
-    public bool IsLate => _late.Count > 0;
+    public bool IsLate => _late.Count > 0 || _slots.Count > 0;
 
     /// <summary>The final blob, with the values only the running game knows. Null: <paramref name="failed"/> has no value.</summary>
     public byte[]? Finish(Guid guid, Func<LateRef, Guid?> resolve, out LateRef? failed)
@@ -127,6 +139,15 @@ internal sealed class ProgramBuilder(string key)
             var off = _vars[r.Var].Offset;
             var bytes = value.ToByteArray();
             for (var i = 0; i < 16; i++) _data[off + i] = bytes[i];
+        }
+        foreach (var (r, slot) in _slots)
+        {
+            if (!VfxSlots.TryNative(slot, out var value, out _))
+            {
+                failed = r;
+                return null;
+            }
+            _data[_vars[r.Var].Offset] = (byte)value;
         }
         return Layout(guid);
     }

@@ -538,6 +538,120 @@ if (Capabilities.Is("hooks.typed") && Capabilities.Is(GetItemVolume.Capability))
   across leaving and rejoining a world; and no lab row had a player, so the effect of a changed GetItemVolume on a real
   fuel transfer has not been seen.
 
+## Entry detours land where a function starts (since 0.2.0-dev.32.15)
+
+A raw link, `detour2`, a v1 `detour` and a typed link replace a function's first bytes and call your handler with the
+function's arguments, so their address has to be where a function starts. On a new game build a definition can resolve
+to the wrong place (a pattern that still matches, an offset that moved); the hook would then sit in the middle of other
+code. Kiln checks the address against the exe's exception table (`.pdata`) before it writes anything:
+
+- **Who is asked.** Every raw, structured (`detour2`), v1 (`detour`) and typed (`detour_typed`,
+  `detour_typed_checked`, managed typed hooks) link whose address is in the game exe, from Kiln's services and every mod
+  alike. Mid links (`mid`, `mid2`, `mid2_checked`) are not asked this: they may land anywhere (their own check is the
+  [site contract](#mid-link-site-contracts-since-020-dev3215)). Links inside a module opened with `open_module` are not
+  asked either: the rule is the exe's.
+- **What counts as a function start.** The begin of an exception-table entry that is a function's first part, or a
+  leaf function (one with no entry: no stack frame, no calls to unwind), which sits between entries on a 16-byte
+  boundary, behind `int3` padding or a `ret`, or right where the entry before it ends. An address inside a function, at
+  a later (chained) part of one, or between functions anywhere else is no function start. The bytes before the address
+  are read from the exe file, so another engine's hook there does not change the answer. An exe with no exception
+  table fails closed: nothing in it is a function start. The leaf case is a byte test: inside a function with an entry
+  nothing passes, but inside a leaf function a 16-byte boundary right behind a byte `0xCC` or `0xC3` (the end of
+  another instruction, or a branch target behind a `ret`) passes too. A definition that drifted would have to land on
+  exactly such a place to slip through.
+- **A sigdb symbol that is no function start is refused**, whoever asks (a mod that detours a place one of Kiln's or
+  a fragment's definitions names gets the same answer as Kiln's own services). The call returns `KILN_ERR_UNAVAILABLE` and writes nothing
+  (no jump, no stub, no link); `typed_refusal` gives the reason to a typed link's caller. kiln.log has one line per
+  address: `hooks: raw hook "<label>" by <owner> on rva 0x... refused, nothing written: <symbol>: rva 0x... is 0x..
+  bytes into the function at rva 0x..., not where a function starts (the exe's exception table); Kiln does not detour
+  it there on this game build`. The features of the refused link's own definitions that need a symbol at that address
+  are then held for the rest of the session, with one line each: `hold: feature <name> is off for this session:
+  <reason>`. For a link of Kiln's own (the core or one of Kiln's services) that is Kiln's features and `sig/<symbol>`;
+  for a mod's link, the features and `sig/<symbol>` rows of the fragments that mod loaded (`Symbols.LoadShipped`,
+  `load_symbols`). A mod's link never holds Kiln's features (a mod may aim at a place Kiln uses another way, a mid
+  site), and Kiln's link never holds a mod's. A held feature reads off everywhere
+  (`sigdb::feature()`, `KilnApi.feature()`, `Capabilities.Is`), its capability row is `unavailable` for `policy` with
+  `game test pending: <reason> (held on this game build)`, and `Capability.IsHeld` is true, exactly as for a hold in
+  the build record ([../sigport.md](../sigport.md#session-holds-since-020-dev3215)). The game runs as it is; the
+  feature just turns off.
+- **Any other address is the caller's.** An address no sigdb symbol names (a mod's own pattern, an offset it computed)
+  is written as asked, with one info line per address when it is no function start: `hooks: an entry detour on a place
+  no sigdb symbol names: <where>; written as asked`. Kiln does not decide where a mod may hook; it only keeps its own
+  definitions honest.
+- **The check runs once the definitions are resolved**, before any service, mod or tick hook installs, so every entry
+  link Kiln's services and the mods make from then on is checked. Links an [early plugin](#early-plugins) placed
+  before that are not asked (there are no definitions yet); a later link on the same address is.
+
+On every build with a record today (clients 26430625, 27054636, 27063612, 27093864; servers 26430253, 27054986,
+27094742) every symbol Kiln and its bundled fragments detour at the entry is a function start, so nothing is refused
+or held there. The rule is for the next game update: a definition that resolves to the middle of a function turns its
+feature off instead of corrupting the game's code.
+
+## Mid-link site contracts (since 0.2.0-dev.32.15)
+
+A mid link runs inside a function and works on what the game's code keeps there: a register, the flags, a stack slot.
+A game update can leave a pattern matching while those move (client 27054636 kept the input message's step in `r12d`
+where Kiln's link read `r14d`; frame slots moved on later builds), and the handler then reads or writes the wrong value.
+So a sigdb symbol a mid link uses can carry a **site contract**: the operands the handler reads and writes at the site,
+each with the instruction texts the known game builds have around it. The format is in
+[../sigport.md](../sigport.md#site-contracts-of-mid-links-since-020-dev3215).
+
+- **What is measured.** From the start of the site's exception-table entry, Kiln decodes the function in code order up
+  to the site, from the same bytes the patterns matched (the exe file's, so another engine's hook does not change
+  it). When the compiler split the function into parts that follow one another (chained entries without a gap, as
+  shrink-wrapping makes them), the walk starts at the first of those parts, so what the earlier parts set is seen. For
+  an operand the handler reads, the text is the last instruction before the site that sets it (`entry` when none does);
+  one in a straight run of code that ends in a `ret`, an `int3`/`ud2`, or a jump past the site or back to a shared
+  epilogue (an epilogue's `pop rdi`, a branch that sets the register and leaves) does not count, since it cannot reach
+  the site. For one it writes, the
+  first instruction after the site that uses it (`use: ...`) or overwrites it (`kill: ...`). The contract accepts a
+  list of texts per operand; a `?` in an accepted text stands for one number (`mov rdi, qword [rcx+?]`), so offsets may
+  move while the instruction, its registers and sizes may not. It is a fingerprint of the code's shape in code order,
+  not a data-flow proof: a branch can reach the site from code the walk did not see.
+- **The live-code fallback.** Only when sigdb could not use the exe file and scans the
+  [live code](../sigport.md#which-bytes-the-core-matches-the-exe-file-not-the-live-code) does the pass read the live
+  code too; another module's hook inside the walked code can then change a text and hold a feature. The reason says
+  so and names the hook the walk met: `...; this start reads the game's live code (<why>), and another module hooked
+  that code at rva 0x... (jmp to <module>+0x...): that hook, not the game build, may be what the contract sees` (without
+  such a jump: `... so a hook or patch another module made there, not the game build, may be what the contract
+  sees`).
+- **When it is checked.** Once, when the definitions resolve. A contract that does not hold (a text it does not
+  accept), cannot be decided (the code there cannot be followed) or is malformed holds, for the session, the features
+  of the same definitions that name a symbol at that address, with `sig/<symbol>` rows alike, exactly as a refused
+  entry detour does ([Entry detours](#entry-detours-land-where-a-function-starts-since-020-dev3215)): Kiln's contracts
+  hold Kiln's features, a fragment's contract that fragment's. kiln.log has ``hooks: <symbol>: the mid-link site
+  contract does not hold on this game build (mismatch): r14 (read by the link): the code before the site sets it with
+  `<text>`, the contract accepts `<text>`; mid links there are refused and the features that need it held``, then one
+  `hold: feature <name> is off for this session: ...` line per feature, and `hooks: N/M mid-link site contracts hold on this game
+  build`. The symbol itself still resolves. A stack slot named by a constant that did not resolve is left out of the
+  check (the text ends `not checked: <slot> (a constant did not resolve)`); it holds nothing by itself.
+- **Before a mid link.** kiln.hooks asks before it writes a `mid`, `mid2` or `mid2_checked` link in the exe. When a
+  contract of the link owner's definitions at that address does not hold, the link is refused with
+  `KILN_ERR_UNAVAILABLE` and nothing is written: `hooks: mid hook "<label>" by <owner> on rva 0x... refused, nothing
+  written: <symbol>: the mid-link site contract does not hold on this game build: <why>`. Kiln's links (the core and
+  Kiln's services) are decided by Kiln's contracts, a mod's by the fragments it loaded: a mod's mid link on a place
+  where one of Kiln's contracts fails is written as asked, and Kiln's link is never refused by a mod's contract. An
+  address with no contract of the owner's is written as asked.
+- **Which sites have one.** 135 of the symbols Kiln's own services place mid links on (client input and crosshair,
+  the UI value sources, combat, items, rules, network and replication, content, creatures, players, quests, decisions,
+  tools, camera, gameplay), in `sigdb/symbols/server.d/sites-<service>.json` (shared by the client) and
+  `client.d/sites-<service>-client.json` (client-only symbols). Not yet covered: links whose register or slot a
+  captured layout picks per build (`combat/DamageRaw`, `DamageHit`, `DamageTarget`, `net/SyncReturn`, the tooltip
+  probes `ui/DetailStatsModel` and `ui/DetailHeaderModel`; a contract names fixed operands), links that only move
+  `rip` or note that the site ran, handlers that read registers through helper functions (`items/PideSpawn`), the
+  creatures diagnostics link (`creatures/BehaviorUpdate`), the places Kiln's ShroudForge interpreter hooks for
+  ShroudForge mods, and mods' own mid links. A mod's fragment may carry contracts for its own symbols the same way (a
+  `"sites"` section or `"site"` in a symbol's entry).
+
+On every build with a record today (clients 26430625, 27054636, 27063612, 27093864; servers 26430253, 27054986,
+27094742) every contract holds, so none holds a feature. `ui/GemForgeSelectResolve` names the selected view by
+its captured slot (`ui/gemforge.selectedView`: `rbp-0x20` on client 26430625, `rbp-0x10` since 27054636). Where the
+register a handler reads differs by build, the contract measures what every build shares and lists the rest under
+`pins`, which the patterns keep literal: `ui/GemForgeAffordSlot` and `ui/GemForgeAffordUpgrade` (client 26430625 sums
+the price inline in `r10d`/`esi`; since 27054636 the price test reads the return value of a call in `eax`) measure `r13`,
+and `respec/client.HeaderCountRet` measures `eax` only (its row base is the register `respec/client.header.modrm` captures
+per build). `tools/sigport/sigdb_check.py --fptool` checks the contracts on an exe the way the core does.
+
 ## Threads
 
 - A handler runs on whatever thread the game calls the target on.
@@ -627,6 +741,11 @@ are not counted per call. Structured and mid dispatches are counted by each thre
   (built from `native/core/tests/hooks_module_dll.cpp`): refused before it is opened, not found when not loaded, Kiln's
   own names refused, pinned (FreeLibrary no longer unloads it), headers and data refused, mid, v1 mid, raw and
   structured links inside it, module+offset in kiln.log and the map, `module_scan`, typed links, `read_original` and `code_state` refused there.
+  The entry-check test (after the foreign-module test) gives the registry a check that refuses one function: raw,
+  structured and v1 links there return `KILN_ERR_UNAVAILABLE` with the reason, the function's bytes, the stub arena and
+  the chain are unchanged, kiln.log has one line, the function still runs; a mid link there is not asked and runs; an
+  allowed raw link is asked once and runs; a raw link in `hooks-v2-module.dll` is not asked; with the check removed the
+  refused link installs.
 - `native/core/tests/test-hooks-modules.sh` (host): the executable sections `open_module` reads from a module's PE
   headers, and which names are Kiln's own modules.
 - `native/core/tests/test-hooks-typed.sh` (Wine, no game): the typed link kind (the T3 set of sret, f64, eight stack
@@ -634,6 +753,8 @@ are not counted per call. Structured and mid dispatches are counted by each thre
   24- and a 128-byte struct return restored whole after a faulting handler, eight callers while a ninth installs and
   revokes) and `detour_typed_checked` (a thread parked inside the bytes: refused with `KILN_HOOKS_ERR_UNCHECKED`,
   nothing written; with the thread gone it installs; a second link writes no patch). The same time limit applies.
+  A typed link and a checked typed link that the entry check refuses return `KILN_ERR_UNAVAILABLE`, write nothing, and
+  `typed_refusal` gives the check's reason.
 - `native/core/tests/test-hooks-code.sh asan` and `... tsan` (host): the registry behind `code_state` with fake file and live
   readers: ranges and refusals (one byte over the 64 KiB limit refused before any read or allocation of that size),
   relocated bytes, patches over patches and over another module's bytes, unreadable and changing pages, two ranges
@@ -653,7 +774,13 @@ are not counted per call. Structured and mid dispatches are counted by each thre
   one wins each time) and installs, patches and writes hammering protected functions while their bytes are compared.
 - `native/core/tests/test-hooks-checked-patch.sh`, `test-hooks-thread-stop.sh`, `test-hooks-typed-result.sh`,
   `test-hooks-fingerprint.sh` (host): the checked patch policy and the typed result code, the thread-stop loop, the
-  complete-result snapshot, the fingerprint pass and the compiled-against-loaded descriptor comparison.
+  complete-result snapshot, the fingerprint pass and the compiled-against-loaded descriptor comparison;
+  `test-hooks-fingerprint.sh` also classifies addresses by an exception table (first parts, chained and indirect
+  parts, inside, leaf functions behind `int3`, `ret` or an entry's end, off a 16-byte boundary, no table).
+- `native/core/tests/test-sigdisk.sh` (host): sigdb's side of the rule on a test image with an exception table
+  (function starts, the reason texts, session holds of core and fragment features, the report's `held`) and the
+  strategy-agreement rule ([../sigport.md](../sigport.md)); `test-caps.sh`: a session-held feature's capability row
+  and boot.cpp's wiring of the check.
 - `native/spikes/hookchain/run.sh`: how safetyhook chains with another engine's jump.
 - `native/spikes/hooksv2/foreign_stub.cpp` builds `foreign-stub.dll`, a stand-in for another engine for lab servers:
   chain it from `kiln/chain.ini` and give it `foreign-stub.ini` (`before=<rva,...>` hooks at load, before Kiln looks;

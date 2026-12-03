@@ -20,5 +20,8 @@ struct PluginRecord {
 };
 const std::vector<PluginRecord>& plugin_records();
 std::vector<std::string> published_services();  // "<name>@<version>" of services DLLs published at run time
+// An owner the loader made for a kiln/services DLL of this very build (Kiln's own service, internal access granted).
+// Any thread.
+bool service_owner(KilnOwner owner);
 
 }  // namespace kiln

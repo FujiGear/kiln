@@ -3,6 +3,7 @@
 // list and which names the program takes, one write over a fake component store (every status), the check one step
 // later, the queue (order, cancel, owners, limits, world identity, the watch over waiting requests' entities), the
 // delivery, the watchdog, the catalog, and the boundaries tests/parity.json shares with Kiln.TestKit's fake world.
+#include "transform_fixture.h"
 #include "../boot_programs.h"
 #include "../transform_layout.h"
 #include "../write_queue.h"
@@ -1637,6 +1638,7 @@ void gen0_burst_beside_the_gate() {
 }
 
 int main(int argc, char** argv) {
+    transform_fixture();
     const char* fixture = argc > 1 ? argv[1] : "parity.json";
     std::ifstream in(fixture);
     if (!in) {

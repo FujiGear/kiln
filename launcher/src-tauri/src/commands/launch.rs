@@ -14,6 +14,9 @@ use tauri::AppHandle;
 #[serde(rename_all = "camelCase")]
 pub struct BootState {
     pub boot: Option<kiln_manage::state::BootJson>,
+    /// Current run only; absent for older runtimes or unreadable/mismatched files (since 0.2.0-dev.32.15).
+    #[serde(default)]
+    pub capabilities: Option<kiln_manage::state::CapabilitiesJson>,
     pub stopped_start: Option<kiln_manage::stopped_start::StoppedStart>,
     pub mods: Option<kiln_manage::state::ModsJson>,
     pub native: Option<kiln_manage::state::NativeJson>,
@@ -504,7 +507,8 @@ pub async fn launch_state(game_id: String) -> Result<BootState, Error> {
         let failed = kiln_manage::start_failures::last_start(&g, boot.as_ref(), mods.as_ref(), native.as_ref(), library.as_deref());
         observe_stop(&g, kiln_manage::proc::find_game(&g).ok().flatten().map(|p| p.pid));
         let stopped_start = STOPS.lock().unwrap_or_else(|e| e.into_inner()).get(&game_id).and_then(|s| s.result.clone());
-        Ok(BootState { boot, mods, native, stale, log, stopped_start, failed })
+        let capabilities = boot.as_ref().filter(|_| !stale).and_then(|b| kiln_manage::state::read_capabilities_for(&g.path, b));
+        Ok(BootState { boot, capabilities, mods, native, stale, log, stopped_start, failed })
     })
     .await
 }

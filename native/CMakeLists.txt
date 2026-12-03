@@ -97,6 +97,7 @@ add_library(kiln-core SHARED
     core/src/guard.cpp
     core/src/image.cpp
     core/src/log.cpp
+    core/src/packs.cpp
     core/src/registry.cpp
     core/src/save_backup.cpp
     core/src/sigdb.cpp
