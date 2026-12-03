@@ -161,7 +161,7 @@ public sealed class EntityScreenTests : IDisposable
     [Fact]
     public void AbiLayoutsMatchTheNativeHeader()
     {
-        Assert.Equal((208, 224, 48), (Unsafe.SizeOf<UiEntityScreens.NativeStatus>(), Unsafe.SizeOf<UiEntityScreens.Result>(),
+        Assert.Equal((208, 224, 88), (Unsafe.SizeOf<UiEntityScreens.NativeStatus>(), Unsafe.SizeOf<UiEntityScreens.Result>(),
             Unsafe.SizeOf<UiEntityScreens.Table>()));
         Assert.Equal((32, 40, 32), (Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.Link)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.Answer)).ToInt32(), UiEntityScreens.V1Size));

@@ -435,6 +435,7 @@ internal static unsafe class UiEngine
         UiInventoryScreens.RemoveOwnedBy(mod);
         UiConfirm.RemoveOwnedBy(mod);  // its questions come off the game's screen, their tasks canceled
         UiEntityScreens.RemoveOwnedBy(mod);  // its requests cancelled, their tasks canceled
+        UiEntityNav.RemoveOwnedBy(mod);  // its navigation session ends: the game's own bar is back at the next UI frame
         GameHintsRuntime.RemoveOwnedBy(mod);  // its entries leave the game's key-hint bar on the next UI frame
         GameCompassRuntime.RemoveOwnedBy(mod);  // its marks leave the game's compass
         KeyBindings.RemoveOwnedBy(mod);

@@ -95,3 +95,45 @@ static Kiln.RenderTextureStats.operator ==(Kiln.RenderTextureStats left, Kiln.Re
 ~override Kiln.RenderCaptureArea.ToString() -> string
 ~override Kiln.RenderTextureStats.Equals(object obj) -> bool
 ~override Kiln.RenderTextureStats.ToString() -> string
+const Kiln.Ui.EntityScreenNavCapability = "ui.entity_screens.nav" -> string!
+Kiln.EntityScreenNavEnd
+Kiln.EntityScreenNavEnd.ByMod = 4 -> Kiln.EntityScreenNavEnd
+Kiln.EntityScreenNavEnd.Closed = 1 -> Kiln.EntityScreenNavEnd
+Kiln.EntityScreenNavEnd.Failed = 6 -> Kiln.EntityScreenNavEnd
+Kiln.EntityScreenNavEnd.None = 0 -> Kiln.EntityScreenNavEnd
+Kiln.EntityScreenNavEnd.NotShown = 2 -> Kiln.EntityScreenNavEnd
+Kiln.EntityScreenNavEnd.Unavailable = 5 -> Kiln.EntityScreenNavEnd
+Kiln.EntityScreenNavEnd.WorldChanged = 3 -> Kiln.EntityScreenNavEnd
+Kiln.EntityScreenNavEntry
+Kiln.EntityScreenNavEntry.DisplayName.get -> string!
+Kiln.EntityScreenNavEntry.EntityScreenNavEntry(Kiln.UiText! label) -> void
+Kiln.EntityScreenNavEntry.Label.get -> Kiln.UiText!
+Kiln.EntityScreenSession
+Kiln.EntityScreenSession.DisplayName.get -> string!
+Kiln.EntityScreenSession.Dispose() -> void
+Kiln.EntityScreenSession.End() -> void
+Kiln.EntityScreenSession.EndMessage.get -> string!
+Kiln.EntityScreenSession.EndReason.get -> Kiln.EntityScreenNavEnd
+Kiln.EntityScreenSession.Ended -> System.Action<Kiln.EntityScreenSession!>?
+Kiln.EntityScreenSession.Entries.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityScreenNavEntry!>!
+Kiln.EntityScreenSession.IsOpen.get -> bool
+Kiln.EntityScreenSession.IsShown.get -> bool
+Kiln.EntityScreenSession.Screen.get -> Kiln.EntityScreenKind
+Kiln.EntityScreenSession.Selected.get -> int
+Kiln.EntityScreenSession.SelectionChanged -> System.Action<Kiln.EntityScreenSession!>?
+Kiln.EntityScreenSession.SetEntries(System.Collections.Generic.IReadOnlyList<Kiln.EntityScreenNavEntry!>! entries, int selected = 0) -> void
+Kiln.EntityScreenSession.Shown -> System.Action<Kiln.EntityScreenSession!>?
+Kiln.EntityScreenSession.SwitchTo(Kiln.EntityId target, Kiln.EntityScreenKind screen, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.EntityScreenOpenResult!>!
+Kiln.EntityScreenSession.Target.get -> Kiln.EntityId
+Kiln.EntityScreenSessionResult
+Kiln.EntityScreenSessionResult.DisplayName.get -> string!
+Kiln.EntityScreenSessionResult.Ok.get -> bool
+Kiln.EntityScreenSessionResult.Open.get -> Kiln.EntityScreenOpenResult!
+Kiln.EntityScreenSessionResult.Reason.get -> string?
+Kiln.EntityScreenSessionResult.Session.get -> Kiln.EntityScreenSession?
+override Kiln.EntityScreenNavEntry.ToString() -> string!
+override Kiln.EntityScreenSession.ToString() -> string!
+override Kiln.EntityScreenSessionResult.ToString() -> string!
+static Kiln.Ui.EntityScreenNavAvailable.get -> bool
+static Kiln.Ui.EntityScreenNavUnavailableReason.get -> string!
+static Kiln.Ui.OpenEntityScreenSession(Kiln.EntityId target, Kiln.EntityScreenKind screen, System.Collections.Generic.IReadOnlyList<Kiln.EntityScreenNavEntry!>! entries, int selected = 0, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.EntityScreenSessionResult!>!

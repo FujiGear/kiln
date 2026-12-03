@@ -7,7 +7,8 @@
 // turns that into a Task<EntityScreenOpenResult> completed from there: through Client.Post in a world (before the client
 // world's next step), through Kiln.Ui's UI dispatcher (after the next UI frame) out of one. Same completion and ownership
 // rules as Ui.Confirm after its review (d1a246f5): an arrived native result wins over the token, unload during the native
-// request still closes it, a task stays owned until its completion actually runs.
+// request still closes it, a task stays owned until its completion actually runs. v3 (0.2.0-dev.32.17, kiln#181): a
+// navigation session's switch is the same request through nav_switch (UiEntityNav.cs).
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -72,7 +73,9 @@ public enum EntityScreenRefusal
     /// <summary>The game was asked, but no later HUD update came during the wait to see the screen.</summary>
     NotSeen = 8,
 
-    /// <summary>16 requests are open already (every mod together): try again when one ended.</summary>
+    /// <summary>16 requests are open already (every mod together): try again when one ended. For
+    /// <see cref="Ui.OpenEntityScreenSession"/> also: another navigation session is open (one for the whole client), or
+    /// Kiln's text budget for the mod is spent.</summary>
     Busy = 9,
 
     /// <summary>The entity's inventory (or the player's) is not in this client's world: the game closed the screen.
@@ -255,8 +258,17 @@ internal static unsafe class UiEntityScreens
         // v2 (0.2.0-dev.32.3): the link to the server and its answers (read only when Header.Size covers them)
         public delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<ulong, uint, uint, void*, uint>, void*, int> Link;
         public delegate* unmanaged[Cdecl]<ulong, uint, byte*, int> Answer;
+        // v3 (0.2.0-dev.32.17, kiln#181): navigation sessions (UiEntityNav.cs; read only when Header.Size covers them)
+        public delegate* unmanaged[Cdecl]<UiEntityNav.NativeStatus*, int> NavStatus;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, UiEntityNav.NativeNav*,
+            delegate* unmanaged[Cdecl]<UiEntityNav.NativeEvent*, void*, void>, void*, ulong*, int> NavBegin;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, UiEntityNav.NativeNav*, int> NavSet;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, uint, uint, delegate* unmanaged[Cdecl]<Result*, void*, void>, void*,
+            ulong*, int> NavSwitch;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, int> NavEnd;
     }
     internal static readonly int V1Size = (int)Marshal.OffsetOf<Table>(nameof(Table.Link));
+    internal static readonly int V2Size = (int)Marshal.OffsetOf<Table>(nameof(Table.NavStatus));
 
     private static Lazy<nint> _address = new(Find);
     private static nint Find()
@@ -281,8 +293,19 @@ internal static unsafe class UiEntityScreens
         get
         {
             var t = T;
-            return t != null && t->Header.Version >= 2 && t->Header.Size >= sizeof(Table) && t->Link != null &&
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= V2Size && t->Link != null &&
                 t->Answer != null ? t : null;
+        }
+    }
+
+    /// <summary>The table with its v3 members (navigation sessions: a kiln-core of 0.2.0-dev.32.17 or newer), else null.</summary>
+    internal static Table* T3
+    {
+        get
+        {
+            var t = T2;
+            return t != null && t->Header.Version >= 3 && t->Header.Size >= sizeof(Table) && t->NavStatus != null &&
+                t->NavBegin != null && t->NavSet != null && t->NavSwitch != null && t->NavEnd != null ? t : null;
         }
     }
 
@@ -344,15 +367,22 @@ internal static unsafe class UiEntityScreens
     internal static Action<Action> PostToClient = static work => Client.Post(work);
     internal static Action<Action> PostToUi = static work => UiKeyDispatch.Post(work, release: true);
 
-    internal static Task<EntityScreenOpenResult> Start(EntityId target, EntityScreenKind screen, CancellationToken ct)
+    internal static Task<EntityScreenOpenResult> Start(EntityId target, EntityScreenKind screen, CancellationToken ct) =>
+        Start(target, screen, ct, UiModCalls.Caller, 0);
+
+    /// <summary>A request; with <paramref name="nav"/> (a navigation session's native id, v3) the session's switch:
+    /// kiln-core moves the session to the screen when it asks the game (nav_switch).</summary>
+    internal static Task<EntityScreenOpenResult> Start(EntityId target, EntityScreenKind screen, CancellationToken ct,
+        ModContext? mod, ulong nav)
     {
         if (target.IsNone) throw new ArgumentException("target is EntityId.None: name an entity of this client's world", nameof(target));
         if (!Enum.IsDefined(screen)) throw new ArgumentOutOfRangeException(nameof(screen), screen, "not an EntityScreenKind");
         if (ct.IsCancellationRequested) return Task.FromCanceled<EntityScreenOpenResult>(ct);
-        var mod = UiModCalls.Caller;
         UiModCalls.RequireAlive(mod);
-        var t = T;
-        if (t == null) throw new KilnUnavailableException(Ui.EntityScreensCapability, NoService);
+        var t = nav != 0 ? T3 : T;
+        if (t == null)
+            throw nav != 0 ? new KilnUnavailableException(Ui.EntityScreenNavCapability, UiEntityNav.NoService)
+                : new KilnUnavailableException(Ui.EntityScreensCapability, NoService);
         UiModCalls.Watch(mod);  // unload cancels its requests (UiEngine.Retire -> RemoveOwnedBy)
         var owner = UiValueBridge.OwnerOf(mod);
         var key = Interlocked.Increment(ref _next);
@@ -366,7 +396,8 @@ internal static unsafe class UiEntityScreens
         int rc;
         try
         {
-            rc = t->Request(owner, target.Value, (uint)screen, &OnDone, (void*)key, &id);
+            rc = nav != 0 ? t->NavSwitch(owner, nav, target.Value, (uint)screen, &OnDone, (void*)key, &id)
+                : t->Request(owner, target.Value, (uint)screen, &OnDone, (void*)key, &id);
         }
         catch
         {
@@ -382,11 +413,16 @@ internal static unsafe class UiEntityScreens
                     return Task.FromResult(new EntityScreenOpenResult(target, screen, EntityScreenRefusal.Busy,
                         $"{OpenMax} entity-screen requests are open already (every mod together): try again when one ended"));
                 case ErrUnavailable:
+                    if (nav != 0)
+                        throw new KilnUnavailableException(Ui.EntityScreenNavCapability, UiEntityNav.Available(out var navWhy)
+                            ? $"a navigation session is not over {screen}" : navWhy);
                     Can(screen, out var why);
                     throw new KilnUnavailableException(Ui.EntityScreensCapability,
                         why.Length > 0 ? why : "kiln.ui.entityscreens is not available");
                 case InvalidArgument:
                     throw new ArgumentException($"kiln.ui.entityscreens refused the request ({target}, {screen})");
+                case NotFound when nav != 0:  // the session ended (its ENDED event is coming or came)
+                    throw new InvalidOperationException("the navigation session has ended");
                 case Revoked:
                     throw new InvalidOperationException("the mod is unloading");
                 default:

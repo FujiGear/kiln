@@ -517,6 +517,7 @@ public static class Screens
             if (prev.LanguageId != cur.LanguageId)
             {
                 Menus.LanguageChanged();
+                UiEntityNav.LanguageChanged(GameLanguage.KeyOf(cur.LanguageId));  // navigation sessions' labels follow
                 KilnText.Refresh(GameLanguage.KeyOf(cur.LanguageId));  // Kiln's own texts follow (setting auto), drawing off too
             }
             if (prev.Kind != cur.Kind) UiEngine.Log(LogLevel.Debug, $"game screen {prev.Kind} -> {cur.Kind} ({cur.State}/{cur.Hud})");
