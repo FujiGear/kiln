@@ -893,6 +893,12 @@ if (ui.KeyPressed(UiKey.Tab, claim: true)) NextTab();                  // claim:
   `DrawRect` / `DrawText` on a `UiLayer` (the current window, behind or over everything), `MeasureText(text, size, wrap)`,
   `PushColor(UiColorSlot, color)` / `PushVar(UiStyleVar, x, y)` (scopes), `KeyPressed(UiKey, repeat, claim)`, `HeldMods`,
   `ScrollHere(ratio)`.
+- **Popup Back (since 0.2.0-dev.32.14).** If Dear ImGui closes a non-modal popup with Esc or controller B in `NewFrame`,
+  `KeyPressed(UiKey.Escape)` and `KeyPressed(UiKey.GamepadB)` return false for the rest of that frame, even with
+  `claim: true`. This includes `Combo` lists and mods' own `BeginPopup` windows in the shared ImGui context: one press
+  closes the popup, not the window or menu behind it too. The lock expires next frame. `BeginPopupModal` is not
+  automatically closed by ImGui; its own Back handler still receives the press. Merely clearing navigation focus
+  does not consume Back.
 - `ui.HeldMods` is the `KeyMods` (Ctrl, Shift, Alt) Dear ImGui's io has this frame, from the game window's key messages,
   whether or not Kiln has the input; a focus loss (alt-tab) clears it, so a release lost to alt-tab never leaves Shift
   held. For a Shift+drag or Shift+wheel there is no need for a `KeyInput` listener of your own.
