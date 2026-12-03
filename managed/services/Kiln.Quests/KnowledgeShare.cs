@@ -207,11 +207,22 @@ public sealed record KnowledgeShareStatus(bool GrantWithoutExperience, bool Obje
     int WorldObjects, int PlayerObjects, int RunningCatchUps, int QueueLimit, int GuardedIds, ulong ExperienceDropped,
     ulong ExperienceWithheld, ulong CatchUpGrants, string Reason)
 {
+    /// <summary>The experience guard also covers quest rewards on this build: the XP the game pays when a journal quest
+    /// is finished is withheld when the quest's entry id is guarded for the player (capability
+    /// <c>quests.quest_reward_guard</c>). False: such ids are refused by <see cref="KnowledgeScope.WithholdExperience"/>.
+    /// Since 0.2.0-dev.32.13.</summary>
+    public bool QuestRewardGuard { get; init; }
+
+    /// <summary>The XP the experience guard kept from quest rewards since the start (the amounts the game would have
+    /// paid). Since 0.2.0-dev.32.13.</summary>
+    public ulong QuestExperienceWithheld { get; init; }
+
     /// <summary>Which parts are on, and the counts.</summary>
     public override string ToString() =>
         $"grants without XP {(GrantWithoutExperience ? "on" : "OFF")}, objects {(Objects ? "on" : "OFF")} ({WorldObjects} world, " +
         $"{PlayerObjects} player), catch-ups {(CatchUps ? "on" : "OFF")} ({RunningCatchUps} running, queue limit {QueueLimit}), " +
-        $"experience guard {(ExperienceGuard ? "on" : "OFF")} ({GuardedIds} ids)" + (Reason.Length > 0 ? $": {Reason}" : "");
+        $"experience guard {(ExperienceGuard ? "on" : "OFF")} ({GuardedIds} ids, quest rewards {(QuestRewardGuard ? "on" : "OFF")})" +
+        (Reason.Length > 0 ? $": {Reason}" : "");
 }
 
 public sealed partial class KnowledgeScope
@@ -237,13 +248,18 @@ public sealed partial class KnowledgeScope
 
     /// <summary>The XP of these ids is withheld for this player during play: when one of them is set for the player (by
     /// their own play, the game's triggers or a grant), the game's knowledge XP for it is taken out before it is paid.
-    /// Replaces this mod's ids for the player (an empty list: none); other mods' ids count too. Only the knowledge's own
-    /// XP: quest rewards and other XP are not touched. The ids are dropped when this mod unloads or the player leaves:
-    /// set them again at the next join. Tick thread, a player scope. Since 0.2.0-dev.32.13.</summary>
+    /// A journal quest's entry id (its "rewarded" mark, <see cref="JournalQuest.EntryId"/>) also withholds the quest's
+    /// reward: when the player finishes that quest the game sets the mark but pays and shows no XP, and
+    /// <see cref="PlayerExperienceGainedEvent"/> reports each amount it would have paid with
+    /// <see cref="PlayerExperienceGainedEvent.Withheld"/> (<see cref="KnowledgeShareStatus.QuestRewardGuard"/>, capability
+    /// <c>quests.quest_reward_guard</c>). Other XP is not touched. Replaces this mod's ids for the player (an empty list:
+    /// none); other mods' ids count too. The ids are dropped when this mod unloads or the player leaves: set them again
+    /// at the next join. Tick thread, a player scope. Since 0.2.0-dev.32.13.</summary>
     /// <param name="ids">The knowledge ids.</param>
     /// <exception cref="InvalidOperationException">The world scope.</exception>
     /// <exception cref="KilnUnavailableException">The guard does not work on this build (capability
-    /// <c>quests.experience_guard</c>).</exception>
+    /// <c>quests.experience_guard</c>), or an id is a quest's entry id and quest rewards cannot be withheld on this
+    /// build (capability <c>quests.quest_reward_guard</c>).</exception>
     /// <exception cref="NotSupportedException">The player is not in game.</exception>
     [TickThreadOnly]
     [RequiresCapability("quests.experience_guard")]
@@ -256,8 +272,14 @@ public sealed partial class KnowledgeScope
         var a = ids.ToArray();
         int rc;
         fixed (uint* p = a) rc = s->ExperienceGuard(Services.CallerOwner, Target.Value, p, (uint)a.Length);
-        if (rc == KnowledgeNative.Unavailable && Knowledge.ShareStatus is not { ExperienceGuard: true })
-            throw QuestsCaps.Off("quests.experience_guard", "WithholdExperience: the experience guard does not work on this build (see Knowledge.ShareStatus)");
+        if (rc == KnowledgeNative.Unavailable && Knowledge.ShareStatus is { } st)
+        {
+            if (!st.ExperienceGuard)
+                throw QuestsCaps.Off("quests.experience_guard", "WithholdExperience: the experience guard does not work on this build (see Knowledge.ShareStatus)");
+            if (!st.QuestRewardGuard && a.Length > 0)
+                throw QuestsCaps.Off("quests.quest_reward_guard", "WithholdExperience: an id is a quest's entry id (or the journal is not read yet), and quest-reward XP cannot be withheld on this build: " +
+                    (st.Reason.Length > 0 ? st.Reason : "see Knowledge.ShareStatus"));
+        }
         KnowledgeNative.Check(rc, nameof(WithholdExperience));
     }
 }
@@ -279,9 +301,14 @@ public static unsafe partial class Knowledge
             KnowledgeNative.ShareStatus st = default;
             st.Size = (uint)sizeof(KnowledgeNative.ShareStatus);
             if (s->ShareStatusFn(&st) != KnowledgeNative.Ok) return null;
+            var quest = st.Size >= (uint)sizeof(KnowledgeNative.ShareStatus);  // 216 from before kf-quest-xp
             return new KnowledgeShareStatus(st.NoExperience != 0, st.Objects != 0, st.CatchUp != 0, st.Guard != 0,
                 (int)st.WorldObjects, (int)st.PlayerObjects, (int)st.CatchUps, (int)st.QueueLimit, (int)st.GuardedIds,
-                st.ExperienceDropped, st.ExperienceWithheld, st.CatchUpGrants, KnowledgeNative.Text(st.Reason, 160));
+                st.ExperienceDropped, st.ExperienceWithheld, st.CatchUpGrants, KnowledgeNative.Text(st.Reason, 160))
+            {
+                QuestRewardGuard = quest && st.QuestGuard != 0,
+                QuestExperienceWithheld = quest ? st.QuestExperienceWithheld : 0,
+            };
         }
     }
 

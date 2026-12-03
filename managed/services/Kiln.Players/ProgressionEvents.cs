@@ -73,21 +73,32 @@ public sealed class PlayerSkillsChangedEvent : KilnEvent
 /// <summary>The game announced XP for a player: its own XP-gained event, which every source sends (knowledge such as
 /// lore and exploration, quests, combat, mining, item sets, and <see cref="Progression.AddExperience"/>). Posted on the
 /// tick thread a step or two after the game paid it; several in one step arrive one by one. Observe only: it cannot be
-/// refused (to keep a knowledge object's XP from being paid, see <c>KnowledgeScope.WithholdExperience</c>). Needs
-/// <see cref="ProgressionStatus.ExperienceGains"/> (capability <c>players.xp_gained</c>). Server only. Since
+/// refused (to keep a knowledge object's or a quest's XP from being paid, see <c>KnowledgeScope.WithholdExperience</c>).
+/// A quest reward that guard kept back is posted too, with <see cref="Withheld"/> set and the amount the game would have
+/// paid. Needs <see cref="ProgressionStatus.ExperienceGains"/> (capability <c>players.xp_gained</c>). Server only. Since
 /// 0.2.0-dev.32.13.</summary>
 [ServerOnly]
 public sealed class PlayerExperienceGainedEvent : KilnEvent
 {
     static PlayerExperienceGainedEvent() => ProgressionEventPump.Start();
 
-    internal PlayerExperienceGainedEvent(EntityId entity, uint amount, ExperienceSource source, ulong step)
+    internal PlayerExperienceGainedEvent(EntityId entity, uint amount, ExperienceSource source, ulong step,
+        uint questEntryId = 0, bool withheld = false)
     {
         Entity = entity;
         Amount = amount;
         Source = source;
         Step = step;
+        QuestEntryId = questEntryId;
+        Withheld = withheld;
     }
+
+    /// <summary>kiln.progression's event (kind 3: announced by the game, 4: a quest reward the guard withheld) as the
+    /// bus event; null for any other kind.</summary>
+    internal static PlayerExperienceGainedEvent? From(uint kind, uint entity, uint amount, uint source, ulong request, ulong step) =>
+        kind is 3 or 4
+            ? new PlayerExperienceGainedEvent(new EntityId(entity), amount, (ExperienceSource)source, step, (uint)request, kind == 4)
+            : null;
 
     /// <summary>The player's entity.</summary>
     public EntityId Entity { get; }
@@ -100,8 +111,21 @@ public sealed class PlayerExperienceGainedEvent : KilnEvent
     /// <summary>The server-world step it was seen in.</summary>
     public ulong Step { get; }
 
+    /// <summary>The journal quest this XP rewards: its entry id (<c>JournalQuest.EntryId</c>, the knowledge id the game
+    /// marks as rewarded); 0 when the XP is not a quest reward, or Kiln could not tell (capability
+    /// <c>quests.quest_rewards</c> off, or another reward of the same player with the same amount and source in the same
+    /// steps took the match). The game's own event has no knowledge id; Kiln sees the quest when its reward is paid.
+    /// Since 0.2.0-dev.32.13.</summary>
+    public uint QuestEntryId { get; }
+
+    /// <summary>True: a quest reward <c>KnowledgeScope.WithholdExperience</c> kept from being paid (its
+    /// <see cref="QuestEntryId"/> is guarded for the player). <see cref="Amount"/> is what the game would have paid; the
+    /// game paid nothing and its HUD showed nothing. Since 0.2.0-dev.32.13.</summary>
+    public bool Withheld { get; }
+
     /// <summary>The amount, the source and the player's entity, for a log line.</summary>
-    public override string ToString() => $"XP +{Amount} ({Source}) for entity {Entity}";
+    public override string ToString() =>
+        $"XP {(Withheld ? "withheld " : "+")}{Amount} ({Source}{(QuestEntryId != 0 ? $", quest 0x{QuestEntryId:x8}" : "")}) for entity {Entity}";
 }
 
 /// <summary>
@@ -244,8 +268,8 @@ internal static class ProgressionEventPump
                 Events.Post(new PlayerLevelChangedEvent(new EntityId(e.Entity), (int)e.OldValue, (int)e.NewValue, e.Request, e.Step));
             else if (e.Kind == 2 && skills)
                 Events.Post(new PlayerSkillsChangedEvent(new EntityId(e.Entity), (int)e.OldValue, (int)e.NewValue, e.Request, e.Step));
-            else if (e.Kind == 3 && xp)
-                Events.Post(new PlayerExperienceGainedEvent(new EntityId(e.Entity), e.OldValue, (ExperienceSource)e.NewValue, e.Step));
+            else if (xp && PlayerExperienceGainedEvent.From(e.Kind, e.Entity, e.OldValue, e.NewValue, e.Request, e.Step) is { } gained)
+                Events.Post(gained);
         }
     }
 }

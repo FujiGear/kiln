@@ -14,11 +14,12 @@ internal static unsafe class QuestsCaps
     /// <summary>The sigdb features kiln.knowledge serves.</summary>
     public static readonly string[] Features =
         ["quests.knowledge", "quests.journal", "quests.dialogue", "quests.npc", "quests.changes", "quests.client_input",
-         "quests.npc_pages", "quests.grant_no_xp", "quests.objects"];
+         "quests.npc_pages", "quests.grant_no_xp", "quests.objects", "quests.quest_rewards"];
 
     /// <summary>Shared progression's native rows (0.2.0-dev.32.13, reported by kiln-quests.dll with its table):
-    /// <see cref="Knowledge.CatchUp"/> and <see cref="KnowledgeScope.WithholdExperience"/>.</summary>
-    private static readonly string[] ShareRows = ["quests.catch_up", "quests.experience_guard"];
+    /// <see cref="Knowledge.CatchUp"/> and <see cref="KnowledgeScope.WithholdExperience"/> (and its quest rewards,
+    /// <c>quests.quest_reward_guard</c>, since kf-quest-xp).</summary>
+    private static readonly string[] ShareRows = ["quests.catch_up", "quests.experience_guard", "quests.quest_reward_guard"];
 
     /// <summary>The server world's roster snapshots (<see cref="NativeQuests.GetServerRosterWorld"/>,
     /// <see cref="NativeQuests.GetUnlock"/>; native row, since 0.2.0-dev.29).</summary>
@@ -91,11 +92,14 @@ internal static unsafe class QuestsCaps
             var shareText = "kiln.knowledge: " + (share.Reason.Length > 0 ? share.Reason : "this part is off on this build (see kiln.log)");
             if (!share.GrantWithoutExperience) ServiceCaps.LowerOff("quests.grant_no_xp", CapabilityReason.Faulted, shareText);
             if (!share.Objects) ServiceCaps.LowerOff("quests.objects", CapabilityReason.Faulted, shareText);
+            // the quest part off while the guard works: its hooks failed or faulted (or the feature did not resolve)
+            if (share.ExperienceGuard && !share.QuestRewardGuard) ServiceCaps.LowerOff("quests.quest_rewards", CapabilityReason.Faulted, shareText);
         }
         else
         {
             ServiceCaps.LowerOff("quests.grant_no_xp", CapabilityReason.ServiceOlder, "this kiln.knowledge has no shared progression (update Kiln)");
             ServiceCaps.LowerOff("quests.objects", CapabilityReason.ServiceOlder, "this kiln.knowledge has no shared progression (update Kiln)");
+            ServiceCaps.LowerOff("quests.quest_rewards", CapabilityReason.ServiceOlder, "this kiln.knowledge has no shared progression (update Kiln)");
         }
     }
 

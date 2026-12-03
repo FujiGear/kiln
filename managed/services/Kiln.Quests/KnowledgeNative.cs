@@ -241,9 +241,12 @@ internal static unsafe class KnowledgeNative
     {
         public uint Size;
         public byte NoExperience, Objects, CatchUp, Guard;
-        public uint WorldObjects, PlayerObjects, CatchUps, QueueLimit, GuardedIds, Reserved;
+        public uint WorldObjects, PlayerObjects, CatchUps, QueueLimit, GuardedIds;
+        public byte QuestGuard;  // kf-quest-xp (0.2.0-dev.32.13): was reserved, 0 from an older native
+        public byte Reserved8a, Reserved8b, Reserved8c;
         public ulong ExperienceDropped, ExperienceWithheld, CatchUpGrants;
         public fixed byte Reason[160];
+        public ulong QuestExperienceWithheld;  // kf-quest-xp: present when Size >= 224
     }
 
     /// <summary>The table with the shared-progression members appended in 0.2.0-dev.32.13 (share_status ..
