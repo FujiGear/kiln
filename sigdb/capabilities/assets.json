@@ -273,11 +273,25 @@
             "assets/ResourceData"
           ],
           "literals": [
-            "native/services/assets/assets.cpp:110 UiTextureResource: hash @0, width @0x28, height @0x2c, format @0x31, levels @0x32",
-            "native/services/assets/assets.cpp:115 RenderTextureResource: width u16 @0, height u16 @2, levels @8, format @0xa, content hash @0x10",
-            "native/services/assets/assets.cpp:149 content hash rewrite at 0 / 0x10"
+            "native/services/assets/image.cpp:22-41 pixel-format dispatch values (unchanged; separate literal batch)"
           ],
-          "at": "native/services/assets/assets.cpp:84-151"
+          "at": "native/services/assets/assets.cpp:84-151",
+          "layouts": [
+            "keen::UiTextureResource@size",
+            "keen::UiTextureResource.data",
+            "keen::UiTextureResource.size",
+            "keen::UiTextureResource.format",
+            "keen::UiTextureResource.levelCount",
+            "keen::RenderTextureResource@size",
+            "keen::RenderTextureResource.width",
+            "keen::RenderTextureResource.height",
+            "keen::RenderTextureResource.content",
+            "keen::RenderTextureResource.format",
+            "keen::RenderTextureResource.levelCount",
+            "keen::ResourceContentReference.hash",
+            "keen::ContentHash@size",
+            "keen::uint2@size"
+          ]
         }
       ],
       "api": [
@@ -289,7 +303,7 @@
         "native/services/assets/assets.cpp:84-151"
       ],
       "confidence": "checked",
-      "note": "unavailable (WrongSide) on a dedicated server. The comment at assets.cpp:105 says reflection-derived offsets; the code uses fixed numbers."
+      "note": "Unavailable (WrongSide) on a dedicated server. Client retexture headers are read and rewritten through named, width-checked kiln.types fields; missing reflection refuses this operation with a reason. The shared pixel reader and pixel-format encoder values are unchanged."
     },
     "assets.ui_icons": {
       "kind": "sigdb-feature",
@@ -319,10 +333,23 @@
         },
         {
           "what": "a new item's icon is a UiTextureResource Kiln builds (served through assets.resources)",
-          "literals": [
-            "native/services/assets/store.cpp:1068 UiTextureResource 56 B: hash @0, size @0x28, TextureType @0x30 = 1, PixelFormat @0x31 = 37 (R8G8B8A8_unorm), levelCount @0x32, isTiled @0x33"
+          "at": "native/services/assets/store.cpp:1067-1103",
+          "layouts": [
+            "keen::UiTextureResource@size",
+            "keen::UiTextureResource.data",
+            "keen::UiTextureResource.size",
+            "keen::UiTextureResource.format",
+            "keen::UiTextureResource.levelCount",
+            "keen::ResourceContentReference.hash",
+            "keen::ContentHash@size",
+            "keen::uint2@size",
+            "keen::UiTextureResource.type",
+            "keen::UiTextureResource.isTiled"
           ],
-          "at": "native/services/assets/store.cpp:1067-1075"
+          "enums": [
+            "keen::TextureType.Texture2D",
+            "keen::PixelFormat.R8G8B8A8_unorm"
+          ]
         }
       ],
       "api": [
@@ -360,12 +387,12 @@
           "literals": [
             "native/services/assets/assets.h:100 DataSpan (see assets.resources)"
           ],
-          "at": "native/services/assets/assets.cpp:1218"
+          "at": "native/services/assets/assets.cpp:1208"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1196-1218"
+        "native/services/assets/assets.cpp:1163-1208"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -417,7 +444,7 @@
       "game": false,
       "evidence": [
         "native/services/assets/kiln_assets_internal.h:15-25",
-        "native/services/assets/assets.cpp:1222"
+        "native/services/assets/assets.cpp:1212"
       ],
       "confidence": "checked",
       "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."
