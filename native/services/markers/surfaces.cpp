@@ -342,14 +342,28 @@ void candidates(const std::vector<ClientRow>& rows, std::vector<Candidate>* out)
 // not the native list takes them this step (a latched list publishes none).
 uint64_t g_hits_step = 0;
 void post_hits(const std::vector<uint32_t>& order) {
+    const bool on = g.sw->map.load();
+    // the same rows as the last publish (the map did not change): only the step moves, nothing is copied
+    const auto same = [&](const std::vector<MapHit>& was) {
+        if (was.size() != (on ? order.size() : 0)) return false;
+        for (size_t k = 0; k < was.size(); ++k) {
+            const MapHit& h = was[k];
+            const uint32_t i = order[k];
+            if (h.source != g_rows[i].source || h.icon != g_rows[i].rec.icon || h.x != g_cand[i].x || h.y != g_cand[i].y ||
+                h.z != g_cand[i].z || h.owner != g_rows[i].ns || h.key != g_rows[i].key)
+                return false;
+        }
+        return true;
+    };
+    if (map_hits().restep_if(same, ++g_hits_step)) return;
     std::vector<MapHit> hits;
-    if (g.sw->map.load()) {
+    if (on) {
         hits.reserve(order.size());
         for (uint32_t i : order)
             hits.push_back(MapHit{g_rows[i].source, g_rows[i].rec.icon, g_cand[i].x, g_cand[i].y, g_cand[i].z, g_rows[i].ns,
                                   g_rows[i].key});
     }
-    map_hits().publish(std::move(hits), ++g_hits_step);
+    map_hits().publish(std::move(hits), g_hits_step);
 }
 
 void post_map(uint64_t epoch, const std::vector<uint32_t>& order) {

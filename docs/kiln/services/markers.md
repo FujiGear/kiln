@@ -51,10 +51,20 @@ The same marker as JSON (`MarkerSpec.FromJson`, `ToJson`), with the same default
   ([Map colours](#map-colours)); other map icons keep the game's colours.
 - Drawn surfaces show only on the play screen (in game, or typing in chat), not in menus or the Kiln menu, and need a
   camera. `MaxDistance` (metres from the camera, 0 = no limit) applies to every surface.
-- Each surface has a budget: at most 128 mod markers on the map per step (and never more than the game's map list has
-  room for after its own markers), 128 world labels and 64 compass entries per frame. When there are more, the order is
-  exact: `Priority` (higher first), distance from the camera, the player's own markers before received ones, then the
-  mod id, then the key. Markers that do not fit come back by themselves when there is room.
+- Each surface has a budget: on the map, as many mod markers as the game's map list has room for after its own markers
+  (since 0.2.0-dev.32.12; it was at most 128 per step), 128 world labels and 64 compass entries per frame. When there are
+  more, the order is exact: `Priority` (higher first), distance from the camera, the player's own markers before
+  received ones, then the mod id, then the key. Markers that do not fit come back by themselves when there is room.
+  - **The map's room is the game's.** The game's list holds 1024 rows on the measured builds (sigdb
+    `markers/list.capacity`), and the game fills it with its own markers first at every step: a seen mid-game session had
+    833 of its own, which left room for 191 mod markers; a new world leaves far more. A marker past the room is not
+    shown, with the reason `MapCapacity`. Kiln writes only into that room, after the game's own rows, so the game's own
+    markers are never pushed out.
+  - **Bounded.** Nothing more is sent over the network: the map shows what the client already holds (its local and
+    received markers, Limits below). Kiln writes its rows once per client step into memory the game already has, and
+    a step whose map did not change copies no hit list (`kiln.markers.map` keeps the rows and moves only the step).
+  - A single mod still holds at most 128 local markers (the per-mod limit below), so one mod shows at most 128 local
+    plus its received ones; several mods, or a server's markers, fill the rest of the room.
 - The map icons are the game's 43 marker types that have an icon; 37 of them can be used on the map. The six fast-travel
   types are listed (`Markers.Icons.All`) but refused on the map, so a mod cannot make a fake travel point. Map icons are
   offered only on the game build whose icon catalog Kiln has verified; after a game update `markers.map` stays off until
