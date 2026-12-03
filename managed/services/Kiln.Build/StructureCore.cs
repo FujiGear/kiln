@@ -419,6 +419,10 @@ internal interface IStructureWorld
     /// <summary>A server world runs in this process and its mod data (WorldData) is this world's.</summary>
     bool Ready { get; }
 
+    /// <summary>The row <c>build.structures</c> is on. Nothing is placed at the start while it is off: without
+    /// <c>build.persist</c> a "once" structure would be gone after a restart while its record stays.</summary>
+    bool On { get; }
+
     /// <summary>The running world's id (null when not known).</summary>
     string? WorldId { get; }
 
@@ -456,7 +460,7 @@ internal sealed class StructureRunner(StructureBook book, IStructureWorld world)
             if (!world.ModLoaded(run.Rule.Mod))
                 Finish(id, run.Done, StructureResult.Failed(run.Rule, StructureRefusal.ModNotLoaded,
                     $"{run.Rule.Mod} was unloaded while {run.Rule.Id} was placed"), automatic: false);
-        if (!world.Ready) return;
+        if (!world.Ready || !world.On) return;
         var w = world.WorldId ?? "";
         if (w != _world)
         {

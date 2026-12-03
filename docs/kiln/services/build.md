@@ -384,7 +384,9 @@ A structure's id is `<mod>:<name>` (`my-mod:watchtower`); a name has letters, di
   applied, and read again only when they changed.
 - **When "once" runs.** Every 10 ticks, once a server world runs (`Spawn.WorldRunning`, or a voxel grid where
   kiln.spawn is missing) and that world's mod data is read (`Saves.WorldDataReady`), for each loaded mod's `"once"`
-  structures. A structure placed in this world already is `AlreadyPlaced` and nothing changes. One whose paste is
+  structures, while the row `build.structures` is on. A structure placed in this world already is `AlreadyPlaced` and
+  nothing changes. The record is kept under the mod's id and the structure's name as written: renaming the mod or the
+  structure (also only its case) places it again. One whose paste is
   refused (a base, a zone, tiles that did not load, a `BuildEditingEvent` handler) logs
   `Kiln.Build: structures: <id> was not placed: <reason>` once and is not tried again until its pack applies again,
   the next world or start, or someone asks (`/structure place`). Several mods' structures that overlap are placed in
@@ -442,7 +444,8 @@ structure's mod.
 ### The row and its limits
 - `build.structures` (managed row, reported by Kiln.Build): on when `kiln.build`, `build.write`, `build.persist`,
   `kiln.saves` and `kiln.gamedata` are (the section reaches Kiln.Build through kiln.gamedata's pack sections, the
-  records live in WorldData). Off: `service-missing`, naming them. It turns nothing else on or off.
+  records live in WorldData). Off: `service-missing`, naming them; no `"once"` structure is placed at the start and the
+  members throw. It turns nothing else on or off.
 - Kiln.Content starts Kiln.Build for a data-only mod that has a `"structures"` section, as it does for `creatures`
   ([gamedata](gamedata.md#pack-sections-of-other-services)).
 - Server side, as all of Kiln.Build. A client's data packs place nothing; joined clients see the cells and props as

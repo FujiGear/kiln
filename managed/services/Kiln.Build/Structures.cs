@@ -405,6 +405,8 @@ internal static class BuildStructures
         public bool Ready =>
             Build.Available && (Spawn.Available ? Spawn.WorldRunning : Build.Grid is not null) && Saves.WorldDataReady;
 
+        public bool On => Build.StructuresAvailable;
+
         public string? WorldId => Saves.WorldId;
 
         public bool ModLoaded(string mod) => ContextOf(mod) is not null;
