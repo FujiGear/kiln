@@ -9,12 +9,15 @@
 // Drawing: a texture's kiln.ui image record (style.cpp, no pixels of its own) samples it through the overlay's external
 // textures (vk_external.h, uncounted: the image record is its budget) once a capture of the picture format in use is in.
 // Locks: vk.cpp's g_mu (draw, device going) -> g_rt_mu -> style.cpp's g_img_mu (image records) and the external
-// registry's leaf lock. style.cpp's draws let go of g_img_mu before texture_sample takes g_rt_mu.
+// registry's leaf lock. style.cpp's draws let go of g_img_mu before texture_sample takes g_rt_mu. texture_read converts
+// the pixels without g_rt_mu (a large or HDR picture takes long, and the present thread takes g_rt_mu every frame): the
+// buffer's readers count keeps it alive and keeps new copies out of it meanwhile.
 // Credit: the snapshot this serves (a picture of the frame taken while something hides it, shown on a plane in the world)
 // follows GreeneyeDS' Town Portals (MIT, town-portals-enshrouded); see docs/kiln/services/render-textures.md.
 #include "render_texture_vk.h"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -88,12 +91,14 @@ struct Gpu {
     VkDeviceSize buffer_bytes = 0;
     uint64_t buffer_write = 0;  // the frame that last copied pixels into the buffer
     uint64_t buffer_before = 0; // the one before it (back when that frame is not submitted)
+    uint32_t readers = 0;       // texture_read calls converting the buffer now (g_rt_mu released): never freed or written
     uint64_t ext = 0;           // its overlay external texture (0: not registered)
     uint64_t last = 0;          // the last overlay frame that wrote it (destroyed once that frame is done)
     uint64_t bytes = 0;
 };
 
 std::mutex g_rt_mu;
+std::condition_variable g_readers_done;  // a texture_read let go of its buffer (with g_rt_mu)
 krtex::Core g_core;
 krtex::Backend g_backend;
 std::unordered_map<VkDevice, Fns*> g_fns;
@@ -146,7 +151,7 @@ void retired_locked(const std::vector<krtex::Retired>& ended) {
 }
 void collect_locked() {
     std::erase_if(g_retired, [](Gpu* g) {
-        if (!kui::vk::use_done(g->last) || (g->ext && !kui::vk::external_gone(g->ext))) return false;
+        if (g->readers || !kui::vk::use_done(g->last) || (g->ext && !kui::vk::external_gone(g->ext))) return false;
         destroy(g);
         return true;
     });
@@ -405,6 +410,7 @@ bool record(const Frame& f) {
             }
             t->gpu = g;
         }
+        if (job.pixels && g->readers) continue;  // a texture_read converts its buffer now: the next frame copies
         if (job.pixels && !g->mapped && !make_buffer(g)) {
             g_core.job_failed(job.handle, KILN_RENDER_TEXTURE_GPU_MEMORY, "the texture's read-back buffer could not be made", ended);
             continue;
@@ -480,10 +486,14 @@ void frame_end(uint64_t serial, bool submitted) {
 }
 
 void device_gone(VkDevice device) {
-    std::lock_guard lk(g_rt_mu);
+    std::unique_lock lk(g_rt_mu);
     std::vector<krtex::Retired> ended;
     g_core.end_gpu([&](void* g) { return static_cast<Gpu*>(g)->device == device; }, "the game's Vulkan device went away", ended);
     retired_locked(ended);
+    // a texture_read converting one of its buffers finishes first (bounded: one picture's conversion)
+    g_readers_done.wait(lk, [&] {
+        return std::none_of(g_retired.begin(), g_retired.end(), [&](const Gpu* g) { return g->device == device && g->readers; });
+    });
     // the device is idle: what was made on it goes now
     std::erase_if(g_retired, [&](Gpu* g) {
         if (g->device != device) return false;
@@ -580,26 +590,33 @@ KilnResult KILN_CALL image(KilnHandle texture, KilnHandle* out) {
 }
 KilnResult KILN_CALL read(KilnHandle texture, uint8_t* rgba, size_t capacity, size_t* bytes) {
     if (bytes) *bytes = 0;
-    std::lock_guard lk(g_rt_mu);
+    std::unique_lock lk(g_rt_mu);
     const krtex::Texture* t = g_core.find(texture);
     if (!t) return KILN_ERR_NOT_FOUND;
-    const auto* g = static_cast<const Gpu*>(t->gpu);
+    auto* g = static_cast<Gpu*>(t->gpu);
     if (!t->live() || !t->pixels_serial || !g || !g->mapped || g->buffer_write != t->pixels_serial ||
         !kui::vk::use_done(t->pixels_serial) || g->format != t->format)
         return KILN_ERR_UNAVAILABLE;
     const size_t need = size_t{t->width} * t->height * 4;
     if (bytes) *bytes = need;
     if (!rgba || capacity < need) return KILN_ERR_BUFFER_TOO_SMALL;
-    if (!g->coherent) {
+    // the conversion runs without g_rt_mu: the overlay's frame (present thread) never waits for it. readers keeps the
+    // buffer alive (collect_locked, device_gone) and keeps new copies out of it (record) until it is done.
+    ++g->readers;
+    const Gpu snap = *g;
+    lk.unlock();
+    if (!snap.coherent) {
         VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
-        range.memory = g->buffer_memory;
+        range.memory = snap.buffer_memory;
         range.size = VK_WHOLE_SIZE;
-        g->fn->vkInvalidateMappedMemoryRanges(g->device, 1, &range);
+        snap.fn->vkInvalidateMappedMemoryRanges(snap.device, 1, &range);
     }
-    const size_t pitch = size_t{g->width} * krtex::bytes_per_pixel(g->format);
-    return krtex::to_rgba8(g->format, g->colorspace, static_cast<const uint8_t*>(g->mapped), pitch, g->width, g->height, rgba)
-               ? KILN_OK
-               : KILN_ERR_UNAVAILABLE;
+    const size_t pitch = size_t{snap.width} * krtex::bytes_per_pixel(snap.format);
+    const bool ok = krtex::to_rgba8(snap.format, snap.colorspace, static_cast<const uint8_t*>(snap.mapped), pitch, snap.width,
+                                    snap.height, rgba);
+    lk.lock();
+    if (--g->readers == 0) g_readers_done.notify_all();
+    return ok ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 KilnResult KILN_CALL release(KilnHandle texture) {
     std::lock_guard lk(g_rt_mu);
