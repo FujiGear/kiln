@@ -316,7 +316,8 @@ Status (`status.json`): `gameShapes` (id, debug name, item, size, filled cells, 
 managed: `managed/tests/Kiln.Blocks.Tests/ScaledShapeTests.cs`.
 
 **Not proven in a game.** No client has drawn a scaled shape or a ghost past 1,024 cells, placed or snapped one, or dug one up: how it feels
-in hand, whether the game reads the preview object anywhere else past its own room, and the scaled colliders' fit are unverified. A ramp or
+in hand, and the scaled colliders' fit are unverified. That no other game code reads the preview object past its own room is a static
+reading of client 27063612 only (docs/re/building.md 1.7, "Who reads the object"). A ramp or
 other part-filled shape scales by repeating each cell, so its slope is stepped `k` times.
 
 ## Changelog

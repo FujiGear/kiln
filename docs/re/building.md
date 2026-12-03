@@ -620,6 +620,15 @@ given room and an allocator of the same interface is freed by the game's own cod
 patches the same four places (its P20..P23). Kiln's hooks (kiln.worldtables `preview.cpp`) give room only to a fresh object whose fill wants
 1,025..4,096 cells.
 
+**Who reads the object** (client 27063612, static; review of K11). Every lookup into the pool (element stride 0x8e8, the object at element +8):
+the fill (0x52350: writes cells through `data`/`count`/`capacity`, calls the grow slot +0x38 only past `capacity`, sets bits through `[+0x848]`
+without a bound of its own), the cell reader 0x50930 (indexes `data` by the object's own size), the bounds at 0x586c0 (size only), the
+rotation 0x59b30 (above; it clears the bits for `bits_capacity` bits), its caller 0x5eeb0 (clears `count`, clears the bits for `bits_capacity`,
+then releases), the release 0x541e0 and 0x5eeb0 → destructor 0x4fd00, and the pool's teardown 0x54070 (frees the bits through
+`[[+0x858]]+0x10`, resizes the array to 0). The array's resize (0x5a6d0) frees the old cells only when the old capacity is past 0x400, through
+`allocator & ~1`, and allocates (slot +8 via 0x88cc20) only with the tag bit set. No reader copies the cells into a room of its own other than
+the rotation's stack array. The allocator interface's other slots are not called on these paths.
+
 ## 2. Placed objects
 Placing is `equipment.placedEntity`: an item names a template, the server spawns it (docs/re/build.md 6). Props persist as entities anywhere. Template families among 1,819 placing items: `Prop` 1,118, `None` 257, `Switch` 202, `Container` 71, `Plant` 63, `Animal` 39, `Factory` 30, `Npc` 28, `Water` 7, `Sign` 3, `Altar` 1. **[data]**
 
