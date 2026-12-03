@@ -12,7 +12,7 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/services/tools/hooks/terrain_carve.cpp:113 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (terrain_carve.cpp:114-117)"
+          "native/services/tools/hooks/terrain_carve.cpp:113 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (terrain_carve.cpp:114-120)"
         ]
       },
       "hooks": [
@@ -41,7 +41,7 @@
           "literals": [
             "native/services/tools/hooks/terrain_carve.h:13 brush_size 0x90, coefficients at +0x70, count at +0x78 (terrain_carve.h:14-15)",
             "native/services/tools/hooks/terrain_carve.cpp:86 kernel/dispatch/building prologue bytes compared",
-            "native/services/tools/hooks/terrain_carve.cpp:113 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (terrain_carve.cpp:114-117)"
+            "native/services/tools/hooks/terrain_carve.cpp:113 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (terrain_carve.cpp:114-120)"
           ],
           "at": "native/services/tools/hooks/terrain_carve.cpp:60"
         },
@@ -209,7 +209,7 @@
           "literals": [
             "native/services/tools/hooks/terrain_carve.h:13 brush_size 0x90, coefficients at +0x70, count at +0x78 (terrain_carve.h:14-15)",
             "native/services/tools/hooks/terrain_carve.cpp:86 kernel/dispatch/building prologue bytes compared",
-            "native/services/tools/hooks/terrain_carve.cpp:113 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (terrain_carve.cpp:114-117)"
+            "native/services/tools/hooks/terrain_carve.cpp:113 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (terrain_carve.cpp:114-120)"
           ],
           "at": "native/services/tools/hooks/terrain_carve.cpp:60"
         },
@@ -264,7 +264,7 @@
             "tools/TerrainConfigLookup"
           ],
           "literals": [
-            "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)"
+            "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)"
           ],
           "at": "native/services/tools/hooks/presentation.cpp:135-143"
         }
@@ -545,7 +545,7 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)"
+          "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)"
         ]
       },
       "hooks": [
@@ -563,7 +563,7 @@
           ],
           "literals": [
             "native/services/tools/hooks/presentation.cpp:220 RootIdentity {u32 item, name, description; u8 present; pad} = 16 bytes",
-            "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)"
+            "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)"
           ],
           "at": "native/services/tools/hooks/presentation.cpp:222-236"
         }
@@ -585,7 +585,7 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)"
+          "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)"
         ]
       },
       "hooks": [
@@ -602,7 +602,7 @@
             "tools/TerrainConfigLookup"
           ],
           "literals": [
-            "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)"
+            "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)"
           ],
           "at": "native/services/tools/hooks/presentation.cpp:135-143"
         }
@@ -624,7 +624,7 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)",
+          "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)",
           "native/services/tools/hooks/presentation.cpp:160 held ItemInfo read at access + 0x78"
         ]
       },
@@ -651,7 +651,7 @@
           "literals": [
             "native/services/tools/presentation.h:172 SelectorGroup 0x648 bytes, SelectorRow 24, selected at +0x628, has_selected at +0x630 (presentation.h:173)",
             "native/services/tools/hooks/presentation.cpp:311 MaterialSelector/Body/Done byte patterns and site distances (body - fn < 0x40, done - fn < 0xb3c)",
-            "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)"
+            "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)"
           ],
           "at": "native/services/tools/hooks/presentation.cpp:182"
         }
@@ -740,7 +740,7 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)"
+          "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)"
         ]
       },
       "hooks": [
@@ -758,7 +758,7 @@
           ],
           "literals": [
             "native/services/tools/presentation.h:174 PreviewRow 24 bytes, PreviewOwner view at +0x28, owned at +0x40",
-            "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)"
+            "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)"
           ],
           "at": "native/services/tools/hooks/presentation.cpp:217"
         }
@@ -813,7 +813,7 @@
             "native/services/tools/ammo_runtime.inl:162 item registry at access + 0x50, its map at +0x38 (capacity +0x10, count +0x54, occupied +8, keys +0x28, values +0x40; ItemInfo category +0xcc, subtype +0xcd)",
             "native/services/tools/ammo_runtime.inl:183 active group byte at groups + 0x2bf8",
             "native/services/tools/ammo_runtime.inl:343 component hashes 0xc24df82a (setup) and 0xb19528a9 (stacks)",
-            "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)"
+            "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)"
           ],
           "at": "native/services/tools/ammo_runtime.inl:314"
         }
@@ -874,7 +874,7 @@
             "native/services/tools/ammo_runtime.inl:162 item registry at access + 0x50, its map at +0x38 (capacity +0x10, count +0x54, occupied +8, keys +0x28, values +0x40; ItemInfo category +0xcc, subtype +0xcd)",
             "native/services/tools/ammo_runtime.inl:183 active group byte at groups + 0x2bf8",
             "native/services/tools/ammo_runtime.inl:343 component hashes 0xc24df82a (setup) and 0xb19528a9 (stacks)",
-            "native/services/tools/hooks/presentation.cpp:437 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be... and d6037fd6... (presentation.cpp:439-440)"
+            "native/services/tools/hooks/presentation.cpp:435 exact exe sha256 list: client 5d9ef2f1..., servers f0d824be..., d6037fd6... and 3eda8e4e... (presentation.cpp:438-440)"
           ],
           "at": "native/services/tools/ammo_runtime.inl:314"
         }

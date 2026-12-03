@@ -70,7 +70,8 @@ The same marker as JSON (`MarkerSpec.FromJson`, `ToJson`), with the same default
   offered only on the game build whose icon catalog Kiln has verified; after a game update `markers.map` stays off until
   Kiln is updated (`CatalogChanged.Reason` says so). Compass and world markers do not need the catalog. Verified pairs:
   server 26430253 with client 26430625, and server 27054986 with client 27054636 or its hotfix 27063612 (game update
-  2026-12-01; the same 43 marker types, the same catalog).
+  2026-12-01; the same 43 marker types, the same catalog), and server hotfix 27094742 (2026-12-03, game data
+  byte-identical to 27054986's) with the same two clients.
 - The game rebuilds its map list at every client step, once per frame; Kiln writes its map icons back after each one,
   so they stay on the map at any frame rate (sigdb feature `markers.client_map_steps`, GitHub #159). What it writes back
   is the last client Post's icons: a marker that moves or is removed changes on the map at the next Post (60 Hz), as on

@@ -43,7 +43,7 @@ qualified shape (`native/services/tools/impact_entry.h`): it homes `r8` and `rcx
 exactly three of `r12`..`r15` in order followed by `lea rbp,[rsp+disp32]`, and no other edit than Kiln's own detours
 is in its live bytes. The frame displacement is build-dependent. Which three registers
 is the compiler's choice per build (server 26430253 and client 26430625 push `r13 r14 r15`, server 27054986 from
-0.2.0-dev.32.4 `r12 r13 r15`) and not part of the shape: the binding sees only the native ABI (out, args, ctx) at the
+0.2.0-dev.32.4 and its hotfix 27094742 `r12 r13 r15`) and not part of the shape: the binding sees only the native ABI (out, args, ctx) at the
 entry. `native/services/tools/tests/impact_entry_sigdb_test.py` re-derives that contract from each build's code.
 
 The selected material and cost are server decisions. The scoped material lookup refuses cells outside the

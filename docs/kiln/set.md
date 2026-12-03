@@ -192,7 +192,7 @@ mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-s
 
   | Id | On Kiln |
   |---|---|
-  | `game_build` | compatible on SET's three client builds and on the server builds 1793791038, 1796113531 and 1796228137 (Kiln's lab) |
+  | `game_build` | compatible on SET's three client builds and on the server builds 1793791038 and 1796113531 (Kiln's lab) and 1796228137 (static check and a smoke lab) |
   | `resources` | kiln.assets is there. The game's data is checked on a world's thread (the first step of a world you host, or the first `Features()` there); until then, as in the main menu, it counts as available and SET tools show "not checked yet". `Res` itself needs a world's thread |
   | `english_names` | always (item and template names; other tags need the client text catalog) |
   | `game_options`, `field_of_view` | never: "Not available on Kiln" |
