@@ -47,6 +47,7 @@
 #include "share_core.h"
 #include "../../core/src/owners_internal.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told a player's grants and revokes (G8)
+#include "../players/progression_internal.h"  // kiln.progression is told quest rewards (kf-quest-xp)
 #include "nlohmann/json.hpp"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // safetyhook::Context: the mid handlers' register view
@@ -101,7 +102,7 @@ static_assert(sizeof(KilnKnowledgeInfo) == 28 && sizeof(KilnKnowledgeState) == 3
               sizeof(KilnJournalQuest) == 64 && sizeof(KilnJournalStep) == 56 && sizeof(KilnKnowledgeNpc) == 36 &&
               sizeof(KilnKnowledgeEvent) == 64 && sizeof(KilnKnowledgeOp) == 16 && sizeof(KilnKnowledgeSettings) == 20 &&
               sizeof(KilnKnowledgeStatus) == 296 && sizeof(KilnKnowledgeCatchUpRequest) == 32 &&
-              sizeof(KilnKnowledgeCatchUpStatus) == 200 && sizeof(KilnKnowledgeShareStatus) == 216 &&
+              sizeof(KilnKnowledgeCatchUpStatus) == 200 && sizeof(KilnKnowledgeShareStatus) == 224 &&
               offsetof(KilnKnowledgeResult, experience) == 41 && offsetof(KilnKnowledgeResult, step) == 48);
 
 const KilnWorldApi* W = nullptr;
@@ -131,6 +132,7 @@ struct Fns {
     ProgramEntityFn program_entity = nullptr;
     uintptr_t dialog_site = 0, input_site = 0;
     uintptr_t apply_player = 0;  // the per-player apply (the experience guard's detour)
+    uintptr_t quest_reward = 0, quest_reward_paid = 0;  // trigger_quest_rewards' helper and its paid site (kf-quest-xp)
 } F;
 
 struct Layout {
@@ -147,6 +149,8 @@ struct Layout {
     int64_t evq_first = -1, evq_blocks = -1, evq_count = -1, evq_next = -1, evq_shift = -1;
     // shared progression: the pending XP list (the apply's third argument + xp_list) and the static maps' id lists
     int64_t xp_list = -1, xplist_count = -1, xplist_cap = -1, static_keys = -1;
+    // quest rewards: the helper's resolved list, {source u8, ..., amount u32} entries
+    int64_t quest_amount = -1, quest_stride = -1;
 } L;
 
 // What works (set in main / per world; read anywhere).
@@ -868,6 +872,92 @@ void guard_player_left(KilnEntity player) {
     for (uint32_t b = 0; b < 64; ++b)
         if (player == 0 || b + 1 == player) guard_rebuild_locked(b);
 }
+
+// ------------------------------------------------------------------------------------------- quest rewards ----
+// quests.quest_rewards (0.2.0-dev.32.13, kf-quest-xp): trigger_quest_rewards pays a finished quest's XP outside the
+// per-player apply, through one helper (quests/QuestReward: (out, program ctx, &player, &rewards, knowledge id = the
+// quest's entry id)). The helper resolves the rewards' amounts into a short local list, pushes the "rewarded" mark and,
+// only when the push succeeded, pays the list and announces each amount (XPGainedEvent). The detour notes the call (player,
+// entry id, guarded or not) for the mid hook at quests/QuestRewardPaid, right after the push succeeded (rax = the list's
+// length, rsi = its start): it reads the amounts and, for a guarded id, sets the length to 0, so the mark is set and
+// nothing is paid or announced. kiln.progression is told either way (the entry id for the game's announcements, or the
+// withheld amounts as its own events). Installed at load: the helper runs once per finished quest.
+struct QuestCall {
+    bool active = false, withhold = false, seen = false, bad = false, withheld = false;
+    KilnEntity player = 0;
+    uint32_t entry = 0, count = 0;
+    uint32_t amounts[KILN_PROGRESSION_QUEST_AMOUNTS] = {};
+    uint8_t sources[KILN_PROGRESSION_QUEST_AMOUNTS] = {};
+};
+thread_local QuestCall t_quest;  // the helper runs on the program's job thread; detour and mid hook share it
+kiln::RawHook g_quest_hook;
+kiln::MidHook2 g_quest_paid_hook;
+std::atomic<int> g_quest_state{0};  // 0 not resolved on this build, 1 hooks in, -1 an install failed or a read faulted
+std::atomic<uint64_t> g_quest_withheld{0};  // XP the guard kept from quest rewards since the start
+
+bool guarded(KilnEntity p, uint32_t id) {
+    if (p == 0 || p > 64 || !((g_guard_players.load(std::memory_order_acquire) >> (p - 1)) & 1)) return false;
+    std::lock_guard lock(g_guard_mu);
+    return g_guard_ids[p - 1].contains(id);
+}
+
+void quest_fault(const char* what) {
+    if (g_quest_state.exchange(-1) != -1) set_reason("quest rewards: %s: quest-reward XP is not withheld any more", what);
+}
+
+void hk_quest_reward_paid(safetyhook::Context& c) {
+    QuestCall& t = t_quest;
+    if (!t.active || t.seen) return;
+    t.seen = true;
+    const uint64_t n = c.rax;
+    if (n > KILN_PROGRESSION_QUEST_AMOUNTS) {
+        t.bad = true;  // never guess: the game pays as it would
+        return;
+    }
+    for (uint64_t i = 0; i < n; ++i) {
+        const uintptr_t e = c.rsi + static_cast<uintptr_t>(i * L.quest_stride);
+        // the entry's first byte is its source (sigdb: the payment loop's event fill reads it without a displacement)
+        if (!rd(e + L.quest_amount, &t.amounts[i]) || !rd(e, &t.sources[i])) {
+            t.bad = true;
+            return;
+        }
+    }
+    t.count = static_cast<uint32_t>(n);
+    if (t.withhold && n) {
+        c.rax = 0;  // an empty list: the mark stays pushed, nothing is paid or announced
+        t.withheld = true;
+    }
+}
+
+void* hk_quest_reward(void* out, void* ctx, const uint32_t* player, void* rewards, uint32_t knowledge) {
+    QuestCall& t = t_quest;
+    if (t.active) return g_quest_hook.call<void*>(out, ctx, player, rewards, knowledge);  // not re-entered by the game
+    t = QuestCall{};
+    uint32_t p = 0;
+    if (player) rd(reinterpret_cast<uintptr_t>(player), &p);
+    t.player = p;
+    t.entry = knowledge;
+    t.withhold = g_quest_state.load(std::memory_order_relaxed) > 0 && guarded(p, knowledge);
+    t.active = true;
+    void* r = g_quest_hook.call<void*>(out, ctx, player, rewards, knowledge);
+    t.active = false;
+    if (t.bad) {
+        quest_fault("the reward list did not read");
+        return r;
+    }
+    if (!t.seen || !t.count) return r;  // the mark was not pushed (the game pays nothing then), or no XP rewards
+    uint64_t sum = 0;
+    for (uint32_t i = 0; i < t.count; ++i) sum += t.amounts[i];
+    if (t.withheld) {
+        g_quest_withheld.fetch_add(sum, std::memory_order_relaxed);
+        KI("experience guard: quest 0x%08x's reward of %llu XP withheld for player %u", t.entry,
+           static_cast<unsigned long long>(sum), t.player);
+    }
+    kiln::progression::quest_reward(g_api, t.player, t.entry, t.amounts, t.sources, t.count, t.withheld);
+    return r;
+}
+
+bool quest_on() { return g_quest_state.load() > 0; }
 
 // Shared-progression state belongs to the calling owner, not to kiln-quests.dll's hook owner. Subscribe before
 // admission, then check liveness under the same lock the retiring callback takes (a racing late call cannot revive it).
@@ -1730,6 +1820,11 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
         s_xp_rows_on = false;
         report_share_rows();
     }
+    static bool s_quest_rows_on = true;  // a quest-reward read that faulted turns quests.quest_reward_guard off
+    if (s_quest_rows_on && g_quest_state.load() < 0) {
+        s_quest_rows_on = false;
+        report_share_rows();
+    }
     announce_held();
     resolve_held(tick->step);
     if (tick->step % 100 == 0) read_settings_file(false);  // only re-reads when the file changed
@@ -2222,6 +2317,8 @@ std::string share_reason() {
     else if (!g_xp_ok) add("feature quests.grant_no_xp is off on this build: grants keep their XP, no guard");
     else if (g_guard_hook_state.load() < 0) add("the detour on the per-player apply could not be installed: no guard");
     if (!share_owner_ready()) add("owner liveness or unload cleanup is unavailable: no catch-ups or experience guard");
+    if (g_quest_state.load() == 0) add("quest rewards not guarded (quests.quest_rewards is off)");
+    else if (g_quest_state.load() < 0) add("quest rewards not guarded (their hooks failed or faulted)");
     if (!g_objects_ok) add("feature quests.objects is off on this build: no object lists");
     return r;
 }
@@ -2238,6 +2335,8 @@ KilnResult KILN_CALL t_share_status(KilnKnowledgeShareStatus* out) {
     s.player_objects = t_object_count(KILN_KNOW_OBJECTS_PLAYER);
     s.queue_limit = share::queue_limit(static_cast<uint32_t>(L.queue_cap));
     s.guarded_ids = g_guard_count.load();
+    s.quest_guard = s.guard && quest_on();
+    s.quest_experience_withheld = g_quest_withheld.load();
     s.experience_dropped = g_xp_dropped.load();
     s.experience_withheld = g_xp_withheld.load();
     s.catch_up_grants = g_cu_grants.load();
@@ -2295,6 +2394,17 @@ KilnResult KILN_CALL t_experience_guard(KilnOwner owner, KilnEntity player, cons
     if (!share_owner_ready()) return KILN_ERR_UNAVAILABLE;
     const uintptr_t reg = g_reg_any.load();
     if (count && (!reg || !player_block(reg, player))) return KILN_ERR_UNAVAILABLE;
+    // Quest rewards are paid outside the per-player apply (kf-quest-xp): without their hooks a guarded quest would still
+    // pay, so ids that are a quest's rewarded mark are refused then (and every id while the journal is not read yet).
+    if (count && !quest_on()) {
+        const bool known = catalog_ready();
+        for (uint32_t i = 0; i < count; ++i)
+            if (!known || catalog_name_of(ids[i], KILN_KNOW_NAME_KNOWLEDGE).rfind("quest:", 0) == 0) {
+                KW("experience guard refused for player %u: id 0x%08x %s, and quest-reward XP cannot be withheld on this "
+                   "build (quests.quest_reward_guard)", player, ids[i], known ? "is a quest's rewarded mark" : "may be a quest's (the journal is not read yet)");
+                return KILN_ERR_UNAVAILABLE;
+            }
+    }
     if (count && g_guard_hook_state.load() == 0) {
         if (!g_player_hook.install(g_api, g_owner, F.apply_player, reinterpret_cast<void*>(&hk_apply_player),
                                    "quests/KnowledgeApplyPlayer")) {
@@ -2337,6 +2447,11 @@ void report_share_rows() {
     const bool guard = g_changes_ok && g_xp_ok && F.apply_player && g_guard_hook_state.load() >= 0 && share_owner_ready();
     row("quests.experience_guard", guard,
         faulted || g_xp_faulted || g_guard_hook_state.load() < 0 ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING, why);
+    // kf-quest-xp: the guard also covers trigger_quest_rewards' XP (its hooks are in and have not faulted)
+    row("quests.quest_reward_guard", guard && quest_on(),
+        !guard ? (faulted || g_xp_faulted || g_guard_hook_state.load() < 0 ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING)
+               : g_quest_state.load() < 0 ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING,
+        why);
 }
 
 const KilnKnowledgeApi kTable = {
@@ -2412,6 +2527,14 @@ bool load_layout() {
               cst("quests/xplist.count", &L.xplist_count) && cst("quests/xplist.capacity", &L.xplist_cap);
     if (g_xp_ok && !sym("quests/KnowledgeApplyPlayer", &F.apply_player)) F.apply_player = 0;
     g_objects_ok = feat("quests.objects") && cst("quests/static_map.keys", &L.static_keys);
+    // quest rewards under the guard (kf-quest-xp): the list's entries must hold their amount
+    if (feat("quests.quest_rewards") && sym("quests/QuestReward", &F.quest_reward) &&
+        sym("quests/QuestRewardPaid", &F.quest_reward_paid) && cst("quests/qreward.amount", &L.quest_amount) &&
+        cst("quests/qreward.stride", &L.quest_stride) && L.quest_amount >= 1 && L.quest_stride >= L.quest_amount + 4 &&
+        L.quest_stride <= 64)  // kiln-game-value: not a game value: Kiln's sanity bound on sigdb quests/qreward.stride
+        g_quest_state = 2;    // resolved; install_hooks makes it 1
+    else
+        set_reason("feature quests.quest_rewards is off on this build: quest-reward XP cannot be withheld");
     g_journal_ok = feat("quests.journal") && sym("quests/QueryEval", &F.query_eval);
     g_npc_ok = feat("quests.npc");
     g_dialogue_ok = feat("quests.dialogue") && sym("quests/DialogLineFound", &F.dialog_site) &&
@@ -2447,6 +2570,16 @@ void install_hooks() {
         if (!g_dialog_hook.install(g_api, g_owner, F.dialog_site, &hk_dialog, "quests/DialogLineFound")) {
             set_reason("mid hook on the dialogue-line knowledge failed: no dialogue hold");
             g_dialogue_ok = false;
+        }
+    }
+    if (g_quest_state.load() == 2) {
+        // the mid hook first: a detour without it only passes calls through
+        if (!g_quest_paid_hook.install(g_api, g_owner, F.quest_reward_paid, &hk_quest_reward_paid, "quests/QuestRewardPaid") ||
+            !g_quest_hook.install(g_api, g_owner, F.quest_reward, reinterpret_cast<void*>(&hk_quest_reward), "quests/QuestReward")) {
+            g_quest_state = 0;
+            quest_fault("the hooks on trigger_quest_rewards' payment did not install");
+        } else {
+            g_quest_state = 1;
         }
     }
 }

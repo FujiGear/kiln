@@ -401,7 +401,7 @@ static void book() {
 
 int main() {
     static_assert(sizeof(KilnKnowledgeCatchUpRequest) == 32 && sizeof(KilnKnowledgeCatchUpStatus) == 200 &&
-                  sizeof(KilnKnowledgeShareStatus) == 216 && sizeof(KilnKnowledgeResult) == 184);
+                  sizeof(KilnKnowledgeShareStatus) == 224 && sizeof(KilnKnowledgeResult) == 184);
     budget();
     plans();
     catch_up();

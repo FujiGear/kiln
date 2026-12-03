@@ -39,14 +39,15 @@ void survivors_ready() {}
 namespace kiln::knowledge {
 void catalog_clear() {}
 void catalog_build(uintptr_t, uintptr_t) {}
-bool catalog_ready() { return false; }
+static bool cat_ready = false;  // the quest-reward refusal asks the journal (kf-quest-xp)
+bool catalog_ready() { return cat_ready; }
 uint32_t catalog_count(uint32_t) { return 0; }
 const CatNpc* catalog_npc(uint32_t) { return nullptr; }
 const CatQuest* catalog_quest(uint32_t) { return nullptr; }
 const CatQuery* catalog_query_by_id(uint32_t) { return nullptr; }
 const CatQuery* catalog_query_at(uint32_t) { return nullptr; }
 bool catalog_resolve(const std::string&, KilnKnowledgeName*) { return false; }
-std::string catalog_name_of(uint32_t, uint32_t) { return {}; }
+std::string catalog_name_of(uint32_t id, uint32_t) { return id == 0x77 ? "quest:00000077" : std::string(); }
 std::string catalog_entry_name(uint32_t, uint32_t) { return {}; }
 bool catalog_resolve_line(const std::string&, uint32_t*) { return false; }
 std::string knowledge_resource_origin(uintptr_t) { return {}; }
@@ -79,6 +80,9 @@ static void* retiring_user = nullptr;
 static KilnHooksApi hooks{};
 static KilnOwnersInternalApi owners{};
 static KilnApi api{};
+// kiln.progression's side of a quest reward (kf-quest-xp): what it was told
+struct Told { KilnEntity player = 0; uint32_t entry = 0, count = 0, amounts[8] = {}; uint8_t withheld = 0; int calls = 0; } told;
+static KilnProgressionInternalApi progression{};
 struct Block { uint64_t capacity = 0; uintptr_t values = 0; uint8_t valid = 1; };
 struct Registry { Block* blocks; uint64_t count = 1; uint8_t single = 0; };
 
@@ -135,6 +139,7 @@ Registry* setup(Block& block, Registry& reg) {
         const std::string_view n(name.ptr, name.len);
         if (n == KILN_HOOKS_SERVICE) return &hooks;
         if (n == KILN_OWNERS_INTERNAL_SERVICE) return &owners;
+        if (n == KILN_PROGRESSION_INTERNAL_SERVICE) return &progression;
         return nullptr;
     };
     api.log = [](KilnOwner, int32_t, KilnStr) {};
@@ -154,6 +159,7 @@ Registry* setup(Block& block, Registry& reg) {
     g_know_ok = g_changes_ok = g_xp_ok = g_world_ok = g_applying = true;
     g_reg_any = reinterpret_cast<uintptr_t>(&reg);
     g_res_any = reinterpret_cast<uintptr_t>(&reg);
+    cat_ready = true;  // the journal is read once a player is in game
     return &reg;
 }
 void owner_cleanup() {
@@ -238,12 +244,89 @@ void single_block_record() {
     world_reset();
 }
 }
+// quests.quest_rewards (kf-quest-xp): a stand-in for trigger_quest_rewards' helper. It resolves two amounts into its
+// list (12-byte {source, ..., amount at +8} entries, as the sigdb captures say), "pushes the mark", runs the paid-site
+// mid hook with rax = the length and rsi = the list, then pays what the length says.
+struct RewardEntry { uint8_t source; uint8_t pad[7]; uint32_t amount; };
+static uint32_t paid = 0, list_length = 2;
+static bool push_ok = true;
+void* fake_reward(void* out, void*, const uint32_t*, void*, uint32_t) {
+    RewardEntry list[2] = {{3, {}, 500}, {3, {}, 250}};
+    paid = 0;
+    if (!push_ok) return out;
+    safetyhook::Context c{};
+    c.rax = list_length;
+    c.rsi = reinterpret_cast<uintptr_t>(list);
+    hk_quest_reward_paid(c);
+    for (uint64_t i = 0; i < c.rax && i < 2; ++i) paid += list[i].amount;
+    return out;
+}
+void quest_rewards_guarded() {
+    Block block;
+    Registry reg;
+    setup(block, reg);
+    progression.header = {sizeof progression, KILN_PROGRESSION_INTERNAL_VERSION};
+    progression.quest_reward = [](KilnEntity p, uint32_t e, const uint32_t* a, const uint8_t*, uint32_t n, uint8_t w) {
+        told.player = p, told.entry = e, told.count = n, told.withheld = w, ++told.calls;
+        for (uint32_t i = 0; i < n && i < 8; ++i) told.amounts[i] = a[i];
+    };
+    L.quest_amount = offsetof(RewardEntry, amount);
+    L.quest_stride = sizeof(RewardEntry);
+    CHECK(g_quest_hook.install(&api, 1, reinterpret_cast<uintptr_t>(&fake_reward), reinterpret_cast<void*>(&hk_quest_reward), "test"));
+    g_quest_state = 1;
+    uint8_t out[8] = {};
+    const uint32_t player = 1, quest = 0x77;
+    // not guarded: the game pays, kiln.progression gets the entry id for the announcements
+    hk_quest_reward(out, nullptr, &player, nullptr, quest);
+    CHECK(paid == 750 && told.calls == 1 && told.withheld == 0 && told.entry == quest && told.player == 1 &&
+          told.count == 2 && told.amounts[0] == 500 && told.amounts[1] == 250);
+    // guarded for this player: the mark is pushed, nothing is paid, the amounts are told as withheld
+    CHECK(t_experience_guard(7, 1, &quest, 1) == KILN_OK);
+    hk_quest_reward(out, nullptr, &player, nullptr, quest);
+    CHECK(paid == 0 && told.calls == 2 && told.withheld == 1 && told.count == 2 && told.amounts[0] == 500);
+    CHECK(g_quest_withheld == 750);
+    KilnKnowledgeShareStatus st{};
+    st.size = sizeof st;
+    CHECK(t_share_status(&st) == KILN_OK && st.quest_guard == 1 && st.quest_experience_withheld == 750);
+    // another player, another quest: paid
+    const uint32_t other = 2;
+    hk_quest_reward(out, nullptr, &other, nullptr, quest);
+    CHECK(paid == 750 && told.withheld == 0);
+    hk_quest_reward(out, nullptr, &player, nullptr, 0x78);
+    CHECK(paid == 750 && told.withheld == 0 && told.entry == 0x78);
+    // the push failed: the game pays nothing and nobody is told
+    push_ok = false;
+    hk_quest_reward(out, nullptr, &player, nullptr, quest);
+    CHECK(paid == 0 && told.calls == 4);
+    push_ok = true;
+    // a list longer than Kiln's bound: never guessed, the game pays, the quest part turns off with a reason
+    list_length = 9;
+    hk_quest_reward(out, nullptr, &player, nullptr, quest);
+    CHECK(g_quest_state == -1 && told.calls == 4);
+    list_length = 2;
+    st = {};
+    st.size = sizeof st;
+    CHECK(t_share_status(&st) == KILN_OK && st.quest_guard == 0 && std::strstr(st.reason, "quest rewards not guarded"));
+    // off: an id that is a quest's rewarded mark is refused, others are not; unknown while the journal is not read
+    hk_quest_reward(out, nullptr, &player, nullptr, quest);
+    CHECK(paid == 750);
+    cat_ready = true;
+    CHECK(t_experience_guard(7, 1, &quest, 1) == KILN_ERR_UNAVAILABLE);
+    const uint32_t plain = 0x99;
+    CHECK(t_experience_guard(7, 1, &plain, 1) == KILN_OK);
+    CHECK(t_experience_guard(7, 1, nullptr, 0) == KILN_OK);
+    cat_ready = false;
+    CHECK(t_experience_guard(7, 1, &plain, 1) == KILN_ERR_UNAVAILABLE);
+    g_quest_state = 0;
+    world_reset();
+}
 int main() {
     xp_bounds_and_refusal();
     owner_cleanup();
     single_block_record();
     left_before_first_shadow();
     admission_world_lifetime();
+    quest_rewards_guarded();
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
