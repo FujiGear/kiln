@@ -50,6 +50,12 @@
         "rules/InventoryPay",
         "world/CurrentEntityId",
         "items/JobStorage"
+      ],
+      "constants": [
+        "crafting/bases.players",
+        "crafting/player.stride",
+        "crafting/player.permissions",
+        "players/info.handle"
       ]
     }
   }

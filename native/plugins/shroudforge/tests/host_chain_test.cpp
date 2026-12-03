@@ -133,7 +133,7 @@ bool hole_value_at(const Pattern& p, uintptr_t live_match, std::string_view name
     return hole_value(p, g_file.data() + (live_match - g_image.base), name, out);
 }
 bool load_fragment(std::string_view, const std::filesystem::path&, const std::filesystem::path&, FragmentSummary*,
-                   std::string*) {
+                   std::string*, KilnOwner) {
     return false;
 }
 bool unload_fragment(std::string_view) { return false; }

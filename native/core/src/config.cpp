@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 
 #include "log.h"
 #include "nlohmann/json.hpp"
@@ -15,6 +16,7 @@ namespace kiln {
 namespace {
 Config g_config;
 nlohmann::json g_doc;  // kiln.json as read, for apply_side
+std::filesystem::path g_build_pack;  // the build pack boot chose for this exe (packs.h), empty for none
 
 int parse_level(const std::string& s) {
     if (s == "error") return KILN_LOG_ERROR;
@@ -283,9 +285,16 @@ void apply_side(uint32_t side) {
     }
 }
 
+void set_build_pack(const std::filesystem::path& dir) { g_build_pack = dir; }
+
+std::filesystem::path build_record_file(uint32_t side, const std::string& sha256) {
+    const auto rel = std::filesystem::path(L"builds") / to_wide(side == KILN_SIDE_CLIENT ? "client" : "server") /
+                     to_wide(sha256 + ".json");
+    return g_build_pack.empty() ? paths().sigdb / rel : g_build_pack / L"sigdb" / rel;
+}
+
 bool build_verified(uint32_t side, const std::string& sha256, std::string* note) {
-    const auto file = paths().sigdb / L"builds" / to_wide(side == KILN_SIDE_CLIENT ? "client" : "server") /
-                      to_wide(sha256 + ".json");
+    const auto file = build_record_file(side, sha256);
     std::ifstream in(file);
     if (!in) {
         if (note) *note = "no build record";
@@ -314,7 +323,7 @@ std::vector<BuildHold> build_holds(uint32_t side, const std::string& sha256) {
     static constexpr const char* kNoReason = "Kiln keeps it off on this game build (its build record gives no reason)";
     std::vector<BuildHold> out;
     const char* side_text = side == KILN_SIDE_CLIENT ? "client" : "server";
-    const auto file = paths().sigdb / L"builds" / to_wide(side_text) / to_wide(sha256 + ".json");
+    const auto file = build_record_file(side, sha256);
     std::ifstream in(file);
     if (!in) return out;
     nlohmann::json doc;
@@ -376,6 +385,99 @@ std::vector<BuildHold> build_holds(uint32_t side, const std::string& sha256) {
             KLOG_W("build record %s: holds[%zu] names a feature and a capability; both are held", sha, i);
         if (!feature.empty()) add(i, feature, reason, false);
         if (!capability.empty()) add(i, capability, reason, true);
+    }
+    return out;
+}
+
+std::vector<BuildQualification> build_qualifications(uint32_t side, const std::string& sha256) {
+    std::vector<BuildQualification> out;
+    const char* side_text = side == KILN_SIDE_CLIENT ? "client" : "server";
+    const auto file = build_record_file(side, sha256);
+    std::ifstream in(file);
+    if (!in) return out;
+    // JSON keeps the last of a key given twice: a name "qualified" gives twice is ambiguous and qualifies nothing, and a
+    // record that gives "qualified" itself twice qualifies nothing (the safe side). Its keys sit at depth 2.
+    std::string top;
+    std::set<std::string> seen, twice;
+    int sections = 0;
+    const nlohmann::json::parser_callback_t keys = [&](int depth, nlohmann::json::parse_event_t event, nlohmann::json& k) {
+        if (event != nlohmann::json::parse_event_t::key || !k.is_string()) return true;
+        if (depth == 1) {
+            top = k.get<std::string>();
+            sections += top == "qualified";
+        } else if (depth == 2 && top == "qualified" && !seen.insert(k.get<std::string>()).second) {
+            twice.insert(k.get<std::string>());
+        }
+        return true;
+    };
+    nlohmann::json doc;
+    try {
+        doc = nlohmann::json::parse(in, keys, true, true);
+    } catch (const std::exception& e) {
+        KLOG_W("build record %s is unreadable (%s): nothing is qualified on it", sha256.c_str(), e.what());
+        return out;
+    }
+    if (!doc.is_object() || !doc.contains("qualified")) return out;
+    const auto sha_it = doc.find("sha256");
+    const std::string named = sha_it != doc.end() && sha_it->is_string() ? sha_it->get<std::string>() : std::string();
+    if (named != sha256) {
+        KLOG_W("build record %s names another exe (sha256 %s): nothing is qualified on it", sha256.c_str(), named.c_str());
+        return out;
+    }
+    const auto side_it = doc.find("side");
+    if (side_it != doc.end() && !(side_it->is_string() && side_it->get<std::string>() == side_text)) {
+        KLOG_W("build record %s is for the other side: nothing is qualified on it", sha256.c_str());
+        return out;
+    }
+    const auto& all = doc["qualified"];
+    if (!all.is_object()) {
+        KLOG_W("build record %s: \"qualified\" is not an object; nothing is qualified on it", sha256.c_str());
+        return out;
+    }
+    if (sections > 1) {
+        KLOG_W("build record %s gives \"qualified\" twice: nothing is qualified on it", sha256.c_str());
+        return out;
+    }
+    // a name: kiln.caps' name rule without '/' (the query qualified/<name>/<value> splits at the first '/')
+    const auto name_ok = [](const std::string& s) {
+        return !s.empty() && s.size() <= 96 && std::all_of(s.begin(), s.end(), [](unsigned char c) {
+                   return std::isalnum(c) || c == '.' || c == '_' || c == '-';
+               });
+    };
+    const auto value_ok = [](const nlohmann::json& v) {
+        if (!v.is_string()) return false;
+        const auto& s = v.get_ref<const std::string&>();
+        return !s.empty() && s.size() <= 256 && std::all_of(s.begin(), s.end(), [](unsigned char c) {
+                   return std::isalnum(c) || c == '.' || c == '_' || c == '-' || c == ':' || c == '/';
+               });
+    };
+    for (const auto& [name, e] : all.items()) {
+        const char* why = nullptr;
+        BuildQualification q;
+        q.name = name;
+        if (!name_ok(name)) {
+            why = "is no qualification name (1 to 96 bytes of A-Z a-z 0-9 . _ -)";
+        } else if (twice.count(name)) {
+            why = "is given twice";
+        } else if (!e.is_object()) {
+            why = "is not an object";
+        } else {
+            const auto lv = e.find("level");
+            q.level = lv != e.end() && lv->is_string() ? lv->get<std::string>() : std::string();
+            if (q.level != "static" && q.level != "lab" && q.level != "seen") why = "has no level static, lab or seen";
+            const auto w = e.find("with");
+            if (!why && w != e.end()) {
+                if (!w->is_array() || !std::all_of(w->begin(), w->end(), value_ok))
+                    why = "has a \"with\" that is not a list of values (1 to 256 bytes of A-Z a-z 0-9 . _ - : /)";
+                else
+                    for (const auto& v : *w) q.with.push_back(v.get<std::string>());
+            }
+        }
+        if (why) {
+            KLOG_W("build record %s: qualified \"%s\" %s; it qualifies nothing", sha256.c_str(), name.c_str(), why);
+            continue;
+        }
+        out.push_back(std::move(q));
     }
     return out;
 }

@@ -48,6 +48,7 @@
 
 #include "kiln_hook.hpp"
 #include "knowledge_internal.h"
+#include "questbuild.h"
 #include "roster_core.h"
 #include "services/kiln_caps.h"
 
@@ -122,12 +123,17 @@ void row(const char* name, uint32_t state, uint32_t reason, const std::string& t
 }
 
 // ---- guarded reads of the registry
+// The NpcCollection's npcs BlobArray, read with the build's layout (questbuild.h, by name; read at on_ready): off, the
+// roster does not read.
 bool read_span(uintptr_t reg, uintptr_t* ptr, uint64_t* count) {
+    const kiln::qb::Layout& Q = kiln::qb::layout();
+    if (!Q.has(kiln::qb::kPartNpcs)) return false;
     uintptr_t coll = 0;
     int32_t rel = 0;
     uint32_t n = 0;
-    if (!rd(reg + R.npcs, &coll) || !coll || !rd(coll, &rel) || !rd(coll + 4, &n)) return false;
-    *ptr = rel ? coll + static_cast<intptr_t>(rel) : 0;
+    if (!rd(reg + R.npcs, &coll) || !coll || !rd(coll + Q.npcs_array, &rel) || !rd(coll + Q.npcs_array + Q.blob_count, &n))
+        return false;
+    *ptr = rel ? coll + Q.npcs_array + static_cast<intptr_t>(rel) : 0;
     *count = n;
     return true;
 }

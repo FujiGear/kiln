@@ -1,0 +1,10 @@
+.k-build-features { flex-shrink: 0; border-block: 1px solid var(--k-line); padding: 10px 0; font-size: 12px; }
+.k-build-features-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.k-build-features p { margin: 6px 0 0; color: var(--k-text-2); overflow-wrap: anywhere; }
+.k-build-features summary { cursor: pointer; padding: 8px 0 2px; }
+.k-build-features summary span { margin-left: 12px; color: var(--k-text-2); }
+.k-build-features summary:focus-visible { outline: 2px solid var(--k-ember-400); outline-offset: 2px; }
+.k-build-features-list { max-height: 240px; overflow-y: auto; padding: 0 8px 0 0; margin: 8px 0 0; list-style: none; }
+.k-build-features-list li { padding: 8px 0; border-top: 1px solid var(--k-line); }
+.k-build-features-list li > div { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.k-build-features-list code { color: var(--k-text-2); font-size: 11px; overflow-wrap: anywhere; }

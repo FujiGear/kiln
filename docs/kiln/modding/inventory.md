@@ -189,7 +189,7 @@ else if (r.Changes.Count == 2) Log.Info("the two stacks swapped");
   stay with the same owner.
 - `Items.MovesWithinAvailable` is false on a Kiln older than 0.2.0-dev.32.11 (then `MoveWithin` is `Unavailable` and says to
   update Kiln) and while moves are off. Gear also needs capability `items.instances`. Offline, in the test kit, it is false.
-- Details, statuses and the C side: [kiln.items, Moves within one owner](../services/items.md#moves-within-one-owner).
+- Details, statuses and the C side: [kiln.items, Moves within one owner](../services/items.md#moves-container-names-transfer-rules-v3).
 
 ## Using a consumable for a player (0.2.0-dev.30.3)
 

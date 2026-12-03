@@ -1237,12 +1237,49 @@ void note_slot_use() {
 //    the new link's (plan_chain), so a call that already ran the handler as the old link goes on after the new link's
 //    place: no recursion, no second run. If the old and new links are otherwise equal, the old one is simply kept
 //    (revived in place).
+std::atomic<EntryCheck> g_entry_check{nullptr};
+std::atomic<EntryCheck> g_site_check{nullptr};
+std::string& entry_refusal_text() {
+    static thread_local std::string text;
+    return text;
+}
+
+// The host's entry check (set_entry_check) on an entry link inside the exe, and its site check (set_site_check) on a
+// mid link there. False: refused, nothing may be written; the reason is the thread's and is logged once per address.
+bool entry_allowed(Kind kind, KilnOwner owner, uintptr_t addr, const Order& order) {
+    State& s = S();
+    if (addr < s.env.image_lo || addr >= s.env.image_hi) return true;
+    const EntryCheck check = (kind == Kind::Mid ? g_site_check : g_entry_check).load(std::memory_order_acquire);
+    if (!check) return true;
+    std::string why;
+    if (check(owner, addr, &why)) return true;
+    if (why.empty()) why = kind == Kind::Mid ? "the mid-link site contract does not hold" : "not where a function starts";
+    entry_refusal_text() = why;
+    static std::mutex m;
+    static std::set<uintptr_t> logged;
+    bool first = false;
+    {
+        std::lock_guard lock(m);
+        first = logged.size() < kMaxTargets * 4 && logged.insert(addr).second;
+    }
+    if (first) {
+        const std::string owner_name =
+            s.env.owner_name ? s.env.owner_name(owner) : std::string("owner ") + std::to_string(owner);
+        const std::string label = !order.label.empty() ? order.label : s.env.symbol_at ? s.env.symbol_at(addr) : std::string();
+        KLOG_W("hooks: %s hook \"%s\" by %s on rva 0x%llx refused, nothing written: %s", kind_name(kind), label.c_str(),
+               owner_name.c_str(), static_cast<unsigned long long>(addr - s.env.image_lo), why.c_str());
+    }
+    return false;
+}
+
 KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& order, void* fn, void* user,
                    uint32_t arg_count, void** original, KilnHandle* out, uint32_t* unchecked = nullptr,
                    uint32_t sret_size = 0) {
     State& s = S();
+    entry_refusal_text().clear();
     if (!fn || !addr) return KILN_ERR_INVALID_ARGUMENT;
     if (!s.ready) return KILN_ERR_UNAVAILABLE;
+    if (!entry_allowed(kind, owner, addr, order)) return KILN_ERR_UNAVAILABLE;  // before the mutex: the host takes locks
     const Place where = place_of(addr);  // before the mutex (see Place)
     std::lock_guard lock(s.mutex);
     auto code_guard = code::registry().lock();
@@ -1473,6 +1510,10 @@ bool init(const Env& env) {
 }
 
 bool ready() { return S().ready; }
+
+void set_entry_check(EntryCheck check) { g_entry_check.store(check, std::memory_order_release); }
+void set_site_check(EntryCheck check) { g_site_check.store(check, std::memory_order_release); }
+const std::string& entry_refusal() { return entry_refusal_text(); }
 
 void timing_snapshot(timing::Snapshot& out) {
     State& s = S();

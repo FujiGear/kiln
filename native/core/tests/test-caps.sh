@@ -23,7 +23,8 @@ python3 -I "$here/../gates/gen.py" "$here/../gates" "$out/kiln_gates.g.h"
 "$cxx" "${flags[@]}" -I"$out" -o "$out/caps_test" "$here/caps_test.cpp" "${fp[@]}"
 # a subscriber that deadlocks the registry hangs the test: the time limit turns that into a failure (it is above the
 # test's own 300 s bound on a wait that must end, so a slow wait still names its check)
-timeout 600 "$out/caps_test" "$out"
+# the repository's sigdb/: its build records answer the seven moved exact-build lists as the lists did
+timeout 600 "$out/caps_test" "$out" "$here/../../../sigdb"
 # The build record's holds reach the boot (boot.cpp has no host test of its own; caps_test's record_holds runs the same
 # steps): read once after the build's verified answer and handed to the gate before native mods, early plugins and the
 # resolve (capability holds); after the resolve sigdb applies the feature holds, before the report, the rows and every
@@ -43,7 +44,7 @@ need(0 <= v < b < g1 and body.count("build_holds(") == 1 and body.count("gate_ho
      "the record's holds are read once, right after its verified answer, and handed to the gate")
 need(g1 < at("native_mods::discover(verified)") and g1 < at("native_mods::run_early()") and g1 < at("early_plugins::run()"),
      "capability holds are in the gate before any native mod or early plugin runs")
-r, w = at("sigdb::load_and_resolve(definitions)"), at("sigdb::write_report(")
+r, w = at("sigdb::load_and_resolve(definitions"), at("sigdb::write_report(")
 need(0 <= r < g2 < w and g2 < at("caps::core_rows(hooks, verified, f.safe_idle)") and g2 < at("svc::init_all()"),
      "feature holds go to sigdb after the resolve, before the report, the rows and the services")
 need(re.search(r"if \(resolved\) \{\s*gate_holds\(holds, sigdb::set_holds\(holds\)\);", body) is not None,
@@ -52,4 +53,53 @@ need(re.search(r"for \(const auto& feature : sigdb::failed_features\(\)\)\s*if \
      is not None, "the 'unavailable on this build' lines leave out held features (named once by the gate)")
 need(re.search(r"gates::set_build_holds\(rows\);\s*caps::holds_changed\(\);", code) is not None,
      "gate_holds hands the set to the gate and has kiln.caps rebuild the gate rows")
+# Since 0.2.0-dev.32.15 (pr-q3): entry detours land where a function starts. The hooks engine asks boot's entry_check
+# from right after the resolve and its holds, before the tick hook, the services and every mod's hook; a refused symbol's
+# features are held for the session and their rows (core and fragment) follow (caps_test session_holds runs those steps).
+# Only the refused link's own definitions are held: Kiln's (the core, owner 0, and Kiln's services) or, for any other
+# owner, the fragments that owner loaded; a mod's link never holds Kiln's features.
+e = at("hooks::chain::set_entry_check(&entry_check);")
+need(0 <= g2 < e < at("tick::install()") and e < at("svc::init_all()") and body.count("set_entry_check(") == 1,
+     "the entry check is wired once, after the resolve and its holds, before the tick hook and the services")
+fn = code[code.find("static bool entry_check(KilnOwner owner, uintptr_t target, std::string* why) {"):]
+fn = fn[:fn.find("\n}\n")]
+steps = [fn.find(s) for s in ("sigdb::function_start(target", "sigdb::symbol_name_at(target)",
+                              "const bool kiln = owner == 0 || service_owner(owner);", "sigdb::hold_at(target, *why, kiln, owner)")]
+need(fn and all(x >= 0 for x in steps) and steps == sorted(steps) and
+     "caps::features_changed(held.features)" in fn and "caps::fragment_rows(id)" in fn and fn.count("return false;") == 1,
+     "entry_check refuses only a sigdb symbol that is no function start and holds the features of the link's owner's "
+     "definitions (Kiln's for the core and its services, else the owner's fragments), with their rows following")
+# Since 0.2.0-dev.32.15 (pr-s4): mid-link site contracts. The hooks engine asks boot's site_check with the entry check;
+# the owner's own definitions decide (Kiln's: the core's contracts; a mod's: its fragments'), and a refusal holds the
+# owner's features there with their rows following.
+sc = at("hooks::chain::set_site_check(&site_check);")
+need(0 <= e < sc < at("tick::install()") and sc < at("svc::init_all()") and body.count("set_site_check(") == 1,
+     "the site check is wired once, with the entry check, before the tick hook and the services")
+fn = code[code.find("static bool site_check(KilnOwner owner, uintptr_t target, std::string* why) {"):]
+fn = fn[:fn.find("\n}\n")]
+steps = [fn.find(s) for s in ("const bool kiln = owner == 0 || service_owner(owner);",
+                              "sigdb::site_check(target, why, kiln, owner)", "sigdb::hold_at(target, *why, kiln, owner)")]
+need(fn and all(x >= 0 for x in steps) and steps == sorted(steps) and
+     "caps::features_changed(held.features)" in fn and "caps::fragment_rows(id)" in fn and fn.count("return false;") == 1,
+     "site_check refuses a mid link only on the owner's own failed contract and holds the owner's features there, with "
+     "their rows following")
+# The record's "qualified" (since 0.2.0-dev.32.15): read once, beside the holds, and handed to sigdb with the feature holds
+# (after the resolve, before the report and every service), under both policies
+q = at("const std::vector<BuildQualification> qualifications = build_qualifications(side, image().sha256);")
+s = at("sigdb::set_qualifications(qualifications);")
+need(0 <= b < q < r and body.count("build_qualifications(") == 1 and body.count("set_qualifications(") == 1,
+     "the record's qualifications are read once, right after its holds")
+need(g2 < s < w and s < at("svc::init_all()") and
+     re.search(r"if \(resolved\) \{\s*gate_holds\(holds, sigdb::set_holds\(holds\)\);[^\n]*\s*sigdb::set_qualifications\(qualifications\);", body)
+     is not None, "and handed to sigdb whenever definitions resolved, before the report and the services")
+PY
+# KilnApi.feature("qualified/<name>/<value>"): a capability the gate holds under <name> answers false for each value too
+python3 -I - "$here/../src/api.cpp" <<'PY'
+import re, sys
+code = open(sys.argv[1]).read()
+body = code[code.find("bool KILN_CALL api_feature(KilnStr name) {"):]
+body = body[:body.find("\n}\n")]
+if re.search(r"!gates::is_held\(f\)\s*&&\s*!gates::is_held\(q\)", body) is None or "f.substr(0, f.find('/'))" not in body:
+    sys.exit("FAIL api.cpp: qualified/<name>/<value> is not judged by the gate under <name>")
+print("PASS api.cpp: qualified/<name>/<value> is judged by the gate under <name>")
 PY

@@ -103,6 +103,7 @@ int main(){
  fake_hooks.header={sizeof fake_hooks,2};fake_hooks.raw_detour=&raw;fake_hooks.caller=&caller;fake_hooks.revoke=&revoke;
  api=&fake_api;actor_fn=&actor;pay_ret=0x555;
  E.job_storage=&job_storage;E.component_map_find=&component;E.item_find=&item_find;
+ E.tx_layout_ok=true;E.tx_owner=0x90;E.tx_empty_state=0xa0;E.tx_slot_selection=0xe8;
  dyes::put(storage,0,reinterpret_cast<uint64_t>(registry));info[0xcc]=16;info[0x748]=1;
  iterator[0]=reinterpret_cast<uint64_t>(ctx);iterator[0xd8/8]=1;iterator[0xc8/8]=1;
  for(const auto& p:std::initializer_list<std::pair<int,int>>{{0x148,A_INVENTORY},{0x158,A_EMPTY},{0x160,A_SETUP},{0x168,A_ITEMSTATE},{0x178,A_OWNER},{0x190,A_SLOTSEL}})iterator[p.first/8]=reinterpret_cast<uint64_t>(&types[p.second]);

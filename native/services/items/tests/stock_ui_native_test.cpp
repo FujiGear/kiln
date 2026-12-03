@@ -6,6 +6,7 @@
 // inlined count's join on fake registers and a fake row frame, and which shape resolve picks from the site's bytes.
 // No game, no client: what the game draws is the real-client check.
 #include "../stations.cpp"
+#include "station_layout_fixture.h"
 #include <map>
 #include <string>
 namespace fixture {
@@ -110,6 +111,7 @@ uintptr_t put_call(size_t at, uintptr_t to) {
 }
 }
 int main() {
+    seed_station_layout(kitems::G);
     using namespace kitems;
     int checks=0,failed=0;
 #define CHECK(x) do {++checks;if(!(x)){++failed;std::printf("FAIL %d %s\n",__LINE__,#x);}}while(0)

@@ -73,28 +73,14 @@ inline bool durability_values(const void* durability, size_t size, uint16_t inde
     return true;
 }
 
-// The game builds whose producer frames were read and checked in a lab (the weapon return site and the spawn call's
-// frame slots are compiler-specific): a signature that resolves on another build is not enough to use them.
-struct ApprovedBuild {
-    const char* exe_sha256;
-    uint32_t side;  // KILN_SIDE_SERVER 0, KILN_SIDE_CLIENT 1
-    const char* what;
-};
-inline constexpr ApprovedBuild kApproved[] = {
-    {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", 0, "server, Steam build 26430253"},
-    {"5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77", 1, "client, Steam build 26430625"},
-    {"d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", 0, "server, Steam build 27054986"},
-    {"3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", 0, "server, Steam build 27094742"},
-};
-inline const ApprovedBuild* approved_build(const char* exe_sha256, uint32_t side) {
-    if (!exe_sha256) return nullptr;
-    for (const auto& b : kApproved)
-        if (b.side == side && std::strcmp(b.exe_sha256, exe_sha256) == 0) return &b;
-    return nullptr;
-}
+// The producer frames (the weapon return site and the spawn call's frame slots) are compiler-specific: a signature that
+// resolves on another build is not enough to use them. A build whose frames were read and checked in a lab is qualified
+// by its build record: KilnApi.feature(kQualification) (docs/kiln/sigport.md "Qualified on this build"; no hash list
+// compiled in).
+inline constexpr char kQualification[] = "qualified/items.tool_wear_debit";
 
 // Everything sigdb has for the debit, resolved. `ok` only when every address and constant is there AND the build is
-// approved AND the constants are what the approved frames have; otherwise `why` says what is not.
+// qualified AND the constants are what the qualified frames have; otherwise `why` says what is not.
 struct Facts {
     bool ok = false;
     char why[160] = "";
@@ -112,7 +98,7 @@ struct Facts {
     int64_t world_storage = 0, storage_kind = 0, registry_components = 0;
 };
 
-// The constants the approved frames have: a build that resolves others is not approved, whatever its hash.
+// The constants the qualified frames have: a build that resolves others is off, whatever its build record says.
 inline const char* check_constants(const Facts& f) {
     if (f.spawn_iter_size != static_cast<int64_t>(kSpawnIterator)) return "actor_spawn_entity's iterator is not 0x218 bytes";
     if (f.spawn_itemstate_slot != 0x1f0) return "the ItemState slot of the spawn iterator is not +0x1f0";

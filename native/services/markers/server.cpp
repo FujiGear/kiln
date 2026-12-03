@@ -943,15 +943,11 @@ uint32_t Server::accepted_mask(const Link& l) const {
 void Server::decide_catalog(Link& l) {
     l.map_ok = false;
     l.need_catalog = false;
-    // a dedicated server takes the row of this link's client: one server build can pair with several client builds
-    const BuildPair* pair = env_.pair ? env_.pair
-                          : env_.side == KILN_SIDE_CLIENT ? pair_of_client(env_.exe)
-                                                          : pair_of_server(env_.exe, wire::hex(l.exe.data(), l.exe.size()));
-    wire::Digest digest{}, exe{};
-    if (!pair || !wire::from_hex(pair->catalog_sha256, digest.data(), 32) || !wire::from_hex(pair->client_exe, exe.data(), 32)) return;
-    if (l.exe != exe || l.digest != digest) return;  // not the verified client of this build: no map for it
+    // this build's record pairs the link's client build with its catalog (a server's record lists every client build it
+    // pairs with, a client's itself): else not the verified client of this build, no map for it
+    if (!env_.map_pair || !env_.map_pair(wire::hex(l.exe.data(), l.exe.size()), wire::hex(l.digest.data(), l.digest.size()))) return;
     const auto c = catalog_.get();
-    if (c && c->digest == digest && catalog_.map_verified()) l.map_ok = true;
+    if (c && c->digest == l.digest && catalog_.map_verified()) l.map_ok = true;
     else if (!c) l.need_catalog = true;
 }
 
@@ -1012,11 +1008,10 @@ void Server::on_hello(Link& l, const wire::Header& h, const wire::Hello& m, uint
 void Server::on_catalog(Link& l, const wire::Catalog& m, uint64_t) {
     if (!l.need_catalog) return;  // not asked for
     l.need_catalog = false;
-    const BuildPair* pair = env_.pair ? env_.pair
-                          : env_.side == KILN_SIDE_CLIENT ? pair_of_client(env_.exe)
-                                                          : pair_of_server(env_.exe, wire::hex(l.exe.data(), l.exe.size()));
-    wire::Digest want{};
-    bool ok = pair && wire::from_hex(pair->catalog_sha256, want.data(), 32) && m.digest == want;
+    // the catalog its HELLO named, which this build's record pairs with the link's client build (decide_catalog asked for it)
+    const wire::Digest want = l.digest;
+    bool ok = m.digest == want && env_.map_pair &&
+              env_.map_pair(wire::hex(l.exe.data(), l.exe.size()), wire::hex(want.data(), want.size()));
     std::vector<IconRow> rows;
     if (ok) {
         rows.reserve(m.rows.size());

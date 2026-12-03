@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Exercise the real native publisher through the existing host fakes, not a second publication model.
 #define main legacy_native_pack_main
+#include "quest_layout_fixture.h"
 #include "native_pack_test.cpp"
 #undef main
 
@@ -370,6 +371,7 @@ void test_disappeared_helper_teardown() {
 
 #ifndef KILN_BOOTPACK_NATIVE_NO_MAIN  // body_native_test.cpp reuses these fakes with its own main
 int main(int argc, char** argv) {
+    quest_fixture::use();  // the game's quest layouts, as every supported build has them
     if (argc != 2) return 2;
     t_root = fs::path(argv[1]) / "bootpack-native-world";
     g_api = &t_api;

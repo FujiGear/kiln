@@ -401,7 +401,7 @@ void checkRuleListRace() {
     CHECK(out.a[1] == 1);
 }
 
-// Catalog entries against a fake image: build, pattern and anchors, each entry on its own.
+// Catalog entries against a fake image: the build record's qualification, pattern and anchors, each entry on its own.
 void checkCatalog() {
     using contracts::Entry;
     const uintptr_t base = imageBase();
@@ -410,59 +410,68 @@ void checkCatalog() {
     std::memcpy(image.data() + 0x100, bytes, sizeof bytes);
     scans[tick] = {base + 0x100};
     scans["90"] = {base + 1, base + 2};
-    const uint32_t B = 1792148057;
+    // the fake build record qualifies "set.test" (and, below, the catalog's own names per side)
+    const char* B = "qualified/set.test";
+    const contracts::Qualified record = [](const char* q) { return std::string(q) == "qualified/set.test"; }, none;
     std::vector<Entry> entries = {
-        {"ok", {"u64", "u8"}, "void", contracts::Args, {}, {{B, tick, {{0, "40 55"}, {6, "48 8D ?? 24"}}}}, "test"},
-        {"anchor", {"u64"}, "void", contracts::Args, {}, {{B, tick, {{0, "41 55"}}}}, "test"},
-        {"outside", {"u64"}, "void", contracts::Args, {}, {{B, tick, {{0x7fffffff, "90"}}}}, "test"},
-        {"other build", {"u64"}, "void", contracts::Args, {}, {{1, tick, {}}}, "test"},
-        {"ambiguous", {"u64"}, "void", contracts::Args, {}, {{B, "90", {}}}, "test"},
-        {"hidden", {"u64"}, "hidden", contracts::Block, {}, {{B, tick, {}}}, "test"},
-        {"fields", {"u64"}, "void", contracts::Fields, {}, {{B, tick, {}}}, "test"},
-        {"no note", {"u64"}, "void", contracts::Args, {}, {{B, tick, {}}}, ""},
-        {"kind", {"u64", "skip"}, "void", contracts::Fields, {{1, "s", 0, "cstr", true}}, {{B, tick, {}}}, "test"},
+        {"ok", {"u64", "u8"}, "void", contracts::Args, {}, B, tick, {{0, "40 55"}, {6, "48 8D ?? 24"}}, "test"},
+        {"anchor", {"u64"}, "void", contracts::Args, {}, B, tick, {{0, "41 55"}}, "test"},
+        {"outside", {"u64"}, "void", contracts::Args, {}, B, tick, {{0x7fffffff, "90"}}, "test"},
+        {"other build", {"u64"}, "void", contracts::Args, {}, "qualified/set.other", tick, {}, "test"},
+        {"ambiguous", {"u64"}, "void", contracts::Args, {}, B, "90", {}, "test"},
+        {"hidden", {"u64"}, "hidden", contracts::Block, {}, B, tick, {}, "test"},
+        {"fields", {"u64"}, "void", contracts::Fields, {}, B, tick, {}, "test"},
+        {"no note", {"u64"}, "void", contracts::Args, {}, B, tick, {}, ""},
+        {"kind", {"u64", "skip"}, "void", contracts::Fields, {{1, "s", 0, "cstr", true}}, B, tick, {}, "test"},
         {"overlap", {"u64", "skip"}, "void", contracts::Fields, {{1, "a", 0, "i32", true}, {1, "b", 2, "i16", true}},
-         {{B, tick, {}}}, "test"},
+         B, tick, {}, "test"},
         {"shared", {"u64", "skip"}, "void", contracts::Fields, {{1, "a", 0, "i32", false}, {1, "b", 4, "i32", false}},
-         {{B, tick, {}}}, "test"},
-        {"arg kind", {"Health*"}, "void", contracts::Args, {}, {{B, tick, {}}}, "test"},
-        {"read only", {"u64", "skip"}, "void", contracts::Fields, {{1, "a", 0, "entity", true, true}}, {{B, tick, {}}}, "test"},
+         B, tick, {}, "test"},
+        {"arg kind", {"Health*"}, "void", contracts::Args, {}, B, tick, {}, "test"},
+        {"read only", {"u64", "skip"}, "void", contracts::Fields, {{1, "a", 0, "entity", true, true}}, B, tick, {}, "test"},
         {"reads off stack", {"u64", "skip"}, "void", contracts::Fields,
-         {{1, "a", 0, "i32", false}, {1, "b", 4, "entity", false, true}}, {{B, tick, {}}}, "test"},
+         {{1, "a", 0, "i32", false}, {1, "b", 4, "entity", false, true}}, B, tick, {}, "test"},
     };
-    auto s = contracts::check(base, B, entries);
+    auto s = contracts::check(base, record, entries);
     CHECK(s.size() == 14 && s[12].why.find("writable") != std::string::npos && s[13].why.empty());
-    CHECK(s[0].fn == base + 0x100 && s[0].why.empty() && s[0].contract == B);
+    CHECK(s[0].fn == base + 0x100 && s[0].why.empty());
     CHECK(!s[1].fn && s[1].why == "Anchor 1 differs" && !s[2].fn && s[2].why == "Anchor 1: outside the game image");
     CHECK(!s[3].fn && s[3].why == "Untested build" && s[4].why.find("ambiguous") != std::string::npos);
     CHECK(s[5].why.find("hidden") == 0 && s[6].why.find("fields") == 0 && s[7].why == "no RE note");
     CHECK(s[8].why == "field kind isn't a number" && s[9].why.find("overlap") != std::string::npos);
     CHECK(s[10].why == "more than one field off the stack" && s[11].why == "unknown argument kind" && s[0].entry == &entries[0]);
-    for (const auto& f : contracts::check(base, 2, entries)) CHECK(!f.fn);  // a build no entry lists: every entry off
-    auto any = contracts::check(base, 1, entries, true);
-    CHECK(any[0].fn && any[3].fn == base + 0x100 && any[3].contract == 1);
+    // a build whose record qualifies nothing, or a core without the answer: every entry off
+    const auto unlisted = contracts::check(base, [](const char*) { return false; }, entries);
+    for (const auto& f : unlisted) CHECK(!f.fn);
+    CHECK(unlisted[0].why == "Untested build" && unlisted[13].why == "Untested build" && unlisted[7].why == "no RE note");
+    for (const auto& f : contracts::check(base, none, entries)) CHECK(!f.fn && !f.why.empty());
+    // anyBuild: pattern and anchors whatever the record says (after a game update, before its record is written)
+    auto any = contracts::check(base, none, entries, true);
+    CHECK(any[0].fn && any[3].fn == base + 0x100);
     contracts::setChecked(s);
     contracts::Status found;
     CHECK(contracts::find("ok", found) && found.fn == s[0].fn && !contracts::find("missing", found));
     contracts::setChecked({});
-    // SET's catalog lists its three client builds; Kiln also verifies combat_xp on its dedicated-server builds
-    // (26430253: link stamp 1793791038; 27054986: 1796113531; 27094742: 1796228137, the same code, docs/kiln/set.md
-    // "Lab tests").
+    // SET's catalog names what the build records qualify: a client build SET checked qualifies both, Kiln's dedicated-server
+    // builds combat_xp only (docs/kiln/set.md "Game builds", "Lab tests"; the records: map in caps_test's repo table)
     const auto& cat = contracts::catalog();
     CHECK(cat.size() == 2 && std::string(cat[0].name) == "combat_xp" && std::string(cat[1].name) == "hit");
+    CHECK(std::string(cat[0].qualified) == "qualified/set.combat_xp" && std::string(cat[1].qualified) == "qualified/set.hit");
+    const contracts::Qualified client = [](const char* q) { return std::string(q) == "qualified/set.combat_xp" || std::string(q) == "qualified/set.hit"; };
+    const contracts::Qualified server = [](const char* q) { return std::string(q) == "qualified/set.combat_xp"; };
     CHECK(cat[0].thunk == hk::ThunkCombatXp && cat[1].thunk == hk::NoThunk && (cat[0].caps & contracts::After) && !(cat[1].caps & contracts::After));
-    for (uint32_t build : {1793791038u, 1796113531u, 1796228137u}) {
-        const auto server = contracts::check(base, build, cat);
-        CHECK(!server[0].fn && server[0].why.find("Pattern: ") == 0);  // listed, not in this image
-        CHECK(!server[1].fn && server[1].why == "Untested build");      // hit: client builds only
+    {
+        const auto onServer = contracts::check(base, server, cat);
+        CHECK(!onServer[0].fn && onServer[0].why.find("Pattern: ") == 0);  // qualified, not in this image
+        CHECK(!onServer[1].fn && onServer[1].why == "Untested build");      // hit: client builds only
     }
-    for (const auto& e : contracts::check(base, 1793791052, cat)) CHECK(!e.fn && e.why.find("Pattern: ") == 0);  // listed, not in this image
+    for (const auto& e : contracts::check(base, client, cat)) CHECK(!e.fn && e.why.find("Pattern: ") == 0);  // qualified, not in this image
     // With the patterns "found" and the anchors in place, both check out on a listed build.
     std::string err;
     for (const auto& e : cat) {
         std::string norm;
         std::vector<int> bs;
-        CHECK(parse_pattern(e.builds.back().pattern, norm, bs, err));
+        CHECK(parse_pattern(e.pattern, norm, bs, err));
         const uintptr_t at = base + (std::string(e.name) == "hit" ? 0x200 : 0x800);
         scans[norm] = {at};
     }
@@ -474,18 +483,18 @@ void checkCatalog() {
     put(0x200 + 0x3E7, {0x41, 0x8B, 0xB5, 0xBC, 0, 0, 0});
     put(0x200 + 0x861, {0xBA, 0xE0, 0x57, 0x0D, 0xCC, 0x41, 0xB8, 0xF8, 0, 0, 0});
     put(0x200 + 0x94F, {0x89, 0xB3, 0xBC, 0, 0, 0});
-    auto real = contracts::check(nb, 1793791052, cat);
+    auto real = contracts::check(nb, client, cat);
     CHECK(real[0].why.empty() && real[0].fn == nb + 0x800 && real[1].why.empty() && real[1].fn == nb + 0x200);
-    for (uint32_t build : {1793791038u, 1796113531u, 1796228137u}) {
-        const auto realServer = contracts::check(nb, build, cat);
-        CHECK(realServer[0].fn == nb + 0x800 && realServer[0].why.empty() && realServer[0].contract == build);
+    {
+        const auto realServer = contracts::check(nb, server, cat);
+        CHECK(realServer[0].fn == nb + 0x800 && realServer[0].why.empty());
         CHECK(!realServer[1].fn && realServer[1].why == "Untested build");
     }
-    // a server build nobody checked stays off, the same code or not
-    const auto unchecked = contracts::check(nb, 1796113532, cat);
-    CHECK(!unchecked[0].fn && unchecked[0].why == "Untested build" && !unchecked[1].fn);
+    // a build whose record qualifies neither (nobody checked it) stays off, the same code or not
+    const auto unchecked = contracts::check(nb, none, cat);
+    CHECK(!unchecked[0].fn && unchecked[0].why == "Untested build" && !unchecked[1].fn && unchecked[1].why == "Untested build");
     image[0x200 + 0x94F] = 0x90;  // one anchor differs: only that entry is off
-    real = contracts::check(nb, 1793791052, cat);
+    real = contracts::check(nb, client, cat);
     CHECK(real[0].fn && !real[1].fn && real[1].why == "Anchor 3 differs");
 }
 
