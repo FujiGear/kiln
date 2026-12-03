@@ -353,8 +353,9 @@ const KilnRenderApi kTable = {
     // (recorded with the Gate under their caller: gate_kind.cpp, the client-owned kind localRender)
     &kui::gate_outline_add, &kui::outline_info, &kui::gate_outline_remove, &kui::gate_outline_clear, &kui::outline_status,
     &t_text_styled, // v4 (0.2.0-dev.32.2): game text styles
+    &kui::outline_shape, &kui::outline_shape_status,  // v5 (0.2.0-dev.32.13): through-walls shapes, outline.cpp
 };
-static_assert(sizeof(kTable) == 160 && offsetof(KilnRenderApi, text_styled) == 152, "kiln.render v4: 160 bytes");
+static_assert(sizeof(kTable) == 176 && offsetof(KilnRenderApi, outline_shape) == 160, "kiln.render v5: 176 bytes");
 
 bool sym(const char* n, uintptr_t* out) { return g_api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out; }
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }

@@ -1774,7 +1774,7 @@ native/services/ui/pad_keys.h	layout	kVkLT=0x210	1	not a game value: Windows inp
 native/services/ui/pad_keys.h	layout	kVkLast=0x211	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0527)
 native/services/ui/pad_keys.h	layout	kVkRT=0x211	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0527)
 native/services/ui/pad_slots.h	layout	sizeof(PadState)==12	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0528)
-native/services/ui/render.cpp	layout	sizeof(kTable)==160	1	not a game value: Kiln's own C ABI numbers (flags, statuses, sizes of Kiln structs) (kiln.render ABI table size; GV-0529)
+native/services/ui/render.cpp	layout	sizeof(kTable)==176	1	not a game value: Kiln's own C ABI numbers (flags, statuses, sizes of Kiln structs) (kiln.render ABI table size; GV-0529)
 native/services/ui/style.cpp	offset	+0x10	4	pending kiln.types fields of the font resource (font resource fields: glyph +0x14, variant mask +0x10; read; GV-0530)
 native/services/ui/style.cpp	offset	+0x14	1	pending kiln.types fields of the font resource (font resource fields: glyph +0x14, variant mask +0x10; read; GV-0530)
 native/services/ui/text_keep.h	layout	kExtendedKey=0x1	1	not a game value: Windows input constants, not game values (Windows virtual-key / XInput / SendInput codes; GV-0531)

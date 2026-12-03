@@ -57,8 +57,9 @@ extern "C" {
 #endif
 
 #define KILN_RENDER_SERVICE "kiln.render"
-#define KILN_RENDER_VERSION 4u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
-                                  (0.2.0-dev.30.5, no new member); v4: text_styled (0.2.0-dev.32.2) */
+#define KILN_RENDER_VERSION 5u /* v2: outlines (0.2.0-dev.30.3); v3: THROUGH_WALLS and outline_info's position
+                                  (0.2.0-dev.30.5, no new member); v4: text_styled (0.2.0-dev.32.2); v5: outline_shape
+                                  and outline_shape_status, the model shape of a through-walls request (0.2.0-dev.32.13) */
 
 /* text flags */
 enum {
@@ -202,6 +203,43 @@ typedef struct KilnRenderOutlineStatus {
     char detail[160];   /* why outlines are off or failed, in words, NUL-terminated; "" when all works */
 } KilnRenderOutlineStatus;
 
+/* ---- mesh shapes of through-walls requests (v5, since 0.2.0-dev.32.13) ----
+ * For a THROUGH_WALLS request whose outline shows (state SHOWN), kiln.render reads, once per client step inside the
+ * render program that applies the outlines, the entity's model instance as the renderer holds it: its pose and its model
+ * (the in-memory keen::RenderModel resource). The caller (Kiln.Ui) decodes the model's positions from its renderData
+ * content blob and draws a silhouette in the model's shape. The instance's model and pose are reached as GreeneyeDS'
+ * Quick Deposit and Find (MIT) reach them (sigdb client.d/outline.json, feature ui.world_outline.mesh); every layout of
+ * the model, the mesh and the pose comes from kiln.types by name on the running build. */
+/* KilnRenderOutlineShape.state */
+enum {
+    KILN_RENDER_SHAPE_OK = 0,         /* pose and head are of the entity's model instance at 'step' */
+    KILN_RENDER_SHAPE_NONE = 1,       /* nothing now: not a THROUGH_WALLS request, ended, not shown, or not read yet */
+    KILN_RENDER_SHAPE_OFF = 2,        /* mesh shapes are off on this build (outline_shape_status' detail says why) */
+    KILN_RENDER_SHAPE_UNREADABLE = 3, /* the instance's model or pose could not be read (out of range, faulted) */
+};
+typedef struct KilnRenderOutlineShape {
+    uint32_t size;        /* set to sizeof(KilnRenderOutlineShape) before calling */
+    uint32_t state;       /* KILN_RENDER_SHAPE_* */
+    uint32_t step;        /* the client step the pose is of */
+    uint32_t head_bytes;  /* the model head's length (below) */
+    uint64_t model_key;   /* changes whenever the instance's model changes (FNV-1a 64 over the head) */
+    double position[3];   /* the instance's position, metres */
+    float rotation[4];    /* quaternion x y z w: model space -> world */
+    float scale[3];
+    uint32_t reserved;
+} KilnRenderOutlineShape;
+/* The model head: the keen::RenderModel resource as the game holds it in memory, from its first byte through the end of
+ * its root struct and of its meshes and lods arrays (self-relative offsets intact; read it with kiln.types). */
+typedef struct KilnRenderShapeStatus {
+    uint32_t size;        /* set to sizeof(KilnRenderShapeStatus) before calling */
+    uint8_t available;    /* feature ui.world_outline.mesh resolved, kiln.types has the layouts, nothing faulted */
+    uint8_t reserved[3];
+    uint32_t shapes;      /* entities whose shape was read at the latest client step */
+    uint32_t reserved2;
+    uint64_t reads;       /* model heads copied since start (a head is copied again only when its model changes) */
+    char detail[160];     /* why mesh shapes are off, in words, NUL-terminated; "" when they work */
+} KilnRenderShapeStatus;
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -261,6 +299,16 @@ typedef struct KilnRenderApi {
      * KILN_ERR_WRONG_THREAD outside a frame; KILN_ERR_INVALID_ARGUMENT for NULL text or non-finite x/y/size;
      * KILN_OK for an empty text or a plain fallback. */
     KilnResult(KILN_CALL* text_styled)(uint32_t style, float x, float y, const char* text, float size_units, uint32_t flags);
+
+    /* ---- mesh shapes (v5, since 0.2.0-dev.32.13; any thread) ----
+     * Check header.size >= offsetof(KilnRenderApi, outline_shape_status) + sizeof(void*) before using this tail.
+     * outline_shape: the request's shape (KilnRenderOutlineShape; its state says whether there is one). head NULL: only
+     *   the record (cheap: call it per frame and read the head again when model_key changes). head non-NULL: also copies
+     *   the model head; KILN_ERR_BUFFER_TOO_SMALL (record filled, nothing copied) when cap < head_bytes.
+     *   KILN_ERR_NOT_FOUND: an unknown handle. KILN_ERR_INVALID_ARGUMENT: out NULL or short.
+     * outline_shape_status: whether mesh shapes work here, and why not. */
+    KilnResult(KILN_CALL* outline_shape)(KilnHandle handle, KilnRenderOutlineShape* out, void* head, uint32_t cap);
+    KilnResult(KILN_CALL* outline_shape_status)(KilnRenderShapeStatus* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -272,7 +320,10 @@ static_assert(offsetof(KilnRenderApi, image) == 104, "v1 ends with image at 104 
 static_assert(offsetof(KilnRenderApi, outline) == 112, "v2 outlines are appended at 112");
 static_assert(offsetof(KilnRenderApi, outline_status) == 144, "v2/v3 end at 152 bytes");
 static_assert(offsetof(KilnRenderApi, text_styled) == 152, "v4 styled text is appended at 152");
-static_assert(sizeof(KilnRenderApi) == 160, "kiln.render v4 is 160 bytes");
+static_assert(sizeof(KilnRenderOutlineShape) == 80, "KilnRenderOutlineShape is 80 bytes");
+static_assert(sizeof(KilnRenderShapeStatus) == 184, "KilnRenderShapeStatus is 184 bytes");
+static_assert(offsetof(KilnRenderApi, outline_shape) == 160, "v5 mesh shapes are appended at 160");
+static_assert(sizeof(KilnRenderApi) == 176, "kiln.render v5 is 176 bytes");
 #endif
 
 #ifdef __cplusplus

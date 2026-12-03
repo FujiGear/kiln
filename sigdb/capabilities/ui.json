@@ -1324,6 +1324,25 @@
       "confidence": "guess",
       "note": "outline drawn through walls (a variant of ui.world_outline)"
     },
+    "ui.world_outline.mesh": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.world_outline"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/outline.cpp:650",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:143"
+      ],
+      "confidence": "guess",
+      "note": "a through-walls outline's silhouette in the model's shape (reads the instance's pose and model only; kiln.render v5)"
+    },
     "upscale.swap": {
       "kind": "sigdb-feature",
       "sides": [

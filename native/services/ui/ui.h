@@ -398,6 +398,9 @@ KilnResult KILN_CALL outline_info(KilnHandle handle, KilnRenderOutlineInfo* out)
 KilnResult KILN_CALL outline_remove(KilnHandle handle);
 KilnResult KILN_CALL outline_clear(KilnOwner owner);
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus* out);
+// v5 (0.2.0-dev.32.13): a through-walls request's model shape, and whether shapes work here
+KilnResult KILN_CALL outline_shape(KilnHandle handle, KilnRenderOutlineShape* out, void* head, uint32_t cap);
+KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus* out);
 
 // ---- gate_kind.cpp (the Gate's client-owned kind localRender, lane G15) ----
 void gate_attach(const KilnApi* api, KilnOwner owner);  // plugin main, before the game's UI goes in
