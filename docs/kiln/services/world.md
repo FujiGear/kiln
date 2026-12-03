@@ -294,8 +294,13 @@ kiln-world.dll, on while any part works, its text lists the parts that are on an
 reports it off (`ServiceMissing` / `ServiceOlder`) without the table. The three part rows above are the sigdb features.
 
 **What it costs.** Cells: one small read per unload the game asks for while a lease exists. Creatures: up to 32
-appended points per despawn check. Relevance: one read of each lease's player state per observer pass. Nothing runs
+appended points per call of the despawn check's gatherer (the lab saw about 1,100 calls a second). Relevance: one read of each lease's player state per observer pass. Nothing runs
 while no lease is held, beyond the hooks that are in.
+
+**Checked** on a lab server with a bot player (0.2.0-dev.32.13; [evidence](../../re/world.md#keeping-a-far-area-since-020-dev3213)):
+the far area loaded for the bot's slot within a second, the spawn area stayed loaded for 40 s after the bot left while
+a lease held it and unloaded a second after the release, and the bot's lease ended `PlayerLeft` when it logged out.
+**Not checked:** what a real player's game shows of the far area (a bot has no client), and a hosted game.
 
 **Not here.** Nothing loads a far area without a player (the game decides what loads round its players; Kiln does not
 start a load of its own), and nothing keeps the game's own cells past a server stop. Client side there is nothing: a

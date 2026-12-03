@@ -779,6 +779,23 @@ from the same functions (`world/storage.*`, `world/send_state*`, `world/gather_*
 **[static]** Every pattern matches once on server 26430253 and 27054986 and client 26430625, 27054636 and 27063612
 (`tools/sigport/build_record.py --refresh`), so the client uses the server file unchanged.
 
+**[lab]** Lab `dev32-gel-area` (a new world on server 26430253, exe `f0d824be…`; one lab bot in player slot 15;
+mod `mods/tests/keep-area-lab`, runs 1 and 2 on 2026-12-03, 25 of 25 checks in run 2):
+- Nothing of the three sites is hooked until a lease asks; the first lease without a player hooks cells and creatures,
+  the first with a player slot relevance.
+- Relevance: a point 778 m from the bot, 1 entity within 100 m before the lease; 1 s after a lease for the bot's slot,
+  2030 entities (the area loaded round the hot point; 61 hot points set by then).
+- Cells: 724 entities within 100 m of the bot's spawn; the bot teleported 778 m away with a lease (no player) on the
+  spawn: 40 s later 729 entities there and 1329 unload requests refused; 1 s after the release, 22 entities.
+- Creatures: about 1,100 points a second were added to the despawn check's list with one or two leases (the gatherer runs
+  very often); none found the list full.
+- The bot's lease ended `PlayerLeft` within a second of the bot's logout. On a dedicated server's SIGINT the mods unload
+  before the world stops, so a lease held to the end ends by its owner's retirement.
+- 11 steps left the hot point to the game (the teleport's own step, or the send factor).
+- A voxel ray answered `NotLoaded` at the far point before and after it loaded, and at the bot's own spawn: on this lab
+  server a voxel ray says nothing about scene cells (the checks count entities instead).
+- No fault in either run.
+
 What his code does not show, so Kiln does not do it: a call that loads a far cell on its own (the cells load round
 players and hot points only; without a player a lease keeps what is loaded), anything that grows the despawn list, and
 a setter of the hot point other than the plain write before `ObserverList` (the game's own setter is in its teleport
@@ -792,6 +809,10 @@ system, which his code does not use).
 `queries/WaterInside(resource, const i64 fixed[3])` answers true under the surface. Town Portals calls it right after
 the update, on the update's thread; Kiln does the same (an observer on the update records the server and its thread;
 a read on another thread answers `OtherThread`). The depth search is his `LevelAt` (0.25 m steps, then four halvings),
-with Kiln's own rise limit and per-step budget. Not shown by his code: the water's flow, and a dispenser that can be
-removed (his register call keeps a switched-off dispenser until the world unloads); see
+with Kiln's own rise limit and per-step budget. **[lab]** (same lab): the update's hook went in at on_ready; the reads ran on the
+tick thread (never `OtherThread` on this dedicated server), dry in the air; one step answered 4096 in-water tests and
+refused the next 104 with `BudgetExceeded` (4096 tests in 0.9 ms, about 0.2 µs a test, on dry points). No water was found
+within 480 m of the spawn or of the far point between 60 m below and 10 m above them (about 144,000 points), so a wet
+answer, the depth search and the surface were not seen in a game. Not shown by his code: the water's flow, and a
+dispenser that can be removed (his register call keeps a switched-off dispenser until the world unloads); see
 [queries.md](../kiln/services/queries.md#water-since-020-dev3213) for why Kiln has no water writes.

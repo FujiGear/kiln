@@ -277,6 +277,11 @@ on and off. Kiln does not offer that, because what its code shows does not make 
 
 Kiln does no reverse engineering of its own for this; a write API waits for those answers.
 
+**Checked** on a lab server (0.2.0-dev.32.13): the reads ran on the tick thread there (no `OtherThread`), dry points
+answered dry, and one step answered 4,096 in-water tests (about 0.2 µs each) and refused the rest with
+`BudgetExceeded`. **Not checked:** a wet answer, the depth and the surface (the lab world had no water near its spawn),
+and a hosted game, where the game's update may run on another thread ([evidence](../../re/world.md#water-kilnqueries-since-020-dev3213)).
+
 ## What the hit does not say
 
 No surface normal, no cell coordinate, no entity. The position lies a hair before the voxel's face
