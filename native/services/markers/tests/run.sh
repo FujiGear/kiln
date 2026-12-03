@@ -40,7 +40,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 "$out/store_test"
 
 # The icon catalog on synthetic resources (M13 client half): readers and bounds, keys and aliases, the digest, resolve,
-# warm-up, the fast-travel refusal, the build pair. (tests/catalog_offline.cpp reads a client's dumped resources; it is
+# warm-up, the fast-travel refusal, the build pair's question. (tests/catalog_offline.cpp reads a client's dumped resources; it is
 # not run here: it needs the game's files.)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/catalog_test.cpp" "$src/catalog.cpp" "$src/store.cpp" "$src/events.cpp" "$src/arena.cpp" "$src/text.cpp" "$src/guard.cpp" \
@@ -100,6 +100,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/game_rows_test.cpp" "$src/game_rows.cpp" -o "$out/game_rows_test"
 "$out/game_rows_test"
+
+# The verified build pairs are build record data (catalog.h, since 0.2.0-dev.32.14): the records agree with each other.
+python3 -I "$here/map_pair_test.py"
 
 # Read-only static input files: neither executable is ever launched (no Wine).
 fail=0

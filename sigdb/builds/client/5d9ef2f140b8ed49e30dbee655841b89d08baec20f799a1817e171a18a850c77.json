@@ -19,6 +19,14 @@
       "date": "2026-11-13",
       "evidence": "the weapon return site and the spawn call's frame slots read on this exe (6ea7d758)"
     },
+    "markers.map_pair": {
+      "level": "static",
+      "date": "2026-11-13",
+      "evidence": "the icon catalog of this client (43 rows, 37 for the map) read from its resources: dossier chapter 04 section 4.3 (826cbc7f)",
+      "with": [
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
+      ]
+    },
     "npcspeech.close": {
       "level": "static",
       "date": "2026-11-30",

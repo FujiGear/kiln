@@ -18,6 +18,16 @@
       "date": "2026-12-03",
       "evidence": "ToolWearUpdate and ActorSpawnUpdate 27054986's code at the same addresses, then lab dev32-gu2709-wear: toolwear-test 12 PASS 0 FAIL (c860a80a)"
     },
+    "markers.map_pair": {
+      "level": "static",
+      "date": "2026-12-03",
+      "evidence": "server hotfix: game data byte-identical to 27054986's; pairs with the same clients and catalog",
+      "with": [
+        "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9",
+        "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9",
+        "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
+      ]
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-12-03",

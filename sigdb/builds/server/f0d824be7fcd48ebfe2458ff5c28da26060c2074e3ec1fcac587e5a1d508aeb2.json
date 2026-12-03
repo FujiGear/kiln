@@ -19,6 +19,14 @@
       "date": "2026-11-14",
       "evidence": "lab dev28-16b-tool-durability-events: toolwear-test 12 PASS 0 FAIL, native rule owner included (docs/kiln/services/items.md Lab test)"
     },
+    "markers.map_pair": {
+      "level": "static",
+      "date": "2026-11-13",
+      "evidence": "pairs with client 26430625 and its catalog (dossier header, chapter 04 section 4.3; 826cbc7f)",
+      "with": [
+        "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
+      ]
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-11-22",
