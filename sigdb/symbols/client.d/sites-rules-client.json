@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Mid-link site contracts of rules-client (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "rules/client.CameraInput": {
+      "reads": {
+        "r14": [
+          "mov r14, qword [rax]"
+        ],
+        "[rbp+{rules/client.cam.obj}]": [
+          "mov rax, qword [rbp+{rules/client.cam.obj}]"
+        ]
+      }
+    },
+    "rules/client.HealthbarRay": {
+      "reads": {
+        "rdx": [
+          "lea rdx, [rbp-?]"
+        ],
+        "r8": [
+          "lea r8, [rbp-?]"
+        ],
+        "xmm14": [
+          "mulss xmm14, xmm10"
+        ],
+        "xmm15": [
+          "mulss xmm15, xmm10"
+        ],
+        "[rbp+{rules/client.hb.player_z}]": [
+          "movss xmm0, dword [rbp+{rules/client.hb.player_z}]"
+        ]
+      }
+    },
+    "rules/client.PlayerCompassDistance": {
+      "reads": {
+        "xmm7": [
+          "movss xmm7, dword [rip]"
+        ]
+      },
+      "writes": {
+        "xmm7": [
+          "use: comiss xmm3, xmm7"
+        ]
+      }
+    },
+    "rules/client.PlayerNameplateDistance": {
+      "reads": {
+        "xmm6": [
+          "addss xmm6, dword [rip]"
+        ]
+      },
+      "writes": {
+        "xmm6": [
+          "use: mulss xmm6, xmm6"
+        ]
+      }
+    },
+    "rules/client.PlayerNearDistance": {
+      "reads": {
+        "xmm0": [
+          "call rel"
+        ]
+      },
+      "writes": {
+        "xmm0": [
+          "use: comiss xmm0, xmm6"
+        ]
+      }
+    },
+    "rules/client.PlayerNearDistanceExtra": {
+      "reads": {
+        "xmm0": [
+          "call rel"
+        ]
+      },
+      "writes": {
+        "xmm0": [
+          "use: comiss xmm0, xmm6"
+        ]
+      }
+    }
+  }
+}

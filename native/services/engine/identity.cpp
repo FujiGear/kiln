@@ -2,8 +2,8 @@
 // Adapted from ShroudForge (MIT, Copyright (c) 2026 bonsaibauer),
 // modules/game-runtime/native/loaded-resources/select_resource_profile.cpp:5-63 (eligibility, exact image, one match)
 // and modules/game-runtime/native/profiles/identify_game_image.cpp:44-67 (TimeDateStamp, SizeOfImage, KFC header).
-// Profile structure and validation already ran at generation time (tools/engine/generate.py); beta profiles are
-// never ported, so only the normal-match branch applies.
+// Profile structure and validation run when the runtime JSON catalog loads (profiles.cpp); beta inputs are
+// refused, so only the normal-match branch applies.
 #include "identity.h"
 
 #include <cstring>
@@ -37,7 +37,7 @@ Selection select(const ImageFacts& image, const Profile* profiles, std::size_t c
     std::size_t matches = 0;
     for (std::size_t i = 0; i < count; ++i) {
         const Profile& p = profiles[i];
-        // read_profile (:5-13): schema 1|2, same target, KFC4, read-validated + resourceReadValidated (generator).
+        // read_profile (:5-13): schema 1|2, same target, KFC4, read-validated + resourceReadValidated (runtime loader).
         if ((p.schema_version != 1 && p.schema_version != 2) || p.archive_format != 4 || image.target != p.target) continue;
         // :41 and exact_image (:14-24): process KFC4 and an exact sha256/timestamp/size, with a real 64-hex hash.
         if (image.archive_format != 4 || !hex64(image.sha256) || image.sha256 != p.sha256 ||

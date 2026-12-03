@@ -17,7 +17,7 @@
 #include "include/kiln_engine_native.h"
 #include "invoke.h"
 #include "memory.h"
-#include "profiles.g.h"
+#include "profiles.h"
 #include "resolve.h"
 #include "resource_guard.h"
 #include "services/kiln_caps.h"
@@ -35,6 +35,7 @@ struct State {
     const KilnApi* api = nullptr;
     KilnOwner owner = 0;
     ImageFacts facts;
+    ProfileCatalog profiles;  // process lifetime: the internal table borrows its strings, leaves and layout
     Selection selection;
 };
 State* g_state = nullptr;  // process lifetime: other services keep pointers into the selected profile
@@ -339,8 +340,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         g_state->api = api;
         g_state->owner = owner;
         g_state->facts = gather_facts(api);
-        g_state->selection = select(g_state->facts, generated::kProfiles,
-                                    sizeof generated::kProfiles / sizeof generated::kProfiles[0]);
+        g_state->selection = g_state->profiles.load(api, g_state->facts);
         const Profile* p = g_state->selection.profile;
         char line[512];
         if (p) {

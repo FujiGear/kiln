@@ -26,9 +26,14 @@
     "repl/Decode",
     "repl/StateIndex",
     "repl/ProcessClientMessage",
-    "spawn/DestroyEntity"
+    "spawn/DestroyEntity",
+    "@repl/literals.index_offsets",
+    "@repl/literals.index_whole"
    ],
-   "constants": []
+   "constants": [
+    "repl/state_index.offsets",
+    "repl/state_index.whole_set"
+   ]
   }
  },
  "remove": {

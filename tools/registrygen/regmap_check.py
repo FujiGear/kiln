@@ -447,7 +447,17 @@ def record_problems(root):
             out += provenance_problems(name, side, rec, local)
             if rec.get("verified") is not True:
                 continue
-            want = {"server": ("lab",), "client": ("mirror", "lab")}[side]
+            want = {"server": ("lab", "carry"), "client": ("mirror", "lab", "carry")}[side]
+            if rec.get("provenBy") == "carry":
+                # Since dev.32.15: a static layout proof enables reads only, never class-4 writes or an unknown backend.
+                maps = load_regmap(root)
+                for q, state in rec.get("rows", {}).items():
+                    if state != "ok":
+                        continue
+                    registry, _, field = q.partition(".")
+                    row = maps.get(registry, {}).get("rows", {}).get(field, {})
+                    if row.get("backend") != "none":
+                        out.append(f"{name}: static carry cannot prove {q}: it is not a known read-only row; a lab proof is required")
             if rec.get("provenBy") not in want:
                 out.append(f"{name}: a verified {side} record is proven by {' or '.join(want)} (kilnctl regproof writes provenBy), "
                            f"not {rec.get('provenBy')!r}: a reflection-only candidate proves nothing")

@@ -6,6 +6,31 @@ namespace Kiln.BlockTests;
 
 public sealed class ConeProgramTests
 {
+    [Fact]
+    public void A_generated_chest_slot_waits_for_the_running_games_enum()
+    {
+        var mod = new ModBlocks("cone-slot-test", 1);
+        var ctx = new BlockContext(mod, "attack sweep");
+        var (guid, _, _, _) = EffectEmitter.DeliveryProgram(ctx, "sweep", new ConeBlock
+        {
+            Range = 5, Angle = 120, Effects = [new EffectBlock { Heal = 1 }],
+        }, "delivery", null, "onCast", false);
+        Assert.True(mod.LateBuilders.ContainsKey(guid));
+        Assert.Null(mod.LateBuilders[guid].Finish(guid, _ => null, out var missing));
+        Assert.Equal("keen::AttachmentSlot", missing!.Kind);
+        Assert.Equal("Chest", missing.Value);
+    }
+
+    [Fact]
+    public void Changing_an_authored_slot_changes_the_program_id_before_it_resolves()
+    {
+        var head = new ProgramBuilder("slot-change");
+        head.VSlot("slot", Slot.Head, "block", "slot");
+        var chest = new ProgramBuilder("slot-change");
+        chest.VSlot("slot", Slot.Chest, "block", "slot");
+        Assert.NotEqual(head.Build("slot-test").Guid, chest.Build("slot-test").Guid);
+    }
+
     [Theory]
     [InlineData(179, 2)]
     [InlineData(180, 2)]

@@ -1,4 +1,22 @@
 {
+  "buildFeatures": {
+    "title": "Wersja i funkcje",
+    "verified": "Zweryfikowana",
+    "unverified": "Niezweryfikowana",
+    "holds": "Zweryfikowana z ograniczeniami",
+    "unknown": "Stan wersji nieznany",
+    "pending": "Oczekujące na sesję: {count}",
+    "missing": "Stan funkcji jest niedostępny. Uruchom z Kiln, aby zobaczyć funkcje tego uruchomienia.",
+    "missingRun": "Stan funkcji jest niedostępny. Kiln nie zgłosił funkcji tego uruchomienia.",
+    "safeIdle": "Hooki są wyłączone: {reason}",
+    "details": "Funkcje i przyczyny",
+    "scope": "To możliwości w czasie działania, obejmujące wymagania strony i sesji, a nie tylko zgodność wersji. Przyczyny są wyświetlane tak, jak zgłasza je Kiln.",
+    "noReason": "Kiln nie podał wyjaśnienia (przyczyna: {reason}).",
+    "off": {
+      "one": "{count} funkcja wyłączona",
+      "other": "Wyłączone funkcje: {count}"
+    }
+  },
   "language": {
     "name": "Polski"
   },
@@ -5247,6 +5265,9 @@
     "savedSteam": "Kiln uruchamia teraz tę grę przez Steam",
     "unknownBuild": "Kiln nie zweryfikował jeszcze tej wersji gry. Zapisy gry mogą być zagrożone, a niektóre funkcje mogą działać nieprawidłowo.",
     "unknownBuildTitle": "Niezweryfikowana wersja gry",
+    "packTitle": "Obsługa tej wersji gry",
+    "packUsed": "Kiln używa pobranej obsługi tej wersji gry (z {date}), dopóki aktualizacja Kiln jej nie zawrze.",
+    "packRemoved": "Kiln usunął pobraną obsługę tej wersji gry: {reason}",
     "continueUnverified": "Mimo to kontynuować z modami?",
     "withoutModsLoss": "Start bez modów: bloki i przedmioty, które mody dodały do świata z modami, zostaną usunięte, gdy gra zapisze stan.",
     "withoutModsBackup": "Kiln najpierw robi kopię twoich zapisów. Aby je odzyskać: Zapisy, Kopie zapasowe, Przywróć.",

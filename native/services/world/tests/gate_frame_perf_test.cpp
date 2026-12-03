@@ -7,6 +7,7 @@
 // checks what applies on the host: the reads' share per read, 512 writes per step within the 1.0 ms turn budget with nothing
 // left waiting, and 2,000 per step carried over in order (512 apply per step: kiln.world's update) with nothing refused.
 // Run by test-gate-frame.sh (perf part); the numbers go to the lane's report.
+#include "transform_fixture.h"
 #include <algorithm>
 #include <chrono>
 
@@ -33,6 +34,7 @@ void line(const char* what, Dist& d) {
 }  // namespace
 
 int main() {
+    transform_fixture();
     // ---- 50,000 frame reads per step over 5 owners ----
     {
         kiln::gate::Config cfg;

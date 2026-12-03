@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Mid-link site contracts of net (since 0.2.0-dev.32.15; docs/kiln/sigport.md \"Site contracts of mid links\"): what each mid link's handler reads and writes at its site, with the instruction texts the known game builds have there. A contract that does not hold on a game build refuses the mid link and holds the features of its symbol.",
+  "sites": {
+    "net/CreateTemplateCall": {
+      "comment": "xmm6 is the template guid where the code loads it before the site (26430253, 26430625). From 27054986 and 27054636 nothing in the function sets xmm6 before the site (entry): the guid is no longer there, so the guard's miss warning names a wrong guid on those builds (kiln.log only; the guard itself reads r14 and the two slots). entry is accepted so the guard stays on; r14 is the template either way (mov r14, r12 / mov r14, [r14]).",
+      "reads": {
+        "r14": [
+          "mov r14, r12",
+          "mov r14, qword [r14]"
+        ],
+        "xmm6": [
+          "movups xmm6, xmmword [rcx+?]",
+          "entry"
+        ],
+        "[rbp+{net/create.entity}]": [
+          "mov dword [rbp+{net/create.entity}], eax"
+        ],
+        "[rbp+{net/create.parent}]": [
+          "mov dword [rbp+{net/create.parent}], eax"
+        ]
+      }
+    },
+    "net/ServerMachineRead": {
+      "reads": {
+        "r14": [
+          "mov r14, r12",
+          "mov r14, rbx"
+        ],
+        "r9": [
+          "mov r9d, eax"
+        ],
+        "rdx": [
+          "mov rdx, qword [rdx]"
+        ],
+        "r8": [
+          "mov r8, qword [r8+r14*1]"
+        ]
+      },
+      "writes": {
+        "r8": [
+          "use: call rel"
+        ]
+      }
+    }
+  }
+}
