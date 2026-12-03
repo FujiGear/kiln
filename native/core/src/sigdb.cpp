@@ -27,8 +27,6 @@ namespace {
 
 using json = nlohmann::ordered_json;
 
-enum class Fallback { Off, ReadyScopes, Any };
-
 struct FindSpec {
     std::string text;
     Pattern pattern;
@@ -37,6 +35,16 @@ struct FindSpec {
     size_t scope_size = 0;
     bool release = false;
 };
+
+// Displacement encodings may widen between builds. Signed values and code addresses
+// have a different meaning to a handler and must retain their kind.
+using OperandContract = std::set<std::pair<std::string, Hole::Kind>>;
+OperandContract operand_contract(const Pattern& pattern) {
+    OperandContract operands;
+    for (const auto& h : pattern.holes)
+        operands.emplace(h.name, h.kind == Hole::U16 || h.kind == Hole::U32 ? Hole::U8 : h.kind);
+    return operands;
+}
 
 struct SymbolDef {
     std::string name;
@@ -608,9 +616,17 @@ public:
         const auto mod = mods.find(std::string(id));
         if (mod == mods.end() || !mod->is_object()) return;
         const std::string prefix = std::string(id) + "/";
+        std::set<std::string> addresses, constants;
+        for (const auto& [name, sig] : sigs_) addresses.insert(name);
+        for (const auto& [name, c] : const_defs_) constants.insert(name);
+        for (const auto& [name, def] : defs_) {
+            if (!def.probe) addresses.insert(name);
+            for (const auto& find : def.find)
+                for (const auto& h : find.pattern.holes)
+                    (h.kind == Hole::Rel32 ? addresses : constants).insert(h.name);
+        }
         for (const auto& [name, rows] : mod->items()) {
-            auto def = defs_.find(name);
-            if (def == defs_.end() || def->second.probe || !rows.is_array()) continue;
+            if (!name.starts_with(prefix) || !addresses.contains(name) || !rows.is_array()) continue;
             for (const auto& row : rows) {
                 try {
                     FindSpec spec;
@@ -625,10 +641,29 @@ public:
                     std::string why;
                     if (!parse_pattern(spec.text, spec.pattern, why)) throw std::runtime_error(why);
                     if (std::any_of(spec.pattern.holes.begin(), spec.pattern.holes.end(),
-                                    [&](const Hole& h) { return !h.name.starts_with(prefix); }))
-                        throw std::runtime_error("operand names must belong to the mod");
+                                    [&](const Hole& h) {
+                                        const auto& declared = h.kind == Hole::Rel32 ? addresses : constants;
+                                        return !h.name.starts_with(prefix) || !declared.contains(h.name);
+                                    }))
+                        throw std::runtime_error("operand was not declared by this mod");
                     if (row.contains("scope")) throw std::runtime_error("release patterns must scan all of .text");
-                    def->second.find.push_back(std::move(spec));
+                    auto installed = defs_.find(name);
+                    if (installed != defs_.end()) {
+                        const auto replacement = operand_contract(spec.pattern);
+                        bool authored = false, compatible = false;
+                        for (const auto& f : installed->second.find) {
+                            if (f.release) continue;
+                            authored = true;
+                            const auto required = operand_contract(f.pattern);
+                            if (std::includes(replacement.begin(), replacement.end(), required.begin(), required.end()))
+                                compatible = true;
+                        }
+                        if (authored && !compatible) throw std::runtime_error("override omits or changes a shipped operand");
+                    }
+                    auto& def = defs_[name];  // a rel32 capture can be the only shipped declaration
+                    def.name = name;
+                    def.find.push_back(std::move(spec));
+                    release_names_.insert(name);
                 } catch (const std::exception& e) {
                     KLOG_W("sigdb: build override for %s ignored: %s", name.c_str(), e.what());
                 }
@@ -693,26 +728,41 @@ public:
         // scoped to, so we resolve, promote rel32-captured symbols, and repeat until nothing new resolves. This is
         // the "resolve rel32-captured symbols before scoped searches" fix: a scope symbol reached only through a
         // rel32 capture is available by the time a scoped strategy needs it.
-        auto resolve_pass = [&](Fallback fallback) {
+        auto resolve_shipped = [&] {
             bool progress = true;
             for (size_t guard = 0; progress && guard <= defs_.size() + 4; ++guard) {
                 progress = false;
                 for (auto& [name, def] : defs_)
-                    if (try_resolve(name, def, fallback)) progress = true;
+                    if (try_resolve(name, def, false)) progress = true;
                 if (promote_symbol_votes()) progress = true;
             }
         };
-        resolve_pass(Fallback::Off);
-        if (std::any_of(defs_.begin(), defs_.end(), [](const auto& entry) {
-                const auto& find = entry.second.find;
-                return !find.empty() && find.back().release;
-            })) {
-            for (const auto& [name, r] : symbols_)
-                if (!r.ok && !conflicted_.count(name)) state_.erase(name);
-            // An override for a dependency can make an authored scoped strategy
-            // work. Give it that chance before trying overrides for blocked scopes.
-            resolve_pass(Fallback::ReadyScopes);
-            resolve_pass(Fallback::Any);
+        resolve_shipped();
+        // Try the producers of a shipped scope before falling back for its consumer.
+        // A successful port can also unblock a probe which supplies that scope via rel32.
+        if (!release_names_.empty()) {
+            std::map<std::string, std::set<std::string>> dependencies;
+            for (const auto& [name, def] : defs_) {
+                for (const auto& f : def.find) {
+                    if (!f.scope_symbol.empty()) dependencies[name].insert(f.scope_symbol);
+                    for (const auto& h : f.pattern.holes)
+                        if (h.kind == Hole::Rel32 && h.name != name) dependencies[h.name].insert(name);
+                }
+            }
+            std::set<std::string> visited;
+            std::function<void(const std::string&)> restore = [&](const std::string& name) {
+                if (!visited.insert(name).second || symbols_[name].ok) return;
+                if (auto deps = dependencies.find(name); deps != dependencies.end())
+                    for (const auto& dep : deps->second)
+                        if (defs_.contains(dep) || dependencies.contains(dep)) restore(dep);
+                if (!release_names_.contains(name) || symbols_[name].ok || conflicted_.contains(name)) return;
+                state_.erase(name);
+                if (try_resolve(name, defs_.at(name), true)) {
+                    promote_symbol_votes();
+                    resolve_shipped();
+                }
+            };
+            for (const auto& name : release_names_) restore(name);
         }
 
         // Final pass: record errors for anything still unresolved, and finalize constants.
@@ -1165,6 +1215,7 @@ private:
     std::map<std::string, SigDef> sigs_;
     hooks::fp::Structs structs_;
     std::map<std::string, SymbolDef> defs_;
+    std::set<std::string> release_names_;
     std::map<std::string, ConstDef> const_defs_;
     std::vector<FeatureDef> features_;
     std::map<std::string, Resolved> symbols_;
@@ -1196,7 +1247,7 @@ private:
     }
 
     // Returns true when `name` became resolved on this call (new progress).
-    bool try_resolve(const std::string& name, const SymbolDef& def, Fallback fallback) {
+    bool try_resolve(const std::string& name, const SymbolDef& def, bool allow_release) {
         if (state_[name] == 2) return false;
         Resolved& r = symbols_[name];
         const bool before = r.ok;
@@ -1206,7 +1257,7 @@ private:
 
         for (size_t i = 0; i < def.find.size(); ++i) {
             const FindSpec& f = def.find[i];
-            if (f.release && (fallback == Fallback::Off || (fallback == Fallback::ReadyScopes && pending_scope)))
+            if (f.release && !allow_release)
                 break;
             const std::string tag = name + ".find[" + std::to_string(i) + "]";
             const pe::CodeView& cv = code();
@@ -1248,8 +1299,8 @@ private:
                     r.error += (r.error.empty() ? "" : "; ") + tag + ": override target is outside .text";
                     continue;
                 }
-                if (!release_targets_agree(f.pattern, hits[0], cv)) {
-                    r.error += (r.error.empty() ? "" : "; ") + tag + ": override branch target is invalid or disagrees";
+                if (!release_operands_agree(f.pattern, hits[0], cv)) {
+                    r.error += (r.error.empty() ? "" : "; ") + tag + ": override operand is invalid or disagrees";
                     continue;
                 }
             }
@@ -1290,14 +1341,25 @@ private:
 
     // A fallback cannot displace an address the fragment already found. Captures
     // for new branch targets must stay in the executable's code.
-    bool release_targets_agree(const Pattern& p, const uint8_t* match, const pe::CodeView& cv) const {
-        for (const Hole& h : p.holes) {
-            if (h.kind != Hole::Rel32) continue;
-            int64_t captured = 0, previous = 0;
-            if (!hole_value(p, match, h.name, &captured, cv.delta()) ||
-                !cv.to_scan(static_cast<uintptr_t>(captured)) ||
-                (address_of(h.name, &previous) && previous != captured))
-                return false;
+    bool release_operands_agree(const Pattern& pattern, const uint8_t* match, const pe::CodeView& cv) const {
+        std::map<std::pair<std::string, bool>, int64_t> seen;
+        for (const auto& h : pattern.holes) {
+            const bool is_symbol = h.kind == Hole::Rel32;
+            const auto value = read_hole(h, match, cv.delta());
+            auto [prev, inserted] = seen.emplace(std::make_pair(h.name, is_symbol), value);
+            if (!inserted && prev->second != value) return false;
+            if (is_symbol) {
+                int64_t previous;
+                if (!cv.to_scan(static_cast<uintptr_t>(value)) ||
+                    (address_of(h.name, &previous) && previous != value)) return false;
+            } else {
+                auto fixed = const_defs_.find(h.name);
+                if (fixed != const_defs_.end() && fixed->second.fixed && *fixed->second.fixed != value) return false;
+            }
+            for (const auto& [tag, caps] : captures_)
+                for (const auto& cap : caps)
+                    if (cap.name == h.name && cap.is_symbol == is_symbol && cap.value != value)
+                        return false;
         }
         return true;
     }
@@ -1320,9 +1382,7 @@ private:
                                            image().size, call_lands))
                     continue;
             }
-            int64_t v = 0;
-            hole_value(p, match, h.name, &v, cv.delta());
-            caps.push_back({h.name, h.kind == Hole::Rel32, v, release});
+            caps.push_back({h.name, h.kind == Hole::Rel32, read_hole(h, match, cv.delta()), release});
         }
     }
 
@@ -1345,6 +1405,7 @@ private:
             if (!agree) {
                 r.ok = false;
                 r.error = "captures disagree";
+                conflicted_.insert(name);
                 continue;
             }
             if (r.ok) {
@@ -1360,10 +1421,8 @@ private:
             r.value = vs[0].value;
             r.source = "captured by " + vs[0].source;
             r.error.clear();
-            if (state_[name] != 2) {
-                state_[name] = 2;
-                progress = true;
-            }
+            state_[name] = 2;
+            progress = true;
         }
         return progress;
     }
@@ -1426,7 +1485,7 @@ json read_mod_overrides(const std::filesystem::path& definitions, const std::str
     if (!in) return {};
     try {
         const json doc = json::parse(in);
-        if (doc.at("format") != 1 || doc.at("side") != side.string() ||
+        if (!doc.at("format").is_number_integer() || doc.at("format") != 1 || doc.at("side") != side.string() ||
             doc.at("exe_sha256") != sha || !doc.at("mods").is_object())
             throw std::runtime_error("unexpected format, side, build or mods table");
         return doc.at("mods");

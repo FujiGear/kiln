@@ -14,8 +14,8 @@ from xml.etree import ElementTree
 
 from exeinfo import DEFAULT_CACHE, Exe, norm_token
 from matcher import Matcher
-from port import REPO, Porter, unique_at
-from sigdb_check import Resolver, parse
+from port import MIN_LITERALS, REPO, Porter, review_descriptors, unique_at
+from sigdb_check import Resolver, operand_value, parse
 from sides import merged
 
 
@@ -57,11 +57,21 @@ def check_strategy(row, owner=None):
             raise ValueError("scope must name a symbol and a positive size")
 
 
+def author_json(path, manifest=False):
+    # The native fragment reader accepts comments. Manifests also allow trailing commas.
+    quoted = r'"(?:\\.|[^"\\])*"'
+    text = path.read_text(encoding="utf-8-sig")
+    text = re.sub(rf'({quoted})|//[^\r\n]*|/\*[\s\S]*?\*/', lambda m: m[1] or ' ', text)
+    if manifest:
+        text = re.sub(rf'({quoted})|,(\s*[}}\]])', lambda m: m[1] or m[2], text)
+    return json.loads(text)
+
+
 def fragment_id(path, doc):
     root = path.parent.parent
     manifest = root / "kiln.mod.json"
     if manifest.is_file():
-        manifest_doc = json.loads(manifest.read_text())
+        manifest_doc = author_json(manifest, manifest=True)
         if not isinstance(manifest_doc, dict) or not isinstance(manifest_doc.get("id"), str):
             raise ValueError(f"{manifest}: expected a manifest with an ID")
         return manifest_doc["id"]
@@ -78,26 +88,37 @@ def fragment_id(path, doc):
 
 def read_fragment(path, side, owner):
     try:
-        doc = json.loads(path.read_text())
+        doc = author_json(path)
         if not isinstance(doc, dict) or type(doc.get("format")) is not int or doc["format"] != 1:
             raise ValueError("expected a format 1 fragment")
         if doc.get("side", side) != side:
             raise ValueError(f"fragment has side {doc['side']!r}; expected {side}")
-        if not isinstance(doc.get("symbols"), dict):
+        if not isinstance(doc.setdefault("symbols", {}), dict):
             raise ValueError("expected a symbols object")
         owner = owner if owner is not None else fragment_id(path, doc)
         if MOD_ID.fullmatch(owner) is None:
             raise ValueError(f"invalid Kiln mod ID {owner!r}")
-        for section in ("symbols", "constants", "features", "sigs"):
-            entries = doc.get(section, {})
-            if not isinstance(entries, dict):
+        for section in ("symbols", "constants", "features", "sigs", "structs"):
+            if not isinstance(doc.get(section, {}), dict):
                 raise ValueError(f"expected a {section} object")
-            for name, entry in entries.items():
+        for section in ("symbols", "constants", "features", "sigs"):
+            for name, entry in doc.get(section, {}).items():
                 bare = name.removeprefix("@")
                 if not bare.startswith(owner + "/") or bare == owner + "/":
                     raise ValueError(f"{name!r} is outside the {owner}/ namespace")
                 if not isinstance(entry, dict):
                     raise ValueError(f"{name}: expected an object")
+                if section == "constants":
+                    for key in ("value", "min_votes"):
+                        if key in entry and type(entry[key]) is not int:
+                            raise ValueError(f"{name}: {key} must be an integer")
+                if section == "features":
+                    for key in ("constants", "symbols"):
+                        refs = entry.get(key, [])
+                        if not isinstance(refs, list) or not all(isinstance(ref, str) for ref in refs):
+                            raise ValueError(f"{name}: {key} must be a list of names")
+                if section == "symbols" and "sig" in entry and name in doc.get("sigs", {}):
+                    raise ValueError(f"{name}: two sig blocks")
         for name, entry in doc["symbols"].items():
             if "find" not in entry and "sig" in entry:
                 doc.setdefault("sigs", {})[name] = entry["sig"]
@@ -165,21 +186,141 @@ def core_scope_symbols(old, new, fragments, definitions):
     return tuple(resolved)
 
 
-def prepare(old, old_parent, owner, doc, prior):
-    if not isinstance(prior, dict):
-        raise ValueError(f"previous overrides for {owner} must be an object")
-    if not prior:
-        return doc
+def declarations(doc, owner):
+    addresses = set(doc.get("sigs", {}))
+    constants = set(doc.get("constants", {}))
+    dependencies = {}
+    for name, definition in doc["symbols"].items():
+        if not name.startswith("@"):
+            addresses.add(name)
+        for row in definition["find"]:
+            if "scope" in row:
+                dependencies.setdefault(name, set()).add(row["scope"]["symbol"])
+            for operand, kind, _ in parse(row["pattern"])[1]:
+                if not operand.startswith(owner + "/"):
+                    continue
+                if kind == "rel32":
+                    addresses.add(operand)
+                    if operand != name:
+                        dependencies.setdefault(operand, set()).add(name)
+                else:
+                    constants.add(operand)
+    return addresses, constants, dependencies
+
+
+def operand_contract(holes):
+    return {(h, "unsigned" if k in ("d8", "d16", "d32") else k) for h, k, _ in holes}
+
+
+def operands_agree(exe, hit, holes, doc, resolver):
+    seen = {}
+    for operand, kind, off in holes:
+        branch = kind == "rel32"
+        value = operand_value(exe.image, hit + off, kind)
+        if seen.setdefault((operand, branch), value) != value:
+            return False
+        if branch and not exe.is_code(value):
+            return False
+        if not branch and doc.get("constants", {}).get(operand, {}).get("value", value) != value:
+            return False
+        votes = resolver.sym_votes if branch else resolver.const_votes
+        if any(v != value for v, _ in votes.get(operand, ())):
+            return False
+    return True
+
+
+def apply_overrides(exe, parent, owner, doc, overrides):
+    """Select only rows the runtime would use. Restoring a scope can revive a shipped strategy or probe."""
+    if not isinstance(overrides, dict):
+        raise ValueError(f"overrides for {owner} must be an object")
     working = copy.deepcopy(doc)
-    shipped, _, _ = Resolver(old.image, doc, old_parent).run()
-    for name, rows in prior.items():
-        if name.startswith("@") or name not in working["symbols"] or shipped.get(name, {}).get("ok"):
+    addresses, constants, deps = declarations(doc, owner)
+    allowed = {}
+    for name, rows in overrides.items():
+        if name not in addresses or not isinstance(rows, list):
             continue
-        if not isinstance(rows, list):
-            raise ValueError(f"previous override strategies for {name} must be an array")
         for row in rows:
-            check_strategy(row, owner)
-        working["symbols"][name]["find"].extend(rows)
+            try:
+                check_strategy(row, owner)
+            except ValueError as error:
+                print(f"mod sigport: ignoring override for {name}: {error}", file=sys.stderr)
+                continue
+            holes = parse(row["pattern"])[1]
+            if any(hole not in (addresses if kind == "rel32" else constants) for hole, kind, _ in holes):
+                continue
+            replacement = operand_contract(holes)
+            original = doc["symbols"].get(name, {}).get("find", [])
+            if original and not any(operand_contract(parse(f["pattern"])[1]) <= replacement for f in original):
+                continue
+            allowed.setdefault(name, []).append(row)
+            for operand, kind, _ in holes:
+                if kind == "rel32" and operand != name:
+                    deps.setdefault(operand, set()).add(name)
+    visited = set()
+    order = []
+
+    def visit(name):
+        if name in visited:
+            return
+        visited.add(name)
+        for needed in sorted(deps.get(name, ())):
+            visit(needed)
+        if name in allowed:
+            order.append(name)
+
+    for name in sorted(allowed):
+        visit(name)
+    resolver = Resolver(exe.image, working, parent)
+    syms, consts, _ = resolver.run()
+    for name in order:
+        current = syms.get(name, {})
+        if current.get("ok") or "disagree" in current.get("error", "") or " vs captured " in current.get("error", ""):
+            continue
+        for row in allowed[name]:
+            rx, holes, _ = parse(row["pattern"])
+            hits = resolver.scan(rx, exe.text_lo, exe.text_hi)
+            if len(hits) != 1 or not exe.is_code(hits[0] + row.get("offset", 0)):
+                continue
+            if not operands_agree(exe, hits[0], holes, doc, resolver):
+                continue
+            candidate = copy.deepcopy(working)
+            candidate["symbols"][name] = {"find": [row]}
+            next_resolver = Resolver(exe.image, candidate, parent)
+            trial, values, _ = next_resolver.run()
+            answer = trial.get(name, {})
+            if not answer.get("ok") or answer.get("rva") != hits[0] + row.get("offset", 0):
+                continue
+            if any(not trial.get(h, {}).get("ok") or not exe.is_code(trial[h]["rva"])
+                   for h, k, _ in holes if k == "rel32"):
+                continue
+            if any(not trial.get(h, {}).get("ok") or trial[h]["rva"] != r["rva"]
+                   for h, r in syms.items() if r.get("ok") and "rva" in r):
+                continue
+            if any(not values.get(h, {}).get("ok") or values[h]["value"] != r["value"]
+                   for h, r in consts.items() if r.get("ok")):
+                continue
+            working, resolver, syms, consts = candidate, next_resolver, trial, values
+            break
+    return working, syms, consts
+
+
+def prepare(old, old_parent, owner, doc, prior):
+    working, syms, _ = apply_overrides(old, old_parent, owner, doc, prior)
+    addresses, _, _ = declarations(doc, owner)
+    for name in sorted(addresses):
+        answer = syms.get(name, {})
+        if name in working["symbols"] and not answer.get("source", "").startswith("captured by "):
+            continue
+        # A rel32-only name has no find strategy of its own. Build a unique old
+        # instruction anchor at the resolved target, then port it like any entry.
+        rows = working["symbols"].setdefault(name, {"find": []})["find"]
+        entry = answer.get("rva")
+        if entry is not None and old.is_code(entry):
+            instructions = old.disasm(entry, min(entry + 0x200, old.text_hi))
+            pattern = Porter.shortest(lambda n: Porter.emit(instructions, {}, n, entry),
+                                      [(old, old.text_lo, old.text_hi, entry)], 1, MIN_LITERALS["global"])
+            if pattern:
+                rows.append({"pattern": pattern})
     return working
 
 
@@ -195,7 +336,7 @@ def release_strategy(porter, strategy, owner, old_rva, shipped_syms, constants, 
             strategy.notes.append("could not regenerate a globally unique override from the scoped strategy")
             return None
     row = {"pattern": s.new_pattern}
-    if s.new_offset:
+    if s.new_offset or "offset" in s.f:
         row["offset"] = s.new_offset
     try:
         check_strategy(row, owner)
@@ -215,7 +356,9 @@ def release_strategy(porter, strategy, owner, old_rva, shipped_syms, constants, 
         elif constants.get(name, {}).get("value", value) != value:
             strategy.notes.append(f"{name}: operand disagrees with the mod's fixed constant")
             return None
-    if s.offset or s.new_offset:
+    if "offset" in s.f or s.new_offset or (s.fo is not None and old_rva != s.fo):
+        # A mid site can start at byte zero of its pattern. Its instruction and
+        # registers are still part of the handler's contract.
         # An unchanged match alone does not carry an offset that points outside the matched bytes.
         new_length = parse(s.new_pattern)[2]
         if s.method != "mapped" and not (0 <= s.offset < s.length and 0 <= s.new_offset < new_length):
@@ -237,22 +380,28 @@ def release_strategy(porter, strategy, owner, old_rva, shipped_syms, constants, 
     return row, rva
 
 
-def check_candidate_set(porter, new_parent, doc, selected, report):
+def check_candidate_set(porter, new_parent, owner, doc, selected, report):
     """Recheck operand agreement with the selected candidates and the remaining definitions."""
     working = copy.deepcopy(doc)
     for name, rows in selected.items():
-        working["symbols"][name]["find"] = rows
+        working["symbols"][name] = {"find": rows}
     syms, consts, _ = Resolver(porter.b.image, working, new_parent).run()
+    _, actual_syms, actual_consts = apply_overrides(porter.b, new_parent, owner, doc, selected)
     failed = {}
     for name, rows in selected.items():
         row = report[name]
         if syms.get(name, {}).get("rva") != row["new_rva"]:
             failed[name] = syms.get(name, {}).get("error") or "candidate address disagrees with other definitions"
             continue
+        if actual_syms.get(name, {}).get("rva") != row["new_rva"]:
+            failed[name] = "runtime precedence would resolve a different address or refuse this override"
+            continue
         for operand, kind, _ in parse(rows[0]["pattern"])[1]:
             resolved, field = (syms, "rva") if kind == "rel32" else (consts, "value")
             result = resolved.get(operand, {})
-            if not result.get("ok") or result.get(field) != row["captures"][operand]:
+            actual = (actual_syms if kind == "rel32" else actual_consts).get(operand, {})
+            if (not result.get("ok") or result.get(field) != row["captures"][operand]
+                    or not actual.get("ok") or actual.get(field) != row["captures"][operand]):
                 failed[name] = f"{operand}: {result.get('error') or 'candidate operand does not resolve as expected'}"
                 break
     return failed
@@ -260,13 +409,17 @@ def check_candidate_set(porter, new_parent, doc, selected, report):
 
 def build_candidates(porter, new_parent, owner, doc, min_conf):
     grouped = {}
+    branch_evidence = {}
     for strategy in porter.strats:
         grouped.setdefault(strategy.name, []).append(strategy)
+        if strategy.new_pattern and strategy.conf >= min_conf:
+            for operand, kind, _, _, target in strategy.holes_new:
+                if kind == "rel32":
+                    branch_evidence.setdefault((operand, strategy.old_values[operand]), set()).add(target)
     selected, report = {}, {}
     shipped_syms, _, _ = Resolver(porter.b.image, doc, new_parent).run()
-    for name in sorted(doc["symbols"]):
-        if name.startswith("@"):
-            continue
+    addresses, _, _ = declarations(doc, owner)
+    for name in sorted(addresses):
         old = porter.old_syms.get(name, {})
         shipped = shipped_syms.get(name, {})
         report[name] = row = {"old_rva": old.get("rva"), "shipped_new_rva": shipped.get("rva"),
@@ -282,6 +435,8 @@ def build_candidates(porter, new_parent, owner, doc, min_conf):
             row["error"] = old.get("error") or "no eligible strategy ported at the required confidence"
         elif len({rva for _, rva, _ in matching}) != 1:
             row["error"] = "ported strategies disagree on the target address"
+        elif branch_evidence.get((name, old.get("rva")), set()) - {matching[0][1]}:
+            row["error"] = "a ported branch operand names a different target address"
         elif shipped.get("ok") and shipped["rva"] != matching[0][1]:
             row["error"] = "the shipped pattern would take precedence at a different address"
         elif shipped.get("error", "").startswith("strategies disagree"):
@@ -292,7 +447,7 @@ def build_candidates(porter, new_parent, owner, doc, min_conf):
             row.update(new_rva=rva, captures=chosen.values, method=chosen.method, confidence=round(chosen.conf, 3))
         row["strategies"] = [s.row() for s in grouped.get(name, ())]
     while selected:
-        failed = check_candidate_set(porter, new_parent, doc, selected, report)
+        failed = check_candidate_set(porter, new_parent, owner, doc, selected, report)
         if not failed:
             break
         for name, error in failed.items():
@@ -329,8 +484,9 @@ def main(argv=None):
         old = Exe(args.old, args.cache, quiet=args.quiet)
         new = Exe(args.new, args.cache, quiet=args.quiet)
         previous, prior = previous_overrides(args.previous_mods, args.side, old.sha)
-        old_parent, new_parent = core_scope_symbols(old, new, fragments,
-                                                    args.core_defs or REPO / "sigdb" / "symbols" / f"{args.side}.json")
+        definitions = args.core_defs or REPO / "sigdb" / "symbols" / f"{args.side}.json"
+        old_parent, new_parent = core_scope_symbols(old, new, fragments, definitions)
+        core_structs = None
         matcher = Matcher(old, new, log=log).run()
         overrides, reports = {}, {}
         opts = SimpleNamespace(no_exact=False, no_generalize=False, regenerate_all=False, map_external_offsets=True)
@@ -341,8 +497,22 @@ def main(argv=None):
             selected, evidence = build_candidates(porter, new_parent, owner, doc, args.min_confidence)
             if selected:
                 overrides[owner] = selected
-            descriptors = sorted(set(doc.get("sigs", {})) | {n for n, d in doc["symbols"].items() if "sig" in d})
-            reports[owner] = {"fragment": str(path), "symbols": evidence, "descriptor_review": descriptors}
+            descriptors = dict(doc.get("sigs", {}))
+            descriptors.update({name: d["sig"] for name, d in doc["symbols"].items() if "sig" in d})
+            fps, review = {}, []
+            if descriptors:
+                if core_structs is None:
+                    core_structs = merged(definitions).get("structs", {})
+                sites = {}
+                for name in descriptors:
+                    site = sites[name] = {}
+                    for side in ("old", "new"):
+                        rva = evidence[name][side + "_rva"]
+                        site["ok_" + side] = rva is not None
+                        site[side] = hex(rva) if rva is not None else None
+                fps, review = review_descriptors(descriptors, core_structs | doc.get("structs", {}),
+                                                 args.old, args.new, sites, allow_trust=True)
+            reports[owner] = {"fragment": str(path), "symbols": evidence, "descriptors": fps, "descriptor_review": review}
         count = sum(len(rows) for rows in overrides.values())
         total = sum(len(report["symbols"]) for report in reports.values())
         output = args.out / "mods" / args.side / f"{new.sha}.json"

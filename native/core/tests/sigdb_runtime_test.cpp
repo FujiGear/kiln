@@ -879,11 +879,18 @@ static void mod_build_overrides(const std::filesystem::path& dir) {
         "mod/Own":{"find":[{"pattern":"8B 81 34 12 00 00 C3"}]},
         "mod/Site":{"find":[{"pattern":"CC CC CC"}]},
         "mod/AScoped":{"find":[{"pattern":"C3","scope":{"symbol":"mod/ZParent","size":7}}]},
-        "mod/ZParent":{"find":[{"pattern":"01 23 45 67 89 AB CD EF"}]},
+        "mod/ZParent":{"find":[{"pattern":"01 23 45 67 89 AB CD EF","scope":{"symbol":"mod/NoScope","size":64}}]},
+        "@mod/Probe":{"find":[{"pattern":"DE AD FA CE E8 {mod/Captured:rel32}"}]},
+        "mod/LostContract":{"find":[{"pattern":"DE AD FA CE {mod/ownValue:d8}"}]},
+        "mod/Read":{"find":[{"pattern":"8B 81 {mod/keep:d32} C3"}]},
+        "mod/Clobber":{"find":[{"pattern":"DE AD FA CE"}]},
+        "mod/Twice":{"find":[{"pattern":"DE AD FA CE {mod/layout:d32}"}]},
+        "mod/FixedClobber":{"find":[{"pattern":"DE AD FA CE"}]},
+        "mod/Rogue":{"find":[{"pattern":"DE AD FA CE"}]},
         "mod/Missing":{"find":[{"pattern":"01 23 45 67 89 AB CD EF"}]},
         "mod/Invalid":{"find":[{"pattern":"01 23 45 67 89 AB CD EF"}]},
         "mod/ForeignOperand":{"find":[{"pattern":"01 23 45 67 89 AB CD EF"}]}
-    },"constants":{"mod/layout":{"min_votes":1}}})";
+    },"constants":{"mod/layout":{"min_votes":1},"mod/fixed":{"value":7}}})";
     auto write = [&](const char* side, const std::string& exe) {
         std::ofstream(file) << "{\"format\":1,\"side\":\"" << side
             << "\",\"exe_sha256\":\"" << exe << R"(","mods":{"mod":{
@@ -891,6 +898,12 @@ static void mod_build_overrides(const std::filesystem::path& dir) {
                 "mod/Site":[{"pattern":"8B 81 {mod/layout:d32} C3","offset":6}],
                 "mod/AScoped":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8"}],
                 "mod/ZParent":[{"pattern":"8B 81 34 12 00 00 C3"}],
+                "mod/Captured":[{"pattern":"8B 81 34 12 00 00 C3"}],
+                "mod/LostContract":[{"pattern":"8B 81 34 12 00 00 C3"}],
+                "mod/Clobber":[{"pattern":"8B 81 34 {mod/keep:d8} 00 00 C3"}],
+                "mod/Twice":[{"pattern":"8B 81 {mod/layout:d8} {mod/layout:d8} 00 00 C3"}],
+                "mod/FixedClobber":[{"pattern":"8B 81 34 {mod/fixed:d8} 00 00 C3"}],
+                "mod/Rogue":[{"pattern":"48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 {mod/Undeclared:rel32}"}],
                 "mod/Missing":[{"pattern":"CC CC CC"}],
                 "mod/Invalid":[{"pattern":"8B 81 34 12 00 00 C3","offset":9223372036854775807}],
                 "mod/ForeignOperand":[{"pattern":"8B 81 {other/layout:d32} C3"}],
@@ -905,7 +918,7 @@ static void mod_build_overrides(const std::filesystem::path& dir) {
     CHECK(sigdb::load_and_resolve(core), "overrides: core and release data load");
     sigdb::FragmentSummary summary;
     std::string err;
-    CHECK(sigdb::load_fragment("mod", fragment, report, &summary, &err) && summary.symbols_ok == 4 && summary.symbols == 7,
+    CHECK(sigdb::load_fragment("mod", fragment, report, &summary, &err) && summary.symbols_ok == 6,
           "overrides: valid symbols resolve while invalid and ambiguous overrides do not");
     const uintptr_t original = kiln::test_image.base + TestPe::kFunc;
     uintptr_t at = 0;
@@ -916,6 +929,15 @@ static void mod_build_overrides(const std::filesystem::path& dir) {
           "overrides: ambiguous original falls back to named mid site and reads operand");
     CHECK(sigdb::any_symbol("mod/AScoped", &at) && at == original + 21,
           "overrides: a shipped scoped strategy wins when the scope has been ported");
+    CHECK(sigdb::any_symbol("mod/Captured", &at) && at == original + 15,
+          "overrides: a mod-declared rel32-only symbol can be restored directly");
+    CHECK(!sigdb::any_symbol("mod/LostContract", nullptr), "overrides: missing shipped read-back operands reject the row");
+    CHECK(!sigdb::any_symbol("mod/Twice", nullptr), "overrides: each repeated operand is read at its own position");
+    CHECK(!sigdb::any_symbol("mod/Rogue", nullptr) && !sigdb::any_symbol("mod/Undeclared", nullptr),
+          "overrides: a release cannot create a name using a same-namespace branch operand");
+    CHECK(!sigdb::any_symbol("mod/Clobber", nullptr) && sigdb::any_constant("mod/keep", &operand) && operand == 0x1234 &&
+          !sigdb::any_symbol("mod/FixedClobber", nullptr) && sigdb::any_constant("mod/fixed", &operand) && operand == 7,
+          "overrides: malformed operands cannot invalidate an agreeing authored capture or fixed constant");
     CHECK(!sigdb::any_symbol("mod/Unshipped", nullptr) && !sigdb::any_symbol("mod/Missing", nullptr) &&
           !sigdb::any_constant("other/layout", nullptr), "overrides: name, mod and operand isolation");
     std::ifstream in(report);

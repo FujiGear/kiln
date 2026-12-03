@@ -640,7 +640,8 @@ class Porter:
                 p += 1
         return toks
 
-    def shortest(self, make, checks, need_bytes, min_lit):
+    @staticmethod
+    def shortest(make, checks, need_bytes, min_lit):
         """Shortest unique pattern: grow by instructions, then trim trailing bytes (uniqueness is monotone)."""
         for n in range(1, MAX_INSNS + 1):
             toks = make(n)
@@ -1171,7 +1172,10 @@ def descriptors(defs):
 def review_sigs(defs, old_exe, new_exe, rsyms):
     """Per described symbol: its fingerprint on both exes and the core's verdict on the new code; and the lines that
     need a human ("sig needs review: ...")."""
-    descs, structs = descriptors(defs)
+    return review_descriptors(*descriptors(defs), old_exe, new_exe, rsyms)
+
+
+def review_descriptors(descs, structs, old_exe, new_exe, rsyms, allow_trust=False):
     if not descs:
         return {}, []
     import abifp  # noqa: E402 (capstone; only a tree with descriptors needs it)
@@ -1194,8 +1198,8 @@ def review_sigs(defs, old_exe, new_exe, rsyms):
             out[name] = row
             continue
         try:
-            verdict, text = abifp.check_sig(abifp.parse_sig(sig, structs), fps["new"])
-        except ValueError as e:
+            verdict, text = abifp.check_sig(abifp.parse_sig(sig, structs, allow_trust=allow_trust), fps["new"])
+        except (ValueError, TypeError, AttributeError) as e:
             verdict, text = "bad", f"the descriptor is malformed: {e}"
         row.update(verdict=verdict, text=text)
         out[name] = row

@@ -129,7 +129,8 @@ public override void OnLoad()
 
 Define the site as a regular named symbol. The strategy's `offset` is the byte distance from the pattern start to
 the instruction to hook. Name any operands the handler needs as typed holes. Kiln resolves them from the strategy
-that matched, and `Constants` exposes the values by name.
+that matched. Read integer holes with `Constants` and branch targets (`rel32`) with `Symbols.TryGet`.
+A mod-owned branch target named only by a hole can receive its own build override.
 
 ```json
 {

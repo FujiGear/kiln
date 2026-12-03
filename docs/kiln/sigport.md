@@ -600,13 +600,11 @@ Only when it is not a game value, or a reviewed one that stays. Two ways, both r
   human.
 - The gate tests data from the new game install. With `--dry-run --new-exe`, the copy has the instance's game data
   next to another exe.
-- Probes whose scope is a symbol only a rel32 capture defines (`@content/LootFind.fields`) do not resolve in the core
-  either; sigport reports them as "neither" instead of porting them.
 
 
 ## Porting mod signatures
 
-Ask authors for the runtime mod ID, its shipped `sigdb/client.json` or `sigdb/server.json`, the Steam build
+Authors can submit a fragment in a [Kiln issue](https://github.com/frostdev-ops/kiln/issues/new). Include the runtime mod ID, its shipped `sigdb/client.json` or `sigdb/server.json`, the Steam build
 that resolved it, and what each entry or mid-hook site does. A mid-hook submission should identify the selected
 instruction, registers and typed operand holes that the callback needs. Use the exact shipped fragment and
 establish its behavior before approving a candidate.
@@ -621,12 +619,24 @@ python3 tools/sigport/mod_port.py --side client --old OLD --new NEW --mods-root 
 ```
 
 Review `mod-port-report.json` and reject any candidate whose site or operand contract is uncertain.
+For typed hooks the report includes the old and new ABI fingerprints and flags descriptors that need review.
+A ported address can still have a descriptor that the runtime refuses for typed hooks.
 Exit status 1 means some symbols need review and the output file contains only the candidates that passed.
 Put the reviewed `mods/<side>/<exe-sha256>.json` under the repository's `sigdb/` tree. Staging includes the
 file in the `sigdb-client` or `sigdb-server` component. A data-only game-build update can install the same
-file under the deployed `kiln/sigdb/` tree. A runtime with mod port support reads it on its next launch.
+file under the deployed `kiln/sigdb/` tree. To create a standalone ZIP from a commit containing a reviewed
+override, set `side` and `sha` to that side and executable SHA-256.
+
+```sh
+git archive --format=zip --prefix=kiln/ -o "sigdb-$side-$sha.zip" HEAD "sigdb/mods/$side/$sha.json"
+```
+
+Extract the archive into the game directory. A runtime with mod port support reads it on its next launch.
 
 The format 1 document contains `side`, `exe_sha256` and a `mods` object. Each mod ID maps to its qualified
 symbol names, with a list of `find` strategies as the value of each name. Each release strategy must be unique
-across executable `.text` and may contain a site `offset` and namespace-qualified typed operands. The installed
-mod must already declare the symbol. Its shipped patterns, descriptors, features and constant rules stay in force.
+across executable `.text` and may contain a site `offset` and namespace-qualified typed operands.
+A target named only by a mod's `rel32` hole can also receive its own port. The tool builds a unique instruction
+pattern at the resolved target in the old executable and ports it with the other entries. A fallback must preserve
+the operands of a shipped strategy, including their signed, unsigned or address meaning. Each extra operand must
+already be declared by the installed mod. A restored scope can make the mod's original pattern win.

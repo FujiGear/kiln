@@ -47,6 +47,12 @@ def parse(pattern):
     return re.compile(out, re.S), holes, n
 
 
+def operand_value(image, at, kind):
+    if kind == "rel32":
+        return at + 4 + struct.unpack_from("<i", image.img, at)[0]
+    return struct.unpack_from({"d8": "<B", "d16": "<H", "d32": "<I", "s32": "<i"}[kind], image.img, at)[0]
+
+
 class Resolver:
     def __init__(self, image, doc, parent_symbols=None):
         self.img, self.doc = image, doc
@@ -55,6 +61,7 @@ class Resolver:
         self.parent_symbols = parent_symbols or {}
         self.symbols, self.state = {}, {}
         self.const_votes, self.sym_votes = {}, {}
+        self.captured = set()
 
     def scan(self, rx, lo, hi, limit=2):
         hits = []
@@ -68,14 +75,12 @@ class Resolver:
         return hits
 
     def capture(self, holes, at, source):
+        if source in self.captured:
+            return
+        self.captured.add(source)
         for name, kind, off in holes:
-            raw = bytes(self.img.img[at + off: at + off + WIDTH[kind]])
-            if kind == "rel32":
-                v = at + off + 4 + struct.unpack("<i", raw)[0]
-                self.sym_votes.setdefault(name, []).append((v, source))
-                continue
-            v = struct.unpack({"d8": "<B", "d16": "<H", "d32": "<I", "s32": "<i"}[kind], raw)[0]
-            self.const_votes.setdefault(name, []).append((v, source))
+            votes = self.sym_votes if kind == "rel32" else self.const_votes
+            votes.setdefault(name, []).append((operand_value(self.img, at + off, kind), source))
 
     def resolve(self, name):
         st = self.state.get(name)
@@ -153,7 +158,7 @@ class Resolver:
                 self.resolve(name)
             new = {}
             for name, votes in self.sym_votes.items():
-                if name in self.doc["symbols"] or self.symbols.get(name, {}).get("ok"):
+                if self.symbols.get(name, {}).get("ok"):
                     continue
                 vals = {v for v, _ in votes}
                 if len(vals) == 1:
