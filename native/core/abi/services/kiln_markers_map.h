@@ -10,7 +10,23 @@
  *
  * Results: KILN_ERR_INVALID_ARGUMENT for a null count, or rows with capacity > 0 and rows[0].size smaller than v1 (the
  * caller's stride). Otherwise KILN_OK: *count = the rows there are, min(capacity, *count) of them written at stride
- * rows[0].size, *step = the client step they are of (0 = none yet). KILN_ERR_UNAVAILABLE on a dedicated server. */
+ * rows[0].size, *step = the client step they are of (0 = none yet). KILN_ERR_UNAVAILABLE on a dedicated server.
+ *
+ * v2 (0.2.0-dev.32.13, lane gel-native-map; check header.size before calling set_game_rules or game_rows): the game's
+ * own markers on its map. Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT). The game fills the map's
+ * normal marker list at every client step (replicate_map_markers_for_ui); after each client step, before kiln.markers'
+ * own rows go in, the rules change the game's rows of that list: HIDE takes a type's rows out, RETYPE draws them with
+ * another type's icon, SHOW keeps a type's rows the game hides (visibility Hidden) with the visibility the rule names.
+ * Rules match the type the game wrote, never a type a rule gave; a type's newest rule (of every owner) wins. Nothing
+ * is saved and nothing changes in the world: retiring the owner or an empty list gives the game's own rows back at the
+ * next step. The compass, the world labels and the game's other lists (labels, special) are not changed.
+ *   - Capability rows: markers.game_rows (rules and the snapshot: the map list's guards, markers.client_map, and the
+ *     end of each client step, markers.client_map_steps) and markers.game_hidden (SHOW: a mid at the replicate's
+ *     hidden test sends a hidden marker down the game's own path for a marker without visibility while a SHOW rule is
+ *     set; the sigdb feature with its measured-build qualification). Without markers.game_hidden, SHOW rules are taken
+ *     and kept but show nothing (the game never lists the hidden rows).
+ *   - The list holds KILN_MARKERS_MAP_ROWS_MAX entries; with SHOW rules the game also lists its hidden markers until
+ *     the rules take them out again, and what does not fit is left out in the game's own order. */
 #ifndef KILN_MARKERS_MAP_H
 #define KILN_MARKERS_MAP_H
 #include "../kiln_api.h"
@@ -19,7 +35,7 @@ extern "C" {
 #endif
 
 #define KILN_MARKERS_MAP_SERVICE "kiln.markers.map"
-#define KILN_MARKERS_MAP_VERSION 1u
+#define KILN_MARKERS_MAP_VERSION 2u
 #define KILN_MARKERS_MAP_ROWS_MAX 1024u
 
 typedef struct KilnMarkerMapRow {
@@ -33,9 +49,62 @@ typedef struct KilnMarkerMapRow {
     uint8_t pad[6];
 } KilnMarkerMapRow; /* 176 bytes */
 
+/* ---- v2 ---- */
+#define KILN_MARKERS_MAP_RULES_MAX 256u /* rules one owner may set */
+
+/* KilnMarkerGameRule.action */
+enum { KILN_MARKER_GAME_HIDE = 1u, KILN_MARKER_GAME_SHOW = 2u, KILN_MARKER_GAME_RETYPE = 3u };
+
+/* The game's visibility byte of a map entry (keen's MapMarkerVisibility) */
+enum {
+    KILN_MARKER_GAME_HIDDEN = 0u,
+    KILN_MARKER_GAME_HINT = 1u,
+    KILN_MARKER_GAME_VISIBLE = 2u,
+    KILN_MARKER_GAME_COMPLETED = 3u,
+};
+
+typedef struct KilnMarkerGameRule {
+    uint32_t size;   /* sizeof(KilnMarkerGameRule) */
+    uint32_t action; /* KILN_MARKER_GAME_HIDE, _SHOW or _RETYPE */
+    uint32_t type;   /* the game's marker type id the rule is for (a catalog id: Kiln.MarkerIcon.Id); not 0 */
+    uint32_t value;  /* RETYPE: the type id it draws as (not 0; a catalog id when the catalog is loaded); SHOW: the
+                        visibility it shows with (HINT, VISIBLE or COMPLETED); HIDE: 0 */
+} KilnMarkerGameRule; /* 16 bytes */
+
+/* KilnMarkerGameRow.flags */
+enum {
+    KILN_MARKER_GAME_ROW_REMOVED = 1u, /* a rule (HIDE, or a hidden row no SHOW rule keeps) took it out */
+    KILN_MARKER_GAME_ROW_RETYPED = 2u, /* drawn as shown_type */
+    KILN_MARKER_GAME_ROW_SHOWN = 4u,   /* a hidden row a SHOW rule keeps */
+};
+
+typedef struct KilnMarkerGameRow {
+    uint32_t size;       /* the caller sets rows[0].size to its stride (>= sizeof v2); written rows keep it */
+    uint32_t type;       /* the type the game wrote */
+    uint32_t shown_type; /* the type it is drawn as (type unless RETYPED; 0 when REMOVED) */
+    uint32_t visibility; /* the game's visibility byte (KILN_MARKER_GAME_*) */
+    uint32_t flags;      /* KILN_MARKER_GAME_ROW_* */
+    uint32_t loca_id;    /* the marker's loca id (the game's key for its name; 0 none) */
+    KilnVec3 position;   /* metres */
+} KilnMarkerGameRow; /* 48 bytes */
+
 typedef struct KilnMarkersMapApi {
     KilnServiceHeader header; /* { sizeof(KilnMarkersMapApi), KILN_MARKERS_MAP_VERSION } */
     KilnResult(KILN_CALL* rows)(KilnMarkerMapRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step);
+
+    /* ---- v2 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMarkersMapApi, game_rows) + sizeof(void*) ---- */
+    /* Replaces `owner`'s rules with `rules` (count 0: none). INVALID_ARGUMENT: owner 0, rules null with count > 0,
+     * count above KILN_MARKERS_MAP_RULES_MAX, a rule's size too small, an unknown action, type 0, a RETYPE to 0 or a
+     * SHOW visibility outside HINT..COMPLETED, two rules for one type. NOT_FOUND: a RETYPE to a type the loaded icon
+     * catalog does not have. UNAVAILABLE: a dedicated server or markers.game_rows off. REVOKED: a retired owner. Any
+     * thread; they apply from the next client step. */
+    KilnResult(KILN_CALL* set_game_rules)(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t count);
+    /* The game's rows of the normal map list at the last client step, as the game wrote them, with what the rules did
+     * (flags, shown_type). Results as rows(): rows[0].size the stride (>= sizeof KilnMarkerGameRow), *count the rows
+     * there are, *step their client step (0 = none yet). Kept only while some owner has rules or asked within the
+     * last 2 s (the first call starts it: the next step has them). UNAVAILABLE: a dedicated server or
+     * markers.game_rows off. Any thread. */
+    KilnResult(KILN_CALL* game_rows)(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step);
 } KilnMarkersMapApi;
 
 #ifdef __cplusplus
@@ -43,6 +112,13 @@ typedef struct KilnMarkersMapApi {
 static_assert(sizeof(KilnMarkerMapRow) == 176 && offsetof(KilnMarkerMapRow, position) == 16 &&
                   offsetof(KilnMarkerMapRow, owner) == 40 && offsetof(KilnMarkerMapRow, key) == 105,
               "KilnMarkerMapRow v1 layout");
-static_assert(sizeof(KilnMarkersMapApi) == 16 && offsetof(KilnMarkersMapApi, rows) == 8, "KilnMarkersMapApi v1 layout");
+static_assert(offsetof(KilnMarkersMapApi, rows) == 8, "KilnMarkersMapApi v1 layout");
+static_assert(sizeof(KilnMarkersMapApi) == 32 && offsetof(KilnMarkersMapApi, set_game_rules) == 16 &&
+                  offsetof(KilnMarkersMapApi, game_rows) == 24,
+              "KilnMarkersMapApi v2 layout");
+static_assert(sizeof(KilnMarkerGameRule) == 16, "KilnMarkerGameRule v2 layout");
+static_assert(sizeof(KilnMarkerGameRow) == 48 && offsetof(KilnMarkerGameRow, loca_id) == 20 &&
+                  offsetof(KilnMarkerGameRow, position) == 24,
+              "KilnMarkerGameRow v2 layout");
 #endif
 #endif

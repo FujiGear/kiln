@@ -563,7 +563,23 @@ KilnResult KILN_CALL t_map_rows(KilnMarkerMapRow* rows, uint32_t capacity, uint3
         return KILN_ERR_INTERNAL;
     }
 }
-const KilnMarkersMapApi kMapTable = {{sizeof(KilnMarkersMapApi), KILN_MARKERS_MAP_VERSION}, &t_map_rows};
+// v2 (lane gel-native-map): the rules on the game's own map rows and their snapshot (surfaces.cpp, game_rows.h)
+KilnResult KILN_CALL t_set_game_rules(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t count) {
+    try {
+        return kmk::game_rules_set(owner, rules, count);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+KilnResult KILN_CALL t_game_rows(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step) {
+    try {
+        return kmk::game_rows_copy(rows, capacity, count, step);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+const KilnMarkersMapApi kMapTable = {{sizeof(KilnMarkersMapApi), KILN_MARKERS_MAP_VERSION}, &t_map_rows, &t_set_game_rules,
+                                     &t_game_rows};
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;

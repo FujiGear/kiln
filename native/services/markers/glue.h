@@ -23,6 +23,7 @@
 #include "kiln_api.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_markers.h"
+#include "services/kiln_markers_map.h"
 
 #include "catalog.h"
 #include "events.h"
@@ -74,7 +75,10 @@ void anchors_drop(uint64_t serial);
 // ---- S5, S6: surfaces (surfaces.cpp) ------------------------------------------------------------------------------------
 void surfaces_ready();                        // on_ready: kiln.render / kiln.ui, report markers.map, .compass, .world, .nameplates
 void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes);  // client STOPPING: terminal visibility notes, an empty frame snapshot
-void surfaces_client_post(std::vector<Note>* notes);  // admission, visibility notes (appended), the native map list, the frame snapshot
+void surfaces_client_post(std::vector<Note>* notes);
+// kiln.markers.map v2 (surfaces.cpp, lane gel-native-map): the rules on the game's own map rows and their snapshot
+KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t count);
+KilnResult game_rows_copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step);  // admission, visibility notes (appended), the native map list, the frame snapshot
 
 // ---- S7, S8: the link (link.cpp) ----------------------------------------------------------------------------------------
 void link_ready();                            // on_ready: report markers.send (and markers.catalog on a dedicated server)
