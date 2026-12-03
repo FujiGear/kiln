@@ -323,6 +323,11 @@
             "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
             "steam_build": 27054986,
             "constants": {"ui/entity_check.player": 3992, "ui/entity_check.perm": 3976, "ui/entity_check.block": 224, "ui/entity_check.offer_offered": 45, "ui/entity_check.offer_override": 12, "ui/entity_check.offer_default": 8, "ui/entity_check.lock_item": 16, "ui/entity_check.dyn_used": 1, "ui/entity_check.lock_permission": 20, "ui/entity_check.toggle_extinguished": 16, "ui/entity_check.lock_water": 25, "ui/entity_check.lock_success": 224, "ui/entity_check.seq_tracks": 16, "ui/entity_check.seq_count": 20}
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {"ui/entity_check.player": 3992, "ui/entity_check.perm": 3976, "ui/entity_check.block": 224, "ui/entity_check.offer_offered": 45, "ui/entity_check.offer_override": 12, "ui/entity_check.offer_default": 8, "ui/entity_check.lock_item": 16, "ui/entity_check.dyn_used": 1, "ui/entity_check.lock_permission": 20, "ui/entity_check.toggle_extinguished": 16, "ui/entity_check.lock_water": 25, "ui/entity_check.lock_success": 224, "ui/entity_check.seq_tracks": 16, "ui/entity_check.seq_count": 20}
           }
         ],
         "runtime_requirement": "kiln.ui.entitycheck (ui_entity_check.cpp through sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact server SHAs (or a measured client SHA for a hosted world, client.d/ui-entity-check.json) as well as every ui.entity_check anchor and that build's measured values (constants, in decimal), even under permissive pattern policy; a new build is one more entry, measured. ui_entity_check_sigdb_test.py checks each entry against its exe. No runtime behaviour is claimed by static analysis."

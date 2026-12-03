@@ -5,8 +5,8 @@ on explicit read-only PE copies of both game executables.
 
     python3 -I native/services/ui/tests/ui_entity_check_sigdb_test.py --client <client.exe> --server <server.exe>
 
---server is either measured server build: 26430253 (f0d824be) or 27054986 (d6037fd6); --client is either measured
-client build: 26430625 (5d9ef2f1) or 27054636 (9dc2f50d, server 27054986's code). Requires Capstone. No game code is run and no file is mutated. kiln.ui.entitycheck (ui_entity_check.cpp and
+--server is a measured server build: 26430253 (f0d824be), 27054986 (d6037fd6) or 27094742 (3eda8e4e, 27054986's code);
+--client is a measured client build: 26430625 (5d9ef2f1), 27054636 (9dc2f50d, server 27054986's code) or 27063612. Requires Capstone. No game code is run and no file is mutated. kiln.ui.entitycheck (ui_entity_check.cpp and
 its service) calls the game's own target-selection test from a mid hook in the game's query update and stops it before
 its geometry with a second mid hook; it copies the press's lock rules, calling the press's helpers; it decodes the
 press's sequence for the screen it opens. Checked here, on the server exe and the client exe (which hosts worlds with
@@ -51,10 +51,11 @@ C2SHA = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c"    # 
 C3SHA = "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d"    # client 27063612 (hotfix: 27054636's code moved)
 SSHA = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"     # server 26430253
 S2SHA = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605"    # server 27054986
-SERVER_BUILDS = {SSHA: 26430253, S2SHA: 27054986}
+S3SHA = "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956"    # server 27094742 (hotfix: 27054986's code)
+SERVER_BUILDS = {SSHA: 26430253, S2SHA: 27054986, S3SHA: 27094742}
 CLIENT_BUILDS = {CSHA: 26430625, C2SHA: 27054636, C3SHA: 27063612}
 # the code generation of each exe: client 26430625 carries server 26430253's code, client 27054636 server 27054986's
-GENERATION = {CSHA: 1, SSHA: 1, C2SHA: 2, S2SHA: 2, C3SHA: 2}
+GENERATION = {CSHA: 1, SSHA: 1, C2SHA: 2, S2SHA: 2, C3SHA: 2, S3SHA: 2}
 
 # The resolved names of each exe. NAMES have a pattern of their own; CAPTURED come from another anchor's rel32 hole.
 NAMES = {
@@ -89,6 +90,7 @@ NAMES = {
             "ui/EntityCheckBuffLock": 0xA55F0, "ui/EntityCheckToggleLock": 0xA5690, "ui/EntityCheckDaytimeLock": 0xA56C0,
             "ui/EntityCheckPermissions": 0x166280, "ui/EntityCheckGuidToSeq": 0x41550},
 }
+NAMES[S3SHA] = dict(NAMES[S2SHA])  # server 27094742: the same code at the same addresses as 27054986
 CAPTURED = {
     CSHA: {"ui/EntityCheckIterEntity": 0x9BF9E0, "ui/EntityCheckDaytimeRange": 0xEA2C60,
            "ui/EntityCheckDaytimeDay": 0xEA2CA0, "ui/EntityCheckDaytimeNight": 0xEA4C90,
@@ -104,7 +106,9 @@ CAPTURED = {
             "ui/EntityCheckSequence": 0xEABB30},
     S2SHA: {"ui/EntityCheckIterEntity": 0x65F480, "ui/EntityCheckDaytimeRange": 0x95B2E0,
             "ui/EntityCheckDaytimeDay": 0x95B320, "ui/EntityCheckDaytimeNight": 0x95D310,
-            "ui/EntityCheckSequence": 0x943AB0},
+            "ui/EntityCheckSequence": 0x943AB0},    S3SHA: {"ui/EntityCheckIterEntity": 0x65F620, "ui/EntityCheckDaytimeRange": 0x95B870,
+            "ui/EntityCheckDaytimeDay": 0x95B8B0, "ui/EntityCheckDaytimeNight": 0x95D8A0,
+            "ui/EntityCheckSequence": 0x944040},
 }
 # the sequence lookup is captured from ui/EntityCheckTracks: its body is not unique (an identical lookup of another
 # registry type). The game's calls of what Kiln calls or resumes at: each must equal its body-pinned twin.
@@ -119,7 +123,7 @@ for _sha, _names in CAPTURED.items():
     _names.update({twin: NAMES[_sha][body] for twin, body in TWINS.items()})
 CLIENT_ONLY = {"ui/EntityCheckOpenHud"}
 # The strategy each exe's code matches, where a symbol has one per code shape (find[1]: server 27054986's).
-STRATEGY = {name: {CSHA: 0, SSHA: 0, S2SHA: 1, C2SHA: 1, C3SHA: 1}
+STRATEGY = {name: {CSHA: 0, SSHA: 0, S2SHA: 1, C2SHA: 1, C3SHA: 1, S3SHA: 1}
             for name in ("ui/EntityCheckQueryHook", "ui/EntityCheckCandidateCall", "ui/EntityCheckGeometry")}
 _COMMON = {"ui/entity_check.perm": 0xF88, "ui/entity_check.offer_offered": 0x2D,
            "ui/entity_check.offer_override": 0xC, "ui/entity_check.offer_default": 0x8,
@@ -132,7 +136,8 @@ CONSTANTS = {CSHA: {**_COMMON, "ui/entity_check.player": 0xF90, "ui/entity_check
              SSHA: {**_COMMON, "ui/entity_check.player": 0xF90, "ui/entity_check.block": 0xA0},
              S2SHA: {**_COMMON, "ui/entity_check.player": 0xF98, "ui/entity_check.block": 0xE0},
              C2SHA: {**_COMMON, "ui/entity_check.player": 0xF98, "ui/entity_check.block": 0xE0},
-             C3SHA: {**_COMMON, "ui/entity_check.player": 0xF98, "ui/entity_check.block": 0xE0}}
+             C3SHA: {**_COMMON, "ui/entity_check.player": 0xF98, "ui/entity_check.block": 0xE0},
+             S3SHA: {**_COMMON, "ui/entity_check.player": 0xF98, "ui/entity_check.block": 0xE0}}
 CLIENT_CONSTANTS = {"ui/entity_check.open_hud": 0x30F29E01, "ui/entity_check.open_hud_screen": 0x60}
 UNSCOPED = {"ui/EntityCheckQuery", "ui/EntityCheckCandidate", "ui/EntityCheckLock", "ui/EntityCheckBuffLock",
             "ui/EntityCheckToggleLock", "ui/EntityCheckDaytimeLock", "ui/EntityCheckPermissions",
@@ -158,7 +163,8 @@ _NEW = {"query_size": 0xBB6, "cand_size": 0x9C3, "lock_size": 0x4CF, "block": -0
 LAYOUT = {CSHA: dict(_OLD, event_walk=0x217680, track=0xE8B790), SSHA: dict(_OLD, event_walk=0x34620, daytime_slot=0x408),
           S2SHA: dict(_NEW, event_walk=0x35450, daytime_slot=0x418),
           C2SHA: dict(_NEW, event_walk=0x219AF0, track=0xEAB160, daytime_slot=0x418),
-          C3SHA: dict(_NEW, event_walk=0x219AF0, track=0xEABC40, daytime_slot=0x418)}
+          C3SHA: dict(_NEW, event_walk=0x219AF0, track=0xEABC40, daytime_slot=0x418),
+          S3SHA: dict(_NEW, event_walk=0x35450, daytime_slot=0x418)}
 COMPONENTS = ("InteractionOfferRuntime", "InteractionLock", "DynamicInteractionLock", "BuffContainer",
               "ServerToggleState", "DynamicIsInWaterCheck")
 HELPER_SIZES = (("ui/EntityCheckBuffLock", 0x91), ("ui/EntityCheckToggleLock", 0x22), ("ui/EntityCheckDaytimeLock", 0x92),
@@ -276,7 +282,7 @@ def cases(client, server):
 
         def test_pinned_images(self):
             self.assertIn(self.sha["c"], CLIENT_BUILDS, "the client exe is client 26430625, 27054636 or 27063612")
-            self.assertIn(self.sha["s"], SERVER_BUILDS, "the server exe is server 26430253 or 27054986")
+            self.assertIn(self.sha["s"], SERVER_BUILDS, "the server exe is server 26430253, 27054986 or 27094742")
 
         def test_resolution_is_unique_and_function_scoped(self):
             self.known()
@@ -344,8 +350,8 @@ def cases(client, server):
             server = json.loads((ROOT / "sigdb/symbols/server.d/ui-entity-check.json").read_text())
             gate = server["features"][FEATURE]["qualification"]
             self.assertEqual((gate["side"], gate["level"]), ("server", "static"))
-            self.assertEqual(qualified(gate), [SSHA, S2SHA])
-            self.assertEqual([b["steam_build"] for b in gate["builds"]], [SERVER_BUILDS[SSHA], SERVER_BUILDS[S2SHA]])
+            self.assertEqual(qualified(gate), [SSHA, S2SHA, S3SHA])
+            self.assertEqual([b["steam_build"] for b in gate["builds"]], [SERVER_BUILDS[SSHA], SERVER_BUILDS[S2SHA], SERVER_BUILDS[S3SHA]])
             for b in gate["builds"]:
                 with self.subTest(server=b["steam_build"]):
                     self.assertEqual(b["constants"], CONSTANTS[b["exe_sha256"]])
