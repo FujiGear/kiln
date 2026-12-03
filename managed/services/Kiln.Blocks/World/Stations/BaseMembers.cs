@@ -404,7 +404,8 @@ internal static class BaseMembersCore
         var broken = stations ? Store.Broken : null;  // reads the file the first time
         if (!stations)
         {
-            var (r, t) = ServiceCaps.Cause(CapabilityReason.ServiceMissing, "the bases are not read in this process", Stations.ReadCapability);
+            var (r, t) = ServiceCaps.Cause(CapabilityReason.ServiceMissing,
+                $"needs {Stations.ReadCapability}: the bases are not read in this process", Stations.ReadCapability);
             ServiceCaps.Report(Capability, CapabilityState.Unavailable, r, t);
             ServiceCaps.Report(MayBuildCapability, CapabilityState.Unavailable, r, t);
             return;
@@ -417,7 +418,7 @@ internal static class BaseMembersCore
         }
         ServiceCaps.Report(Capability, CapabilityState.Available);
         ServiceCaps.Static(MayBuildCapability, Capabilities.Is(PlayersRecords), CapabilityReason.ServiceMissing,
-            "the players' user group rights are not read here", PlayersRecords);
+            $"needs {PlayersRecords}: the players' user group rights are not read here", PlayersRecords);
     }
 
     internal static void CheckRead(string api)
