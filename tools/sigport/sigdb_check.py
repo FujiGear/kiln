@@ -3,8 +3,9 @@
 """Offline twin of kiln-core's sigdb resolver (native/core/src/sigdb.cpp).
 
 Resolves sigdb/symbols/<side>.json against an executable on disk and prints symbols, constants and features, so a
-definition change can be checked against several game builds before it ships. One rule more than the core: when a
-symbol has several strategies, every one that matches must name the same address (Resolver.disagreeing).
+definition change can be checked against several game builds before it ships. When a symbol has several strategies,
+every one that matches must name the same address (Resolver.disagreeing; the core has the same rule since
+0.2.0-dev.32.14, Resolver::check_agreement).
 
     python3 tools/sigport/sigdb_check.py sigdb/symbols/server.json <enshrouded_server.exe> [--json out.json]
     python3 tools/sigport/sigdb_check.py sigdb/symbols/client.json <enshrouded.exe> [--json out.json]
@@ -126,9 +127,9 @@ class Resolver:
         return r["ok"]
 
     def disagreeing(self, name, defn, rva):
-        """One rule more than the core has. The core takes the first strategy that matches once and looks no further;
-        here every strategy of a resolved symbol that matches once must name the symbol's address, else the symbol
-        fails. A later strategy is the one in use when the first cannot match (another engine's hook on the function's
+        """The resolve takes the first strategy that matches once; here every strategy of a resolved symbol that
+        matches once must name the symbol's address, else the symbol fails (the core: Resolver::check_agreement, since
+        0.2.0-dev.32.14, with these words). A later strategy is the one in use when the first cannot match (another engine's hook on the function's
         first bytes while the core scans live code), so a stale offset in it would show only there, as a hook in the
         wrong place: a pattern anchored in a function's body keeps matching when a game update changes the length of
         the code before it. run() asks this last, when every symbol and capture is settled: a scoped strategy is then
@@ -182,7 +183,7 @@ class Resolver:
             elif not r.get("ok"):
                 r = {"ok": True, "rva": votes[0][0], "source": "captured by " + votes[0][1]}
             self.symbols[name] = r
-        # The rule the core does not have, last (see disagreeing). Every symbol is judged against the addresses as
+        # The agreement rule, last (see disagreeing; the core's check_agreement runs at the same point). Every symbol is judged against the addresses as
         # resolved, and the failures are applied together: a scope symbol that fails must not take its address away
         # from the judging of a symbol whose strategy looks inside it.
         failed = {}
