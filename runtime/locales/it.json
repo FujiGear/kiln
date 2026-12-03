@@ -966,7 +966,14 @@
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Mappa intera",
-      "help": "Scopre la mappa intorno a te mentre ti muovi (Mappa intera: tutta, una volta). Ciò che è scoperto resta scoperto per questo personaggio, anche dopo la modalità creativa. Torna a quello del gioco quando esci dal mondo."
+      "help": "Scopre la mappa intorno a te mentre ti muovi (Mappa intera: tutta, una volta). Un'impostazione a sé, salvata per questo mondo e questo personaggio: torna ogni volta che carichi qui, con la modalità creativa attiva o no. Ciò che è scoperto resta scoperto per questo personaggio.",
+      "needs_permission": "Rivelare la mappa richiede il permesso creativo in questo mondo (un admin o l'host) oppure la modalità creativa attiva.",
+      "held_permission": "Rivela mappa ({choice}) è salvata per questo mondo ma non è in uso: qui non hai più il permesso creativo.",
+      "held_warning": "Conferma l'avviso per usare la rivelazione della mappa salvata.",
+      "session_only": "Salvata solo per questa sessione: il server non ha detto quale mondo e quale personaggio siano (forse usa un Kiln più vecchio).",
+      "warning": "La nebbia rivelata resta rivelata: ciò che la rivelazione scopre resta scoperto sulla mappa di questo personaggio, anche dopo averla rimessa su Normale o aver lasciato il mondo. Kiln lo chiede una sola volta.",
+      "confirm": "Rivela",
+      "cancel": "Annulla"
     },
     "flight": {
       "caption": "Volo del personaggio",

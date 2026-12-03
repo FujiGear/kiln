@@ -982,7 +982,14 @@
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Cała mapa",
-      "help": "Odkrywa mapę wokół ciebie, gdy się poruszasz (Cała mapa: całą, jednorazowo). Odkryte zostaje odkryte dla tej postaci, także po trybie kreatywnym. Wraca do ustawienia gry, gdy opuścisz świat."
+      "help": "Odkrywa mapę wokół ciebie podczas ruchu (Cała mapa: wszystko, raz). Osobne ustawienie, zapisane dla tego świata i tej postaci: wraca przy każdym wczytaniu tutaj, z trybem kreatywnym włączonym lub nie. To, co odkryte, zostaje odkryte dla tej postaci.",
+      "needs_permission": "Odkrywanie mapy wymaga uprawnienia kreatywnego w tym świecie (admin lub host) albo włączonego trybu kreatywnego.",
+      "held_permission": "Odkrywanie mapy ({choice}) jest zapisane dla tego świata, ale nieużywane: nie masz już tu uprawnienia kreatywnego.",
+      "held_warning": "Potwierdź ostrzeżenie, aby użyć zapisanego odkrywania mapy.",
+      "session_only": "Zapisane tylko na tę sesję: serwer nie podał, jaki to świat i jaka postać (może używa starszego Kiln).",
+      "warning": "Odkryta mgła zostaje odkryta: to, co odkryje odkrywanie mapy, zostaje widoczne na mapie tej postaci, także po powrocie do Normalnego lub wyjściu ze świata. Kiln pyta o to tylko raz.",
+      "confirm": "Odkryj",
+      "cancel": "Anuluj"
     },
     "flight": {
       "caption": "Lot postaci",

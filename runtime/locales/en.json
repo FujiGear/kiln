@@ -1572,7 +1572,14 @@
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Whole map",
-      "help": "Uncovers the map around you as you move (Whole map: all of it, once). What is uncovered stays uncovered for this character, also after creative mode. Set back to the game's when you leave the world."
+      "help": "Uncovers the map around you as you move (Whole map: all of it, once). Its own setting, kept for this world and this character: it comes back each time you load in here, with creative mode on or off. What is uncovered stays uncovered for this character.",
+      "needs_permission": "Map reveal needs the creative permission in this world (an admin, or the host), or creative mode on.",
+      "held_permission": "Map reveal ({choice}) is kept for this world but not in use: you no longer have the creative permission here.",
+      "held_warning": "Confirm the warning to use the kept map reveal.",
+      "session_only": "Kept for this session only: the server did not say which world and character this is (it may run an older Kiln).",
+      "warning": "Revealed fog stays revealed: what map reveal uncovers stays uncovered on this character's map, also after you set it back to Normal or leave the world. Kiln asks this once.",
+      "confirm": "Reveal",
+      "cancel": "Cancel"
     },
     "flight": {
       "caption": "Character flight",

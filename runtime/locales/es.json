@@ -968,7 +968,14 @@
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Mapa entero",
-      "help": "Descubre el mapa a tu alrededor mientras te mueves (Mapa entero: todo, una vez). Lo descubierto sigue descubierto para este personaje, también después del modo creativo. Vuelve al del juego cuando sales del mundo."
+      "help": "Descubre el mapa a tu alrededor mientras te mueves (Mapa completo: todo, una vez). Es un ajuste propio, guardado para este mundo y este personaje: vuelve cada vez que cargas aquí, con el modo creativo activado o no. Lo descubierto sigue descubierto para este personaje.",
+      "needs_permission": "Revelar el mapa necesita el permiso creativo en este mundo (un administrador o el anfitrión) o el modo creativo activado.",
+      "held_permission": "Revelar el mapa ({choice}) está guardado para este mundo, pero no se usa: ya no tienes el permiso creativo aquí.",
+      "held_warning": "Confirma el aviso para usar la revelación del mapa guardada.",
+      "session_only": "Guardado solo para esta sesión: el servidor no dijo qué mundo y personaje son estos (quizá use un Kiln más antiguo).",
+      "warning": "La niebla revelada sigue revelada: lo que descubre la revelación del mapa queda descubierto en el mapa de este personaje, también después de volver a Normal o de salir del mundo. Kiln lo pregunta una sola vez.",
+      "confirm": "Revelar",
+      "cancel": "Cancelar"
     },
     "flight": {
       "caption": "Vuelo del personaje",

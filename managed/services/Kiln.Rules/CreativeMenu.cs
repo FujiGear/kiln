@@ -147,6 +147,7 @@ internal static partial class CreativeMenu
             _reply = "";
             Apply(null);
         }
+        CreativeMap.Reset();  // the world left: the game's range until the next load puts the kept one back
         _screen?.Close();
     }
 
@@ -157,6 +158,8 @@ internal static partial class CreativeMenu
             _state = m;
             Apply(m);
         }
+        // the map reveal's rule, checked with every state (a world load too): its own setting, not creative mode's
+        CreativeMap.OnAccess((m.Access & (CreativeAccess.Admin | CreativeAccess.On)) != 0);
     }
 
     public static void OnReply(CreativeReplyMsg m)
@@ -207,7 +210,6 @@ internal static partial class CreativeMenu
             var access = m?.Access ?? CreativeAccess.None;
             if (_entry != null) _entry.Visible = (access & (CreativeAccess.Admin | CreativeAccess.On)) != 0;
             var on = (access & CreativeAccess.On) != 0;
-            if (!on) CreativeMap.Reset();
             if (on && _hud is null)
             {
                 var outer = ModContext.CurrentMod;

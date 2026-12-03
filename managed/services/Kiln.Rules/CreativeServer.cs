@@ -362,6 +362,10 @@ internal static class CreativeServer
                 Answer(player, Enum.IsDefined((CharacterFlightMode)req.Count) ? Creative.SetFlight(player, (CharacterFlightMode)req.Count)
                     : new CreativeResult(false, Creative.IsOn(player), "unknown flight mode"), local);
                 return;
+            case CreativeAsk.Map:
+                // the player's own game's setting, for /creative status: no answer (the game asks nothing)
+                if (CreativeNet.ValidMapReport(req)) Creative.NoteMap(player, (int)req.Item, req.Count);
+                return;
             case CreativeAsk.Found:
                 var found = CreativeTools.Found(player);
                 CreativeNet.SendFound(player, new CreativeFoundMsg(found is not null, found?.Select(i => i.Value).ToArray() ?? []), local);
@@ -426,6 +430,31 @@ internal static class CreativeServer
         {
             // no channel, or the player left
         }
+    }
+
+    /// <summary>Which world and character <paramref name="player"/> plays: the world's id (Kiln.Saves) and the game's
+    /// CharacterId (kiln.characters). Empty parts when not known (yet).</summary>
+    public static CreativePlace PlaceOf(EntityId player)
+    {
+        var world = "";
+        var character = Guid.Empty;
+        try
+        {
+            world = Saves.WorldId ?? "";
+        }
+        catch (Exception)
+        {
+            // no Kiln.Saves here
+        }
+        try
+        {
+            character = Kiln.Players.Find(player)?.CharacterId ?? Guid.Empty;
+        }
+        catch (Exception)
+        {
+            // no kiln.characters here
+        }
+        return new CreativePlace(world, character);
     }
 
     public static CreativeStateMsg StateOf(EntityId player)

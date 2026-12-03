@@ -137,7 +137,7 @@ public static partial class Creative
     /// <summary>One line on who is in creative mode and which hooks work on this build.</summary>
     public static string Status()
     {
-        var line = CreativeStatusText.Line(Players.Select(NameOf).ToList(), Rules.Status());
+        var line = CreativeStatusText.Line(Players.Select(NameOf).ToList(), Rules.Status()) + " " + CreativeStatusText.MapLine(MapRows());
         if (CreativeFlame.Running) return CreativeFlame.Note + ". " + line;
         return CreativeFlame.SwitchedOff is { } off ? off + ". " + line : line;
     }
@@ -145,10 +145,49 @@ public static partial class Creative
     /// <summary>A world closed (a hosted session ends): its players' creative mode goes with it.</summary>
     internal static void Forget()
     {
+        lock (MapReports) MapReports.Clear();
         Sets.Clear();
         Defaults.Clear();
         CreativeTools.WorldClosed();
         CreativeNet.WorldClosed();
+    }
+
+    // The map reveal each player's game reported (CreativeAsk.Map; the setting lives in the player's game, CreativeMap):
+    // kept for their world and character, and in effect. For /creative status only.
+    private static readonly Dictionary<EntityId, (int Kept, int Applied)> MapReports = new();
+
+    internal static void NoteMap(EntityId player, int kept, int applied)
+    {
+        lock (MapReports)
+        {
+            if (kept == 0 && applied == 0) MapReports.Remove(player);
+            else if (MapReports.Count < 1024 || MapReports.ContainsKey(player)) MapReports[player] = (kept, applied);
+        }
+    }
+
+    internal static void ForgetMap(EntityId player)
+    {
+        lock (MapReports) MapReports.Remove(player);
+    }
+
+    private static List<(string Name, int Kept, int Applied)> MapRows()
+    {
+        KeyValuePair<EntityId, (int Kept, int Applied)>[] all;
+        lock (MapReports) all = MapReports.ToArray();
+        var rows = new List<(string, int, int)>();
+        foreach (var (player, r) in all.OrderBy(kv => kv.Key.Value))
+        {
+            try
+            {
+                if (Kiln.Players.Find(player) is null) continue;  // left
+            }
+            catch (Exception)
+            {
+                // no player list here: say what was reported
+            }
+            rows.Add((NameOf(player), r.Kept, r.Applied));
+        }
+        return rows;
     }
 
     // A late Flame start must also retire rules that were granted before it arrived.

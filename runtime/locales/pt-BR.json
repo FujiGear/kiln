@@ -966,7 +966,14 @@
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Mapa inteiro",
-      "help": "Descobre o mapa ao seu redor enquanto você anda (Mapa inteiro: todo ele, de uma vez). O que for descoberto fica descoberto para este personagem, mesmo depois do modo criativo. Volta ao do jogo quando você sai do mundo."
+      "help": "Revela o mapa ao seu redor enquanto você se move (Mapa inteiro: tudo, uma vez). Uma configuração própria, guardada para este mundo e este personagem: volta toda vez que você carrega aqui, com o modo criativo ligado ou não. O que foi revelado continua revelado para este personagem.",
+      "needs_permission": "Revelar o mapa precisa da permissão criativa neste mundo (um admin ou o anfitrião) ou do modo criativo ligado.",
+      "held_permission": "Revelar o mapa ({choice}) está guardado para este mundo, mas não está em uso: você não tem mais a permissão criativa aqui.",
+      "held_warning": "Confirme o aviso para usar a revelação do mapa guardada.",
+      "session_only": "Guardado só nesta sessão: o servidor não disse qual mundo e personagem são estes (talvez use um Kiln mais antigo).",
+      "warning": "A névoa revelada continua revelada: o que a revelação do mapa descobre continua descoberto no mapa deste personagem, mesmo depois de voltar para Normal ou sair do mundo. O Kiln pergunta isso só uma vez.",
+      "confirm": "Revelar",
+      "cancel": "Cancelar"
     },
     "flight": {
       "caption": "Voo do personagem",

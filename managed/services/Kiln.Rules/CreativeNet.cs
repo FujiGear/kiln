@@ -17,6 +17,9 @@ internal enum CreativeAsk : byte
     Flight = 7,
     Backpack = 8,
     Effect = 9,
+    /// <summary>The player's game tells the server its map reveal (Item: kept for this world and character, Count: in
+    /// effect), for /creative status. No answer. An older server drops it (an unknown kind).</summary>
+    Map = 10,
 }
 
 /// <summary>One request: <see cref="Kind"/> says which fields count.</summary>
@@ -92,6 +95,9 @@ internal static class CreativeNet
     public const string ChannelName = "kiln:creative";
     public const string ChannelVersion = "1";
     private const ushort MsgRequest = 0, MsgState = 1, MsgReply = 2, MsgCatalog = 3, MsgFound = 4, MsgBackpack = 5;
+    // since 0.2.0-dev.32.12: which world and character the player plays (CreativeMap keeps the map reveal by them); an
+    // older client has no handler for the number and drops it
+    private const ushort MsgPlace = 6;
     private static readonly object Lock = new();
     private static NetChannel? _channel;
     private static bool _ticking;
@@ -139,11 +145,16 @@ internal static class CreativeNet
                     .Register<CreativeFoundMsg>(MsgFound, EncodeFound, DecodeFound,
                         static (m, _) => CreativeMenu.OnFound(m), NetDirection.ToClient)
                     .Register<CreativeBackpackMsg>(MsgBackpack, EncodeBackpack, DecodeBackpack,
-                        static (m, _) => CreativeMenu.OnBackpack(m), NetDirection.ToClient);
+                        static (m, _) => CreativeMenu.OnBackpack(m), NetDirection.ToClient)
+                    .Register<CreativePlace>(MsgPlace, EncodePlace, DecodePlace,
+                        static (m, _) => CreativeMap.OnPlace(m), NetDirection.ToClient);
                 Network.ServerReady += _ => CreativeMenu.OnServerReady();
                 Network.Disconnected += _ => CreativeMenu.OnDisconnected();
-                Events.On<NetPeerReadyEvent>(e => Inbox.Enqueue(e.Peer.Player, new CreativeRequest(CreativeAsk.State), false, e.Peer),
-                    EventPriority.Monitor);
+                Events.On<NetPeerReadyEvent>(e =>
+                {
+                    Creative.ForgetMap(e.Peer.Player);  // a new player in the slot: the last one's map reveal is not theirs
+                    Inbox.Enqueue(e.Peer.Player, new CreativeRequest(CreativeAsk.State), false, e.Peer);
+                }, EventPriority.Monitor);
             }
             catch (Exception e)
             {
@@ -289,6 +300,20 @@ internal static class CreativeNet
         Interlocked.Exchange(ref _suffixQuiet, 0);
     }
 
+    internal static void EncodePlace(CreativePlace m, NetWriter w) => w.String(m.World).Guid(m.Character);
+
+    internal static CreativePlace DecodePlace(ref NetReader r)
+    {
+        var world = r.String(4 * CreativePlace.MaxWorld);
+        var character = r.Guid();
+        if (world.Length > CreativePlace.MaxWorld || world.Any(char.IsControl)) throw new NetFormatException("Invalid creative world id.");
+        return new CreativePlace(world, character);
+    }
+
+    internal static bool ValidMapReport(CreativeRequest r) => r.Kind == CreativeAsk.Map &&
+        r.Item < (uint)CreativeMap.Choices.Length && r.Count >= 0 && r.Count < CreativeMap.Choices.Length && r.Level == -1 && r.Rarity == -1 &&
+        r.Value == 0 && r.Options == 0 && r.Slot == 0;
+
     internal static bool ValidEffectRequest(CreativeRequest r) => r.Kind == CreativeAsk.Effect &&
         CreativeEffects.Find(r.Item) is not null && r.Count is 0 or 1 && r.Level == -1 && r.Rarity == -1 &&
         r.Value == 0 && r.Options == 0 && r.Slot == 0;
@@ -424,6 +449,7 @@ internal static class CreativeNet
             }
         }
         else _menuHost = default;
+        RetryPlaces();
         if (CreativeFlame.Running) Creative.StepAside();  // also runs when only /creative cycle was used, with no rule sets
         for (var i = 0; i < 32; i++)
         {
@@ -468,14 +494,64 @@ internal static class CreativeNet
             Interlocked.Increment(ref _session);
             Completions.Clear();
             Inbox.Clear();
+            PlacePending.Clear();
         }
+        CreativeMap.Reset();  // a hosting game's world closed: its own map reveal goes back to the game's until the next load
     }
 
     /// <summary>Server: the answer goes to the player's game (or straight to the hosting game's own menu).</summary>
     public static void SendState(EntityId player, CreativeStateMsg m, bool local)
     {
+        SendPlace(player, local);
         if (local || IsHost(player)) CreativeMenu.OnState(m);
         else Send(player, m);
+    }
+
+    // Which world and character the player plays, before every state (the map reveal is kept by them). Not known yet
+    // (the character's record not read, a hosted world before its load): sent again when it is (Drain, up to a minute).
+    private static readonly Dictionary<EntityId, (bool Local, long Until)> PlacePending = new();
+    private static long _placeChecked;
+
+    private static void SendPlace(EntityId player, bool local)
+    {
+        var place = CreativeServer.PlaceOf(player);
+        lock (Lock)
+        {
+            if (!place.Known)
+            {
+                if (PlacePending.Count < 1024) PlacePending[player] = (local, Environment.TickCount64 + 60_000);
+                return;
+            }
+            PlacePending.Remove(player);
+        }
+        if (local || IsHost(player)) CreativeMap.OnPlace(place);
+        else Send(player, place);
+    }
+
+    private static void RetryPlaces()
+    {
+        var now = Environment.TickCount64;
+        if (now - _placeChecked < 1000) return;
+        _placeChecked = now;
+        (EntityId Player, bool Local)[] due;
+        lock (Lock)
+        {
+            if (PlacePending.Count == 0) return;
+            foreach (var gone in PlacePending.Where(p => now > p.Value.Until).Select(p => p.Key).ToArray()) PlacePending.Remove(gone);
+            due = PlacePending.Select(p => (p.Key, p.Value.Local)).ToArray();
+        }
+        foreach (var (player, local) in due)
+        {
+            try
+            {
+                if (!local && Network.PeerOf(player) is not { State: NetPeerState.Ready }) continue;
+                SendPlace(player, local);
+            }
+            catch (Exception)
+            {
+                // the player left
+            }
+        }
     }
 
     public static void SendReply(EntityId player, CreativeReplyMsg m, bool local)
@@ -532,7 +608,8 @@ internal sealed class CreativeInbox
     {
         if (player.IsNone || !Enum.IsDefined(req.Kind) ||
             (req.Kind == CreativeAsk.Give && !CreativeGiveOptions.Valid(req.Options)) ||
-            (req.Kind == CreativeAsk.Effect && !CreativeNet.ValidEffectRequest(req))) return false;
+            (req.Kind == CreativeAsk.Effect && !CreativeNet.ValidEffectRequest(req)) ||
+            (req.Kind == CreativeAsk.Map && !CreativeNet.ValidMapReport(req))) return false;
         var now = at ?? Environment.TickCount64;
         lock (_queue)
         {

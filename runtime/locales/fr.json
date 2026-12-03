@@ -966,7 +966,14 @@
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Toute la carte",
-      "help": "Découvre la carte autour de vous pendant que vous vous déplacez (Toute la carte : tout, en une fois). Ce qui est découvert le reste pour ce personnage, même après le mode créatif. Revient à celui du jeu quand vous quittez le monde."
+      "help": "Dévoile la carte autour de toi pendant que tu te déplaces (Carte entière : tout, une fois). Un réglage à part, gardé pour ce monde et ce personnage : il revient à chaque chargement ici, mode créatif activé ou non. Ce qui est dévoilé reste dévoilé pour ce personnage.",
+      "needs_permission": "Dévoiler la carte demande la permission créative dans ce monde (un admin ou l'hôte) ou le mode créatif activé.",
+      "held_permission": "Dévoiler la carte ({choice}) est gardé pour ce monde mais n'est pas utilisé : tu n'as plus la permission créative ici.",
+      "held_warning": "Confirme l'avertissement pour utiliser le dévoilement de carte gardé.",
+      "session_only": "Gardé pour cette session seulement : le serveur n'a pas dit de quel monde et de quel personnage il s'agit (il utilise peut-être un Kiln plus ancien).",
+      "warning": "Le brouillard dévoilé reste dévoilé : ce que le dévoilement découvre reste visible sur la carte de ce personnage, même après être revenu à Normal ou avoir quitté le monde. Kiln ne le demande qu'une fois.",
+      "confirm": "Dévoiler",
+      "cancel": "Annuler"
     },
     "flight": {
       "caption": "Vol du personnage",

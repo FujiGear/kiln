@@ -42,6 +42,7 @@ internal static partial class CreativeMenu
     private static bool _focusOpen = true;    // the page's list takes the focus (the screen opened)
     private static bool _scrollTop;           // the item grid goes back to its top (a new search, category or page)
     private static string? _mapReply;
+    private static int _mapPending = -1;      // a reveal picked before the one-time warning was confirmed
     private static DateTime _askedState, _askedCatalog, _askedBackpack;
     private static readonly Dictionary<string, (bool Want, long At)> PendingEffects = new(StringComparer.Ordinal);  // switches just clicked
     private static List<CreativeItem> _shown = new();
@@ -838,7 +839,9 @@ internal static partial class CreativeMenu
         _ => "icons.skills.updraftUnlocked",
     };
 
-    private static readonly string[] WorldArt = ["icons.genericIcons.star4", "icons.genericIcons.cloud", "icons.statusIcons.location"];
+    // the World page's rows: map reveal first (its own setting, easy to find), then the time of day and the cycle
+    private const int RowMap = 0, RowTime = 1, RowCycle = 2;
+    private static readonly string[] WorldArt = ["icons.statusIcons.location", "icons.genericIcons.star4", "icons.genericIcons.cloud"];
 
     // a row's icon: the game's art at that path, else its settings cog (a build without that art), never an empty slot
     private static UiImage? Art(string path) => UiGameLook.ArtAt(path)?.Image ?? UiGameLook.ArtAt("icons.genericIcons.settings")?.Image;
@@ -1312,7 +1315,6 @@ internal static partial class CreativeMenu
         if (!ui.BeginGamePanel("##creative.world.book", UiPanelStyle.Book, book.Width / k.Scale, book.Height / k.Scale)) return;
         try
         {
-            var on = (s.Access & CreativeAccess.On) != 0;
             var contentTop = k.BookHead(book, T("creative.tab.world"), s.Hours >= 0 ? Time.Format(s.Hours) : null);
             var (_, list, foot) = k.BookLayout(book);
             list = list with { Y = contentTop, Height = Math.Max(0, list.Y + list.Height - contentTop) };
@@ -1324,17 +1326,17 @@ internal static partial class CreativeMenu
                 float x0 = c.WindowX, x1 = c.WindowX + c.WindowWidth - k.U(RailCol);
                 var y = c.WindowY - c.ScrollY;
                 var rowH = k.U(64) * k.TextGrow;
-                var map = !on ? T("creative.needs_creative") : !CreativeMap.Available ? T("creative.map.unavailable") : null;
+                var map = MapLine(s);
                 UiRowContent[] rows =
                 [
+                    new() { Title = T("creative.map.caption"), Trailing = map.Usable ? _mapNames[Math.Clamp(CreativeMap.Kept, 0, _mapNames.Length - 1)] : null,
+                        Subtitle = map.Line, Height = rowH / k.Scale },
                     new() { Title = T("creative.time.caption"), Trailing = s.Hours >= 0 ? Time.Format(s.Hours) : null,
                         Subtitle = (s.Access & CreativeAccess.Time) != 0 ? null : T((s.Access & CreativeAccess.Admin) != 0 ? "creative.time.cannot" : "creative.time.admin_only"),
                         Height = rowH / k.Scale },
                     new() { Title = T("creative.cycle.caption"), Trailing = CycleName(s.Cycle),
                         Subtitle = (s.Access & CreativeAccess.Cycle) != 0 ? null : T((s.Access & CreativeAccess.Admin) != 0 ? "creative.cycle.cannot" : "creative.cycle.admin_only"),
                         Height = rowH / k.Scale },
-                    new() { Title = T("creative.map.caption"), Trailing = map is null ? _mapNames[Math.Clamp(CreativeMap.Choice, 0, _mapNames.Length - 1)] : null,
-                        Subtitle = map, Height = rowH / k.Scale },
                 ];
                 for (var i = 0; i < rows.Length; i++)
                 {
@@ -1365,9 +1367,9 @@ internal static partial class CreativeMenu
             var bottom = k.InspectorFootBottom(info);
             var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
             var canTime = (s.Access & CreativeAccess.Time) != 0;
-            var heading = T(_worldRow switch { 1 => "creative.cycle.caption", 2 => "creative.map.caption", _ => "creative.time.caption" });
+            var heading = T(_worldRow switch { RowCycle => "creative.cycle.caption", RowTime => "creative.time.caption", _ => "creative.map.caption" });
             var top = k.InspectorTop(info, WorldArt[Math.Clamp(_worldRow, 0, WorldArt.Length - 1)], T("creative.tab.world"), heading);
-            var setButton = _worldRow == 0 && canTime;
+            var setButton = _worldRow == RowTime && canTime;
             var replyH = ReplyHeight(k, x1 - x0, out var reply, out var replyInk);
             var footTop = setButton ? bottom - bh : bottom;
             var bodyBottom = footTop - k.U(16) - replyH;
@@ -1380,9 +1382,9 @@ internal static partial class CreativeMenu
                 var y = c.WindowY - c.ScrollY;
                 y = _worldRow switch
                 {
-                    1 => CycleBody(k, s, bx0, bx1, y),
-                    2 => MapBody(k, s, bx0, bx1, y),
-                    _ => TimeBody(ui, k, s, bx0, bx1, y),
+                    RowCycle => CycleBody(k, s, bx0, bx1, y),
+                    RowTime => TimeBody(ui, k, s, bx0, bx1, y),
+                    _ => MapBody(k, s, bx0, bx1, y),
                 };
                 EndRegion(ui, k, "##creative.world.end2", bx0, y, c, bx1 + k.U(RailCol - 6));
             }
@@ -1446,16 +1448,66 @@ internal static partial class CreativeMenu
         return bottom + k.U(12) + Para(k, x0, bottom + k.U(12), w, T("creative.cycle.help"), 21, UiToken.Sub) + k.U(8);
     }
 
+    // The map reveal row's second line, and whether its picker shows: who may use it is the creative menu's rule (the
+    // creative permission, or creative mode on), not creative mode itself.
+    private static (string? Line, bool Usable) MapLine(CreativeStateMsg s)
+    {
+        if (!CreativeMap.Available) return (T("creative.map.unavailable"), false);
+        if ((s.Access & (CreativeAccess.Admin | CreativeAccess.On)) == 0)
+            return (CreativeMap.Kept != 0 ? KilnText.T("creative.map.held_permission", ("choice", CreativeMap.ChoiceName(CreativeMap.Kept)))
+                : T("creative.map.needs_permission"), false);
+        if (CreativeMap.Held == CreativeMap.HeldReason.Warning) return (T("creative.map.held_warning"), true);
+        return (CreativeMap.KeptHere ? null : T("creative.map.session_only"), true);
+    }
+
     private static float MapBody(UiKit k, CreativeStateMsg s, float x0, float x1, float y)
     {
         var w = x1 - x0;
-        if ((s.Access & CreativeAccess.On) == 0) return y + Para(k, x0, y, w, T("creative.needs_creative"), 21, UiToken.Warn);
-        if (!CreativeMap.Available) return y + Para(k, x0, y, w, T("creative.map.unavailable"), 21, UiToken.Warn);
-        var choice = CreativeMap.Choice;
-        var (pick, bottom) = ChipRow(k, "##creative.map", _mapNames, choice, x0, x1, y);
-        if (pick >= 0 && pick != choice) _mapReply = CreativeMap.Set(pick);
+        var (line, usable) = MapLine(s);
+        if (!usable)
+        {
+            _mapPending = -1;
+            return y + Para(k, x0, y, w, line ?? "", 21, UiToken.Warn);
+        }
+        var kept = CreativeMap.Kept;
+        // a kept reveal the warning was never confirmed for (creative-map.json edited by hand): ask now
+        if (_mapPending < 0 && kept != 0 && CreativeMap.Held == CreativeMap.HeldReason.Warning) _mapPending = kept;
+        var (pick, bottom) = ChipRow(k, "##creative.map", _mapNames, _mapPending >= 0 ? _mapPending : kept, x0, x1, y);
+        if (pick >= 0 && pick != kept)
+        {
+            if (CreativeMap.NeedsWarning(pick))
+            {
+                _mapPending = pick;
+                _mapReply = null;
+            }
+            else
+            {
+                _mapPending = -1;
+                _mapReply = CreativeMap.Set(pick);
+            }
+        }
+        else if (pick == kept) _mapPending = -1;
         y = bottom + k.U(12);
+        if (_mapPending >= 0)
+        {
+            // the one-time warning, before the first reveal ever (Creative Mode asks the same once)
+            y += Para(k, x0, y, w, T("creative.map.warning"), 21, UiToken.Warn) + k.U(10);
+            var (answer, end) = ChipRow(k, "##creative.map.warn", [T("creative.map.confirm"), T("creative.map.cancel")], -1, x0, x1, y);
+            if (answer == 0)
+            {
+                CreativeMap.ConfirmWarning();
+                _mapReply = CreativeMap.Set(_mapPending);
+                _mapPending = -1;
+            }
+            else if (answer == 1)
+            {
+                if (_mapPending == kept) _mapReply = CreativeMap.Set(0);  // declined for a kept one: it goes
+                _mapPending = -1;
+            }
+            y = end + k.U(12);
+        }
         y += Para(k, x0, y, w, T("creative.map.help"), 21, UiToken.Sub) + k.U(8);
+        if (line is not null && _mapPending < 0) y += Para(k, x0, y, w, line, 21, UiToken.Warn) + k.U(8);
         if (_mapReply is { } r) y += Para(k, x0, y, w, KilnText.T("creative.refused", ("reason", r)), 21, UiToken.Bad) + k.U(8);
         return y;
     }
