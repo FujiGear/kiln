@@ -307,7 +307,7 @@ public sealed record PlayerRules
     {
         FlyAnywhere = true, FlightCarriesBody = true,
         BuildOutsideBases = true, IgnoreNoBuildZones = true, IgnoreEnemiesNearby = true, BuildInShroud = true,
-        KeepBuildsOutsideBases = true,
+        KeepBuildsOutsideBases = true, IgnoreActiveAltarRemovalInhibitors = true,
         BuildCost = 0, BuildRefund = 0, DigDamage = 1000,
         Invulnerable = true, MinHealth = 1, MinStamina = 1, MinMana = 1,
         FreezeShroudTimer = true,
