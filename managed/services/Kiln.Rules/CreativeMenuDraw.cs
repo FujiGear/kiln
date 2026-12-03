@@ -42,6 +42,7 @@ internal static partial class CreativeMenu
     private static bool _focusOpen = true;    // the page's list takes the focus (the screen opened)
     private static bool _scrollTop;           // the item grid goes back to its top (a new search, category or page)
     private static string? _mapReply;
+    private static int _mapContext = -1;
     private static int _mapPending = -1;      // a reveal picked before the one-time warning was confirmed
     private static DateTime _askedState, _askedCatalog, _askedBackpack;
     private static readonly Dictionary<string, (bool Want, long At)> PendingEffects = new(StringComparer.Ordinal);  // switches just clicked
@@ -1453,6 +1454,7 @@ internal static partial class CreativeMenu
     private static (string? Line, bool Usable) MapLine(CreativeStateMsg s)
     {
         if (!CreativeMap.Available) return (T("creative.map.unavailable"), false);
+        if (!CreativeMap.Ready) return (T("creative.asking"), false);
         if ((s.Access & (CreativeAccess.Admin | CreativeAccess.On)) == 0)
             return (CreativeMap.Kept != 0 ? KilnText.T("creative.map.held_permission", ("choice", CreativeMap.ChoiceName(CreativeMap.Kept)))
                 : T("creative.map.needs_permission"), false);
@@ -1463,6 +1465,12 @@ internal static partial class CreativeMenu
     private static float MapBody(UiKit k, CreativeStateMsg s, float x0, float x1, float y)
     {
         var w = x1 - x0;
+        if (_mapContext != CreativeMap.Context)
+        {
+            _mapContext = CreativeMap.Context;
+            _mapPending = -1;
+            _mapReply = null;
+        }
         var (line, usable) = MapLine(s);
         if (!usable)
         {
@@ -1483,7 +1491,7 @@ internal static partial class CreativeMenu
             else
             {
                 _mapPending = -1;
-                _mapReply = CreativeMap.Set(pick);
+                _mapReply = CreativeMap.Set(pick, _mapContext);
             }
         }
         else if (pick == kept) _mapPending = -1;
@@ -1495,13 +1503,12 @@ internal static partial class CreativeMenu
             var (answer, end) = ChipRow(k, "##creative.map.warn", [T("creative.map.confirm"), T("creative.map.cancel")], -1, x0, x1, y);
             if (answer == 0)
             {
-                CreativeMap.ConfirmWarning();
-                _mapReply = CreativeMap.Set(_mapPending);
+                _mapReply = CreativeMap.Set(_mapPending, _mapContext, confirm: true);
                 _mapPending = -1;
             }
             else if (answer == 1)
             {
-                if (_mapPending == kept) _mapReply = CreativeMap.Set(0);  // declined for a kept one: it goes
+                if (_mapPending == kept) _mapReply = CreativeMap.Set(0, _mapContext);  // declined for a kept one: it goes
                 _mapPending = -1;
             }
             y = end + k.U(12);

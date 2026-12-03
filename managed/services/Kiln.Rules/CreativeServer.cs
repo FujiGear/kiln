@@ -364,7 +364,7 @@ internal static class CreativeServer
                 return;
             case CreativeAsk.Map:
                 // the player's own game's setting, for /creative status: no answer (the game asks nothing)
-                if (CreativeNet.ValidMapReport(req)) Creative.NoteMap(player, (int)req.Item, req.Count);
+                if (CreativeNet.ValidMapReport(req)) Creative.NoteMap(player, (int)req.Item, MapAllowed(player) ? req.Count : 0);
                 return;
             case CreativeAsk.Found:
                 var found = CreativeTools.Found(player);
@@ -456,6 +456,8 @@ internal static class CreativeServer
         }
         return new CreativePlace(world, character);
     }
+
+    internal static bool MapAllowed(EntityId player) => CreativeTools.HasPermission(player) || Creative.IsOn(player);
 
     public static CreativeStateMsg StateOf(EntityId player)
     {

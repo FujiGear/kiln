@@ -42,11 +42,11 @@ internal static class CreativeStatusText
     /// <summary>The map reveal part: what each player's game said it keeps (per world and character) and uses.</summary>
     public static string MapLine(IReadOnlyList<(string Name, int Kept, int Applied)> rows)
     {
-        if (rows.Count == 0) return "Map reveal: nobody's game uses one.";
+        if (rows.Count == 0) return "Map reveal: none reported (older clients do not report).";
         var parts = rows.Select(r => r.Applied != 0
             ? $"{r.Name} {MapName(r.Applied)}"
             : $"{r.Name} {MapName(r.Kept)} (kept, not in use)").ToList();
-        return $"Map reveal (kept per world and character in each player's game): {Join(parts)}.";
+        return $"Map reveal (reported by each player's game): {Join(parts)}.";
     }
 
     private static string MapName(int choice) => choice switch

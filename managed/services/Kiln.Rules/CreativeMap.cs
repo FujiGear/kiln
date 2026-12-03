@@ -20,50 +20,48 @@ internal readonly record struct CreativePlace(string World, Guid Character)
 {
     public const int MaxWorld = 128;
 
-    public bool Known => World.Length is > 0 and <= MaxWorld && Character != Guid.Empty;
+    internal static bool ValidWorld(string? world) => world is { Length: > 0 and <= MaxWorld } && !world.Any(char.IsControl);
+    public bool Known => ValidWorld(World) && Character != Guid.Empty;
 
     public string CharacterKey => Character.ToString("N");
 }
 
-/// <summary>creative-map.json in the game client's config folder: the map reveal per world and character, and whether
-/// the one-time warning was confirmed. Any thread.</summary>
+/// <summary>Bounded, cached client preferences. Disk work is serialized on a worker; callers never wait for it.
+/// A profile change invalidates the cache immediately. Writes capture their profile and are coalesced per path.</summary>
 internal sealed class CreativeMapBook(Func<string?> pathOf)
 {
     public const string FileName = "creative-map.json";
+    internal const int MaxBytes = 1024 * 1024, MaxEntries = 1024;
+    internal Action? BeforeRead;  // tests: observe/block disk work, never the game thread
 
+    private sealed record Snapshot(bool Warned, Dictionary<string, Dictionary<string, string>> Worlds);
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
     private readonly object _lock = new();
-    private bool _loaded;
+    private bool _loaded, _ready, _warned, _writeQueued;
     private string? _path;
-    private bool _warned;
+    private int _generation, _revision, _entries;
+    private Task _io = Task.CompletedTask;
     private readonly Dictionary<string, Dictionary<string, string>> _worlds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Snapshot> _writes = new(StringComparer.Ordinal);
 
-    /// <summary>The player confirmed the warning (once, for every world and character).</summary>
-    public bool Warned
-    {
-        get
-        {
-            lock (_lock)
-            {
-                Load();
-                return _warned;
-            }
-        }
-    }
+    internal Task Pending { get { lock (_lock) { Load(); return _io; } } }  // tests only: drain before inspecting disk
+    public bool Ready { get { lock (_lock) { Load(); return _ready; } } }
+    public int Revision { get { lock (_lock) { Load(); return _revision; } } }
+    public bool Warned { get { lock (_lock) { Load(); return _warned; } } }
 
-    /// <summary>Records the confirmed warning; null when written, else why not (it still counts for this session).</summary>
+    /// <summary>Records the confirmed warning in memory and queues its write; errors writing are logged.</summary>
     public string? MarkWarned()
     {
         lock (_lock)
         {
             Load();
+            if (!_ready) return "map preferences are still loading";
             if (_warned) return null;
             _warned = true;
             return Save();
         }
     }
 
-    /// <summary>The kept choice of <paramref name="place"/> (an index into <see cref="CreativeMap.Choices"/>; 0: none).</summary>
     public int Get(CreativePlace place)
     {
         if (!place.Known) return 0;
@@ -71,100 +69,169 @@ internal sealed class CreativeMapBook(Func<string?> pathOf)
         {
             Load();
             return _worlds.TryGetValue(place.World, out var chars) && chars.TryGetValue(place.CharacterKey, out var id)
-                ? Math.Max(0, Array.IndexOf(CreativeMap.Ids, id))
-                : 0;
+                ? Math.Max(0, Array.IndexOf(CreativeMap.Ids, id)) : 0;
         }
     }
 
-    /// <summary>Keeps <paramref name="choice"/> for <paramref name="place"/> (0 removes it); null when written, else why not.</summary>
+    /// <summary>Keeps a choice in memory (0 removes it), then queues an atomic write for this profile.</summary>
     public string? Put(CreativePlace place, int choice)
     {
         if (!place.Known || choice < 0 || choice >= CreativeMap.Ids.Length) return "unknown world, character or choice";
         lock (_lock)
         {
             Load();
+            if (!_ready) return "map preferences are still loading";
             var key = place.CharacterKey;
             if (choice == 0)
             {
                 if (!_worlds.TryGetValue(place.World, out var chars) || !chars.Remove(key)) return null;
+                _entries--;
                 if (chars.Count == 0) _worlds.Remove(place.World);
             }
             else
             {
-                if (!_worlds.TryGetValue(place.World, out var chars)) _worlds[place.World] = chars = new(StringComparer.Ordinal);
-                if (chars.TryGetValue(key, out var was) && was == CreativeMap.Ids[choice]) return null;
+                var exists = _worlds.TryGetValue(place.World, out var chars) && chars.ContainsKey(key);
+                if (!exists && _entries >= MaxEntries) return "too many kept map choices";
+                if (chars is null) _worlds[place.World] = chars = new(StringComparer.Ordinal);
+                if (exists && chars[key] == CreativeMap.Ids[choice]) return null;
                 chars[key] = CreativeMap.Ids[choice];
+                if (!exists) _entries++;
             }
             return Save();
         }
     }
 
-    // (Re)reads the file when it was not read yet or the config folder moved (another profile).
+    // Called under _lock. Only resolving the config path and copying bounded cache data happen on the caller.
     private void Load()
     {
         string? path;
-        try
-        {
-            path = pathOf();
-        }
-        catch (Exception)
-        {
-            path = null;
-        }
+        try { path = pathOf(); }
+        catch (Exception) { path = null; }
         if (_loaded && path == _path) return;
         _loaded = true;
+        _ready = _warned = false;
         _path = path;
-        _warned = false;
+        _entries = 0;
         _worlds.Clear();
-        if (path is null || !File.Exists(path)) return;
+        var generation = ++_generation;
+        _revision++;
+        Queue(() =>
+        {
+            var data = Read(path);
+            lock (_lock)
+            {
+                if (generation != _generation) return;  // the old profile finished loading after a switch
+                _warned = data.Warned;
+                foreach (var (world, chars) in data.Worlds) _worlds[world] = chars;
+                _entries = _worlds.Sum(w => w.Value.Count);
+                _ready = true;
+                _revision++;
+            }
+        });
+    }
+
+    private Snapshot Read(string? path)
+    {
         try
         {
-            var root = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions
+            BeforeRead?.Invoke();
+            if (path is null || !File.Exists(path)) return new(false, new(StringComparer.Ordinal));
+            using var stream = File.OpenRead(path);
+            if (stream.Length > MaxBytes) throw new InvalidDataException("map preferences exceed 1 MiB");
+            // Bound the read itself too: a file can grow after Length was checked.
+            var bytes = new byte[MaxBytes + 1];
+            var count = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+            if (count > MaxBytes) throw new InvalidDataException("map preferences exceed 1 MiB");
+            var root = JsonNode.Parse(bytes.AsSpan(0, count), documentOptions: new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
-            });
-            _warned = root?["warned"] is JsonValue w && w.TryGetValue<bool>(out var b) && b;
-            if (root?["worlds"] is not JsonObject worlds) return;
-            foreach (var (world, node) in worlds)
-            {
-                if (node is not JsonObject chars || world.Length is 0 or > CreativePlace.MaxWorld) continue;
-                var into = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var (character, v) in chars)
-                    if (Guid.TryParseExact(character, "N", out _) && v is JsonValue jv && jv.TryGetValue<string>(out var id) &&
-                        Array.IndexOf(CreativeMap.Ids, id) > 0)
-                        into[character] = id;
-                if (into.Count > 0) _worlds[world] = into;
-            }
+            }) as JsonObject ?? throw new InvalidDataException("map preferences must be an object");
+            var warned = root["warned"] is JsonValue w && w.TryGetValue<bool>(out var b) && b;
+            var into = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            var entries = 0;
+            if (root["worlds"] is JsonObject worlds)
+                foreach (var (world, node) in worlds)
+                {
+                    if (node is not JsonObject chars || !CreativePlace.ValidWorld(world)) continue;
+                    var valid = new Dictionary<string, string>(StringComparer.Ordinal);
+                    foreach (var (character, v) in chars)
+                        if (Guid.TryParseExact(character, "N", out var guid) && guid != Guid.Empty && v is JsonValue jv &&
+                            jv.TryGetValue<string>(out var id) && Array.IndexOf(CreativeMap.Ids, id) > 0)
+                        {
+                            valid[guid.ToString("N")] = id;
+                            if (++entries > MaxEntries) throw new InvalidDataException("too many kept map choices");
+                        }
+                    if (valid.Count > 0) into[world] = valid;
+                }
+            return new(warned, into);
         }
         catch (Exception e)
         {
             CreativeMap.Log(LogLevel.Warn, $"{path}: {e.Message} (map reveal starts from nothing kept)");
+            return new(false, new(StringComparer.Ordinal));  // no partial choices or warning from a corrupt file
         }
     }
+
+    private void Queue(Action action) => _io = _io.ContinueWith(_ => action(), CancellationToken.None,
+        TaskContinuationOptions.None, TaskScheduler.Default);
 
     private string? Save()
     {
         if (_path is not { } file) return "no config folder";
+        _writes[file] = new(_warned, _worlds.ToDictionary(w => w.Key,
+            w => new Dictionary<string, string>(w.Value, StringComparer.Ordinal), StringComparer.Ordinal));
+        if (_writeQueued) return null;
+        _writeQueued = true;
+        Queue(() =>
+        {
+            while (true)
+            {
+                KeyValuePair<string, Snapshot> next;
+                lock (_lock)
+                {
+                    if (_writes.Count == 0) { _writeQueued = false; return; }
+                    next = _writes.First();
+                    _writes.Remove(next.Key);
+                }
+                Write(next.Key, next.Value);
+            }
+        });
+        return null;
+    }
+
+    private static void Write(string file, Snapshot data)
+    {
+        var tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             var worlds = new JsonObject();
-            foreach (var (world, chars) in _worlds.OrderBy(w => w.Key, StringComparer.Ordinal))
+            foreach (var (world, chars) in data.Worlds.OrderBy(w => w.Key, StringComparer.Ordinal))
             {
                 var o = new JsonObject();
                 foreach (var (c, id) in chars.OrderBy(c => c.Key, StringComparer.Ordinal)) o[c] = id;
                 worlds[world] = o;
             }
-            var root = new JsonObject { ["warned"] = _warned, ["worlds"] = worlds };
+            var root = new JsonObject { ["warned"] = data.Warned, ["worlds"] = worlds };
+            var bytes = System.Text.Encoding.UTF8.GetBytes(root.ToJsonString(Indented) + "\n");
+            if (bytes.Length > MaxBytes) throw new InvalidDataException("map preferences exceed 1 MiB");
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file + ".tmp", root.ToJsonString(Indented) + "\n");
-            File.Move(file + ".tmp", file, overwrite: true);
-            return null;
+            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(tmp, file, overwrite: true);
         }
         catch (Exception e)
         {
             CreativeMap.Log(LogLevel.Warn, $"{file}: {e.Message} (map reveal not kept)");
-            return e.Message;
+        }
+        finally
+        {
+            try { File.Delete(tmp); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 }
@@ -201,6 +268,9 @@ internal static unsafe class CreativeMap
     private static CreativePlace? _place;  // where the server says this game is (null: not known)
     private static bool? _allowed;         // the creative menu's rule from the last state (null: no state: not in a world)
     private static HeldReason _held;
+    private static int _bookRevision = -1, _context;
+    internal static int Context { get { lock (Lock) return _context; } }
+    internal static bool Ready => Book.Ready;
     private static (int Kept, int Applied) _reported;
     private static string? _toldFor;       // the place whose "not used" note was shown
 
@@ -274,26 +344,27 @@ internal static unsafe class CreativeMap
     /// <summary>The player confirmed the warning (once for every world and character).</summary>
     public static void ConfirmWarning()
     {
-        Book.MarkWarned();
-        Sync();
+        Book.MarkWarned();  // confirmation alone must not apply a different saved choice
     }
 
     /// <summary>The player picks a reveal; null on success, else why not.</summary>
-    public static string? Set(int choice)
+    public static string? Set(int choice, int? context = null, bool confirm = false)
     {
         if (choice < 0 || choice >= Choices.Length) return "unknown choice";
         if (choice != 0 && CreativeFlame.Running) return CreativeFlame.Note;
         if (!Available) return "this game build has no map reveal hook";
-        CreativePlace? place;
+        string? saveError;
         lock (Lock)
         {
+            RefreshBook();
+            if (!Book.Ready || context is { } c && c != _context) return KilnText.T("creative.asking");
             if (_allowed != true) return KilnText.T("creative.map.needs_permission");
+            if (confirm) Book.MarkWarned();
             if (NeedsWarning(choice)) return KilnText.T("creative.map.warning");
             _want = choice;
-            place = _place;
+            saveError = _place is { } p ? Book.Put(p, choice) : null;
         }
-        if (place is { } p) Book.Put(p, choice);
-        return Sync();
+        return Sync() ?? saveError;
     }
 
     /// <summary>The server said where this game is (the world, the character).</summary>
@@ -304,7 +375,10 @@ internal static unsafe class CreativeMap
         {
             if (_place == place) return;
             var session = _place is null ? _want : 0;
+            // Place travels before State. Never apply the new identity using the old identity's access.
+            if (_place is not null) _allowed = null;
             _place = place;
+            _context++;
             _toldFor = null;
             var kept = Book.Get(place);
             // a pick made before the server said where this is (it comes with the first state) is kept for here
@@ -333,6 +407,8 @@ internal static unsafe class CreativeMap
             _held = HeldReason.None;
             _toldFor = null;
             _reported = (0, 0);
+            _bookRevision = -1;
+            _context++;
             if (Interlocked.Exchange(ref _choice, 0) == 0) return;
             try
             {
@@ -345,6 +421,24 @@ internal static unsafe class CreativeMap
         }
     }
 
+    // The worker only updates the book. Apply it here on the game's thread, never from an I/O completion.
+    internal static void Tick()
+    {
+        lock (Lock)
+            if (_allowed is null && _place is null) return;  // no client world (including a dedicated server)
+        Sync();
+    }
+
+    private static void RefreshBook()
+    {
+        var revision = Book.Revision;
+        if (_bookRevision == revision) return;
+        _bookRevision = revision;
+        _want = _place is { } p && Book.Ready ? Book.Get(p) : 0;
+        _toldFor = null;
+        _context++;  // pending warning clicks belong to a specific profile and identity
+    }
+
     // Puts what should be in effect into effect; null, or why the hook refused.
     private static string? Sync()
     {
@@ -352,6 +446,7 @@ internal static unsafe class CreativeMap
         (int Kept, int Applied)? report = null;
         lock (Lock)
         {
+            RefreshBook();
             var available = Available;
             var held = _want == 0 ? HeldReason.None
                 : _allowed is null ? HeldReason.None  // not in a world: nothing to say yet

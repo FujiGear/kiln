@@ -185,7 +185,7 @@ public static partial class Creative
             {
                 // no player list here: say what was reported
             }
-            rows.Add((NameOf(player), r.Kept, r.Applied));
+            rows.Add((NameOf(player), r.Kept, CreativeServer.MapAllowed(player) ? r.Applied : 0));
         }
         return rows;
     }

@@ -124,6 +124,7 @@ internal static class CreativeNet
                 {
                     ServiceTick.Add("kiln creative", static (in TickInfo _) => Drain());
                     Events.On<ServerStoppingEvent>(_ => WorldClosed(), EventPriority.Lowest);
+                    Events.On<PermissionsChangedEvent>(_ => RefreshAccess(), EventPriority.Lowest);
                     _ticking = true;
                 }
                 if (!Network.Available) return;
@@ -152,9 +153,10 @@ internal static class CreativeNet
                 Network.Disconnected += _ => CreativeMenu.OnDisconnected();
                 Events.On<NetPeerReadyEvent>(e =>
                 {
-                    Creative.ForgetMap(e.Peer.Player);  // a new player in the slot: the last one's map reveal is not theirs
+                    PeerLeft(e.Peer.Player);  // no pending identity or map status from the last player in this slot
                     Inbox.Enqueue(e.Peer.Player, new CreativeRequest(CreativeAsk.State), false, e.Peer);
                 }, EventPriority.Monitor);
+                Events.On<NetPeerLeftEvent>(e => PeerLeft(e.Peer.Player), EventPriority.Monitor);
             }
             catch (Exception e)
             {
@@ -450,6 +452,7 @@ internal static class CreativeNet
         }
         else _menuHost = default;
         RetryPlaces();
+        CreativeMap.Tick();
         if (CreativeFlame.Running) Creative.StepAside();  // also runs when only /creative cycle was used, with no rule sets
         for (var i = 0; i < 32; i++)
         {
@@ -495,6 +498,7 @@ internal static class CreativeNet
             Completions.Clear();
             Inbox.Clear();
             PlacePending.Clear();
+            _placeChecked = 0;
         }
         CreativeMap.Reset();  // a hosting game's world closed: its own map reveal goes back to the game's until the next load
     }
@@ -511,6 +515,27 @@ internal static class CreativeNet
     // (the character's record not read, a hosted world before its load): sent again when it is (Drain, up to a minute).
     private static readonly Dictionary<EntityId, (bool Local, long Until)> PlacePending = new();
     private static long _placeChecked;
+    internal static Func<long> PlaceClock = static () => Environment.TickCount64;
+
+    internal static void PeerLeft(EntityId player)
+    {
+        lock (Lock) PlacePending.Remove(player);
+        Creative.ForgetMap(player);
+    }
+
+    // Map reveal is independent of creative mode, so a closed menu must still learn that access was revoked.
+    private static void RefreshAccess()
+    {
+        foreach (var peer in Network.Peers)
+            if (peer.State == NetPeerState.Ready) PushAccess(peer.Player, false);
+        if (Hosting(out var host)) PushAccess(host, true);
+    }
+
+    private static void PushAccess(EntityId player, bool local)
+    {
+        try { SendState(player, CreativeServer.StateOf(player), local); }
+        catch (Exception) { /* the world or peer left */ }
+    }
 
     private static void SendPlace(EntityId player, bool local)
     {
@@ -519,7 +544,7 @@ internal static class CreativeNet
         {
             if (!place.Known)
             {
-                if (PlacePending.Count < 1024) PlacePending[player] = (local, Environment.TickCount64 + 60_000);
+                if (PlacePending.Count < 1024) PlacePending.TryAdd(player, (local, PlaceClock() + 60_000));
                 return;
             }
             PlacePending.Remove(player);
@@ -530,26 +555,31 @@ internal static class CreativeNet
 
     private static void RetryPlaces()
     {
-        var now = Environment.TickCount64;
+        var now = PlaceClock();
         if (now - _placeChecked < 1000) return;
         _placeChecked = now;
         (EntityId Player, bool Local)[] due;
         lock (Lock)
         {
             if (PlacePending.Count == 0) return;
-            foreach (var gone in PlacePending.Where(p => now > p.Value.Until).Select(p => p.Key).ToArray()) PlacePending.Remove(gone);
+            foreach (var gone in PlacePending.Where(p => now >= p.Value.Until).Select(p => p.Key).ToArray()) PlacePending.Remove(gone);
             due = PlacePending.Select(p => (p.Key, p.Value.Local)).ToArray();
         }
         foreach (var (player, local) in due)
         {
             try
             {
-                if (!local && Network.PeerOf(player) is not { State: NetPeerState.Ready }) continue;
-                SendPlace(player, local);
+                if (local ? !Hosting(out var self) || self != player : Network.PeerOf(player) is not { State: NetPeerState.Ready })
+                {
+                    PeerLeft(player);
+                    continue;
+                }
+                // Deliver fresh access with a late identity too; an unknown identity keeps its original deadline.
+                if (CreativeServer.PlaceOf(player).Known) SendState(player, CreativeServer.StateOf(player), local);
             }
             catch (Exception)
             {
-                // the player left
+                PeerLeft(player);
             }
         }
     }
