@@ -429,8 +429,12 @@ fn backups_in(store: &Store<'_>) -> Vec<(PathBuf, BackupManifest)> {
     let game = store.game_roots.iter().map(|r| (r, true));
     for (r, any_game) in store.roots.iter().map(|r| (r, false)).chain(game) {
         for e in std::fs::read_dir(r).into_iter().flatten().flatten() {
+            // the core's folder: a real folder only (no link), and only under its backup's own id below, never a
+            // crash's `.<id>.partial`
+            if any_game && !e.file_type().is_ok_and(|t| t.is_dir()) { continue; }
             let Ok(text) = std::fs::read_to_string(e.path().join(BACKUP_JSON)) else { continue };
             let Ok(m) = serde_json::from_str::<BackupManifest>(&text) else { continue };
+            if any_game && e.file_name().to_str() != Some(m.backup.id.as_str()) { continue; }
             if any_game || m.game_id == store.game_id {
                 out.push((e.path(), m));
             }
@@ -672,6 +676,7 @@ pub fn restore_to(dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], bac
     if let Ok(Some(p)) = crate::proc::find_game(install) {
         return Err(Error::new(ErrorCode::GameRunning, "quit the game before restoring saves").with_detail(serde_json::json!({"pid": p.pid})));
     }
+    let _core = new_build_lock(&install.path)?;
     restore_in(&client_store(dirs, install, active_profile(dirs, install)), saves, backup_id).map(|_| ())
 }
 
@@ -977,6 +982,22 @@ pub fn restore_server(backup_dir: &Path, server_id: &str, saves: &[SaveDir], bac
 /// server) folder; `builds/<exe sha256>.json` there are its markers (a build backed up once), no backups.
 pub fn new_build_dir(game: &Path) -> PathBuf {
     game.join(crate::paths::game::NEW_BUILD_BACKUPS)
+}
+
+/// `<game>/kiln/backups/new-build/.lock`, held by a client's restore (the server's: [`restore_server_new_build`]): the core
+/// backs up nothing while it is held (a game started meanwhile backs up at its next start), and holds it itself from listing
+/// the saves to the finished copy (native/core/src/save_backup.cpp FolderLock: the whole file, as `File::try_lock`). Busy:
+/// refused. None for a game folder without Kiln, or one where the lock file cannot be made (no core backup there either).
+fn new_build_lock(game: &Path) -> Result<Option<crate::state::HeldLock>> {
+    if !game.join(crate::paths::game::KILN).is_dir() {
+        return Ok(None);
+    }
+    match crate::state::lock_file(&new_build_dir(game).join(".lock"), std::time::Duration::ZERO, &|| false,
+        "Kiln is backing up this game's saves before a new game version's first start; wait until the game has started, then try again") {
+        Ok(l) => Ok(Some(l)),
+        Err(e) if e.code == ErrorCode::Busy => Err(e),
+        Err(_) => Ok(None),
+    }
 }
 
 fn new_build_server_store(server: &Path) -> Store<'static> {
