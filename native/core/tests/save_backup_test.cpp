@@ -13,7 +13,9 @@
 //     a partial copy of a crash cleaned up;
 //   - a failure while copying and a file that changes meanwhile leave no partial copy and no marker (tried again);
 //   - the backup folder inside a save folder (saveDirectory "."): never copied into itself;
-//   - off (new_build_backup.enabled false): nothing.
+//   - off (new_build_backup.enabled false): nothing;
+//   - a kiln-manage restore holding the folder's .lock (Rust's File::try_lock: flock here): nothing listed or copied, no
+//     marker (tried again); an app id of 0 (a non-Steam shortcut's SteamAppId) names no Steam folder.
 //   native/core/tests/test-save-backup.sh
 #include <algorithm>
 #include <cstdio>
@@ -27,6 +29,12 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 #include "../src/save_backup.h"
 #include "../src/services/boot_gamedata.h"
@@ -252,6 +260,10 @@ static void test_folders() {
     const auto none = labels(client_folders(c.game, {c.steam1}, "", {}));
     CHECK((none == std::vector<std::string>{"kiln-characters", "kiln-worlds", "kiln-worldtables", "kiln-terrain"}));
     CHECK(labels(client_folders(c.game, {c.steam1}, "../1203620", {})) == none);  // an app id is digits only
+    put(c.steam1 / "userdata" / "111" / "0" / "remote" / "shortcut.sav", "not the game's");
+    CHECK(labels(client_folders(c.game, {c.steam1}, "0", {})) == none);  // 0: a non-Steam shortcut's, no app
+    CHECK(labels(client_folders(c.game, {c.steam1}, "000", {})) == none);
+    fs::remove_all(c.steam1 / "userdata" / "111" / "0");
 
     // a server: default savegame, a relative and an absolute saveDirectory; all five folders listed (a restore puts back
     // one deleted since), the Kiln ones only copied when there
@@ -436,7 +448,8 @@ static void test_failures_leave_nothing() {
     CHECK(!fs::exists(e.root / "builds" / (kSha1 + ".json")));
     {
         std::error_code ec;
-        for (const auto& d : fs::directory_iterator(e.root, ec)) CHECK_MSG(d.path().filename() == "builds", d.path().string());
+        for (const auto& d : fs::directory_iterator(e.root, ec))
+            CHECK_MSG(d.path().filename() == "builds" || d.path().filename() == ".lock", d.path().string());
     }
     CHECK(client_sources(c) == before);
 
@@ -496,6 +509,36 @@ static void test_backup_folder_inside_a_save_folder() {
     for (const auto& en : m2["entries"]) CHECK(en["rel"].get<std::string>().rfind("kiln/backups", 0) != 0);
 }
 
+// A launcher restore of these saves (kiln-manage holds <root>/.lock with Rust's File::try_lock, flock on Linux): a start
+// meanwhile copies nothing and marks nothing; the next one makes the backup.
+static void test_restore_lock() {
+#ifndef _WIN32
+    reset_hooks();
+    const Client c = client_fixture("lock");
+    const Snapshot before = client_sources(c);
+    Log log;
+    Env e = env_for(c.game, c.folders, kSha1, &log);
+    fs::create_directories(e.root);
+    const int held = ::open((e.root / ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    CHECK(held >= 0 && ::flock(held, LOCK_EX | LOCK_NB) == 0);
+    Result r = run(e);
+    CHECK_MSG(r.outcome == Outcome::Failed, log.all());
+    CHECK_MSG(r.why.find("restoring") != std::string::npos, r.why);
+    CHECK(g_copied == 0);
+    CHECK(backups_in(e.root).empty());
+    CHECK(!fs::exists(e.root / "builds" / (kSha1 + ".json")));
+    CHECK(client_sources(c) == before);
+    ::close(held);
+    g_now += 10;
+    r = run(e);
+    CHECK(r.outcome == Outcome::Made);
+    // the lock is let go once the backup is made: a restore can take it again
+    const int again = ::open((e.root / ".lock").c_str(), O_RDWR | O_CLOEXEC);
+    CHECK(again >= 0 && ::flock(again, LOCK_EX | LOCK_NB) == 0);
+    if (again >= 0) ::close(again);
+#endif
+}
+
 int main() {
     g_free_bytes_hook = &fake_free;
     g_now_hook = &fake_now;
@@ -515,6 +558,7 @@ int main() {
     test_nothing_and_off();
     test_failures_leave_nothing();
     test_backup_folder_inside_a_save_folder();
+    test_restore_lock();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

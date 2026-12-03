@@ -704,13 +704,16 @@ std::vector<std::filesystem::path> steam_roots() {
 }
 // The Steam app the game runs as: Steam names it to every game it starts (SteamAppId, SteamGameId; Proton also
 // STEAM_COMPAT_APP_ID). Kiln compiles none in; none named (a start outside Steam): no Steam save folder is backed up.
+// 0 is no app (SteamAppId of a non-Steam shortcut, inherited from a launcher that Steam started as one).
 std::string steam_app_id() {
     for (const wchar_t* name : {L"SteamAppId", L"SteamGameId", L"STEAM_COMPAT_APP_ID"}) {
         wchar_t buf[64];
         const DWORD n = GetEnvironmentVariableW(name, buf, 64);
         if (n == 0 || n >= 64) continue;
         const std::string id = to_utf8(std::wstring(buf, n));
-        if (!id.empty() && std::all_of(id.begin(), id.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) return id;
+        if (!id.empty() && std::all_of(id.begin(), id.end(), [](unsigned char c) { return std::isdigit(c) != 0; }) &&
+            id.find_first_not_of('0') != std::string::npos)
+            return id;
     }
     return {};
 }

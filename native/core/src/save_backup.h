@@ -8,7 +8,9 @@
 // nothing, bounded (kiln.json "new_build_backup": a size cap, free space left on the disk, the newest N kept).
 //
 // Copy-only: a save file is only ever opened for reading. Nothing here moves, renames, deletes or writes anything outside
-// the backup folder (<game>/kiln/backups/new-build/), and in it only its own backups, partial copies and markers.
+// the backup folder (<game>/kiln/backups/new-build/), and in it only its own backups, partial copies, markers and its
+// .lock: kiln-manage holds that lock while it restores one of these backups (or, on a client, any backup of the game's
+// saves), and a start that finds it held backs up nothing (Failed; the next start tries again).
 //
 // The backup is kiln-manage's save backup (crates/kiln-manage/src/saves.rs): <folder>/<id>/backup.json format 1 with
 // one sub folder per source, labelled as kiln-manage labels them (steam-<account id>, local, local2, savegame,
@@ -61,7 +63,8 @@ enum class Outcome {
     Made,     // copied (marker written)
     TooBig,   // bigger than max_bytes: not copied (marker written: a later start says the same once more in kiln.log only)
     NoRoom,   // the disk has not enough free space: not copied, no marker (the next start tries again)
-    Failed,   // a file could not be read or written: not copied, no marker (the next start tries again)
+    Failed,   // a file could not be read or written, or a kiln-manage restore of these saves holds the folder's .lock: not
+              // copied, no marker (the next start tries again)
 };
 const char* outcome_name(Outcome o);  // "off" | "done" | "nothing" | "made" | "too-big" | "no-room" | "failed"
 
@@ -83,15 +86,15 @@ std::vector<Folder> server_folders(const std::filesystem::path& game);
 // The folders of a game client in `game` (kiln-manage backup_dirs_in): every <steam root>/userdata/<account id>/<app id>/remote
 // that is there (steam-<account id>, files at its top only; an account seen in an earlier root is not added again), the
 // local folders <saved games>/keen games/Enshrouded (local) and <saved games>/Enshrouded (local2) that are there, and
-// Kiln's records (kiln-characters, then the four of a server). No app id: no Steam folder (Kiln compiles none in; Steam
-// names the app it started, SteamAppId). No saved games folder: no local folder.
+// Kiln's records (kiln-characters, then the four of a server). No app id (empty, not digits, or 0): no Steam folder (Kiln
+// compiles none in; Steam names the app it started, SteamAppId). No saved games folder: no local folder.
 std::vector<Folder> client_folders(const std::filesystem::path& game, const std::vector<std::filesystem::path>& steam_roots,
                                    const std::string& app_id, const std::filesystem::path& saved_games);
 
 // ---- parts the host test checks one by one ----
 inline constexpr int kFormat = 1;                                // backup.json and the marker
 inline constexpr uint64_t kFreeHeadroom = uint64_t{2} << 30;     // left free on the disk after the copy (staged.h's rule)
-inline constexpr size_t kMaxFiles = 200000;                      // files in one backup
+inline constexpr size_t kMaxFiles = 200000;                      // files in one backup (the walk stops past it: too big)
 // A path kiln-manage's restore accepts (saves.rs backup_relative): '/'-separated, no empty, "." or ".." segment, no '\\',
 // ':' or NUL, no segment ending in '.' or ' '.
 bool rel_ok(const std::string& rel);

@@ -19,7 +19,12 @@
 #endif
 #include <windows.h>
 #else
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/statvfs.h>
+#include <unistd.h>
+
+#include <cerrno>
 #endif
 
 #include "nlohmann/json.hpp"
@@ -91,6 +96,61 @@ uint64_t free_bytes(fs::path dir) {
 #endif
 }
 
+// <root>/.lock, the lock a kiln-manage restore of these saves holds (crates/kiln-manage saves.rs new_build_lock, and
+// restore_server_new_build): Rust's File::try_lock, the whole file exclusively (LockFileEx over every byte on Windows,
+// flock elsewhere). Held here from before the saves are listed until the backup is made; busy: a restore runs.
+class FolderLock {
+public:
+    enum class State { Held, Busy, Unavailable };
+    explicit FolderLock(const fs::path& file) {
+#ifdef _WIN32
+        h_ = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                         OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h_ == INVALID_HANDLE_VALUE) return;
+        OVERLAPPED ov{};
+        if (LockFileEx(h_, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &ov)) {
+            state_ = State::Held;
+            return;
+        }
+        const DWORD e = GetLastError();
+        if (e == ERROR_LOCK_VIOLATION || e == ERROR_IO_PENDING) state_ = State::Busy;
+        CloseHandle(h_);
+        h_ = INVALID_HANDLE_VALUE;
+#else
+        fd_ = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+        if (fd_ < 0) return;
+        if (::flock(fd_, LOCK_EX | LOCK_NB) == 0) {
+            state_ = State::Held;
+            return;
+        }
+        if (errno == EWOULDBLOCK) state_ = State::Busy;
+        ::close(fd_);
+        fd_ = -1;
+#endif
+    }
+    ~FolderLock() {
+#ifdef _WIN32
+        if (h_ == INVALID_HANDLE_VALUE) return;
+        OVERLAPPED ov{};
+        UnlockFileEx(h_, 0, MAXDWORD, MAXDWORD, &ov);
+        CloseHandle(h_);
+#else
+        if (fd_ >= 0) ::close(fd_);
+#endif
+    }
+    FolderLock(const FolderLock&) = delete;
+    FolderLock& operator=(const FolderLock&) = delete;
+    State state() const { return state_; }
+
+private:
+    State state_ = State::Unavailable;
+#ifdef _WIN32
+    HANDLE h_ = INVALID_HANDLE_VALUE;
+#else
+    int fd_ = -1;
+#endif
+};
+
 bool same_place(const fs::path& a, const fs::path& b) {
     if (a.lexically_normal() == b.lexically_normal()) return true;
     std::error_code ec;
@@ -105,15 +165,16 @@ struct File {
 
 // The regular files of one folder (kiln-manage saves.rs walk): no link, no "*.kiln-tmp" or "*.kiln-editor-lock",
 // sub folders only when recursive, and never the backup folder itself (a save folder that holds it). False with `why`.
-bool walk(const fs::path& dir, const std::string& prefix, bool recursive, const fs::path& skip, std::vector<std::pair<std::string, fs::path>>& out,
-          std::string* why) {
+// Stops once `out` holds more than `most` files (a saveDirectory naming a whole disk is refused as too big, not walked).
+bool walk(const fs::path& dir, const std::string& prefix, bool recursive, const fs::path& skip, size_t most,
+          std::vector<std::pair<std::string, fs::path>>& out, std::string* why) {
     std::error_code ec;
     fs::directory_iterator it(dir, ec);
     if (ec) {
         if (ec == std::errc::no_such_file_or_directory) return true;
         return *why = native8(dir) + " cannot be read (" + ec.message() + ")", false;
     }
-    for (const fs::directory_iterator end{}; it != end; it.increment(ec)) {
+    for (const fs::directory_iterator end{}; it != end && out.size() <= most; it.increment(ec)) {
         if (ec) return *why = native8(dir) + " cannot be read (" + ec.message() + ")", false;
         const fs::path p = it->path();
         const std::string name = u8(p.filename().u8string());
@@ -123,7 +184,7 @@ bool walk(const fs::path& dir, const std::string& prefix, bool recursive, const 
         if (fs::is_regular_file(st)) {
             if (!ends_with(name, ".kiln-tmp") && !ends_with(name, ".kiln-editor-lock")) out.emplace_back(rel, p);
         } else if (fs::is_directory(st) && recursive && !same_place(p, skip)) {
-            if (!walk(p, rel, true, skip, out, why)) return false;
+            if (!walk(p, rel, true, skip, most, out, why)) return false;
         }
     }
     return true;
@@ -135,7 +196,7 @@ bool list_files(const Env& env, std::vector<File>* files, uint64_t* bytes, std::
         if (!followed_dir(f.path)) continue;
         if (same_place(f.path, env.root)) continue;
         std::vector<std::pair<std::string, fs::path>> found;
-        if (!walk(f.path, "", f.recursive, env.root, found, why)) return false;
+        if (!walk(f.path, "", f.recursive, env.root, kMaxFiles - files->size(), found, why)) return false;
         std::sort(found.begin(), found.end());
         for (auto& [rel, src] : found) {
             if (!rel_ok(rel))
@@ -311,6 +372,18 @@ Result run_inner(const Env& env) {
         say(env, Level::Info, "game build " + build + ": " + what + "; delete " + native8(marker_of(env)) + " to back up again");
         return r;
     }
+    // kiln-manage restores these saves under <root>/.lock: none starts while this start lists and copies them, and none
+    // runs now (a game started while the launcher restores a backup is backed up at its next start). A folder this start
+    // cannot lock is one it cannot write either: the copy below says why.
+    std::error_code ec;
+    fs::create_directories(env.root, ec);
+    const FolderLock lock(env.root / ".lock");
+    if (lock.state() == FolderLock::State::Busy) {
+        r.outcome = Outcome::Failed;
+        r.why = "the launcher is restoring a backup of these saves (it holds " + native8(env.root / ".lock") + ")";
+        say(env, Level::Error, first + ": not backed up, " + r.why + "; nothing in your save folders was changed; the next start tries again");
+        return r;
+    }
     std::vector<File> files;
     uint64_t bytes = 0;
     std::string why;
@@ -348,7 +421,6 @@ Result run_inner(const Env& env) {
         return r;
     }
 
-    std::error_code ec;
     fs::create_directories(env.root, ec);
     if (ec) {
         r.outcome = Outcome::Failed;
@@ -474,7 +546,7 @@ std::vector<Folder> server_folders(const std::filesystem::path& game) {
 std::vector<Folder> client_folders(const std::filesystem::path& game, const std::vector<std::filesystem::path>& steam_roots,
                                    const std::string& app_id, const std::filesystem::path& saved_games) {
     std::vector<Folder> out;
-    if (all_digits(app_id)) {
+    if (all_digits(app_id) && app_id.find_first_not_of('0') != std::string::npos) {
         for (const fs::path& root : steam_roots) {
             std::vector<fs::path> users;
             std::error_code ec;
