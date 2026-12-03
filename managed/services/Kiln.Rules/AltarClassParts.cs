@@ -105,9 +105,9 @@ internal sealed partial class AltarClassCore
         return holds;
     }
 
-    /// <summary>Drops the classes whose altar is gone (entity ids are reused): a kept class once kiln.saves no longer
-    /// finds its altar, a class for this session only once its id names no Flame Altar. kiln.saves' own data is left to
-    /// it. Returns the altars dropped.</summary>
+    /// <summary>Drops the classes whose altar is gone (entity ids are reused): any class once its id names no Flame Altar,
+    /// a kept class also once kiln.saves no longer finds its altar (a new Flame Altar with the old id). kiln.saves' own data
+    /// is left to it. Returns the altars dropped.</summary>
     public IReadOnlyList<EntityId> Sweep()
     {
         if (_altars.Count == 0) return [];
@@ -115,7 +115,8 @@ internal sealed partial class AltarClassCore
         List<EntityId>? gone = null;
         foreach (var (altar, a) in _altars)
         {
-            var dropped = a.Kept ? live is not null && !live.Contains(altar) : game.IsAltar(altar) == false;
+            // an id that names no Flame Altar now is gone for any class (kiln.saves' own check may come a second later)
+            var dropped = game.IsAltar(altar) == false || (a.Kept && live is not null && !live.Contains(altar));
             if (dropped) (gone ??= []).Add(altar);
         }
         if (gone is null) return [];

@@ -154,11 +154,12 @@ player's respawn at the altar stands. **That a fast travel names the altar itsel
 canceled fast travel leaves a joined game's loading screen cleanly, are not yet tried in a running game.**
 
 A class goes with its altar. Entity ids are reused, so a class must not pass to the next entity that gets its
-altar's id: about once a second Kiln.Rules drops a kept class once kiln.saves no longer finds its altar (kiln.saves
-checks a kept altar's template and spawn every second, so a destroyed altar and a new entity with its id are told
-apart), and a class kept for the session only once its id no longer names a Flame Altar of `Build.Bases`. So for up to
-about two seconds after an altar is destroyed its class can still apply to a new altar given the same id; a session-only
-class (no saved identity) can pass to a new Flame Altar with that id. kiln.saves' own data is left to kiln.saves.
+altar's id: about once a second Kiln.Rules drops any class whose id no longer names a Flame Altar of `Build.Bases`, and
+a kept class also once kiln.saves no longer finds its altar (kiln.saves checks a kept altar's template and spawn every
+second, so a destroyed altar and a new Flame Altar with its id are told apart). The game raises no event when it
+destroys an altar, so for up to about a second after an altar is destroyed its class can still apply to the entity that
+gets its id (up to about two seconds when that is a new Flame Altar and the class is kept); a session-only class (no
+saved identity) can pass to a new Flame Altar with that id. kiln.saves' own data is left to kiln.saves.
 
 **Uncounted** (`rules.altar_classes.uncounted`). The base limit is the game's own altar count: in every server step the
 game zeroes ServerProgressSystem's count (program `home_base_count_reset`) and adds one per altar that is not abandoned
@@ -172,7 +173,9 @@ grouping's 16 areas; more than 16 bases break the game, docs/re/build.md section
 at most that many left out the world's altars and pending placements stay within 16. `Set` refuses an `Uncounted` class
 past that room (the reason gives the limit and the room); at an altar limit of 16 (Flame level 11 and above in the game's
 table, or a mod's higher limit) there is none. When the Flame level rises later and the room shrinks, the altars past it
-count again (the first ones the game counts are left out). A step whose count was not reset first is left alone. Classes
+count again at once: a stage right after the game's `server_progress` (the program that writes the level) and a look at
+every tick's Pre and Post (a mod's altar limit) put them back on the count before any check can use the old room; the
+first ones the game counts stay left out. Nothing is left out while that stage is not in place. A step whose count was not reset first is left alone. Classes
 of a mod that is not loaded count as before. Players' games read the server's count, so the limit holds the same for
 players with Kiln or without; **what a joined game's build cursor and base list show with an uncounted altar is not yet
 seen in a running game.** Native plugins: `kiln.rules.base_count` v1 (`kiln_base_count.h`: `set` the whole list of altars
