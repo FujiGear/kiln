@@ -2,7 +2,7 @@
 
 Mods change the world (terrain, building blocks, props) the way the game itself does, so **vanilla clients see the
 result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem`), a per-session undo journal,
-`Build.PlaceOnce` (a structure placed once per world) and `/build` admin commands.
+`Build.PlaceOnce` (a structure placed once per world), structures in data packs and `/build` admin commands.
 
 | Layer | File |
 |---|---|
@@ -149,6 +149,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `Keep(box)`, `Release(box)` | Kiln's save regions |
 | `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)` | the session journal |
 | `await PlaceOnce(key, schematic, at, options)`, `PlaceOnce(key, Func<Task<bool>>)`, `WasPlaced`, `PlacedOnce`, `ForgetPlaced` | per mod, per world |
+| `StructuresAvailable`, `Structures`, `await PlaceStructure(id, options)`, `await RaiseStructureEvent(name, options)`, `ForgetStructure(id)` | data-pack structures (since 0.2.0-dev.32.16, [below](#structures-in-data-packs-since-020-dev3216)) |
 
 `BuildOptions`: `Flags` (`RespectZones`, `InBases`, `AllowAltars`, `Unloaded`, `DryRun`, `Transient`, `GameSave`), `Actor`,
 `Journal` (default true), `LoadTimeout`, `Label`.
@@ -326,6 +327,132 @@ Little-endian binary:
 - Capture keeps building props (`PropFilter.Placed`) unless asked for more, never a flame altar.
 - `Schematic.Hash`: SHA-256 over the size, the cells and the props (what PlaceOnce records).
 
+## Structures in data packs (since 0.2.0-dev.32.16)
+A mod ships schematics in a `structures/` folder beside its `content/` folder and says in a `"structures"` section of
+any of its `content/*.json` files when each is placed: **once per world** at a point, **on a command** (an admin's
+`/structure place`, or any mod's `Build.PlaceStructure`), or **on an event** (`/structure event`, or any mod's
+`Build.RaiseStructureEvent`). No code is needed: a data-only mod works. Kiln.Build places each structure **as its
+mod**, with `Build.PlaceOnce` under the key `structure:<name>` (or `Schematic.Paste` for one that repeats), so the
+once-per-world record is that mod's, in that world's WorldData: a restart, a reload or a second request does not place
+it again.
+
+```
+my-mod/
+  kiln.mod.json
+  content/structures.json
+  structures/watchtower.kschem         a schematic (Schematic.Save, or /build capture <name>)
+  structures/camp-small.kschem
+```
+
+```json
+{
+  "format": 1,
+  "structures": {
+    "comment": "a note (skipped)",
+    "watchtower": { "at": [3024, 902.6, 1552], "rotation": 90 },
+    "camp":       { "schematic": "camp-small", "place": "command", "mode": "merge" },
+    "shrine":     { "place": "event", "event": "first-flame", "at": [3100, 905, 1600], "displayName": "Ancient Shrine" },
+    "tent":       { "place": "event", "event": "rain", "repeat": true, "flags": ["inBases"] }
+  }
+}
+```
+
+A structure's id is `<mod>:<name>` (`my-mod:watchtower`); a name has letters, digits, `-`, `_` and `.` (at most 64).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `schematic` | the structure's name | a file in the mod's `structures/` folder (`.kschem` is added when missing); a plain file name, no path |
+| `place` | `"once"` | `"once"`: once per world at `at`, as soon as the world runs. `"command"`: when asked. `"event"`: when `event` is raised |
+| `at` | none | `[x, y, z]` in world metres: the schematic's anchor cell lands on its cell (as `Paste`). Needed for `"once"`. A request's own point wins over it; an event's point is only for a structure without one |
+| `rotation` | `0` | `0`, `90`, `180` or `270`: degrees about the vertical (`PasteOptions.Rotation` quarter turns); a request may give its own |
+| `mode` | `"replace"` | `"replace"` (every cell, air too) or `"merge"` (only the schematic's solid cells): `PasteMode` |
+| `clearProps` | `false` | building props in its box are removed first |
+| `flags` | none | any of `"inBases"`, `"respectZones"`, `"allowAltars"`, `"transient"`, `"gameSave"`: the paste's `BuildFlags` (above). Without `inBases` a structure is not placed into a player's base |
+| `event` | none | the event's name (ignoring case); needed with `"place": "event"` |
+| `repeat` | `false` | `"command"` and `"event"` only: placed again at every request, with no once-per-world record |
+| `displayName` | the schematic's name, else the structure's name | the name `/structure` and `StructureResult.DisplayName` show |
+| `comment` | | skipped |
+
+- **Refused rules.** A rule that cannot work is a pack error naming the structure and why, and the pack's other
+  structures still apply: an unknown `place`, `mode` or flag; `"once"` without `at`; `repeat` with `"once"`;
+  `"event"` without `event`; `transient` with `gameSave`; `transient` with `"once"` (the record would claim a structure
+  a restart took away); a schematic outside the mod's `structures/` folder, missing, or not a schematic. Unknown keys,
+  and `event` on a structure not placed on an event, are warnings. The content sync's layer on a client is not read.
+- **Several files.** Each pack file adds its structures. A later file of the same mod that declares a name again
+  replaces the earlier one (a warning names both files). Editing or removing a pack file, unloading the mod and a
+  world reset take its structures off, as with every pack section. The schematic files are read when the pack is
+  applied, and read again only when they changed.
+- **When "once" runs.** Every 10 ticks, once a server world runs (`Spawn.WorldRunning`, or a voxel grid where
+  kiln.spawn is missing) and that world's mod data is read (`Saves.WorldDataReady`), for each loaded mod's `"once"`
+  structures. A structure placed in this world already is `AlreadyPlaced` and nothing changes. One whose paste is
+  refused (a base, a zone, tiles that did not load, a `BuildEditingEvent` handler) logs
+  `Kiln.Build: structures: <id> was not placed: <reason>` once and is not tried again until its pack applies again,
+  the next world or start, or someone asks (`/structure place`). Several mods' structures that overlap are placed in
+  pack order; the later paste writes over the earlier one.
+- **A request** (`Build.PlaceStructure`, `RaiseStructureEvent`, `/structure`) works for every placement kind, `"once"`
+  structures too. It does not wait for the world: before the world runs it is refused (`WorldNotRunning`).
+
+### The API
+```csharp
+if (Build.StructuresAvailable)                                               // the row build.structures
+{
+    foreach (PackStructure s in Build.Structures)                            // every loaded mod's, in pack order
+        Log.Info($"{s.Id} ({s.DisplayName}): {s.Placement}, in this world: {s.Placed is not null}, last failure: {s.LastFailure}");
+
+    StructureResult r = await Build.PlaceStructure("my-mod:camp", new PlaceStructureOptions { At = pos, Rotation = 1, Actor = player });
+    if (!r.Ok) Log.Warn($"{r.DisplayName}: {r.Refusal} ({r.Reason})");
+
+    IReadOnlyList<StructureResult> raised = await Build.RaiseStructureEvent("first-flame", new() { At = pos });
+    Build.ForgetStructure("my-mod:watchtower");                              // placed again at the next start
+}
+```
+
+| Member | Notes |
+|---|---|
+| `StructuresAvailable` | any thread; the row `build.structures` |
+| `Structures` | `PackStructure`: `Id`, `Mod`, `Name`, `DisplayName` (never empty), `File`, `Source` (the pack file), `Placement`, `Event`, `At`, `Rotation` (quarter turns), `Mode`, `ClearProps`, `Flags`, `Repeat`, `Schematic`, `Placed` (its `PlaceOnceRecord` in this world, a copy), `LastFailure` |
+| `await PlaceStructure(id, options)` | one structure, any placement kind, as its mod. `PlaceStructureOptions`: `At` (instead of the rule's), `Rotation` (quarter turns, instead of the rule's), `Actor` (the player it is for: the journal entry and `respectZones` are that player's) |
+| `await RaiseStructureEvent(name, options)` | every structure with `"place": "event"` and that `event` (ignoring case), in pack order; `options.At` is for the ones without `at`. No structure waits for it: an empty list |
+| `ForgetStructure(id)` | forgets its once-per-world record in this world (its mod's `ForgetPlaced("structure:<name>")`); what it built stays. False: unknown, no record, no world |
+
+`StructureResult` (`IKilnResult`): `Id`, `DisplayName`, `Placed` (now), `AlreadyPlaced` (its mod placed it in this
+world before), `Ok` (`Placed || AlreadyPlaced`), `Record`, `Paste` (the `PasteResult`), `Refusal` and `Reason`.
+`StructureRefusal`: `None`, `UnknownStructure`, `NoPosition` (no `at` and none given), `WorldNotRunning`, `Busy` (it is
+being placed now), `ModNotLoaded` (also when the mod unloaded while it was placed), `PasteFailed` (`Reason` says why:
+the paste's refusal, props that could not be placed, an exception).
+
+Members other than `StructuresAvailable` run on the tick thread and throw `KilnUnavailableException`
+(`build.structures`) when the row is off; a blank id or event name is an `ArgumentException`. The PlaceOnce key
+`structure:<name>` is the structure's mod's: that mod's own code sees the record with `Build.WasPlaced` and must not use
+the key for something else.
+
+### `/structure` (admin)
+Kiln's command, there while a loaded mod has structures (each such mod holds it, as `/build`; node
+`kiln.command.structure`, level Admin):
+```
+/structure [list]                                   every structure: how it is placed, and whether it is in this world
+/structure place <mod>:<name> [0|90|180|270] [x y z]   at x y z, else its own point, else where you stand
+/structure event <name> [x y z]                     places every structure that waits for it (x y z, else where you stand,
+                                                    for the ones without a point of their own)
+/structure forget <mod>:<name>                      forgets its record in this world (what it built stays)
+```
+A player's placement is journaled under that player (`/build undo` takes it back); from the console, under the
+structure's mod.
+
+### The row and its limits
+- `build.structures` (managed row, reported by Kiln.Build): on when `kiln.build`, `build.write`, `build.persist`,
+  `kiln.saves` and `kiln.gamedata` are (the section reaches Kiln.Build through kiln.gamedata's pack sections, the
+  records live in WorldData). Off: `service-missing`, naming them. It turns nothing else on or off.
+- Kiln.Content starts Kiln.Build for a data-only mod that has a `"structures"` section, as it does for `creatures`
+  ([gamedata](gamedata.md#pack-sections-of-other-services)).
+- Server side, as all of Kiln.Build. A client's data packs place nothing; joined clients see the cells and props as
+  the game replicates them.
+- What a structure writes is a normal Kiln.Build edit: the base, zone and altar rules of its flags apply, it shows in
+  `BuildEditingEvent` / `BuildEditEvent` (label `structure <mod>:<name>`), and the limits [below](#limits) hold
+  (4 M cells per schematic, Kiln's save regions).
+- Not shown on a real server yet (host tests only): placing at the world's first start, the record across a restart,
+  and a structure far from every player (its tiles load as for any paste).
+
 ## Commands (`BuildCommands.Register()`, admin only)
 `/build` belongs to Kiln. A mod that wants it calls `BuildCommands.Register()` (the Schematics sample does): the first
 call adds the command, later calls share it, and it goes when the last registration is disposed or its mod unloads.
@@ -492,7 +619,8 @@ the base 780 m away, visible at once after the teleport, gone after undo). 4 and
 Kiln.Build follows [the API contract](../modding/contract.md). Server side only (`[ServerOnly]` on `Build`).
 
 - **Capabilities.** `kiln.build` and its sigdb features `build.read`, `build.write`, `build.persist`, `build.items`,
-  `build.zones` (lowered by Kiln.Build when the service is not loaded). Every member that needs the service carries
+  `build.zones` (lowered by Kiln.Build when the service is not loaded); the managed row `build.structures` (since
+  0.2.0-dev.32.16) for data-pack structures. Every member that needs the service carries
   `[RequiresCapability("kiln.build")]` and throws `KilnUnavailableException` naming it (a `NotSupportedException`, as
   before).
 - **Results.** `BuildResult`, `PasteResult` and `PlaceOnceResult` implement `IKilnResult`. `BuildResult.Ok` is

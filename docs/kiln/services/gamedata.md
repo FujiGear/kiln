@@ -398,7 +398,8 @@ Content.RegisterSection("creatures",
   away (mod unload, `Content.Revert`); `revert("", null)`: the world resets.
 - Both run on the tick thread, inside kiln.content's application, in pack order. Sections that arrive before their
   service registers are kept and applied at registration (managed services load after the world's packs); for
-  known sections (`creatures` → Kiln.Creatures, `abilities` → Kiln.Abilities) Kiln.Content starts that service's
+  known sections (`creatures` → Kiln.Creatures, `abilities` → Kiln.Abilities, `structures` → Kiln.Build since
+  0.2.0-dev.32.16) Kiln.Content starts that service's
   module itself when a data-only mod uses the section. Handler exceptions become pack errors. C:
   `register_section(owner, name, apply, revert, user)`; `status()` lists `waiting` sections.
 
