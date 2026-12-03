@@ -1,1 +1,141 @@
 #nullable enable
+Kiln.LootChestEntry
+Kiln.LootChestEntry.<Clone>$() -> Kiln.LootChestEntry!
+Kiln.LootChestEntry.Chance.get -> double
+Kiln.LootChestEntry.Chance.init -> void
+Kiln.LootChestEntry.CountMax.get -> int?
+Kiln.LootChestEntry.CountMax.init -> void
+Kiln.LootChestEntry.CountMin.get -> int
+Kiln.LootChestEntry.CountMin.init -> void
+Kiln.LootChestEntry.Equals(Kiln.LootChestEntry? other) -> bool
+Kiln.LootChestEntry.Item.get -> Kiln.ItemId
+Kiln.LootChestEntry.Item.init -> void
+Kiln.LootChestEntry.LootChestEntry() -> void
+Kiln.LootChestEntry.Weight.get -> double
+Kiln.LootChestEntry.Weight.init -> void
+Kiln.LootChestFilledEvent
+Kiln.LootChestFilledEvent.Chest.get -> Kiln.EntityId
+Kiln.LootChestFilledEvent.Fills.get -> int
+Kiln.LootChestFilledEvent.Lost.get -> int
+Kiln.LootChestFilledEvent.Stacks.get -> System.Collections.Generic.IReadOnlyList<Kiln.LootStack>!
+Kiln.LootChestInfo
+Kiln.LootChestInfo.<Clone>$() -> Kiln.LootChestInfo!
+Kiln.LootChestInfo.Active.get -> bool
+Kiln.LootChestInfo.Chest.get -> Kiln.EntityId
+Kiln.LootChestInfo.DisplayName.get -> string!
+Kiln.LootChestInfo.EmptySince.get -> System.DateTimeOffset?
+Kiln.LootChestInfo.Equals(Kiln.LootChestInfo? other) -> bool
+Kiln.LootChestInfo.Filling.get -> bool
+Kiln.LootChestInfo.Fills.get -> int
+Kiln.LootChestInfo.LastFill.get -> System.DateTimeOffset?
+Kiln.LootChestInfo.LockItemDisplayName.get -> string!
+Kiln.LootChestInfo.Locked.get -> bool
+Kiln.LootChestInfo.Owner.get -> string!
+Kiln.LootChestInfo.Policy.get -> Kiln.LootChestPolicy!
+Kiln.LootChestInfo.RefillDue.get -> System.DateTimeOffset?
+Kiln.LootChestInfo.UnlockedAt.get -> System.DateTimeOffset?
+Kiln.LootChestInfo.UnlockedBy.get -> ulong
+Kiln.LootChestInfo.Unlocking.get -> bool
+Kiln.LootChestInfo.Unlocks.get -> int
+Kiln.LootChestLock
+Kiln.LootChestLock.<Clone>$() -> Kiln.LootChestLock!
+Kiln.LootChestLock.Amount.get -> int
+Kiln.LootChestLock.Amount.init -> void
+Kiln.LootChestLock.Equals(Kiln.LootChestLock? other) -> bool
+Kiln.LootChestLock.Hint.get -> string?
+Kiln.LootChestLock.Hint.init -> void
+Kiln.LootChestLock.Item.get -> Kiln.ItemId
+Kiln.LootChestLock.Item.init -> void
+Kiln.LootChestLock.LootChestLock() -> void
+Kiln.LootChestLock.Mode.get -> Kiln.LootChestLockMode
+Kiln.LootChestLock.Mode.init -> void
+Kiln.LootChestLockMode
+Kiln.LootChestLockMode.OneShot = 0 -> Kiln.LootChestLockMode
+Kiln.LootChestLockMode.Repeating = 1 -> Kiln.LootChestLockMode
+Kiln.LootChestPolicy
+Kiln.LootChestPolicy.<Clone>$() -> Kiln.LootChestPolicy!
+Kiln.LootChestPolicy.Entries.get -> System.Collections.Generic.IReadOnlyList<Kiln.LootChestEntry!>?
+Kiln.LootChestPolicy.Entries.init -> void
+Kiln.LootChestPolicy.Equals(Kiln.LootChestPolicy? other) -> bool
+Kiln.LootChestPolicy.GearLevel.get -> int
+Kiln.LootChestPolicy.GearLevel.init -> void
+Kiln.LootChestPolicy.Lock.get -> Kiln.LootChestLock?
+Kiln.LootChestPolicy.Lock.init -> void
+Kiln.LootChestPolicy.LootChestPolicy() -> void
+Kiln.LootChestPolicy.MaxRarity.get -> Kiln.ItemRarity?
+Kiln.LootChestPolicy.MaxRarity.init -> void
+Kiln.LootChestPolicy.Pick.get -> Kiln.LootPick
+Kiln.LootChestPolicy.Pick.init -> void
+Kiln.LootChestPolicy.RefillSeconds.get -> int
+Kiln.LootChestPolicy.RefillSeconds.init -> void
+Kiln.LootChestPolicy.Rolls.get -> int
+Kiln.LootChestPolicy.Rolls.init -> void
+Kiln.LootChestPolicy.Slots.get -> int
+Kiln.LootChestPolicy.Slots.init -> void
+Kiln.LootChestPolicy.Table.get -> string?
+Kiln.LootChestPolicy.Table.init -> void
+Kiln.LootChestRefusedEvent
+Kiln.LootChestRefusedEvent.Chest.get -> Kiln.EntityId
+Kiln.LootChestRefusedEvent.Have.get -> int
+Kiln.LootChestRefusedEvent.Item.get -> Kiln.ItemId
+Kiln.LootChestRefusedEvent.Need.get -> int
+Kiln.LootChestRefusedEvent.Player.get -> Kiln.EntityId
+Kiln.LootChestResult
+Kiln.LootChestResult.<Clone>$() -> Kiln.LootChestResult!
+Kiln.LootChestResult.Chest.get -> Kiln.EntityId
+Kiln.LootChestResult.Equals(Kiln.LootChestResult? other) -> bool
+Kiln.LootChestResult.Ok.get -> bool
+Kiln.LootChestResult.Reason.get -> string?
+Kiln.LootChestResult.Status.get -> Kiln.LootChestStatus
+Kiln.LootChestStatus
+Kiln.LootChestStatus.Busy = 5 -> Kiln.LootChestStatus
+Kiln.LootChestStatus.NoLock = 4 -> Kiln.LootChestStatus
+Kiln.LootChestStatus.NoPolicy = 3 -> Kiln.LootChestStatus
+Kiln.LootChestStatus.NotAChest = 1 -> Kiln.LootChestStatus
+Kiln.LootChestStatus.NotPersistent = 2 -> Kiln.LootChestStatus
+Kiln.LootChestStatus.Ok = 0 -> Kiln.LootChestStatus
+Kiln.LootChestUnlockedEvent
+Kiln.LootChestUnlockedEvent.Amount.get -> int
+Kiln.LootChestUnlockedEvent.Chest.get -> Kiln.EntityId
+Kiln.LootChestUnlockedEvent.Item.get -> Kiln.ItemId
+Kiln.LootChestUnlockedEvent.Player.get -> Kiln.EntityId
+Kiln.LootChests
+const Kiln.LootChests.Capability = "world.loot_chests" -> string!
+const Kiln.LootChests.LocksCapability = "world.loot_chests.locks" -> string!
+override Kiln.LootChestEntry.Equals(object? obj) -> bool
+override Kiln.LootChestEntry.GetHashCode() -> int
+override Kiln.LootChestEntry.ToString() -> string!
+override Kiln.LootChestFilledEvent.ToString() -> string!
+override Kiln.LootChestInfo.Equals(object? obj) -> bool
+override Kiln.LootChestInfo.GetHashCode() -> int
+override Kiln.LootChestInfo.ToString() -> string!
+override Kiln.LootChestLock.Equals(object? obj) -> bool
+override Kiln.LootChestLock.GetHashCode() -> int
+override Kiln.LootChestLock.ToString() -> string!
+override Kiln.LootChestPolicy.Equals(object? obj) -> bool
+override Kiln.LootChestPolicy.GetHashCode() -> int
+override Kiln.LootChestPolicy.ToString() -> string!
+override Kiln.LootChestRefusedEvent.ToString() -> string!
+override Kiln.LootChestResult.Equals(object? obj) -> bool
+override Kiln.LootChestResult.GetHashCode() -> int
+override Kiln.LootChestResult.ToString() -> string!
+override Kiln.LootChestUnlockedEvent.ToString() -> string!
+static Kiln.LootChestEntry.operator !=(Kiln.LootChestEntry? left, Kiln.LootChestEntry? right) -> bool
+static Kiln.LootChestEntry.operator ==(Kiln.LootChestEntry? left, Kiln.LootChestEntry? right) -> bool
+static Kiln.LootChestInfo.operator !=(Kiln.LootChestInfo? left, Kiln.LootChestInfo? right) -> bool
+static Kiln.LootChestInfo.operator ==(Kiln.LootChestInfo? left, Kiln.LootChestInfo? right) -> bool
+static Kiln.LootChestLock.operator !=(Kiln.LootChestLock? left, Kiln.LootChestLock? right) -> bool
+static Kiln.LootChestLock.operator ==(Kiln.LootChestLock? left, Kiln.LootChestLock? right) -> bool
+static Kiln.LootChestPolicy.operator !=(Kiln.LootChestPolicy? left, Kiln.LootChestPolicy? right) -> bool
+static Kiln.LootChestPolicy.operator ==(Kiln.LootChestPolicy? left, Kiln.LootChestPolicy? right) -> bool
+static Kiln.LootChestResult.operator !=(Kiln.LootChestResult? left, Kiln.LootChestResult? right) -> bool
+static Kiln.LootChestResult.operator ==(Kiln.LootChestResult? left, Kiln.LootChestResult? right) -> bool
+static Kiln.LootChests.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.LootChestInfo!>!
+static Kiln.LootChests.Available.get -> bool
+static Kiln.LootChests.Clear(Kiln.EntityId chest) -> Kiln.LootChestResult!
+static Kiln.LootChests.Get(Kiln.EntityId chest) -> Kiln.LootChestInfo?
+static Kiln.LootChests.LocksAvailable.get -> bool
+static Kiln.LootChests.RefillNow(Kiln.EntityId chest) -> Kiln.LootChestResult!
+static Kiln.LootChests.Set(Kiln.EntityId chest, Kiln.LootChestPolicy! policy) -> Kiln.LootChestResult!
+static Kiln.LootChests.SetLocked(Kiln.EntityId chest, bool locked) -> Kiln.LootChestResult!
+static Kiln.LootChests.Waiting.get -> int

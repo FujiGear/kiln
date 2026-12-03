@@ -130,6 +130,13 @@ internal static class LootTableRegistry
         Give();
     }
 
+    /// <summary>The plan of the loot table <c>"mod:name"</c> (any case), or null while no loaded mod has it (a loot chest's
+    /// <see cref="LootChestPolicy.Table"/>, since 0.2.0-dev.32.16).</summary>
+    internal static LootPlan? Find(string id)
+    {
+        lock (Gate) return Tables.TryGetValue(id.Trim().ToLowerInvariant(), out var t) ? t.Plan : null;
+    }
+
     /// <summary>The plan a roll of <paramref name="plan"/> uses: the registry's values where they differ from the block's.</summary>
     internal static LootPlan Override(LootPlan plan)
     {
