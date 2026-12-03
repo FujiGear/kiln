@@ -216,6 +216,16 @@ With no client, on spawned `1_Player` characters (`mods/tests/playerstate-test`)
 
 Health and the other vitals are `NetworkPlayerAttributes`, updated once per step, so they are one step old.
 
+**`IsReadyForGameplay` is the server's verdict, not the client's "area loaded" byte** (checked statically for
+0.2.0-dev.32.12 on every pinned build; [evidence](../../re/player-state.md#ready-for-gameplay-and-the-clients-area-latch-020-dev3212-dis-refl)).
+It is on while the server has the terrain at the character, the client's input says the client has its area (the byte
+Greeneye's Hollow Halls waits for), and no `Teleport` is pending. After `Teleport.To` it drops at once (the client's byte
+drops only when the teleport reaches it) and comes back no earlier than the client's byte, about one input round trip
+later. On the server or a host, that rise is a safe "the player has arrived" signal; a mod that needs it in its client part
+sends it over its own channel. On a joined client the local player's bit comes from the prediction world, whose input copy
+was not traced: unproven there. Kiln has no read of the client's byte itself (it needs the game client object, not
+captured).
+
 ## A new game build
 - Offsets and names come from the running game, so moved fields keep working.
 - A state a new build adds fires `PlayerStateChangedEvent` with a raw id: `(PlayerStateId)0x0140` and `e.Name` the game's name. `PlayerStates.All` lists it with `NamedByKiln == false`.
