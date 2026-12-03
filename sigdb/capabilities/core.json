@@ -3329,7 +3329,27 @@
           "keen::HudScreenType.AltarReskill",
           "keen::HudScreenType.AltarItemPickup",
           "keen::HudScreenType.LoreReading",
-          "keen::HudScreenType.Signpost"
+          "keen::HudScreenType.Signpost",
+          "keen::HudScreenType.LogicEditor",
+          "keen::HudScreenType.ReadOnlyLootChest",
+          "keen::HudScreenType.StorageChest",
+          "keen::HudScreenType.Collection",
+          "keen::HudScreenType.FeedingStation",
+          "keen::HudScreenType.StationBasedCrafting",
+          "keen::HudScreenType.NpcDialog",
+          "keen::HudScreenType.NpcCrafting",
+          "keen::HudScreenType.FactoryCrafting",
+          "keen::HudScreenType.BlueprintMultiTool",
+          "keen::HudScreenType.BlueprintMultiToolMaterialCatalog",
+          "keen::HudScreenType.OvergrowthMultiTool",
+          "keen::HudScreenType.DecayMultiTool",
+          "keen::HudScreenType.ScrewdriverMultiToolBuildingMode",
+          "keen::HudScreenType.ScrewdriverMultiToolGraphManager",
+          "keen::HudScreenType.ScrewdriverMultiToolEntityConfig",
+          "keen::HudScreenType.TerraformingSideMenu",
+          "keen::HudScreenType.NpcSummonerMenu",
+          "keen::HudScreenType.UserFeedback",
+          "keen::HudScreenType.TwitchDrops"
         ]
       },
       "hooks": [
@@ -3348,7 +3368,7 @@
         "managed/services/Kiln.Ui/HudScreenNames.cs:19"
       ],
       "confidence": "checked",
-      "note": "kiln.ui's frame detour reads the UI state, HUD screen, interaction and target each frame; kiln.ui.values' slot, Gem Forge and kiln.markers' surfaces gate on this row; managed HUD ids Invalid through Signpost are mapped by reflected name before screen and value-change publication"
+      "note": "kiln.ui's frame detour reads the UI state, HUD screen, interaction and target each frame; kiln.ui.values' slot, Gem Forge and kiln.markers' surfaces gate on this row; managed HUD ids Invalid through TwitchDrops are mapped by reflected name before screen and value-change publication"
     },
     "ui.slots.click": {
       "kind": "sigdb-feature",

@@ -14,7 +14,7 @@ internal static class HudScreenNames
     }
 
     // The remaining names keep their old boundary until the next literal batches.
-    private static bool Migrated(HudScreen hud) => hud <= HudScreen.Signpost;
+    private static bool Migrated(HudScreen hud) => hud <= HudScreen.TwitchDrops;
 
     internal static bool TryFrom(uint raw, out HudScreen hud, out string why)
     {
