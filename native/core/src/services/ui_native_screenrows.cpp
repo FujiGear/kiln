@@ -24,6 +24,13 @@
 // fit Kiln's frame or a refused hook leaves that screen not ready with its reason (one kiln.log line, its row off);
 // a fault while drawing turns that screen off. Texts the game is handed live in this thread's ring of copies (several
 // frames' worth), never in a caller's buffer.
+//
+// Presses: the game knows a menu entry by its place among its parent's children (the entry's child frame has id 0), not
+// by its label, and reads an activation from the place's last layout. In the one UI frame after the rows at an action
+// site changed, a place may still carry what stood there before (the game's own entry, or another row), so a row's press
+// counts only when that row, and every row before it at the site, stood in the same places in the site's draw of the UI
+// frame before (Screen::placed). Kiln cannot stop the game's own entry from reading a press aimed at a row that just went
+// from before it: a row that comes or goes moves the entries after it, as the game's own optional entries do.
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -51,6 +58,11 @@ constexpr uint32_t kText = KILN_UI_SCREENROWS_TEXT;
 constexpr uint32_t kind_of(uint32_t site) { return site < kActionsBefore ? KILN_UI_SCREENROW_VALUE : KILN_UI_SCREENROW_ACTION; }
 constexpr uint32_t place_of(uint32_t site) { return site % 2 == 0 ? KILN_UI_SCREENROW_BEFORE : KILN_UI_SCREENROW_AFTER; }
 
+struct Placed {  // one action row's place at a site: the owner's row key
+    KilnOwner owner = 0;
+    uint64_t key = 0;
+    bool operator==(const Placed&) const = default;
+};
 struct Screen {
     std::string name, feature;
     int32_t hud = -1;
@@ -60,6 +72,11 @@ struct Screen {
     uintptr_t entry = 0;  // ui/SystemMenuEntry
     ScreenValueDraw value{};
     uint32_t kinds = 0, value_places = 0, action_places = 0;
+    // per action site, its last draw: the rows in place order and kiln.ui's UI frame (0 = not known)
+    Placed placed[kSites][kMax] = {};
+    uint32_t placed_n[kSites] = {};
+    uint64_t placed_frame[kSites] = {};
+    bool placed_moved[kSites] = {};  // a row came, went or moved at the site in that draw
 };
 // Where the game keeps the screen it shows (the same reads as kiln.ui.chest's).
 struct Now {
@@ -266,8 +283,13 @@ void KILN_CALL on_site(KilnRegisters*, void* user) {
     if (!t_ring) t_ring = new (std::nothrow) Ring;  // the UI thread's, kept for the process
     Ring* ring = t_ring;
     if (!ring) return;
+    // the UI frame being drawn (kiln.ui's last finished one + 1; 0 = not known): a press's frame, and whether an action
+    // site's last draw was this frame's or the one before
+    KilnUiScreen shown{};
+    shown.size = sizeof shown;
+    const uint64_t frame = env().screen && env().screen(&shown) ? shown.frame + 1 : 0;
     for (uint32_t site = 0; site < kSites; ++site) {
-        uint32_t n = 0;
+        uint32_t n = 0, stable = 0;  // action rows [0, stable) stand where they stood in the site's last draw
         ScreenValueDraw recipe{};
         uintptr_t entry = 0;
         uint32_t index = 0;
@@ -287,6 +309,24 @@ void KILN_CALL on_site(KilnRegisters*, void* user) {
                     if (row.place == place) ring->pick[n++] = Drawn{set.owner, row};
                 }
             }
+            if (kind == KILN_UI_SCREENROW_ACTION) {
+                Placed* last = s->placed[site];
+                const uint64_t then = s->placed_frame[site];
+                const bool continued = !frame || !then || frame - then <= 1;  // not known: the places alone
+                while (continued && stable < n && stable < s->placed_n[site] &&
+                       last[stable] == Placed{ring->pick[stable].owner, ring->pick[stable].row.key})
+                    ++stable;
+                const bool moved = !(continued && stable == n && n == s->placed_n[site]);
+                // the after site's rows come after the before site's (and the game's entries between them): a row that
+                // came, went or moved there in this frame moved these too
+                const uint32_t first = site - site % 2;
+                if (site != first && s->site[first] && (!frame || s->placed_frame[first] == frame) && s->placed_moved[first])
+                    stable = 0;
+                for (uint32_t i = 0; i < n; ++i) last[i] = Placed{ring->pick[i].owner, ring->pick[i].row.key};
+                s->placed_n[site] = n;
+                s->placed_frame[site] = frame;
+                s->placed_moved[site] = moved;
+            }
         }
         for (uint32_t i = 0; i < n; ++i) {
             const KilnUiScreenRow& row = ring->pick[i].row;
@@ -303,13 +343,16 @@ void KILN_CALL on_site(KilnRegisters*, void* user) {
                 bool pressed = false;
                 if (!env().draw_screen_action || !env().draw_screen_action(entry, &label, &pressed))
                     return disable(hud, "an action row faulted while the game drew it");
-                if (pressed) {
+                // a row that just came or moved may be reading a press aimed at what stood in its place before
+                if (pressed && i >= stable)
+                    logf(KILN_LOG_DEBUG, "ui.screenrows: a press on a row that has just taken its place on the game's "
+                                         "screen %d is not counted (key %llu)",
+                         hud, static_cast<unsigned long long>(row.key));
+                if (pressed && i < stable) {
                     KilnUiScreenRowPress p{};
                     p.key = row.key;
                     p.hud = hud;
-                    KilnUiScreen screen{};
-                    screen.size = sizeof screen;
-                    if (env().screen && env().screen(&screen)) p.frame = screen.frame + 1;
+                    p.frame = frame;
                     std::lock_guard lk(g_mu);
                     auto& q = g_presses[ring->pick[i].owner];
                     if (q.size() == KILN_UI_SCREENROWS_PRESSES_MAX) q.pop_front();
@@ -379,6 +422,14 @@ KilnResult KILN_CALL set_rows(KilnOwner owner, int32_t hud, const KilnUiScreenRo
     if (!owner || !env().owner_alive || !env().owner_alive(owner)) return KILN_ERR_REVOKED;
     try {
         std::lock_guard lk(g_mu);
+        auto it = std::find_if(g_sets.begin(), g_sets.end(), [&](const Set& x) { return x.owner == owner && x.hud == hud; });
+        if (!count) {  // clearing needs no screen: rows left on a screen turned off must still go
+            if (it != g_sets.end()) {
+                g_rows.fetch_sub(static_cast<uint32_t>(it->rows.size()), std::memory_order_acq_rel);
+                g_sets.erase(it);
+            }
+            return KILN_OK;
+        }
         const Screen* s = screen_of(hud);
         if (!s || !s->ready) return KILN_ERR_UNAVAILABLE;
         for (uint32_t i = 0; i < count; ++i) {
@@ -388,20 +439,15 @@ KilnResult KILN_CALL set_rows(KilnOwner owner, int32_t hud, const KilnUiScreenRo
                 (r.tooltip_len && !(s->kinds & KILN_UI_SCREENROW_TOOLTIP)))
                 return KILN_ERR_UNAVAILABLE;
         }
-        auto it = std::find_if(g_sets.begin(), g_sets.end(), [&](const Set& x) { return x.owner == owner && x.hud == hud; });
-        uint32_t before = it == g_sets.end() ? 0 : static_cast<uint32_t>(it->rows.size());
-        if (!count) {
-            if (it != g_sets.end()) g_sets.erase(it);
-        } else {
-            if (it == g_sets.end()) it = g_sets.insert(g_sets.end(), Set{owner, hud, {}});
-            it->rows.assign(rows, rows + count);
-            // the copy is Kiln's: texts past their length are cleared (never drawn, never compared)
-            for (KilnUiScreenRow& r : it->rows) {
-                std::memset(r.label + r.label_len, 0, kText - r.label_len);
-                std::memset(r.value + r.value_len, 0, kText - r.value_len);
-                std::memset(r.next + r.next_len, 0, kText - r.next_len);
-                std::memset(r.tooltip + r.tooltip_len, 0, kText - r.tooltip_len);
-            }
+        const uint32_t before = it == g_sets.end() ? 0 : static_cast<uint32_t>(it->rows.size());
+        if (it == g_sets.end()) it = g_sets.insert(g_sets.end(), Set{owner, hud, {}});
+        it->rows.assign(rows, rows + count);
+        // the copy is Kiln's: texts past their length are cleared (never drawn, never compared)
+        for (KilnUiScreenRow& r : it->rows) {
+            std::memset(r.label + r.label_len, 0, kText - r.label_len);
+            std::memset(r.value + r.value_len, 0, kText - r.value_len);
+            std::memset(r.next + r.next_len, 0, kText - r.next_len);
+            std::memset(r.tooltip + r.tooltip_len, 0, kText - r.tooltip_len);
         }
         g_rows.fetch_add(count, std::memory_order_acq_rel);
         g_rows.fetch_sub(before, std::memory_order_acq_rel);

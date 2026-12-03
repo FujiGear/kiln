@@ -72,7 +72,9 @@ typedef struct KilnUiScreenRow {
     char tooltip[KILN_UI_SCREENROWS_TEXT];
 } KilnUiScreenRow;
 
-/* An action row pressed (the game's entry reported its activation while it drew the row). */
+/* An action row pressed (the game's entry reported its activation while it drew the row). The game knows an entry by
+ * its place among the entries, so a press counts only when the row, and the rows before it at its site, stood in the
+ * same places in the UI frame before: a press in the frame a row comes or moves is not reported. */
 typedef struct KilnUiScreenRowPress {
     uint64_t key;    /* the row's key */
     int32_t hud;     /* the screen it was on */
@@ -90,9 +92,9 @@ typedef struct KilnUiScreenRowsApi {
      * NULL, screens NULL with a capacity, or an unknown flag. */
     KilnResult(KILN_CALL* prepare)(uint32_t flags, KilnUiScreenRowsScreen* screens, uint32_t capacity, uint32_t* count);
     /* The owner's rows on the screen whose keen::HudScreenType value is `hud`, from the next frame on, in order,
-     * replacing the owner's last set there (count 0: none). kiln-core keeps its own copy. OK. REVOKED: the owner is
-     * retired. UNAVAILABLE: no such screen, it is not ready, or a row's kind, place, next value or tooltip is one the
-     * screen does not offer. BUFFER_TOO_SMALL: more than KILN_UI_SCREENROWS_ROWS_MAX rows of a kind. INVALID_ARGUMENT:
+     * replacing the owner's last set there (count 0: none, OK whatever the screen's state). kiln-core keeps its own
+     * copy. OK. REVOKED: the owner is retired. UNAVAILABLE (count > 0): no such screen, it is not ready, or a row's
+     * kind, place, next value or tooltip is one the screen does not offer. BUFFER_TOO_SMALL: more than KILN_UI_SCREENROWS_ROWS_MAX rows of a kind. INVALID_ARGUMENT:
      * rows NULL with a count, a kind or place that is none of the above, a label that is empty, too long or not UTF-8
      * (or holds a NUL), a value, next or tooltip that is too long or not UTF-8, an action row with a value or next. */
     KilnResult(KILN_CALL* set_rows)(KilnOwner owner, int32_t hud, const KilnUiScreenRow* rows, uint32_t count);

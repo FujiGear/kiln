@@ -367,11 +367,16 @@ void native_screenrows_tests() {
     reach(kValuesAfter);
     CHECK(values.size() == 6, "screenrows: the replaced set's value rows are gone\n");
     pressed = {"Go"};
+    fake::screen.frame = 40;
+    actions.clear();
+    reach(kMainAfter);  // "Go" takes the place "Kindle" had (the mod's six value rows replaced its set): not counted
+    KilnUiScreenRowPress presses[4] = {};
+    uint32_t n = 9;
+    CHECK(actions.size() == 1 && SR()->take_presses(other, presses, 4, &n) == KILN_OK && n == 0,
+          "screenrows: a press in the frame a row takes its place is not counted\n");
     fake::screen.frame = 41;
     actions.clear();
     reach(kMainAfter);
-    KilnUiScreenRowPress presses[4] = {};
-    uint32_t n = 9;
     CHECK(SR()->take_presses(mod, presses, 4, &n) == KILN_OK && n == 0, "screenrows: no press for another mod\n");
     CHECK(SR()->take_presses(other, presses, 4, &n) == KILN_OK && n == 1 && presses[0].key == 300 &&
               presses[0].hud == kFlameAltar && presses[0].frame == 42,
@@ -402,7 +407,62 @@ void native_screenrows_tests() {
     values.clear();
     reach(kValuesAfter);
     CHECK(values.empty(), "screenrows: a screen turned off draws no more\n");
-    CHECK(SR()->set_rows(other, kFlameAltar, nullptr, 0) == KILN_ERR_UNAVAILABLE &&
-              SR()->set_rows(other, kAltarUpgrade, nullptr, 0) == KILN_OK,
-          "screenrows: count 0 clears an owner's rows on a ready screen\n");
+    CHECK(SR()->set_rows(other, kFlameAltar, nullptr, 0) == KILN_OK && sr::g_rows.load() == 0 &&
+              SR()->set_rows(other, kAltarUpgrade, nullptr, 0) == KILN_OK && SR()->set_rows(other, 99, nullptr, 0) == KILN_OK,
+          "screenrows: count 0 clears an owner's rows, also on a screen turned off (nothing left to draw)\n");
+
+    // ---- presses count only for a row that stood in the same place the frame before ----
+    // The game knows an entry by its place among its parent's children and reads an activation from the place's last
+    // layout: in the frame a row comes or moves, its place may still hold a press aimed at what stood there before.
+    prime();
+    prepare();
+    const KilnOwner a = fake::owner("mod:a"), b = fake::owner("mod:b");
+    auto press_count = [&](KilnOwner o) {
+        KilnUiScreenRowPress got[8] = {};
+        uint32_t c = 0;
+        SR()->take_presses(o, got, 8, &c);
+        return c;
+    };
+    auto frame_at = [&](uint64_t f, std::initializer_list<uintptr_t> sites) {
+        fake::screen.frame = f;
+        actions.clear();
+        for (uintptr_t at : sites) reach(at);
+    };
+    set_hud(kFlameAltar);
+    auto keep = row(1, A, F, "Keep");
+    CHECK(SR()->set_rows(a, kFlameAltar, &keep, 1) == KILN_OK, "screenrows: an action row after the game's entries\n");
+    pressed = {"Keep", "New", "Ahead"};
+    frame_at(10, {kMainBefore, kMainAfter});
+    CHECK(actions.size() == 1 && press_count(a) == 0, "screenrows: a row's first frame counts no press\n");
+    frame_at(11, {kMainBefore, kMainAfter});
+    CHECK(press_count(a) == 1, "screenrows: the next frame, in the same place, the press counts\n");
+    std::vector<KilnUiScreenRow> two = {row(2, A, F, "New"), row(1, A, F, "Keep")};
+    CHECK(SR()->set_rows(a, kFlameAltar, two.data(), 2) == KILN_OK, "screenrows: a row comes before it\n");
+    frame_at(12, {kMainBefore, kMainAfter});
+    CHECK(actions.size() == 2 && actions[0].label == "New" && press_count(a) == 0,
+          "screenrows: a row that came, and the row it moved, count no press in that frame\n");
+    frame_at(13, {kMainBefore, kMainAfter});
+    CHECK(press_count(a) == 2, "screenrows: both count once they stayed a frame\n");
+    two = {row(1, A, F, "Keep"), row(2, A, F, "New")};
+    CHECK(SR()->set_rows(a, kFlameAltar, two.data(), 2) == KILN_OK, "screenrows: the rows swap places\n");
+    frame_at(14, {kMainBefore, kMainAfter});
+    CHECK(press_count(a) == 0, "screenrows: rows that swapped places count no press in that frame\n");
+    frame_at(15, {kMainBefore, kMainAfter});
+    CHECK(press_count(a) == 2, "screenrows: settled again\n");
+    auto ahead = row(7, A, B, "Ahead");
+    CHECK(SR()->set_rows(b, kFlameAltar, &ahead, 1) == KILN_OK, "screenrows: another mod's row before the game's entries\n");
+    frame_at(16, {kMainBefore, kMainAfter});
+    CHECK(press_count(b) == 0 && press_count(a) == 0,
+          "screenrows: a row that came before the entries moved the rows after them too: no press counts\n");
+    frame_at(17, {kMainBefore, kMainAfter});
+    CHECK(press_count(b) == 1 && press_count(a) == 2, "screenrows: then each press counts for its own owner\n");
+    frame_at(30, {kMainBefore, kMainAfter});
+    CHECK(press_count(b) == 0 && press_count(a) == 0,
+          "screenrows: after frames without the screen, the first frame counts no press\n");
+    frame_at(31, {kMainBefore, kMainAfter});
+    CHECK(press_count(b) == 1 && press_count(a) == 2, "screenrows: and the next one does\n");
+    fake::have_screen = false;  // kiln.ui's frame not known: the places alone decide
+    frame_at(0, {kMainBefore, kMainAfter});
+    CHECK(press_count(b) == 1 && press_count(a) == 2, "screenrows: without kiln.ui's frame, unchanged places count\n");
+    fake::have_screen = true;
 }
