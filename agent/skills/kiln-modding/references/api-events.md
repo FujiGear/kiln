@@ -109,3 +109,9 @@ dev.32.12+ `PlayerRules.NoGlider = true` keeps the glider from opening (one alre
 Both cover a joined player's own game. FallSpeed waits per player until their Kiln confirms the hook. Without a hook the
 rule is denied (`noGliderUnavailable`, `fallSpeedUnavailable`); check `RulesStatus.NoGlider` / `FallSpeed`. Not yet
 seen in a running game.
+dev.32.16+ tool tuning (server side): `PlayerRules.DigRadius`, `RakeRadius`, `OvergrowthRadius`, `DecayRadius`
+(factors 0.25..4, multiplied across sets, held by `rules.json` `maxToolRadius`; a dig's damage grows with the factor
+cubed) and `MineAnyMaterial` (tools break any material, unbreakable included; `allowMineAnyMaterial`). Guards
+`Rules.ToolRadiusAvailable` / `Rules.MineAnyMaterialAvailable` (capabilities `rules.tool_radius`, `rules.mine_any`);
+without them the rules are denied (`toolRadiusUnavailable`, `mineAnyMaterialUnavailable`). Per-group values are the
+mod's: apply a rule set to each player of the group. Not yet seen in a running game.
