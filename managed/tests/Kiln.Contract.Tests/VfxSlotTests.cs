@@ -161,6 +161,22 @@ public sealed unsafe class VfxSlotTests : FakeTableTest
     }
 
     [Fact]
+    public void The_slot_map_is_read_again_for_another_types_table()
+    {
+        // The map is kept per kiln.types type (plays ask per request): a new table must not reuse the old numbers.
+        Reflect(("Head", 200), ("Chest", 201));
+        Assert.True(VfxSlots.TryNative(Slot.Head, out var first, out _));
+        Assert.True(VfxSlots.TryNative(Slot.Head, out var again, out _));
+        Assert.Equal(200u, first);
+        Assert.Equal(200u, again);
+        Reflect(("Head", 202));
+        Assert.True(VfxSlots.TryNative(Slot.Head, out var next, out _));
+        Assert.Equal(202u, next);
+        Assert.False(VfxSlots.TryNative(Slot.Chest, out _, out var why));
+        Assert.Contains("keen::AttachmentSlot.Chest", why);
+    }
+
+    [Fact]
     public void A_missing_name_does_not_fall_back_to_the_compiled_number()
     {
         Reflect(("Root", 1));

@@ -181,6 +181,45 @@ public sealed unsafe class HudScreenMappingTests : IDisposable
     }
 
     [Fact]
+    public void The_mapping_is_read_again_for_another_types_table()
+    {
+        // The map is kept per kiln.types type (screens are mapped every UI frame): a new table must not reuse the old one.
+        var previous = Backend.Current;
+        try
+        {
+            Backend.Current = new HudReflectionBackend(previous, new FakeHudTypes(("Map", 200)));
+            Assert.True(HudScreenNames.TryFrom(200, out var first, out _));
+            Assert.True(HudScreenNames.TryFrom(200, out var again, out _));
+            Assert.Equal(HudScreen.Map, first);
+            Assert.Equal(HudScreen.Map, again);
+            Backend.Current = new HudReflectionBackend(previous, new FakeHudTypes(("Backpack", 200)));
+            Assert.True(HudScreenNames.TryFrom(200, out var next, out _));
+            Assert.Equal(HudScreen.Backpack, next);
+            Backend.Current = new HudReflectionBackend(previous, null);
+            Assert.False(HudScreenNames.TryFrom(200, out _, out var why));
+            Assert.Contains("keen::HudScreenType", why);
+        }
+        finally { Backend.Current = previous; }
+    }
+
+    [Fact]
+    public void Inventory_marks_follow_the_screen_name_not_its_old_number()
+    {
+        var previous = Backend.Current;
+        try
+        {
+            // InGame renumbered to 200, and 1 (InGame's old number) is now a screen without marks.
+            Backend.Current = new HudReflectionBackend(previous, new FakeHudTypes(("InGame", 200), ("SystemMenu", 1), ("FactoryCrafting", 3)));
+            Assert.True(UiInventoryBridge.MarkScreen(new UiNative.Screen { Size = 1, UiState = 7, HudScreen = 200 }));
+            Assert.True(UiInventoryBridge.MarkScreen(new UiNative.Screen { Size = 1, UiState = 7, HudScreen = 3 }));
+            Assert.False(UiInventoryBridge.MarkScreen(new UiNative.Screen { Size = 1, UiState = 7, HudScreen = 1 }));
+            Assert.False(UiInventoryBridge.MarkScreen(new UiNative.Screen { Size = 1, UiState = 7, HudScreen = 4 }));  // not named here
+            Assert.False(UiInventoryBridge.MarkScreen(new UiNative.Screen { Size = 1, UiState = 2, HudScreen = 200 }));  // outside play
+        }
+        finally { Backend.Current = previous; }
+    }
+
+    [Fact]
     public void A_play_screen_without_reflection_is_not_guessed_from_the_old_number()
     {
         var previous = Backend.Current;
