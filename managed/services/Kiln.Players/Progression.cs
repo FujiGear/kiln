@@ -511,7 +511,8 @@ public static unsafe class Progression
     {
         get
         {
-            if (T == null) return null;
+            // a table without the function (the contract tests' zeroed tables) reads as no status, not a crash
+            if (T == null || T->Status == null) return null;
             NativeStatus s = default;
             s.Size = (uint)sizeof(NativeStatus);
             if (T->Status(&s) != Ok) return null;

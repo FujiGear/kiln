@@ -267,7 +267,7 @@ public static unsafe partial class Knowledge
         get
         {
             var s = KnowledgeNative.Share(KnowledgeNative.T);
-            if (s == null) return null;
+            if (s == null || s->ShareStatusFn == null) return null;
             KnowledgeNative.ShareStatus st = default;
             st.Size = (uint)sizeof(KnowledgeNative.ShareStatus);
             if (s->ShareStatusFn(&st) != KnowledgeNative.Ok) return null;
