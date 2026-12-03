@@ -8,7 +8,8 @@ Built after Greeneye's MIT mods by GreeneyeDS (Greeneye0): [Quick Deposit](https
 (`src/hints.cpp`: its entries in the bar), [The Worst Map Mod](https://github.com/Greeneye0/worst-map-mod-enshrouded)
 (`src/game_hints.h`: the binding record's layout and its key and button numbers) and
 [Find](https://github.com/Greeneye0/find-enshrouded) (`src/find.cpp` and `src/ui.cpp`: the compass's place, scale and star).
-Their findings are carried into Kiln's sigdb per game build; Kiln's code is its own. See [CREDITS.md](../../../CREDITS.md).
+Their findings are carried into Kiln's sigdb per game build; Kiln's code is its own. See [CREDITS.md](../../../CREDITS.md)
+and their [MIT licence](../../../licenses/GreeneyeGameHud-LICENSE.txt), included in the release's `THIRD-PARTY-NOTICES.txt`.
 
 | Layer | Where |
 |---|---|
