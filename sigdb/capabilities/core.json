@@ -695,6 +695,26 @@
       "confidence": "checked",
       "note": "available when Kiln's overlay can show the confirmation dialog; opening is a Windows shell call. No game memory, code or hook"
     },
+    "client.clipboard": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 1,
+      "game": false,
+      "api": [
+        "Kiln.Client.CopyToClipboard",
+        "Kiln.Client.ClipboardAvailable"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:180-209",
+        "managed/services/Kiln.Client/Client.Clipboard.cs:37-59"
+      ],
+      "confidence": "checked",
+      "note": "available on a game client with a system clipboard (Windows, Proton or Wine); copying is a Windows clipboard call. No game memory, code or hook"
+    },
     "events.observe_marks": {
       "kind": "sigdb-feature",
       "sides": [

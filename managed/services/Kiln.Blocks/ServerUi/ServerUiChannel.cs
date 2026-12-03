@@ -175,7 +175,8 @@ internal static class ServerUiChannel
     private static void Register<T>(ushort id, Action<T, NetContext> handler, NetDirection direction) where T : class =>
         _channel!.Register<T>(id, static (m, w) => w.Raw(ServerUiWire.Encode(m)), static (ref NetReader r) => ServerUiWire.Decode<T>(r.Rest()), handler, direction);
 
-    /// <summary>The client rows: the renderer needs the overlay and masked text fields; the link dialog needs the overlay.</summary>
+    /// <summary>The client rows: the renderer needs the overlay and masked text fields; the link dialog needs the overlay;
+    /// the clipboard (Client.CopyToClipboard) only a game client.</summary>
     internal static void ReportClientRows()
     {
         bool client;
@@ -185,6 +186,7 @@ internal static class ServerUiChannel
         {
             ServiceCaps.Report(ServerUi.ClientCapability, CapabilityState.Unavailable, CapabilityReason.WrongSide, "a dedicated server draws no windows: it offers them (ui.server_windows)");
             ServiceCaps.Report(Client.OpenUrlCapability, CapabilityState.Unavailable, CapabilityReason.WrongSide, "a dedicated server opens no browser");
+            ServiceCaps.Report(Client.ClipboardCapability, CapabilityState.Unavailable, CapabilityReason.WrongSide, "a dedicated server has no player's clipboard");
             return;
         }
         bool overlay, masked;
@@ -200,6 +202,10 @@ internal static class ServerUiChannel
         var prompt = overlay && UrlOpener.Prompt is not null;
         ServiceCaps.Report(Client.OpenUrlCapability, prompt ? CapabilityState.Available : CapabilityState.Unavailable,
             prompt ? CapabilityReason.None : CapabilityReason.ServiceMissing, prompt ? null : "no overlay on this game to ask the player");
+        // Client.CopyToClipboard (0.2.0-dev.32.12): the system clipboard, no overlay needed
+        var clipboard = Client.ClipboardAvailable;
+        ServiceCaps.Report(Client.ClipboardCapability, clipboard ? CapabilityState.Available : CapabilityState.Unavailable,
+            clipboard ? CapabilityReason.None : CapabilityReason.ServiceMissing, clipboard ? null : "no system clipboard Kiln can write here");
     }
 
     // Kiln.Network's end of a server step's dispatch (tick thread): every message delivered so far is in; now the

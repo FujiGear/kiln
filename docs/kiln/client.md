@@ -275,6 +275,26 @@ the system browser (Windows: `ShellExecuteW` "open"; under Proton that is the ho
 - One dialog at a time, at most 4 waiting. Capability `client.open_url`. Server windows' links use the same path
   ([services/server-ui.md](services/server-ui.md)).
 
+### The clipboard (`Client.CopyToClipboard`, since 0.2.0-dev.32.12)
+`Client.CopyToClipboard(text)` (any thread, game client only) puts text on the player's system clipboard, with the same
+Windows call Kiln's own Copy buttons make (under Proton or Wine, Wine hands it on to the desktop's clipboard). A map mod's
+"copy the position" is one line:
+
+```csharp
+var copied = Client.CopyToClipboard($"X {(int)p.X}, Z {(int)p.Z}");
+if (copied == ClipboardResult.Copied) Hud.Toast("Position copied", ToastKind.Info);
+```
+
+- Only while the game window has the focus, so a mod copies in answer to the player (a key, a click, a menu entry) and
+  never fills the clipboard while the player works in another program.
+- Text: 1 to `Client.ClipboardMaxBytes` (4096) UTF-8 bytes, well-formed (no lone surrogate), no control characters but
+  tab, line feed and carriage return. A null text throws `ArgumentNullException`.
+- `ClipboardResult`: `Copied`; `Refused` (text that breaks the rules, or the game has no focus: a warn-once log line says
+  why, never the text); `Busy` (another program holds the clipboard open: try again a moment later); `Unavailable` (a
+  dedicated server, or no clipboard Kiln can write: `Client.ClipboardAvailable` is false).
+- The call opens and closes the clipboard itself on the calling thread and returns at once; it needs no window, no
+  overlay and no game memory. Reading the clipboard is not offered. Capability `client.clipboard`.
+
 ### Game input (`GameInput`, since 0.2.0-dev.31.30, mod API 0.2.28)
 The local player's game actions after the game resolved its own input (bindings, controllers, menus), read from any thread, pressed or released for one input step in an `OnSample` handler, or repeated with `Repeat`. In-core service `kiln.client.game_input` v1 (`abi/services/kiln_client_game_input.h`); it shares kiln.client's observation of the local input writer with building input. Reference: [services/client-game-input.md](services/client-game-input.md); guide: [modding/game-input.md](modding/game-input.md).
 

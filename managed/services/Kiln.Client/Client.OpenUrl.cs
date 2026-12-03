@@ -204,7 +204,7 @@ internal static class UrlOpener
 
     // ---- Windows (and Wine) ------------------------------------------------------------------------------------------
 
-    private static bool GameHasFocus()
+    internal static bool GameHasFocus()
     {
         if (!OperatingSystem.IsWindows()) return false;
         try
