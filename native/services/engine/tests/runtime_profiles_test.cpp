@@ -354,13 +354,35 @@ int main(int argc, char** argv) {
     write(scratch / "duplicate.json", valid.dump());
     check(catalog.load(scratch, image).status == KILN_ENGINE_AMBIGUOUS, "two exact profiles held, never first wins");
     fs::remove(scratch / "duplicate.json");
+    // An invalid profile of another exe (a stale or foreign file) cannot be a
+    // second match and does not hold this build; unreadable identity does.
+    auto other = valid;
+    other["image"]["sha256"] = std::string(64, 'f');
+    other.erase("resourceLayout");
+    write(scratch / "other.json", other.dump());
+    check(catalog.load(scratch, image).status == KILN_ENGINE_EXACT, "invalid profile of another exe does not hold");
+    other = valid;
+    other.erase("image");
+    write(scratch / "other.json", other.dump());
+    check(!catalog.load(scratch, image).profile, "profile without a readable identity held");
+    write(scratch / "other.json", "{");
+    check(!catalog.load(scratch, image).profile, "unparsable neighbour held");
+    fs::remove(scratch / "other.json");
     write(candidate, std::string(1024 * 1024 + 1, ' '));
     check(!catalog.load(scratch, image).profile, "oversized file held");
     write(candidate, std::string(80, '[') + "0" + std::string(80, ']'));
     check(!catalog.load(scratch, image).profile, "excessive nesting held");
     fs::remove(candidate);
-    check(!catalog.load(scratch, image).profile, "empty directory held");
-    check(!catalog.load(scratch / "absent", image).profile, "missing directory held");
+    auto plain = [&](const Selection& s, const char* what) {
+        const std::string why = s.why ? s.why : "";
+        check(!s.profile && s.status == KILN_ENGINE_UNKNOWN_BUILD && why.find("kiln/sigdb/engine/client") != std::string::npos &&
+                  why.find("repair or reinstall Kiln") != std::string::npos &&
+                  why.find(scratch.string()) == std::string::npos,
+              what);
+    };
+    plain(catalog.load(scratch, image, "kiln/sigdb/engine/client"), "empty directory held with a plain reason");
+    plain(catalog.load(scratch / "absent", image, "kiln/sigdb/engine/client"),
+          "missing directory held with a plain reason, no install path");
     std::printf("runtime profiles: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

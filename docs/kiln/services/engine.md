@@ -46,10 +46,14 @@ The loader validates schema versions 1/2, exact unsigned integers (no fractional
 identity, read/write provenance, resource and owner layouts, ECS/Scene/queue/spawn bounds, named-service contracts and
 reviewed call recipes. These are the rules of `tools/engine/generate.py` and ShroudForge's eligibility, resource-layout
 and engine-layout readers. Write profiles require explicit version-2 queue/spawn data, not legacy compiled defaults.
-Duplicate JSON keys, beta profiles, NUL-containing strings, unreadable files, malformed candidates and incomplete
-catalog scans hold the engine with a reason. Two exact matches are ambiguous, never first-match-wins. All dependent
-members stay unavailable; the rest of Kiln can continue. `engine.profile` and the other engine capability rows carry
-the reason, also written to `kiln.log`.
+Every file's identity (target, image sha256, timestamp, size) is read first; only a file that names the running exe is
+validated in full. A readable profile of another exe cannot be this exe's match, so a stale or foreign file there does
+not turn this build's engine off. Duplicate JSON keys, NUL-containing strings, unreadable or unparsable files, a file
+whose identity cannot be read, an invalid or beta profile of this exe and incomplete catalog scans hold the engine with
+a reason. Two exact matches are ambiguous, never first-match-wins. A missing or empty
+`kiln/sigdb/engine/<side>/` says so in plain words ("kiln/sigdb/engine/client is missing; repair or reinstall Kiln"),
+never with the install path. All dependent members stay unavailable; the rest of Kiln can continue. `engine.profile`
+and the other engine capability rows carry the reason, also written to `kiln.log`.
 
 Startup also checks the inexpensive static executable witnesses from `validate.py`: on-disk PE stamps, code RVAs at
 `.pdata` function starts in `.text`, the change tracker's guard bytes, registry extents in `.data`, and owner vtables in

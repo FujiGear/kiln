@@ -603,12 +603,18 @@ const char* ProfileCatalog::keep(std::string value) {
     strings_.push_back(std::move(value));
     return strings_.back().c_str();
 }
-Selection ProfileCatalog::load(const std::filesystem::path& directory, const ImageFacts& image) {
+Selection ProfileCatalog::load(const std::filesystem::path& directory, const ImageFacts& image,
+                               const std::string& label) {
     profiles_.clear();
     leaves_.clear();
     strings_.clear();
     error_.clear();
     try {
+        // A package without the data says so in plain words (never a raw OS
+        // error with the player's install path).
+        std::error_code missing;
+        if (!std::filesystem::is_directory(directory, missing))
+            throw std::runtime_error(label + " is missing; repair or reinstall Kiln");
         std::vector<std::filesystem::path> files;
         std::size_t entries = 0;
         for (const auto& entry : std::filesystem::directory_iterator(directory)) {
@@ -622,10 +628,16 @@ Selection ProfileCatalog::load(const std::filesystem::path& directory, const Ima
             if (files.size() > 256)
                 throw std::runtime_error("profile file count limit exceeded");
         }
+        if (files.empty())
+            throw std::runtime_error(label + " has no engine profiles; repair or reinstall Kiln");
         std::sort(files.begin(), files.end());
         std::size_t total = 0;
         for (const auto& file : files) {
-            error_ = "engine profile " + file.filename().string() + ": ";
+            // UTF-8 on every platform: path::string() can throw on Windows for
+            // a name outside the ANSI code page.
+            const auto name_bytes = file.filename().u8string();
+            const std::string name(name_bytes.begin(), name_bytes.end());
+            error_ = "engine profile " + name + ": ";
             constexpr std::size_t max_bytes = 1u << 20;
             if (std::filesystem::file_size(file) > max_bytes)
                 throw std::runtime_error("file exceeds 1 MiB");
@@ -642,22 +654,30 @@ Selection ProfileCatalog::load(const std::filesystem::path& directory, const Ima
                 throw std::runtime_error("catalog exceeds 16 MiB");
             const auto doc = parse(raw);
             primitives(doc);
+            // Identity first (select()'s exact fields): a profile of another exe
+            // can never be this image's match, so an old or foreign file there
+            // does not hold this build. Unreadable identity holds.
+            const auto target = doc.at("target").get<std::string>();
+            const auto& identity = doc.at("image");
+            const auto sha = identity.at("sha256").get<std::string>();
+            const auto timestamp = offset(identity, "timestamp", UINT32_MAX);
+            const auto size = offset(identity, "size", UINT32_MAX);
+            if (target != image.target || sha != image.sha256 || timestamp != image.timestamp ||
+                size != image.size_of_image)
+                continue;
             Profile p{};
             p.schema_version = static_cast<std::uint32_t>(offset(doc, "schemaVersion", 2));
             if (!p.schema_version)
                 throw std::runtime_error("unsupported profile schema");
             const auto id = doc.at("id").get<std::string>();
-            if (id.empty() || id.starts_with("beta_") || file.filename().string().starts_with("beta_"))
+            if (id.empty() || id.starts_with("beta_") || name.starts_with("beta_"))
                 throw std::runtime_error("empty or beta profile id");
-            const auto target = doc.at("target").get<std::string>();
             if (target != "enshrouded.exe" && target != "enshrouded_server.exe")
                 throw std::runtime_error("unsupported profile target");
-            const auto& identity = doc.at("image");
-            const auto sha = identity.at("sha256").get<std::string>();
             if (!hex64(sha))
                 throw std::runtime_error("invalid image sha256");
-            p.timestamp = static_cast<std::uint32_t>(offset(identity, "timestamp", UINT32_MAX));
-            p.size_of_image = static_cast<std::uint32_t>(offset(identity, "size", UINT32_MAX));
+            p.timestamp = static_cast<std::uint32_t>(timestamp);
+            p.size_of_image = static_cast<std::uint32_t>(size);
             if (p.size_of_image < 64)
                 throw std::runtime_error("image too small for PE headers");
             p.archive_format = static_cast<std::uint32_t>(offset(doc, "kfcFormat", 4));
@@ -744,7 +764,7 @@ Selection ProfileCatalog::load(const KilnApi* api, const ImageFacts& image) {
         const auto selected =
             load(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(buffer), length)) / "sigdb" /
                      "engine" / side,
-                 image);
+                 image, std::string("kiln/sigdb/engine/") + side);
         if (!selected.profile)
             return selected;
         length = 0;
