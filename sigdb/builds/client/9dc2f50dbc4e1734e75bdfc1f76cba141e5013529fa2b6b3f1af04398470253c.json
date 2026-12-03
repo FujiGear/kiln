@@ -8,9 +8,9 @@
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
-    "symbols": 1646,
-    "constants": 1587,
-    "features": 379
+    "symbols": 1650,
+    "constants": 1593,
+    "features": 382
   },
   "features": {
     "abilities.attributes": true,
@@ -180,6 +180,8 @@
     "log.write": true,
     "map.center": true,
     "map.close": true,
+    "map.fog": true,
+    "map.fog.reveal": true,
     "map.open": true,
     "map.tabs": true,
     "map.view": true,
@@ -189,6 +191,7 @@
     "markers.anchors.server": true,
     "markers.client_map": true,
     "markers.client_map_steps": true,
+    "markers.game_hidden": true,
     "markers.map_pin_color": true,
     "markers.map_tooltip_text": true,
     "markers.personal_pins": true,
@@ -799,10 +802,12 @@
     "locks/LockPaid": "0x2aabe3",
     "locks/client.LockRowCount": "0xc01e0c",
     "locks/client.UiLockCountRet": "0x2bf2b8",
+    "map/FogTexelScale": "0x1405f24",
     "markers/Clear": "0x3077c0",
     "markers/MapIconDraw": "0xd93920",
     "markers/MapName": "0xd55970",
     "markers/PlayerText": "0xd40e30",
+    "markers/ReplicateHiddenTest": "0x319760",
     "markers/TooltipTexts": "0xd35f80",
     "models/Chain2CpuAdd": "0x1211030",
     "models/Chain2DeferredAdd": "0x1210850",
@@ -2054,6 +2059,11 @@
     "locks/paid.result": "0x50",
     "locks/paid.tx": "0x1f0",
     "map/centering.scope": "0x60",
+    "map/fog.depth": "0x4",
+    "map/fog.edge_shift": "0x5",
+    "map/fog.texels": "0x18",
+    "map/fog.tile_shift": "0xa",
+    "map/fog.tiles": "0x8",
     "map/menu.tab": "0x323f0",
     "map/menu.tab_last": "0x6",
     "map/tab.character": "0x5",
@@ -2091,6 +2101,7 @@
     "markers/main.capacity_offset": "0x371fe0",
     "markers/main.count": "0x371fd8",
     "markers/pin_colors.count": "0x8",
+    "markers/replicate.no_state": "0x9",
     "markers/special.capacity_offset": "0x3ea058",
     "markers/special.count": "0x3ea050",
     "models/chain2.directMaxStepNs": "0x1f78a40",
@@ -5844,6 +5855,30 @@
         "map.open": "static",
         "map.tabs": "static",
         "map.zoom": "static"
+      }
+    },
+    "map-native": {
+      "level": "static",
+      "date": "2026-12-02",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@map/FogDiscover.head": "static",
+        "@map/FogDiscover.tile": "static",
+        "map/FogTexelScale": "static",
+        "markers/ReplicateHiddenTest": "static"
+      },
+      "constants": {
+        "map/fog.depth": "static",
+        "map/fog.edge_shift": "static",
+        "map/fog.texels": "static",
+        "map/fog.tile_shift": "static",
+        "map/fog.tiles": "static",
+        "markers/replicate.no_state": "static"
+      },
+      "features": {
+        "map.fog": "static",
+        "map.fog.reveal": "static",
+        "markers.game_hidden": "static"
       }
     },
     "map-view": {

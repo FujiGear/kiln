@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1646,
-    "constants": 1587,
-    "features": 379
+    "symbols": 1650,
+    "constants": 1593,
+    "features": 382
   },
   "features": {
     "abilities.attributes": true,
@@ -181,6 +181,8 @@
     "log.write": true,
     "map.center": true,
     "map.close": true,
+    "map.fog": true,
+    "map.fog.reveal": true,
     "map.open": true,
     "map.tabs": true,
     "map.view": true,
@@ -190,6 +192,7 @@
     "markers.anchors.server": true,
     "markers.client_map": false,
     "markers.client_map_steps": true,
+    "markers.game_hidden": true,
     "markers.map_pin_color": true,
     "markers.map_tooltip_text": true,
     "markers.personal_pins": true,
@@ -781,10 +784,12 @@
     "locks/LockPaid": "0x2a7efe",
     "locks/client.LockRowCount": "0xbf73be",
     "locks/client.UiLockCountRet": "0x2bc483",
+    "map/FogTexelScale": "0x13d6edc",
     "markers/Clear": "0x304470",
     "markers/MapIconDraw": "0xd7a4c0",
     "markers/MapName": "0xd3d350",
     "markers/PlayerText": "0xd28af0",
+    "markers/ReplicateHiddenTest": "0x316290",
     "markers/TooltipTexts": "0xd1df80",
     "models/Chain2CpuAdd": "0x11e2480",
     "models/Chain2DeferredAdd": "0x11e1ca0",
@@ -2005,6 +2010,11 @@
     "locks/paid.result": "0x58",
     "locks/paid.tx": "0x230",
     "map/centering.scope": "0x58",
+    "map/fog.depth": "0x4",
+    "map/fog.edge_shift": "0x5",
+    "map/fog.texels": "0x18",
+    "map/fog.tile_shift": "0xa",
+    "map/fog.tiles": "0x8",
     "map/menu.tab": "0x31e88",
     "map/menu.tab_last": "0x6",
     "map/tab.character": "0x5",
@@ -2039,6 +2049,7 @@
     "markers/list.capacity": "0x400",
     "markers/main.count": "0x36ea08",
     "markers/pin_colors.count": "0x8",
+    "markers/replicate.no_state": "0x9",
     "markers/special.count": "0x3e6a80",
     "models/chain2.directMaxStepNs": "0x1f78a40",
     "models/cloth.maxColliderParticles": "0x20",
@@ -5842,6 +5853,30 @@
         "map.open": "static",
         "map.tabs": "static",
         "map.zoom": "static"
+      }
+    },
+    "map-native": {
+      "level": "static",
+      "date": "2026-12-02",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@map/FogDiscover.head": "static",
+        "@map/FogDiscover.tile": "static",
+        "map/FogTexelScale": "static",
+        "markers/ReplicateHiddenTest": "static"
+      },
+      "constants": {
+        "map/fog.depth": "static",
+        "map/fog.edge_shift": "static",
+        "map/fog.texels": "static",
+        "map/fog.tile_shift": "static",
+        "map/fog.tiles": "static",
+        "markers/replicate.no_state": "static"
+      },
+      "features": {
+        "map.fog": "static",
+        "map.fog.reveal": "static",
+        "markers.game_hidden": "static"
       }
     },
     "map-view": {
