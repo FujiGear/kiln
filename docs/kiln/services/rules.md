@@ -750,7 +750,10 @@ Two more rules on the character's movement, as `PlayerRules` members, `kiln:play
   message 2, the `KILN_RULES_HOOK_FALL_SPEED` bit); until then the server holds it back for that player, who falls at the
   game's speed on both sides (no correction every step). A hosting game is both sides in one process.
 
-Both hooks go in late, as glider steering's: on the tick after the first world on which a rule set carries the rule;
+Both hooks go in late, as glider steering's: on the tick after the first world on which a rule set carries the rule
+(in a game that joined a server, on its own world's step once the server's rules carry it: since 0.2.0-dev.32.16;
+before, a joined game confirmed the fall-speed hook but never placed either, so its prediction fell at the game's
+speed and opened the glider while the server applied the rules, and the server kept putting the player back);
 until then the game's code is untouched (other loaders patch these programs' iterator calls; Kiln's sites are elsewhere
 in them). Each is one site per build, resolved on every pinned client and server build. A build without a site denies
 the rule (`EffectiveRules.Denied`: `noGliderUnavailable`, `fallSpeedUnavailable`) and `Rules.Status().NoGlider` /

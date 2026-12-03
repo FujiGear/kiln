@@ -1253,13 +1253,10 @@ void resolve_build_programs() {
          static_cast<unsigned long long>(f[2] ? f[2] - base : 0), static_cast<unsigned long long>(f[3] ? f[3] - base : 0));
 }
 
-void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
-    if (kiln_rules_steer::tick() < 0) {
-        g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
-        std::lock_guard lock(g_detail_mu);
-        g_detail = g_detail == "every hook installed" ? "off on this build: glider steering (hook failed)"
-                                                      : g_detail + ", glider steering (hook failed)";
-    }
+// NoGlider's and FallSpeed's late hooks (falls.cpp): placed on the tick after the first world on which a rule set carries
+// the rule. Run by the server world's tick, and by a joined game's client world tick (no server world steps there, and its
+// prediction needs the hooks for the rules the server sent).
+void place_falls() {
     if (const uint32_t failed = kiln_rules_falls::tick()) {
         g_hooks &= ~failed;
         const char* what = failed == KILN_RULES_HOOK_NO_GLIDER ? "no glider (hook failed)"
@@ -1268,10 +1265,27 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
         std::lock_guard lock(g_detail_mu);
         g_detail = g_detail == "every hook installed" ? std::string("off on this build: ") + what : g_detail + ", " + what;
     }
+}
+
+void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
+    if (kiln_rules_steer::tick() < 0) {
+        g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
+        std::lock_guard lock(g_detail_mu);
+        g_detail = g_detail == "every hook installed" ? "off on this build: glider steering (hook failed)"
+                                                      : g_detail + ", glider steering (hook failed)";
+    }
+    place_falls();
     kiln_rules_flight::refresh();
     kiln_rules_noclip::tick();
     resolve_build_programs();
     if (g_client_guards && t && t->step % 30 == 0) refresh_player_from_server();
+}
+
+// since 0.2.0-dev.32.16: a joined game's client world tick (a hosting game's server world tick runs on_pre instead)
+void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
+    KilnSessionInfo session{};
+    session.size = sizeof session;
+    if (g_api->session && g_api->session(&session) == KILN_OK && session.state == KILN_SESSION_REMOTE) place_falls();
 }
 
 void clear_all() {
@@ -1711,6 +1725,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
+    if (api->side() == KILN_SIDE_CLIENT) api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
     // Published even with every hook off: set/get work, status() says what is off.
     return api->register_service(owner, KilnStr{KILN_RULES_SERVICE, std::strlen(KILN_RULES_SERVICE)}, &kTable);
 }
