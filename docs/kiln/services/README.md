@@ -121,6 +121,7 @@ row above and grows its own page.
 | [taming.md](taming.md) | Kiln.Taming (since 0.2.0-dev.32): the taming framework: attempts with exact-cost steps and receipts, replay-safe requests, timeouts, refund policies, tames bound to Kiln.Pets records, and the game's own taming as mechanism (NativeTaming); every policy is the mod's. Guide: [modding/taming.md](../modding/taming.md). |
 | [skills.md](skills.md#from-the-local-players-client-unlock-unlearn-reset) | kiln.client.skill_input / `ClientSkills.Unlock`, `Unlearn`, `ResetAll` (Kiln.Skills): one skill request for the local player through the player's own input, as the game's skill screens send it; hosted worlds only (a joined client is refused with reason `session`); the server checks and pays the Runes; one request at a time, confirmed by the hosted world (since mod API 0.2.37) |
 | [worldstate.md](worldstate.md) | worldState through the Gate (`Kiln.Gate`, experimental `KILNX032`): the running server world's live values and the actions that change them, owned by the mod that asks, journaled and reverted when it goes (since 0.2.0-dev.32) |
+| [render-textures.md](render-textures.md) | `Render.CreateTexture` / kiln.render v5 `texture_*` (Kiln.Ui, client): owner-scoped GPU textures filled by captures of the presented frame (once or repeating, budgeted), CPU read-back, `RenderDraw.ImageQuad` and `WorldDraw.Image` (an image on a plane in the world); capabilities `ui.render_texture`, `ui.world_image` (since 0.2.0-dev.32.13) |
 
 ### Kiln-internal pages
 

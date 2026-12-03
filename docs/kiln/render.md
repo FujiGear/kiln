@@ -4,12 +4,13 @@ Client only. A mod subscribes to `RenderFrameEvent` and draws through it: shapes
 markers, labels, lines, boxes and rings at world positions, projected with the camera the game renders with.
 Forge: `RenderGuiEvent` (2D) and `RenderLevelStageEvent` (world). Sample: `mods/samples/RenderSample` (FPS counter,
 compass, waypoints). Since 0.2.0-dev.30.3 a mod can also outline an entity's model with the game's own highlight
-(`Ui.World.Outline`, [Outlines](#outlines-since-020-dev303)).
+(`Ui.World.Outline`, [Outlines](#outlines-since-020-dev303)). Since 0.2.0-dev.32.13 it can capture the game's picture into a
+texture of its own and draw images on planes in the world ([Render textures](#render-textures-since-020-dev3213)).
 
 | Layer | Where |
 |---|---|
 | C# | `managed/services/Kiln.Ui/Render.cs` (`RenderFrameEvent`, `RenderDraw`, `WorldDraw`, `RenderCamera`, `Render`), `RenderDispatch.cs`; outlines: `UiWorldOutline.cs` (`Ui.World`, `WorldOutline`, `OutlineOptions`) |
-| C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v4: drawing and camera, outlines appended in 0.2.0-dev.30.3, game-style text in 0.2.0-dev.32.2), registered by `kiln-ui.dll` |
+| C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v5: drawing and camera, outlines appended in 0.2.0-dev.30.3, game-style text in 0.2.0-dev.32.2, `image_quad` and render textures in 0.2.0-dev.32.13), registered by `kiln-ui.dll` |
 | Native | `native/services/ui/render.cpp`, projection `render_math.h`; outlines `outline.cpp`, `outline_core.h` |
 | Camera hook | `sigdb/symbols/client.d/render.json` (feature `render.camera`); RE: [../re/client-render.md](../re/client-render.md#the-camera) |
 | Outline hooks | `sigdb/symbols/client.d/outline.json` (feature `ui.world_outline`); RE: [../re/client-render.md](../re/client-render.md#highlight-groups-outlines) |
@@ -57,13 +58,15 @@ public sealed class Markers : Mod
 `RenderDraw` (origin top left, y down, colours `Color`): `Line`, `Rect` / `FillRect` (rounding), `Circle` / `FillCircle`,
 `Triangle` / `FillTriangle`, `Polyline` (closed or not), `FillPolygon` (convex), `Arrow(tip, angle, size)`,
 `Text(x, y, text, color, size, TextAlign, TextStyle, middle)` (`Plain`, `Shadow`, `Outline`), `MeasureText`,
-`Image(UiImage, x0, y0, x1, y1, tint)`, `ImageCentered`. Images come from `Ui.LoadImage` (a PNG file in the mod or
-bytes) and show from the frame after loading; the mod's images are freed when it unloads.
+`Image(UiImage, x0, y0, x1, y1, tint)`, `ImageCentered`, and since 0.2.0-dev.32.13 `ImageQuad(image, a, b, c, d, tint)` (any
+four corners, optionally with each corner's texture coordinates). Images come from `Ui.LoadImage` (a PNG file in the mod or
+bytes) or a render texture (`RenderTexture.Image`) and show from the frame after loading; the mod's images are freed when it unloads.
 
 `WorldDraw` (metres, x east, y up, z north): `Ready` (the camera is known), `DistanceTo`, `ToScreen(p, out pixel)`,
 `ToScreenClamped(p, margin, out pixel, out angle)` (off screen or behind: on the edge, in its direction),
 `Marker(p, color, size, MarkerShape)` (`Diamond`, `Circle`, `Square`, `Triangle`, `Cross`), `Label(p, text)`,
-`Icon(p, image, size)`, `Line(a, b)`, `Box(min, max)` / `Box(center, size)`, `Circle(center, radius)`. Points behind the
+`Icon(p, image, size)`, `Line(a, b)`, `Box(min, max)` / `Box(center, size)`, `Circle(center, radius)`, and since
+0.2.0-dev.32.13 `Image(image, center, right, up, width, height)` (an image on a plane, [Render textures](#render-textures-since-020-dev3213)). Points behind the
 camera are not drawn; lines, boxes and rings are clipped to the near plane and viewport, so visible segments still show.
 
 **Over the game's menus** (since 0.2.0-dev.31, GitHub issue #138): `e.World` submits nothing while one of the game's menus
@@ -358,3 +361,12 @@ if (r && r->header.size >= offsetof(KilnRenderApi, outline_status) + sizeof(void
 /* at unload */
 r->outline_clear(owner);
 ```
+
+## Render textures (since 0.2.0-dev.32.13)
+`Render.CreateTexture(width, height)` gives a mod a GPU picture of its own, filled by captures of the picture the game
+presents (`RenderTexture.Capture`, `CaptureEvery`; the game's view with its HUD, never Kiln's overlay) and drawn through
+`RenderTexture.Image` like any `UiImage`. `RenderDraw.ImageQuad` draws an image over four corners in pixels and
+`WorldDraw.Image` on a plane at a world position (over the game's picture, not hidden by the world). Owner-scoped, ended at
+the mod's unload and when the client world changes, with a per-frame and per-second capture budget. Check
+`Render.TexturesAvailable` (capability `ui.render_texture`) and `Render.WorldImagesAvailable` (`ui.world_image`). C:
+`kiln.render` v5 `image_quad` and `texture_*`. The whole guide: [services/render-textures.md](services/render-textures.md).

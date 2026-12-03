@@ -1,7 +1,7 @@
 # The mod API: the game UI, HUD and keys
 
 Part of the mod API guides ([api.md](api.md) is the index). Here: menus, screens, HUD, key bindings, presses as they come,
-looks and themes, item icons, values in the game's own UI, the game's inventory slots, tooltip lines, outlines. Signatures
+looks and themes, item icons, values in the game's own UI, the game's inventory slots, tooltip lines, outlines, render textures. Signatures
 are the common ones; the XML docs and the generated API reference ([docs-map.md](docs-map.md)) have the rest.
 
 ## Game UI, HUD, keys
@@ -213,3 +213,23 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   lights an entity's model with the game's highlight and returns a `WorldOutline` to dispose. `ThroughWalls` (30.5, row
   `ui.world_outline.through_walls`, `Ui.World.ThroughWallsAvailable`) adds Kiln's own box silhouette that shows through walls;
   asking while the row is off throws `KilnUnavailableException`. `docs/kiln/render.md`.
+
+## Render textures and world images (dev.32.13+)
+Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/render-textures.md`.
+- **Capture into a texture.** Check `Render.TexturesAvailable` (capability `ui.render_texture`), then
+  `var t = Render.CreateTexture(512, 512, "Portal view")` (1..4096 a side; never null: `Unavailable` or `Failed` with
+  `t.Detail` saying why). `t.Capture(RenderCaptureArea.Centered(e.Width, e.Height, 512, 512))` copies the game's presented
+  picture (its 3D view with the game's HUD and menus, never Kiln's overlay) at Kiln's next overlay frame;
+  `t.CaptureEvery(TimeSpan.FromSeconds(2))` repeats (16 ms .. 1 h) until `StopCapturing`. Both return `RenderTextureReason.None`
+  or the refusal (`OverlayOff`, `Unreadable`, `Format`, a limit). Draw `t.Image` anywhere a `UiImage` draws once
+  `t.State == RenderTextureState.Ready`. `readBack: true` plus `t.ReadPixels()` gives 8-bit sRGB RGBA bytes (HDR mapped to SDR).
+- **It is always the player's own view.** No second camera, no world-only (pre-HUD) picture, no texture on a game model or
+  material: capture when the player is where the picture should come from (a portal mod: on arrival) and keep the texture.
+- **Images on world planes.** In a `RenderFrameEvent` handler, `e.World.Image(t.Image, center, right, up, widthM, heightM, tint)`
+  draws on a plane in the world (split into cells for perspective; drawn over the game's picture, the world does not hide it;
+  left out over the game's menus like the rest of `e.World`). `e.Draw.ImageQuad(image, a, b, c, d)` draws over any four
+  screen corners. Check `Render.WorldImagesAvailable` (`ui.world_image`).
+- **Limits and lifetime.** 16 textures and 128 MiB a mod, 64 and 512 MiB in all; at most 4 captures and one 4K picture
+  of pixels per frame, thirty 1080p pictures a second. Textures are the mod's: `Dispose`, unload, and a change of client
+  world end them (`State == Ended`, `Reason` says which). `Render.TextureStats` counts every mod's.
+
