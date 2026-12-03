@@ -180,6 +180,8 @@ public sealed class DoorTests : IDisposable
         Assert.NotEqual(far, near);
         var self = kiln.Run(() => Queries.VoxelLineOfSight(a, near, SeeDoors));
         Assert.Equal((true, true), (self.Ok, self.Visible));  // the door at 6 m is the target: only the line to it counts
+        var reverse = kiln.Run(() => Queries.VoxelLineOfSight(near, a, SeeDoors));
+        Assert.Equal((true, true), (reverse.Ok, reverse.Visible)); // the viewer may also be the door
     }
 
     [Fact]
@@ -347,6 +349,171 @@ public sealed class DoorTests : IDisposable
         }
         finally { kiln.Run(() => Capabilities.Report(dependency, CapabilityState.Available)); }
         Assert.Equal(DoorOpenState.Closed, kiln.Run(() => Doors.State(door)).State);
+    }
+
+    // ---- review regressions ----
+
+    [Theory]
+    [InlineData(0.1, 5.0, true)]
+    [InlineData(-0.1, -5.0, true)]
+    [InlineData(0.1, -5.0, false)]
+    [InlineData(-0.1, 5.0, false)]
+    public void Inside_the_water_box_only_crossing_the_door_plane_hides(double startZ, double endZ, bool visible)
+    {
+        using var kiln = Started();
+        var a = kiln.Entities.Create(new WorldPosition(10, 10, startZ));
+        var b = kiln.Entities.Create(new WorldPosition(10, 10, endZ));
+        Door(kiln, OnTheLine, Closed);
+        var sight = kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors));
+        Assert.Equal((true, visible), (sight.Ok, sight.Visible));
+        var reverse = kiln.Run(() => Queries.VoxelLineOfSight(b, a, SeeDoors));
+        Assert.Equal((true, visible), (reverse.Ok, reverse.Visible));
+    }
+
+    [Fact]
+    public void A_moved_door_blocks_at_its_live_position_even_outside_its_old_grid_cell()
+    {
+        using var kiln = Started();
+        var (a, b) = Pair(kiln);
+        var door = Door(kiln, new WorldPosition(10, 10, 50), Closed);
+        Assert.True(kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Visible);
+        kiln.Entities.SetPosition(door, OnTheLine);
+        kiln.Step(); // game transforms are published once per step
+        Assert.Equal(door, kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Door?.Door);
+    }
+
+    [Fact]
+    public void A_changed_water_box_is_not_read_from_the_old_snapshot()
+    {
+        using var kiln = Started();
+        var (a, b) = Pair(kiln);
+        var door = Door(kiln, new WorldPosition(10, 10, 4), Closed);
+        Assert.True(kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Visible);
+        kiln.Entities.SetBytes(door, "BlockWater", WaterBox(kiln, new Vector3(-1, 0, -5), (2, 3, 10)));
+        kiln.Step();
+        Assert.Equal(door, kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Door?.Door);
+    }
+
+    [Fact]
+    public void A_new_door_does_not_leave_a_clear_cached_world()
+    {
+        using var kiln = Started();
+        var (a, b) = Pair(kiln);
+        Assert.True(kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Visible);
+        var door = Door(kiln, OnTheLine, Closed);
+        var pending = kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors));
+        Assert.Equal((false, "DoorIndexUnavailable", false), (pending.Ok, pending.Reason, pending.Visible));
+        kiln.Step(DoorSight.RefreshSteps);
+        Assert.Equal(door, kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Door?.Door);
+    }
+
+    [Fact]
+    public void A_new_world_session_does_not_reuse_an_equal_count_membership_snapshot()
+    {
+        using var kiln = Started();
+        var (a, b) = Pair(kiln);
+        var old = kiln.Entities.Create();
+        Assert.True(kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Visible);
+        kiln.LeaveWorld();
+        kiln.Entities.Destroy(old);
+        var door = Door(kiln, OnTheLine, Closed);
+        kiln.EnterWorld(); // same count and step, but a different server session
+        Assert.Equal(door, kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Door?.Door);
+    }
+
+    [Fact]
+    public void An_unreadable_transform_does_not_erase_an_indexed_closed_door()
+    {
+        using var kiln = Started();
+        var (a, b) = Pair(kiln);
+        var door = Door(kiln, OnTheLine, Closed);
+        Assert.False(kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Visible);
+        kiln.Entities.SetBytes(door, "CurrentTransform", new byte[1]);
+        var sight = kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors));
+        Assert.False(sight.Visible);
+    }
+
+    [Fact]
+    public void A_lost_types_capability_is_not_bypassed_by_the_cached_layout()
+    {
+        using var kiln = Started();
+        var door = Door(kiln, OnTheLine, Closed);
+        Assert.True(kiln.Run(() => Doors.State(door)).Ok);
+        kiln.Run(() => Capabilities.Report("kiln.types", CapabilityState.Unavailable, CapabilityReason.Faulted, "lost"));
+        try
+        {
+            Assert.Equal("queries.doors", Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => Doors.State(door))).Capability);
+        }
+        finally { kiln.Run(() => Capabilities.Report("kiln.types", CapabilityState.Available)); }
+    }
+
+    [Fact]
+    public void A_large_world_refuses_door_discovery_instead_of_scanning_it_three_times()
+    {
+        using var kiln = Started();
+        var (a, b) = Pair(kiln);
+        for (var i = 0; i < 100_001; i++) kiln.Entities.Create();
+        var sight = kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors));
+        Assert.Equal((false, "DoorIndexUnavailable", false), (sight.Ok, sight.Reason, sight.Visible));
+    }
+
+    [Fact]
+    public void An_invalid_rotation_is_an_unknown_shape_not_an_identity_rotation()
+    {
+        using var kiln = Started();
+        var (a, b) = Pair(kiln);
+        var door = Door(kiln, new WorldPosition(10, 10, 1), Closed);
+        var bytes = kiln.Run(() => World.ReadBytes(door, "CurrentTransform"))!;
+        var rotation = kiln.Run(() =>
+        {
+            var transform = GameTypes.Find("keen::ecs::CurrentTransform")!.Field("transform")!.Value;
+            var orientation = transform.Type.Resolved.Field("orientation")!.Value;
+            return (Offset: transform.Offset + orientation.Offset, Size: orientation.Type.Size);
+        });
+        bytes.AsSpan(rotation.Offset, rotation.Size).Clear();
+        kiln.Entities.SetBytes(door, "CurrentTransform", bytes);
+        var sight = kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors));
+        Assert.Equal((false, "DoorShapeUnknown", false), (sight.Ok, sight.Reason, sight.Visible));
+    }
+
+    [Theory]
+    [InlineData(1e12)]
+    [InlineData(1e6)]
+    public void A_huge_voxel_cell_cannot_overflow_or_expand_the_grid_without_bound(double cell)
+    {
+        using var kiln = Started(cell);
+        var (a, b) = Pair(kiln);
+        Door(kiln, OnTheLine, Closed);
+        var sight = kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors));
+        Assert.Equal((false, "DoorIndexUnavailable", false), (sight.Ok, sight.Reason, sight.Visible));
+    }
+
+    [Theory]
+    [InlineData(0.1, 5.0, true)]
+    [InlineData(0.1, -5.0, false)]
+    public void The_inside_endpoint_rule_uses_the_rotated_local_door_plane(double startX, double endX, bool visible)
+    {
+        WorldPosition origin = new(0, 0, 0);
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        var hit = DoorSight.SegmentBox(new(startX, 0, 0), new(endX, 0, 0), origin, rotation,
+            (0, 0, 0), (1, 1.5, 0.25), planeWhenInside: true);
+        Assert.Equal(visible, hit is null);
+    }
+
+    [Fact]
+    public void Wrapping_the_query_stamp_does_not_skip_a_door_as_already_tested()
+    {
+        using var kiln = Started();
+        var (a, b) = Pair(kiln);
+        var door = Door(kiln, OnTheLine, Closed);
+        var stamp = typeof(DoorSight).GetField("_stamp", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var previous = stamp.GetValue(null);
+        try
+        {
+            stamp.SetValue(null, -1); // the next unchecked increment wraps to an entry's initial stamp (zero)
+            Assert.Equal(door, kiln.Run(() => Queries.VoxelLineOfSight(a, b, SeeDoors)).Door?.Door);
+        }
+        finally { stamp.SetValue(null, previous); }
     }
 
     // ---- cost ----

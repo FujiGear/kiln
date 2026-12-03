@@ -63,7 +63,7 @@ Reasons of a refusal:
 | `ReentrantQuery`, `InvalidHit` | a ray asked from inside a ray; an answer of the game that cannot be read |
 
 `VoxelLineOfSight` adds `EntityGone` (one of the two entities has no position), and with `SeeDoors`
-`DoorStateUnknown` and `DoorShapeUnknown` ([Doors](#doors)). Its `Visible` is `false` for every refusal: read `Ok`
+`DoorStateUnknown`, `DoorShapeUnknown`, and `DoorIndexUnavailable` ([Doors](#doors)). Its `Visible` is `false` for every refusal: read `Ok`
 first. "Not known" is not "hidden".
 
 A ray whose numbers are no ray throws `ArgumentException`: a coordinate that is not finite, no length, longer than
@@ -78,7 +78,7 @@ Since 0.2.0-dev.32.12. `Doors.State(door)` reads whether one of the game's doors
 
 ```csharp
 var sight = Queries.VoxelLineOfSight(player, chest, new VoxelSightOptions { SeeDoors = true });
-if (!sight.Ok) return;                       // not known: a refusal, or a door Kiln cannot judge (sight.Door names it)
+if (!sight.Ok) return;                       // not known; Door names an individual unreadable door, not an incomplete index
 if (!sight.Visible && sight.Door is { } d) { /* hidden behind a closed door: d.Door, d.DisplayName */ }
 ```
 
@@ -109,6 +109,7 @@ with `DisplayNameSource`.
 | no door | the voxel ray's answer, as without `SeeDoors` |
 | a door Kiln cannot judge, and the voxels are clear | not `Ok`: `DoorStateUnknown` (its state is unknown) or `DoorShapeUnknown` (closed, but Kiln cannot read its shape); `Door` names it. Never `Visible` |
 | a door Kiln cannot judge, and voxels in the way | `Ok`, not `Visible`, `Obstruction` the voxel |
+| incomplete door discovery or an unplaceable door, and voxels clear | not `Ok`, `DoorIndexUnavailable`, not `Visible`, `Door` null. Ask again after the next refresh; a partial index is never treated as clear |
 
 The two entities themselves never hide each other (a door looked at does not hide itself). Doors are matched by
 position only: `Realm` is not checked for them.
@@ -116,13 +117,24 @@ position only: `Realm` is not checked for them.
 **A door's shape** is the box the game blocks water with (`BlockWater.customColliderOffset` and `customColliderSize`,
 in voxel cells, turned with the door; kiln.build's grid gives the cell size). A door without that box, or while
 kiln.build has no grid, has no shape Kiln can read: it counts only when the line passes within 3 m of its position, and
-then only as `DoorShapeUnknown` (closed) or `DoorStateUnknown`. An open door never counts, whatever its shape.
+then only as `DoorShapeUnknown` (closed) or `DoorStateUnknown`. An unreadable rotation is also an unknown shape,
+not an identity rotation. An open door never counts, whatever its shape. If either endpoint is inside a valid water
+box, the line must cross the box's middle plane, normal to its thinnest local axis: standing within the water box's
+thickness on one side of a closed door does not hide everything on that same side. This also applies to rotated hatches.
 
-**Cost.** Kiln keeps a list of the world's doors by where they stand (a 16 m grid), made when a mod first asks and
-again at most every 16 server steps; a door's state and transform are read at every question. A door placed or moved
-since the last list can be missed for up to 16 steps. Measured in the test kit on the Windows runner: 2,000 doors over
-a square kilometre, 30 m lines: about 1.2 microseconds a check (the voxel ray not included) and 5 ms to make the list.
-A 100 ms scan over hundreds of targets is a fraction of a millisecond of door checks.
+**Cost and snapshots.** Kiln discovers membership at first use and at most every 16 server steps. It admits worlds
+of at most 100,000 entities, stops after 4,096 doors, and checks a 10 ms elapsed budget between the three component
+scans and every 64 classification candidates. A native `World.Find` cannot be interrupted, so the time budget can overrun by one scan. These are Kiln work
+budgets, not game limits. Exhausting one refuses the whole index (`DoorIndexUnavailable`), never a partial clear answer.
+An entity-count change between discoveries also refuses clear sight until the next discovery. A new door replacing
+another entity without changing the count can still take up to 16 steps to enter the membership snapshot.
+
+Positions and water boxes are reindexed once per step into a 16 m grid, with at most 65,536 cell references; all queries
+in that step share that placement snapshot. A candidate's transform and state are read again on the ray, but moving a
+door to another cell or changing its box after that step's placement is first seen in the next step. An unplaceable
+door or oversized index refuses clear sight. The index follows world sessions and test-kit generations, not just step
+numbers. The Windows host regression exercises 2,000 doors and 2,000 short rays, bounding average query time below
+200 microseconds on the runner; it is not a measurement of a populated game's native entity-map scans.
 
 **Default off.** `SeeDoors` is `false` by default, so callers written before 0.2.0-dev.32.12 (a brain's sight,
 `NpcOcclusionMode.Voxels`, and mods) keep the voxels-only answer: turning it on changes their answers (a closed door

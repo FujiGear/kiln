@@ -47,7 +47,7 @@ internal static unsafe class QueriesCaps
 
     // the doors read kiln.world only, by component name, and need the toggle's field from kiln.types (DoorReads.Layout)
     private static bool DoorsOn() =>
-        Capabilities.Is(World) && Capabilities.Is(WorldEntities) && Capabilities.Is(WorldFind) && DoorReads.Layout is not null;
+        Capabilities.Is(World) && Capabilities.Is(WorldEntities) && Capabilities.Is(WorldFind) && Capabilities.Is(Types) && DoorReads.Layout is not null;
 
     // A composed row may still read on after one of its dependencies went off: check every current input too.
     private static bool OnNow(string capability) => capability == Doors ? Capabilities.Is(Doors) && DoorsOn() :

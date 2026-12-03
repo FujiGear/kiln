@@ -22,8 +22,8 @@ public sealed record VoxelRayResult(bool Ok, string? Reason, VoxelRayHit? Hit) :
 /// <see cref="Ok"/> and not visible: <see cref="Obstruction"/> is the first voxel surface in the way, or, with
 /// <see cref="VoxelSightOptions.SeeDoors"/>, <see cref="Door"/> is a closed door in the way (then <see cref="Obstruction"/>
 /// is null). Not <see cref="Ok"/>: nothing is known (<see cref="Reason"/>: a ray's reasons, <c>EntityGone</c>, or with
-/// <see cref="VoxelSightOptions.SeeDoors"/> <c>DoorStateUnknown</c> or <c>DoorShapeUnknown</c>); <see cref="Visible"/> is
-/// false then, and that does not mean "hidden".</summary>
+/// <see cref="VoxelSightOptions.SeeDoors"/> <c>DoorStateUnknown</c>, <c>DoorShapeUnknown</c>, or
+/// <c>DoorIndexUnavailable</c> for incomplete discovery); <see cref="Visible"/> is false then, and that does not mean "hidden".</summary>
 /// <param name="Ok">True when the line was read: <paramref name="Visible"/> is the answer.</param>
 /// <param name="Reason">Why nothing is known; null when <see cref="Ok"/>.</param>
 /// <param name="Visible">True when no voxel (and, with <see cref="VoxelSightOptions.SeeDoors"/>, no closed door) stands
@@ -35,7 +35,7 @@ public sealed record VoxelSightResult(bool Ok, string? Reason, bool Visible, Vox
     /// <summary>With <see cref="VoxelSightOptions.SeeDoors"/>: the door that decided the answer. A closed (or closing) door
     /// in the way (<see cref="Ok"/>, not <see cref="Visible"/>, no <see cref="Obstruction"/>), or a door on the line whose
     /// state or shape Kiln could not read while the voxels were clear (not <see cref="Ok"/>, <see cref="Reason"/>
-    /// <c>DoorStateUnknown</c> or <c>DoorShapeUnknown</c>). Null otherwise, and always without
+    /// <c>DoorStateUnknown</c> or <c>DoorShapeUnknown</c>). Null for <c>DoorIndexUnavailable</c> (no complete index), otherwise, and always without
     /// <see cref="VoxelSightOptions.SeeDoors"/>. Since 0.2.0-dev.32.12.</summary>
     public DoorStateResult? Door { get; init; }
 }
@@ -70,7 +70,8 @@ public sealed record VoxelSightOptions
     /// <summary>Also see the game's doors, gates and hatches by their state: a closed (or closing) door on the line hides
     /// the other entity, an open (or opening) one does not. Needs <c>queries.doors</c>. A closed door answers without a
     /// voxel ray (no ray budget is used); a door on the line whose state or shape Kiln cannot read gives
-    /// <c>DoorStateUnknown</c> or <c>DoorShapeUnknown</c> when the voxels are clear, never "visible"
+    /// <c>DoorStateUnknown</c> or <c>DoorShapeUnknown</c> when the voxels are clear. An incomplete discovery gives
+    /// <c>DoorIndexUnavailable</c>. None of these means "visible"
     /// (docs/kiln/services/queries.md#doors). Default false: the answer of 0.2.0-dev.32.11, voxels only, so callers written
     /// before it keep it. Set it in new code. Since 0.2.0-dev.32.12.</summary>
     public bool SeeDoors { get; init; }

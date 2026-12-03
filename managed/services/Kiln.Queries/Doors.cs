@@ -100,8 +100,9 @@ internal static class DoorReads
     {
         get
         {
-            if (_layout is { } known) return known;
             var (step, generation) = (ServiceTick.Step, ServiceTick.Generation);
+            if (_triedIn != generation) _layout = null;
+            if (_layout is { } known) return known;
             if (_triedAt == step && _triedIn == generation) return null;
             (_triedAt, _triedIn) = (step, generation);
             (_layout, _why) = Resolve();

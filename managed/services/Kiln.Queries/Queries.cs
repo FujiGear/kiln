@@ -47,7 +47,8 @@ public static unsafe partial class Queries
     /// its offset (<see cref="VoxelSightOptions"/>). An entity that is gone is <c>Ok = false</c>, <c>EntityGone</c>.
     /// With <see cref="VoxelSightOptions.SeeDoors"/>, the game's doors count too, by their state: a closed one on the line
     /// hides (<see cref="VoxelSightResult.Door"/> names it), an open one does not, and one Kiln cannot judge makes a clear
-    /// line <c>Ok = false</c> (<c>DoorStateUnknown</c>, <c>DoorShapeUnknown</c>), never visible.</summary>
+    /// line <c>Ok = false</c> (<c>DoorStateUnknown</c>, <c>DoorShapeUnknown</c>, or <c>DoorIndexUnavailable</c> when
+    /// discovery is incomplete), never visible.</summary>
     /// <exception cref="ArgumentException">An offset is not finite, or the two points are the same or more than
     /// <see cref="MaxRayLength"/> apart.</exception>
     /// <exception cref="KilnUnavailableException"><c>queries.line_of_sight</c> is off; with
@@ -83,7 +84,9 @@ public static unsafe partial class Queries
             return new VoxelSightResult(true, null, false, null) { Door = DoorReads.Result(closed.Door, closed.State, closed.Why, isDoor: true) };
         var ray = Ray(start, end, realm, QueriesCaps.LineOfSight, api);
         if (!ray.Ok) return new VoxelSightResult(false, ray.Reason, false, null);
-        if (ray.Hit != null || doors.Unknown is not { } unknown) return new VoxelSightResult(true, null, ray.Hit == null, ray.Hit);
+        if (ray.Hit != null) return new VoxelSightResult(true, null, false, ray.Hit);
+        if (doors.Incomplete) return new VoxelSightResult(false, "DoorIndexUnavailable", false, null);
+        if (doors.Unknown is not { } unknown) return new VoxelSightResult(true, null, true, null);
         var reason = unknown.State == DoorOpenState.Unknown ? "DoorStateUnknown" : "DoorShapeUnknown";
         return new VoxelSightResult(false, reason, false, null) { Door = DoorReads.Result(unknown.Door, unknown.State, unknown.Why, isDoor: true) };
     }

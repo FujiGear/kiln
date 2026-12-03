@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Doors on a line of sight (VoxelSightOptions.SeeDoors; docs/kiln/services/queries.md#doors). An index of the world's
 // doors by where they stand (a 16 m grid in x and z), rebuilt when first asked and then at most every RefreshSteps
-// steps; for one segment, the nearest closed door whose shape it crosses and the nearest door it cannot judge. A door's
-// state and transform are read live at every question; only the list of doors and their shapes are kept.
+// steps; for one segment, the nearest closed door whose shape it crosses and the nearest door it cannot judge. State
+// is read live. Positions and boxes are indexed once per step, shared by that step's callers; transforms of candidate
+// doors are checked again on the ray. An incomplete index refuses clear sight instead of silently dropping blockers.
 //
 // A door's shape is the box the game blocks water with (BlockWater.customColliderOffset/customColliderSize, in voxel
 // cells): its own program puts it at cell * (offset + size / 2) in the door's frame, half extents cell * size / 2,
 // rotated by the door's rotation, scale not applied (block_water_server, server 27054986). The cell is kiln.build's
-// grid cell (read once, per build). A door without that box has no shape Kiln can read: it counts for a line that passes
+// grid cell (read for the current step). A door without that box has no shape Kiln can read: it counts for a line that passes
 // within UnknownShapeReach of its position, and only as "cannot judge".
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -22,7 +23,11 @@ internal static class DoorSight
     /// <summary>The largest water box side, in cells, taken as a door's shape (Kiln's sanity bound, not the game's).</summary>
     internal const int MaxCells = 256;
     private const double GridMetres = 16;
-    private const double MovedMetres = 0.01;
+    // Kiln work budgets, not engine limits. A partial index must never answer clear.
+    internal const int MaxEntities = 100_000, MaxDoors = 4096, MaxReferences = 65_536;
+    private const double BuildMilliseconds = 10;
+    private static readonly List<Entry> Entries = [];
+    private static readonly List<Entry> Unplaced = [];
 
     /// <summary>Tests: the voxel cell in metres (the kit has no kiln.build); null: kiln.build's grid.</summary>
     internal static Func<double?>? CellOverride;
@@ -32,7 +37,7 @@ internal static class DoorSight
 
     /// <summary>The nearest closed door that blocks the segment, and the nearest door it cannot judge (state unknown,
     /// or closed without a shape Kiln can read).</summary>
-    internal readonly record struct Answer(Found? Closed, Found? Unknown);
+    internal readonly record struct Answer(Found? Closed, Found? Unknown, bool Incomplete = false);
 
     private sealed class Entry
     {
@@ -50,6 +55,11 @@ internal static class DoorSight
     private static ulong _builtAt;
     private static int _builtIn = -1;
     private static int _stamp;
+    private static ulong _placedAt;
+    private static int _entities;
+    private static bool _complete;
+    private static object? _backend;
+    private static ulong _session;
 
     /// <summary>How many doors the list holds (tests, measurements).</summary>
     internal static int Count { get; private set; }
@@ -61,9 +71,15 @@ internal static class DoorSight
     /// entities <paramref name="a"/> and <paramref name="b"/> (the two that look at each other). Tick thread.</summary>
     internal static Answer On(WorldPosition from, WorldPosition to, EntityId a, EntityId b, DoorLayout layout)
     {
-        Ensure(layout);
+        if (!Ensure(layout)) return new Answer(null, null, Incomplete: true);
         if (Count == 0) return default;
-        var stamp = ++_stamp;
+        var stamp = unchecked(++_stamp);
+        if (stamp == 0)
+        {
+            // Zero is a new entry's initial stamp. Clear ancient stamps before recycling the sequence.
+            foreach (var entry in Entries) entry.Stamp = 0;
+            stamp = _stamp = 1;
+        }
         Found? closed = null, unknown = null;
         int x0 = Grid(Math.Min(from.X, to.X)), x1 = Grid(Math.Max(from.X, to.X));
         int z0 = Grid(Math.Min(from.Z, to.Z)), z1 = Grid(Math.Max(from.Z, to.Z));
@@ -78,14 +94,15 @@ internal static class DoorSight
                     if (e.Id == a || e.Id == b) continue;
                     var (near, along) = Closest(from, to, e.At);
                     if (near > e.Reach) continue;
-                    // gone, or another entity under a used id: skipped until the next rebuild
-                    if (World.Transform(e.Id) is not { } t || Distance(t.Position, e.At) > MovedMetres) continue;
+                    if (!DoorReads.IsDoor(e.Id, layout)) continue;
+                    var transform = World.Transform(e.Id);
                     var (state, why) = DoorReads.ReadState(e.Id, layout);
                     if (state == DoorOpenState.Open) continue;
-                    double? hit = e.Shaped ? Crosses(from, to, t, e) : near <= UnknownShapeReach ? (double?)along : null;
+                    var shaped = e.Shaped && transform is { } live && Valid(live.Rotation);
+                    double? hit = shaped ? Crosses(from, to, transform!.Value, e) : near <= e.Reach ? (double?)along : null;
                     if (hit is not { } th) continue;
-                    var found = new Found(e.Id, state, why, th, e.Shaped);
-                    if (state == DoorOpenState.Closed && e.Shaped)
+                    var found = new Found(e.Id, state, why, th, shaped);
+                    if (state == DoorOpenState.Closed && shaped)
                     {
                         if (closed is not { } c || th < c.T) closed = found;
                     }
@@ -95,42 +112,99 @@ internal static class DoorSight
         return new Answer(closed, unknown);
     }
 
-    private static void Ensure(DoorLayout layout)
+    private static bool Ensure(DoorLayout layout)
     {
         var (step, generation) = (ServiceTick.Step, ServiceTick.Generation);
-        if (_built && generation == _builtIn && step >= _builtAt && step - _builtAt < RefreshSteps) return;
-        Build(layout);
-        (_built, _builtAt, _builtIn) = (true, step, generation);
+        var backend = TaskBackend.Current;
+        var session = backend?.WorldSession(WorldKind.Server, out _) ?? 0;
+        var entities = World.EntityCount;
+        if (!_built || generation != _builtIn || !ReferenceEquals(_backend, backend) || session != _session ||
+            step < _builtAt || step - _builtAt >= RefreshSteps)
+        {
+            // Mark an attempted rebuild too: a world over budget is not scanned again for every target.
+            (_built, _builtAt, _builtIn, _backend, _session, _entities) = (true, step, generation, backend, session, entities);
+            _complete = false;
+            Entries.Clear();
+            Count = 0;
+            if (entities < 0 || entities > MaxEntities) return false;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var seen = new HashSet<uint>();
+            foreach (var component in Parts)
+            {
+                // World.Find cannot be interrupted. The count preflight bounds admitted worlds; check the elapsed
+                // budget BETWEEN scans, and never continue a partial discovery as if it were complete.
+                var found = World.Find(component);
+                if (watch.Elapsed.TotalMilliseconds > BuildMilliseconds) return false;
+                var examined = 0;
+                foreach (var id in found)
+                {
+                    if ((examined++ & 63) == 0 && watch.Elapsed.TotalMilliseconds > BuildMilliseconds) return false;
+                    if (!seen.Add(id.Value) || !DoorReads.IsDoor(id, layout)) continue;
+                    if (Entries.Count == MaxDoors) return false;
+                    Entries.Add(new Entry { Id = id });
+                }
+            }
+            Count = Entries.Count;
+            _complete = true;
+            _placedAt = ulong.MaxValue;
+        }
+        if (!_complete || entities != _entities) return false;
+        // Positions and boxes, unlike membership, are refreshed every step. Reusing yesterday's cell after a move
+        // would miss a closed door entirely. Queries in one tick share this bounded placement pass.
+        if (_placedAt != step)
+        {
+            _placedAt = step;
+            _complete = Place(layout);
+        }
+        return _complete && Unplaced.Count == 0;
     }
 
-    private static void Build(DoorLayout layout)
+    private static bool Place(DoorLayout layout)
     {
         Cells.Clear();
-        Count = 0;
+        Unplaced.Clear();
         var cell = CellOverride is { } o ? o() : VoxelCells.Size();
-        var seen = new HashSet<uint>();
-        foreach (var component in Parts)
-            foreach (var id in World.Find(component))
+        long references = 0;
+        foreach (var e in Entries)
+        {
+            if (!DoorReads.IsDoor(e.Id, layout)) continue;
+            if (!World.TryGetPosition(e.Id, out var at))
             {
-                if (!seen.Add(id.Value) || !DoorReads.IsDoor(id, layout) || !World.TryGetPosition(id, out var at)) continue;
-                var e = new Entry { Id = id, At = at, Reach = UnknownShapeReach };
-                if (cell is { } c && c > 0 && double.IsFinite(c) && DoorReads.WaterBox(id, layout) is { } box)
-                {
-                    var (corner, size) = box;
-                    e.Shaped = true;
-                    (e.HX, e.HY, e.HZ) = (c * size[0] / 2, c * size[1] / 2, c * size[2] / 2);
-                    (e.CX, e.CY, e.CZ) = (c * corner[0] + e.HX, c * corner[1] + e.HY, c * corner[2] + e.HZ);
-                    e.Reach = Math.Sqrt(e.CX * e.CX + e.CY * e.CY + e.CZ * e.CZ) + Math.Sqrt(e.HX * e.HX + e.HY * e.HY + e.HZ * e.HZ);
-                }
-                for (var x = Grid(at.X - e.Reach); x <= Grid(at.X + e.Reach); x++)
-                    for (var z = Grid(at.Z - e.Reach); z <= Grid(at.Z + e.Reach); z++)
-                    {
-                        if (!Cells.TryGetValue((x, z), out var list)) Cells[(x, z)] = list = [];
-                        list.Add(e);
-                    }
-                Count++;
+                // A door still exists but its position is unreadable. There is no safe spatial exclusion.
+                Unplaced.Add(e);
+                continue;
             }
+            e.At = at;
+            e.Shaped = false;
+            e.Reach = UnknownShapeReach;
+            if (cell is { } c && c > 0 && double.IsFinite(c) && DoorReads.WaterBox(e.Id, layout) is { } box)
+            {
+                var (corner, size) = box;
+                e.Shaped = true;
+                (e.HX, e.HY, e.HZ) = (c * size[0] / 2, c * size[1] / 2, c * size[2] / 2);
+                (e.CX, e.CY, e.CZ) = (c * corner[0] + e.HX, c * corner[1] + e.HY, c * corner[2] + e.HZ);
+                e.Reach = Math.Sqrt(e.CX * e.CX + e.CY * e.CY + e.CZ * e.CZ) + Math.Sqrt(e.HX * e.HX + e.HY * e.HY + e.HZ * e.HZ);
+            }
+            // Use wide integers before a loop: huge/corrupt grid sizes must not overflow or allocate an enormous grid.
+            if (!double.IsFinite(e.Reach) || !GridFits(at.X - e.Reach) || !GridFits(at.X + e.Reach) ||
+                !GridFits(at.Z - e.Reach) || !GridFits(at.Z + e.Reach)) return false;
+            int x0 = Grid(at.X - e.Reach), x1 = Grid(at.X + e.Reach), z0 = Grid(at.Z - e.Reach), z1 = Grid(at.Z + e.Reach);
+            long width = (long)x1 - x0 + 1, depth = (long)z1 - z0 + 1;
+            if (width > MaxReferences || depth > MaxReferences) return false;
+            references += width * depth;
+            if (references > MaxReferences) return false;
+            for (var x = x0; x <= x1; x++)
+                for (var z = z0; z <= z1; z++)
+                {
+                    if (!Cells.TryGetValue((x, z), out var list)) Cells[(x, z)] = list = [];
+                    list.Add(e);
+                }
+        }
+        return true;
     }
+
+    private static bool GridFits(double value) => double.IsFinite(value) && value / GridMetres > int.MinValue && value / GridMetres < int.MaxValue - 1;
+
 
     private static int Grid(double metres) => (int)Math.Floor(metres / GridMetres);
 
@@ -150,13 +224,13 @@ internal static class DoorSight
     }
 
     private static double? Crosses(WorldPosition from, WorldPosition to, EntityTransform t, Entry e) =>
-        SegmentBox(from, to, t.Position, t.Rotation, (e.CX, e.CY, e.CZ), (e.HX, e.HY, e.HZ));
+        SegmentBox(from, to, t.Position, t.Rotation, (e.CX, e.CY, e.CZ), (e.HX, e.HY, e.HZ), planeWhenInside: true);
 
     /// <summary>Where along the segment (0..1) it first meets the box centred at <paramref name="center"/> in the frame
     /// of a thing at <paramref name="origin"/> turned by <paramref name="rotation"/>, with half extents
     /// <paramref name="half"/>; null when it does not. A segment that starts inside meets it at 0.</summary>
     internal static double? SegmentBox(WorldPosition from, WorldPosition to, WorldPosition origin, Quaternion rotation,
-        (double X, double Y, double Z) center, (double X, double Y, double Z) half)
+        (double X, double Y, double Z) center, (double X, double Y, double Z) half, bool planeWhenInside = false)
     {
         var q = Unit(rotation);
         // into the box's frame: the inverse rotation of (p - origin), less the box's centre
@@ -165,6 +239,18 @@ internal static class DoorSight
         double[] s = [p0.X - center.X, p0.Y - center.Y, p0.Z - center.Z];
         double[] d = [p1.X - p0.X, p1.Y - p0.Y, p1.Z - p0.Z];
         double[] h = [half.X, half.Y, half.Z];
+        if (planeWhenInside && (Inside(0) || Inside(1)))
+        {
+            // Water boxes are thick (often one voxel). A viewer on the same side of the door as the target must
+            // not be trapped inside that volume. For an endpoint inside it, require crossing its middle plane,
+            // normal to the thinnest local axis (including turned hatches). Symmetric in viewer and target.
+            var normal = h[0] <= h[1] && h[0] <= h[2] ? 0 : h[1] <= h[2] ? 1 : 2;
+            var end = s[normal] + d[normal];
+            if (s[normal] * end >= 0 || Math.Abs(d[normal]) < 1e-12) return null;
+            var t = -s[normal] / d[normal];
+            return Inside(t) ? t : null;
+        }
+        bool Inside(double t) => Enumerable.Range(0, 3).All(i => Math.Abs(s[i] + d[i] * t) <= h[i]);
         double enter = 0, leave = 1;
         for (var i = 0; i < 3; i++)
         {
@@ -182,6 +268,8 @@ internal static class DoorSight
         return enter;
     }
 
+    private static bool Valid(Quaternion q) => float.IsFinite(q.LengthSquared()) && q.LengthSquared() > 1e-12f;
+
     private static Quaternion Unit(Quaternion q)
     {
         var length = q.Length();
@@ -198,7 +286,7 @@ internal static class DoorSight
 }
 
 /// <summary>The voxel cell edge in metres, from kiln.build's grid (its <c>grid</c> member, the second of its table):
-/// read once, per build. Mirrors only the head of kiln.build's table and its grid record (kiln_build.h), as Kiln.Terrain
+/// cached only for the current step and service binding. Mirrors only the head of kiln.build's table and its grid record (kiln_build.h), as Kiln.Terrain
 /// does for its budget members, so Kiln.Queries needs no reference to Kiln.Build.</summary>
 internal static unsafe class VoxelCells
 {
@@ -224,13 +312,17 @@ internal static unsafe class VoxelCells
     }
 
     private static double _known;
+    private static ulong _at = ulong.MaxValue;
+    private static int _generation = -1;
+    private static nint _table;
 
     /// <summary>Metres per cell edge, or null while kiln.build has no grid (not loaded, or no world yet). Tick thread.</summary>
     internal static double? Size()
     {
-        if (_known > 0) return _known;
         var t = Services.Get<Table>("kiln.build", 1);
-        if (t == null || t->GetGrid == null) return null;
+        if (t == null || t->Version < 1 || t->GetGrid == null || !Capabilities.Is("kiln.build")) return null;
+        if (_at == ServiceTick.Step && _generation == ServiceTick.Generation && _table == (nint)t) return _known > 0 ? _known : null;
+        (_at, _generation, _table, _known) = (ServiceTick.Step, ServiceTick.Generation, (nint)t, 0);
         var g = new Grid { Size = (uint)sizeof(Grid) };
         if (t->GetGrid(&g) != 0 || !double.IsFinite(g.CellSize) || !(g.CellSize > 0)) return null;
         return _known = g.CellSize;
