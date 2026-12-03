@@ -252,6 +252,95 @@
       "confidence": "checked",
       "note": "installed by kiln.client (client.building_input). Optional to it: without it a mod's placement keeps the player's verdict. Since a4bfe820 the cleared bits are the four CursorFlag names from kiln.types and must equal the three bits the hosted server merges (client/verdict.merge_*), else the verdict is kept."
     },
+    "client.actionbar_hold": {
+      "kind": "core",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.client.game_input",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "client.game_input",
+          "client.actionbar_input"
+        ],
+        "layouts": [
+          "keen::ecs::ClientPlayerInput.clientOnlyPlayerInput",
+          "keen::ecs::ClientOnlyPlayerInput.actionbarSelection",
+          "keen::ecs::SelectionInput@size",
+          "keen::ecs::ClientPlayerInput@size"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "client/InputObserved",
+          "mode": "steer",
+          "at": "native/core/src/services/client.cpp:219"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the local player's ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection (2 bytes) set to the game's own zero at an open sample while a hold asks (KILN_GAME_HOLD_ACTIONBAR): the hotbar's selected slot does not change from the wheel, the slot keys or a pad",
+          "via": [
+            "client/InputObserved",
+            "client/InputSample",
+            "client/ActionbarFill",
+            "client/ActionbarSelectionRead"
+          ],
+          "constants": [
+            "client/cpi.actionbar_selection",
+            "client/cpi.actionbar_selection_value"
+          ],
+          "layouts": [
+            "keen::ecs::ClientPlayerInput.clientOnlyPlayerInput",
+            "keen::ecs::ClientOnlyPlayerInput.actionbarSelection",
+            "keen::ecs::SelectionInput@size",
+            "keen::ecs::ClientPlayerInput@size"
+          ],
+          "at": "native/core/src/services/client_game_input.cpp:283"
+        }
+      ],
+      "api": [
+        "kiln.client.game_input hold",
+        "ToolInputOptions.Hotbar",
+        "ToolInput.HotbarAvailable"
+      ],
+      "evidence": [
+        "native/core/src/services/caps.cpp:589-611",
+        "native/core/src/services/client_game_input.cpp:274-289",
+        "native/core/src/services/client_game_input.cpp:525",
+        "native/core/src/services/client_game_input.cpp:635-653",
+        "native/core/src/services/client_game_input.cpp:709-748",
+        "native/core/src/services/client_game_input_service.cpp:322-340",
+        "native/core/src/services/client_game_input_service.cpp:348-366"
+      ],
+      "confidence": "checked",
+      "note": "the offset is captured twice by sigdb client.actionbar_input (the input sample's call of its client-only fill and the action-bar update's read) and checked against the build's reflection at the first use; a mismatch turns only this row off (client.game_input stays on)"
+    },
+    "client.actionbar_input": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "client.input_observation"
+        ]
+      },
+      "api": [
+        "ToolInputOptions.Hotbar"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/client-actionbar.json:1",
+        "native/core/src/services/client_game_input_service.cpp:348-366",
+        "tools/sigport/tests/test_client_actionbar_input.py:135"
+      ],
+      "confidence": "checked",
+      "note": "read only: locates the action bar's selection input and its two captures; the write that uses it is client.actionbar_hold's"
+    },
     "client.game_input": {
       "kind": "core",
       "sides": [
@@ -280,7 +369,7 @@
           "native/core/src/services/client_game_input.h:37 kHudInGame=1 keen::HudScreenType InGame",
           "native/core/src/services/client_game_input.h:38 kRangedAimAndCharge=2 keen::ranged_weapon::State",
           "native/core/src/services/client_game_input.h:39 kWeaponBow=0 keen::ranged_weapon::WeaponType",
-          "native/core/src/services/client_game_input_service.cpp:112 an item name containing \"Bow\" counts as a bow"
+          "native/core/src/services/client_game_input_service.cpp:118 an item name containing \"Bow\" counts as a bow"
         ]
       },
       "hooks": [
@@ -292,7 +381,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:226"
+          "at": "native/core/src/services/client_game_input_service.cpp:232"
         }
       ],
       "writes": [
@@ -305,7 +394,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:487",
+          "at": "native/core/src/services/client_game_input.cpp:528",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -334,7 +423,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:510",
+          "at": "native/core/src/services/client_game_input.cpp:551",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -345,10 +434,10 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:556-580",
-        "native/core/src/services/client_game_input_service.cpp:302-316",
-        "native/core/src/services/client_game_input.cpp:274-293",
-        "native/core/src/services/client_game_input.cpp:366-385",
-        "native/core/src/services/client_game_input.cpp:475-515"
+        "native/core/src/services/client_game_input_service.cpp:308-322",
+        "native/core/src/services/client_game_input.cpp:314-333",
+        "native/core/src/services/client_game_input.cpp:406-425",
+        "native/core/src/services/client_game_input.cpp:515-556"
       ],
       "confidence": "checked",
       "note": "also reads keen::ecs::NetworkRangedWeapon through GetComponent with sigdb client/nrw.* offsets (read only) and kiln.items' item_info for the held kind"
@@ -373,7 +462,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:226"
+          "at": "native/core/src/services/client_game_input_service.cpp:232"
         },
         {
           "symbol": "client/InputObserved",
@@ -394,7 +483,7 @@
             "client/input.play",
             "client/play.held_item"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:487",
+          "at": "native/core/src/services/client_game_input.cpp:528",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -422,7 +511,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:510",
+          "at": "native/core/src/services/client_game_input.cpp:551",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -436,12 +525,12 @@
         "GameInput.Available"
       ],
       "evidence": [
-        "native/core/src/services/client_game_input_service.cpp:226",
-        "native/core/src/services/client_game_input_service.cpp:302-316",
-        "native/core/src/services/client_game_input.cpp:274-293",
-        "native/core/src/services/client_game_input.cpp:414-443",
-        "native/core/src/services/client_game_input.cpp:487",
-        "native/core/src/services/client_game_input.cpp:504-510",
+        "native/core/src/services/client_game_input_service.cpp:232",
+        "native/core/src/services/client_game_input_service.cpp:308-322",
+        "native/core/src/services/client_game_input.cpp:314-333",
+        "native/core/src/services/client_game_input.cpp:454-483",
+        "native/core/src/services/client_game_input.cpp:528",
+        "native/core/src/services/client_game_input.cpp:545-551",
         "native/core/src/services/client.cpp:219"
       ],
       "confidence": "checked",
@@ -1248,7 +1337,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:226"
+          "at": "native/core/src/services/client_game_input_service.cpp:232"
         }
       ],
       "writes": [
@@ -1261,14 +1350,14 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:487"
+          "at": "native/core/src/services/client_game_input.cpp:528"
         }
       ],
       "api": [
         "Kiln.GameInput"
       ],
       "evidence": [
-        "native/core/src/services/client_game_input_service.cpp:372-395"
+        "native/core/src/services/client_game_input_service.cpp:421-445"
       ],
       "confidence": "checked"
     },

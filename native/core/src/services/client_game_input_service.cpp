@@ -2,7 +2,7 @@
 // gate: binder localPlayer (the game client's world session, local player, input writer and game input kiln.client
 // reads and emits through the local player's own input path: the client-owned kind localPlayer,
 // schema/registry/localPlayer.json; DESIGN 8.1 G15)
-// kiln.client.game_input v1 (abi/services/kiln_client_game_input.h): the table, the live facts and the hooks. The rules
+// kiln.client.game_input v2 (abi/services/kiln_client_game_input.h): the table, the live facts and the hooks. The rules
 // are client_game_input.cpp's (host-tested); this file gives them the game:
 //  - the samples: kiln.client's observation of the local input writer (client_input.h; one link shared with building
 //    input, client/InputObserved), which hands each visit of the local player here (set_consumer);
@@ -11,7 +11,9 @@
 //    26430625, r12d on 27054636, captured per build as client/msg.step_modrm);
 //  - the gates, from kiln.ui (its screen and status) and the foreground window, at each client world Pre;
 //  - the held item's kind from kiln.items' catalog and the bow's draw from the local player's NetworkRangedWeapon in the
-//    client world (the game's GetComponent).
+//    client world (the game's GetComponent);
+//  - v2's action-bar hold: the record's actionbarSelection from sigdb client.actionbar_input (its own feature: without it
+//    only that hold is refused), checked against the build's reflection at the first use (resolve_names).
 // Both links go in at the first last, subscribe or repeat of the process (the lazy producer, client_game_input.h),
 // never at the start: a game without a mod that uses game input never has them.
 #include <atomic>
@@ -59,6 +61,8 @@ namespace gi = game_input;
 
 constexpr const char* kCap = "client.game_input";
 constexpr const char* kFeature = "client.game_input_sites";
+constexpr const char* kActionbarCap = "client.actionbar_hold";
+constexpr const char* kActionbarFeature = "client.actionbar_input";
 
 uintptr_t g_message = 0;   // client/InputMessageCopy
 uint32_t g_step_reg = 0;   // the message's step register there (client/msg.step_modrm; gi::step_register)
@@ -69,6 +73,8 @@ struct RangedLayout {
     uint32_t hash, state, type, charge, start, item, size;
 } g_rw{};
 std::atomic<bool> g_live{false};  // the hooks are in: the client Pre reads the gate facts
+// client.actionbar_input's two captures (ready_actionbar; 0: not on this build), checked at the first use
+int64_t g_actionbar_selection = 0, g_actionbar_value = 0;
 
 // ---- the game, guarded ----
 bool read(void* dst, uintptr_t src, size_t n) { return src && guard::copy(dst, src, n); }
@@ -254,9 +260,9 @@ gi::Install install_producer(gi::Layout* layout, const char** why) {
     client_input::set_consumer(&on_visit);
     g_live.store(true, std::memory_order_release);
     KLOG_I("client.game_input: hooked at the first use (input message +0x%llx; digitalInput %u, play +0x%x, held item "
-           "+0x%x, period +0x%x)",
+           "+0x%x, period +0x%x, action bar +0x%x)",
            static_cast<unsigned long long>(g_message - image().base), layout->digital, layout->play, layout->held,
-           layout->period);
+           layout->period, layout->actionbar);
     return gi::Install::Bound;
 }
 
@@ -314,12 +320,48 @@ const char* resolve_names(gi::Layout* l) {
     if (!record || l->digital + 8 > record)
         return "client.game_input_sites' digitalInput lies outside this build's keen::ecs::ClientPlayerInput";
     if (!gi::make_layout(bits, l)) return "a keen::ecs::PlayerInputType number is above 63";
+    // the action-bar hold's offset (after game input's own checks; a mismatch turns only that hold off)
+    l->actionbar = 0;
+    if (g_actionbar_selection) {
+        uint64_t base = 0, at = 0;
+        uint32_t base_size = 0, size = 0;
+        const bool found =
+            game_enum::field(t, "keen::ecs::ClientPlayerInput", "clientOnlyPlayerInput", &base, &base_size) &&
+            game_enum::field(t, "keen::ecs::ClientOnlyPlayerInput", "actionbarSelection", &at, &size);
+        const char* bad = nullptr;
+        l->actionbar = gi::actionbar_layout(g_actionbar_selection, g_actionbar_value, found ? base + at : 0,
+                                            found ? size : 0, record, &bad);
+        if (!l->actionbar) {
+            gi::actionbar_refused(bad);
+            KLOG_W("client.game_input: the action-bar hold stays off: %s (sigdb +0x%llx)", bad,
+                   static_cast<unsigned long long>(g_actionbar_selection));
+        }
+    }
     KLOG_I("client.game_input: PlayerInputType MainhandAction %u, ContextualAction %u, Block %u, Evade %u, Jump %u, "
            "RangedCombatArm %u, RangedCombatShoot %u, RangedCombatShoot_Tap %u",
            static_cast<unsigned>(bits.mainhand), static_cast<unsigned>(bits.contextual), static_cast<unsigned>(bits.block),
            static_cast<unsigned>(bits.evade), static_cast<unsigned>(bits.jump), static_cast<unsigned>(bits.ranged_arm),
            static_cast<unsigned>(bits.ranged_shoot), static_cast<unsigned>(bits.ranged_shoot_tap));
     return nullptr;
+}
+
+// The action-bar hold's sigdb part (client.actionbar_input: the selection captured from the input sample's call of its
+// fill and from the action-bar update's read, which must agree), with game input ready. Without it only the hold is off.
+void ready_actionbar() {
+    int64_t selection = 0, value = 0;
+    if (!sigdb::feature(kActionbarFeature) || !sigdb::constant("client/cpi.actionbar_selection", &selection) ||
+        !sigdb::constant("client/cpi.actionbar_selection_value", &value)) {
+        KLOG_W("client.game_input: the action-bar hold is unavailable: sigdb %s is not resolved on this game build",
+               kActionbarFeature);
+        return;  // the default reason (client_game_input.cpp)
+    }
+    if (gates::is_held(kActionbarCap)) {
+        gi::actionbar_unbound("held by the client gate until its guided client checks pass (kiln.json \"preview\" lifts it)");
+        return;
+    }
+    g_actionbar_selection = selection;
+    g_actionbar_value = value;
+    gi::actionbar_unbound(nullptr);
 }
 
 // Once, from init() on the game client: readies the lazy producer (nothing is hooked here), or leaves it unbound with
@@ -349,6 +391,7 @@ void ready_producer() {
         return;
     }
     g_get_component = reinterpret_cast<void*>(gc);
+    ready_actionbar();
     gi::set_installer(&install_producer);
     KLOG_I("client.game_input: ready on this build (input message +0x%llx); hooked at the first use",
            static_cast<unsigned long long>(g_message - image().base));
@@ -368,6 +411,12 @@ KilnResult KILN_CALL c_repeat(KilnOwner owner, uint32_t action, uint32_t interva
     return rc;
 }
 KilnResult KILN_CALL c_unsubscribe(KilnHandle handle) { return gi::unsubscribe(handle); }
+KilnResult KILN_CALL c_hold(KilnOwner owner, const KilnGameInputHold* hold, KilnHandle* out) {
+    const KilnResult rc = gi::hold(env(), owner, hold, out);
+    // the Gate (G15): a hold changes the local player's input for a mod at every sample, as a repeat does
+    if (owner) clientgate::client_gate_noted(owner, 1, "kiln.client.game_input hold", rc, 0);
+    return rc;
+}
 
 const KilnClientGameInputApi kTable = {
     {sizeof(KilnClientGameInputApi), KILN_CLIENT_GAME_INPUT_VERSION},
@@ -375,6 +424,7 @@ const KilnClientGameInputApi kTable = {
     &c_subscribe,
     &c_repeat,
     &c_unsubscribe,
+    &c_hold,
 };
 
 bool init() {

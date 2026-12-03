@@ -3,7 +3,8 @@
 // press, release), keen::Time as the game computes it, the gates' rule (menus, Kiln's UI, focus), the held item's kind
 // and the bow's draw, repeat timing, the samples (held, pressed edges, freshness, sessions), the subscribers (order,
 // gates, faults, unsubscribe from inside a callback, revoked owners), the stale press guard of the input message, the
-// lazy install and the refusals, and torn-free reads from other threads. Run by test-client-game-input.sh (asan, tsan).
+// lazy install and the refusals, the holds (v2: actions released after every subscriber, the action bar's selection input
+// zeroed; the action-bar capture's check and its row's reason), and torn-free reads from other threads. Run by test-client-game-input.sh (asan, tsan).
 #include "services/client_game_input.h"
 
 #include "../../services/rules/tests/stubs/fake_game_types.h"
@@ -47,6 +48,7 @@ gi::Layout layout() {
     l.held = 0x14f68;  // client/play.held_item
     l.step = 0xe17e9c;
     l.period = 0xe17e80;
+    l.actionbar = 0x5a4;  // client/cpi.actionbar_selection (keen::ecs::SelectionInput: isAbsolute, selection)
     gi::make_layout(kBits, &l);
     return l;
 }
@@ -63,6 +65,9 @@ struct FakeGame {
     uint64_t digital() const { uint64_t v; std::memcpy(&v, record.data() + 936, 8); return v; }
     void set_digital(uint64_t v) { std::memcpy(record.data() + 936, &v, 8); }
     void hold(uint32_t item) { std::memcpy(play.data() + 0x14f68, &item, 4); }
+    // the action bar's selection input as the game's input sample left it: {isAbsolute, selection}
+    void select(uint8_t absolute, int8_t selection) { record[0x5a4] = absolute; record[0x5a5] = static_cast<uint8_t>(selection); }
+    bool selection_zero() const { return record[0x5a4] == 0 && record[0x5a5] == 0; }
     FakeGame() {
         const uintptr_t p = reinterpret_cast<uintptr_t>(play.data());
         std::memcpy(input.data() + 0x3da8, &p, sizeof p);
@@ -599,6 +604,188 @@ void test_guard() {
     gi::unsubscribe(h);
 }
 
+// v2 holds: what a hold keeps from the game at every open sample (kiln_client_game_input.h "Holds")
+KilnGameInputHold hold_of(uint32_t flags, uint32_t release) { return {sizeof(KilnGameInputHold), flags, release, 0}; }
+
+void test_actionbar_layout() {
+    const char* why = nullptr;
+    // client 26430625: the fill's call and the writer's read both 0x5a4, its value byte 0x5a5; the reflection agrees
+    check(gi::actionbar_layout(0x5a4, 0x5a5, 0x5a4, 2, 1536, &why) == 0x5a4, "action bar: the capture equals the reflection");
+    check(gi::actionbar_layout(0x5ac, 0x5ad, 0x5ac, 2, 1544, &why) == 0x5ac, "action bar: 27054636 and later (0x5ac)");
+    struct Case { const char* text; int64_t sel, val; uint64_t refl; uint32_t size, record; const char* has; };
+    const Case cases[] = {
+        {"no capture", 0, 1, 0x5a4, 2, 1536, "client.actionbar_input"},
+        {"a capture outside any record", 0x10000, 0x10001, 0x10000, 2, 1536, "client.actionbar_input"},
+        {"the value byte is not the next one", 0x5a4, 0x5a6, 0x5a4, 2, 1536, "value"},
+        {"no reflected field", 0x5a4, 0x5a5, 0, 2, 1536, "actionbarSelection"},
+        {"the reflection elsewhere", 0x5a4, 0x5a5, 0x5ac, 2, 1536, "actionbarSelection"},
+        {"a SelectionInput that is not 2 bytes", 0x5a4, 0x5a5, 0x5a4, 4, 1536, "SelectionInput"},
+        {"past the reflected record", 0x5a4, 0x5a5, 0x5a4, 2, 0x5a5, "ClientPlayerInput"},
+        {"no reflected record", 0x5a4, 0x5a5, 0x5a4, 2, 0, "ClientPlayerInput"},
+    };
+    for (const Case& c : cases) {
+        why = nullptr;
+        const uint32_t got = gi::actionbar_layout(c.sel, c.val, c.refl, c.size, c.record, &why);
+        check(got == 0 && why && std::string(why).find(c.has) != std::string::npos,
+              (std::string("action bar refused: ") + c.text).c_str(), why ? why : "(no reason)");
+    }
+}
+
+void test_hold_refusals() {
+    fresh();
+    KilnHandle h = 9;
+    KilnGameInputHold ok = hold_of(0, A(P));
+    check(gi::hold({false, true, 3, nullptr}, kOwner, &ok, &h) == KILN_ERR_UNAVAILABLE && h == 0, "hold: a dedicated server");
+    check(gi::hold(client(), kOwner, &ok, &h) == KILN_ERR_UNAVAILABLE, "hold: no installer (an unresolved build)");
+    gi::set_installer(&installer);
+    KilnGameInputHold shortish = ok;
+    shortish.size = sizeof shortish - 4;
+    KilnGameInputHold flag = hold_of(2, 0), action = hold_of(0, 1u << KILN_GAME_ACTION_COUNT), reserved = ok, none = hold_of(0, 0);
+    reserved.reserved = 1;
+    check(gi::hold(client(), kOwner, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT &&
+              gi::hold(client(), kOwner, &ok, nullptr) == KILN_ERR_INVALID_ARGUMENT,
+          "hold: a null hold or out");
+    check(gi::hold(client(), kOwner, &shortish, &h) == KILN_ERR_INVALID_ARGUMENT, "hold: a short struct");
+    check(gi::hold(client(), kOwner, &flag, &h) == KILN_ERR_INVALID_ARGUMENT, "hold: an unknown flag");
+    check(gi::hold(client(), kOwner, &action, &h) == KILN_ERR_INVALID_ARGUMENT, "hold: an unknown action");
+    check(gi::hold(client(), kOwner, &reserved, &h) == KILN_ERR_INVALID_ARGUMENT, "hold: reserved not 0");
+    check(gi::hold(client(), kOwner, &none, &h) == KILN_ERR_INVALID_ARGUMENT, "hold: nothing to hold");
+    check(gi::hold(client(), 0, &ok, &h) == KILN_ERR_INVALID_ARGUMENT, "hold: owner 0");
+    g_revoked = true;
+    check(gi::hold(client(), kOwner, &ok, &h) == KILN_ERR_REVOKED, "hold: a revoked owner");
+    g_revoked = false;
+    check(g_installs == 0, "no hold refusal installs the hooks");
+
+    // the action bar: its own reason until the service readies its sigdb part (S5: only this hold is refused)
+    const char* why = nullptr;
+    check(!gi::actionbar_usable(&why) && why && std::string(why).find("client.actionbar_input") != std::string::npos,
+          "action bar: not ready by default (no sigdb client.actionbar_input)", why ? why : "");
+    KilnGameInputHold bar = hold_of(KILN_GAME_HOLD_ACTIONBAR, 0);
+    check(gi::hold(client(), kOwner, &bar, &h) == KILN_ERR_UNAVAILABLE && h == 0 && g_installs == 0,
+          "hold: the action bar on a build without it is unavailable (nothing installed)");
+    check(gi::hold(client(), kOwner, &ok, &h) == KILN_OK && h && g_installs == 1,
+          "hold: releasing actions needs only game input (installs at the first use)");
+    gi::unsubscribe(h);
+
+    fresh();
+    gi::actionbar_unbound("held in a test");
+    gi::set_installer(&installer);
+    check(!gi::actionbar_usable(&why) && why && std::string(why) == "held in a test", "action bar: the service's reason");
+    uint64_t gen = gi::generation();
+    gi::actionbar_unbound(nullptr);
+    check(gi::actionbar_usable(&why) && gi::generation() != gen, "action bar: ready before the first use (rows rebuilt)");
+    gen = gi::generation();
+    gi::actionbar_refused("refused in a test");
+    check(!gi::actionbar_usable(&why) && why && std::string(why) == "refused in a test" && gi::generation() != gen,
+          "action bar: a refusal reaches the row");
+    gi::reset_for_tests();
+    check(!gi::actionbar_usable(&why) && why && std::string(why).find("client.input_observation") != std::string::npos,
+          "action bar: game input's own reason first", why ? why : "");
+}
+
+std::atomic<uint32_t> g_install_actionbar{0x5a4};
+gi::Install installer_actionbar(gi::Layout* l, const char** why) {
+    const gi::Install r = installer(l, why);
+    l->actionbar = g_install_actionbar.load();
+    if (!l->actionbar) gi::actionbar_refused("the capture is not this build's reflection (a test)");
+    return r;
+}
+
+void test_actionbar_install_check() {
+    fresh();
+    gi::actionbar_unbound(nullptr);
+    gi::set_installer(&installer_actionbar);
+    g_install_actionbar = 0;
+    KilnHandle h = 0;
+    KilnGameInputHold bar = hold_of(KILN_GAME_HOLD_ACTIONBAR, 0);
+    check(gi::hold(client(), kOwner, &bar, &h) == KILN_ERR_UNAVAILABLE && h == 0 && g_installs == 1,
+          "the first use's reflection check refuses the action-bar hold");
+    const char* why = nullptr;
+    bool installed = false;
+    check(gi::usable(nullptr, &installed) && installed, "game input itself stays on (S5: only the hold is off)");
+    check(!gi::actionbar_usable(&why) && why && std::string(why).find("reflection") != std::string::npos,
+          "the row says why", why ? why : "");
+    KilnGameInputHold rel = hold_of(0, A(S));
+    check(gi::hold(client(), kOwner, &rel, &h) == KILN_OK && h, "a release hold still goes in");
+    g_install_actionbar = 0x5a4;
+}
+
+void test_holds() {
+    bound();
+    gi::actionbar_unbound(nullptr);
+    KilnHandle bar = 0, rel = 0, sub = 0;
+    KilnGameInputHold hb = hold_of(KILN_GAME_HOLD_ACTIONBAR, 0);
+    check(gi::hold(client(), kOwner, &hb, &bar) == KILN_OK && bar, "hold: the action bar");
+    // the wheel's relative step, a slot key's absolute slot: zeroed at the sample whatever the binding
+    g_game->select(0, 1);
+    g_game->set_digital(B(53));
+    g_writes = 0;
+    visit();
+    check(g_game->selection_zero() && gi::stats().actionbar == 1, "a relative step (the wheel) is zeroed");
+    check(g_game->digital() == B(53) && g_writes == 1, "the action word is untouched (one write: the selection)");
+    g_game->select(1, 3);
+    visit();
+    check(g_game->selection_zero() && gi::stats().actionbar == 2, "an absolute slot (a slot key) is zeroed");
+    g_writes = 0;
+    visit();
+    check(g_game->selection_zero() && g_writes == 0 && gi::stats().actionbar == 2, "no selection input: nothing written");
+    KilnGameInputSample s{};
+    s.size = sizeof s;
+    gi::last(client(), &s, nullptr);
+    check(s.held == 0 && s.digital == B(53), "the sample is the game's (a hold changes no reading)");
+
+    gi::publish_gate({true, true, 22, false, true});  // a chest: the game's own screen
+    g_game->select(0, -1);
+    visit();
+    check(!g_game->selection_zero(), "a closed gate holds nothing (the game's menus keep their wheel)");
+    gi::publish_gate(kOpen);
+    g_write_fault = true;
+    const uint64_t faults = gi::stats().faults;
+    visit();
+    g_write_fault = false;
+    check(gi::stats().faults == faults + 1 && gi::stats().actionbar == 2, "a faulted write counts a fault");
+
+    // releases: after every subscriber and repeat, so a hold wins over a press (the bow is not drawn, no swing)
+    Seen a;
+    a.press = A(P) | A(JU);
+    gi::subscribe(client(), kOther, &on_sample, &a, &sub);
+    KilnGameInputHold hr = hold_of(0, A(P) | A(S));
+    check(gi::hold(client(), kOwner, &hr, &rel) == KILN_OK && rel, "hold: the primary and secondary attacks");
+    g_game->select(0, 0);
+    g_game->set_digital(B(0) | B(2) | B(50) | B(53));  // a held primary, the bow armed, sprint
+    visit();
+    check(g_game->digital() == (B(32) | B(53)), "the attacks released after a subscriber pressed one; jump and sprint pass",
+          hex(g_game->digital()));
+    check(!a.samples.empty() && a.samples.back().held == (A(P) | A(S)), "subscribers still see what the player holds");
+    KilnHandle rep = 0;
+    gi::repeat(client(), kOther, S, 50, nullptr, nullptr, &rep);
+    g_game->set_digital(B(50));
+    visit();
+    check((g_game->digital() & B(50)) == 0, "a repeat's press loses to the hold too", hex(g_game->digital()));
+    gi::unsubscribe(rep);
+    gi::unsubscribe(sub);
+
+    // ends: unsubscribe, the owner revoked; holds count toward the 64
+    check(gi::unsubscribe(bar) == KILN_OK && gi::unsubscribe(bar) == KILN_ERR_NOT_FOUND, "unsubscribe ends a hold once");
+    g_game->select(0, 1);
+    visit();
+    check(!g_game->selection_zero(), "an ended hold holds nothing");
+    g_game->set_digital(B(0));
+    visit();
+    check(g_game->digital() == 0, "the release hold still holds");
+    gi::owner_gone(kOwner);
+    g_game->set_digital(B(0));
+    visit();
+    check(g_game->digital() == B(0) && gi::subscriptions_for_tests() == 0, "a revoked owner's holds end");
+    KilnHandle hs[gi::kMaxSubscriptions] = {};
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < gi::kMaxSubscriptions; ++i) n += gi::hold(client(), kOwner, &hr, &hs[i]) == KILN_OK;
+    KilnHandle extra = 0;
+    check(n == gi::kMaxSubscriptions && gi::hold(client(), kOwner, &hr, &extra) == KILN_ERR_BUFFER_TOO_SMALL,
+          "holds count toward the 64 subscriptions");
+    gi::owner_gone(kOwner);
+}
+
 void test_threads() {
     bound();
     std::atomic<bool> stop{false};
@@ -714,6 +901,10 @@ int main() {
     test_subscribers();
     test_repeat_through_samples();
     test_guard();
+    test_actionbar_layout();
+    test_hold_refusals();
+    test_actionbar_install_check();
+    test_holds();
     test_step_register();
     test_threads();
     std::printf("%d passed, %d failed\n", passed, failed);
