@@ -389,6 +389,43 @@ fingerprint in both passes.
   automatically to the hand-ported RVAs, with patterns that resolve on both builds.
 - A port takes 10-15 s for the server and ~25 s server → client.
 
+## Watching Steam for new builds (`tools/steam-watch`)
+A port can only start when the new exe is on disk. `tools/steam-watch/steam_watch.py` (Python 3, standard library only)
+asks Steam every 2.5 minutes, through a systemd `--user` timer, for the public branch build ids of the dedicated server
+(app 2278520) and the game client (app 1203620). It logs in anonymously (Kiln has no Steam account) with a private
+HOME, `sfi/out/steamhome`, and never reads or writes the owner's Steam folders. Paths here are relative to
+`/mnt/Dongus/kiln-wave` (`--root`).
+
+- **New build:** one tab-separated line goes to the append-only `inbox/game-builds.log`, and KilnBot posts in #claude
+  with no pings. A line holds the time, the event, the side, the build and a text. Events: `new-build`, `fetched`,
+  `fetch-held`, `fetch-failed`, `watch-failing` and `watch-ok`. Sessions can watch the file with `tail -F`.
+- **New server build:** the watcher downloads it anonymously into `sfi/out/steam/server-<build>`, through
+  `server-<build>.partial`. It copies `enshrouded_server.exe` and `steam_api64.dll` read-only into
+  `sfi/out/binaries/server-<build>`, with a `SOURCE.txt` that holds the sha256 of each. Nothing runs them. It
+  downloads only when there is room for Steam's install size plus a 5 GiB reserve; otherwise it says why once
+  (`fetch-held`) and tries again on the next poll. After 3 failed tries it reports `fetch-failed`. Then
+  `steam_watch.py poll --retry-fetch` starts again.
+- **New client build:** alert only. Steam gives the client only to an owner, so its exe comes from the owner's PC copy.
+- **Fail closed:** output that cannot be read changes nothing. After 3 unreadable polls in a row the watcher reports it
+  once (`watch-failing`), and again when it can read the build ids (`watch-ok`). On the first poll a build that already
+  has a `sfi/out/binaries/<side>-<build>` folder is taken as known, without an alert.
+- **State:** the watcher keeps its files in `sfi/out/steam-watch/`. `state.json` is written atomically, and posts that
+  failed are retried for about an hour. `watch.log` rotates at 512 KB (one old copy). The folder also keeps the last 5
+  `fetch-server-*.log` files, the last poll's `last-appinfo.txt` and a `lock`. Any other steamcmd run with this HOME
+  should hold the lock (`flock sfi/out/steam-watch/lock steamcmd ...`). The KilnBot token is read when the watcher
+  runs, from `~/.config/kilnbot/kilnbot.env` (`KILNBOT_TOKEN`), and is never logged.
+
+```sh
+python3 tools/steam-watch/steam_watch.py poll --dry-run            # ask Steam, print what it would do; writes nothing
+python3 tools/steam-watch/steam_watch.py poll --fixture F --root /tmp/x   # recorded app info; no download, posts to a file
+python3 tools/steam-watch/steam_watch.py status
+python3 tools/steam-watch/steam_watch.py install                   # copies the script and the units; does not enable
+systemctl --user daemon-reload && systemctl --user enable --now kiln-steam-watch.timer
+python3 -m unittest discover -s tools/steam-watch                  # offline: recorded app info, fake steamcmd and poster
+```
+The timer runs while the user's systemd instance runs, that is while the owner is logged in, unless lingering is on
+(`loginctl enable-linger`). A poll that is still downloading delays the next one, and two polls never run at once.
+
 ## kilnctl integration
 ### Exe cache
 A port needs the old exe after SteamCMD has replaced it. kilnctl keeps a copy of every exe with a verified record in
