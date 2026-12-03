@@ -1,4 +1,22 @@
 {
+  "buildFeatures": {
+    "title": "版本与功能",
+    "verified": "已验证",
+    "unverified": "未验证",
+    "holds": "已验证（部分功能受限）",
+    "unknown": "版本状态未知",
+    "pending": "{count} 项等待会话",
+    "missing": "功能状态不可用。使用 Kiln 启动后可查看本次运行的功能。",
+    "missingRun": "功能状态不可用。Kiln 未报告本次运行的功能。",
+    "safeIdle": "挂钩已关闭：{reason}",
+    "details": "功能与原因",
+    "scope": "这些是运行时能力，包括客户端/服务器端和会话要求，而不仅是版本兼容性。原因按 Kiln 报告的原文显示。",
+    "noReason": "Kiln 未提供说明（原因：{reason}）。",
+    "off": {
+      "one": "{count} 项功能已关闭",
+      "other": "{count} 项功能已关闭"
+    }
+  },
   "language": {
     "name": "简体中文"
   },

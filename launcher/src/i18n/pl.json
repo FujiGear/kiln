@@ -1,4 +1,22 @@
 {
+  "buildFeatures": {
+    "title": "Wersja i funkcje",
+    "verified": "Zweryfikowana",
+    "unverified": "Niezweryfikowana",
+    "holds": "Zweryfikowana z ograniczeniami",
+    "unknown": "Stan wersji nieznany",
+    "pending": "Oczekujące na sesję: {count}",
+    "missing": "Stan funkcji jest niedostępny. Uruchom z Kiln, aby zobaczyć funkcje tego uruchomienia.",
+    "missingRun": "Stan funkcji jest niedostępny. Kiln nie zgłosił funkcji tego uruchomienia.",
+    "safeIdle": "Hooki są wyłączone: {reason}",
+    "details": "Funkcje i przyczyny",
+    "scope": "To możliwości w czasie działania, obejmujące wymagania strony i sesji, a nie tylko zgodność wersji. Przyczyny są wyświetlane tak, jak zgłasza je Kiln.",
+    "noReason": "Kiln nie podał wyjaśnienia (przyczyna: {reason}).",
+    "off": {
+      "one": "{count} funkcja wyłączona",
+      "other": "Wyłączone funkcje: {count}"
+    }
+  },
   "language": {
     "name": "Polski"
   },

@@ -1,4 +1,22 @@
 {
+  "buildFeatures": {
+    "title": "Build e recursos",
+    "verified": "Verificada",
+    "unverified": "Não verificada",
+    "holds": "Verificada com restrições",
+    "unknown": "Estado da build desconhecido",
+    "pending": "{count} aguardando a sessão",
+    "missing": "O estado dos recursos não está disponível. Inicie com Kiln para ver os recursos desta execução.",
+    "missingRun": "O estado dos recursos não está disponível. O Kiln não informou os recursos desta execução.",
+    "safeIdle": "Os hooks estão desativados: {reason}",
+    "details": "Recursos e motivos",
+    "scope": "São capacidades em execução, incluindo requisitos de lado e sessão, não apenas a compatibilidade da build. Os motivos são exibidos como o Kiln os informa.",
+    "noReason": "O Kiln não forneceu explicação (motivo: {reason}).",
+    "off": {
+      "one": "{count} recurso desativado",
+      "other": "{count} recursos desativados"
+    }
+  },
   "language": {
     "name": "Português (Brasil)"
   },

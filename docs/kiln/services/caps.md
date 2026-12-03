@@ -15,6 +15,16 @@ a reason text and a source. The core fills it; services, plugins and Kiln's mana
 | File | `kiln/state/capabilities.json`, `schema/state-capabilities.schema.json`, example `schema/examples/state-capabilities.json` |
 | Tests | `native/core/tests/test-caps.sh` (host, no game), `test-caps-lab.sh <lab> [--with-mods] [--safe-idle]` (lab); `managed/tests/Kiln.Api.Tests/CapabilitiesTests.cs`, `Kiln.Host.Tests/CapabilityResolverTests.cs` |
 
+## Launcher display (since 0.2.0-dev.32.14)
+
+The launcher's Play page and dedicated server overview show the current build's verification state and runtime
+capabilities from `boot.json` and `capabilities.json`. The off count includes every unavailable row (including service,
+configuration and wrong-side rows); pending session rows are counted separately. A verified build with off rows is
+labelled **Verified with holds**. This is a summary of runtime availability, not a change to its build record.
+Expand the count for readable feature names, exact IDs and the runtime's `reasonText`. Unknown future row states count
+as off. Empty reasons show a translated fallback with the reason code. Missing or unpaired snapshots mean an unknown
+count, never zero. Readers are bounded to 4 MiB and reject duplicate names. No core behaviour or schema changed.
+
 ## C#
 ```csharp
 if (!Capabilities.Is("items.fuel")) { Log.Warn(Capabilities.Why("items.fuel")); return; }

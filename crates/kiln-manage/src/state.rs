@@ -610,6 +610,57 @@ pub fn read_boot(game_dir: &Path) -> Result<Option<BootJson>> {
     read_json(&game_dir.join(crate::paths::game::BOOT_JSON))
 }
 
+/// A capability row reported by the running core (since 0.2.0-dev.32.14).
+/// Keep state/reason open strings: a newer core's unknown state is not available.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilityRow {
+    pub name: String,
+    pub state: String,
+    pub reason: String,
+    pub reason_text: String,
+    pub source: String,
+}
+
+/// `kiln/state/capabilities.json`, format 1 (since 0.2.0-dev.32.14).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilitiesJson {
+    pub format: u32,
+    pub kiln: String,
+    pub pid: u32,
+    pub written: String,
+    pub side: RunSide,
+    pub exe: ExeInfo,
+    pub hooks: bool,
+    #[serde(default)]
+    pub safe_idle: Option<String>,
+    pub generation: u64,
+    pub capabilities: Vec<CapabilityRow>,
+}
+
+/// Read-only launcher snapshot, paired to a boot that the caller has checked is current.
+/// Missing, malformed, future-format or another run's files mean unknown, never zero holds.
+/// Bound the read: a plugin can register rows, so this is not a trusted-size input.
+pub fn read_capabilities_for(game_dir: &Path, boot: &BootJson) -> Option<CapabilitiesJson> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    const LIMIT: u64 = 4 * 1024 * 1024;
+    std::fs::File::open(game_dir.join("kiln/state/capabilities.json")).ok()?.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > LIMIT { return None; }
+    let c: CapabilitiesJson = serde_json::from_slice(&bytes).ok()?;
+    let exe = boot.exe.as_ref()?;
+    let sha = exe.sha256.as_deref().filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    if boot.format != 1 || c.format != 1 || c.generation == 0 || c.pid == 0 || c.pid != boot.pid || c.side != boot.side
+        || c.kiln != boot.kiln || !c.exe.sha256.as_deref()?.eq_ignore_ascii_case(sha) || c.exe.verified != exe.verified
+        || crate::util::parse_rfc3339(&c.written)? < crate::util::parse_rfc3339(&boot.written)? {
+        return None;
+    }
+    let mut names = std::collections::HashSet::new();
+    if c.capabilities.iter().any(|r| r.name.is_empty() || !names.insert(&r.name)) { return None; }
+    Some(c)
+}
+
 pub fn read_mods(game_dir: &Path) -> Result<Option<ModsJson>> {
     read_json(&game_dir.join(crate::paths::game::MODS_JSON))
 }
