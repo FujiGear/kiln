@@ -94,6 +94,7 @@ internal static class ServiceNames
         "kiln.screen",
         "kiln.settings",
         "kiln.skills",
+        "kiln.skills.canvas",
         "kiln.skills.client",
         "kiln.spawn",
         "kiln.stationmenus",
@@ -130,6 +131,7 @@ internal static class ServiceNames
         "kiln.vfx",
         "kiln.window_clock",
         "kiln.world",
+        "kiln.world.area",
         "kiln.world.budget",
         "kiln.worldtables",
     ];

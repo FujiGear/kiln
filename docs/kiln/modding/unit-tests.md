@@ -857,6 +857,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.screen | unavailable | `kiln.screen` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.settings | unavailable | `kiln.settings` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.skills | unavailable | `kiln.skills` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.skills.canvas | unavailable | `kiln.skills.canvas` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.stationmenus | unavailable | `kiln.stationmenus` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.steamguard | unavailable | `kiln.steamguard` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.surfaces | unavailable | `kiln.surfaces` | no fake: the service finds no native table, so its own Available is false and its row says offline |
@@ -876,6 +877,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.ui.tick | unavailable | `kiln.ui.tick` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.widgets | unavailable | `kiln.ui.widgets` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.vfx | unavailable | `kiln.vfx` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.world.area | unavailable | `kiln.world.area` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.world.budget | unavailable | `kiln.world.budget` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 <!-- coverage:end -->
 
