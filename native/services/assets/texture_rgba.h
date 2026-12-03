@@ -77,7 +77,8 @@ inline size_t level_bytes(uint32_t f, uint32_t w, uint32_t h) {
 
 // A texture resource as kiln.assets reads it: keen::UiTextureResource (56 bytes and its strings: data@0 {hash 16},
 // size uint2@0x28, format u8@0x31, levelCount u8@0x32) or keen::RenderTextureResource (72 bytes: width u16@0, height u16@2,
-// levelCount u8@8, format u8@0xa, content@0x10). The same offsets texture_override reads.
+// levelCount u8@8, format u8@0xa, content@0x10). texture_override and new icons read these by name (texture_layout.h);
+// this shared reader keeps the numbers because dedicated servers carry no keen::UiTextureResource reflection.
 inline bool describe(uint32_t type, const uint8_t* res, size_t n, Desc* out) {
     if (!res || !out) return false;
     Desc d;
