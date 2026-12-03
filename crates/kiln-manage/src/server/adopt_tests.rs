@@ -23,6 +23,7 @@ struct Table {
     procs: HashMap<u32, P>,
     /// what the folder scan finds
     scan: Option<u32>,
+    run: Option<(&'static str, &'static str)>,
 }
 
 impl Table {
@@ -54,6 +55,9 @@ impl Facts for Table {
     }
     fn scan(&self, _instance: &ServerInstance) -> Option<u32> {
         self.scan
+    }
+    fn run_matches(&self, _pid: u32, run_id: &str, via: &str) -> bool {
+        self.run == Some((run_id, via))
     }
 }
 
@@ -151,14 +155,14 @@ fn a_record_of_another_folder_or_format_counts_for_nothing() {
 #[test]
 fn a_run_an_earlier_launcher_supervises_is_adopted_by_its_state_file() {
     // 32.13 wrote no record: its supervisor-state.json names the pid and run, the process started before that heartbeat
-    let t = Table::default().with(77, server("windows:133", T0 - 30)).scanning(77);
+    let t = Table { run: Some(("run-old", "launcher")), ..Default::default() }.with(77, server("windows:133", T0 - 30)).scanning(77);
     let st = || Some(state("launcher", Some(77), T0));
     let Found::Ours { pid, record, legacy } = identify_with(&instance(DIR), None, &st, &t) else { panic!() };
     assert_eq!((pid, legacy), (77, true));
     assert_eq!((record.run_id.as_deref(), record.via.as_deref(), record.start.as_str()), (Some("run-old"), Some("launcher"), "windows:133"));
     assert_eq!(record.by, "supervisor-state.json");
-    // a second of the heartbeat's rounding is no reuse
-    let t2 = Table::default().with(77, server("windows:133", T0 + LEGACY_SLACK_S)).scanning(77);
+    // Matching process provenance is required in addition to the heartbeat.
+    let t2 = Table { run: Some(("run-old", "launcher")), ..Default::default() }.with(77, server("windows:133", T0)).scanning(77);
     assert!(matches!(identify_with(&instance(DIR), None, &st, &t2), Found::Ours { legacy: true, .. }));
 }
 
@@ -272,6 +276,70 @@ fn the_record_on_disk() {
     // what the status carries: camelCase, absent when there is nothing to say
     let say = StillRunning { pid: 7, started: None, why: "noRecord".into() };
     assert_eq!(serde_json::to_value(&say).unwrap(), serde_json::json!({ "pid": 7, "started": null, "why": "noRecord" }));
+}
+
+#[test]
+fn a_mismatching_record_cannot_be_overridden_by_a_legacy_heartbeat() {
+    let t = Table::default().with(77, server("windows:999", T0)).scanning(77);
+    let st = || Some(state("launcher", Some(77), T0 + 30));
+    assert_eq!(identify_with(&instance(DIR), Some(record(DIR, 77, "windows:133")), &st, &t),
+        Found::Other { pid: 77, ended: true });
+}
+
+#[test]
+fn a_legacy_pid_reused_in_the_heartbeat_rounding_window_is_not_adopted() {
+    let t = Table::default().with(77, server("windows:999", T0 + 1)).scanning(77);
+    let st = || Some(state("launcher", Some(77), T0));
+    assert_eq!(identify_with(&instance(DIR), None, &st, &t), Found::Other { pid: 77, ended: false });
+}
+
+#[test]
+fn a_legacy_heartbeat_does_not_prove_who_started_a_process() {
+    // Another tool's server can predate a stale heartbeat naming a reused pid. No run provenance: show the notice.
+    let t = Table::default().with(77, server("windows:999", T0 - 30)).scanning(77);
+    let st = || Some(state("launcher", Some(77), T0));
+    assert_eq!(identify_with(&instance(DIR), None, &st, &t), Found::Other { pid: 77, ended: false });
+}
+
+#[test]
+fn every_record_identity_field_must_match() {
+    let t = Table::default().with(77, server("s", T0)).scanning(77);
+    for field in ["server", "exe"] {
+        let mut r = record(DIR, 77, "s");
+        if field == "server" { r.server = "another-server".into(); }
+        else { r.exe = PathBuf::from("/other/enshrouded_server.exe"); }
+        assert!(matches!(identify_with(&instance(DIR), Some(r), &no_state, &t), Found::Other { .. }), "{field}");
+    }
+}
+
+#[test]
+fn concurrent_record_writers_leave_one_complete_record() {
+    let mut inst = instance(DIR);
+    inst.id = format!("atomic-record-{}", crate::util::uuid_v4().unwrap());
+    let mut r = record(DIR, 77, "s");
+    r.server = inst.id.clone();
+    write_record(&inst, &r).unwrap();
+    std::thread::scope(|scope| {
+        let mut writers = Vec::new();
+        for n in 0..4 {
+            let (inst, mut r) = (inst.clone(), r.clone());
+            writers.push(scope.spawn(move || {
+                for i in 0..16 {
+                    r.by = format!("writer-{n}-{i}");
+                    // Windows may refuse a contested rename; it must leave the last complete record intact.
+                    let _ = write_record(&inst, &r);
+                }
+            }));
+        }
+        for _ in 0..100 {
+            let got = read_record(&inst).expect("a record is never missing or partial during replacement");
+            assert_eq!(got.server, inst.id);
+            assert_eq!(got.start, "s");
+        }
+        for w in writers { w.join().unwrap(); }
+    });
+    assert!(read_record(&inst).unwrap().by.starts_with("writer-"));
+    forget(&inst);
 }
 
 #[test]

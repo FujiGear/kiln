@@ -206,59 +206,32 @@ fn trying_a_create_again_finishes_only_the_half_made_server_in_the_same_folder()
 
 // ---------------------------------------------------------------- after a launcher restart (0.2.0-dev.32.14, adopt.rs)
 
-/// A fake server process: a child of this test that names itself as the kernel names the game's server
-/// (`enshrouded_serv`, enshrouded_server.exe cut to 15 bytes) and works in the server folder. Nothing is executed (no
-/// exec, no .exe). Ended with SIGKILL to its exact pid and reaped when dropped.
+/// A fake Wine-shaped server: a native sleep helper with the server's argv[0] and working folder. Only the native
+/// helper is executed, never a game/.exe; its initial environment carries the same run provenance as a real start.
 #[cfg(target_os = "linux")]
-struct FakeServer {
-    pid: libc::pid_t,
-}
+struct FakeServer { child: std::process::Child }
 
 #[cfg(target_os = "linux")]
 impl FakeServer {
     fn start(dir: &std::path::Path) -> FakeServer {
-        use std::os::unix::ffi::OsStrExt;
-        let cdir = std::ffi::CString::new(dir.as_os_str().as_bytes()).unwrap();
-        // SAFETY: the child only makes plain syscalls (prctl, chdir, pause, _exit) before it is killed.
-        let child = unsafe { libc::fork() };
-        assert!(child >= 0, "fork");
-        if child == 0 {
-            // SAFETY: see above.
-            unsafe {
-                libc::prctl(libc::PR_SET_NAME, c"enshrouded_serv".as_ptr() as libc::c_ulong, 0, 0, 0);
-                if libc::chdir(cdir.as_ptr()) != 0 {
-                    libc::_exit(3);
-                }
-                loop {
-                    libc::pause();
-                }
-            }
-        }
-        let s = FakeServer { pid: child };
-        let want = dir.canonicalize().unwrap();
-        let t0 = Instant::now();
-        while !(std::fs::read_to_string(format!("/proc/{child}/comm")).is_ok_and(|c| c.trim_end() == "enshrouded_serv")
-            && std::fs::read_link(format!("/proc/{child}/cwd")).is_ok_and(|c| c == want))
-        {
-            assert!(t0.elapsed() < Duration::from_secs(5), "the fake server did not settle");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        s
+        Self::with_run(dir, super::supervise::current_run(dir))
     }
-
-    fn pid(&self) -> u32 {
-        self.pid as u32
+    fn with_run(dir: &std::path::Path, run: Option<(String, String)>) -> FakeServer {
+        use std::os::unix::process::CommandExt;
+        let mut cmd = std::process::Command::new("/bin/sleep");
+        cmd.arg0("enshrouded_server.exe").arg("300").current_dir(dir);
+        cmd.env_remove("KILN_RUN_ID").env_remove("KILN_RESTART");
+        if let Some((id, via)) = run { cmd.env("KILN_RUN_ID", id).env("KILN_RESTART", via); }
+        FakeServer { child: cmd.spawn().unwrap() }
     }
+    fn pid(&self) -> u32 { self.child.id() }
 }
 
 #[cfg(target_os = "linux")]
 impl Drop for FakeServer {
     fn drop(&mut self) {
-        // SAFETY: our own child, by its exact pid.
-        unsafe {
-            libc::kill(self.pid, libc::SIGKILL);
-            libc::waitpid(self.pid, std::ptr::null_mut(), 0);
-        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -369,7 +342,7 @@ fn an_earlier_launchers_run_is_taken_back_only_when_it_started_before_the_heartb
     let instance = adopt_instance(&root, ServerRunner::Steam);
     let _clean = Cleanup(instance.clone(), root.clone());
     let dir = instance.dir.clone().unwrap();
-    let server = FakeServer::start(&dir);
+    let server = FakeServer::with_run(&dir, Some(("run-32-13".into(), "launcher".into())));
     let now = crate::util::now_unix();
     let beat = |at: i64| {
         let mut st = Watch::new().state(at, "launcher", Some("run-32-13"), &Default::default(), None, "steamcmd");
@@ -381,13 +354,16 @@ fn an_earlier_launchers_run_is_taken_back_only_when_it_started_before_the_heartb
     beat(now - 3600);
     assert!(!Supervised::new(instance.clone(), "launcher").adopt(now), "a reused pid is never taken");
     assert_eq!(serde_json::to_value(run::status(&instance).unwrap()).unwrap()["stillRunning"]["why"], "noRecord");
-    // the heartbeat of the launcher that ran it (after the process started)
+    // The same heartbeat with positive process run provenance can adopt the legacy run.
     beat(now + 1);
     let mut s = Supervised::new(instance.clone(), "launcher");
-    assert!(s.adopt(now + 1), "32.13's run, by its heartbeat");
-    assert_eq!(s.run_id.as_deref(), Some("run-32-13"));
-    assert!(record_file(&instance).is_file(), "its record is written now");
-    assert!(serde_json::to_value(run::status(&instance).unwrap()).unwrap().get("stillRunning").is_none());
+    assert!(s.adopt(now + 1), "legacy run id and via in its actual initial environment");
+    assert!(record_file(&instance).is_file());
+    // A corrupt record must also leave the notice visible, not silently adopt via the state file.
+    std::fs::create_dir_all(record_file(&instance).parent().unwrap()).unwrap();
+    std::fs::write(record_file(&instance), b"{broken").unwrap();
+    assert!(!s.adopt(now + 1));
+    assert_eq!(serde_json::to_value(run::status(&instance).unwrap()).unwrap()["stillRunning"]["why"], "noRecord");
 }
 
 /// The run Kiln started ended and another server process runs from the folder (Steam's Play, a start by hand): not the
@@ -434,7 +410,12 @@ fn a_launcher_leaving_records_the_run_it_started_for_the_next_one() {
     assert_eq!(s.leaving().unwrap(), None);
     assert!(!record_file(&instance).exists());
     drop(before);
-    // the run's own process, with no record yet
+    // A manual start after begin_run is still not this supervisor's process.
+    let manual = FakeServer::with_run(&dir, None);
+    assert_eq!(s.leaving().unwrap(), None);
+    assert!(!record_file(&instance).exists());
+    drop(manual);
+    // the run's own process, with no record yet, carries the run's initial environment
     let server = FakeServer::start(&dir);
     assert_eq!(s.leaving().unwrap(), Some(server.pid()));
     assert!(record_file(&instance).is_file());

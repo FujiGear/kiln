@@ -155,10 +155,13 @@ remote one (that machine's kilnctl does), and never a kilnctl instance whose `ki
 ticks>` from /proc, `windows:<creation time>` from GetProcessTimes), the run id and who supervises it. A launcher started
 again (after its self-update, a crash or a quit) takes a running server back only while all three still match, so a pid
 the system gave to another process is never taken; console, status, Stop and the supervision then work as before the
-restart. Before a self-update's restart or installer, and on exit, the launcher makes sure each running server it
-supervises has its record (`Supervised::leaving`: only a process that started after the run began). A server started by
-0.2.0-dev.32.13 or earlier has no record: its `supervisor-state.json` counts when it names the pid and its heartbeat came
-after that process started, and the record is written then. A stop that ended the run, and Remove, drop the record.
+restart. Before a self-update's restart or installer, and on exit, the launcher checks its supervised servers' records
+(`Supervised::leaving`: a missing record is recreated only with positive process run provenance). A server started by
+0.2.0-dev.32.13 or earlier has no record: on Linux its `supervisor-state.json` counts only when it names the pid, its
+heartbeat is no older than the process, and the process's initial `KILN_RUN_ID` and `KILN_RESTART` match. Windows cannot
+prove legacy ownership through its limited-query process API, so these older runs show the notice instead. A corrupt
+or mismatching record never falls back to the legacy heuristic. A stop that ended the run, and Remove, drop the record.
+Concurrent writers use separate exclusively created temporary files and atomic replacement, never a shared temp file.
 
 When a server process runs from the folder that the launcher cannot plainly call its own run, `ServerStatus.stillRunning`
 says why: `noRecord` (no record names it: started from Steam, by hand or by an older launcher), `otherProcess` (the
@@ -169,8 +172,12 @@ process is the server's run from then on, without supervision; refused when anot
 refused with the same words while any server process runs from the folder: nothing is blocked silently. A process whose
 program the launcher may not read no longer reads as "not running" on Windows. When the system refuses a stop (Ctrl-C
 and the end need rights the launcher lacks), the launcher asks Kiln.Admin to save and stop the server from inside
-(`server_restart` with no countdown, by "Kiln Launcher (Stop)"); without Kiln.Admin the error says how to stop it (start
-the launcher as administrator once, or end enshrouded_server.exe in Task Manager). A server that kilnctl's systemd unit
+(`server_restart` with no countdown, by "Kiln Launcher (Stop)"); this requires the native process identity and its
+loopback TCP listener's OS-reported owner to match. A shared file bridge is never used for this destructive fallback.
+Without a verifiable Kiln.Admin endpoint the error says how to stop it (start the launcher as administrator once, or
+end enshrouded_server.exe in Task Manager). Every local stop holds the original process (a Linux pidfd or Windows
+process handle) and rechecks its exact identity before signalling, force-ending, or asking Kiln.Admin to save/stop.
+An unreadable identity is never signalled on the strength of a recorded pid alone. A server that kilnctl's systemd unit
 runs gets no notice.
 
 **A plain Windows server: `kilnctl supervise`.** `kilnctl.exe` is in the runtime package:

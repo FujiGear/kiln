@@ -8,8 +8,9 @@
 //!   another process since, another program, or the folder's server started again by something else never match.
 //! - **Runs an earlier launcher started** (before 0.2.0-dev.32.14 nothing was recorded): the server's
 //!   `supervisor-state.json` (supervise.rs) names its pid and run; the process the scan finds is that run when it has
-//!   that pid and started before the heartbeat that named it ([`LEGACY_SLACK_S`]): a pid given out again later would have
-//!   started after it. Its record is written then, so the next restart finds it exactly.
+//!   that pid, started before the heartbeat that named it, and carries the same KILN_RUN_ID / KILN_RESTART in its
+//!   initial environment (Linux). A heartbeat alone is not provenance; Windows legacy runs show the notice instead.
+//!   Its record is written then, so the next restart finds it exactly.
 //! - **Not this launcher's run**: a server process runs from the folder that no record names (Steam's Play, a start by
 //!   hand, kilnctl), or the recorded one ended and another runs in its place. The status says so plainly
 //!   ([`StillRunning`]) and the page offers Stop (the server's normal stop) or Keep running ([`keep`]: recorded as kept,
@@ -30,9 +31,8 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 pub const FORMAT: u32 = 1;
-/// A run an earlier launcher's `supervisor-state.json` names: the process must have started no later than this many
-/// seconds after the heartbeat (the heartbeat's whole seconds, a start time read through the boot time's).
-pub const LEGACY_SLACK_S: i64 = 2;
+/// Legacy heartbeats never accept a process that started later. Matching process run provenance is also required.
+pub const LEGACY_SLACK_S: i64 = 0;
 
 /// `<state>/<name>.run.proc.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +116,8 @@ pub trait Facts {
     fn can_end(&self, pid: u32) -> Option<bool>;
     /// The scan: a server process of this instance's folder by its runner's rules ([`super::run::scan`]).
     fn scan(&self, instance: &ServerInstance) -> Option<u32>;
+    /// Positive provenance for a legacy run, not merely a pid in a heartbeat. Unreadable is not a match.
+    fn run_matches(&self, _pid: u32, _run_id: &str, _via: &str) -> bool { false }
 }
 
 /// This machine's processes.
@@ -137,6 +139,21 @@ impl Facts for System {
     fn scan(&self, instance: &ServerInstance) -> Option<u32> {
         super::run::scan(instance)
     }
+    fn run_matches(&self, pid: u32, run_id: &str, via: &str) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let Ok(env) = std::fs::read(format!("/proc/{pid}/environ")) else { return false };
+            super::procs::parse_environ(&env, "KILN_RUN_ID") == Some(run_id.as_bytes())
+                && super::procs::parse_environ(&env, "KILN_RESTART") == Some(via.as_bytes())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            // Windows has no supported limited-query API for another process's environment. A legacy heartbeat
+            // alone cannot prove ownership: keep the explicit Stop / Keep running notice instead of guessing.
+            let _ = (pid, run_id, via);
+            false
+        }
+    }
 }
 
 /// The record's file: beside the capture file (None for a server without a local folder).
@@ -153,7 +170,10 @@ fn write_record(instance: &ServerInstance, r: &RunRecord) -> Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
     }
-    crate::util::write_json_atomic(&p, r)
+    // Status polling, start completion and leaving can write concurrently in the same process. A pid-named temp
+    // file (write_json_atomic) is shared by those writers; use an exclusively created temp for this record.
+    let text = serde_json::to_vec_pretty(r)?;
+    crate::util::write_atomic_durable_exclusive(&p, &text)
 }
 
 /// The record goes (a stop that ended the run, a removed server).
@@ -172,6 +192,7 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 pub fn record_of(instance: &ServerInstance, pid: u32, run: Option<(String, String)>, by: &str, facts: &dyn Facts) -> Option<RunRecord> {
     let dir = instance.dir.clone()?;
     let start = facts.start_stamp(pid)?;
+    if !matches_process(pid, &dir, &start, facts) { return None; }
     Some(RunRecord {
         format: FORMAT,
         server: instance.id.clone(),
@@ -188,15 +209,24 @@ pub fn record_of(instance: &ServerInstance, pid: u32, run: Option<(String, Strin
     })
 }
 
+/// A stable identity read: do not combine the program of a process that just ended with its replacement's stamp.
+pub(crate) fn matches_process(pid: u32, dir: &Path, start: &str, facts: &dyn Facts) -> bool {
+    facts.start_stamp(pid).as_deref() == Some(start)
+        && facts.runs_server(pid, dir) == Some(true)
+        && facts.start_stamp(pid).as_deref() == Some(start)
+}
+
 /// The decisions, from what is on disk (`record`, the folder's supervisor state, read only when it is needed) and
 /// `facts`. No I/O of its own.
 pub fn identify_with(instance: &ServerInstance, record: Option<RunRecord>, state: &dyn Fn() -> Option<SupervisorState>,
                      facts: &dyn Facts) -> Found {
     let Some(dir) = instance.dir.as_deref() else { return Found::Stopped };
-    let record = record.filter(|r| r.format == FORMAT && same_dir(&r.dir, dir));
+    let had_record = record.is_some();
+    let record = record.filter(|r| r.format == FORMAT && r.server == instance.id
+        && same_dir(&r.dir, dir) && same_dir(&r.exe, &dir.join(super::game::EXE)));
     if let Some(r) = &record {
         match facts.runs_server(r.pid, dir) {
-            Some(true) if facts.start_stamp(r.pid).as_deref() == Some(r.start.as_str()) => {
+            Some(true) if matches_process(r.pid, dir, &r.start, facts) => {
                 return Found::Ours { pid: r.pid, record: r.clone(), legacy: false };
             }
             // a process named after the exe that this user may not look into, under the recorded pid: unless the
@@ -206,14 +236,16 @@ pub fn identify_with(instance: &ServerInstance, record: Option<RunRecord>, state
         }
     }
     let Some(pid) = facts.scan(instance) else { return Found::Stopped };
-    if let Some(r) = legacy(instance, pid, &state(), facts) {
+    // A mismatching record is evidence that this is not the recorded run, not a reason to retry the weaker legacy
+    // heuristic. Legacy is only for installations that have never written a record.
+    if !had_record && let Some(r) = legacy(instance, pid, &state(), facts) {
         return Found::Ours { pid, record: r, legacy: true };
     }
     Found::Other { pid, ended: record.is_some() }
 }
 
 /// An earlier launcher's (or `kilnctl supervise`'s) run, by its `supervisor-state.json`: `pid` is the pid it names, of
-/// a run it names, and the process started before that heartbeat (with [`LEGACY_SLACK_S`]).
+/// a run it names, the process started before that heartbeat, and its initial environment proves that run's origin.
 fn legacy(instance: &ServerInstance, pid: u32, state: &Option<SupervisorState>, facts: &dyn Facts) -> Option<RunRecord> {
     let st = state.as_ref()?;
     if !matches!(st.via.as_str(), "launcher" | "supervise") || st.pid != Some(pid) || st.run_id.is_none() {
@@ -221,7 +253,7 @@ fn legacy(instance: &ServerInstance, pid: u32, state: &Option<SupervisorState>, 
     }
     let beat = crate::util::parse_rfc3339(&st.heartbeat)?;
     let started = crate::util::unix(facts.started(pid)?);
-    if started > beat + LEGACY_SLACK_S {
+    if started > beat + LEGACY_SLACK_S || !facts.run_matches(pid, st.run_id.as_deref()?, &st.via) {
         return None;
     }
     record_of(instance, pid, st.run_id.clone().map(|id| (id, st.via.clone())), "supervisor-state.json", facts)
@@ -230,7 +262,11 @@ fn legacy(instance: &ServerInstance, pid: u32, state: &Option<SupervisorState>, 
 /// What runs of `instance` on this machine. A run found through an earlier launcher's state file gets its record now.
 pub fn identify(instance: &ServerInstance) -> Found {
     let dir = instance.dir.clone();
-    let found = identify_with(instance, read_record(instance), &|| dir.as_deref().and_then(super::supervise::read_state), &System);
+    // A corrupt/unreadable record also fails closed; read_record intentionally returns None for those.
+    let absent = record_path(instance).is_some_and(|p| !p.try_exists().unwrap_or(true));
+    let found = identify_with(instance, read_record(instance), &|| {
+        absent.then(|| dir.as_deref().and_then(super::supervise::read_state)).flatten()
+    }, &System);
     if let Found::Ours { record, legacy: true, .. } = &found {
         let _ = write_record(instance, record);
     }
@@ -285,7 +321,9 @@ pub fn record_start(instance: &ServerInstance, pid: u32) -> Result<()> {
 /// launcher about to restart: what the next one needs to know its runs.
 pub fn ensure_record(instance: &ServerInstance, pid: u32, run: Option<(String, String)>, by: &str) -> Result<()> {
     let start = crate::proc::start_stamp(pid);
-    if read_record(instance).is_some_and(|r| r.pid == pid && Some(&r.start) == start.as_ref() && r.run_id == run.as_ref().map(|(id, _)| id.clone())) {
+    if read_record(instance).is_some_and(|r| r.server == instance.id && instance.dir.as_deref().is_some_and(|d|
+        same_dir(&r.dir, d) && same_dir(&r.exe, &d.join(super::game::EXE)) && matches_process(pid, d, &r.start, &System))
+        && r.pid == pid && Some(&r.start) == start.as_ref() && r.run_id == run.as_ref().map(|(id, _)| id.clone())) {
         return Ok(());
     }
     let r = record_of(instance, pid, run, by, &System)

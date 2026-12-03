@@ -713,7 +713,8 @@ impl Supervised {
         let (Some(run_id), Some(began)) = (self.run_id.clone(), self.run_started) else { return Ok(None) };
         let pid = match super::adopt::identify(&self.instance) {
             super::adopt::Found::Ours { pid, record, .. } if record.run_id.as_deref() == Some(run_id.as_str()) => return Ok(Some(pid)),
-            super::adopt::Found::Other { pid, .. } if crate::proc::start_time(pid).is_some_and(|t| t >= began) => pid,
+            super::adopt::Found::Other { pid, .. } if crate::proc::start_time(pid).is_some_and(|t| t >= began)
+                && super::adopt::Facts::run_matches(&super::adopt::System, pid, &run_id, &self.via) => pid,
             _ => return Ok(None),
         };
         super::adopt::ensure_record(&self.instance, pid, Some((run_id, self.via.clone())), "leaving")?;

@@ -576,6 +576,10 @@ fn players_online(instance: &ServerInstance) -> u32 {
         .unwrap_or(0)
 }
 
+#[path = "stop_process.rs"]
+mod stop_process;
+use stop_process::Process as StopProcess;
+
 /// Graceful stop (the game saves), then waits for the process to end.
 pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<ServerStatus> {
     refuse_rented(instance)?;
@@ -583,10 +587,13 @@ pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<Se
         remote_kilnctl(instance, "stop")?;
         return status(instance);
     }
-    let Some(p) = pid(instance) else {
+    let found = super::adopt::identify(instance);
+    if found.pid().is_none() {
         progress.report(Some(1.0), &format!("{} is not running", instance.id));
         return status(instance);
-    };
+    }
+    let process = StopProcess::capture(instance, found)?;
+    let p = process.pid();
     let timeout = Duration::from_secs(instance.stop_timeout_s.clamp(10, 900));
     let save_before = save_dir(instance).ok().and_then(|d| super::game::newest_file(&d)).map(|(_, t, _)| t);
     let stopped = match instance.runner {
@@ -596,20 +603,20 @@ pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<Se
                 return Err(Error::new(ErrorCode::Conflict, format!("{n} player(s) are online: {} is not stopped", instance.id)));
             }
             if cfg!(windows) {
-                stop_windows(instance, p, timeout, progress)
+                stop_windows(instance, &process, timeout, progress)
             } else {
-                sigint_and_wait(p, timeout, progress)
+                sigint_and_wait(&process, timeout, progress)
             }
         }
-        ServerRunner::Kilnctl => stop_kilnctl(instance, p, timeout, progress),
-        ServerRunner::Windows => stop_windows(instance, p, timeout, progress),
+        ServerRunner::Kilnctl => stop_kilnctl(instance, &process, timeout, progress),
+        ServerRunner::Windows => stop_windows(instance, &process, timeout, progress),
         ServerRunner::Remote | ServerRunner::Rented => unreachable!(),
     };
     if let Err(e) = stopped {
         // (0.2.0-dev.32.14) a server this user may not end (Windows: it runs as administrator, this launcher does not):
         // the system refuses the Ctrl-C and the end, Kiln.Admin inside the server can still save and stop it
-        if crate::proc::alive(p) && crate::proc::can_end(p) == Some(false) {
-            admin_stop(instance, p, timeout, &e, progress)?;
+        if process.alive() && crate::proc::can_end(p) == Some(false) {
+            admin_stop(instance, &process, timeout, &e, progress)?;
         } else {
             return Err(e);
         }
@@ -630,22 +637,21 @@ pub const ADMIN_STOP_BY: &str = "Kiln Launcher (Stop)";
 /// The stop of a server this user may not end (`refused`: what the system said): Kiln.Admin's `server_restart` with no
 /// countdown saves the world and stops the server from inside, as a Ctrl-C does (admin-protocol.md section 11; nothing
 /// brings it back: the caller's supervisor counts it as a stop on purpose). Waits up to `timeout` for the process to end.
-fn admin_stop(instance: &ServerInstance, p: u32, timeout: Duration, refused: &Error, progress: &mut dyn Progress) -> Result<()> {
+fn admin_stop(instance: &ServerInstance, process: &StopProcess, timeout: Duration, refused: &Error, progress: &mut dyn Progress) -> Result<()> {
+    let p = process.pid();
     let rights = |why: String| Error::new(ErrorCode::Permission, format!(
         "{} (pid {p}) runs with rights this launcher does not have (on Windows: it was started by a launcher run as \
          administrator), so the system did not let it stop the server ({}); {why}. Stop it from its web panel or \
          console, start the launcher as administrator once to stop it, or end enshrouded_server.exe in Task Manager.",
         instance.id, refused.message)).with_detail(serde_json::json!({ "pid": p, "why": "rights" }));
     progress.report(Some(0.5), &format!("pid {p} runs with other rights than this launcher: asking Kiln.Admin to save and stop it"));
-    let dir = instance.local_dir()?;
-    let client = crate::admin::client::AdminClient::connect_dir(dir, &instance.id, crate::admin::client::Transport::Auto)
-        .map_err(|e| rights(format!("Kiln.Admin could not be reached either ({})", e.message)))?;
     let mut args = serde_json::Map::new();
     args.insert("seconds".into(), 0.into());
     args.insert("by".into(), ADMIN_STOP_BY.into());
-    client.call("server_restart", args).map_err(|e| rights(format!("Kiln.Admin refused the stop ({})", e.message)))?;
+    stop_admin_call(instance, process, "server_restart", args)
+        .map_err(|e| rights(format!("Kiln.Admin could not be verified, reached, or refused the stop ({})", e.message)))?;
     let t0 = Instant::now();
-    while crate::proc::alive(p) {
+    while process.alive() {
         if t0.elapsed() > timeout {
             return Err(rights(format!("Kiln.Admin's stop did not end it in {} s", timeout.as_secs())));
         }
@@ -654,12 +660,46 @@ fn admin_stop(instance: &ServerInstance, p: u32, timeout: Duration, refused: &Er
     Ok(())
 }
 
-fn sigint_and_wait(p: u32, timeout: Duration, progress: &mut dyn Progress) -> Result<()> {
+// Never send a destructive op through Auto's file-bridge fallback: its configured directory can be shared with
+// another server. Use the exact TCP endpoint whose native pid and startup identify the held process.
+fn stop_admin_call(instance: &ServerInstance, process: &StopProcess, op: &str, args: serde_json::Map<String, serde_json::Value>) -> Result<serde_json::Value> {
+    use crate::admin::{client::{AdminClient, TcpTarget, Transport}, discover};
+    process.act(|| {
+        let dir = discover::live_admin_dir_in(instance.local_dir()?, instance.prefix.as_deref());
+        let ep = discover::endpoint_at(&dir)?.ok_or_else(|| Error::new(ErrorCode::AdminUnavailable, "no Kiln.Admin endpoint for a verified stop"))?;
+        if !stop_endpoint_matches(&ep, process.pid(), process.started(), cfg!(windows)) {
+            return Err(Error::new(ErrorCode::Conflict, "Kiln.Admin's endpoint does not identify this server process; no stop was sent"));
+        }
+        let token = discover::token_at(&dir)?;
+        let client = AdminClient::connect_tcp(TcpTarget { host: ep.host.clone(), port: ep.port, token, server_id: instance.id.clone(), tunnel: None, transport: Transport::Tcp })?;
+        process.act(|| {
+            if !stop_process::owns_endpoint(&ep, process.pid()) {
+                return Err(Error::new(ErrorCode::Conflict, "Kiln.Admin's listener is not owned by this server process; no stop was sent"));
+            }
+            client.call(op, args)
+        })
+    })
+}
+
+fn stop_endpoint_matches(ep: &crate::admin::protocol::Endpoint, pid: u32, started: Option<i64>, native: bool) -> bool {
+    // A Wine endpoint contains a Windows pid, not its Linux host pid. Until there is a positive mapping, decline
+    // admin-driven stops there (SIGINT via the held host process is still supported).
+    native && ep.pid == pid && started.zip(crate::util::parse_rfc3339(&ep.started)).is_some_and(|(process, endpoint)| endpoint >= process)
+        && matches!(ep.host.as_str(), "127.0.0.1" | "::1")
+}
+
+fn sigint_and_wait(process: &StopProcess, timeout: Duration, progress: &mut dyn Progress) -> Result<()> {
+    let p = process.pid();
     #[cfg(unix)]
     {
-        super::procs::signal(p, libc::SIGINT).map_err(|e| Error::new(ErrorCode::Permission, format!("SIGINT to pid {p}: {e}")))?;
+        process.signal(libc::SIGINT)?;
         progress.report(Some(0.2), &format!("SIGINT -> pid {p}; waiting up to {} s for the save", timeout.as_secs()));
-        if !super::procs::wait_gone(p, timeout) {
+        let began = Instant::now();
+        while process.alive() {
+            if began.elapsed() >= timeout { break; }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        if process.alive() {
             return Err(Error::new(ErrorCode::Timeout, format!("pid {p} still runs after {} s", timeout.as_secs())));
         }
         Ok(())
@@ -672,7 +712,7 @@ fn sigint_and_wait(p: u32, timeout: Duration, progress: &mut dyn Progress) -> Re
 }
 
 #[cfg(all(unix, feature = "server"))]
-fn stop_kilnctl(instance: &ServerInstance, p: u32, timeout: Duration, progress: &mut dyn Progress) -> Result<()> {
+fn stop_kilnctl(instance: &ServerInstance, process: &StopProcess, timeout: Duration, progress: &mut dyn Progress) -> Result<()> {
     let inst = instance.kilnctl_instance()?;
     let unit = inst.unit();
     let active = crate::hostenv::command("systemctl")
@@ -682,14 +722,13 @@ fn stop_kilnctl(instance: &ServerInstance, p: u32, timeout: Duration, progress: 
     if active {
         // through systemd, so Restart=on-failure does not bring it back
         progress.report(Some(0.2), &format!("systemctl --user stop {unit}"));
-        crate::util::run_status(crate::hostenv::command("systemctl").args(["--user", "stop", &unit]), "systemctl --user stop")?;
+        process.act(|| crate::util::run_status(crate::hostenv::command("systemctl").args(["--user", "stop", &unit]), "systemctl --user stop"))?;
         return Ok(());
     }
-    let r = sigint_and_wait(p, timeout, progress);
+    let r = sigint_and_wait(&process, timeout, progress);
     let runner = crate::wine::resolve(&inst.wine, &crate::util::home())?;
     if r.is_err() {
-        let _ = super::procs::signal(p, libc::SIGKILL);
-        let _ = runner.wineserver(&inst).arg("-k").status();
+        process.signal(libc::SIGKILL)?;
         return Err(Error::new(ErrorCode::Timeout, format!("{} did not stop in {} s: killed; the save may be incomplete", inst.name, timeout.as_secs())));
     }
     progress.report(Some(0.9), "waiting for wineserver");
@@ -697,22 +736,23 @@ fn stop_kilnctl(instance: &ServerInstance, p: u32, timeout: Duration, progress: 
 }
 
 #[cfg(not(all(unix, feature = "server")))]
-fn stop_kilnctl(_instance: &ServerInstance, _p: u32, _timeout: Duration, _progress: &mut dyn Progress) -> Result<()> {
+fn stop_kilnctl(_instance: &ServerInstance, _process: &StopProcess, _timeout: Duration, _progress: &mut dyn Progress) -> Result<()> {
     Err(Error::new(ErrorCode::Unsupported, "kilnctl instances run on Linux"))
 }
 
 /// Windows: Ctrl-C into the server's console (the game saves and exits, as on SIGINT under Wine; works without
 /// Kiln.Admin); when that cannot be sent or the server is still there after the timeout: the admin save_now op, then
 /// terminate.
-fn stop_windows(instance: &ServerInstance, p: u32, timeout: Duration, progress: &mut dyn Progress) -> Result<()> {
-    match ctrl_c(p) {
+fn stop_windows(instance: &ServerInstance, process: &StopProcess, timeout: Duration, progress: &mut dyn Progress) -> Result<()> {
+    let p = process.pid();
+    match process.act(|| ctrl_c(p)) {
         Ok(()) => {
             progress.report(Some(0.2), &format!("Ctrl-C -> pid {p}; waiting up to {} s for the save", timeout.as_secs()));
             let t0 = Instant::now();
-            while crate::proc::alive(p) && t0.elapsed() < timeout {
+            while process.alive() && t0.elapsed() < timeout {
                 std::thread::sleep(Duration::from_millis(200));
             }
-            if !crate::proc::alive(p) {
+            if !process.alive() {
                 return Ok(());
             }
             progress.report(Some(0.6), &format!("pid {p} still runs after Ctrl-C"));
@@ -720,46 +760,19 @@ fn stop_windows(instance: &ServerInstance, p: u32, timeout: Duration, progress: 
         Err(e) => progress.report(Some(0.1), &format!("no Ctrl-C ({}); saving through Kiln.Admin", e.message)),
     }
     progress.report(Some(0.7), "saving the world (admin save_now)");
-    let dir = instance.local_dir()?;
-    let saved = crate::admin::client::AdminClient::connect_dir(dir, &instance.id, crate::admin::client::Transport::Auto)
-        .and_then(|c| c.call("save_now", Default::default()));
+    let saved = stop_admin_call(instance, process, "save_now", Default::default());
     if let Err(e) = &saved {
         return Err(Error::new(ErrorCode::AdminUnavailable, format!("could not save before stopping ({}); stop it from its console instead", e.message)));
     }
-    terminate(p)?;
+    process.terminate()?;
     let t0 = Instant::now();
-    while crate::proc::alive(p) {
+    while process.alive() {
         if t0.elapsed() > timeout {
             return Err(Error::new(ErrorCode::Timeout, format!("pid {p} still runs")));
         }
         std::thread::sleep(Duration::from_millis(200));
     }
     Ok(())
-}
-
-#[cfg(windows)]
-fn terminate(pid: u32) -> Result<()> {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
-    // SAFETY: plain Win32 calls on a handle we own.
-    unsafe {
-        let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
-        if h.is_null() {
-            return Err(Error::new(ErrorCode::Permission, format!("cannot open pid {pid}")));
-        }
-        let ok = TerminateProcess(h, 0);
-        CloseHandle(h);
-        if ok == 0 {
-            return Err(Error::new(ErrorCode::Permission, format!("cannot terminate pid {pid}")));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn terminate(pid: u32) -> Result<()> {
-    let _ = pid;
-    Err(Error::new(ErrorCode::Unsupported, "terminate is for Windows servers"))
 }
 
 // kernel32's console calls (the crate's windows-sys features have no Win32_System_Console).
