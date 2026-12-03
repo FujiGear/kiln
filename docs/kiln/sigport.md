@@ -388,6 +388,59 @@ exe rows, and with `KILN_FPTOOL` the core's pass on them). Measured when the twi
 function entry of both exes' exception tables, 26,200 on the server and 39,406 on the client, gives the same
 fingerprint in both passes.
 
+## Site contracts of mid links (since 0.2.0-dev.32.14)
+A symbol a mid link uses can carry a site contract ([services/hooks.md](services/hooks.md#mid-link-site-contracts-since-020-dev3214)):
+`"site"` inside the symbol's entry, or under a file's top-level `"sites"` section (Kiln's own are in
+`server.d/sites-<service>.json`, which the client composes like any shared file, and `client.d/sites-<service>-client.json`
+for client-only symbols; a name with two blocks is an error).
+
+```json
+"sites": {
+  "locks/client.LockRowCount": {
+    "reads": { "r14": ["lea r14, [r15+?]"], "r8": ["add r8d, dword [r10+rdx*8+?]"] },
+    "writes": { "r8": ["use: mov dword [rbp+?], r8d"] },
+    "wildcards": { "r14": "41 0F B7 ?? leaves the movzx's ModRM open (ecx or ebx by build); r14 is pinned by the literal 45 8B 9E earlier in the match" }
+  }
+}
+```
+
+- **Operands**: `rax` to `r15` (the 64-bit name; a write to `r14d` counts for `r14`), `xmm0` to `xmm15`, `flags`, and stack or
+  object slots `[reg+0x10]`, `[rbp-0x18]`, `[rsp+{constant}]`. A slot named by a constant takes the constant's
+  resolved value; a `d8` hole captures a displacement unsigned, so `{name:s8}` (or `:s32`) reads it signed
+  (`[rbp+{ui/held.slot:s8}]` for `rbp-0x20`). A slot whose constant does not resolve is left out of the check and
+  noted.
+- **`reads`**: operand -> the accepted texts of the last instruction before the site that sets it (`entry` when the
+  walk from the exception-table entry finds none). **`writes`**: operand -> the accepted texts of the first instruction
+  behind the site that uses (`use: ...`) or overwrites (`kill: ...`) it. A text is Zydis' Intel form as the core prints
+  it; `?` stands for one number. Several texts: any may match (builds differ). An operand with no accepted text yet is
+  "Unknown" and holds; run the check and copy the texts it prints.
+- **`pins`**: operands the contract does not measure but the pattern must keep pinned (the pins rule below).
+- **`wildcards`**: operand -> why a `??` over it is safe (the pins rule accepts the finding and prints the reason). The
+  core reads and ignores it.
+- `comment` as anywhere else.
+
+The **pins rule** ("never wildcard pins"): inside a strategy's single match, an instruction that uses an operand the
+block names (reads, writes, pins) must not have `??` over that operand's encoding: a register's prefix, REX, opcode,
+ModRM or SIB bytes, or a slot's displacement bytes. A typed hole is a capture, not a wildcard (the service gets the
+value and checks what it relies on, and the captures of one constant must agree); a multi-byte `nop`'s operands are
+padding. A finding is fixed in the pattern (a literal byte or a typed hole) or accepted under `wildcards` with its
+proof. `sigdb_check.py` prints one line per finding:
+
+```
+FAIL  pin locks/client.LockRowCount.find[0] has a wildcard over r14 in `movzx ecx, word ptr [r14 + 0xdc]` (rva 0xbf73be, pattern bytes 71)
+  ok  pin locks/client.LockRowCount.find[0] has a wildcard over r14 in `movzx ecx, word ptr [r14 + 0xdc]` (rva 0xbf73be, pattern bytes 71) (accepted: <why>)
+```
+
+`sigdb_check.py` lists every contract. With `--fptool <kiln-fptool>` it compares each with the code by the core's own
+pass (`ok  site <name>: match: r14 (read), r8 (read), r8 (written): as measured`, or `FAIL  site <name>: mismatch: ...`
+with the operand, the code's text and the accepted ones); without it, only whether the symbol resolves. The pins rule
+runs either way. `kiln-fptool <exe> <request.json>` answers `{"sites": {"<name>": {"rva": ..., "site": {...},
+"constants": {...}}}}` with each site's texts and verdict, which is how a contract is written for a new site.
+
+`port.py` carries contracts as they are (it edits patterns only). It does not yet compare them on the new build: run
+`sigdb_check.py --fptool` on the new exe before a record is made, and update the accepted texts (or fix the definition)
+for every site that fails; the core holds the features of a failing contract until then.
+
 ## Benchmarks (`bench.py`)
 | Run | Symbols P / R | Constants P / R |
 |---|---|---|
