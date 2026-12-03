@@ -198,7 +198,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `static Unlock(EntityId player, string tree, string node) -> TalentResult` — Takes a node for a player in game: `Skills.Unlock` with `Skills.HolderOf` and no force.
 - `static Unlock(string tree, string node, TalentHolder holder, bool force = false) -> TalentResult` — Takes a node (one more level).
 
-## SkillTreeCanvas `upcoming` — The game's own skill-tree page on this client: the nodes it shows and where, highlights on them, and the game's own glide of its view.
+## SkillTreeCanvas `0.2.42` — The game's own skill-tree page on this client: the nodes it shows and where, highlights on them, and the game's own glide of its view.
 - `static Available { get; } -> bool` — The page can be read and its view moved here now (a game client whose build Kiln measured the page on...
 - `const Capability = "skills.canvas" -> string` — The capability row: the game's skill-tree page can be read and its view moved here (sigdb feature).
 - `static CenterOn(Vector2 canvasPoint) -> SkillTreeCanvasResult` — Glides the open page's view to a canvas point (canvas units, the space of `SkillTreeCanvasNode.Position`).
@@ -216,7 +216,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `static Unhighlight(SkillTreeHighlight highlight) -> void` — Removes a highlight (the same as `SkillTreeHighlight.Remove`).
 - `static View { get; } -> SkillTreeView?` — The page's view of its last draw, or null when the page is not open (or not drawn since the first read).
 
-## SkillTreeCanvasNode `upcoming` — One node of the game's skill-tree page as the page shows it (`SkillTreeCanvas.Nodes`).
+## SkillTreeCanvasNode `0.2.42` — One node of the game's skill-tree page as the page shows it (`SkillTreeCanvas.Nodes`).
 - `SkillTreeCanvasNode()`
 - `SkillTreeCanvasNode(uint Id, SkillNodeType Type, Vector2 Position, Vector2 Screen, bool Visible)`
 - `DisplayName { get; } -> string` — The name players see for the node: the game's text in the game's text language, else one made from its id.
@@ -227,27 +227,27 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Type { get; init; } -> SkillNodeType` — What kind of node it is.
 - `Visible { get; init; } -> bool` — Its centre is inside the page's view.
 
-## SkillTreeCanvasRefusal `upcoming` — Why a `SkillTreeCanvas` call did nothing.
+## SkillTreeCanvasRefusal `0.2.42` — Why a `SkillTreeCanvas` call did nothing.
 enum: None, Unavailable, NotOpen, UnknownNode, NotOnClient, InvalidArgument
 
-## SkillTreeCanvasResult `upcoming` — What a `SkillTreeCanvas` call did.
+## SkillTreeCanvasResult `0.2.42` — What a `SkillTreeCanvas` call did.
 - `SkillTreeCanvasResult(SkillTreeCanvasRefusal Refusal, string? Reason, SkillTreeHighlight? Highlight = null)`
 - `Highlight { get; init; } -> SkillTreeHighlight?` — The highlight a `Highlight` call made; null otherwise and on a refusal.
 - `Ok { get; } -> bool` — It was done.
 - `Reason { get; init; } -> string?` — Why it did nothing, in words for logs and players; null when it was done.
 - `Refusal { get; init; } -> SkillTreeCanvasRefusal` — Why it did nothing; `SkillTreeCanvasRefusal.None` when it was done.
 
-## SkillTreeHighlight `upcoming` — A highlight on nodes of the game's skill-tree page, made by `SkillTreeCanvas.Highlight`.
+## SkillTreeHighlight `0.2.42` — A highlight on nodes of the game's skill-tree page, made by `SkillTreeCanvas.Highlight`.
 - `Dispose() -> void` — The same as `SkillTreeHighlight.Remove`.
 - `IsActive { get; } -> bool` — It still shows whenever the page is open (not removed, not ended).
 - `Nodes { get; } -> IReadOnlyList<uint>` — The node ids it is on.
 - `Remove() -> void` — Takes it off the page.
 - `Style { get; set; } -> SkillTreeHighlightStyle` — Its look; set it to change the look in place.
 
-## SkillTreeHighlightShape `upcoming` — How a highlight looks.
+## SkillTreeHighlightShape `0.2.42` — How a highlight looks.
 enum: Ring, Disc, Square
 
-## SkillTreeHighlightStyle `upcoming` — A highlight's look and life.
+## SkillTreeHighlightStyle `0.2.42` — A highlight's look and life.
 - `SkillTreeHighlightStyle(Color Color, SkillTreeHighlightShape Shape = SkillTreeHighlightShape.Ring, float Size = 1, bool Pulse = true, float Thickness = 3, TimeSpan? Duration = null)`
 - `Color { get; init; } -> Color` — Its colour (the alpha is its strongest opacity).
 - `static Default { get; } -> SkillTreeHighlightStyle` — A gold pulsing ring (the colour of the game's own highlights).
@@ -257,7 +257,7 @@ enum: Ring, Disc, Square
 - `Size { get; init; } -> float` — Its size as a factor of Kiln's node size (1: a little larger than a node at the page's zoom).
 - `Thickness { get; init; } -> float` — The line's width of a ring or square, in client pixels at the game's UI scale 1.
 
-## SkillTreeView `upcoming` — The game's skill-tree page's view as one frame showed it (`SkillTreeCanvas.View`).
+## SkillTreeView `0.2.42` — The game's skill-tree page's view as one frame showed it (`SkillTreeCanvas.View`).
 - `SkillTreeView(float Zoom, Vector2 Center, UiRect Visible, float PixelsPerCanvasUnit, long AgeMilliseconds)`
 - `AgeMilliseconds { get; init; } -> long` — How old the copy was when it was read.
 - `CanvasToScreen(Vector2 canvas) -> Vector2` — The client pixel where a canvas point shows (it may be outside `SkillTreeView.Visible`); NaN where the game's UI...

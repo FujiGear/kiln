@@ -1,4 +1,24 @@
 #nullable enable
+Kiln.AreaLease
+Kiln.AreaLease.Center.get -> Kiln.WorldPosition
+Kiln.AreaLease.DisplayName.get -> string!
+Kiln.AreaLease.Dispose() -> void
+Kiln.AreaLease.End.get -> Kiln.AreaLeaseEnd
+Kiln.AreaLease.Id.get -> ulong
+Kiln.AreaLease.IsActive.get -> bool
+Kiln.AreaLease.Parts.get -> Kiln.KeepAreaParts
+Kiln.AreaLease.PlayerSlot.get -> int?
+Kiln.AreaLease.Radius.get -> double
+Kiln.AreaLease.Remaining.get -> System.TimeSpan
+Kiln.AreaLease.Renew(System.TimeSpan? duration = null) -> bool
+Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.Expired = 2 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.Forgotten = 6 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.Live = 0 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.OwnerRetired = 3 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.PlayerLeft = 5 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.Released = 1 -> Kiln.AreaLeaseEnd
+Kiln.AreaLeaseEnd.WorldStopped = 4 -> Kiln.AreaLeaseEnd
 Kiln.AttributeValueChangedEvent
 Kiln.AttributeValueChangedEvent.After.get -> int
 Kiln.AttributeValueChangedEvent.Attribute.get -> Kiln.ObservedAttribute
@@ -255,6 +275,45 @@ Kiln.ExchangeStatus.Stale = 2 -> Kiln.ExchangeStatus
 Kiln.ExchangeStatus.Unavailable = 4 -> Kiln.ExchangeStatus
 Kiln.ExchangeStatus.Uncertain = 9 -> Kiln.ExchangeStatus
 Kiln.ExchangeStatus.Unreadable = 3 -> Kiln.ExchangeStatus
+Kiln.KeepAreaParts
+Kiln.KeepAreaParts.Cells = 1 -> Kiln.KeepAreaParts
+Kiln.KeepAreaParts.Creatures = 2 -> Kiln.KeepAreaParts
+Kiln.KeepAreaParts.None = 0 -> Kiln.KeepAreaParts
+Kiln.KeepAreaParts.Relevance = 4 -> Kiln.KeepAreaParts
+Kiln.KeepAreaResult
+Kiln.KeepAreaResult.<Clone>$() -> Kiln.KeepAreaResult!
+Kiln.KeepAreaResult.Deconstruct(out bool Ok, out string? Reason, out Kiln.AreaLease? Lease) -> void
+Kiln.KeepAreaResult.Equals(Kiln.KeepAreaResult? other) -> bool
+Kiln.KeepAreaResult.KeepAreaResult(bool Ok, string? Reason, Kiln.AreaLease? Lease) -> void
+Kiln.KeepAreaResult.Lease.get -> Kiln.AreaLease?
+Kiln.KeepAreaResult.Lease.init -> void
+Kiln.KeepAreaResult.Ok.get -> bool
+Kiln.KeepAreaResult.Ok.init -> void
+Kiln.KeepAreaResult.Reason.get -> string?
+Kiln.KeepAreaResult.Reason.init -> void
+Kiln.KeepAreaStatus
+Kiln.KeepAreaStatus.CellsKept.get -> ulong
+Kiln.KeepAreaStatus.CellsKept.init -> void
+Kiln.KeepAreaStatus.CreaturePoints.get -> ulong
+Kiln.KeepAreaStatus.CreaturePoints.init -> void
+Kiln.KeepAreaStatus.CreatureSkipped.get -> ulong
+Kiln.KeepAreaStatus.CreatureSkipped.init -> void
+Kiln.KeepAreaStatus.Deconstruct(out Kiln.KeepAreaParts Parts, out Kiln.KeepAreaParts Hooked, out int Leases, out ulong HotPoints, out ulong HotSkipped, out ulong CreaturePoints, out ulong CreatureSkipped, out ulong CellsKept, out ulong Faults) -> void
+Kiln.KeepAreaStatus.Equals(Kiln.KeepAreaStatus other) -> bool
+Kiln.KeepAreaStatus.Faults.get -> ulong
+Kiln.KeepAreaStatus.Faults.init -> void
+Kiln.KeepAreaStatus.Hooked.get -> Kiln.KeepAreaParts
+Kiln.KeepAreaStatus.Hooked.init -> void
+Kiln.KeepAreaStatus.HotPoints.get -> ulong
+Kiln.KeepAreaStatus.HotPoints.init -> void
+Kiln.KeepAreaStatus.HotSkipped.get -> ulong
+Kiln.KeepAreaStatus.HotSkipped.init -> void
+Kiln.KeepAreaStatus.KeepAreaStatus() -> void
+Kiln.KeepAreaStatus.KeepAreaStatus(Kiln.KeepAreaParts Parts, Kiln.KeepAreaParts Hooked, int Leases, ulong HotPoints, ulong HotSkipped, ulong CreaturePoints, ulong CreatureSkipped, ulong CellsKept, ulong Faults) -> void
+Kiln.KeepAreaStatus.Leases.get -> int
+Kiln.KeepAreaStatus.Leases.init -> void
+Kiln.KeepAreaStatus.Parts.get -> Kiln.KeepAreaParts
+Kiln.KeepAreaStatus.Parts.init -> void
 Kiln.Nearby
 Kiln.ObservedAttribute
 Kiln.ObservedAttribute.Fuel = 4 -> Kiln.ObservedAttribute
@@ -513,10 +572,16 @@ Kiln.WriteReason.Unregistered = 4 -> Kiln.WriteReason
 [KILNX001]static Kiln.ComponentChanges.LabHoldDelivery(int steps) -> bool
 const Kiln.ComponentChanges.Capability = "events.component_net" -> string!
 const Kiln.EntitySet.Capability = "world.find" -> string!
+const Kiln.World.KeepAreaCapability = "world.keep_area" -> string!
+const Kiln.World.KeepAreaMaxLeases = 32 -> int
+const Kiln.World.KeepAreaMaxPerMod = 8 -> int
+const Kiln.World.KeepAreaMaxRadius = 256 -> double
+const Kiln.World.KeepAreaMinRadius = 1 -> double
 const Kiln.World.TrackedWritesCapability = "world.tracked_writes" -> string!
 const Kiln.World.TransformScaleCapability = "world.transform_scale" -> string!
 const Kiln.WorldConcurrent.Capability = "world.ecs_read" -> string!
 const Kiln.WorldConcurrent.WriteCapability = "world.ecs_write" -> string!
+override Kiln.AreaLease.ToString() -> string!
 override Kiln.ComponentWatchRequest.Equals(object? obj) -> bool
 override Kiln.ComponentWatchRequest.GetHashCode() -> int
 override Kiln.ComponentWatchRequest.ToString() -> string!
@@ -535,6 +600,10 @@ override Kiln.EntityScaleResult.ToString() -> string!
 override Kiln.EntityTransform.GetHashCode() -> int
 override Kiln.ExchangeBytesResult.ToString() -> string!
 override Kiln.ExchangeResult<T>.ToString() -> string!
+override Kiln.KeepAreaResult.Equals(object? obj) -> bool
+override Kiln.KeepAreaResult.GetHashCode() -> int
+override Kiln.KeepAreaResult.ToString() -> string!
+override Kiln.KeepAreaStatus.GetHashCode() -> int
 override Kiln.ProgramAccessLimits.Equals(object? obj) -> bool
 override Kiln.ProgramAccessLimits.GetHashCode() -> int
 override Kiln.ProgramAccessLimits.ToString() -> string!
@@ -571,6 +640,10 @@ static Kiln.EntityScaleResult.operator !=(Kiln.EntityScaleResult? left, Kiln.Ent
 static Kiln.EntityScaleResult.operator ==(Kiln.EntityScaleResult? left, Kiln.EntityScaleResult? right) -> bool
 static Kiln.EntityTransform.operator !=(Kiln.EntityTransform left, Kiln.EntityTransform right) -> bool
 static Kiln.EntityTransform.operator ==(Kiln.EntityTransform left, Kiln.EntityTransform right) -> bool
+static Kiln.KeepAreaResult.operator !=(Kiln.KeepAreaResult? left, Kiln.KeepAreaResult? right) -> bool
+static Kiln.KeepAreaResult.operator ==(Kiln.KeepAreaResult? left, Kiln.KeepAreaResult? right) -> bool
+static Kiln.KeepAreaStatus.operator !=(Kiln.KeepAreaStatus left, Kiln.KeepAreaStatus right) -> bool
+static Kiln.KeepAreaStatus.operator ==(Kiln.KeepAreaStatus left, Kiln.KeepAreaStatus right) -> bool
 static Kiln.Nearby.Entities(Kiln.EntityId center, double radius, string! component) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 static Kiln.Nearby.Entities(Kiln.WorldPosition at, double radius, string! component) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 static Kiln.Nearby.Within(System.Collections.Generic.IEnumerable<Kiln.EntityId>! candidates, Kiln.EntityId center, double radius) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
@@ -602,6 +675,10 @@ static Kiln.World.Find(string! component) -> System.Collections.Generic.IReadOnl
 static Kiln.World.GetProgramBudget(Kiln.CapacityWorldKind kind = Kiln.CapacityWorldKind.Server) -> Kiln.ProgramBudgetResult!
 static Kiln.World.GetWaitingTransformScales() -> System.Collections.Generic.IReadOnlyList<Kiln.WaitingTransformScale!>!
 static Kiln.World.Has(Kiln.EntityId entity, string! component) -> bool
+static Kiln.World.KeepAreaAvailable.get -> bool
+static Kiln.World.KeepAreaLoaded(Kiln.WorldPosition center, double radius, int? playerSlot = null, System.TimeSpan? duration = null) -> Kiln.KeepAreaResult!
+static Kiln.World.KeepAreaParts.get -> Kiln.KeepAreaParts
+static Kiln.World.KeepAreaStatus.get -> Kiln.KeepAreaStatus
 static Kiln.World.Position(Kiln.EntityId entity) -> Kiln.WorldPosition?
 static Kiln.World.Query(System.Collections.Generic.IEnumerable<string!>! with, System.Collections.Generic.IEnumerable<string!>? without) -> Kiln.EntitySet!
 static Kiln.World.Query(params string![]! with) -> Kiln.EntitySet!
@@ -643,9 +720,13 @@ static Kiln.WorldWriteInfo.operator ==(Kiln.WorldWriteInfo? left, Kiln.WorldWrit
 static Kiln.WorldWriteResult.operator !=(Kiln.WorldWriteResult? left, Kiln.WorldWriteResult? right) -> bool
 static Kiln.WorldWriteResult.operator ==(Kiln.WorldWriteResult? left, Kiln.WorldWriteResult? right) -> bool
 static readonly Kiln.TeleportOptions.Default -> Kiln.TeleportOptions!
+static readonly Kiln.World.KeepAreaDefaultDuration -> System.TimeSpan
+static readonly Kiln.World.KeepAreaMaxDuration -> System.TimeSpan
 virtual Kiln.WorldChange<T>.Invoke(ref T value) -> void
 ~override Kiln.EntityTransform.Equals(object obj) -> bool
 ~override Kiln.EntityTransform.ToString() -> string
+~override Kiln.KeepAreaStatus.Equals(object obj) -> bool
+~override Kiln.KeepAreaStatus.ToString() -> string
 ~override Kiln.Scale3.Equals(object obj) -> bool
 ~override Kiln.WorldStatus.Equals(object obj) -> bool
 ~override Kiln.WorldStatus.ToString() -> string
