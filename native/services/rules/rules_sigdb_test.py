@@ -297,6 +297,36 @@ def check_falls(side, image, doc, symbols, constants, baseline):
         only_off(feature, [(image.text_va + len(image.text) - size, image.img[sat:sat + size])], "an ambiguous " + name)
 
 
+def check_tuning(side, image, doc, symbols, constants, baseline):
+    # Tool tuning (tuning.cpp; docs/re/rules.md 4.1, since 0.2.0-dev.32.16): rules.tool_radius links on gameplay/TerraformImpact
+    # and reads the Terraforming native's argument places (static constants); rules.mine_any rides rules.dig's TerrainDamage
+    # hook. Neither has a capture of its own: each turns off with exactly what it reads, and nothing else follows it.
+    for feature in ("rules.tool_radius", "rules.mine_any"):
+        check(baseline.get(feature) is True, side + " " + feature + " resolves")
+    radius = doc["features"]["rules.tool_radius"]
+    check(set(radius["symbols"]) == {"gameplay/TerraformImpact", "@gameplay/TerraformImpact.args"} and
+          set(radius["constants"]) == {"gameplay/impact.arg_offset", "gameplay/impact.arg_base", "gameplay/impact.arg_stride"} |
+          {"rules/terraform.arg_" + n for n in ("root", "type", "damage", "range", "range_flatten")},
+          side + " rules.tool_radius reads the impact's argument table and the five argument places only")
+    places = {n: constants["rules/terraform.arg_" + n]["value"] for n in ("root", "type", "damage", "range", "range_flatten")}
+    check(places == {"root": 0, "type": 2, "damage": 3, "range": 5, "range_flatten": 7},
+          side + " the argument places are the Terraforming native's (root 0, type 2, damage 3, range 5, rangeFlatten 7)")
+    check(doc["features"]["rules.mine_any"].get("requires") == ["rules.dig"] and
+          doc["features"]["rules.mine_any"]["symbols"] == ["rules/TerrainDamage"],
+          side + " rules.mine_any needs rules.dig and its terrain damage site only")
+    readers = sorted(n for n, f in doc["features"].items() if "rules/TerrainDamage" in f.get("symbols", ()))
+    check(readers == ["rules.dig", "rules.mine_any"], side + " only rules.dig and rules.mine_any read rules/TerrainDamage")
+
+    spec = doc["symbols"]["rules/TerrainDamage"]["find"][0]
+    sat, _ = matches(image, symbols, spec)
+    size = parse(spec["pattern"])[2]
+    for edits, why in (([(sat, b"\x90")], "a missing"), ([(image.text_va + len(image.text) - size, image.img[sat:sat + size])], "an ambiguous")):
+        _, _, features = Resolver(changed(image, edits), doc).run()
+        check(not features["rules.dig"] and not features["rules.mine_any"] and features["rules.tool_radius"] and
+              all(features[n] == ok for n, ok in baseline.items() if n not in ("rules.dig", "rules.mine_any")),
+              side + " " + why + " rules/TerrainDamage turns off rules.dig and rules.mine_any only (rules.tool_radius stays)")
+
+
 def check_storage(side, image, doc, symbols, constants):
     # Storage's dependencies are isolated so a failed optional hook cannot suppress building/crafting elsewhere.
     name = "rules/UpgradeStoragePaid"
@@ -811,7 +841,7 @@ def run(side, path):
     rules = {name: ok for name, ok in features.items() if name.startswith("rules.")}
     required = {"rules." + name for name in ("fly", "zone", "cursor", "cursor_occupied", "cursor_reported", "shroud", "glide",
                                              "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip",
-                                             "no_glider", "fall_speed")}
+                                             "no_glider", "fall_speed", "tool_radius", "mine_any")}
     if side == "client":
         required |= {"rules.healthbar_guard", "rules.camera_check", "rules.player_compass", "rules.player_nameplate",
                      "rules.player_near", "rules.player_near_extra"}
@@ -833,6 +863,7 @@ def run(side, path):
     check_glide_stick(side, image, tree.doc, symbols, constants, features)
     check_glide_steer(side, image, tree.doc, symbols, constants, features)
     check_falls(side, image, tree.doc, symbols, constants, features)
+    check_tuning(side, image, tree.doc, symbols, constants, features)
     check_view_ranges(side, path, image)
     if side == "client":
         check_guard_failures(image, tree.doc, symbols, constants)
