@@ -5159,8 +5159,49 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.13",
       "status": "next",
+      "title": "Chat choices, map tools and shared progression",
+      "summary": "A chat line's choices show in a small list instead of \"Click for N choices\", and the empty box over the last chat line is gone. Mods can read and move the player's items from the game client on any server, add to the game's key-hint bar and compass, read and reveal the explored map, add zoom steps, hide or re-type the game's map markers, outline things through walls in their own shape, and share quest progress between players. Mod API 0.2.41.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Chat choices list",
+          "text": "Pointing at a clickable chat line shows its choices in a small list in the game's look, and the empty box that covered the last chat line is gone.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "Client item reads and moves",
+          "text": "Mods on a game client read the inventories the server sent and move the player's own items the way the game's inventory windows do, also on a server without Kiln.",
+          "area": "api"
+        },
+        {
+          "title": "Key-hint bar and compass",
+          "text": "Mods add entries to the game's own key-hint bar and marks to its compass.",
+          "area": "api"
+        },
+        {
+          "title": "Explored map, zoom steps and map markers",
+          "text": "Map mods read and reveal the explored map, give the map more zoom steps, and hide, re-type or show the game's own map markers.",
+          "area": "api"
+        },
+        {
+          "title": "Through-walls outlines in the model's shape",
+          "text": "A through-walls outline follows the shape of the thing it marks instead of a box, with a soft glow.",
+          "area": "api",
+          "kind": "improved"
+        },
+        {
+          "title": "Shared progression",
+          "text": "Mods that share quest steps, lore and map progress between players grant knowledge without its XP, catch players up, hold back the XP and quest-reward XP a player already got, and tell what each knowledge object is for.",
+          "area": "api"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
