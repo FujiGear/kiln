@@ -336,11 +336,11 @@ KilnResult KILN_CALL t_state(KilnSkillsCanvasState* out) {
     out->open = out->on && open_now();
     out->draws = g_draws.load();
     out->copies = g_copies.load();
-    out->glides_done = g_glides_done.load();
-    out->glides_dropped = g_glides_dropped.load();
     std::lock_guard lock(g_mu);
     // a glide the page did not draw in time is dropped here too (the page may never draw again)
     if (g_glide.waiting && glide_expired(g_glide.asked_ms, now_ms())) drop_glide_locked("the page was not drawn in time");
+    out->glides_done = g_glides_done.load();
+    out->glides_dropped = g_glides_dropped.load();
     out->glide_waiting = g_glide.waiting;
     std::snprintf(out->detail, sizeof out->detail, "%s", !out->on ? g_detail : g_have ? "" : g_skip);
     if (g != KILN_OK) return g;
