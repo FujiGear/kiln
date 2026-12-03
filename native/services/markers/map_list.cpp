@@ -83,6 +83,16 @@ void encode_entry(uint8_t* e, const MapLayout& l, const MapRow& row) {
     if (row.color && l.has_color()) e[l.color] = row.color;  // issue 162: the pin colour's scheme byte
 }
 
+ListState read_append_room(const uint8_t* ui, const MapLayout& l, const Appended& last, uint64_t* count, uint64_t* room) {
+    const ListState state = read_list(ui, l, count, room);
+    // A refill can have the same count but entirely different (game-owned) rows. Reclaim room only when append_rows
+    // will replace that exact tail, not merely when the count happens to match.
+    if (state == ListState::Ok && last.step && last.n && last.n <= *count && last.base == *count - last.n &&
+        same_rows(ui + l.header + kHeaderBytes, l, last.base, last.n, g_written))
+        *room += last.n;
+    return state;
+}
+
 uint32_t append_rows(uint8_t* ui, const MapLayout& l, const MapRow* rows, uint32_t n, Appended* last, ListState* state) {
     uint64_t count = 0, room = 0;
     *state = read_list(ui, l, &count, &room);

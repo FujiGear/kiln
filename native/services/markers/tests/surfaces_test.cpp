@@ -231,6 +231,13 @@ void m03_map_capacity() {
                   std::memcmp(f.mem.data() + f.l.header + 16, before.data() + f.l.header + 16, ours - (f.l.header + 16)) == 0 &&
                   std::memcmp(f.mem.data() + ours + 0xa0, before.data() + ours + 0xa0, f.mem.size() - ours - 0xa0) == 0;
     CHECK(prefix);
+    CHECK(read_append_room(f.ui(), f.l, last, &count, &room) == ListState::Ok);
+    CHECK_EQ(room, 1u);  // our unchanged tail can be replaced
+    // The game refills the same total count, but that last slot now belongs to it. A matching count alone is not proof
+    // that the tail is ours: admission and append must agree, or MapCapacity/MapHits report rows that were never written.
+    std::memset(f.entry(1023), 0xcd, f.l.entry_size);
+    CHECK(read_append_room(f.ui(), f.l, last, &count, &room) == ListState::Ok);
+    CHECK_EQ(room, 0u);
     // the next step the game cleared and refilled 1022 rows: both fit, the loser recovers with a visibility event only
     f.set_header(1022, 1024);
     CHECK(read_list(f.ui(), f.l, &count, &room) == ListState::Ok);

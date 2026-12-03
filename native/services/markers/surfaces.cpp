@@ -237,7 +237,7 @@ struct AppendCall {
 // The game's memory under a fault guard (no C++ object with a destructor in this frame).
 bool guarded_read(uint8_t* ui, uint64_t* count, uint64_t* room, ListState* state) {
     __try {
-        *state = read_list(ui, g_layout, count, room);
+        *state = read_append_room(ui, g_layout, g_appended, count, room);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -732,8 +732,6 @@ void surfaces_client_post(std::vector<Note>* notes) {
             } else if (st != ListState::Ok) {
                 latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
             } else {
-                // our own rows of the last step, when the game did not clear them, are room again
-                if (g_appended.n && count == g_appended.base + g_appended.n) room += g_appended.n;
                 v.map_room = static_cast<uint32_t>(room);
             }
             v.cap[kSurfMap] = g.sw->map.load();
