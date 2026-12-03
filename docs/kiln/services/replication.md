@@ -48,6 +48,13 @@ when another player takes a connection slot, that is a new peer and its rows sta
 Each is a sigdb feature; `kiln.repl` lowers `repl.observe` (`faulted`) when its hooks cannot go in. A row on the
 wrong side reads `wrong-side`. [caps.md](caps.md#rows-added-in-dev28) has the rows.
 
+Since **0.2.0-dev.32.14**, writer arguments, the context state map and unchanged counter, hash-map readers, snapshot
+arguments and the state-index result fields are read from the build's signature captures, rather than assumed from
+an older game version. Watches reuse the existing captured entity-template field. Missing captures hold only the
+features that need those layouts; the message codec and message-hook features do not depend on this reader batch.
+Captured state-index regions must fit the caller-owned scratch buffer before a watch can use them. These changes
+preserve the existing feature states on all seven supported game builds; hook sites and installation rules are unchanged.
+
 ## API
 
 | Member | Side, thread | Capability | Errors and result |

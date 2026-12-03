@@ -476,6 +476,11 @@ void report_off(const char* name, uint32_t reason, const std::string& text) {
 
 bool resolve_observe() {
     if (!feature("repl.observe")) return false;
+    if (!resolve_read_layout(cst, &g_read_layout) ||
+        !resolve_index_layout(cst, kIndexBytes, kMaxComponents, &g_index_layout)) {
+        report_layout_off("repl.observe");
+        return false;
+    }
     return sym("repl/SendStep", &F.send_step) && sym("repl/SendCallback", &F.send_callback) &&
            sym("repl/EntityWriter", &F.entity_writer) && sym("repl/DeltaWriter", &F.delta_writer) &&
            sym("repl/StateIndex", &F.state_index) && sym("repl/AckReceive", &F.ack_receive) &&
@@ -501,6 +506,12 @@ void add_guard(Guard* g) {
 
 uint32_t side() { return g_side; }
 bool observe_on() { return g_observe; }
+
+void report_layout_off(const char* feature) {
+    const char* why = "a required replication layout capture is missing or out of range";
+    logf(KILN_LOG_WARN, "repl: %s off (%s)", feature, why);
+    report_off(feature, KILN_CAP_REASON_SYMBOL_MISSING, why);
+}
 
 int machine_of_ctx(uintptr_t world, uintptr_t ctx, uint8_t* pred) {
     if (!world || L.world_objects < 0 || L.obj_stride <= 0) return -1;

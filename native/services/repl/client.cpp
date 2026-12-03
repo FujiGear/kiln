@@ -376,9 +376,13 @@ void KILN_CALL on_client_world(const KilnWorldEvent* ev, void*) {
 }  // namespace
 
 bool client_init() {
+    auto cst = [](const char* n, int64_t* v) { return g_api->constant(KilnStr{n, std::strlen(n)}, v) == KILN_OK; };
+    const bool layout_ok = resolve_index_layout(cst, kIndexBytes, kMaxComponents, &g_index_layout);
+    if (!layout_ok) report_layout_off("repl.client");
     auto sym = [](const char* name, uintptr_t* out) { return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK; };
     g_resolved = side() == KILN_SIDE_CLIENT && g_api->feature(KilnStr{"repl.client", 11}) && sym("repl/ClientStore", &f_store) &&
-                 sym("repl/Decode", &f_decode) && sym("repl/StateIndex", &F.state_index) && L.world_storage > 0;
+                 sym("repl/Decode", &f_decode) && sym("repl/StateIndex", &F.state_index) && L.world_storage > 0 &&
+                 layout_ok;
     if (!g_resolved) return false;
     add_guard(&g_store_guard);
     add_guard(&g_decode_guard);

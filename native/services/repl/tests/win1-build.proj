@@ -1,0 +1,6 @@
+<Project>
+  <!-- Compile-only adapter for tools/win1 dotnet; no built executable or DLL is run. -->
+  <Target Name="VSTest">
+    <Exec Command="powershell -NoProfile -File &quot;$(MSBuildThisFileDirectory)win1-build.ps1&quot;" />
+  </Target>
+</Project>

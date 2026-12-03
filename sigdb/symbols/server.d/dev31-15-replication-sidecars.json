@@ -110,13 +110,21 @@
     "repl/EntityWriter",
     "repl/StateIndex",
     "repl/Enqueue",
-    "@repl.layout"
+    "@repl.layout",
+    "@repl/literals.ctx_pool",
+    "@repl/literals.snap_registry",
+    "@repl/literals.snap_tick",
+    "@repl/literals.snap_record"
    ],
    "constants": [
     "repl/world.objects",
     "repl/obj.stride",
     "repl/obj.client_ctx",
-    "repl/obj.pred_ctx"
+    "repl/obj.pred_ctx",
+    "repl/ctx.player_pool",
+    "repl/snap_args.registry",
+    "repl/snap_args.tick",
+    "repl/snap_args.record"
    ]
   },
   "repl.touch": {

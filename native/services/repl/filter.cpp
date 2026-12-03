@@ -42,10 +42,13 @@ namespace {
 
 constexpr uint32_t kMaxFilters = 256, kMaxPerComponent = 16, kMaxPeers = KILN_REPL_MACHINES, kMaxSources = 8;
 constexpr uint32_t kMaxScratch = 8192;            // a component bigger than this is refused at filter_add
-constexpr uintptr_t kCtxPool = 0x8da20;           // the player's state pool in its context (SnapArgs.playerPool)
+const int64_t& kCtxPool = g_filter_layout.ctx_pool;           // the player's state pool in its context (SnapArgs.playerPool)
 // SnapArgs (docs/re/network.md "Writer state"): {Alloc* playerPool, Holder* temp, Registry*, Storage*, u32 tick,
 // Record*, u8 pred}
-constexpr size_t kSnapPool = 0x00, kSnapRegistry = 0x10, kSnapTick = 0x20, kSnapRecord = 0x28;
+constexpr size_t kSnapPool = 0x00;
+const int64_t& kSnapRegistry = g_filter_layout.registry;
+const int64_t& kSnapTick = g_filter_layout.tick;
+const int64_t& kSnapRecord = g_filter_layout.record;
 constexpr uintptr_t kRecordEntity = 0x10;
 
 bool g_resolved = false;
@@ -532,8 +535,12 @@ void filter_set_dirty() { g_dirty.store(true, std::memory_order_relaxed); }
 // ---- repl.h ----
 void filter_start() {
     auto sym = [](const char* name, uintptr_t* out) { return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK; };
+    const bool layout_ok = resolve_filter_layout([](const char* n, int64_t* v) {
+        return g_api->constant(KilnStr{n, std::strlen(n)}, v) == KILN_OK;
+    }, &g_filter_layout);
+    if (!layout_ok) report_layout_off("repl.filter");
     g_resolved = observe_on() && g_api->feature(KilnStr{"repl.filter", 11}) && sym("repl/Snapshot", &f_snapshot) &&
-                 F.state_index != 0;
+                 F.state_index != 0 && layout_ok;
     sym("GetComponent", &f_get_component);  // FilterContext.read answers NULL without it
     add_guard(&g_guard);
     touch_start();

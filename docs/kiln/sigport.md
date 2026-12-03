@@ -555,6 +555,13 @@ running build**.
 When a value cannot come from the build yet, check it against the build's own answer where it is used, and turn off
 only what needs it, with a reason (`offset == 0x28` right after `api->constant(...)` refuses a build whose cell moved).
 
+Since **0.2.0-dev.32.14**, `server.d/pr-s5-repl-layout.json` captures replication reader layouts (shared with the
+client). The `@repl/literals.*` probes are dependencies of the exact features that use them; a probe's missing or
+ambiguous anchor holds those features even if another old binding still resolves. The runtime rejects invalid
+captured displacements and state-index regions outside its scratch. The watch template pointer reuses
+`spawn/record.template`. When porting, run `native/services/repl/tests/layout_sigdb_test.py --exe <copy>` for each
+supported executable; it checks historical-value parity and missing-anchor refusals without installed-game defaults.
+
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
 services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game; tests, cook tools, the C ABI headers

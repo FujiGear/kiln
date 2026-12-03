@@ -16,6 +16,8 @@ extern const KilnApi* g_api;
 extern KilnOwner g_owner;
 
 void logf(int level, const char* fmt, ...);
+// A captured layout failed validation; report a readable refusal through kiln.caps as well as the log.
+void report_layout_off(const char* feature);
 
 // Layout values from sigdb (-1 = unresolved).
 struct Offsets {

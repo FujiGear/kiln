@@ -36,7 +36,7 @@ namespace repl {
 namespace {
 
 constexpr uint32_t kMaxWatches = 64;
-constexpr uintptr_t kRecordTemplate = 0x28;  // entity record: TemplateInfo* (its +0 is the template GUID, docs/re/spawn.md)
+const int64_t& kRecordTemplate = g_read_layout.record_template;  // entity record: TemplateInfo* (its +0 is the template GUID, docs/re/spawn.md)
 
 // ---- the watches (tick thread; remove() and an owner's revoke only set `removed`) ----
 struct Watch {
