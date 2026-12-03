@@ -1,0 +1,295 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.ui.gamehud (lane gel-hintbar-compass, 0.2.0-dev.32.13): mods' entries in the game's own key-hint bar (feature ui.game_hints) and the game's compass layout for marks on it (feature ui.game_compass). Findings from Greeneye's MIT mods (GreeneyeDS / Greeneye0: Quick Deposit src/hints.cpp, The Worst Map Mod src/map_hints.inl and common/game_hints.h, Find src/ui.cpp and src/find.cpp), carried into sigdb per build; docs/kiln/services/game-hud.md. ActionHints(span{entries, count}, options) draws a menu screen's hint bar: it walks the span (stride hint.size, the loop's add) and draws each entry with ActionHint(entry, params). ActionHint tests the entry's shown bit (entry+hint.flags & hint.shown), takes the entry's action byte (entry+0) to its 0xc4-byte binding record (hint.binding_size, the imul) and copies that record onto its own stack frame at rbp+hint.copy (ActionHintCopied: the instruction after the copy's last dword, record offset hint.record_last); the key cap or controller glyph is drawn from that copy (the record's keyboard half or its gamepad half, the game's own device choice). With entry+hint.text_flag set the entry's label is the text view at entry+hint.text ({utf8, length, fnv1a64}) instead of the action's name. Kiln adds its entries to one bar (a copy of the span with Kiln's entries first, each a copy of a shown game entry) and writes each Kiln entry's binding into ActionHint's stack copy at ActionHintCopied: nothing of the game's own memory is written. The binding record's inner layout (ui/hintkey.*, ui/hintpad.*: three 12-byte operations a combination, keyboard primary and secondary, then the gamepad's at 0x62; a key's USB HID usage as u16 at +2 of kind 1, a mouse button u32 at +4 of kind 2, a controller button u8 at +6 of kind 6) is Greeneye's reading (common/game_hints.h), carried as fixed values nothing here captures: the gate's guards check they fit inside hint.binding_size. The text flag is a byte compare on clients 27054636 and 27063612; 26430625 keeps it in a vector shift (no capture), so ui.game_hints is off there. The compass layout (ui/compass.*: icons centred 44 UI units from the top, 314 UI units per 90 degrees, ends at 1.36 rad either side of the view's heading) is Find's measurement of the game's HUD compass (src/find.cpp DrawCompass, 2026-11-17, 2560x1600), fixed values with the game's compass function (rules/client.HudCompass) as the build's guard.",
+  "symbols": {
+    "ui/ActionHints": {
+      "comment": "the game's hint bar: void(span{entries, count}*, options*); Greeneye's doActionHints",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 20 55 56 57 41 54 41 55 48 8D 6C 24 C9 48 81 EC B0 00 00 00"
+        }
+      ]
+    },
+    "ui/ActionHint": {
+      "comment": "one hint of the bar: u64(entry*, params*); Greeneye's doActionHint. Two prologue shapes: 26430625 (mov rax, rsp) and 27054636/27063612 (push rbp; push rbx)",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 56 57 41 56 48 8D A8 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? F6 41 {ui/hint.flags:d8} {ui/hint.shown:d8}"
+        },
+        {
+          "pattern": "40 55 53 56 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? F6 41 {ui/hint.flags:d8} {ui/hint.shown:d8}"
+        }
+      ]
+    },
+    "ui/ActionHintCopied": {
+      "comment": "inside ActionHint: the instruction after the binding record's copy onto the stack (its last dword: mov eax, [rax+hint.record_last]; ...; mov [rcx+0x40], eax), a lea rax, [rip+..]. Kiln's mid link here writes a Kiln entry's binding into the copy at rbp+hint.copy",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ActionHint",
+            "size": 512
+          },
+          "pattern": "8B 80 {ui/hint.record_last:d32} F2 0F 10 46 ?? 89 41 ?? 48 8D 05",
+          "offset": 14
+        },
+        {
+          "scope": {
+            "symbol": "ui/ActionHint",
+            "size": 512
+          },
+          "pattern": "8B 80 {ui/hint.record_last:d32} 0F 10 47 ?? 89 41 ?? 48 8D 05",
+          "offset": 13
+        }
+      ]
+    },
+    "@ui/ActionHint.fields": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ActionHint",
+            "size": 256
+          },
+          "pattern": "0F B6 01 0F 57 F6 48 8B 15 ?? ?? ?? ?? 48 8D 8D {ui/hint.copy:d32} 0F 10 ?? ?? 48 8D 89 80 00 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ActionHint",
+            "size": 256
+          },
+          "pattern": "4C 69 C8 {ui/hint.binding_size:d32} 49 8D 40 ?? C7 45 ?? ?? ?? ?? ?? 49 03 C1"
+        }
+      ]
+    },
+    "@ui/ActionHint.text": {
+      "comment": "the label's text view and the byte that selects it (a byte compare on 27054636 and 27063612; 26430625 tests it in a vector shift and has no capture: ui.game_hints is off there)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ActionHint",
+            "size": 256
+          },
+          "pattern": "48 8B F9 0F 84 ?? ?? ?? ?? 0F B6 01 0F 57 F6 48 8B 15 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 0F 10 67 {ui/hint.text:d8} 48 8D 89 80 00 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/ActionHint",
+            "size": 512
+          },
+          "pattern": "38 5F {ui/hint.text_flag:d8} 74 ?? 0F 11 65 ?? 88 5D ?? F2 0F 11 6D"
+        }
+      ]
+    },
+    "@ui/ActionHints.loop": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ActionHints",
+            "size": 1024
+          },
+          "pattern": "48 FF C6 49 83 C6 {ui/hint.size:d8} 49 3B 74 24 08"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/hint.flags": {
+      "comment": "an entry's flag byte (ActionHint's test byte [rcx+..], shown)"
+    },
+    "ui/hint.shown": {
+      "comment": "its shown bit (ActionHint draws nothing without it)"
+    },
+    "ui/hint.size": {
+      "comment": "the bar's entry stride (0x48 on 26430625, 0x50 since the December 1 2026 update)"
+    },
+    "ui/hint.copy": {
+      "comment": "ActionHint's stack copy of the binding record: rbp + this"
+    },
+    "ui/hint.binding_size": {
+      "comment": "a binding record's size (the action * size imul): 0xc4"
+    },
+    "ui/hint.record_last": {
+      "comment": "the copy's last dword (binding_size - 4)"
+    },
+    "ui/hint.text": {
+      "comment": "an entry's label text view {utf8, length, fnv1a64} (0x20)"
+    },
+    "ui/hint.text_flag": {
+      "comment": "an entry's byte: draw the label at hint.text instead of the action's name (0x38 on 27054636 and 27063612)"
+    },
+    "ui/hint.template_bits": {
+      "comment": "the flag bits of an entry Kiln copies for its own (a shown, enabled entry: Greeneye's (flags & 7) == 7)",
+      "value": 7
+    },
+    "ui/hintkey.combo": {
+      "comment": "one binding combination: an operation and up to three modifiers, 12 bytes each (Greeneye common/game_hints.h)",
+      "value": 48
+    },
+    "ui/hintkey.op": {
+      "comment": "one operation's size",
+      "value": 12
+    },
+    "ui/hintkey.keys": {
+      "comment": "the keyboard and mouse primary combination; the secondary follows it",
+      "value": 0
+    },
+    "ui/hintkey.pads": {
+      "comment": "the gamepad primary combination (0x62); the secondary follows it",
+      "value": 98
+    },
+    "ui/hintkey.kind_key": {
+      "comment": "an operation's kind byte (+0): a keyboard key, its USB HID usage as u16 at +hintkey.key_code",
+      "value": 1
+    },
+    "ui/hintkey.kind_mouse": {
+      "comment": "a mouse button, u32 at +hintkey.mouse_code",
+      "value": 2
+    },
+    "ui/hintkey.kind_pad": {
+      "comment": "a controller button, u8 at +hintkey.pad_code",
+      "value": 6
+    },
+    "ui/hintkey.key_code": {
+      "value": 2
+    },
+    "ui/hintkey.mouse_code": {
+      "value": 4
+    },
+    "ui/hintkey.pad_code": {
+      "value": 6
+    },
+    "ui/hintmouse.middle": {
+      "comment": "the game's mouse button numbers (left 1, right 2 are not bindable in Kiln)",
+      "value": 3
+    },
+    "ui/hintmouse.x1": {
+      "value": 4
+    },
+    "ui/hintmouse.x2": {
+      "value": 5
+    },
+    "ui/hintpad.left": {
+      "comment": "the game's controller button numbers (Greeneye common/game_hints.h kPadIds)",
+      "value": 1
+    },
+    "ui/hintpad.right": {
+      "value": 2
+    },
+    "ui/hintpad.up": {
+      "value": 3
+    },
+    "ui/hintpad.down": {
+      "value": 4
+    },
+    "ui/hintpad.a": {
+      "value": 5
+    },
+    "ui/hintpad.b": {
+      "value": 6
+    },
+    "ui/hintpad.y": {
+      "value": 7
+    },
+    "ui/hintpad.x": {
+      "value": 8
+    },
+    "ui/hintpad.lb": {
+      "value": 9
+    },
+    "ui/hintpad.lt": {
+      "value": 10
+    },
+    "ui/hintpad.rb": {
+      "value": 11
+    },
+    "ui/hintpad.rt": {
+      "value": 12
+    },
+    "ui/hintpad.ls": {
+      "value": 13
+    },
+    "ui/hintpad.rs": {
+      "value": 14
+    },
+    "ui/hintpad.menu": {
+      "value": 15
+    },
+    "ui/hintpad.view": {
+      "value": 16
+    },
+    "ui/compass.y": {
+      "comment": "the compass icons' centre, UI units from the top of the game's canvas (Find's measurement)",
+      "value": 44
+    },
+    "ui/compass.quarter": {
+      "comment": "UI units of the compass strip per 90 degrees of bearing",
+      "value": 314
+    },
+    "ui/compass.half_span_mrad": {
+      "comment": "the strip's ends: milliradians either side of the view's heading (1.36 rad, about 78 degrees)",
+      "value": 1360
+    }
+  },
+  "features": {
+    "ui.game_hints": {
+      "symbols": [
+        "ui/ActionHints",
+        "ui/ActionHint",
+        "ui/ActionHintCopied",
+        "@ui/ActionHint.fields",
+        "@ui/ActionHint.text",
+        "@ui/ActionHints.loop"
+      ],
+      "constants": [
+        "ui/hint.flags",
+        "ui/hint.shown",
+        "ui/hint.size",
+        "ui/hint.copy",
+        "ui/hint.binding_size",
+        "ui/hint.record_last",
+        "ui/hint.text",
+        "ui/hint.text_flag",
+        "ui/hint.template_bits",
+        "ui/hintkey.combo",
+        "ui/hintkey.op",
+        "ui/hintkey.keys",
+        "ui/hintkey.pads",
+        "ui/hintkey.kind_key",
+        "ui/hintkey.kind_mouse",
+        "ui/hintkey.kind_pad",
+        "ui/hintkey.key_code",
+        "ui/hintkey.mouse_code",
+        "ui/hintkey.pad_code",
+        "ui/hintmouse.middle",
+        "ui/hintmouse.x1",
+        "ui/hintmouse.x2",
+        "ui/hintpad.left",
+        "ui/hintpad.right",
+        "ui/hintpad.up",
+        "ui/hintpad.down",
+        "ui/hintpad.a",
+        "ui/hintpad.b",
+        "ui/hintpad.y",
+        "ui/hintpad.x",
+        "ui/hintpad.lb",
+        "ui/hintpad.lt",
+        "ui/hintpad.rb",
+        "ui/hintpad.rt",
+        "ui/hintpad.ls",
+        "ui/hintpad.rs",
+        "ui/hintpad.menu",
+        "ui/hintpad.view"
+      ]
+    },
+    "ui.game_compass": {
+      "symbols": [
+        "rules/client.HudCompass"
+      ],
+      "constants": [
+        "ui/compass.y",
+        "ui/compass.quarter",
+        "ui/compass.half_span_mrad"
+      ]
+    }
+  }
+}
