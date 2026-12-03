@@ -68,7 +68,12 @@ The same marker as JSON (`MarkerSpec.FromJson`, `ToJson`), with the same default
 - The map icons are the game's 43 marker types that have an icon; 37 of them can be used on the map. The six fast-travel
   types are listed (`Markers.Icons.All`) but refused on the map, so a mod cannot make a fake travel point. Map icons are
   offered only on the game build whose icon catalog Kiln has verified; after a game update `markers.map` stays off until
-  Kiln is updated (`CatalogChanged.Reason` says so). Compass and world markers do not need the catalog. Verified pairs:
+  Kiln is updated (`CatalogChanged.Reason` says so). Compass and world markers do not need the catalog. The verified
+  pairs are build record data (since 0.2.0-dev.32.14; before, a table in `catalog.cpp`): a record's `qualified` entry
+  `markers.map_pair` lists `"<client exe sha256>/<catalog sha256>"` values, a client's itself, a server's every client
+  build it pairs with ([sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build)). A game update is
+  record entries (`native/services/markers/tests/catalog_offline.cpp` reads the new client's catalog and prints the
+  `build_record.py qualify` lines), no code change. Verified pairs:
   server 26430253 with client 26430625, and server 27054986 with client 27054636 or its hotfix 27063612 (game update
   2026-12-01; the same 43 marker types, the same catalog), and server hotfix 27094742 (2026-12-03, game data
   byte-identical to 27054986's) with the same two clients; client hotfix 27093864 (2026-12-03, its icon registry and

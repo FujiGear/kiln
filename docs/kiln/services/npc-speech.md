@@ -271,8 +271,11 @@ What happens now, on the player's game:
 
 Two hooks do it: the dialogue window's draw (only its call from the HUD's NPC layer; the pre-altar Flame speech
 window's two calls stay the game's) and the line call. Both go in on kiln.ui's post-frame UI tick, never on a caller's
-thread, on every Kiln client of client build 26430625 where they resolve (capability `npcspeech.close`, below). Where
-they do not, the talk stays open after the reply, as before. Static evidence: [docs/re/npc-speech.md](../../re/npc-speech.md)
+thread, on every Kiln client whose build record qualifies `npcspeech.close` and where they resolve (capability
+`npcspeech.close`, below; the record's `qualified` entry, [sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build),
+since 0.2.0-dev.32.14, before a hash in `npcspeech.cpp`): today client build 26430625, the build the close path was
+measured on. A new build is a record entry after the measurement, no code change. Where they do not, the talk stays open
+after the reply, as before. Static evidence: [docs/re/npc-speech.md](../../re/npc-speech.md)
 section 7 and `tools/sigport/tests/test_npcdialog_close.py`.
 
 ### Limits
@@ -308,7 +311,7 @@ section 7 and `tools/sigport/tests/test_npcdialog_close.py`.
 | `npcspeech.farewell` | the dialogue window's update and its fields check out (`client.d/npcdialog.json`) | farewells stay the game's on that client; kiln.log `npcspeech: npcspeech.farewell did not resolve ...` |
 | `npcspeech.menu_line` | ... and the game's line setter | the menu's line and `MenuSay` stay the game's on that client (`MenuSay` to this game's own player answers `Ok: false`) |
 | `npcspeech.topics` | the topic list's builder, the line call and the list's layout | no Kiln topics on that client's pages; kiln.log `npcspeech: npcspeech.topics did not resolve ...` |
-| `npcspeech.close` (since 0.2.0-dev.32.3) | the dialogue window's draw, its NPC-layer call, the line call and the window's copy of the shown line, on client build 26430625 (the measured-build gate), and the bubble's functions for the reply | a topic that closes the talk leaves it open after the reply, as before 0.2.0-dev.32.3; kiln.log `npcspeech: npcspeech.close is off: ...` with the reason (`symbol-missing`: not resolved, or another game build; `service-missing`: no kiln.ui tick; `faulted`: kiln.hooks refused the hooks) |
+| `npcspeech.close` (since 0.2.0-dev.32.3) | the dialogue window's draw, its NPC-layer call, the line call and the window's copy of the shown line, on a client build whose record qualifies `npcspeech.close` (26430625; the measured-build gate), and the bubble's functions for the reply | a topic that closes the talk leaves it open after the reply, as before 0.2.0-dev.32.3; kiln.log `npcspeech: npcspeech.close is off: ...` with the reason (`symbol-missing`: not resolved, or a build whose record does not qualify it; `service-missing`: no kiln.ui tick; `faulted`: kiln.hooks refused the hooks) |
 | `content.loca` | kiln.content's loca hooks | kiln.log `npcspeech: kiln.content's loca hooks ... are not here`: only Suppress works; Replace and Say leave that client the game's lines (the call answers `Ok` with that note, a host still sends to its clients), and the next change of the NPC tries again |
 
 `kiln.log` lines on a client: `npcspeech: ready: bubble 0x..., draw 0x..., voice on; hooks go in with the first
