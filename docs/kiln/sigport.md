@@ -425,7 +425,19 @@ each base's origin, the alias check. The old build is the newest cached exe with
 section's sigport baseline); its record carries the id history. Lab files of another mapping (`regmapDigest`) are set
 aside, and a tree whose regmap/common differs from the instance's deployed one blocks.
 
-The record is `verified` only when every step ran with its inputs. A row is `ok` when every step proved it, `unproven`
+Since **0.2.0-dev.32.14**, `regproof --carry-from <previous record>` compares exact root and member-path layouts
+before the lab. With `--tree`, `--side`, `--old-exe`, `--new-exe` and an outside-tree `--out` (or reflection dumps and a
+candidate `--record`), it produces a read-only provisional record: a previously proven row with matching hashes carries,
+while a different or incomplete layout stays Unproven with a reason. **All layout-dependent writes remain held for the
+lab.** The record is explicitly `provenBy: carry`, never a lab claim; its proof text names the source record and hashes.
+No instance is marked. See [regmap's exact-layout carry](../../regmap/README.md#exact-layout-carry-since-020-dev3214).
+
+Combine `--carry-from` with the ordinary `--evidence` lab inputs, or with `--mirror` plus that client's old exe/dump,
+to record the same carry evidence in a complete lab/mirror proof. Fresh successful samples still decide writes and a
+failed sample stays refused. Knowledge query resources now enter the reflection closure automatically, so matching
+knowledge-kind / skill-point family layouts no longer need a hand `--accept` for a missing closure.
+
+The complete lab record is `verified` only when every step ran with its inputs. A row is `ok` when every step proved it, `unproven`
 (with its reason in the record's `reasons`, kept off) when only lab evidence is missing, `changed` when the build changed
 what it maps or a lab step disproved it. It is marked into the instance's `kiln/regmap/server/` only when the build record was
 marked, and keeps a verified record unless `kilnctl regproof <name> --mark --replace` (the old one stays as

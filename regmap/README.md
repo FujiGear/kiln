@@ -162,7 +162,7 @@ game's member and type names go in `evidence` only. regmap_check.py refuses a re
   "kinds": { "items.manaCost": { "sint32": "proven (138 entries on this build)", "float": "none on this build",
                                  "notInWorld": "3 entries not in the lab's world (no edit reaches them on this build)" } },
   "regmapDigest": "<sha256>",                              // the regmap/common it was proven on (rows enabled only on it)
-  "provenBy": "lab",                                       // lab (kilnctl regproof on lab evidence) | mirror (client, --mirror)
+  "provenBy": "lab",                                       // lab | mirror (client) | carry (exact-layout reads only)
   "provenance": { "looks.fog.density": "client-offline" },    // client records only: a client-local row the client offline proof proved
   "aliases": { "renames": [], "removals": [], "suffixes": [] } }
 ```
@@ -235,6 +235,37 @@ the alias deltas below; the entries file and the id tables hold the game's names
 build folder; at run time kiln.content keeps the id table of the running build in its own data folder). Without
 `--entries` the previous record's aliases are carried as they are.
 
+### Exact-layout carry (since 0.2.0-dev.32.14)
+
+`kilnctl regproof --tree <tree> --side <side> --carry-from <old record> --old-exe <old exe copy>
+--new-exe <new exe copy> --game-build <build> --steam-build <steam build> --out <outside-tree folder>`
+reads the two exes as data and makes a provisional record without running a game or a lab. Dumps may be supplied as
+`--old-refl` / `--new-refl`, with a reflection-checked `--record` candidate instead of the new exe.
+
+The source must be verified, proven by a lab, client mirror or earlier read-only carry, on the same side and the exact
+same `regmapDigest`. Each source row must already be `ok`. The old record's pinned root hash must match the old reflection;
+the old/new exe identities must be distinct and agree with the dumps. A row carries only when **all** its root and member
+path layout hashes are present and identical, including entry naming/key paths, array wrappers and elements, selected
+variants, inherited types, enum values and any virtual resource paths. Kind-array rows must match on every source.
+Moved offsets, changed hashes, missing types or hashes, unknown back-ends and source/common holds never become a proof.
+Retired ids and alias pins must be retained. A list leaf also needs its parent list proven.
+
+`Carried` is the reflection/proof status, **not** a new runtime row state: a carried read-only row is `ok`; a row that
+cannot carry is `unproven` with a reason. The proof JSON records hashes per row, and the record's proof text includes
+the source record, its digest and the identical root/member hashes. A static-only record says `provenBy: carry` and
+**enables no writes**. In particular, class 4 layout-dependent writes remain held until a lab proves them on the new build.
+The record checker rejects a static carry record that enables any writable or unknown row; a carry-only server record
+cannot stand in for the lab record in a client mirror. The static command marks nothing into an instance and keeps
+nothing in the id/value store. If a provisional record is later installed, it neither becomes the automatic lab baseline
+nor suppresses a full proof; a fresh full proof upgrades it without `--replace`, retaining the provisional file as `.json.bak`.
+
+For the complete port, add `--carry-from <old record>` to the ordinary lab command with `--evidence` (and the usual
+id/value inputs), or to a client `--mirror` command with that client's `--old-exe` / `--old-refl`. Fresh lab/mirror/offline
+proofs still decide the writes; identical layouts never override a failed sample. A lab proof remains `provenBy: lab`,
+a client mirror `provenBy: mirror`, and the output can then match the fully proven record rather than the provisional holds.
+The knowledge-kind and skill-point family queries now join the reflection closure automatically, eliminating the old
+missing-closure `--accept` workaround when those layouts match. `creatures.kind` uses the same general component/path rule.
+
 **Client records mirror the server proof** (owner ruling, 2026-11-23): no game client is ever run for a proof. `kilnctl
 regproof --side client --tree <tree> --new-exe <client exe> --mirror regmap/server/<server sha>.json --server-exe <server
 exe> --game-build <b> --out <dir>` (both exes read as data) writes the client record into `<dir>`: a shared client row is
@@ -255,8 +286,8 @@ template pins, 27054636's none. Client hotfix 27063612 (`20f1d447`, the same gam
 from the same server record: every row and reason as on 27054636 (the two client exes give the same reflection). Client hotfix
 27093864 (`12360f80`, game build 1317040, 2026-12-03) is mirrored from server 27094742's lab record (`3eda8e4e`, the same
 game build): every row as on 27063612. The mirror leaves knowledge.kind and balance.skillPoints.{shroudRoot,elixirWell}
-unproven ("layout differs from the proven server build": its reflection closure does not reach GameKnowledgeQueryResourceDb);
-after review they are carried as on 27063612 and as the server proof accepted them (`--accept`): that type's layout
+unproven in the original port (its reflection closure did not reach GameKnowledgeQueryResourceDb);
+after review they were carried as on 27063612 and as the server proof accepted them (`--accept`): that type's layout
 (0xb2fce251) and the client's two knowledge resources are the same as the lab-proven servers', the evidence in the record's proof.
 
 **Id tables kept per build.** kilnctl keeps one id table per game build in a maintainer folder, `$KILN_REGMAP_IDS`
@@ -275,8 +306,8 @@ folder inside a Kiln tree: tables, entries and values hold the game's names and 
 1. **Reflection diff**: the old and new exe's reflection (`tools/kfc/kfc.py --exe <the exe, read as data> types --closure <root types>`),
    per row the members its paths walk, the leaf types and the enum values it maps. Same, carried (offsets moved, the enum
    gained values) or new (resolves only on the new build) rows go on; a changed row is reviewed by a human, with a rename
-   or move proposal where one fits (`--accept <registry.field>` after the review). The diff's closure starts at the
-   registries' root types, so a row whose paths walk another resource does not resolve on either build: server hotfix
+   or move proposal where one fits (`--accept <registry.field>` after the review). Virtual knowledge rows include their query
+   resource roots since dev.32.14. Before that fix, server hotfix
    27094742 (3eda8e4e, game build 1317040, proven against 27054986's record) needed `--accept` for knowledge.kind and
    balance.skillPoints.{shroudRoot,elixirWell}, whose `GameKnowledgeQueryResourceDb` paths are outside it (that type's
    layout is the same on both exes in regmap_check.py's records); every row ended as on 27054986.
