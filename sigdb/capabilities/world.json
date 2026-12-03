@@ -1218,7 +1218,7 @@
       "evidence": [
         "native/services/world/area.cpp:314-346",
         "native/services/world/area.cpp:386-388",
-        "native/services/world/area.cpp:501-503",
+        "native/services/world/area.cpp:507-509",
         "native/core/abi/services/kiln_world_area.h:1-30"
       ],
       "confidence": "checked",
@@ -1392,7 +1392,7 @@
         "sigdb/symbols/server.d/world-area.json:24-53",
         "sigdb/symbols/server.d/world-area.json:114-127",
         "native/services/world/area.cpp:173-210",
-        "native/services/world/area.cpp:450-478"
+        "native/services/world/area.cpp:453-481"
       ],
       "confidence": "checked",
       "note": "The transform's fields come from kiln.types by name at on_ready; without them the part is off. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."

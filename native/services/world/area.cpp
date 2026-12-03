@@ -388,7 +388,10 @@ const KilnWorldAreaApi kAreaTable = {
 };
 
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
-    if (g_table.end_owner(owner)) publish();
+    if (const uint32_t n = g_table.end_owner(owner)) {
+        KW_I("world.keep_area: owner %llu retired (its mod unloaded); its %u lease(s) ended", static_cast<unsigned long long>(owner), n);
+        publish();
+    }
 }
 
 }  // namespace
@@ -480,7 +483,9 @@ void area_ready() {
 void area_pre() {
     const uintptr_t held = g_lease_world.load(std::memory_order_relaxed);
     if (held && held != g_world.load(std::memory_order_acquire)) {
-        g_table.end_all(KILN_WORLD_AREA_END_WORLD_STOPPED);  // a new world without a stop event in between
+        // a new world without a stop event in between
+        if (const uint32_t n = g_table.end_all(KILN_WORLD_AREA_END_WORLD_STOPPED))
+            KW_I("world.keep_area: a new server world; the %u lease(s) of the last one ended", n);
         g_lease_world.store(0);
     }
     g_table.expire(now_ms());
@@ -493,7 +498,8 @@ void area_pre() {
 
 void area_world_event(const KilnWorldEvent* event) {
     if (!event || event->kind != KILN_WORLD_SERVER || event->event != KILN_WORLD_STOPPING) return;
-    if (g_table.end_all(KILN_WORLD_AREA_END_WORLD_STOPPED)) KW_I("world.keep_area: the server world stops; its leases ended");
+    if (const uint32_t n = g_table.end_all(KILN_WORLD_AREA_END_WORLD_STOPPED))
+        KW_I("world.keep_area: the server world stops; its %u lease(s) ended", n);
     g_lease_world.store(0);
     publish();
 }
