@@ -47,15 +47,15 @@ enum: Origin
 - `const MaxEntities = 4096 -> int` — The most entities an overlap returns.
 - `const MaxPathDistance = 200 -> double` — The farthest apart `From` and `To` of a path request may be, in metres.
 - `const MaxRayLength = 256 -> double` — The longest ray, in metres.
-- `const MaxWaterPoints = 1024 -> int` `0.2.42` — The most points `Queries.WaterArea` reads.
-- `const MaxWaterRise = 16 -> double` `0.2.42` — The most a water question looks up from its point, in metres.
+- `const MaxWaterPoints = 1024 -> int` `upcoming` — The most points `Queries.WaterArea` reads.
+- `const MaxWaterRise = 16 -> double` `upcoming` — The most a water question looks up from its point, in metres.
 - `static RaycastVoxels(WorldPosition from, WorldPosition to, byte realm = 0) -> VoxelRayResult` — The first voxel surface on the segment from `from` to `to`.
 - `static RequestPath(QueryPathRequest request) -> QueryPathTicket` — Asks for a walking route.
 - `static VoxelLineOfSight(EntityId from, EntityId to, VoxelSightOptions? options = null) -> VoxelSightResult` — Whether voxels stand between two entities: a voxel ray from one's position to the other's, each with its offset...
-- `static WaterArea(WorldPosition center, double halfExtent, double spacing, double maxRise = 0) -> WaterAreaReading` `0.2.42` — The server's water over the square of half side `halfExtent` round `center`, every `spacing` metres along X and Z at...
-- `static WaterAt(WorldPosition at) -> WaterReading` `0.2.42` — Whether `at` is under the server's water (one in-water test).
-- `static WaterAvailable { get; } -> bool` `0.2.42` — True when the water questions work here: kiln.queries has them and `queries.water` is on.
-- `static WaterDepth(WorldPosition at, double maxRise = 4) -> WaterReading` `0.2.42` — Whether `at` is under the server's water and how far the water reaches above it, looked up to `maxRise` metres (0.25...
+- `static WaterArea(WorldPosition center, double halfExtent, double spacing, double maxRise = 0) -> WaterAreaReading` `upcoming` — The server's water over the square of half side `halfExtent` round `center`, every `spacing` metres along X and Z at...
+- `static WaterAt(WorldPosition at) -> WaterReading` `upcoming` — Whether `at` is under the server's water (one in-water test).
+- `static WaterAvailable { get; } -> bool` `upcoming` — True when the water questions work here: kiln.queries has them and `queries.water` is on.
+- `static WaterDepth(WorldPosition at, double maxRise = 4) -> WaterReading` `upcoming` — Whether `at` is under the server's water and how far the water reaches above it, looked up to `maxRise` metres (0.25...
 
 ## QueryCancelResult `0.2.3` — The answer of `Queries.CancelPath`.
 - `QueryCancelResult(bool Ok, string? Reason, ulong Request)`
@@ -143,14 +143,14 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 - `Reason { get; init; } -> string?` — Why nothing is known; null when `VoxelSightResult.Ok`.
 - `Visible { get; init; } -> bool` — True when no voxel (and, with `VoxelSightOptions.SeeDoors`, no closed door) stands between the two entities.
 
-## WaterAreaReading `0.2.42` — The server's water over a grid of points (`Queries.WaterArea`), row by row along X, then Z.
+## WaterAreaReading `upcoming` — The server's water over a grid of points (`Queries.WaterArea`), row by row along X, then Z.
 - `WaterAreaReading(bool Ok, string? Reason, IReadOnlyList<WaterReading> Samples, int Points)`
 - `Ok { get; init; } -> bool` — True when every point was read.
 - `Points { get; init; } -> int` — How many points the grid has.
 - `Reason { get; init; } -> string?` — Why the rest is not known; null when `WaterAreaReading.Ok`.
 - `Samples { get; init; } -> IReadOnlyList<WaterReading>` — The points read, each `WaterReading.Ok`.
 
-## WaterReading `0.2.42` — The server's water at one point.
+## WaterReading `upcoming` — The server's water at one point.
 - `WaterReading(bool Ok, string? Reason, WorldPosition At, bool Wet, bool SurfaceFound, double Depth)`
 - `At { get; init; } -> WorldPosition` — The point asked about.
 - `Depth { get; init; } -> double` — Metres from the point up to the surface (about 2 cm steps); 0 when dry or when no rise was asked for.

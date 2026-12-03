@@ -445,12 +445,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_world_area.h — service `kiln.world.area`
 ### KilnWorldAreaApi — 56 bytes
-- kiln_world_area.h `KilnWorldAreaApi.parts` @8 `0.2.42` — KILN_WORLD_AREA_* that work on this build and have not faulted.
-- kiln_world_area.h `KilnWorldAreaApi.keep` @16 `0.2.42` — Takes a lease.
-- kiln_world_area.h `KilnWorldAreaApi.renew` @24 `0.2.42` — A new end, 'seconds' from now (0: the default).
-- kiln_world_area.h `KilnWorldAreaApi.release` @32 `0.2.42` — Ends it (END_RELEASED).
-- kiln_world_area.h `KilnWorldAreaApi.info` @40 `0.2.42` — A lease, live or among the last 64 ended.
-- kiln_world_area.h `KilnWorldAreaApi.status` @48 `0.2.42`
+- kiln_world_area.h `KilnWorldAreaApi.parts` @8 `upcoming` — KILN_WORLD_AREA_* that work on this build and have not faulted.
+- kiln_world_area.h `KilnWorldAreaApi.keep` @16 `upcoming` — Takes a lease.
+- kiln_world_area.h `KilnWorldAreaApi.renew` @24 `upcoming` — A new end, 'seconds' from now (0: the default).
+- kiln_world_area.h `KilnWorldAreaApi.release` @32 `upcoming` — Ends it (END_RELEASED).
+- kiln_world_area.h `KilnWorldAreaApi.info` @40 `upcoming` — A lease, live or among the last 64 ended.
+- kiln_world_area.h `KilnWorldAreaApi.status` @48 `upcoming`
 
 ## services/kiln_world_budget.h — service `kiln.world.budget`
 ### KilnWorldBudgetApi — 24 bytes
