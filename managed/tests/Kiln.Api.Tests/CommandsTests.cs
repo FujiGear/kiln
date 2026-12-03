@@ -773,12 +773,18 @@ public sealed class CommandsTests : KilnTest
     }
 
     [Fact]
-    public void Console_files_run_registered_double_prefix_commands_but_keep_other_double_slash_comments()
+    public void Console_files_keep_every_double_slash_line_a_comment_even_when_it_names_a_registered_command()
     {
-        As(NewMod("prefix-file"), () => Commands.Register("/set", c => c.Reply(c.Arg(0))));
-        var doc = RunFile("double-prefix", "// a comment\n//set stone\n//not-registered\n");
+        var ran = 0;
+        As(NewMod("prefix-file"), () =>
+        {
+            Commands.Register("/set", c => ran++);
+            Commands.Register("probe", c => c.Reply("probe"));
+        });
+        var doc = RunFile("double-prefix", "// a comment\n//set the time\n//SET stone\n//not-registered\nprobe\n");
         var result = Assert.Single(doc["results"]!.AsArray());
-        Assert.True(result!["ok"]!.GetValue<bool>());
-        Assert.Equal("stone", result["output"]![0]!.GetValue<string>());
+        Assert.Equal("probe", result!["line"]!.GetValue<string>());
+        Assert.Equal("probe", result["output"]![0]!.GetValue<string>());
+        Assert.Equal(0, ran);
     }
 }

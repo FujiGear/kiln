@@ -26,9 +26,12 @@ custom prefix `!`, name `/set` is typed `!/set`, not `!!set`.
 |---|---|---|
 | `chat.double_prefix` | managed (Kiln.Chat), static, no game dependency | the parser accepts leading-slash command names and aliases; guard `Commands.DoubledPrefixAvailable` |
 
+Doubled-prefix commands are **not run from console command files**: there every line starting with `//` stays a
+comment, as before ([Console folder](#console-folder-and-kilnctl-cmd)). Chat and `Commands.Execute` run them.
+
 Leading-slash registration throws `KilnUnavailableException` with the capability's reason if that row is held off.
 No native chat/EMF parser change or game-build symbol is needed. Host tests cover exact unknown-chat pass-through,
-plain/typed aliases, completion, permissions, unload and console files; typing and completion in a real game remain
+plain/typed aliases, completion, permissions, unload and console-file comments; typing and completion in a real game remain
 unverified.
 
 ## Declaring
@@ -127,7 +130,8 @@ nodes need a rule naming them exactly. `CommandSource.ForSteamId(id)` runs as a 
 
 ## Console folder and `kilnctl cmd`
 `kiln/control/console/<name>.cmd` → `<name>.result.json` (checked about 4 times a second on the service tick). One command per
-line; `//` comments stay comments unless they name a registered doubled-prefix command (since 0.2.0-dev.32.16);
+line, `//` comments. Every line starting with `//` is a comment, even when its first word names a registered
+doubled-prefix command: `//set` commands are not run from command files (a comment like `//set the time` never runs);
 directives `#as console | #as remote <name> [admin|user] | #as steam <id> [name] | #as player
 <name>` switch the source of the following lines; `#complete <text>` returns completions. Result:
 `{ file, ok, time, results: [{ line, source, ok, found, denied, canceled, parseError, error, output[] | completions[], running? }] }`.
