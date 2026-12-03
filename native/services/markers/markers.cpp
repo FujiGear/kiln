@@ -220,7 +220,7 @@ void KILN_CALL on_resources_ready(void*) {
         post_catalog(0, 0, 0, why);
         return;
     }
-    // this client's build record pairs it with its verified catalog ("markers.map_pair", catalog.h)
+    // this client's build record pairs it with its verified catalog (kMapPairQualified, catalog.h)
     const std::string digest = c->digest_hex();
     const bool paired = g.api->feature && g.api->feature(KM_STR(kmk::kMapPairQualified));
     const bool verified = paired && kmk::map_pair_qualified(g.exe, digest);

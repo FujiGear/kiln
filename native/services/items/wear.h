@@ -98,7 +98,7 @@ struct Facts {
     int64_t world_storage = 0, storage_kind = 0, registry_components = 0;
 };
 
-// The constants the approved frames have: a build that resolves others is not approved, whatever its hash.
+// The constants the qualified frames have: a build that resolves others is off, whatever its build record says.
 inline const char* check_constants(const Facts& f) {
     if (f.spawn_iter_size != static_cast<int64_t>(kSpawnIterator)) return "actor_spawn_entity's iterator is not 0x218 bytes";
     if (f.spawn_itemstate_slot != 0x1f0) return "the ItemState slot of the spawn iterator is not +0x1f0";
