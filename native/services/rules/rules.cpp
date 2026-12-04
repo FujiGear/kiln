@@ -51,6 +51,7 @@
 #include "services/kiln_rules.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told each rule a set changes (G8)
 #ifndef KILN_RULES_HOST_TEST
+#include "base_count.h"  // kiln.rules.base_count: altars left out of the game's count (since 0.2.0-dev.32.16)
 #include "creative.h"
 #include "game_bits.h"
 #include "kiln_call_site.hpp"
@@ -1766,6 +1767,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->subscribe_world(owner, &on_world, nullptr, &h);
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     if (api->side() == KILN_SIDE_CLIENT) api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
+    kiln_rules_base_count::publish(api, owner);  // its own table; state() says what is off
     // Published even with every hook off: set/get work, status() says what is off.
     return api->register_service(owner, KilnStr{KILN_RULES_SERVICE, std::strlen(KILN_RULES_SERVICE)}, &kTable);
 }

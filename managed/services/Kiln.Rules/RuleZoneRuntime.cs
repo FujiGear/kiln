@@ -146,7 +146,7 @@ internal static class RuleZoneRuntime
         Moved.Clear();
     }
 
-    private static IReadOnlyList<RulePlayer> PlayersNow()
+    internal static IReadOnlyList<RulePlayer> PlayersNow()
     {
         if (!Players.Available) return [];
         var host = HostEntity();

@@ -5,21 +5,21 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 
 ## AltarClass `upcoming` — What a mod marks a Flame Altar with.
 - `Exempt { get; init; } -> RuleExemptions` — Who the class does not apply to (the host always).
-- `Hidden { get; init; } -> bool` — Other players' games are not sent the altar.
+- `Hidden { get; init; } -> bool` — Other players' games are not sent the altar nor its child entities (its map marker comes with the altar): only the...
 - `Name { get; init; } -> string` — The class's name, as events and lists show it (empty: "altar" and the altar's entity).
 - `NoTeleport { get; init; } -> bool` — Players who are not exempt cannot fast travel to the altar (the teleport is refused; a respawn there stands).
-- `Uncounted { get; init; } -> bool` — The altar does not count toward the base limit.
+- `Uncounted { get; init; } -> bool` — The altar does not count toward the base limit, as far as the game's base structures allow: at most (16 - the altar...
 
 ## AltarClasses `upcoming` — Altar classes: a mod marks a Flame Altar (admin hubs, event areas) so that players cannot fast travel to it, kept with the altar across restarts.
 - `static All { get; } -> IReadOnlyList<AltarClassInfo>` — Every altar with a class.
 - `static Available { get; } -> bool` — True when altar classes work here (`AltarClasses.Capability`).
 - `const Capability = "rules.altar_classes" -> string` — The capability: classes are kept and their teleport gate holds.
 - `static Get(EntityId altar) -> AltarClassInfo?` — `altar`'s class; null when it has none.
-- `static HiddenAvailable { get; } -> bool` — True when `AltarClass.Hidden` works here (`AltarClasses.HiddenCapability`; no build yet).
+- `static HiddenAvailable { get; } -> bool` — True when `AltarClass.Hidden` works here (`AltarClasses.HiddenCapability`).
 - `const HiddenCapability = "rules.altar_classes.hidden" -> string` — The capability of `AltarClass.Hidden`.
 - `static Remove(EntityId altar) -> AltarClassResult` — Removes `altar`'s class (from the altar's kept data too).
 - `static Set(EntityId altar, AltarClass value) -> AltarClassResult` — Marks `altar` with `value` (replacing its class, whoever set it).
-- `static UncountedAvailable { get; } -> bool` — True when `AltarClass.Uncounted` works here (`AltarClasses.UncountedCapability`; no build yet).
+- `static UncountedAvailable { get; } -> bool` — True when `AltarClass.Uncounted` works here (`AltarClasses.UncountedCapability`).
 - `const UncountedCapability = "rules.altar_classes.uncounted" -> string` — The capability of `AltarClass.Uncounted`.
 
 ## AltarClassInfo `upcoming` — A Flame Altar's class as it stands.

@@ -3,27 +3,18 @@
 // data (scope kiln:altarclasses, strict identity: the altar is matched by its template and place after a restart, never to
 // a look-alike); the teleport gate is TeleportEvent canceled on the server (after every other handler) when a living
 // player who is not exempt travels to a gated altar. The rows: rules.altar_classes from its inputs; the uncounted and
-// hidden parts are defined refusals with the evidence of why (docs/kiln/services/rule-zones.md "Altar classes").
+// hidden parts (AltarClassParts.cs, since 0.2.0-dev.32.16) from theirs (docs/kiln/services/rule-zones.md "Altar classes").
 using System.Text.Json;
 
 namespace Kiln;
 
-/// <summary>The rows rules.altar_classes, .uncounted and .hidden (sigdb/capabilities/rules.json).</summary>
-internal static class AltarClassRows
+/// <summary>The rows rules.altar_classes, .uncounted and .hidden (sigdb/capabilities/rules.json; the parts in
+/// AltarClassParts.cs).</summary>
+internal static partial class AltarClassRows
 {
     /// <summary>rules.altar_classes rests on these rows: kiln.gameplay's teleport events (the gate), kiln.build's bases
     /// (which entity is a Flame Altar), kiln.saves (the class kept with the altar).</summary>
     internal static readonly string[] Inputs = ["kiln.gameplay", "kiln.build", "kiln.saves"];
-
-    /// <summary>Why <see cref="AltarClass.Uncounted"/> is off on every build so far.</summary>
-    internal const string UncountedText =
-        "the base count is the game's own altar counter (the server's progress, sent to every player's game, whose build cursor " +
-        "refuses a new altar at the limit); Kiln has no sigdb name for that counter yet, so it cannot leave one altar out";
-
-    /// <summary>Why <see cref="AltarClass.Hidden"/> is off on every build so far.</summary>
-    internal const string HiddenText =
-        "an altar's relevance is the game's replication: every player's game builds its base zones and map markers from the " +
-        "replicated altar, and kiln.net holds back Kiln-only templates from a game without Kiln, not one entity from one player";
 
     internal static RuleZoneRow Base(RuleZoneSide side, Func<string, Capability> row)
     {
@@ -33,19 +24,10 @@ internal static class AltarClassRows
         if (side == RuleZoneSide.NoWorld) return new(CapabilityState.Pending, CapabilityReason.Session, "no server world runs here yet");
         return new(CapabilityState.Available, CapabilityReason.None, "");
     }
-
-    internal static RuleZoneRow Uncounted(RuleZoneRow classes) => Part(classes, CapabilityReason.SymbolMissing, UncountedText);
-
-    internal static RuleZoneRow Hidden(RuleZoneRow classes) => Part(classes, CapabilityReason.ServiceOlder, HiddenText);
-
-    // A part on top of the classes' row: never on yet (its own reason), unless the classes are off themselves.
-    private static RuleZoneRow Part(RuleZoneRow classes, CapabilityReason reason, string text) =>
-        classes.State == CapabilityState.Available ? new(CapabilityState.Unavailable, reason, text)
-        : classes with { Text = $"needs {AltarClasses.Capability}: {classes.Text}" };
 }
 
 /// <summary>The game behind <see cref="AltarClassCore"/>.</summary>
-internal interface IAltarClassGame
+internal partial interface IAltarClassGame
 {
     /// <summary>A capability row now.</summary>
     Capability Row(string name);
@@ -78,7 +60,7 @@ internal sealed class AltarClassRecord
 }
 
 /// <summary>The rules of altar classes (pure; AltarClassRuntime runs it on the tick thread).</summary>
-internal sealed class AltarClassCore(IAltarClassGame game)
+internal sealed partial class AltarClassCore(IAltarClassGame game)
 {
     internal const string Scope = "kiln:altarclasses";
     internal const string Key = "class";
@@ -95,6 +77,7 @@ internal sealed class AltarClassCore(IAltarClassGame game)
         RuleZoneCore.CheckExempt(value.Exempt, nameof(value));
         if (value.Uncounted && Off(AltarClasses.UncountedCapability) is { } u) return new(altar, AltarClassStatus.PartUnavailable, $"Uncounted: {u}");
         if (value.Hidden && Off(AltarClasses.HiddenCapability) is { } h) return new(altar, AltarClassStatus.PartUnavailable, $"Hidden: {h}");
+        if (value.Uncounted && NoRoom(altar) is { } room) return new(altar, AltarClassStatus.PartUnavailable, $"Uncounted: {room}");
         switch (game.IsAltar(altar))
         {
             case null:
@@ -219,6 +202,7 @@ internal static class AltarClassRuntime
         _booted = true;
         _core = new AltarClassCore(new GameSeam());
         ServiceEntityData.UseStrict(AltarClassCore.Scope);
+        AltarClassParts.Start();
         ServiceEntityData.Register(AltarClassCore.Scope, new ServiceEntityData.Consumer
         {
             Loaded = static (altar, values) =>
@@ -237,9 +221,8 @@ internal static class AltarClassRuntime
     {
         var classes = AltarClassRows.Base(RuleZoneRuntime.Side(), Capabilities.Get);
         ServiceCaps.Report(AltarClasses.Capability, classes.State, classes.Reason, classes.Text);
-        var uncounted = AltarClassRows.Uncounted(classes);
+        var (uncounted, hidden) = AltarClassParts.Rows(classes);
         ServiceCaps.Report(AltarClasses.UncountedCapability, uncounted.State, uncounted.Reason, uncounted.Text);
-        var hidden = AltarClassRows.Hidden(classes);
         ServiceCaps.Report(AltarClasses.HiddenCapability, hidden.State, hidden.Reason, hidden.Text);
         return classes;
     }
@@ -295,5 +278,10 @@ internal static class AltarClassRuntime
             ServiceEntityData.Ensure() is { } store && store.Set(altar, AltarClassCore.Scope, AltarClassCore.Key, json);
 
         public bool Exempt(RulePlayer player, RuleExemptions exempt) => RuleZoneRuntime.ExemptByPermissions(player, exempt);
+
+        public AltarBaseCount? BaseCount() => AltarClassParts.BaseCount();
+
+        public IReadOnlyCollection<EntityId>? KeptAltars() =>
+            ServiceEntityData.Store is { } store ? store.Entities(AltarClassCore.Scope).ToHashSet() : null;
     }
 }

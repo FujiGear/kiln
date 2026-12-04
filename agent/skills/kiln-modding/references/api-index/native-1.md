@@ -144,6 +144,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.narrate` @88
 - kiln_audio.h `KilnAudioApi.status_json` @96 — Diagnostics as JSON (status, live handles, the game's SoundStart threads). out_len gets the full length.
 
+## services/kiln_base_count.h — service `kiln.rules.base_count`
+### KilnBaseCountApi — 24 bytes
+- kiln_base_count.h `KilnBaseCountApi.set` @8 `upcoming` — The altars to leave out (the whole set; 0 entities clears it).
+- kiln_base_count.h `KilnBaseCountApi.state` @16 `upcoming` — What works now and what the last step did.
+
 ## services/kiln_base_rules.h — service `kiln.base_rules`
 ### KilnBaseRulesApi — 16 bytes
 - kiln_base_rules.h `KilnBaseRulesApi.state` @8 `0.2.17`
