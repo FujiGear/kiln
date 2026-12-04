@@ -744,6 +744,20 @@ void test_unchanged_live_fields() {
     g_defs[0].fields["p"] = 2;
     apply_fields(d, e);
     check(kc::g_field_puts == before + 2, "live fields: changed ancestor fields invalidate an unchanged child");
+    d.base.clear();
+    d.fields = {{"x", UINT64_C(9007199254740993)}};
+    apply_fields(d, e);
+    auto numeric_before = kc::g_field_puts;
+    d.fields["x"] = 9007199254740992.0;
+    apply_fields(d, e);
+    check(kc::g_field_puts == numeric_before + 1,
+          "live fields: lossy integer-to-float equality cannot skip a changed field");
+    d.fields["x"] = 0.0;
+    apply_fields(d, e);
+    numeric_before = kc::g_field_puts;
+    d.fields["x"] = -0.0;
+    apply_fields(d, e);
+    check(kc::g_field_puts == numeric_before + 1, "live fields: signed zero is a different encoded field value");
     kc::g_test_field_cache = false;
 }
 

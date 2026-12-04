@@ -62,7 +62,8 @@ Status for displays: `ContentSync.Status` (client: state, fields, bytes), `Conte
     redefinitions (including clones redefined every step) and a pack undo back to the same body do not move the definition
     fingerprint merely because their version changed. Unchanged live clone fields also keep their store layers: their own
     and inherited fields, live record address and mod must match; world resets, placeholder rebuilds, field refusals and
-    failed writes keep the application retryable. A change of value only is
+    failed writes keep the application retryable. Integer/floating-point types and signed zero are compared exactly,
+    not collapsed by numeric JSON equality. A change of value only is
     therefore sent within about 10 s, a new field within 1 s; a server whose content does not change builds nothing more
     (until 0.2.0-dev.32.17 it built the whole state again every 10 s on the world's tick, which grew with the mods into a
     short pause: host10s). With an older kiln-content.dll the state is rebuilt every 10 s as before.

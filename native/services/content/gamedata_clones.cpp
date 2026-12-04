@@ -113,6 +113,23 @@ struct Def {
     uint64_t listed_as = 0;
 };
 
+// json's numeric equality casts integers to double and equates signed zeros. Cache keys and undo must preserve
+// exact field values instead: a u64 above 2^53 can otherwise disappear into a nearby, different floating value.
+bool same_definition_json(const gjson& a, const gjson& b) {
+    if (a.type() != b.type() || a.size() != b.size()) return false;
+    if (a.is_structured()) {
+        auto left = a.begin(), right = b.begin();
+        for (; left != a.end(); ++left, ++right)
+            if ((a.is_object() && left.key() != right.key()) || !same_definition_json(*left, *right)) return false;
+        return true;
+    }
+    if (a.is_number_float()) {
+        const auto left = a.get<gjson::number_float_t>(), right = b.get<gjson::number_float_t>();
+        return std::memcmp(&left, &right, sizeof left) == 0;
+    }
+    return a == b;
+}
+
 std::recursive_mutex g_mu;
 std::vector<Def> g_defs;
 uint64_t g_export_changes = 0;  // g_mu: actual body/exportability mutations, not listing-version churn
@@ -353,7 +370,7 @@ void apply_fields(Def& d, const GEntry& e) {
     const uint64_t failures = store_failed_flush_revision();
     const uint64_t key = (uint64_t(d.section) << 32) | e.id;
     if (g_defs_layered.count(key) && d.applied_addr == e.addr && d.applied_failures == failures && d.applied_mod == d.mod &&
-        d.applied_fields == inputs) {
+        same_definition_json(d.applied_fields, inputs)) {
         d.warnings.clear();  // define_parsed appends this call's parse notes after registration
         return;
     }
@@ -2208,7 +2225,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         // again, the common case, changes nothing of it)
         const bool changes = it == g_defs.end() || it->owner != owner || it->source != source || it->orphan ||
                              it->placeholder != d.placeholder || it->mod != d.mod || it->fields != d.fields || it->texts != d.texts ||
-                             it->body != j;
+                             !same_definition_json(it->body, j);
         journal_touch(owner, d.guid, it != g_defs.end() ? &*it : nullptr, g_seen_pack.count(gt) != 0, changes);
         g_seen_pack.insert(gt);
     }
@@ -2244,9 +2261,9 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             LOGI("gamedata: %s %s is back (%s): it takes its GUID %s back from the placeholder", section_name(section), d.name.c_str(),
                  owner_label(owner).c_str(), guid_text(d.guid).c_str());
         } else if (!d.placeholder || it->placeholder) {
-            state = it->fields == d.fields && it->texts == d.texts ? (it->owner == owner ? "unchanged" : "adopted") : "redefined";
+            state = same_definition_json(it->fields, d.fields) && it->texts == d.texts ? (it->owner == owner ? "unchanged" : "adopted") : "redefined";
         }
-        const bool same_body = it->body == j;
+        const bool same_body = same_definition_json(it->body, j);
         if (!same_body || it->owner != owner || it->orphan || it->placeholder != d.placeholder) ++g_export_changes;
         it->owner = owner, it->source = source, it->fields = d.fields, it->body = j, it->orphan = false;
         it->texts = d.texts, it->placeholder = d.placeholder, it->mod = d.mod;
@@ -2872,7 +2889,7 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
         }
         if (!t->was) continue;  // no definition of the pack that threw changed it
         const Def& was = *t->was;
-        if (it->owner == was.owner && it->source == was.source && it->fields == was.fields && it->body == was.body &&
+        if (it->owner == was.owner && it->source == was.source && it->fields == was.fields && same_definition_json(it->body, was.body) &&
             it->texts == was.texts && it->placeholder == was.placeholder && it->orphan == was.orphan && it->mod == was.mod)
             continue;  // the pack that threw left it as it was
         // as define_parsed redefines it, with the definition from before the pack: its record is written again from it

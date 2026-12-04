@@ -538,11 +538,32 @@ void export_fingerprint() {
     check(sink != 1 && ms < 5.0, "fingerprint: one look over every clone costs under 5 ms even sanitized");
 }
 
+void exact_numeric_definitions() {
+    constexpr const char* guid = "22222222-0000-4000-8000-000000000004";
+    auto integer = kc::gjson::parse(clone(guid, "TplFour", 44));
+    integer["fields"]["x"] = UINT64_C(9007199254740993);
+    check(define(kA, integer.dump()), "exact numbers: an integer definition is accepted");
+    const auto fingerprint = kc::gd::clones_export_fingerprint();
+    const auto progress = kc::gd::clones_export_changes();
+    kc::gd_pack_mark(kA);
+    auto floating = integer;
+    floating["fields"]["x"] = 9007199254740992.0;
+    check(define(kA, floating.dump()), "exact numbers: a different floating definition is accepted");
+    check(kc::gd::clones_export_fingerprint() != fingerprint,
+          "exact numbers: integer-to-float rounding must not keep a stale body fingerprint");
+    check(kc::gd::clones_export_changes() != progress,
+          "exact numbers: integer-to-float rounding must advance mutation progress");
+    kc::gd_pack_rollback(kA);
+    check(def(guid)->body.dump() == integer.dump(), "exact numbers: rollback restores the exact integer body");
+    kc::gd_pack_unmark();
+}
+
 int main() {
     run();
     item_path_flush();
     journal_cost();
     export_fingerprint();
+    exact_numeric_definitions();
     value_slot_absent();
     registry_slot_refusals();
     if (failures) std::printf("gdundo-test: %d check(s) FAILED\n", failures);
