@@ -620,7 +620,6 @@ enum: Unknown, Waterproof, SlowDrain, FastDrain, Boil
 - `Journal { get; init; } -> bool` — Record sampled before/after columns for best-effort undo.
 - `Label { get; init; } -> string` — History label; null is treated as an empty label.
 - `LoadTimeout { get; init; } -> TimeSpan` — Maximum wait for each missing chunk or water-read budget.
-- `Sphere { get; init; } -> bool` — Pour as a sphere through the game's Add operation.
 - `Transaction { get; init; } -> BuildTransaction?` — Optional explicit journal group, with the same actor/caller.
 
 ## WaterResult `upcoming` — Outcome of a water edit; counts include successful work before a partial refusal.
