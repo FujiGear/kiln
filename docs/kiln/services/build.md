@@ -439,7 +439,8 @@ mechanisms chosen by the caller/server, not player permissions or Shaper limits.
 `LoadTimeout`, starting with the first missing-tile request for each slice, not time spent queued. A tick-rate pause
 resets the active tile-wait window rather than expiring the edit while paused. The clock compares elapsed time, so
 large nonnegative TimeSpan values do not overflow a DateTime deadline. A zero timeout is an immediate refusal when
-tiles are absent.
+tiles are absent. `Timeout.InfiniteTimeSpan` waits for the tiles without an end (since 0.2.0-dev.32.18; before,
+`StartJob` refused it); any other negative timeout is refused (`ArgumentException`).
 
 Focused offline coverage: `managed/tests/Kiln.Terrain.Tests/BuildHistoryTests.cs`, `BuildJobsTests.cs` and `BuildJobGroupingTests.cs`, using a fake
 kiln.build table. First-tick rows are tested by `managed/tests/Kiln.Contract.Tests/BuildStartupTests.cs`. Missing native table bindings

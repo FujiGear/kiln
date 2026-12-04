@@ -197,9 +197,9 @@ public sealed class BuildJobsTests
     }
 
     // 32.18: BuildOptions.LoadTimeout = Timeout.InfiniteTimeSpan is no deadline for a job, as for WriteAsync and the other
-    // edits that wait through Build.Load. The job compared the time it had waited with -1 ms, so with the tiles missing it
-    // rolled back at its first step ("did not stream in in time"); on the old code the job has finished (failed) after
-    // five steps, so the Waiting assert fails.
+    // edits that wait through Build.Load. On the old code StartJob refused it as a negative timeout (ArgumentException at
+    // the StartJob line), and past that the job compared the time it had waited with -1 ms, so with the tiles missing it
+    // rolled back at its first step ("did not stream in in time"). Any other negative timeout is still refused.
     [Fact]
     public void An_infinite_tile_timeout_lets_a_job_wait_without_an_end()
     {
@@ -216,6 +216,11 @@ public sealed class BuildJobsTests
         FakeBuildTable.Loaded = true;
         kiln.StepUntil(() => job.Completed.IsCompleted, 20);
         Assert.True(job.Completed.Result.Succeeded);
+        kiln.Run(() =>
+        {
+            Assert.Throws<ArgumentException>(() => Build.StartJob(new CellBox(64, 104, 64, 2, 1, 1), (_, v) => v,
+                new BuildOptions { LoadTimeout = TimeSpan.FromMilliseconds(-2) }));
+        });
     }
 
     [Fact]
