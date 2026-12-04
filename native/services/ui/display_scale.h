@@ -43,11 +43,11 @@ public:
     void dpi_changed(uint32_t dpi) { pending_.store(dpi && dpi < 0xFFFFu ? dpi : kAsk, std::memory_order_release); }
     // WM_DISPLAYCHANGE, or the window on another monitor: ask the window's DPI at the frame start.
     void display_changed() { pending_.store(kAsk, std::memory_order_release); }
-    // The window's monitor after a WM_WINDOWPOSCHANGED (null: unknown). The first one seen is where the swapchain's scale
-    // was worked out; another one asks again. Window thread only.
+    // The window's monitor after a WM_WINDOWPOSCHANGED (null: unknown). The first observation asks too: no monitor was
+    // recorded at swapchain creation, so this may already be a move to another one. Window thread only.
     void monitor_is(const void* monitor) {
         if (!monitor) return;
-        if (monitor_ && monitor != monitor_) display_changed();
+        if (monitor != monitor_) display_changed();
         monitor_ = monitor;
     }
     bool pending() const { return pending_.load(std::memory_order_acquire) != 0; }

@@ -99,20 +99,21 @@ static void simulated_messages() {
     dpi::on_message(w, dpi::kDisplayChange, 0, no_monitor);
     CHECK(w.take(1080, ask, &s) && near(s, 1.0f) && asked == 4);
 
-    // the window moved: on its first monitor nothing (the swapchain's scale is that monitor's); onto another, asked again;
-    // moves on that one, nothing
+    // The first observed monitor is queried (it may already differ from the swapchain's); onto another, asked again;
+    // moves on the same one, nothing.
     int a = 0, b = 0;
     const void* mon = &a;
     auto monitor = [&] { return mon; };
     window_dpi = 144;
     dpi::on_message(w, dpi::kPosChanged, 0, monitor);
-    CHECK(!w.pending());
+    CHECK(w.pending());
+    CHECK(w.take(1080, ask, &s) && near(s, 1.5f) && asked == 5);
     dpi::on_message(w, dpi::kPosChanged, 0, monitor);
     CHECK(!w.pending());
     mon = &b;
     dpi::on_message(w, dpi::kPosChanged, 0, monitor);
     CHECK(w.pending());
-    CHECK(w.take(1080, ask, &s) && near(s, 1.5f) && asked == 5);
+    CHECK(w.take(1080, ask, &s) && near(s, 1.5f) && asked == 6);
     dpi::on_message(w, dpi::kPosChanged, 0, monitor);
     CHECK(!w.pending());
     // a monitor that cannot be told (null): nothing, and the last one known stays
@@ -125,6 +126,43 @@ static void simulated_messages() {
     mon = &a;
     dpi::on_message(w, dpi::kPosChanged, 0, monitor);
     CHECK(w.pending());
+}
+
+// The swapchain's monitor is not seeded into Watch. The first position message may already be a move to a second
+// monitor (especially when Wine does not deliver WM_DPICHANGED), so it must query the current DPI, not assume a baseline.
+static void first_monitor_move() {
+    dpi::Watch w;
+    int monitor = 0, asks = 0, rebuilds = 0;
+    float scale = 1.0f;
+    auto frame = [&] {
+        float next = 0;
+        if (w.take(1080, [&] { ++asks; return 192u; }, &next) && next != scale) {
+            scale = next;
+            ++rebuilds;
+        }
+    };
+    dpi::on_message(w, dpi::kPosChanged, 0, [&] { return &monitor; });
+    frame();
+    CHECK(near(scale, 2.0f) && asks == 1 && rebuilds == 1);
+    for (int i = 0; i < 1000; ++i) {
+        dpi::on_message(w, dpi::kPosChanged, 0, [&] { return &monitor; });
+        frame();
+    }
+    CHECK(asks == 1 && rebuilds == 1);  // movement on that monitor never rebuilds per move
+    dpi::on_message(w, dpi::kDisplayChange, 0, [] { return nullptr; });
+    frame();
+    CHECK(asks == 2 && rebuilds == 1);  // an unchanged queried scale does not rebuild either
+}
+
+// An event posted while the render thread queries a consumed DISPLAYCHANGE remains for the next safe frame.
+static void message_during_take() {
+    dpi::Watch w;
+    w.display_changed();
+    float scale = 0;
+    CHECK(w.take(1080, [&] { w.dpi_changed(192); return 144u; }, &scale) && near(scale, 1.5f));
+    CHECK(w.pending());
+    CHECK(w.take(1080, [] { return 96u; }, &scale) && near(scale, 2.0f));
+    CHECK(!w.take(1080, [] { return 96u; }, &scale));
 }
 
 // The window thread notes, the render thread takes: every change noted is seen by a frame start, none twice.
@@ -158,6 +196,8 @@ static void two_threads() {
 int main() {
     scale_rule();
     simulated_messages();
+    first_monitor_move();
+    message_during_take();
     two_threads();
     std::printf("display_scale_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

@@ -286,6 +286,7 @@ void chrome_scale_check(Req&& req) {
         float here = 0, inside = 0, outside = 0, game = 0;  // scale_here; theme_unit_pixels in and out of the window; the game's
         ImVec2 book, design;                                 // the book panel (rect / scale_here); a 300 x 100-unit panel
         float button_h = 0;                                  // a button's height in the window
+        float text_h = 0, game_text_h = 0, child_scale = 0, popup_scale = 0;
     };
     // 1080p: the game's scale (1) at or under the display's; 2160p: the game's (2) over Windows 100 and 150 %
     for (const int height : {1080, 2160}) {
@@ -308,6 +309,16 @@ void chrome_scale_check(Req&& req) {
                             g.here = C()->scale_here();
                             g.inside = kui::theme_unit_pixels();
                             g.game = kui::theme_game_unit_pixels();
+                            T()->text_size(KILN_TEXT_STYLE_UI_BODY, ks("Scale"), 24, nullptr, &g.text_h);
+                            ImGui::BeginChild("scale.child", ImVec2(1, 1));
+                            g.child_scale = kui::theme_unit_pixels();
+                            ImGui::EndChild();
+                            ImGui::OpenPopup("scale.popup");
+                            if (ImGui::BeginPopup("scale.popup")) {
+                                g.popup_scale = kui::theme_unit_pixels();
+                                ImGui::CloseCurrentPopup();
+                                ImGui::EndPopup();
+                            }
                             const ImVec2 o0 = ImGui::GetCursorScreenPos();
                             if (w->panel_begin(ks("book"), KILN_UI_PANEL_BOOK, slot_w / g.here, slot_h / g.here)) {
                                 g.book = ImGui::GetCurrentWindow()->Size;
@@ -329,6 +340,7 @@ void chrome_scale_check(Req&& req) {
                         C()->end();
                         kui::style_pop();
                         g.outside = kui::theme_unit_pixels();
+                        T()->text_size(KILN_TEXT_STYLE_UI_BODY, ks("Scale"), 24, nullptr, &g.game_text_h);
                     });
                 (match ? on : off).push_back({dpi, g});
                 char what[260];
@@ -346,6 +358,10 @@ void chrome_scale_check(Req&& req) {
                 std::snprintf(what, sizeof what, "%dp, Windows %.0f %%, Match %s: outside the window the game's scale (%.4f)", height, dpi * 100,
                               match ? "on" : "off", g.outside);
                 req(g.outside == g.game, what);
+                req(g.text_h > 0 && std::fabs(g.text_h * g.game - g.game_text_h * s) < 0.01f,
+                    "chrome scale: UI styled-text measurement follows the same scale as the widgets");
+                req(g.child_scale == s && g.popup_scale == s,
+                    "chrome scale: child windows and popups inherit their chrome window's widget/text scale");
                 if (match) {
                     std::snprintf(what, sizeof what, "%dp, Windows %.0f %%, Match on (the default): the window's scale is the game's bit for bit", height,
                                   dpi * 100);
