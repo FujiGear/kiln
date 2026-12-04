@@ -49,8 +49,8 @@
 ## MapActions `0.2.33` — Map actions: the server half of a map menu entry.
 - `static Handle(string id, MapPermission permission, Func<MapActionRequest, MapActionResult> handler) -> IDisposable` — Declares the map action `id` of the calling mod on the server: `permission` is checked first, then `handler` runs...
 - `static Handle(string id, MapPermission permission, Func<MapActionRequest, Task<MapActionResult>> handler) -> IDisposable` — Like `MapActions.Handle` for a handler that waits (a teleport): its task's result is the answer (the 10-second limit...
-- `const MaxActionsPerMod = 64 -> int` — The most actions one mod declares.
-- `const MaxArgumentBytes = 512 -> int` — The most UTF-8 bytes of `MapMenuEntry.Argument`.
+- `const MaxActionsPerMod = 64 -> int` — Not used since 0.2.0-dev.32.17: Kiln does not limit how many map actions a mod declares.
+- `const MaxArgumentBytes = 512 -> int` — The most UTF-8 bytes of `MapMenuEntry.Argument`: the size of that field in the request a player's game sends...
 - `static MenuTrigger { get; } -> MapTrigger?` `upcoming` — The trigger this server sends for Kiln's map menu (`MapActions.SetMenuTrigger`), or null: none is held.
 - `static Offer(string id, MapOffer offer) -> IDisposable` `upcoming` — Offers the calling mod's map action `id` as an entry in the map menus of its players.
 - `static OfferProvider(string id, Func<MapActionRequest, IReadOnlyList<MapOffer>?> children) -> IDisposable` `upcoming` — Adds a submenu to the calling mod's offer `id`, made on the server each time a player opens a menu where the offer...
@@ -236,9 +236,9 @@ enum: Kiln
 - `static AddProvider(MapScope scope, Func<MapClick, IEnumerable<MapMenuEntry>?> entries) -> MapMenuRegistration` — Adds a provider for the calling mod: `entries` is called each time the menu opens on a spot in `scope`, with the...
 - `static Close() -> void` — Closes Kiln's map menu if it is open.
 - `static IsOpen { get; } -> bool` — Kiln's map menu is open now.
-- `const MaxEntries = 128 -> int` — The most entries one menu shows.
-- `const MaxEntriesPerMod = 32 -> int` — The most entries one mod shows in one menu.
-- `const MaxRegistrationsPerMod = 64 -> int` — The most registrations one mod may hold.
+- `const MaxEntries = 128 -> int` — Not used since 0.2.0-dev.32.17: Kiln does not limit how many entries one menu shows.
+- `const MaxEntriesPerMod = 32 -> int` — Not used since 0.2.0-dev.32.17: Kiln does not limit how many entries a mod shows in one menu.
+- `const MaxRegistrationsPerMod = 64 -> int` — Not used since 0.2.0-dev.32.17: Kiln does not limit how many registrations a mod holds.
 - `static ServerTrigger { get; } -> MapTrigger?` `upcoming` — What the server this game is in set to open Kiln's map menu (`MapActions.SetMenuTrigger`), or null: it set none (or...
 
 ## MapMenuEntry `0.2.33` — One entry of Kiln's map menu.
@@ -247,7 +247,7 @@ enum: Kiln
 - `Argument { get; init; } -> string?` — A string for `MapMenuEntry.Action` (`MapActionRequest.Argument`; at most 512 UTF-8 bytes).
 - `Children { get; init; } -> IReadOnlyList<MapMenuEntry>?` — A submenu: choosing the entry opens these (its `MapMenuEntry.OnSelect` and `MapMenuEntry.Action` are not used).
 - `Group { get; init; } -> string?` — The heading it is shown under (default: the mod's name).
-- `Label { get; init; } -> string` — The text shown (1 to 128 characters); `MapMenuEntry.LabelKey` takes its place when set.
+- `Label { get; init; } -> string` — The text shown, any length (not empty unless `MapMenuEntry.LabelKey` is set); `MapMenuEntry.LabelKey` takes its...
 - `LabelKey { get; init; } -> string?` — A key of the mod's locale files (`ModContext.Locale`): the text in the game's language is shown instead of...
 - `OnResult { get; init; } -> Action<MapActionResult>?` — The action's answer (main thread).
 - `OnSelect { get; init; } -> Action<MapClick>?` — Runs when the player chooses it, with the click (main thread).
