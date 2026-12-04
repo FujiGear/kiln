@@ -128,6 +128,28 @@ fn capability_state_pairs_by_boot_id_when_present() {
     assert!(read_capabilities_for(&dir.0, &boot).is_none(), "pid");
 }
 
+#[test]
+fn capability_state_modern_reports_need_a_usable_id_even_with_matching_seconds() {
+    let dir = Fixture::new();
+    let (old_boot, old_caps) = example(VERIFIED);
+    let mut boot = old_boot.clone();
+    boot.boot_started = Some("2026-12-03T15:59:55.250Z".into());
+    let mut caps = old_caps.clone();
+    caps["bootStarted"] = json!("2026-12-03T15:59:55.250Z");
+    for (b, c) in [(&boot, &caps), (&boot, &old_caps), (&old_boot, &caps)] {
+        dir.put(c);
+        assert!(read_capabilities_for(&dir.0, b).is_none(), "modern identity unavailable is not legacy");
+    }
+    for id in ["short".to_owned(), "G".repeat(32), "A".repeat(32)] {
+        boot.boot_id = Some(id.clone());
+        caps["bootId"] = json!(id);
+        dir.put(&caps);
+        assert!(read_capabilities_for(&dir.0, &boot).is_none(), "malformed ids never pair");
+    }
+    dir.put(&old_caps);
+    assert!(read_capabilities_for(&dir.0, &old_boot).is_some(), "genuine legacy pair still works");
+}
+
 /// boot.json's start, id and millisecond start reach the launcher (serialized as read; left out when absent).
 #[test]
 fn boot_identity_fields_round_trip() {

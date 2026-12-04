@@ -22,11 +22,12 @@ capabilities from `boot.json` and `capabilities.json`.
 
 **Which run.** Since 0.2.0-dev.32.17 both files carry the boot's random id (`bootId`, 32 hex digits, new at every boot)
 and its start to the millisecond (`bootStarted`). The launcher and kiln-manage pair a report with its boot record by the
-id: equal ids are the same run, different or one-sided ids never are. A server overview after Start or Restart takes a
+id: matching valid ids are the same run; malformed, different or one-sided ids never pair. A server overview after Start or Restart takes a
 boot record whose `bootStarted` is at or after the click, so a start in the same second as the click resolves. This
 clock comparison is local only: remote and rented servers do not supply this panel's reports. If both system random
 sources fail, Kiln logs a warning and omits `bootId` in both files rather than using clock or PID bytes; readers then
-use the conservative write-time pairing rule. The millisecond start is still written in both files. Older Kiln
+leave the feature count unknown, since matching seconds cannot prove the run. The millisecond start is still
+written in both files. Only genuinely old reports, with neither field, use write-time pairing. Older Kiln
 has neither field: its report must not be older than the boot record, and its boot must have started after the click at
 the second resolution its `started` has (`bootMs` and `written` can prove a start in the click's own second); an
 ambiguous run shows an unknown count, never the previous run's.

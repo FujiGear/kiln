@@ -55,7 +55,11 @@ function expectedOnOtherSide(row: CapabilityRow, caps: CapabilitiesJson): boolea
  * proves it (a report from the same second of another run has another id). Older Kiln: the report must not be older
  * than the boot record, at the second resolution both files have. */
 function samePair(boot: BootJson, caps: CapabilitiesJson): boolean {
-  if (boot.bootId || caps.bootId) return !!boot.bootId && boot.bootId === caps.bootId;
+  if (boot.bootId != null || caps.bootId != null)
+    return /^[0-9a-f]{32}$/.test(boot.bootId ?? "") && boot.bootId === caps.bootId;
+  // A modern boot whose entropy sources failed still writes bootStarted. It cannot prove a pair by seconds:
+  // only genuinely old reports (neither identity field) may use the legacy rule.
+  if (boot.bootStarted != null || caps.bootStarted != null) return false;
   const bootTime = Date.parse(boot.written ?? ""), capsTime = Date.parse(caps.written ?? "");
   return Number.isFinite(bootTime) && Number.isFinite(capsTime) && capsTime >= bootTime;
 }

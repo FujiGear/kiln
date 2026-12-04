@@ -231,10 +231,22 @@ test("a report pairs with its boot by the boot id, whatever the seconds say", ()
   // one file with an id and one without are not proven to be one run, either way round
   expect(partialMode(newBoot, { ...newCaps, bootId: undefined }).off).toBeNull();
   expect(partialMode({ ...newBoot, bootId: undefined }, newCaps).off).toBeNull();
-  expect(partialMode({ ...newBoot, bootId: "" }, { ...newCaps, bootId: "" }).off?.length).toBe(3);  // empty: an older report
+  expect(partialMode({ ...newBoot, bootId: "" }, { ...newCaps, bootId: "" }).off).toBeNull();  // malformed, not legacy
   // without ids (older Kiln) the second rule stays: a report older than the boot record is not this run's
   expect(partialMode(serverBoot, { ...serverCaps, written: "2026-12-03T15:59:59Z" }).off).toBeNull();
   expect(partialMode(serverBoot, serverCaps).off?.length).toBe(3);
+});
+
+test("modern reports without a usable id cannot fall back to ambiguous same-second timestamps", () => {
+  const boot = { ...newBoot, bootId: undefined };
+  const caps = { ...newCaps, bootId: undefined };
+  expect(partialMode(boot, caps).off).toBeNull();
+  expect(partialMode(boot, serverCaps).off).toBeNull();  // old report, new boot whose entropy failed
+  expect(partialMode(serverBoot, caps).off).toBeNull();  // new report, previous run's boot record
+  for (const bootId of ["short", "G".repeat(32), "A".repeat(32)]) {
+    expect(partialMode({ ...newBoot, bootId }, { ...newCaps, bootId }).off).toBeNull();
+  }
+  expect(partialMode(serverBoot, serverCaps).off?.length).toBe(3);  // genuine legacy pair still works
 });
 
 test("a report with a boot id counts only wrong-side rows as the other side", () => {

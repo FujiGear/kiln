@@ -657,7 +657,8 @@ pub struct CapabilitiesJson {
 /// Missing, malformed, future-format or another run's files mean unknown, never zero holds.
 /// Bound the read: a plugin can register rows, so this is not a trusted-size input.
 /// Since 0.2.0-dev.32.17 both files carry the boot's id: when boot.json has one, the report must carry the same (one
-/// without, or with another, is another boot's). Older cores write none: the report must then be no older than boot.json
+/// without, or with another, is another boot's). A modern report with bootStarted but no usable id stays unknown.
+/// Older cores have neither field: the report must then be no older than boot.json
 /// (second-resolution times, so a boot.json rewritten later in the run, at a stop, turns the report unknown).
 pub fn read_capabilities_for(game_dir: &Path, boot: &BootJson) -> Option<CapabilitiesJson> {
     use std::io::Read;
@@ -672,10 +673,20 @@ pub fn read_capabilities_for(game_dir: &Path, boot: &BootJson) -> Option<Capabil
         || c.kiln != boot.kiln || !c.exe.sha256.as_deref()?.eq_ignore_ascii_case(sha) || c.exe.verified != exe.verified {
         return None;
     }
-    match (boot.boot_id.as_deref().filter(|id| !id.is_empty()), c.boot_id.as_deref()) {
-        (Some(id), Some(other)) => if id != other { return None },
+    match (boot.boot_id.as_deref(), c.boot_id.as_deref()) {
+        (Some(id), Some(other)) => {
+            if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) || id != other {
+                return None;
+            }
+        }
         (Some(_), None) | (None, Some(_)) => return None,
-        (None, None) => if crate::util::parse_rfc3339(&c.written)? < crate::util::parse_rfc3339(&boot.written)? { return None },
+        (None, None) => {
+            // Modern reports retain bootStarted even when entropy failed. Matching seconds cannot prove their run.
+            if boot.boot_started.is_some() || c.boot_started.is_some()
+                || crate::util::parse_rfc3339(&c.written)? < crate::util::parse_rfc3339(&boot.written)? {
+                return None;
+            }
+        }
     }
     let mut names = std::collections::HashSet::new();
     if c.capabilities.iter().any(|r| r.name.is_empty() || !names.insert(&r.name)) { return None; }

@@ -86,6 +86,17 @@ for (const target of ["client", "server"] as const) {
   });
 }
 
+for (const target of ["client", "server"] as const) {
+  test(`${target}: a modern report without a boot id stays unknown`, async ({ page }) => {
+    const bootStarted = "2026-12-03T15:59:55.250Z";
+    const panel = await open(page, target, { ...holds,
+      boot: { ...holds.boot, bootStarted }, capabilities: { ...holds.capabilities, bootStarted } });
+    await expect(panel).toContainText("Kiln has not reported this run’s features.");
+    await expect(panel.locator("summary")).toHaveCount(0);
+    await expect(panel).not.toContainText("0 features off");
+  });
+}
+
 test("a remote server has no local report: no always-unknown panel", async ({ page }) => {
   await page.goto("/#/servers/frostwood/overview");
   await page.locator(".k-splash").waitFor({ state: "detached" });

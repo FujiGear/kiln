@@ -11,7 +11,7 @@
     "kiln": { "type": "string", "description": "Kiln version of the core that wrote the file." },
     "pid": { "type": "integer", "minimum": 1 },
     "written": { "$ref": "common.schema.json#/$defs/time" },
-    "bootId": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "Since 0.2.0-dev.32.17: the random id of the boot that writes the file, the same as that boot's state/boot.json bootId. A reader pairs the two files by it (a report with another id, or none while boot.json has one, is another boot's). Absent from older cores, or if both system random sources failed (logged; readers use legacy write-time pairing)." },
+    "bootId": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "Since 0.2.0-dev.32.17: the random id of the boot that writes the file, the same as that boot's state/boot.json bootId. A reader pairs the two files by it (a report with another id, or none while boot.json has one, is another boot's). Absent from older cores, or if both system random sources failed (logged; modern readers leave feature counts unknown)." },
     "bootStarted": { "type": "string", "format": "date-time", "description": "Since 0.2.0-dev.32.17: that boot's start to the millisecond (RFC 3339 UTC, e.g. 2026-12-03T16:00:00.250Z), the same as boot.json bootStarted. Absent from older cores." },
     "side": { "enum": ["server", "client"] },
     "exe": {
