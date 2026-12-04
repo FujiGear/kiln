@@ -5540,9 +5540,39 @@
         },
         {
           "title": "No error box from a mod's menu",
-          "text": "A small mistake in a mod's menu no longer puts an error box over the game: Kiln logs it once, naming the mod, and the game and every other window carry on.",
+          "text": "A small mistake in a mod's menu no longer puts an error box over the game: Kiln logs it once, naming the mod, and keeps going, and the game and every other window carry on.",
           "area": "core",
           "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Safer teleports",
+          "text": "Town portal, waypoint and home mods built on Kiln's protected teleport no longer drop you through ground that has not loaded: you wait until it is there, then land without fall damage.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Undo for loot chest settings",
+          "text": "Building mods such as Shaper can undo and redo a change to a loot chest's settings (its loot, lock and timers).",
+          "area": "api"
+        },
+        {
+          "title": "Map menu entries from the server",
+          "text": "Server mods, such as an admin panel, can add entries to your map's menu without you installing them; you see only the ones you may use.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Creature strength without limits in Kiln Admin",
+          "text": "Server admins can give creatures from Kiln Admin's spawners, raid groups and Summon any level and health, and damage up to x1000.",
+          "area": "servers",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Flame Altars from Kiln Admin",
+          "text": "Web admin panels such as Kilnwarden can place and remove Flame Altars where the game's own placement checks allow, and read the ground height anywhere on the map.",
+          "area": "servers",
           "gamePending": true
         }
       ]
