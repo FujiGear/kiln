@@ -420,7 +420,7 @@ Static reads of the copy in sfi/out/binaries and the 27054986 lab base's data (t
 
 Static reads of the 27094742 server copy in sfi/out/binaries (capstone through `tools/sigport/peimg.py`, the program list
 through `tools/typegen/catalog`) and the 27094742 lab base's data (`tools/kfc`, the lab copy, never the live install);
-the lane's scratch: `/mnt/Dongus/kiln-wave/dev32/out/harvest-api` (kfc/aloe_c.json, kfc/itemreg.json, tmp/*.asm).
+the lane's scratch: `/mnt/Dongus/kiln-wave/dev32/out/harvest-api` (kfc/aloe_c.json, kfc/itemreg.json, kfc/all-templates.jsonl, evidence/*.asm).
 Asked by Archer ("Make our NPCs work!", REQUESTS.md ~381). Tags as above; **data** = the game's template or resource
 data, **refl** = the game's type reflection.
 
