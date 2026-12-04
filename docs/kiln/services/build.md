@@ -318,11 +318,16 @@ and above 0, else `ArgumentOutOfRangeException` and nothing is placed. Kiln sets
   its own sizing sets all three axes from one number. Kiln sets both (the transform and, when the prop has one, its
   `ScaleComponent`), so the prop is drawn at the scale you asked for, and should collide at it (not yet confirmed in a
   running game). `PlacedProp.Scale` reads it back.
-- **Undo and redo.** Undoing a removal, or redoing an undone placement, puts a prop back at the scale Kiln gave it
-  (`BuildOptions.Scale`, `World.SetTransformScale`, or a kept scale set again after a restart), with `Complete = true`.
-  Any other prop comes back at its template's own scale, untouched: that needs no `build.prop_scale` and keeps nothing
-  beside the save. Only a scale a placement cannot set is lost, and named in `Reason`: one that is not uniform
-  (`World.SetTransformScale` can set one), or a Kiln-set scale while `build.prop_scale` is off.
+- **Undo and redo.** Undoing a removal, or redoing an undone placement, puts a prop back at the scale it had when it
+  was removed, read from the game then, with `Complete = true`: one Kiln gave it (`BuildOptions.Scale`,
+  `World.SetTransformScale`, or a kept scale set again after a restart) and, since 0.2.0-dev.32.18, also one the game
+  gave it, such as a scattered prop's random size (0.2.0-dev.32.17 put those back at their template's own). A prop at
+  its template's own scale (game data: the template's `ScaleComponent`, else 1) comes back untouched: that needs no
+  `build.prop_scale` and keeps nothing beside the save. Any other scale is put back as `BuildOptions.Scale` puts it,
+  kept beside the save as below. Only a scale a placement cannot set is lost, and named in `Reason`: one that is not
+  uniform (`World.SetTransformScale` can set one), or one other than the template's own while `build.prop_scale` is off.
+  When the template's own cannot be read (`kiln.gamedata` off), the scale is put back as it was, which needs
+  `build.prop_scale`.
 - **After a restart.** The game's save keeps no scale: a scaled prop loads at its template's own. Kiln keeps a value
   beside the save for the mod that placed it (with no mod context, as Kiln's own `/build`, for this session only), as `World.SetTransformScale` does ([world.md](world.md#transform-scale):
   same record, same matching by template and position, same limits), and sets it again once the world has loaded,
@@ -377,9 +382,9 @@ other owners do not clear it. Concurrent undo/redo for the same owner refuses wi
 Placed props are tracked by entity identity **and** their recorded template/transform/item state: a moved or changed
 prop is left alone (a prop whose state could not be read when it was placed goes by identity alone). Restored props get new entity ids, which subsequent undo/redo tracks; a missing old identity is
 never replaced by a nearest-position/template guess. Props placed then removed within a group cancel each other.
-Since 0.2.0-dev.32.17 a removed prop is put back at the scale Kiln gave it, any other at its template's own, untouched
-([Prop scale](#prop-scale-since-020-dev3217)). A scale a placement cannot set (not uniform, or a Kiln-set scale while
-`build.prop_scale` is off) is put back at the template's own; the result
+A removed prop is put back at the scale it had (since 0.2.0-dev.32.18; 0.2.0-dev.32.17: only a scale Kiln gave it, any
+other at its template's own; [Prop scale](#prop-scale-since-020-dev3217)). A scale a placement cannot set (not uniform,
+or one other than the template's own while `build.prop_scale` is off) is put back at the template's own; the result
 then has `Complete = false` and a `Reason` naming the lost scale, rather than dropping the prop or hiding the loss.
 
 **State another Kiln service keeps (since 0.2.0-dev.32.17).** An entry can also hold per-entity state that is not cells or

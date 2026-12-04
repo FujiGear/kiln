@@ -26,8 +26,8 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
     bool Complete)
 {
     /// <summary>Why <see cref="Complete"/> is false, in words (cells left alone, a prop that changed since, a prop put
-    /// back without the scale Kiln gave it: since 0.2.0-dev.32.17 only one that is not uniform, or while
-    /// <c>build.prop_scale</c> is off); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
+    /// back without the scale it had: since 0.2.0-dev.32.17 only one that is not uniform, or one other than its
+    /// template's own while <c>build.prop_scale</c> is off); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
     public string Reason { get; init; } = "";
     /// <summary>Full-cell volume restored (added or removed) by this reversal. Since 0.2.0-dev.32.17.</summary>
     public double WaterRestored { get; init; }
@@ -328,9 +328,9 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
             }
             foreach (var p in entry.Removed)
             {
-                // Never duplicate a still-existing identity. Since 0.2.0-dev.32.17 a prop Kiln scaled comes back at that
-                // scale (BuildOptions.Scale); any other comes back at its template's own, untouched. A scale a placement
-                // cannot set is put back at the template's own, and the result says so rather than hiding the loss.
+                // Never duplicate a still-existing identity. A prop comes back at the scale it had (since 0.2.0-dev.32.18;
+                // 0.2.0-dev.32.17: only a scale Kiln set). A scale a placement cannot set is put back at the template's
+                // own, and the result says so rather than hiding the loss.
                 if (Build.Prop(p.Entity) is not null) { Incomplete("a removed prop's identity exists again and was left alone"); continue; }
                 var (scale, lost) = Build.PutBackScale(p);
                 var id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
@@ -428,20 +428,43 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 
 public static partial class Build
 {
-    // The scale undo/redo puts a removed prop back at (since 0.2.0-dev.32.17), and why it is lost when it is. Null: the
-    // template's own, untouched (no build.prop_scale, nothing kept beside the save). Kiln restores the scales Kiln set
-    // (BuildOptions.Scale, World.SetTransformScale, a kept scale set again after a restart): any other uniform scale is
-    // the template's own. A placement sets one uniform scale, and only while build.prop_scale is on.
+    // The scale undo/redo puts a removed prop back at, and why it is lost when it is. Null: the template's own, untouched
+    // (no build.prop_scale, nothing kept beside the save). Since 0.2.0-dev.32.18 a prop comes back at the scale it had when
+    // it was removed (read from the game then), whoever set it: Kiln (BuildOptions.Scale, World.SetTransformScale) or the
+    // game (a scattered prop's random size). 0.2.0-dev.32.17 restored only the scales Kiln set. A scale that is its
+    // template's own (game data: the template's ScaleComponent, else 1) needs nothing. A placement sets one uniform scale,
+    // and only while build.prop_scale is on.
     internal static (float? Scale, string? Lost) PutBackScale(PlacedProp p)
     {
         var s = p.Scale;
         var uniform = s.X == s.Y && s.Y == s.Z && float.IsFinite(s.X) && s.X > 0f;
         if (!uniform) return (null, $"its scale {s.X:0.###}x{s.Y:0.###}x{s.Z:0.###} is not uniform (a placement sets one)");
-        if (!TransformScaleKeeper.SetByKiln(p.Entity)) return (null, null);
+        // A scale Kiln keeps beside the save is restored as such. Any other scale that is the template's own comes back
+        // untouched; when the template's own cannot be read, the scale is put back as it was.
+        if (!TransformScaleKeeper.SetByKiln(p.Entity) && TemplateScale(p.Template) is { } own && SameScale(s.X, own)) return (null, null);
         if (!PropScaleAvailable)
             return (null, $"its scale {s.X:0.###} needs {Caps.PropScale}, which is off ({Capabilities.Why(Caps.PropScale)})");
         return (s.X, null);
     }
+
+    private static bool SameScale(float a, float b) => Math.Abs(a - b) <= 1e-4f * Math.Max(1f, Math.Abs(b));
+
+    // A template's own scale (its ScaleComponent's uniformScale; 1 without one), from kiln.gamedata. Null when it cannot be
+    // read: the prop's scale is then put back as it was (an explicit scale). Tests replace it.
+    internal static Func<Guid, float?> TemplateScale = static template =>
+    {
+        try
+        {
+            if (!Capabilities.Is("kiln.gamedata") || Content.Templates.Get(template.ToString("D")) is not { } t) return null;
+            try { return (float)t.GetNumber("ScaleComponent.uniformScale"); }
+            catch (KeyNotFoundException) { return 1f; }  // no ScaleComponent: the game's default transform scale
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException or FormatException
+            or KeyNotFoundException)
+        {
+            return null;
+        }
+    };
 
     /// <summary>The session journal, newest first (all owners, or one mod id/player:&lt;entity&gt;).</summary>
     public static IReadOnlyList<JournalInfo> History(string? owner = null) => Journal.List(owner);

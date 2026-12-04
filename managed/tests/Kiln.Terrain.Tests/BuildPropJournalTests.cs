@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Undo and redo of journaled prop removals and placements (since 0.2.0-dev.32.18): the events list the props a reversal
-// actually put back and removed. The fake kiln.build table stands in for the engine; what the game does with a put-back
-// prop is lab evidence (out/prop-journal).
+// Undo and redo of journaled prop removals and placements (since 0.2.0-dev.32.18): a removed prop comes back at the scale
+// it had (also one Kiln never set, such as a scattered prop's random size), and the events list the props a reversal
+// actually put back and removed. The fake kiln.build table stands in for the engine (FakeBuildTable.TemplateScales: the
+// templates' own scales, as game data has them); what the game does with a put-back prop is lab evidence
+// (out/prop-journal).
+using System.Numerics;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -34,6 +37,63 @@ public sealed class BuildPropJournalTests
         });
         var result = await task;
         return (result, Assert.Single(events));
+    }
+
+    // a prop at a scale of its own that Kiln never set: a scattered prop's random size, written by the game
+    private static EntityId Scattered(KilnHarness kiln, Guid template, float scale)
+    {
+        var prop = kiln.Run(() => Build.PlaceProp(template, At, options: new BuildOptions { Journal = false }));
+        FakeBuildTable.ScaleProp(prop, scale);
+        return prop;
+    }
+
+    [Fact]
+    public async Task Undo_puts_a_removed_prop_back_at_the_scale_it_had_and_redo_and_undo_again_keep_it()
+    {
+        using var kiln = Start();
+        const string owner = "player:95010";
+        var prop = Scattered(kiln, Guid.NewGuid(), 0.83f);                  // its template has no scale of its own (1)
+        Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(95010))));
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        Assert.Equal(1, undo!.PropsRestored);
+        Assert.True(undo.Complete, undo.Reason);
+        Assert.Equal(0.83f, FakeBuildTable.LastPlaceScale);
+        Assert.Equal(new Vector3(0.83f), FakeBuildTable.ScaleOf(FakeBuildTable.LastPlaced));
+        var redo = await kiln.Run(() => Build.Redo(owner));
+        Assert.Equal(1, redo!.PropsRemoved);
+        Assert.True(redo.Complete, redo.Reason);
+        var again = await kiln.Run(() => Build.Undo(owner));
+        Assert.True(again!.Complete, again.Reason);
+        Assert.Equal(new Vector3(0.83f), FakeBuildTable.ScaleOf(FakeBuildTable.LastPlaced));
+    }
+
+    [Fact]
+    public async Task A_template_with_a_scale_of_its_own_gets_the_props_scale_back_not_the_templates()
+    {
+        using var kiln = Start();
+        var template = Guid.NewGuid();
+        FakeBuildTable.TemplateScales[template] = 1.4f;
+        var prop = Scattered(kiln, template, 1.07f);
+        Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(95011))));
+        var undo = await kiln.Run(() => Build.Undo("player:95011"));
+        Assert.True(undo!.Complete, undo.Reason);
+        Assert.Equal(new Vector3(1.07f), FakeBuildTable.ScaleOf(FakeBuildTable.LastPlaced));
+    }
+
+    [Fact]
+    public async Task A_props_own_scale_without_build_prop_scale_is_put_back_at_the_templates_and_named()
+    {
+        using var kiln = Start();
+        kiln.Capabilities.Override("build.prop_scale", false, "switched off by the test");
+        var prop = Scattered(kiln, Guid.NewGuid(), 0.71f);
+        Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(95012))));
+        var undo = await kiln.Run(() => Build.Undo("player:95012"));
+        Assert.Equal(1, undo!.PropsRestored);
+        Assert.False(undo.Complete);
+        Assert.Contains("0.71", undo.Reason);
+        Assert.Contains("build.prop_scale", undo.Reason);
+        Assert.Equal(0f, FakeBuildTable.LastPlaceScale);
+        Assert.Equal(Vector3.One, FakeBuildTable.ScaleOf(FakeBuildTable.LastPlaced));
     }
 
     [Fact]
