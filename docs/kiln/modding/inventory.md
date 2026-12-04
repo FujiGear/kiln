@@ -431,7 +431,9 @@ level, perks, gem, dye) and the holder's whole list of items. After a load or a 
 - when that is not certain (two identical items in a holder that changed, a holder found twice within its radius, a
   record without the holder's list), every record concerned is **set aside**: reported (`Ambiguous`), listed by
   `Parked` and `/instances`, kept, and never attached by itself, not in a later session either (a mod claims or
-  discards it: `InstanceData.Claim` / `Discard`);
+  discards it: `InstanceData.Claim` / `Discard`). Since 0.2.0-dev.32.18 a save that could not read a player's inventory
+  sets aside only the records whose item it did not read there either, and the records an earlier Kiln set aside after
+  a hosted world's quit come back by themselves when certain ([saves.md](../services/saves.md#players-which-file-comes-back));
 - a record whose item is not there waits, and is dropped after 3 sessions (`Unmatched`). A player's records wait for
   the character's next join.
 
@@ -451,7 +453,10 @@ away) drops its data at once with `Destroyed`.
 character's records in that save), kiln.players reports the leave, and only then are the player's item entities
 destroyed, so the records wait with the character for the next join. After a crash or a lost connection there is no
 leave save: the client keeps the character file of the last world save it received, and Kiln compares the inventory
-that comes back with every state the client may have kept. A server shutdown takes everyone at once.
+that comes back with every state the client may have kept. A server shutdown takes everyone at once. A hosted world
+(single player, or a client hosting) quit from its pause menu runs its leave save and its shutdown save in one step after
+the player entity went; since 0.2.0-dev.32.18 that shutdown save no longer counts as a state, so the data comes back at
+the next join (before, it was set aside at every quit).
 
 ### What is proven where
 **Items in chests and other world holders are proven on a test server; items in a player's inventory wait for the
