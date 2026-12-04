@@ -97,7 +97,7 @@ foreach (var r in entries) if (!r.Ok) Log.Warn($"map menu: {r.Reason}");   // no
 ```
 
 - An entry has a label (or a `LabelKey` of the mod's locale files), a `Group` (default: the mod's name) and an `Order`,
-  a `State` (shown, hidden, or disabled with a reason shown as its tooltip), `Children` (a submenu, three levels deep),
+  a `State` (shown, hidden, or disabled with a reason shown as its tooltip), `Children` (a submenu, any depth),
   `OnSelect`, and an optional `Action` of the same mod with an `Argument` and an `OnResult`.
 - Scopes: `Anywhere`, `Ground` (no marker), `AnyMarker`, `OwnMarkers(idPrefix)`, `MarkersOf(modId, idPrefix)`,
   `MarkerIcon(icon)`. A provider is called per click in its scope and returns the entries for that spot; its entries are
@@ -109,14 +109,20 @@ foreach (var r in entries) if (!r.Ok) Log.Warn($"map menu: {r.Reason}");   // no
   empty map the "(Waypoint)" menu with Send Ping, Create Marker and Set Waypoint; on a marker its own menu). Kiln's menu
   opens only on a plain right-click the game does not get, because a mod cancelled the game's menu for that press or
   moved it to another trigger (`MapGameMenu`, below), and only where a registration's scope matches. With no mod opting
-  in, every right-click stays the game's, exactly as without Kiln, also when mods have entries.
+  in, every right-click stays the game's, exactly as without Kiln, also when mods have entries. Since 0.2.0-dev.32.17 a
+  server's mod can also opt in for its players: its trigger for Kiln's menu (`MapMenu.ServerTrigger`), and its entries
+  shown among the others ([Server offers](#server-offers-map-menu-entries-from-a-server-mod-mapactionsoffer-since-020-dev3217)).
 - **Why a Kiln popup:** the game's own map menu is a list of its input actions with fixed ids that its handler checks;
   a mod's entry has none, and rows there would need a hook inside the window the inventory's item menu shares and native
   rows whose look and focus nobody could check without a game client. [docs/re/map.md](../../re/map.md) section 8 has
   the details. Kiln's popup is drawn by its overlay at the cursor; it closes on a choice, "Cancel", a click outside it
   and when the map closes.
-- Limits (Kiln's policy): 64 registrations per mod, 32 entries per mod in one menu, 128 in all, labels up to 128
-  characters.
+- **No Kiln limits** (since 0.2.0-dev.32.17): any number of registrations and entries per mod and per menu, labels of
+  any length, submenus of any depth. Before, Kiln allowed 64 registrations and 32 entries per mod, 128 entries in a menu,
+  labels of 128 characters and three levels; `MapMenu.MaxRegistrationsPerMod`, `MaxEntriesPerMod` and `MaxEntries` stay
+  for old builds, marked obsolete and not used. An entry needs a label or a `LabelKey`. One entry may be in several
+  submenus, but an entry inside its own submenu is refused (`ArgumentException`; that menu has no end). If a mod's list
+  forms such a loop after it was added, Kiln leaves the entry out where it loops and says so in kiln.log.
 
 ## The game's own map menu (`MapGameMenu`)
 
@@ -180,8 +186,12 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
 - **Dedicated server:** the request travels over Kiln.Network's channel `kiln:map` v1 (not required: players without it
   are not refused). **Hosted game:** client and server are this process: the request is served on the server world's
   tick thread with the host's own player as the sender, without the network.
-- Limits (Kiln's policy): ids of 1 to 48 of `A-Z a-z 0-9 _ . - :`, 64 actions per mod, arguments up to 512 UTF-8 bytes,
-  20 requests a player per 10 seconds, 10 seconds for an answer.
+- **No Kiln limit on how many actions a mod declares** (since 0.2.0-dev.32.17; 64 before, and
+  `MapActions.MaxActionsPerMod` stays, obsolete and not used). What kiln:map v1 carries: ids of 1 to 48 of
+  `A-Z a-z 0-9 _ . - :` and arguments up to 512 UTF-8 bytes in the request; a reason and a message of up to 512 UTF-8 bytes
+  each in the answer (a longer one is cut at a whole character; before 0.2.0-dev.32.17 a reason was also cut to 128
+  characters). Against a remote player's flood: 20 requests a player per 10 seconds. The player's game waits 10 seconds
+  for an answer.
 - The marker, position and argument are what the client sent: check what matters on the server (the sample looks the
   base up again from the marker's id and only accepts its own markers).
 
@@ -226,6 +236,76 @@ surface writes nothing (kiln#177, 32.11).
 
 These are **high-level map-helper rules**. Raw voxel rays still report an occupied origin as a successful hit at distance
 zero; their result, refusal reasons and shared budget are unchanged ([queries.md](queries.md)).
+
+## Server offers: map menu entries from a server mod (`MapActions.Offer`, since 0.2.0-dev.32.17)
+
+A mod on the server puts entries in its players' map menus without a client half (KILN-ASK from Kilnwarden: "Place a
+Flame Altar here" in the game's own map). Kiln's game shows the entries without the mod installed there and runs the
+mod's map action when a player chooses one.
+
+```csharp
+// a server-only mod (side "server")
+MapActions.Handle("place-altar", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node("mymod.place")),
+    r => MapActionResult.Done("A Flame Altar was placed"));
+var place = MapActions.Offer("place-altar", new MapOffer("Place a Flame Altar here")
+{
+    LabelKey = "map.placeAltar", Scope = MapScope.Ground,
+});
+// players' plain right-click stays the game's waypoint menu; Shift+right-click opens Kiln's menu where an entry applies
+var trigger = MapActions.SetMenuTrigger(MapTrigger.RightClickWith(KeyMods.Shift));
+
+// a submenu made for each click: one entry per player online
+MapActions.Handle("give-altar", MapPermission.Admin, r => MapActionResult.Done($"given to {r.Argument}"));
+var give = MapActions.Offer("give-altar", new MapOffer("Give a Flame Altar to") { Scope = MapScope.Ground });
+var who = MapActions.OfferProvider("give-altar", r => Online().Select(p => new MapOffer(p.Name) { Argument = p.SteamId.ToString() }).ToList());
+```
+
+- **Who sees an entry.** Each player whose check passes for the action's own `MapPermission`. Kiln runs that check with
+  `MapActionRequest.OfferCheck` set: there is no click yet, so the position is the origin, the marker is null and the
+  argument is the offer's. `MapPermission.MarkerOwner` lets an offer check through, because the marker is only known at
+  the click. A `Custom` check can test `OfferCheck` itself. The run checks the permission again with the click, as
+  every map action does. A mod can map `AccountId` to its own records (Kilnwarden: a panel account with a linked Steam
+  ID and its permission).
+- **When it is sent.** At join, once the player has a character. Again when an offer, a provider, a trigger or an action
+  comes or goes, when Kiln.Permissions' rules change (`PermissionsChangedEvent`), and when the mod calls
+  `MapActions.RefreshOffers(player)` (null: everyone), for example after its own records changed. Kiln checks again at
+  the server's next step and sends only the players whose list may have changed. Nothing is sent on a server where
+  nothing was ever offered.
+- **The entry (`MapOffer`).** `Label`, or `LabelKey` of the mod's locale files: the server sends the key's text in every
+  language the mod's files have, and each player's game picks its language, then English, then `Label`. `Scope` is any
+  `MapScope` (`OwnMarkers` means the offering mod's markers, such as the ones it sends with Kiln.Markers). `Group` is the
+  heading (default: the mod's name). `Order` sorts within the heading or submenu. `Argument` goes to the action
+  (`MapActionRequest.Argument`). `Children` is a submenu of any depth: each child runs the same action with its own
+  argument.
+- **Where it shows.** In Kiln's map menu, beside the entries of the player's own mods. Kiln's menu opens where a mod in
+  the player's game opted in (`MapGameMenu`, above), or on the server's trigger: `MapActions.SetMenuTrigger(trigger)`
+  is sent with the offers and applies while no mod in that game moved the game's own menu (a client mod's `Rebind`
+  wins there). The trigger's press opens Kiln's menu only where an entry applies; elsewhere the game gets it as before.
+  `MapTrigger.RightClick` takes the plain right-click from the game where an entry applies. Later wins on the server
+  (`MapActions.MenuTrigger` reads it, kiln.log says each change). A player's game reads it as `MapMenu.ServerTrigger`.
+  Kiln sets no trigger by itself: with none, an offer shows only where a mod in the player's game opens Kiln's menu.
+- **Choosing an entry** sends kiln:map v1's request, as `MapActions.Run` does. The answer shows as Kiln's toast: an
+  ok's message (the server wrote it for the player), or the entry's label with the reason for a refusal or a failure.
+- **A provider** (`MapActions.OfferProvider(id, r => children)`) adds entries to the offer's submenu for each menu that
+  opens where the offer applies: players online, teams. It runs on the server's tick thread, as the mod, with the click
+  (`Position`, `Marker`, `Height`, `TimeLeft`), after the action's permission passed for that click. One request per menu
+  carries every such offer. The menu opens at once with the static entries and "…" in the offer's submenu. The provider's
+  entries come after the offer's own `Children`. When no answer comes within a map action's wait (10 seconds), the
+  player's game stops waiting and keeps the static entries; the server never cuts the provider short. An offer whose
+  submenu is then empty leaves the menu. A provider that throws or returns null adds nothing (kiln.log says why).
+- **No Kiln caps.** Kiln does not limit how many offers, children or levels a mod has, how long their labels are, or how
+  long its provider runs. An entry inside its own submenu is refused (`ArgumentException`), or left out with a line for a
+  provider's entries: that menu has no end. The only limits are wire limits: an action id of 1 to 48 characters and an argument of at most 512 UTF-8 bytes (kiln:map v1's
+  request fields). A message holds at most `network.json`'s `maxMessageBytes` (256 KiB unless the server sets more), so a
+  player's list goes in parts. An offer larger than one message is not sent, and kiln.log says so. A player's provider
+  requests count against an anti-abuse rate (20 per 10 seconds), as kiln:map's requests do.
+- **Wire.** Channel `kiln:map.offers` v1, not required: message 1 is a part of a player's list with the trigger (server
+  to client), 2 is a provider request (client to server) and 3 its answer. A player's game without it (Kiln older than
+  0.2.0-dev.32.17, or no Kiln) is never sent a message and keeps the game's right-click; a 0.2.0-dev.32.17 game in an
+  older server's world gets no offers. Hosted game: the host's own game gets the offers like any joined one (its
+  connection, machine slot 0); its runs and provider requests are served in the same process.
+- Not yet tried in a running game: the host tests cover the server's send, the wire, the client's menu, the press, the
+  provider and the hosted path, on fakes.
 
 ## Map control: close, open, read its state, switch the menu's tab, centre and zoom
 
@@ -452,7 +532,8 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `MapFog.CanRead`, `CanReveal`, `Grid`, `ScaleDiscoveryRange`, `Map.SetZoomSteps`, `MapGameMarkers` members | any |
 | `MapFog.Read` | the game's main thread (elsewhere `InvalidOperationException`) |
 | `MapFog.Reveal` | the game's main thread (elsewhere `WrongThread`); the task completes there after the UI frame that ended it |
-| a map action's permission check and handler | the server world's tick thread |
+| `MapActions.Offer`, `OfferProvider`, `SetMenuTrigger`, `MenuTrigger`, `RefreshOffers`, `MapMenu.ServerTrigger` | any |
+| a map action's permission check and handler, an offer's check, a provider | the server world's tick thread |
 | the press decision, the popup | Kiln's own (the window thread, the overlay); only `Opening` handlers run there |
 
 ## Capabilities
@@ -464,7 +545,7 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `map.view.clip` | sigdb | the map's visible frame (`MapView.Visible`) |
 | `map.clicks` | Kiln.Map | the press listener (needs `map.view` and Kiln's overlay); wrong side on a server |
 | `map.menu` | Kiln.Map | Kiln's map menu (needs `map.clicks`) |
-| `map.actions` | Kiln.Map | map actions (needs `kiln.net`) |
+| `map.actions` | Kiln.Map | map actions (needs `kiln.net`); a server's offers travel with it (`kiln:map.offers`), and a player's game shows them with `map.menu` |
 | `map.close` | sigdb | `Map.Close`: the game menu's close decision (clients 26430625, 27054636, 27063612, 27093864; static only) |
 | `map.tabs` | sigdb | `Map.SwitchTab` and the menu's tab in `Map.State` (the same builds) |
 | `map.open` | sigdb | `Map.Open`: toggleHudScreen from GameUiFrame's insertion point (the same builds; kiln.types names the HUD screens) |
@@ -510,7 +591,8 @@ kiln.map checks its game sites at the first use, on any thread, and puts its hoo
   (`map_hits_test`, `game_rows_test`: the rules on a fake list), `managed/tests/Kiln.Map.Tests` (`MapFogTests`). That project's
   `FindGroundTests` scripts voxel queries, grid geometry, loading, tick budgets and time: occupied origins, single-cell
   gaps between stacked slabs, unresolved upper segments, the lower range bound, cache lag, budget resumption and the
-  async deadline. These are managed fake-world tests, not new in-game evidence.
+  async deadline. These are managed fake-world tests, not new in-game evidence. `MapOfferTests` (since 0.2.0-dev.32.17):
+  who is sent which offers and when, parts, the trigger, a provider's submenu (joined and hosted), the wire, no caps.
 
 ## Not covered yet, later without an API break
 

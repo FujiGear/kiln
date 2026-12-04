@@ -30,8 +30,8 @@ public sealed record MapActionResult(MapActionStatus Status, string? Reason) : I
     public bool Ok => Status == MapActionStatus.Ok;
 
     /// <summary>A line the action sends back with an ok (shown by the mod's <see cref="MapMenuEntry.OnResult"/>), or
-    /// null. A joined client gets at most 512 UTF-8 bytes of it (cut at a whole character), and at most 128 characters of a
-    /// <see cref="Reason"/>.</summary>
+    /// null. A joined client gets at most 512 UTF-8 bytes of it and of a <see cref="Reason"/> (cut at a whole character):
+    /// the size of those fields in kiln:map v1's answer, which every Kiln game reads.</summary>
     public string? Message { get; init; }
 
     /// <summary>Done, with an optional message for the player.</summary>
@@ -63,6 +63,12 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
 
     /// <summary>The game is hosted by the player who asked: client and server are this process.</summary>
     public bool Hosted { get; init; }
+
+    /// <summary>Kiln asks whether to offer the action to this player (<see cref="MapActions.Offer"/>), not to run it: there is
+    /// no click yet, so <see cref="Position"/> is the origin, <see cref="Marker"/> null and <see cref="Argument"/> the
+    /// offer's. A permission that depends on the click can let the offer through here: the run checks it again with the
+    /// click. Since 0.2.0-dev.32.17.</summary>
+    public bool OfferCheck { get; init; }
 
     /// <summary>How long the client still waits for the answer (its limit is 10 seconds from the request, less a second's
     /// margin for the network here); zero once it has given up, and then an answer only reaches nobody while the action's
@@ -176,12 +182,14 @@ public abstract record MapPermission
 
     /// <summary>The owner of the marker the click was on: <paramref name="ownerOf"/> says who owns it (the mod knows: a
     /// base's owner, its own records), or null for nobody. Refused off a marker, for a marker without an owner, and for
-    /// everyone else.</summary>
+    /// everyone else. At an offer check (<see cref="MapActionRequest.OfferCheck"/>: no click, no marker yet) it lets the
+    /// offer through; the run checks the marker (since 0.2.0-dev.32.17).</summary>
     public static MapPermission MarkerOwner(Func<MapActionRequest, EntityId?> ownerOf)
     {
         ArgumentNullException.ThrowIfNull(ownerOf);
         return new Fn(r =>
         {
+            if (r.OfferCheck && r.Marker is null) return null;  // nothing to check before the click: the run checks it
             if (r.Marker is null) return "this needs a marker";
             var owner = ownerOf(r);
             return owner is { } o && o == r.Player ? null : "only its owner may do this";
@@ -241,23 +249,30 @@ public abstract record MapPermission
 /// <summary>Map actions: the server half of a map menu entry. The server declares an action with its permission check
 /// (<see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>); a client runs it with a click
 /// (<see cref="Run"/>, or <see cref="MapMenuEntry.Action"/>). The same mod registers both halves (a mod with side
-/// <c>both</c>). Kiln carries the request and the answer: from a joined client over the channel <c>kiln:map</c>, in a
-/// hosted game directly. Since mod API 0.2.29 (dev.32).</summary>
+/// <c>both</c>), or a server mod offers the entry itself (<see cref="Offer"/>, since 0.2.0-dev.32.17): Kiln's game shows it
+/// to the players the action's permission lets through, without the mod installed there. Kiln carries the request and the
+/// answer: from a joined client over the channel <c>kiln:map</c>, in a hosted game directly. Since mod API 0.2.29
+/// (dev.32).</summary>
 /// <remarks>
 /// <para>The server knows the sender from its connection: <see cref="MapActionRequest.Player"/> is never taken from the
 /// message. The marker, position and argument are what the client sent: check what matters (the mod's own records, the
 /// distance) in the handler.</para>
-/// <para>Limits (Kiln's policy): ids of 1 to 48 of <c>A-Z a-z 0-9 _ . - :</c>, 64 actions per mod, arguments up to 512 UTF-8
-/// bytes, 20 requests a player per 10 seconds (more are refused), 10 seconds for an answer (then failed).</para>
+/// <para>Kiln does not limit how many actions a mod declares (since 0.2.0-dev.32.17; 64 before). What kiln:map v1's
+/// request carries: ids of 1 to 48 of <c>A-Z a-z 0-9 _ . - :</c> and arguments up to 512 UTF-8 bytes. Against a remote
+/// player's flood: 20 requests a player per 10 seconds (more are refused). The player's game waits 10 seconds for an answer
+/// (then failed).</para>
 /// <para>Threads: the permission check and the handler run on the server world's tick thread. <see cref="Run"/> any thread;
 /// its task completes on the client's main thread.</para>
 /// </remarks>
-public static class MapActions
+public static partial class MapActions
 {
-    /// <summary>The most UTF-8 bytes of <see cref="MapMenuEntry.Argument"/>.</summary>
+    /// <summary>The most UTF-8 bytes of <see cref="MapMenuEntry.Argument"/>: the size of that field in the request a
+    /// player's game sends (kiln:map v1).</summary>
     public const int MaxArgumentBytes = 512;
 
-    /// <summary>The most actions one mod declares.</summary>
+    /// <summary>Not used since 0.2.0-dev.32.17: Kiln does not limit how many map actions a mod declares. Before, the most
+    /// actions one mod could declare.</summary>
+    [Obsolete("Kiln no longer limits how many map actions a mod declares (since 0.2.0-dev.32.17): this value is not used.")]
     public const int MaxActionsPerMod = 64;
 
     /// <summary>Declares the map action <paramref name="id"/> of the calling mod on the server: <paramref name="permission"/>
@@ -302,6 +317,6 @@ public static class MapActions
     {
         ArgumentNullException.ThrowIfNull(id, param);
         if (id.Length is 0 or > 48 || !id.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_' or '.' or '-' or ':'))
-            throw new ArgumentException($"a map action id is 1 to 48 of A-Z a-z 0-9 _ . - : ('{MapMenuModel.Clip(id)}')", param);
+            throw new ArgumentException($"a map action id is 1 to 48 of A-Z a-z 0-9 _ . - : ('{MapMenuModel.Quote(id)}')", param);
     }
 }

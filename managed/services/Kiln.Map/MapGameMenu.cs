@@ -10,8 +10,9 @@ using System.Diagnostics;
 
 namespace Kiln;
 
-/// <summary>When the game's own map menu opens: the right mouse button with exactly these modifiers, or never. Since mod API
-/// 0.2.29 (dev.32).</summary>
+/// <summary>When the game's own map menu opens (<see cref="MapGameMenu.Rebind"/>), or Kiln's in a server's players' games
+/// (<see cref="MapActions.SetMenuTrigger"/>, since 0.2.0-dev.32.17): the right mouse button with exactly these modifiers,
+/// or never. Since mod API 0.2.29 (dev.32).</summary>
 /// <remarks>Kiln does not make clicks: it can only keep a right-click from the game or let it through, so a trigger is the
 /// right button with modifiers held (or <see cref="Never"/>). Whether the game opens its menu with a modifier held is the
 /// game's (Kiln lets the press through unchanged).</remarks>
@@ -269,11 +270,16 @@ public static class MapGameMenu
 
     /// <summary>The press decision (window thread): whether the game gets a press on the visible map, and whether Kiln's
     /// menu takes it. Only the right button is ever kept from the game. The game's trigger gets <see cref="Opening"/>
-    /// first; Kiln's menu takes a plain right-click the game does not get where <paramref name="kilnApplies"/>.</summary>
+    /// first; Kiln's menu takes a plain right-click the game does not get where <paramref name="kilnApplies"/>. While no
+    /// mod here moved the game's menu, the server's trigger for Kiln's menu (<see cref="MapMenu.ServerTrigger"/>, since
+    /// 0.2.0-dev.32.17) takes its press from the game where <paramref name="kilnApplies"/>; elsewhere that press is the
+    /// game's as before.</summary>
     internal static (bool GameGets, bool KilnMenu) Decide(MapClick click, bool kilnApplies)
     {
         if (click.Button != MapButton.Right) return (true, false);
         var trigger = _winner?.Trigger;
+        if (trigger is null && kilnApplies && MapOfferClient.Trigger is { } server && server.Matches(click.Button, click.Mods))
+            return (false, true);
         var isTrigger = trigger is null || trigger.Matches(click.Button, click.Mods);
         var gameGets = isTrigger && !RaiseOpening(click);
         return (gameGets, !gameGets && click.Mods == KeyMods.None && kilnApplies);

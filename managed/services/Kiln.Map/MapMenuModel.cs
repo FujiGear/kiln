@@ -3,13 +3,19 @@
 // providers and callbacks (as their mod, guarded): Kiln.Map.Tests builds menus here without a game.
 namespace Kiln;
 
-/// <summary>One built menu row: a group heading or an entry (with its submenu).</summary>
+/// <summary>One built menu row: a group heading or an entry (with its submenu). <paramref name="Offer"/>: the server's offer
+/// the row shows (MapActions.Offer, 0.2.0-dev.32.17), its top-level row and every row of its submenu.</summary>
 internal sealed record MapMenuItem(string Label, bool Enabled, string? Reason, MapMenuEntry? Entry, ModContext? Owner,
-    string ModId, IReadOnlyList<MapMenuItem> Children, bool IsHeading = false);
+    string ModId, IReadOnlyList<MapMenuItem> Children, bool IsHeading = false, MapOfferKey? Offer = null);
 
 internal static class MapMenuModel
 {
-    internal const int FaultLimit = 5, MaxLabel = 128, MaxDepth = 3;
+    // Kiln puts no limit on a mod's entries (owner 12-04, 0.2.0-dev.32.17: "arbitrary restrictions are out"): not their
+    // number, their labels' length nor their submenus' depth. What stays is correctness: an entry with a label, a valid
+    // action id, an argument kiln:map v1's request can carry, and no submenu that holds its own entry (a menu with no end).
+    // FaultLimit is the exception guard: a callback that throws that many times in a row is removed (logged), the menu
+    // carries on.
+    internal const int FaultLimit = 5;
 
     internal sealed class Registration
     {
@@ -19,6 +25,11 @@ internal static class MapMenuModel
         public required MapScope Scope;
         public MapMenuEntry? Entry;
         public Func<MapClick, IEnumerable<MapMenuEntry>?>? Provider;
+        /// <summary>A server's offer (0.2.0-dev.32.17): its row, built when it came (no mod code runs for it here), its
+        /// heading and its order.</summary>
+        public MapMenuItem? Offered;
+        public string? OfferGroup;
+        public int OfferOrder;
         public long Seq;
         public int Faults;
         public volatile bool Live = true;
@@ -48,21 +59,39 @@ internal static class MapMenuModel
         return (mod, mod.Info.Id, string.IsNullOrWhiteSpace(mod.Info.Name) ? mod.Info.Id : mod.Info.Name);
     }
 
-    internal static void Validate(MapMenuEntry e, string param, int depth)
+    /// <summary>An entry and its whole submenu, any depth (no recursion over the mod's depth). One entry in several places
+    /// is fine; an entry inside its own submenu is not (that menu has no end).</summary>
+    internal static void Validate(MapMenuEntry root, string param)
     {
-        ArgumentNullException.ThrowIfNull(e.Label, param + ".Label");
-        if (e.Label.Length is 0 or > MaxLabel && e.LabelKey is null)
-            throw new ArgumentException($"a map menu label is 1 to {MaxLabel} characters ('{Clip(e.Label)}')", param);
-        if (e.Argument is { } a && System.Text.Encoding.UTF8.GetByteCount(a) > MapActions.MaxArgumentBytes)
-            throw new ArgumentException($"a map action's argument is at most {MapActions.MaxArgumentBytes} UTF-8 bytes", param);
-        if (e.Action is { } id) MapActions.ValidateId(id, param + ".Action");
-        if (e.Children is { Count: > 0 } kids)
+        var stack = new Stack<(MapMenuEntry Entry, bool Leave)>();
+        var path = new HashSet<MapMenuEntry>(ReferenceEqualityComparer.Instance);  // the entries above the one at hand
+        stack.Push((root, false));
+        while (stack.Count > 0)
         {
-            if (depth >= MaxDepth) throw new ArgumentException($"map menu submenus are at most {MaxDepth} levels deep", param);
-            foreach (var k in kids)
+            var (e, leave) = stack.Pop();
+            if (leave)
             {
-                ArgumentNullException.ThrowIfNull(k, param + ".Children");
-                Validate(k, param, depth + 1);
+                path.Remove(e);
+                continue;
+            }
+            ArgumentNullException.ThrowIfNull(e.Label, param + ".Label");
+            if (e.Label.Length == 0 && e.LabelKey is null)
+                throw new ArgumentException("a map menu entry has neither a label nor a label key", param);
+            // kiln:map v1's request carries at most this many bytes of an argument (MapActionWire.Decode)
+            if (e.Argument is { } a && System.Text.Encoding.UTF8.GetByteCount(a) > MapActions.MaxArgumentBytes)
+                throw new ArgumentException($"a map action's argument is at most {MapActions.MaxArgumentBytes} UTF-8 bytes", param);
+            if (e.Action is { } id) MapActions.ValidateId(id, param + ".Action");
+            if (path.Contains(e))
+                throw new ArgumentException($"the map menu entry '{Quote(e.Label)}' is inside its own submenu: a menu with no end", param);
+            if (e.Children is { Count: > 0 } kids)
+            {
+                path.Add(e);
+                stack.Push((e, true));
+                for (var k = kids.Count - 1; k >= 0; k--)
+                {
+                    ArgumentNullException.ThrowIfNull(kids[k], param + ".Children");
+                    stack.Push((kids[k], false));
+                }
             }
         }
     }
@@ -76,8 +105,6 @@ internal static class MapMenuModel
         };
         lock (Lock)
         {
-            if (_all.Count(x => x.ModId == who.Id) >= MapMenu.MaxRegistrationsPerMod)
-                return new MapMenuRegistration(false, $"Full: {who.Id} holds {MapMenu.MaxRegistrationsPerMod} map menu registrations");
             r.Seq = ++_seq;
             _all = [.. _all, r];
         }
@@ -90,6 +117,18 @@ internal static class MapMenuModel
         }
         MapRuntime.EnsureClient();
         return new MapMenuRegistration(true, null) { Entry = r };
+    }
+
+    /// <summary>The server's offers (MapOfferClient): <paramref name="replace"/> go, <paramref name="add"/> come, in one
+    /// swap (a menu built meanwhile sees the old set or the new one).</summary>
+    internal static void SwapOffered(IReadOnlyList<Registration> replace, IReadOnlyList<Registration> add)
+    {
+        lock (Lock)
+        {
+            foreach (var r in replace) r.Live = false;
+            foreach (var r in add) r.Seq = ++_seq;
+            _all = [.. _all.Where(x => !replace.Any(o => ReferenceEquals(o, x))), .. add];
+        }
     }
 
     internal static void Remove(Registration r)
@@ -125,14 +164,15 @@ internal static class MapMenuModel
     internal static IReadOnlyList<MapMenuItem> Build(MapClick click)
     {
         var rows = new List<(string Group, long GroupSeq, int Order, long Seq, MapMenuItem Item)>();
-        var perMod = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var r in All)
         {
             if (!r.Live || !r.Scope.Matches(click.Marker, r.ModId)) continue;
-            perMod.TryGetValue(r.ModId, out var n);
-            var room = Math.Min(MapMenu.MaxEntriesPerMod - n, MapMenu.MaxEntries - rows.Count);
-            if (room <= 0) continue;
-            var pass = new Pass(r, click, room);
+            if (r.Offered is { } offered)
+            {
+                rows.Add((r.OfferGroup ?? r.ModName, r.Seq, r.OfferOrder, r.Seq, offered));
+                continue;
+            }
+            var pass = new Pass(r, click);
             var ok = MapCalls.Invoke(r.Owner, pass.Collect, r.Entry is null ? "a map menu provider" : "a map menu entry", r.ModId);
             if (!ok || pass.Faulted)
             {
@@ -140,7 +180,6 @@ internal static class MapMenuModel
                 if (!ok) continue;
             }
             else r.Faults = 0;
-            perMod[r.ModId] = n + pass.Items.Count;
             foreach (var (group, order, item) in pass.Items) rows.Add((group, r.Seq, order, r.Seq, item));
         }
         var groupSeq = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -156,7 +195,7 @@ internal static class MapMenuModel
     }
 
     /// <summary>One registration's part of a menu, read as its mod (inside <see cref="MapCalls.Invoke"/>).</summary>
-    private sealed class Pass(Registration r, MapClick click, int room)
+    private sealed class Pass(Registration r, MapClick click)
     {
         public readonly List<(string Group, int Order, MapMenuItem Item)> Items = new();
         public bool Faulted;  // a State callback threw (the entry is left out)
@@ -165,14 +204,12 @@ internal static class MapMenuModel
         {
             IEnumerable<MapMenuEntry>? entries = r.Entry is { } e ? [e] : r.Provider!(click);
             if (entries is null) return;
-            var i = 0;
             foreach (var entry in entries)
             {
-                if (++i > MapMenu.MaxEntriesPerMod || Items.Count >= room) break;
                 if (entry is null) continue;
                 if (r.Entry is null)
                 {
-                    try { Validate(entry, "entry", 1); }
+                    try { Validate(entry, "entry"); }
                     catch (ArgumentException ex)
                     {
                         Log(r, LogLevel.Warn, $"a map menu provider returned a bad entry: {ex.Message}");
@@ -180,11 +217,68 @@ internal static class MapMenuModel
                     }
                     if (!entry.Scope.Matches(click.Marker, r.ModId)) continue;
                 }
-                if (Item(entry, 1) is { } item) Items.Add((entry.Group ?? r.ModName, entry.Order, item));
+                if (Item(entry) is { } item) Items.Add((entry.Group ?? r.ModName, entry.Order, item));
             }
         }
 
-        private MapMenuItem? Item(MapMenuEntry e, int depth)
+        /// <summary>An entry's row with its submenu, any depth, without recursion. Each entry's State is asked before its
+        /// children's. An entry the mod's lists put back inside its own submenu after it was added is left out there, with
+        /// a line (that menu has no end); the rest of the submenu stays.</summary>
+        private MapMenuItem? Item(MapMenuEntry root)
+        {
+            var stack = new Stack<Frame>();
+            var path = new HashSet<MapMenuEntry>(ReferenceEqualityComparer.Instance);
+            if (Enter(root) is not { } top) return null;
+            stack.Push(top);
+            path.Add(root);
+            while (true)
+            {
+                var f = stack.Peek();
+                var children = f.Entry.Children;
+                if (children is not null && f.Next < children.Count)
+                {
+                    var c = children[f.Next++];
+                    if (c is null) continue;  // a null the mod's list got later: skipped
+                    if (path.Contains(c))
+                    {
+                        if (!_toldLoop)
+                        {
+                            _toldLoop = true;
+                            Log(r, LogLevel.Warn, $"the map menu entry '{Quote(c.Label)}' is inside its own submenu: left out there (a menu with no end)");
+                        }
+                        continue;
+                    }
+                    if (Enter(c) is { } cf)
+                    {
+                        stack.Push(cf);
+                        path.Add(c);
+                    }
+                    continue;
+                }
+                stack.Pop();
+                path.Remove(f.Entry);
+                var item = children is { Count: > 0 } && f.Kids.Count == 0
+                    ? null  // a submenu with nothing left in it
+                    : new MapMenuItem(f.Label, f.State.Enabled, f.State.Enabled ? null : f.State.Reason ?? "not available", f.Entry,
+                        r.Owner, r.ModId, f.Kids);
+                if (stack.Count == 0) return item;
+                if (item is not null) stack.Peek().Kids.Add(item);
+            }
+        }
+
+        private bool _toldLoop;
+
+        private sealed class Frame(MapMenuEntry entry, string label, MapEntryState state)
+        {
+            public readonly MapMenuEntry Entry = entry;
+            public readonly string Label = label;
+            public readonly MapEntryState State = state;
+            public readonly List<MapMenuItem> Kids = new();
+            public int Next;
+        }
+
+        /// <summary>The entry's state and label, or null: hidden, or its State threw.</summary>
+        private Frame? Enter(MapMenuEntry e)
         {
             var state = MapEntryState.Shown;
             if (e.State is { } f && !MapCalls.Invoke(r.Owner, () => state = f(click), "a map menu entry's State", r.ModId))
@@ -199,20 +293,13 @@ internal static class MapMenuModel
                 try { label = mod.Locale.Get(key); }
                 catch (Exception ex) { Log(r, LogLevel.Warn, $"the map menu label {key} could not be read: {ex.Message}"); }
             }
-            label = Clip(label);
-            var kids = new List<MapMenuItem>();
-            var children = e.Children;
-            var hasKids = children is { Count: > 0 };
-            if (hasKids && depth < MaxDepth)
-                foreach (var c in children!)
-                    if (c is not null && Item(c, depth + 1) is { } k) kids.Add(k);  // a null the mod's list got later: skipped
-            if (hasKids && kids.Count == 0) return null;  // a submenu with nothing left in it
-            return new MapMenuItem(label, state.Enabled, state.Enabled ? null : Clip(state.Reason ?? "not available"), e, r.Owner,
-                r.ModId, kids);
+            return new Frame(e, label ?? "", state);
         }
     }
 
-    internal static string Clip(string? s) => s is null ? "" : s.Length <= MaxLabel ? s : s[..MaxLabel];
+    /// <summary>A mod's text as Kiln's own error and log lines quote it: its first 64 characters. Only Kiln's message is
+    /// short; the mod's text itself is never cut.</summary>
+    internal static string Quote(string? s) => s is null ? "" : s.Length <= 64 ? s : s[..64] + "…";
 
     /// <summary>One fault of a registration's code; five in a row remove it.</summary>
     private static void Fault(Registration r, string what)

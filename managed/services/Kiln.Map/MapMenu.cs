@@ -74,6 +74,24 @@ public sealed record MapScope
 
     private bool Prefixed(MapMarkerRef m) => IdPrefix is null || m.Id.StartsWith(IdPrefix, StringComparison.Ordinal);
 
+    // kiln:map.offers (0.2.0-dev.32.17): a scope as the wire carries it. The numbers are the wire's, fixed whatever the
+    // enum's order: 0 anywhere, 1 ground, 2 any marker, 3 own markers, 4 another mod's markers, 5 an icon's.
+    internal byte WireKind => _kind switch { K.Ground => 1, K.AnyMarker => 2, K.Own => 3, K.Mod => 4, K.Icon => 5, _ => 0 };
+
+    internal string? WireMod => _mod;
+
+    /// <summary>The scope a wire's numbers name, or null for a kind this Kiln does not know (the offer is left out).</summary>
+    internal static MapScope? FromWire(byte kind, string? mod, string? prefix, uint icon) => kind switch
+    {
+        0 => Anywhere,
+        1 => Ground,
+        2 => AnyMarker,
+        3 => new(K.Own, null, prefix),
+        4 when !string.IsNullOrWhiteSpace(mod) => new(K.Mod, mod, prefix),
+        5 => new(K.Icon, null, null, new MarkerIcon(icon)),
+        _ => null,
+    };
+
     /// <inheritdoc />
     public override string ToString() => _kind switch
     {
@@ -102,7 +120,8 @@ public readonly record struct MapEntryState(bool Visible, bool Enabled, string? 
 }
 
 /// <summary>One entry of Kiln's map menu. Since mod API 0.2.29 (dev.32).</summary>
-/// <param name="Label">The text shown (1 to 128 characters); <see cref="LabelKey"/> takes its place when set.</param>
+/// <param name="Label">The text shown, any length (not empty unless <see cref="LabelKey"/> is set); <see cref="LabelKey"/>
+/// takes its place when set.</param>
 /// <param name="OnSelect">Runs when the player chooses it, with the click (main thread). Null for an entry that only runs
 /// <see cref="Action"/> or opens <see cref="Children"/>.</param>
 /// <example><code>
@@ -127,7 +146,8 @@ public sealed record MapMenuEntry(string Label, System.Action<MapClick>? OnSelec
     public Func<MapClick, MapEntryState>? State { get; init; }
 
     /// <summary>A submenu: choosing the entry opens these (its <see cref="OnSelect"/> and <see cref="Action"/> are not
-    /// used). Up to three levels.</summary>
+    /// used). Any number, any depth (since 0.2.0-dev.32.17; three levels before). One entry may be in several submenus, but
+    /// not inside its own: that menu has no end.</summary>
     public IReadOnlyList<MapMenuEntry>? Children { get; init; }
 
     /// <summary>A map action of the same mod to run on the server with the click when the entry is chosen
@@ -174,35 +194,45 @@ public sealed class MapMenuRegistration : IDisposable, IKilnResult
 /// marker) unless a mod opted in: it cancelled the game's menu for that press (<see cref="MapGameMenu.Opening"/>) or moved
 /// it to another trigger (<see cref="MapGameMenu.Rebind"/>, e.g. Shift+right-click). Only then, and only where a
 /// registration's scope matches what is under the cursor, does Kiln's menu open; with no mod opting in, entries never take
-/// a right-click from the game. A provider whose scope matches but that returns nothing opens no menu.</para>
-/// <para>Limits (Kiln's policy): 64 registrations per mod, 32 entries per mod in one menu, 128 in all, labels up to 128
-/// characters, submenus three deep. A provider or state callback that throws five times in a row is removed.</para>
+/// a right-click from the game. A provider whose scope matches but that returns nothing opens no menu. Since
+/// 0.2.0-dev.32.17 the server's mods can also opt in for their players: <see cref="ServerTrigger"/> (applies while no mod
+/// here moved the game's menu), and the entries they offer (<see cref="MapActions.Offer"/>) show here among the
+/// others.</para>
+/// <para>No Kiln limits (since 0.2.0-dev.32.17): any number of registrations and entries, labels of any length, submenus
+/// of any depth. A provider or state callback that throws five times in a row is removed (logged); the menu carries
+/// on.</para>
 /// <para>Threads: registration any thread. Providers, <see cref="MapMenuEntry.State"/> and <see cref="MapMenuEntry.OnSelect"/>
 /// run on the game's main thread (before the client world's next step); the popup is drawn by Kiln's overlay.</para>
 /// </remarks>
 [ClientOnly]
 public static class MapMenu
 {
-    /// <summary>The most registrations one mod may hold.</summary>
+    /// <summary>Not used since 0.2.0-dev.32.17: Kiln does not limit how many registrations a mod holds. Before, the most
+    /// registrations one mod could hold.</summary>
+    [Obsolete("Kiln no longer limits map menu registrations (since 0.2.0-dev.32.17): this value is not used.")]
     public const int MaxRegistrationsPerMod = 64;
 
-    /// <summary>The most entries one mod shows in one menu.</summary>
+    /// <summary>Not used since 0.2.0-dev.32.17: Kiln does not limit how many entries a mod shows in one menu. Before, the
+    /// most entries one mod showed in one menu.</summary>
+    [Obsolete("Kiln no longer limits a mod's entries in the map menu (since 0.2.0-dev.32.17): this value is not used.")]
     public const int MaxEntriesPerMod = 32;
 
-    /// <summary>The most entries one menu shows.</summary>
+    /// <summary>Not used since 0.2.0-dev.32.17: Kiln does not limit how many entries one menu shows. Before, the most
+    /// entries one menu showed.</summary>
+    [Obsolete("Kiln no longer limits the entries of the map menu (since 0.2.0-dev.32.17): this value is not used.")]
     public const int MaxEntries = 128;
 
     /// <summary>Adds a static entry for the calling mod.</summary>
-    /// <returns><c>Ok</c>, or a refusal (the mod holds <see cref="MaxRegistrationsPerMod"/>).</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="entry"/> or its label is null.</exception>
-    /// <exception cref="ArgumentException">The label is empty or longer than 128 characters, or a submenu deeper than three
-    /// levels.</exception>
+    /// <returns><c>Ok</c> (since 0.2.0-dev.32.17 always; before, a refusal when the mod held 64 registrations).</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="entry"/>, a label or a child is null.</exception>
+    /// <exception cref="ArgumentException">An entry has neither a label nor a label key, a bad action id, an argument longer
+    /// than <see cref="MapActions.MaxArgumentBytes"/>, or an entry inside its own submenu.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
     [AnyThread]
     public static MapMenuRegistration Add(MapMenuEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        MapMenuModel.Validate(entry, nameof(entry), 1);
+        MapMenuModel.Validate(entry, nameof(entry));
         return MapMenuModel.Add(MapMenuModel.Caller(nameof(Add)), entry, null, entry.Scope);
     }
 
@@ -221,6 +251,12 @@ public static class MapMenu
     /// <summary>Kiln's map menu is open now.</summary>
     [AnyThread]
     public static bool IsOpen => MapPopup.IsOpen;
+
+    /// <summary>What the server this game is in set to open Kiln's map menu (<see cref="MapActions.SetMenuTrigger"/>), or
+    /// null: it set none (or this game is in no server's world yet). It applies while no mod here moved the game's own map
+    /// menu (<see cref="MapGameMenu.Rebind"/>). Since 0.2.0-dev.32.17.</summary>
+    [AnyThread]
+    public static MapTrigger? ServerTrigger => MapOfferClient.Trigger;
 
     /// <summary>Closes Kiln's map menu if it is open. Any thread.</summary>
     [AnyThread]

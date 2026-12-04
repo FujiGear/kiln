@@ -113,6 +113,7 @@ internal static class MapRuntime
             using var _ = AsKiln();  // Kiln's own channel, never the mod's whose call got here first
             try { Transport.Open(MapActionServer.OnRequest, MapActionClient.OnAnswer); }
             catch (Exception e) { MapCalls.Log(LogLevel.Warn, $"kiln:map could not be opened: {e.Message}"); }
+            MapOfferRuntime.Start();  // kiln:map.offers (0.2.0-dev.32.17): a server's offers, opened before anyone joins
         }
     }
 
@@ -243,13 +244,16 @@ internal static class MapRuntime
             foreach (var (fn, owner) in handlers) MapCalls.Invoke(owner, () => fn(click), "a Map.Clicked handler");
             if (!click.OpenedMenu) continue;
             var items = MapMenuModel.Build(click);
-            if (items.Any(i => !i.IsHeading)) MapPopup.Open(click, items);
+            if (!items.Any(i => !i.IsHeading)) continue;
+            MapPopup.Open(click, items);
+            MapOfferClient.Opened(click, items);  // a server's offer with a provider: its submenu is asked for now
         }
     }
 
     private static void ClientStep()
     {
         MapActionClient.Expire(Transport.NowMs);
+        MapOfferClient.Expire(Transport.NowMs);
         MapPopup.Step();
     }
 
