@@ -18,9 +18,9 @@
     }
   },
   "declared": {
-    "symbols": 1897,
-    "constants": 1981,
-    "features": 422
+    "symbols": 1898,
+    "constants": 1983,
+    "features": 423
   },
   "features": {
     "abilities.attributes": true,
@@ -382,6 +382,7 @@
     "ui.entity_check": true,
     "ui.entity_screens": true,
     "ui.entity_screens.altar": true,
+    "ui.entity_screens.altar_pages": true,
     "ui.entity_screens.chest": true,
     "ui.entity_screens.factory": true,
     "ui.entity_screens.nav": true,
@@ -1413,6 +1414,7 @@
     "ui/DetailStatsModel": "0xc1d001",
     "ui/EntityAltarGate": "0xbcf454",
     "ui/EntityAltarGateExit": "0xbd227a",
+    "ui/EntityAltarPages": "0xbcf460",
     "ui/EntityAltarRefusal": "0xbd227a",
     "ui/EntityAltarToggle": "0xd8e220",
     "ui/EntityAltarUi": "0xbcf420",
@@ -3253,6 +3255,8 @@
     "ui/entity_altar.base": "0x2c68",
     "ui/entity_altar.hud": "0x1cd8",
     "ui/entity_altar.level": "0x2cb0",
+    "ui/entity_altar.pages_from": "0xf3",
+    "ui/entity_altar.pages_span": "0x4",
     "ui/entity_check.block": "0xe0",
     "ui/entity_check.buff_enable": "0x64",
     "ui/entity_check.daytime_enable": "0xa0",
@@ -8886,6 +8890,7 @@
       "symbols": {
         "ui/EntityAltarGate": "static",
         "ui/EntityAltarGateExit": "static",
+        "ui/EntityAltarPages": "static",
         "ui/EntityAltarRefusal": "static",
         "ui/EntityAltarToggle": "static",
         "ui/EntityAltarUi": "static",
@@ -8938,6 +8943,8 @@
         "ui/entity_altar.base": "static",
         "ui/entity_altar.hud": "static",
         "ui/entity_altar.level": "static",
+        "ui/entity_altar.pages_from": "static",
+        "ui/entity_altar.pages_span": "static",
         "ui/entity_chest.count": "static",
         "ui/entity_chest.entity": "static",
         "ui/entity_chest.models": "static",
@@ -8959,6 +8966,7 @@
       "features": {
         "ui.entity_screens": "static",
         "ui.entity_screens.altar": "static",
+        "ui.entity_screens.altar_pages": "static",
         "ui.entity_screens.chest": "static",
         "ui.entity_screens.factory": "static",
         "ui.entity_screens.npc": "static",
