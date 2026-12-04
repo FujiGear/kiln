@@ -507,6 +507,36 @@ public sealed class BuildPropJournalTests
         Assert.Single(Build.RedoHistory(owner));
     }
 
+    // A job whose LoadTimeout is Timeout.InfiniteTimeSpan (no deadline since 0.2.0-dev.32.18) and whose rollback puts back a
+    // chest a removal joined to it: the rollback's items wait (JournalReversal.ItemsTimeout = the job's LoadTimeout) has no
+    // end, so the chest gets its items back. Read as -1 ms, the wait would be over before the chest's inventory is set up
+    // (a tick after it is back here) and the items would not be given.
+    [Fact]
+    public async Task A_job_whose_timeout_has_no_end_gives_a_container_its_rollback_puts_back_its_items()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        items.RealTicks = true;
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+
+        var box = new CellBox(64, 104, 64, 1, 1, 1);   // the job writes on a later tick: its options are live now
+        var job = kiln.Run(() => Build.StartJob(box, (_, _) => Voxel.Of(3),
+            new BuildOptions { Actor = new EntityId(95044), LoadTimeout = Timeout.InfiniteTimeSpan }));
+        var options = job.Options;
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, options)));   // joins the job's undo step
+        Assert.Null(kiln.Run(() => Build.Prop(x)));
+        kiln.Run(job.Cancel);
+        kiln.StepUntil(() => job.Completed.IsCompleted, 40);
+
+        var result = await job.Completed;
+        Assert.True(result.Canceled);
+        Assert.True(result.RollbackComplete, result.Reason);
+        var slot = kiln.Run(() => items.Of(FakeBuildTable.LastPlaced).Slots[0]);
+        Assert.Equal((Wood, 20), (slot.Item, slot.Count));
+        Assert.Contains(items.Gives, g => g.Slot.Inventory == FakeBuildTable.LastPlaced);
+    }
+
     // Item safety: a player who takes items from the chest while the undo gives them back keeps those, and the chest holds
     // the rest. Redo removes the chest with what it holds then (read at that removal), so a second undo does not give back
     // what the player took.
