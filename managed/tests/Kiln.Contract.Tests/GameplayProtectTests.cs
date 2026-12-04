@@ -207,9 +207,10 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
         Assert.Equal((0u, 5u), (obj, zone));
         Assert.False(Gameplay.HostDenied(new EntityId(2), new EntityId(4002), GameplayActions.Station, out obj, out zone));
         Assert.Equal(GameplayActions.Station, Gameplay.ProtectionDenies(GameplayActions.Station | GameplayActions.Altar));
-        // an older kiln-gameplay.dll: its table ends at status, so nothing can be asked and nothing is denied
+        // an older kiln-gameplay.dll: its table ends at status, so nothing can be asked and nothing is denied (the last
+        // four entries: host_denies, denies_any, and since 0.2.0-dev.32.18 held_input, held_decide)
         var t = ProtectNative.T;
-        t->Header.Size = (uint)(sizeof(ProtectNative.Table) - 2 * sizeof(nint));
+        t->Header.Size = (uint)(sizeof(ProtectNative.Table) - 4 * sizeof(nint));
         try
         {
             Assert.False(Gameplay.HostDenied(new EntityId(2), Chest, GameplayActions.Station, out obj, out zone));

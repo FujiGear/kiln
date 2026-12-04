@@ -23,6 +23,12 @@
  *    (checked every 25 steps); the server world stopping makes every object inactive. An interaction with a
  *    sub-entity of a protected entity (a bed's lie point) counts as one with the entity. Inactive objects deny nothing and stay until
  *    removed. A prop comes back with a new entity id after a restart: find it again and protect it again.
+ * Held client actions (since 0.2.0-dev.32.18): the item moves, sorts, area deposit switches, storage upgrades, Flame
+ * Altar actions and discards above are judged from the copy kiln.playerstate holds of the client's action
+ * (client_action_hold, client_action_interest): Kiln.Players, the one reader of the held actions, asks held_decide for
+ * each held action of these names while held_input says something judges it, in the Pre after it arrived, and the game
+ * runs it one step late or never. Objects, then zones, then subscribers, as before; a Destroy's own protection before
+ * its DISCARD event. What no lease holds is still read from PlayerInput in Pre, and a version is judged once.
  * Threads: tick thread, except status and kind_of's cache-free answer (any thread for status only). The building hook
  * reads an immutable snapshot. The table only grows at the end; check header.size. */
 #ifndef KILN_GAMEPLAY_PROTECT_H
@@ -62,7 +68,8 @@ typedef struct KilnGameplayProtectStatus {
     uint8_t objects;        /* 1: object protections work (components readable) */
     uint8_t objects_client; /* 0 in v1: a Kiln client does not show a protected object's prompt as locked yet */
     uint8_t ranked_zones;   /* 1: zone flag KILN_GAMEPLAY_ZONE_SMALLEST_WINS is honoured (since 0.2.0-dev.32.16; 0 before) */
-    uint8_t reserved[1];
+    uint8_t held_inputs;    /* since 0.2.0-dev.32.18: 1 = held_input / held_decide are here and every held input with a
+                               judge on this build is READY; 0 = no, or before (reason says which input and why) */
     uint32_t object_count;  /* protections registered */
     uint32_t object_active; /* of those, active */
     uint64_t transfers_seen, transfers_canceled;
@@ -71,6 +78,25 @@ typedef struct KilnGameplayProtectStatus {
     uint64_t object_denied; /* actions an object refused */
     char reason[256];       /* why a part is 0, "" when none, NUL-terminated */
 } KilnGameplayProtectStatus;
+
+/* KilnGameplayHeldInput.state (since 0.2.0-dev.32.18) */
+enum {
+    KILN_GAMEPLAY_HELD_OFF = 0,        /* nothing judges this action on this build (its sigdb features are off) */
+    KILN_GAMEPLAY_HELD_READY = 1,      /* a held copy of it can be judged (held_decide) */
+    KILN_GAMEPLAY_HELD_UNREADABLE = 2, /* something judges it, but its place in PlayerInput did not match kiln.types (reason) */
+};
+
+/* One client action kiln.gameplay judges from a held copy (held_input, since 0.2.0-dev.32.18). */
+typedef struct KilnGameplayHeldInput {
+    uint32_t size;      /* set to sizeof(KilnGameplayHeldInput) before calling */
+    uint32_t index;     /* held_input / held_decide index */
+    uint32_t state;     /* KILN_GAMEPLAY_HELD_* */
+    uint32_t wanted;    /* 1: protection or a subscriber judges it now, so its holder should hold it */
+    uint32_t bytes;     /* the action's size (KilnPlayerHeldAction.bytes) */
+    uint32_t reserved;
+    char action[48];    /* the game's PlayerInput field: kiln.playerstate's client action name ("inventoryTransferAction") */
+    char reason[128];   /* why state is not READY; "" when it is */
+} KilnGameplayHeldInput;
 
 typedef struct KilnGameplayProtectApi {
     KilnServiceHeader header; /* { sizeof(KilnGameplayProtectApi), KILN_GAMEPLAY_PROTECT_VERSION } */
@@ -108,12 +134,28 @@ typedef struct KilnGameplayProtectApi {
     /* The bits of `actions` (KILN_GAMEPLAY_DENY_*) that some zone or some protected object denies now (to anyone): a
      * producer that must hold an input to refuse it asks whether anything could refuse it. Tick thread (0 off it). */
     uint32_t(KILN_CALL* denies_any)(uint32_t actions);
+
+    /* --- since 0.2.0-dev.32.18: check header.size --- */
+    /* The client actions judged from a held copy, 0..n-1 (KILN_ERR_NOT_FOUND past the end): the game's field name, the
+     * state on this build and whether something judges it now. Kiln.Players holds an action of that name (its own
+     * selective lease) while it is wanted. Tick thread for `wanted` (0 off it). */
+    KilnResult(KILN_CALL* held_input)(uint32_t index, KilnGameplayHeldInput* out);
+    /* Judges one held action of held_input `index`: `payload` = the action's struct as the client sent it (`bytes` of
+     * KilnPlayerHeldAction.payload), `version` its version. Runs what a new version read in Pre ran (objects, then
+     * zones, then the event's subscribers; a Destroy's protection, then its DISCARD event) and sets *out_cancel: 1 =
+     * cancel it, 0 = let it run. The holder answers kiln.playerstate's client_action_decide with it; nothing is written
+     * to the game here. A version already judged in Pre gets that verdict again and no second event. The server
+     * world's thread, Pre. INVALID_ARGUMENT: a short payload or one whose version is not `version`. UNAVAILABLE: no
+     * server world, or the input is not READY. */
+    KilnResult(KILN_CALL* held_decide)(KilnEntity player, uint32_t index, uint32_t version, const void* payload, uint32_t bytes,
+                                       uint32_t* out_cancel);
 } KilnGameplayProtectApi;
 
 #ifdef __cplusplus
 static_assert(sizeof(KilnGameplayObject) == 56, "KilnGameplayObject layout");
 static_assert(sizeof(KilnGameplayProtectStatus) == 336, "KilnGameplayProtectStatus layout");
-static_assert(sizeof(KilnGameplayProtectApi) == 8 + 10 * sizeof(void*), "KilnGameplayProtectApi layout");
+static_assert(sizeof(KilnGameplayHeldInput) == 200, "KilnGameplayHeldInput layout");
+static_assert(sizeof(KilnGameplayProtectApi) == 8 + 12 * sizeof(void*), "KilnGameplayProtectApi layout");
 }
 #endif
 #endif

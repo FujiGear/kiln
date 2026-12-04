@@ -46,15 +46,15 @@
             "gameplay/pi.altar.base",
             "gameplay/pi.altar.type"
           ],
-          "at": "native/services/gameplay/protect.cpp:417"
+          "at": "native/services/gameplay/protect.cpp:429"
         }
       ],
       "api": [
         "AltarActionEvent"
       ],
       "evidence": [
-        "native/services/gameplay/protect.cpp:612-615",
-        "native/services/gameplay/protect.cpp:403-417",
+        "native/services/gameplay/protect.cpp:878-881",
+        "native/services/gameplay/protect.cpp:487-510",
         "native/services/gameplay/protect_core.h:177"
       ],
       "confidence": "checked"
@@ -290,16 +290,16 @@
             "gameplay/pi.upgrade.version",
             "gameplay/pi.upgrade.storage"
           ],
-          "at": "native/services/gameplay/protect.cpp:384"
+          "at": "native/services/gameplay/protect.cpp:429"
         }
       ],
       "api": [
         "ContainerActionEvent"
       ],
       "evidence": [
-        "native/services/gameplay/protect.cpp:605-611",
-        "native/services/gameplay/protect.cpp:392-401",
-        "native/services/gameplay/protect.cpp:384"
+        "native/services/gameplay/protect.cpp:871-877",
+        "native/services/gameplay/protect.cpp:476-484",
+        "native/services/gameplay/protect.cpp:440-458"
       ],
       "confidence": "checked"
     },
@@ -415,7 +415,7 @@
           "world.storage"
         ],
         "literals": [
-          "native/services/gameplay/intercept.cpp:477 Inventory component = 8 x {u32 item; u32 count; u32 item entity} (12-byte slots, read for the event)"
+          "native/services/gameplay/intercept.cpp:479 Inventory component = 8 x {u32 item; u32 count; u32 item entity} (12-byte slots, read for the event)"
         ]
       },
       "writes": [
@@ -435,9 +435,9 @@
             "gameplay/pi.item.slot"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:457 InventoryActionType::Destroy = 4, ItemActionType::Trash = 2 (pick the action to cancel)"
+            "native/services/gameplay/intercept.cpp:458 InventoryActionType::Destroy = 4, ItemActionType::Trash = 2 (pick the action to cancel)"
           ],
-          "at": "native/services/gameplay/intercept.cpp:484"
+          "at": "native/services/gameplay/intercept.cpp:486"
         }
       ],
       "api": [
@@ -445,7 +445,7 @@
       ],
       "evidence": [
         "native/services/gameplay/gameplay.cpp:531-537",
-        "native/services/gameplay/intercept.cpp:457-517"
+        "native/services/gameplay/intercept.cpp:458-545"
       ],
       "confidence": "checked"
     },
@@ -604,7 +604,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:40-42",
         "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:22",
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:67"
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:72"
       ],
       "confidence": "checked",
       "note": "Static alias of the entity hook group (available while resolved, unavailable when the group is refused); managed reports it only with an old native table."
@@ -660,6 +660,50 @@
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16: reported by kiln-gameplay (available: ready, hooked at the first set, or hooked; unavailable: symbol-missing, or faulted when the link could not go in). The link is installed at the first set of the process."
     },
+    "gameplay.held_inputs": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Gameplay",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.gameplay.protect",
+          "kiln.playerstate",
+          "players.client_action_hold",
+          "kiln.types"
+        ]
+      },
+      "writes": [
+        {
+          "what": "refuses a held item move, discard, container action or Flame Altar action: held_decide runs the Pre read's checks on Kiln.Players' held copy (placed at the action's offset in PlayerInput from kiln.types, read with the sigdb offsets) and Kiln.Players answers kiln.playerstate's client_action_decide with cancel, which stores the held version into ServerConsumedPlayerInput",
+          "constants": [
+            "gameplay/pi.transfer.version",
+            "gameplay/pi.sort.version",
+            "gameplay/pi.deposit.version",
+            "gameplay/pi.upgrade.version",
+            "gameplay/pi.altar.version",
+            "gameplay/pi.item.version"
+          ],
+          "at": "native/services/gameplay/protect.cpp:748-790"
+        }
+      ],
+      "api": [
+        "ContainerTransferEvent",
+        "ContainerActionEvent",
+        "AltarActionEvent",
+        "ItemTossEvent"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:52",
+        "managed/services/Kiln.Gameplay/ProtectHolds.cs:99-126",
+        "native/services/gameplay/protect.cpp:646-714",
+        "native/services/gameplay/held_layout.h:56-96"
+      ],
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.32.18: one named ClientActionFilters filter per input held_input reports READY; unavailable when Kiln.Players is missing or cannot hold an action alone, when kiln.types and sigdb disagree on an action's place in PlayerInput (faulted), or with an older kiln-gameplay.dll. Host test: native/services/gameplay/tests/held_test.cpp."
+    },
     "gameplay.objects": {
       "kind": "managed-row",
       "sides": [
@@ -702,10 +746,10 @@
             "gameplay/record.size"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:102 CraftRecipeEvent record +8+0xC station = 0",
-            "native/services/gameplay/intercept.cpp:62 DeclinedInteraction record {hash; ...; guest +8, host +0xC, offer +0x10}"
+            "native/services/gameplay/intercept.cpp:103 CraftRecipeEvent record +8+0xC station = 0",
+            "native/services/gameplay/intercept.cpp:63 DeclinedInteraction record {hash; ...; guest +8, host +0xC, offer +0x10}"
           ],
-          "at": "native/services/gameplay/intercept.cpp:102"
+          "at": "native/services/gameplay/intercept.cpp:103"
         },
         {
           "what": "a protected prop refuses its pick-up (PickUpProp returns false without running)",
@@ -717,10 +761,10 @@
         "Gameplay.ProtectedObjects"
       ],
       "evidence": [
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:100",
-        "native/services/gameplay/protect.cpp:543-559",
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:105",
+        "native/services/gameplay/protect.cpp:808-825",
         "native/services/gameplay/hooks.cpp:188-198",
-        "native/services/gameplay/intercept.cpp:96-104"
+        "native/services/gameplay/intercept.cpp:97-105"
       ],
       "confidence": "checked",
       "note": "Reported from kiln.gameplay.protect's status (Objects); the object checks run inside kiln.gameplay's intercept, build hooks and protect_pre."
@@ -734,7 +778,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:84-85"
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:89-90"
       ],
       "confidence": "checked",
       "note": "Always reported unavailable (the client prompt is not built); touches nothing."
@@ -749,13 +793,13 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/gameplay/intercept.cpp:236 event queue = 0x48-byte entries: +0x14 stride, +0x18 count, +0x30 pages, +0x40 first page; 0x800-byte pages (read)"
+          "native/services/gameplay/intercept.cpp:237 event queue = 0x48-byte entries: +0x14 stride, +0x18 count, +0x30 pages, +0x40 first page; 0x800-byte pages (read)"
         ]
       },
       "evidence": [
         "native/services/gameplay/gameplay.cpp:496-500",
-        "native/services/gameplay/intercept.cpp:219-258",
-        "native/services/gameplay/intercept.cpp:264-282"
+        "native/services/gameplay/intercept.cpp:220-259",
+        "native/services/gameplay/intercept.cpp:265-283"
       ],
       "confidence": "checked",
       "note": "Only the DeclinedInteraction delivery check reads it (a diagnostic log line, at most 20 times); nothing is written or steered."
@@ -948,7 +992,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:40-42",
         "native/services/gameplay/hooks.cpp:424-441",
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:70-74"
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:75-79"
       ],
       "confidence": "checked",
       "note": "Static alias of the spawn hook group."
@@ -1044,15 +1088,15 @@
             "native/services/gameplay/protect_core.h:196 InventoryActionType::Destroy = 4 (picks the destroy path)",
             "native/services/gameplay/protect_core.h:197 TransferItemToInventoryFlags Gift 0x01, RefillStacks 0x02, MoveAll 0x04, ToActionbar 0x08, ToBackpack 0x10 (pick the path)"
           ],
-          "at": "native/services/gameplay/protect.cpp:359"
+          "at": "native/services/gameplay/protect.cpp:429"
         }
       ],
       "api": [
         "ContainerTransferEvent"
       ],
       "evidence": [
-        "native/services/gameplay/protect.cpp:599-604",
-        "native/services/gameplay/protect.cpp:296-367",
+        "native/services/gameplay/protect.cpp:865-870",
+        "native/services/gameplay/protect.cpp:306-375",
         "native/services/gameplay/protect_core.h:196-210"
       ],
       "confidence": "checked"
@@ -1084,8 +1128,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:47",
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:99",
-        "native/services/gameplay/protect.cpp:515",
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:104",
+        "native/services/gameplay/protect.cpp:602",
         "managed/services/Kiln.Gameplay/Protection.cs:411-412"
       ],
       "note": "Reported from kiln.gameplay.protect's status (ranked_zones); the decision runs inside kiln.gameplay's zone_check, which the building, terraform and intercept checks already call. Zones without the flag are unchanged."
@@ -1256,9 +1300,9 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:60 pending record header remains compiled (payload +8, hash +0, program +4); payload fields now come from event_layout.h"
+            "native/services/gameplay/intercept.cpp:61 pending record header remains compiled (payload +8, hash +0, program +4); payload fields now come from event_layout.h"
           ],
-          "at": "native/services/gameplay/intercept.cpp:102",
+          "at": "native/services/gameplay/intercept.cpp:103",
           "layouts": [
             "keen::ecs::CraftRecipeEvent@size",
             "keen::ecs::CraftRecipeEvent.craftingOperatorId",
@@ -1291,9 +1335,9 @@
             "gameplay/teleport.target_entity"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:410 Teleport +0 = target position (3 x i64 fixed point)"
+            "native/services/gameplay/intercept.cpp:411 Teleport +0 = target position (3 x i64 fixed point)"
           ],
-          "at": "native/services/gameplay/intercept.cpp:402"
+          "at": "native/services/gameplay/intercept.cpp:403"
         },
         {
           "what": "inject: emits CraftRecipeEvent / AcceptOfferedInteractionEvent / LootInteractionEvent records through the game's emitter from kiln.gameplay's own program",
@@ -1334,9 +1378,9 @@
             "gameplay/scpi.item"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:457 InventoryActionType::Destroy = 4, ItemActionType::Trash = 2"
+            "native/services/gameplay/intercept.cpp:458 InventoryActionType::Destroy = 4, ItemActionType::Trash = 2"
           ],
-          "at": "native/services/gameplay/intercept.cpp:484"
+          "at": "native/services/gameplay/intercept.cpp:486"
         },
         {
           "what": "zones that allow admins: the game's admin bit (players.admin, through kiln.players) puts a player in the zone's allowed mask, so the refusals above let that player build, break, terraform and spawn there: a read that chooses a write path",
@@ -1359,8 +1403,8 @@
       "evidence": [
         "native/services/gameplay/gameplay.cpp:348-367",
         "native/services/gameplay/gameplay.cpp:466-540",
-        "native/services/gameplay/intercept.cpp:96-104",
-        "native/services/gameplay/intercept.cpp:400-411",
+        "native/services/gameplay/intercept.cpp:97-105",
+        "native/services/gameplay/intercept.cpp:401-412",
         "native/services/gameplay/program.cpp:85-99"
       ],
       "confidence": "checked",
@@ -1460,7 +1504,7 @@
         },
         {
           "what": "refuses the game's area deposit into a protected container through kiln.items' transfer handler (host->cancel inside the game's quick stack)",
-          "at": "native/services/gameplay/protect.cpp:151"
+          "at": "native/services/gameplay/protect.cpp:159"
         },
         {
           "what": "protected objects that allow admins: the game's admin bit (players.admin, through kiln.players) puts a player in the object's allowed mask, so the refusals above let that player move items, use the container or the altar: a read that chooses a write path",
@@ -1482,8 +1526,8 @@
         "AltarActionEvent"
       ],
       "evidence": [
-        "native/services/gameplay/protect.cpp:575-631",
-        "native/services/gameplay/protect.cpp:137-154",
+        "native/services/gameplay/protect.cpp:841-897",
+        "native/services/gameplay/protect.cpp:145-162",
         "native/services/gameplay/protect_core.h:162-177"
       ],
       "confidence": "checked"

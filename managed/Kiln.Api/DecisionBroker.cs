@@ -1081,6 +1081,11 @@ internal static class ClientActionDecisions
         /// <summary>Null when kiln.playerstate can hold client actions selectively here (client_action_interest),
         /// else why not.</summary>
         string? WhyNotSelective();
+
+        /// <summary>Null when kiln.playerstate can hold the client action <paramref name="action"/> (the game's field
+        /// name) alone here: selectively, and the action is one it can hold on this build; else why not (since
+        /// 0.2.0-dev.32.18: Kiln.Gameplay's held client actions).</summary>
+        string? WhyNotHeld(string action) => WhyNotSelective();
     }
 
     private static readonly Dictionary<DecisionId, Held> Open = [];
@@ -1175,7 +1180,8 @@ internal static class ClientActionDecisions
 /// client_action_interest, its own owner), so a filter does not hold any other client action for a step, and asks each
 /// filter for the held actions of its name in the same Pre, after the generic <c>PlayerClientActionEvent</c>. The action
 /// is canceled when the generic event or any filter canceled it. Kiln.Blocks' station buttons (base protection, Jace's
-/// #14d).</summary>
+/// #14d); since 0.2.0-dev.32.18 Kiln.Gameplay's protection of item moves, container and Flame Altar actions and
+/// discards (ProtectHolds).</summary>
 internal static class ClientActionFilters
 {
     /// <summary>One filter.</summary>
