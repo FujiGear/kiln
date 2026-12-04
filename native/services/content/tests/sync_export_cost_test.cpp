@@ -131,6 +131,14 @@ void value_revision_moves_for_changes_only() {
     const uint64_t r1 = store_value_revision();
     store_reset(false, &err);
     check(store_value_revision() == r1 + 1, "a store reset: it moves");
+    bench_world(1);
+    g_value_revision.store(UINT64_MAX, std::memory_order_release);
+    put_stack(0, 500);
+    store_flush(&err);
+    check(store_value_revision() == 0, "the unsigned revision wraps to zero on a changed batch");
+    put_stack(0, 500);
+    store_flush(&err);
+    check(store_value_revision() == 0, "an identical value at the wrap boundary does not move it");
 }
 }  // namespace
 

@@ -657,7 +657,7 @@ void nc_pack_add(KilnOwner owner, uint32_t kind, const std::string& list_json, c
 KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& json, bool pack, const std::string& source,
                      std::string* report);
 std::string nc_definitions_json();
-// host10s: a fingerprint of what the content sync's "@definitions" takes from the definitions (each one's kind, version, GUID,
+// host10s: a fingerprint of what the content sync's "@definitions" takes from the definitions (each one's kind, normalized body, GUID,
 // mod, world membership, orphan and placeholder flags, internal or not): another value when any of it changed. O(definitions),
 // store_mutex taken.
 uint64_t nc_export_fingerprint();

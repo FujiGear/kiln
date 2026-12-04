@@ -491,11 +491,41 @@ void export_fingerprint() {
     check(define(kA, clone(kT4, "TplFour", 44)), "fingerprint: T4 redefined (x 44)");
     const uint64_t f2 = kc::gd::clones_export_fingerprint();
     check(f2 != f1 && kc::gd::clones_export_fingerprint() == f2, "fingerprint: a redefinition (a new version) moves it, once");
-    const auto t0 = std::chrono::steady_clock::now();
+    check(define(kA, clone(kT4, "TplFour", 44)), "fingerprint: identical clone redefinition accepted");
+    check(def(kT4)->export_version == def(kT4)->version, "fingerprint: identical clone redefinition keeps its body hash warm");
+    check(kc::gd::clones_export_fingerprint() == f2, "fingerprint: identical clone redefinition does not move it");
+    kc::gd_pack_mark(kA);
+    check(define(kA, clone(kT4, "TplFour", 444)), "fingerprint: clone changed under a pack mark");
+    check(kc::gd::clones_export_fingerprint() != f2, "fingerprint: changed clone body moves it");
+    kc::gd_pack_rollback(kA);
+    check(kc::gd::clones_export_fingerprint() == f2, "fingerprint: rollback restores the content fingerprint, not its version");
+    kc::gd_pack_unmark();
+    {
+        std::lock_guard lock(kc::store_mutex());
+        auto& clone = *kc::gd::find_def(def(kT4)->guid);
+        const auto pending = clone.state;
+        clone.state = "registered";
+        check(kc::gd::clones_export_fingerprint() != f2 && !kc::gd::clones_export(KILN_GD_TEMPLATES).empty(),
+              "fingerprint: a registered clone becomes exportable without a body change");
+        clone.state = pending;
+        check(kc::gd::clones_export_fingerprint() == f2, "fingerprint: a clone's lost registration is an input");
+        clone.orphan = true;
+        check(kc::gd::clones_export_fingerprint() != f2, "fingerprint: orphaned clone is an input");
+        clone.orphan = false;
+    }
+    {
+        std::lock_guard lock(kc::store_mutex());
+        auto* d = &*kc::gd::find_def(def(kT4)->guid);
+        d->version = UINT64_MAX;
+        d->export_version = UINT64_MAX;
+        d->export_body = 0;
+        check(kc::gd::clones_export_fingerprint() == f2, "fingerprint: a cold body cache at UINT64_MAX still hashes the content");
+    }
+    const double t0 = cpu_seconds();
     constexpr int kReps = 20;
     uint64_t sink = 0;
     for (int i = 0; i < kReps; ++i) sink ^= kc::gd::clones_export_fingerprint();
-    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / kReps;
+    const double ms = (cpu_seconds() - t0) * 1e3 / kReps;
     std::printf("  clones_export_fingerprint over %zu clones: %.3f ms (sanitized -O1 build)\n", kc::gd::g_defs.size(), ms);
     check(sink != 1 && ms < 5.0, "fingerprint: one look over every clone costs under 5 ms even sanitized");
 }

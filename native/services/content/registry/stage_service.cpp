@@ -68,6 +68,8 @@ uint64_t clones_export_fingerprint();  // gamedata.h (gamedata_clones.cpp)
 // host10s (0.2.0-dev.32.17): content.h. Here, next to the table that publishes it, so the host tests that compile content.cpp
 // over a model of the definitions need nothing more. The parts are mixed, not added: two moves never cancel out.
 uint64_t content_export_revision() {
+    // One snapshot of the store and definitions; a concurrent flush cannot be sampled halfway through the composite read.
+    std::lock_guard lock(store_mutex());
     uint64_t h = 1469598103934665603ull;
     const auto mix = [&](uint64_t v) {
         for (int i = 0; i < 8; ++i) h = (h ^ ((v >> (i * 8)) & 0xff)) * 1099511628211ull;

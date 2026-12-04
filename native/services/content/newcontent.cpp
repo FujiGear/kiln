@@ -789,6 +789,7 @@ struct Def {
     bool internal = false;     // Kiln's own "[Unknown item]" template: client world only, in no list a mod or the sync sees
     std::string lab_refuse;    // labs only (kiln.json boot.testFault): every world refuses it at registration, with this reason
     uint64_t version = 0;
+    uint64_t export_version = ~0ull, export_body = 0;  // body hash cached by version; versions themselves are not export inputs
     uint8_t tag_guid[kTextSlots][16] = {};
     uint32_t tags[kTextSlots] = {};
     // items: clones per base ItemInfo (built for this version); recipes: the built RecipeInfo
@@ -939,6 +940,7 @@ std::mutex g_ui_mu;  // the recipe-UI hook reads the client / server state from 
 const char* wname(uint32_t k) { return k == KILN_WORLD_CLIENT ? "client" : k == KILN_WORLD_SERVER ? "server" : "prediction"; }
 
 void reset_ws(uint32_t kind, uintptr_t world, uint32_t session) {
+    std::lock_guard store_lock(store_mutex());  // nc_export_fingerprint / nc_definitions_json may read membership on any thread
     std::lock_guard lock(g_ui_mu);
     g_ws[kind] = WorldState{};
     g_ws[kind].world = world;
@@ -1992,7 +1994,10 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
             if (!no_room) settled = false;  // a full map stays full: trying again each step only costs time
             continue;
         }
-        ws.items[d.id] = clone;
+        {
+            std::lock_guard store_lock(store_mutex());
+            ws.items[d.id] = clone;
+        }
         // Publish only after the registry accepts the clone (a collision must not affect the foreign item). The root belongs
         // to this clone, so republishing a saved clone after pack rollback restores its root as well as its ItemInfo.
         g_shown_roots.set(d.id, shown_root);
@@ -2062,6 +2067,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
                     fail_once(ws, kind, d, why);
                     continue;
                 }
+                std::lock_guard store_lock(store_mutex());
                 std::lock_guard lock(g_ui_mu);
                 ws.recipes[d.id] = info;
                 d.error.clear();
@@ -5358,7 +5364,13 @@ uint64_t nc_export_fingerprint() {
     Fingerprint f;
     f.add(g_defs.size());
     for (const DefPtr& d : g_defs) {
-        f.add(d->kind), f.add(d->guid), f.add(d->version), f.add(d->orphan), f.add(d->placeholder), f.add(d->internal), f.add(d->mod);
+        if (d->export_body == 0 || d->export_version != d->version) {
+            Fingerprint body;
+            body.add(d->text);  // the normalized body, not its version (a pack undo may restore the exact same content)
+            d->export_body = body.h;
+            d->export_version = d->version;
+        }
+        f.add(d->kind), f.add(d->guid), f.add(d->export_body), f.add(d->orphan), f.add(d->placeholder), f.add(d->internal), f.add(d->mod);
         for (uint32_t k = 0; k < KILN_WORLD_KINDS; ++k) {
             const WorldState& ws = g_ws[k];
             const bool in = ws.world && (d->kind == KILN_CONTENT_ITEMS ? ws.items.count(d->id) != 0 : ws.recipes.count(d->id) != 0);

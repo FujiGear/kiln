@@ -104,6 +104,7 @@ struct Def {
     std::set<uintptr_t> lookup_found;  // successful ordinary lookups, per live world (diagnostic snapshot)
     std::set<uintptr_t> probed;  // buffs: worlds where the game's own lookup was checked
     uint64_t version = 0;
+    mutable uint64_t export_version = ~0ull, export_body = 0;  // cached body hash: an identical redefinition moves no export input
     std::string listed;          // its entry in definitions(), as of listed_as (a fingerprint of what the entry shows)
     uint64_t listed_as = 0;
 };
@@ -2217,10 +2218,13 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         } else if (!d.placeholder || it->placeholder) {
             state = it->fields == d.fields && it->texts == d.texts ? (it->owner == owner ? "unchanged" : "adopted") : "redefined";
         }
+        const bool same_body = it->body == j;
         it->owner = owner, it->source = source, it->fields = d.fields, it->body = j, it->orphan = false;
         it->texts = d.texts, it->placeholder = d.placeholder, it->mod = d.mod;
         if (state == "redefined" || state == "restored") it->reg_id = {};  // a receipt for the old content no longer names it
         ++it->version;
+        // A mod may define the same clone every step. Keep a warm body hash warm, even though the listing version moved.
+        if (same_body && it->export_version == it->version - 1) it->export_version = it->version;
     } else {
         g_defs.push_back(std::move(d));
         g_def_at.insert_or_assign(guid_key(g_defs.back().guid), g_defs.size() - 1);
@@ -2767,7 +2771,7 @@ gjson clones_export(uint32_t section) {
 }
 
 // host10s (0.2.0-dev.32.17): what clones_export gives, as a number for content_export_revision. A definition's body changes only
-// with its version (a redefinition, a rolled-back pack), so the body itself is not read.
+// with its version. Cache its body hash by that version: identical redefinitions and pack undo must not dirty an unchanged export.
 uint64_t clones_export_fingerprint() {
     std::lock_guard l1(store_mutex());  // before g_mu, as everywhere
     std::lock_guard lock(g_mu);
@@ -2778,8 +2782,15 @@ uint64_t clones_export_fingerprint() {
     const size_t n = g_defs.size();
     add(&n, sizeof n);
     for (const Def& d : g_defs) {
+        if (d.export_body == 0 || d.export_version != d.version) {
+            const std::string body = d.body.dump(-1, ' ', false, gjson::error_handler_t::replace);
+            uint64_t body_hash = 1469598103934665603ull;
+            for (const unsigned char c : body) body_hash = (body_hash ^ c) * 1099511628211ull;
+            d.export_body = body_hash;
+            d.export_version = d.version;
+        }
         const bool registered = d.state == "registered", has_data = d.data != 0;
-        add(&d.section, sizeof d.section), add(d.guid, sizeof d.guid), add(&d.version, sizeof d.version);
+        add(&d.section, sizeof d.section), add(d.guid, sizeof d.guid), add(&d.export_body, sizeof d.export_body);
         add(&registered, 1), add(&has_data, 1), add(&d.orphan, 1), add(&d.placeholder, 1);
     }
     return h;

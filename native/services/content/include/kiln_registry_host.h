@@ -114,9 +114,9 @@ typedef struct KilnRegistryHostApi {
     uint64_t(KILN_CALL* balance_revision)(void);
     /* v6 (0.2.0-dev.32.17, host10s): another value whenever what kiln-content's export_changes gives the content sync may have
      * changed, or the definitions it sends with it (kiln.content's and kiln.gamedata's): a store batch that changed a slot's bytes,
-     * a store reset, a definition defined, redefined, orphaned or registered in a world; the same value while none of that happened
-     * (a write of an identical value, a failed write, a game tick). Kiln.Content's content sync builds its document again only
-     * after it moved (looked at most once per 10 s), instead of every 10 s whatever happened. Any thread; takes kiln-content's
+     * a store reset, a definition's exported body changed, or a definition orphaned or registered in a world; the same value
+     * for identical writes and redefinitions, failed writes and game ticks. Kiln.Content's content sync builds its document again
+     * only after it moved and 10 s passed since the last build, instead of every 10 s whatever happened. Any thread; takes kiln-content's
      * store lock for a moment (no game memory is read: O(definitions)). */
     uint64_t(KILN_CALL* export_revision)(void);
 } KilnRegistryHostApi;

@@ -317,7 +317,7 @@ void internal_gate_views() {
 void registry_host_view() {
     using namespace kiln;
     const KilnStr name{"kiln.internal.registry", 22};
-    const KilnServiceHeader table{sizeof(KilnServiceHeader), 1};
+    const KilnServiceHeader table{104, 6};  // v6 is additive: older prefix requests still resolve this one published table
     check(api_service_managed_host(name, 1) == nullptr, "nothing before kiln-content.dll publishes it");
     check(api_register_service(2, name, &table) == KILN_ERR_INVALID_ARGUMENT, "a plugin cannot publish kiln.internal.registry");
     check(api_service_managed_host(name, 1) == nullptr, "...and the host view still resolves nothing");
@@ -325,8 +325,10 @@ void registry_host_view() {
     service_owner_add(9);
     check(api_register_service_services(9, name, &table) == KILN_OK, "a Kiln service publishes it");
     check(api_service_managed_host(name, 1) == &table, "the managed host's view resolves the published table");
-    check(api_service_managed_host(name, 2) == nullptr, "...not for a later version");
-    check(api_service(name, 1) == nullptr, "the plugins' view never resolves it");
+    check(api_service_managed_host(name, 5) == &table, "a v5 prefix request resolves the v6 table");
+    check(api_service_managed_host(name, 6) == &table, "a v6 request resolves its 104-byte table");
+    check(api_service_managed_host(name, 7) == nullptr, "...not for a later version");
+    check(api_service(name, 1) == nullptr && api_service(name, 6) == nullptr, "the plugins' view never resolves it, at any version");
     const KilnStr other{"kiln.internal.example2", 22};
     check(api_register_service_services(9, other, &table) == KILN_OK && api_service_managed_host(other, 1) == nullptr,
           "another published internal table stays out of the host view");
