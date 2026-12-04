@@ -277,7 +277,7 @@ internal static unsafe class UiEntityScreens
     internal const uint Version = 1;
     internal const int ReasonBytes = 192, OpenMax = 16;
     internal const uint Opened = 1, NotOpened = 2, Cancelled = 3, Unavailable = 4, Failed = 5;
-    internal const uint FlagConfirmed = 0x1;  // KILN_UI_ENTITY_SCREEN_F_CONFIRMED (v4)
+    internal const uint FlagConfirmed = 0x1;  // KILN_UI_ENTITY_SCREEN_F_CONFIRMED (v4). kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_ui_entity_screens.h)
     internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, ErrUnavailable = 3, BufferTooSmall = 5, Revoked = 6;
 
     [StructLayout(LayoutKind.Sequential)]
