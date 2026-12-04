@@ -113,7 +113,7 @@
         "Kiln.BuildingInput"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:491-515",
+        "native/core/src/services/caps.cpp:503-527",
         "native/core/src/services/client.cpp:109-138",
         "native/core/src/services/client.cpp:169-238",
         "native/core/src/services/client_input.cpp:41-56",
@@ -156,7 +156,7 @@
         "Kiln.Crosshair"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:523-547",
+        "native/core/src/services/caps.cpp:535-559",
         "native/core/src/services/client_crosshair_service.cpp:36-39",
         "native/core/src/services/client_crosshair_service.cpp:60-128",
         "native/core/src/services/client_crosshair.h:8-20"
@@ -247,7 +247,7 @@
         "Kiln.BuildCursor.Available"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:633-662",
+        "native/core/src/services/caps.cpp:645-674",
         "native/core/src/services/client_build_cursor_service.cpp:44",
         "native/core/src/services/client_build_cursor_service.cpp:62-128",
         "native/core/src/services/client_build_cursor.cpp:157-175",
@@ -415,7 +415,7 @@
         "ToolInput.HotbarAvailable"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:589-611",
+        "native/core/src/services/caps.cpp:601-623",
         "native/core/src/services/client_game_input.cpp:274-289",
         "native/core/src/services/client_game_input.cpp:525",
         "native/core/src/services/client_game_input.cpp:635-653",
@@ -541,7 +541,7 @@
         "Kiln.GameInput"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:556-580",
+        "native/core/src/services/caps.cpp:568-592",
         "native/core/src/services/client_game_input_service.cpp:308-322",
         "native/core/src/services/client_game_input.cpp:314-333",
         "native/core/src/services/client_game_input.cpp:406-425",
@@ -702,7 +702,7 @@
         "Kiln.ClientSkills.ResetAll"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:598-620",
+        "native/core/src/services/caps.cpp:610-632",
         "native/core/src/services/client_skill_input_service.cpp:191-240",
         "native/core/src/services/client_skill_input.cpp:253-318",
         "native/core/src/services/client_skill_input.cpp:454-470"
@@ -1054,7 +1054,7 @@
         "Kiln.OriginalCode"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:1015-1029",
+        "native/core/src/services/caps.cpp:1040-1054",
         "native/core/src/services/hooks.cpp:279-282"
       ],
       "confidence": "checked",
@@ -1133,7 +1133,7 @@
         "Kiln.OriginalCode"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp:1015-1029",
+        "native/core/src/services/caps.cpp:1040-1054",
         "native/core/src/services/hooks.cpp:270-278"
       ],
       "confidence": "checked",
@@ -1324,9 +1324,9 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/caps.cpp:1-31",
-        "native/core/src/services/caps.cpp:718-756",
-        "native/core/src/services/caps.cpp:1244-1246"
+        "native/core/src/services/caps.cpp:1-39",
+        "native/core/src/services/caps.cpp:730-768",
+        "native/core/src/services/caps.cpp:1269-1271"
       ],
       "confidence": "checked",
       "note": "the registry of rows and capabilities.json; it derives rows from sigdb verdicts and Kiln state, touches no game memory, code or hook"
@@ -1875,7 +1875,7 @@
       "evidence": [
         "native/core/src/tasks_host.h:37-61",
         "native/core/src/services/tasks.cpp:236-260",
-        "native/core/src/api.cpp:356"
+        "native/core/src/api.cpp:357"
       ],
       "confidence": "checked",
       "note": "the managed host's lease/hop table over the same pool (tick hops, menu frame); no game memory of its own"
@@ -1909,7 +1909,7 @@
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:46",
         "native/core/src/tick.cpp:320-325",
-        "native/core/src/api.cpp:372"
+        "native/core/src/api.cpp:373"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.17: Kiln.Host names its slowest handler of a step for that world's worst step in tick-stats.jsonl (worst.hostSlow); managed host's view only, a copy into the step's thread-local note: Kiln bookkeeping, no game access of its own"
@@ -2423,7 +2423,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:1045-1050",
+        "native/core/src/services/caps.cpp:1070-1075",
         "native/services/net/net.cpp:2372-2377"
       ],
       "confidence": "checked",
@@ -2492,7 +2492,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:1110-1140"
+        "native/core/src/services/caps.cpp:1135-1165"
       ],
       "confidence": "guess",
       "note": "a mod fragment's own sigdb features (sig/<fragment>/<Name>), loaded through kiln.hooks: what the mod does with them is the mod's code, so the default class stands"
@@ -2604,7 +2604,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/caps.cpp:454-493",
+        "native/core/src/services/caps.cpp:466-505",
         "native/core/src/services/tasks.cpp:538"
       ],
       "confidence": "checked",
@@ -4470,7 +4470,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:421-430",
+        "native/core/src/services/caps.cpp:433-442",
         "native/services/world/wraps.cpp:894-900",
         "native/core/src/tick.cpp:892-894",
         "native/core/src/tick_drain.h:32-41"
@@ -4494,7 +4494,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:421-430",
+        "native/core/src/services/caps.cpp:433-442",
         "native/services/world/wraps.cpp:894-900",
         "native/core/src/tick.cpp:892-894",
         "native/core/src/tick_drain.h:32-41"
@@ -4518,7 +4518,7 @@
         ]
       },
       "evidence": [
-        "native/core/src/services/caps.cpp:421-430",
+        "native/core/src/services/caps.cpp:433-442",
         "native/services/world/wraps.cpp:894-900",
         "native/core/src/tick.cpp:892-894",
         "native/core/src/tick_drain.h:32-41"

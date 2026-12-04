@@ -66,6 +66,8 @@ void writef(int, const char*, const char* fmt, ...) {
 }  // namespace log
 namespace caps {
 bool flush() { return true; }
+// since 0.2.0-dev.32.18: a normal exit keeps capabilities.json's rows before anything is told to stop
+void exit_begins() { std::printf("step: capability rows kept\n"); }
 }  // namespace caps
 #define KLOG_I(...) ::kiln::log::writef(KILN_LOG_INFO, "kiln", __VA_ARGS__)
 #define KLOG_W(...) ::kiln::log::writef(KILN_LOG_WARN, "kiln", __VA_ARGS__)

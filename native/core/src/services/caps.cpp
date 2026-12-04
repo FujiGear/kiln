@@ -18,6 +18,14 @@
 // variable while nothing is dirty and writes at most once a second when something is. flush() writes a last time when
 // something is still dirty (the exit path), bounded in time.
 //
+// The exit (since 0.2.0-dev.32.18). exit_begins() (api.cpp's unload_run, a normal exit, before anything is told to
+// stop) keeps the rows readers saw at that moment. From then on the file shows each of those names as it was then,
+// and a name first reported during the exit as reported. The services' exit handlers take their hooks out after the
+// game has returned and close their rows first (a reader in the process must not see a row available whose hooks
+// are gone): the registry goes on saying what is true now, but the file the launcher and support reports read after
+// the process ended says what worked while the game ran, not that the teardown happened ("hooks stopped" read as
+// symbol-missing for build.paid_terrain and tools.material_lookup in 32.17).
+//
 // Rows of the tick hook: the hook can fault at run time (tick::installed() / tick::lifecycle() turn false) and tick.cpp
 // does not say so. Registry calls, KilnApi.feature() answering false, and the writer (at least once a second while
 // hooks are on) compare the bits with what the rows were built from and rebuild the tick rows when they moved. The
@@ -145,6 +153,10 @@ std::atomic<bool> g_hooks{false};  // read by refresh_tick() before it takes the
 bool g_verified = false;
 std::string g_safe_idle;
 std::string g_boot_id, g_boot_started;  // set_boot(): boot.json's bootId and bootStarted, repeated in the file
+// exit_begins(): the rows readers saw when the exit began, by name, which the file keeps from then on (see "The exit")
+std::atomic<bool> g_exit_began{false};  // exit_begins() ran: once per process (a second exit call keeps the first rows)
+bool g_exit_kept = false;               // under g_mutex: g_exit_rows holds them
+std::map<std::string, Shown, std::less<>> g_exit_rows;  // under g_mutex
 std::vector<std::string> g_feature_names;
 // Mod fragments' rows (fragment_rows): a fragment's id -> the names its last load reported, as the core's feature rows.
 std::map<std::string, std::vector<std::string>, std::less<>> g_fragment_rows;
@@ -985,8 +997,21 @@ std::string render(std::chrono::milliseconds wait) {
     {
         std::unique_lock lock(g_mutex, std::defer_lock);
         if (!lock.try_lock_for(wait)) return {};
-        rows.reserve(g_names.size());
-        for (const auto& [name, n] : g_names) rows.emplace_back(name, n.last);
+        rows.reserve(g_names.size() + g_exit_rows.size());
+        if (!g_exit_kept) {
+            for (const auto& [name, n] : g_names) rows.emplace_back(name, n.last);
+        } else {
+            // The exit began (exit_begins): a name readers saw then keeps that row, also when its last report has gone
+            // since; a name first reported during the exit is added as reported. Both maps are sorted by name.
+            auto live = g_names.begin();
+            for (const auto& [name, kept] : g_exit_rows) {
+                for (; live != g_names.end() && live->first < name; ++live)
+                    rows.emplace_back(live->first, live->second.last);
+                if (live != g_names.end() && live->first == name) ++live;
+                rows.emplace_back(name, kept);
+            }
+            for (; live != g_names.end(); ++live) rows.emplace_back(live->first, live->second.last);
+        }
         gen = g_generation.load(std::memory_order_acquire);
         hooks = g_hooks;
         verified = g_verified;
@@ -1243,6 +1268,28 @@ void boot_complete() {
     } catch (const std::exception& e) {
         KLOG_W("kiln.caps: %s; capabilities.json may stay as it is", e.what());
     } catch (...) {
+    }
+}
+
+// api.cpp's unload_run at a normal exit (code 0), before kiln.tasks cancels anything and before the first on_unload
+// handler: from now on the file keeps every row as readers see it now (see "The exit"). Once per process: a later call
+// (another exit call during the sequence) keeps the first call's rows, never the teardown's. Waits at most 1 s for the
+// registry (as flush); when it is not had in time, or memory runs out, nothing is kept and the file follows the
+// registry as before. The registry itself is not changed: readers in the process go on seeing what is true now.
+void exit_begins() {
+    if (g_exit_began.exchange(true, std::memory_order_acq_rel)) return;
+    try {
+        std::map<std::string, Shown, std::less<>> rows;  // declared before the lock: the old map goes unlocked
+        std::unique_lock lock(g_mutex, std::defer_lock);
+        if (!lock.try_lock_for(std::chrono::milliseconds(1000))) {
+            KLOG_W("kiln.caps: the registry was busy for 1 s when the exit began; capabilities.json shows the rows as "
+                   "the exit leaves them");
+            return;
+        }
+        for (const auto& [name, n] : g_names) rows.emplace_hint(rows.end(), name, n.last);
+        g_exit_rows.swap(rows);
+        g_exit_kept = true;
+    } catch (...) {  // out of memory: nothing is kept
     }
 }
 

@@ -219,6 +219,9 @@ void reset() {
     caps::g_safe_idle.clear();
     caps::g_feature_names.clear();
     caps::g_reg_checked = 0;
+    caps::g_exit_kept = false;  // exit_begins() (exit_keeps_rows): once per process, here once per test
+    caps::g_exit_rows.clear();
+    caps::g_exit_began = false;
 }
 
 KilnStr ks(const std::string& s) { return KilnStr{s.data(), s.size()}; }
@@ -1356,6 +1359,83 @@ void json_file() {
           "json: hooks on, safeIdle null");
 }
 
+// Since 0.2.0-dev.32.18: the file at a normal exit. api.cpp's unload_run calls exit_begins() before any on_unload
+// handler; kiln-tools' handler then reports its rows off before it takes its hooks out (terrain_payment.cpp,
+// presentation.cpp, terrain_carve.cpp). In 32.17 that teardown was the last thing written: a dedicated server's final
+// capabilities.json listed build.paid_terrain and tools.material_lookup as symbol-missing ("hooks stopped") and
+// build.filtered_terrain as policy, after all three had been available for the whole run. The file must keep the rows
+// of the exit's start; the registry must go on showing the change.
+void exit_keeps_rows() {
+    using nlohmann::json;
+    reset();
+    const KilnOwner tools = owner("service:kiln-tools.dll"), child = owner("service:kiln-tools.dll child"),
+                    plugin = owner("plugin:late.dll");
+    const std::string paid = "tool pool item/rate shapes the game's paid and history-recorded material list";
+    rep(tools, "build.paid_terrain", A, KILN_CAP_REASON_NONE, paid);
+    rep(tools, "tools.material_lookup", A, KILN_CAP_REASON_NONE);
+    rep(tools, "build.filtered_terrain", A, KILN_CAP_REASON_NONE);
+    rep(tools, "tools.preview", U, KILN_CAP_REASON_WRONG_SIDE, "tool presentation is client-only");
+    rep(child, "x.child", A, KILN_CAP_REASON_NONE, "goes with its owner");
+    // a session row that went pending when the world stopped, seconds before the exit
+    rep(tools, "tools.actions", P, KILN_CAP_REASON_SESSION, "no authoritative world session");
+    const auto row = [](const json& doc, const std::string& name) {
+        for (const auto& r : doc["capabilities"])
+            if (r["name"] == name) return r;
+        return json();
+    };
+    const json before = json::parse(caps::render(kMustEnd));
+    caps::exit_begins();
+    CHECK(json::parse(caps::render(kMustEnd))["capabilities"] == before["capabilities"],
+          "exit: keeping the rows changes nothing in the file by itself");
+
+    // the teardown of kiln-tools' on_unload, then a plugin's on_unload that reports a row of its own
+    rep(tools, "build.paid_terrain", U, KILN_CAP_REASON_SYMBOL_MISSING, "terrain payment hooks stopped; paid tool actions refuse");
+    rep(tools, "tools.material_lookup", U, KILN_CAP_REASON_SYMBOL_MISSING,
+        "scoped terrain material lookup mapping is unavailable or its hook was refused");
+    rep(tools, "build.filtered_terrain", U, KILN_CAP_REASON_POLICY, "terrain removal hooks are not installed");
+    revoke(child);
+    rep(plugin, "late.exit", A, KILN_CAP_REASON_NONE, "reported in on_unload");
+    CHECK(is("build.paid_terrain", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+              is("tools.material_lookup", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+              is("build.filtered_terrain", U, KILN_CAP_REASON_POLICY) && get("x.child").rc == KILN_ERR_NOT_FOUND &&
+              is("late.exit", A, KILN_CAP_REASON_NONE),
+          "exit: the registry shows the teardown (a reader in the process sees what is true now)");
+
+    const json doc = json::parse(caps::render(kMustEnd));
+    json pt = row(doc, "build.paid_terrain"), ml = row(doc, "tools.material_lookup"),
+         ft = row(doc, "build.filtered_terrain");  // not const: a missing row reads as null fields, a FAIL, not a throw
+    CHECK(pt["state"] == "available" && pt["reason"] == "none" && pt["reasonText"] == paid &&
+              pt["source"] == "service:kiln-tools.dll",
+          "exit: build.paid_terrain keeps its running row in the file, not 'hooks stopped' (%s)", pt.dump().c_str());
+    CHECK(ml["state"] == "available" && ml["reason"] == "none" && ft["state"] == "available" && ft["reason"] == "none",
+          "exit: tools.material_lookup and build.filtered_terrain keep theirs (%s; %s)", ml.dump().c_str(),
+          ft.dump().c_str());
+    CHECK(row(doc, "tools.preview") == row(before, "tools.preview") && row(doc, "tools.actions") == row(before, "tools.actions") &&
+              row(doc, "tools.actions")["state"] == "pending" && row(doc, "tools.actions")["session"] == true,
+          "exit: rows that were off or pending before the exit are as they were");
+    CHECK(!row(before, "x.child").is_null() && row(doc, "x.child") == row(before, "x.child"),
+          "exit: a row whose owner went during the exit stays in the file");
+    CHECK(row(doc, "late.exit")["state"] == "available" && row(doc, "late.exit")["source"] == "plugin:late.dll" &&
+              row(doc, "late.exit")["reasonText"] == "reported in on_unload",
+          "exit: a name first reported during the exit is added as reported");
+    bool sorted = doc["capabilities"].size() == T->count() + 1;  // + x.child, gone from the registry
+    std::string last;
+    for (const auto& r : doc["capabilities"]) {
+        sorted = sorted && r["name"].get<std::string>() > last;
+        last = r["name"].get<std::string>();
+    }
+    CHECK(sorted && doc["generation"] == T->generation(),
+          "exit: one row per name, sorted by name; the generation counts the teardown");
+
+    // A handler that calls ExitProcess itself makes a second exit call: it must not take the teardown's rows.
+    caps::exit_begins();
+    rep(tools, "tools.material_lookup", U, KILN_CAP_REASON_FAULTED, "later");
+    const json again = json::parse(caps::render(kMustEnd));
+    CHECK(row(again, "build.paid_terrain")["state"] == "available" && row(again, "tools.material_lookup")["state"] == "available",
+          "exit: a second call keeps the first call's rows");
+    reset();
+}
+
 // Polls until done() holds, at most kMustEnd.
 template <class F>
 bool poll_until(F done) {
@@ -1544,6 +1624,29 @@ void writer_retry() {
     CHECK(entered2 && !held2 && waited2 >= std::chrono::milliseconds(1000) && failed && result && writes() == w3 + 1 &&
               attempts() == a3 + 2 && last_write().find("r.four") != std::string::npos,
           "flush: waits its 1 s for a write in flight; when that write fails, flush does it again and answers true");
+}
+
+// The exit through the file itself (exit_keeps_rows has the rules): the exit path's last write (flush, as api.cpp's
+// unload_flush calls it after the handlers) after kiln-tools' teardown. Runs after writer_retry(): the writer thread
+// is up and, on the fake clock that no longer moves, waits out its gap, so the write here is flush's (a write of the
+// thread would hold the same text).
+void exit_keeps_file() {
+    using nlohmann::json;
+    const KilnOwner tools = owner("service:kiln-tools.dll");
+    rep(tools, "build.paid_terrain", A, KILN_CAP_REASON_NONE, "running");
+    CHECK(caps::flush() && last_write().find("\"running\"") != std::string::npos, "exit file: the running row is in the file");
+    caps::exit_begins();
+    const size_t w0 = writes();
+    rep(tools, "build.paid_terrain", U, KILN_CAP_REASON_SYMBOL_MISSING, "terrain payment hooks stopped; paid tool actions refuse");
+    const bool flushed = caps::flush();
+    const json doc = json::parse(last_write());  // a local: C++20 does not keep a range-for's inner temporaries
+    json found;
+    for (const auto& r : doc["capabilities"])
+        if (r["name"] == "build.paid_terrain") found = r;
+    CHECK(flushed && writes() == w0 + 1 && found["state"] == "available" && found["reasonText"] == "running" &&
+              is("build.paid_terrain", U, KILN_CAP_REASON_SYMBOL_MISSING),
+          "exit file: written after the teardown, capabilities.json still says available (%s)", found.dump().c_str());
+    reset();  // the next tests' rows are not kept
 }
 
 // No registry entry point after the fault: a subscriber (the managed snapshot's source), the stored rows and the
@@ -2615,8 +2718,10 @@ int main(int argc, char** argv) {
     // kiln.net's Steam peer-to-peer messages row
     steam_messages_row(dir);
     json_file();
+    exit_keeps_rows();  // the file at a normal exit (since 0.2.0-dev.32.18)
     writer();
     writer_retry();
+    exit_keeps_file();  // the same through the exit path's last write, with the writer thread up
     idle_tick_fault(dir);
     session_holds(dir);  // last: the core's definitions keep its session holds
     return g_fail ? 1 : 0;

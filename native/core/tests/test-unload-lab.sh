@@ -42,7 +42,8 @@
 #   9 exit    markers run: "unloadtest.exit", reported in 6-caps' on_unload while the writer thread is inside its
 #             one-second gap (6-caps first reports "at exit" and waits until the file was written again: that wait
 #             must have seen the write), is in capabilities.json after the stop; says how long after the previous
-#             write it was written
+#             write it was written. Since 0.2.0-dev.32.18 the file keeps the rows of the exit's start: after the stop
+#             "unloadtest.step" still reads report 10 (unavailable), not 6-caps' "at exit" (kiln_caps.h)
 #   10 switch plain run: kiln.log's boot line says "unload: on (Wine ...)" and state/hooks.json lists the
 #             "kiln/unload" link; off run: the boot line says off and why, no link in hooks.json, no "unload:" line at the
 #             exit, no marker file, and a clean stop (the process ended, no crash report, no core dump, no "Unhandled")
@@ -340,8 +341,11 @@ print(("PASS" if ok8 else "FAIL") + f" 8 caps: {len(reports)} reports from {firs
 # 9
 final = doc(f"{r}/capabilities.json")
 ec = row(final, "unloadtest.exit")
+sc = row(final, "unloadtest.step")  # kept as the exit found it (since 0.2.0-dev.32.18), whatever on_unload reported
+kept = bool(sc and sc.get("state") == "unavailable" and sc.get("reasonText") == "report 10 of 10")
 ok9 = bool(final and final.get("pid") == pid and ec and ec.get("state") == "available" and ec.get("source") == src
-           and unloads == 1 and exit_rep and exit_rep[0] == 0 and (exit_rep[2] == "single" or "(found)" in (step_exit or "")))
+           and unloads == 1 and exit_rep and exit_rep[0] == 0 and (exit_rep[2] == "single" or "(found)" in (step_exit or ""))
+           and kept)
 after = [m for m, i in writes if exit_rep and m >= exit_rep[1] - 0.005]
 before = [m for m, i in writes if exit_rep and m < exit_rep[1] - 0.005]
 how = ""
@@ -354,7 +358,8 @@ if exit_rep and after:
             " (the writer thread's gap had passed: it could have been either)")
     if gone: how += f", {1000 * (gone - after[0]):.0f} ms before the process was gone"
 print(("PASS" if ok9 else "FAIL") + f" 9 exit: mode {exit_rep[2] if exit_rep else '?'}; {step_exit or 'no first report'}; "
-      f"after the stop unloadtest.exit is {'there' if ec else 'NOT there'} ({ec.get('source') if ec else '-'}); "
+      f"after the stop unloadtest.exit is {'there' if ec else 'NOT there'} ({ec.get('source') if ec else '-'}), "
+      f"unloadtest.step {'kept as the exit found it' if kept else 'NOT kept: ' + str(sc)}; "
       f"{how or 'no write after the report'}; on_unload calls {unloads}")
 PY
 )

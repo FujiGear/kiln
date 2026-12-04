@@ -70,8 +70,8 @@ ms=$(((t1 - t0) / 1000000))
 ((ms < 10000)) && pass "it was gone within 10 s ($ms ms, the park's bound is 500 ms)" || fail "it took $ms ms"
 [[ $server_rc == 0 ]] && pass "the prefix's wineserver went idle: no process left behind" || fail "wineserver -w: $server_rc"
 order=()
-for step in "step: admission closed" "step: owners sealed" "step: service handler" "step: parked" "step: plugin handler" \
-            "log: unload: done in"; do
+for step in "step: admission closed" "step: capability rows kept" "step: owners sealed" "step: service handler" \
+            "step: parked" "step: plugin handler" "log: unload: done in"; do
   order+=("$(line_of "$step")")
 done
 ok=1
@@ -79,7 +79,7 @@ for i in "${!order[@]}"; do
   [[ -n ${order[$i]} ]] || ok=0
   ((i == 0)) || [[ -z ${order[$i]} || -z ${order[$((i - 1))]} ]] || ((order[i] > order[i - 1])) || ok=0
 done
-((ok)) && pass "Kiln's own steps in order: admission, seal, its service handler, the park, then the plugin handler" ||
+((ok)) && pass "Kiln's own steps in order: admission, capability rows kept, seal, its service handler, the park, then the plugin handler" ||
   fail "order (lines ${order[*]})"
 parked=$(grep -m1 '^step: parked' "$out/stdout.txt" || true)
 [[ $parked == *"1 still running"*"mod.stuck/stuck"* ]] && pass "the park named the task that ignores its cancel: $parked" ||
