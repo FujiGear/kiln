@@ -64,6 +64,12 @@ internal sealed record TemplateData(Guid Guid, string Name, IReadOnlyCollection<
     /// are elites without a bar.</summary>
     public bool IsBoss => Components.Contains(GameLayout.BossHealthBar);
     public bool IsChest => Has("RandomLootContainer") && Has("InventoryEmptyState");
+    /// <summary>A named map location the game discovers when a player comes near (ecs::Location with a
+    /// KnowledgeTriggerRange: the world map's place labels). Since 0.2.0-dev.32.17 (kindred-api).</summary>
+    public bool IsMapLocation => Components.Contains(GameLayout.Location) && Components.Contains(GameLayout.KnowledgeTriggerRange);
+    /// <summary>Why <see cref="IsMapLocation"/> cannot be told for this template (the route could not read those components
+    /// on this build); null when it can.</summary>
+    public string? MapLocationUnread { get; init; }
 }
 
 /// <summary>Bounds-checked little-endian reads of a blob (a resource's root struct at 0, its data after it).</summary>
@@ -176,6 +182,8 @@ internal static class GameLayout
     public static readonly uint BossHealthBar = Fnv.Component("BossHealthBar");
     public static readonly uint MapMarker = Fnv.Component("MapMarker");
     public static readonly uint KnowledgeTriggerOnKill = Fnv.Component("KnowledgeTriggerOnKill");
+    public static readonly uint Location = Fnv.Component("Location");
+    public static readonly uint KnowledgeTriggerRange = Fnv.Component("KnowledgeTriggerRange");
 
     public static readonly uint QueryDbType = Fnv.Hash("keen::GameKnowledgeQueryResourceDb");
     public static readonly uint SceneChunkType = Fnv.Hash("keen::SceneEntityChunkResource");

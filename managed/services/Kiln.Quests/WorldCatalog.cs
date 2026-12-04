@@ -15,7 +15,16 @@ internal sealed class WorldCatalog
     public IReadOnlyList<Boss> Bosses { get; init; } = [];
     /// <summary>Named queries by id (for quest names).</summary>
     public IReadOnlyDictionary<uint, string> QueryNames { get; init; } = new Dictionary<uint, string>();
+    /// <summary>The map discoveries (kindred-api, 0.2.0-dev.32.17): each knowledge id a named map location of the global chunk
+    /// sets when a player comes near; null when they could not be told (<see cref="DiscoveriesWhy"/>).</summary>
+    public IReadOnlyList<MapDiscovery>? Discoveries { get; init; }
+    /// <summary>How the discoveries read: what they were read from, or why they are null.</summary>
+    public string DiscoveriesWhy { get; init; } = "not read";
 }
+
+/// <summary>A knowledge id the game sets for a player who comes near a named map location (a placement of the world scene's
+/// global chunk whose template has ecs::Location and a KnowledgeTriggerRange: the map's place labels), first placement.</summary>
+internal sealed record MapDiscovery(uint Id, string Template, WorldPosition Position);
 
 internal static partial class WorldCatalogBuilder
 {
@@ -132,7 +141,55 @@ internal static partial class WorldCatalogBuilder
         foreach (var q in queries)
             if (q.Id != 0 && q.Name.Length > 0) names.TryAdd(q.Id, q.Name);
 
-        return new WorldCatalog { Spires = spires, Shrines = shrines, Roots = roots, Obelisks = obelisks, QueryNames = names };
+        var discoveries = Discoveries(global, template, out var discoveriesWhy);
+        return new WorldCatalog
+        {
+            Spires = spires, Shrines = shrines, Roots = roots, Obelisks = obelisks, QueryNames = names,
+            Discoveries = discoveries, DiscoveriesWhy = discoveriesWhy,
+        };
+    }
+
+    /// <summary>The map discoveries (kindred-api): every Bool operation a placement of the global chunk sets by range (context
+    /// Invalid or Range) when its template is a named map location (<see cref="TemplateData.IsMapLocation"/>), each id once.
+    /// Null, with the reason, when the route cannot tell a template's map location components, or when it finds no map location
+    /// at all (a world has them: none read is a route that did not see them, never "no discoveries").</summary>
+    internal static List<MapDiscovery>? Discoveries(IReadOnlyList<ScenePlacement> global, Func<Guid, TemplateData?> template, out string why)
+    {
+        var list = new List<MapDiscovery>();
+        var seen = new HashSet<uint>();
+        int locations = 0, unread = 0;
+        foreach (var p in global)
+        {
+            if (p.Triggers.Count == 0) continue;
+            var t = template(p.Template);
+            if (t is null)
+            {
+                unread++;
+                continue;
+            }
+            if (t.MapLocationUnread is { } no)
+            {
+                why = no;
+                return null;
+            }
+            if (!t.IsMapLocation) continue;
+            locations++;
+            foreach (var op in p.Triggers)
+                if (op.IsBool && op.Context is TriggerOp.Invalid or TriggerOp.Range && seen.Add(op.Id))
+                    list.Add(new MapDiscovery(op.Id, t.Name, p.Position));
+        }
+        if (locations == 0)
+        {
+            why = "the global chunk has no placement of a map location (ecs::Location with a KnowledgeTriggerRange) that reads";
+            return null;
+        }
+        if (unread > 0)
+        {
+            why = $"{unread} placements with knowledge triggers have a template that did not read";
+            return null;
+        }
+        why = $"{locations} map location placements, {list.Count} ids";
+        return list;
     }
 
     /// <summary>Templates worth a look in every chunk: bosses (health bar) and spawners that place one.</summary>

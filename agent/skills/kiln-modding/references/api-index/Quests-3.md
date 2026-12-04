@@ -1,5 +1,8 @@
 # Quests (Kiln.Quests): part 3 of 3
 
+## QuestFailedEvent — A quest is about to fail.
+- `Reason { get; } -> string` — Why it fails (may be empty).
+
 ## QuestHolder — Who owns a quest's state: a character on this world (the game's own key: account + CharacterId), or the world.
 - `QuestHolder()`
 - `QuestHolder(string Key, ulong Account, EntityId Entity)`
@@ -386,6 +389,9 @@ enum: None, KnowledgeWritten, RegistryConfirmed, ToolGiven, EntityCreated, HomeM
 ## SurvivorSummonedEvent `0.2.17` — A survivor was brought into a base (`Survivors.Summon`).
 
 ## SurvivorToolGivenEvent `0.2.17` — A survivor's summon tool went into a player's inventory (`Survivors.RecruitWorld`).
+
+## WithheldExperienceKind `upcoming` — What kind of XP the experience guard kept from a player (`ExperienceWithheldEvent.Kind`).
+enum: Knowledge, QuestReward
 
 ## WorldDifficulty — The world's difficulty: the server's preset and the game settings in effect (kiln.settings).
 - `WorldDifficulty(string? Preset, IReadOnlyDictionary<string, object> Settings)`

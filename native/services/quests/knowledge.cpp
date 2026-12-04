@@ -110,7 +110,8 @@ static_assert(sizeof(KilnKnowledgeInfo) == 28 && sizeof(KilnKnowledgeState) == 3
               sizeof(KilnKnowledgeEvent) == 64 && sizeof(KilnKnowledgeOp) == 16 && sizeof(KilnKnowledgeSettings) == 20 &&
               sizeof(KilnKnowledgeStatus) == 296 && sizeof(KilnKnowledgeCatchUpRequest) == 32 &&
               sizeof(KilnKnowledgeCatchUpStatus) == 200 && sizeof(KilnKnowledgeShareStatus) == 232 &&
-              offsetof(KilnKnowledgeShareStatus, guard_ready) == 224 && offsetof(KilnKnowledgeResult, experience) == 41 &&
+              offsetof(KilnKnowledgeShareStatus, guard_ready) == 224 &&
+              offsetof(KilnKnowledgeShareStatus, withheld_events) == 225 && offsetof(KilnKnowledgeResult, experience) == 41 &&
               offsetof(KilnKnowledgeResult, step) == 48);
 
 const KilnWorldApi* W = nullptr;
@@ -891,6 +892,40 @@ void guard_off(const char* why) {
     KW("experience guard off (%s): %zu id lists dropped, no XP is withheld any more", why, sets);
 }
 
+// What the guard withheld (0.2.0-dev.32.17, kindred-api): the hooks note each withholding here (the per-player apply and
+// the quest reward helper run inside the game's update, on its threads), and the step's Post posts them as
+// KILN_KNOW_EVENT_XP_WITHHELD (post_withheld). g_withheld_mu is a leaf: nothing is taken while it is held, whatever the
+// hook's caller holds (a catch-up's grant runs the per-player apply too); Post takes it alone, then g_mu.
+struct Withheld {
+    KilnEntity player = 0;
+    uint32_t id = 0;
+    uint32_t flags = 0;    // KILN_KNOW_WITHHELD_*
+    uint32_t amount = 0;   // QUEST_REWARD: the amount
+    uint32_t source = 0;   // QUEST_REWARD: the game's ExperienceSourceType
+    uint64_t entries = 0;  // the XP entries taken out (QUEST_REWARD: 1)
+};
+constexpr size_t kWithheldMax = 4096;  // notes a step keeps (the event ring's size); more are counted and logged, not posted
+std::mutex g_withheld_mu;
+std::vector<Withheld> g_withheld;                 // g_withheld_mu
+std::map<std::pair<KilnEntity, uint32_t>, size_t> g_withheld_ids;  // knowledge notes by (player, id), g_withheld_mu
+std::atomic<uint64_t> g_withheld_lost{0};
+void note_withheld(const Withheld& w) {
+    std::lock_guard lock(g_withheld_mu);
+    const auto key = std::make_pair(w.player, w.id);
+    if (w.flags == KILN_KNOW_WITHHELD_KNOWLEDGE) {
+        if (const auto it = g_withheld_ids.find(key); it != g_withheld_ids.end()) {
+            g_withheld[it->second].entries += w.entries;
+            return;  // a Counter or Flags id can pay more than once in a step: one event, all its cut entries
+        }
+    }
+    if (g_withheld.size() >= kWithheldMax) {
+        g_withheld_lost.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (w.flags == KILN_KNOW_WITHHELD_KNOWLEDGE) g_withheld_ids.emplace(key, g_withheld.size());
+    g_withheld.push_back(w);
+}
+
 // Whether the guard withholds id's XP for player p now (a live guard and one of the player's ids).
 bool guarded(KilnEntity p, uint32_t id) {
     if (p == 0 || p > 64 || !((g_guard_players.load(std::memory_order_acquire) >> (p - 1)) & 1) || !guard_live())
@@ -910,7 +945,12 @@ uint64_t hk_apply_player(void* reg, void* xp, const void* op, uint64_t player) {
     if (withhold && guard_live()) {  // off since (a fault on another thread): the XP is paid
         bool dropped = false, known = false;
         const uint32_t n = xp_since(m, true, &dropped, &known);
-        if (dropped) g_xp_withheld.fetch_add(n, std::memory_order_relaxed);
+        if (dropped) {
+            g_xp_withheld.fetch_add(n, std::memory_order_relaxed);
+            Withheld w;
+            w.player = p, w.id = id, w.flags = KILN_KNOW_WITHHELD_KNOWLEDGE, w.entries = n;
+            note_withheld(w);
+        }
         if (!known) xp_fault();  // natural play still runs; never guess a count or leave the guard advertised as working
     }
     return r;
@@ -1025,6 +1065,12 @@ void* hk_quest_reward(void* out, void* ctx, const uint32_t* player, void* reward
         g_quest_withheld.fetch_add(sum, std::memory_order_relaxed);
         KI("experience guard: quest 0x%08x's reward of %llu XP withheld for player %u", t.entry,
            static_cast<unsigned long long>(sum), t.player);
+        for (uint32_t i = 0; i < t.count; ++i) {
+            Withheld w;
+            w.player = t.player, w.id = t.entry, w.flags = KILN_KNOW_WITHHELD_QUEST_REWARD, w.amount = t.amounts[i];
+            w.source = t.sources[i], w.entries = 1;
+            note_withheld(w);
+        }
     }
     kiln::progression::quest_reward(g_api, t.player, t.entry, t.amounts, t.sources, t.count, t.withheld);
     return r;
@@ -1806,8 +1852,50 @@ void deliver_done() {
             KW("a knowledge result callback faulted (request %llu)", static_cast<unsigned long long>(d.res.request));
 }
 
+// The step's withholdings (note_withheld) as KILN_KNOW_EVENT_XP_WITHHELD, each knowledge id with its player object's
+// experience value id (fill_info: the static object, 0 when it does not read). Also without a world: notes of the step a
+// world stopped in are still posted.
+void post_withheld() {
+    static uint64_t s_lost = 0;
+    const uint64_t lost = g_withheld_lost.load(std::memory_order_relaxed);
+    if (lost != s_lost) {
+        KW("experience guard: %llu withholdings were not posted as events (more than %zu in a step)",
+           static_cast<unsigned long long>(lost - s_lost), kWithheldMax);
+        s_lost = lost;
+    }
+    std::vector<Withheld> now;
+    {
+        std::lock_guard lock(g_withheld_mu);
+        if (g_withheld.empty()) return;
+        now.swap(g_withheld);
+        g_withheld_ids.clear();
+    }
+    std::vector<KilnKnowledgeEvent> events;
+    events.reserve(now.size());
+    for (const Withheld& w : now) {
+        KilnKnowledgeEvent e{};
+        e.kind = KILN_KNOW_EVENT_XP_WITHHELD;
+        e.target = w.player;
+        e.id = w.id;
+        e.flags = w.flags;
+        e.request = w.entries;
+        if (w.flags & KILN_KNOW_WITHHELD_QUEST_REWARD) {
+            e.old_value = w.amount;
+            e.new_value = w.source;
+        } else {
+            KilnKnowledgeInfo i{};
+            i.size = sizeof i;
+            if (fill_info(w.id, &i) == KILN_OK) e.extra = i.experience_id;
+        }
+        events.push_back(e);
+    }
+    std::lock_guard lock(g_mu);
+    for (const KilnKnowledgeEvent& e : events) emit(e);
+}
+
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     g_step = tick->step;
+    post_withheld();
     if (!g_know_ok || !g_world_ok || !g_w.reg) {
         deliver_done();
         return;
@@ -2255,7 +2343,12 @@ KilnResult KILN_CALL t_events(uint64_t after, KilnKnowledgeEvent* out, uint32_t 
     std::lock_guard lock(g_mu);
     const uint64_t last = g_seq.load();
     uint64_t first = after + 1;
-    if (last >= kRing && first <= last - kRing) first = last - kRing + 1;
+    if (last >= kRing && first <= last - kRing) {
+        const uint64_t oldest = last - kRing + 1;
+        if (cap) KW("%llu knowledge events were not retained for the reader (the %zu-event ring overflowed; withheld XP events may be among them)",
+                    static_cast<unsigned long long>(oldest - first), kRing);
+        first = oldest;
+    }
     uint32_t n = 0;
     for (uint64_t s = first; s <= last && n < cap; ++s) out[n++] = g_ring[s % kRing];
     *count = n;
@@ -2436,6 +2529,7 @@ KilnResult KILN_CALL t_share_status(KilnKnowledgeShareStatus* out) {
     s.guarded_ids = g_guard_count.load();
     s.quest_guard = s.guard && quest_on();
     s.guard_ready = s.guard && (s.quest_guard || catalog_ready());  // experience_guard's NOT_READY test (kf-api-fixes)
+    s.withheld_events = 1;  // this kiln.knowledge posts KILN_KNOW_EVENT_XP_WITHHELD (0.2.0-dev.32.17, kindred-api)
     s.quest_experience_withheld = g_quest_withheld.load();
     s.experience_dropped = g_xp_dropped.load();
     s.experience_withheld = g_xp_withheld.load();

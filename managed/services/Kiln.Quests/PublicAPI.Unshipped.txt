@@ -1,1 +1,21 @@
 #nullable enable
+Kiln.ExperienceWithheldEvent
+Kiln.ExperienceWithheldEvent.Amount.get -> uint
+Kiln.ExperienceWithheldEvent.AmountKnown.get -> bool
+Kiln.ExperienceWithheldEvent.Category.get -> Kiln.KnowledgeCategory
+Kiln.ExperienceWithheldEvent.DisplayName.get -> string!
+Kiln.ExperienceWithheldEvent.Entries.get -> int
+Kiln.ExperienceWithheldEvent.ExperienceId.get -> uint
+Kiln.ExperienceWithheldEvent.Kind.get -> Kiln.WithheldExperienceKind
+Kiln.ExperienceWithheldEvent.KnowledgeId.get -> uint
+Kiln.ExperienceWithheldEvent.Player.get -> Kiln.Player?
+Kiln.ExperienceWithheldEvent.PlayerEntity.get -> Kiln.EntityId
+Kiln.ExperienceWithheldEvent.Source.get -> Kiln.ExperienceSource
+Kiln.ExperienceWithheldEvent.Step.get -> ulong
+Kiln.KnowledgeCategory.Discovery = 32768 -> Kiln.KnowledgeCategory
+Kiln.KnowledgeShareStatus.WithheldEvents.get -> bool
+Kiln.KnowledgeShareStatus.WithheldEvents.init -> void
+Kiln.WithheldExperienceKind
+Kiln.WithheldExperienceKind.Knowledge = 1 -> Kiln.WithheldExperienceKind
+Kiln.WithheldExperienceKind.QuestReward = 2 -> Kiln.WithheldExperienceKind
+override Kiln.ExperienceWithheldEvent.ToString() -> string!

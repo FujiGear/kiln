@@ -259,6 +259,50 @@ public sealed class WorldProgressTests
         Assert.Empty(problems);
     }
 
+    // kindred-api (0.2.0-dev.32.17): the map discoveries are the Bool ids a global-chunk placement of a map location (ecs::Location
+    // with a KnowledgeTriggerRange) sets by range or without a context, each once; a hint area (a range trigger without Location),
+    // an interaction, a counter are not; a route that cannot tell the components, or sees no map location, gives none (null).
+    [Fact]
+    public void Map_discoveries_are_the_ids_the_global_chunks_map_locations_set_on_approach()
+    {
+        var label = Guid.NewGuid();
+        var area = Guid.NewGuid();
+        var chest = Guid.NewGuid();
+        var templates = new Dictionary<Guid, TemplateData>
+        {
+            [label] = GameDataReader.ReadTemplate(label, Template("8kMapLabel_Test_Lake", extra: ["Location", "KnowledgeTriggerRange"])),
+            [area] = GameDataReader.ReadTemplate(area, Template("MapMarker_Test_HintArea", marker: true, extra: ["KnowledgeTriggerRange"])),
+            [chest] = GameDataReader.ReadTemplate(chest, Template("LootChest_Test", extra: ["RandomLootContainer", "InventoryEmptyState"])),
+        };
+        Assert.True(templates[label].IsMapLocation);
+        Assert.False(templates[area].IsMapLocation);
+        var global = GameDataReader.ReadChunk(Chunk([label, area, chest],
+            new E(0, 100, 50, 200, Ops: [(4, 0x700, 0), (0, 0x701, 0), (1, 0x702, 0), (4, 0x703, 1)]),   // range, none: yes; interact, a counter: no
+            new E(0, 300, 50, 400, Ops: [(0, 0x701, 0), (4, 0x704, 0)]),                                // the same id again: once
+            new E(1, 500, 50, 600, Ops: [(4, 0x710, 0)]),
+            new E(2, 700, 50, 800, Ops: [(4, 0x720, 0)])), 1600).Placements;
+        var c = WorldCatalogBuilder.Places([], global, g => templates.GetValueOrDefault(g), Scope, _ => 0, new List<string>());
+
+        Assert.Equal([0x700u, 0x701u, 0x704u], c.Discoveries!.Select(d => d.Id));
+        Assert.Equal("8kMapLabel_Test_Lake", c.Discoveries![0].Template);
+        Assert.Equal(new WorldPosition(100, 50, 200), c.Discoveries[0].Position);
+        Assert.Equal("2 map location placements, 3 ids", c.DiscoveriesWhy);
+
+        // the route cannot tell a template's map location components: not read, with its reason
+        var unread = templates[label] with { MapLocationUnread = "the template view does not read a template's map location components (test)" };
+        var none = WorldCatalogBuilder.Discoveries(global, g => g == label ? unread : templates.GetValueOrDefault(g), out var why);
+        Assert.Null(none);
+        Assert.Contains("(test)", why);
+        // no map location reads at all: not "no discoveries"
+        Assert.Null(WorldCatalogBuilder.Discoveries(global, g => g == label ? null : templates.GetValueOrDefault(g), out why));
+        Assert.Contains("no placement of a map location", why);
+        // a placement with knowledge triggers whose template does not read: the list would miss its ids
+        var lost = Guid.NewGuid();
+        var more = GameDataReader.ReadChunk(Chunk([label, lost], new E(0, 1, 2, 3, Ops: [(4, 0x700, 0)]), new E(1, 4, 5, 6, Ops: [(4, 0x730, 0)])), 1600).Placements;
+        Assert.Null(WorldCatalogBuilder.Discoveries(more, g => templates.GetValueOrDefault(g), out why));
+        Assert.Contains("1 placements with knowledge triggers have a template that did not read", why);
+    }
+
     [Fact]
     public void Spires_are_the_fast_travel_markers_with_their_top_and_the_nearest_beacon()
     {

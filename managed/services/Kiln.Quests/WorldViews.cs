@@ -3,7 +3,8 @@
 //  - ViewWorldData, the registry views (the Gate's one reader, owner decision 8; dev.32 round 3 lane G3b), Kiln names only:
 //    the knowledge query db (gameKnowledgeQueryResourceDb.queries), the templates (the template view: a template's name and
 //    the components world progress reads, by kind: bossHealthBar, mapMarker, triggerSpawner, randomSpawner,
-//    knowledgeTriggerOnKill, randomLootContainer, inventoryEmptyState) and the world scene's chunks (sceneEntityChunk, one
+//    knowledgeTriggerOnKill, randomLootContainer, inventoryEmptyState; location and knowledgeTriggerRange since
+//    0.2.0-dev.32.17, a map location's) and the world scene's chunks (sceneEntityChunk, one
 //    entry per chunk part since the review of J1d: <scene>.p<part>; its templates, entities and spawn components by kind).
 //    The route of a server (its views open after the registry stage, before the first mod loads), the only one there.
 //  - RawWorldData, GameDataReader's byte reader over kiln.assets (GameDataReader.cs): the labelled raw, best-effort fallback of
@@ -23,7 +24,7 @@
 // read_many_json), each answer parsed once:
 //  - the GUID map: one call, every template's id and GUID (each part 0 template key's GUID; one in parts by guid:, Codex R2-10;
 //    a view over one call's 65,536 entries: every part 0 GUID by guid:, 65,536 a call, Codex R3-06);
-//  - the templates, 2,048 a call: each one's name and the seven components it is looked at for (the view reads a template's
+//  - the templates, 2,048 a call: each one's name and the nine components it is looked at for (the view reads a template's
 //    components once and refuses the kinds it does not hold without walking to them);
 //  - a chunk part: one call for its templates, each entity's template index and position halves and each spawn data entry's start
 //    (one member of every element of a list: "entities[].templateIndex"), the indices and each spawn component's kind
@@ -254,8 +255,11 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
     [
         "name", "components[bossHealthBar].displayName", "components[mapMarker].markerId", "components[triggerSpawner].entityTemplate",
         "components[randomSpawner].spawnEntries", "components[knowledgeTriggerOnKill]", "components[randomLootContainer]",
-        "components[inventoryEmptyState]",
+        "components[inventoryEmptyState]", "components[].$kind",
     ];
+
+    /// <summary>The component kinds tell map-location presence without confusing an unread value with an absent component.</summary>
+    private const int ComponentKindsField = 8;
 
     public Dictionary<Guid, TemplateData?> Templates(IReadOnlyCollection<Guid> guids)
     {
@@ -323,7 +327,21 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
         }
         if (row.Node(6) is not null) comps.Add(Fnv.Component("RandomLootContainer"));
         if (row.Node(7) is not null) comps.Add(Fnv.Component("InventoryEmptyState"));
-        return new TemplateData(guid, Str(name), comps, spawns, bar, marker, kill, killScene);
+        // Presence, not the components' contents, is the Discovery rule. An individual component read can fail for the
+        // same reason as an absent component; the complete kind list distinguishes a known absence from an unread template.
+        string? mapUnread = null;
+        if (row.Node(ComponentKindsField) is not JsonArray kinds || kinds.Any(k => k is not null && ViewJson.Text(k) is not { Length: > 0 }))
+            mapUnread = $"the {TemplateView} view does not read a template's map location components ({row.Reason(ComponentKindsField) ?? "component kinds did not read"})";
+        else
+        {
+            foreach (var k in kinds)
+            {
+                var kind = ViewJson.Text(k);
+                if (string.Equals(kind, "location", StringComparison.OrdinalIgnoreCase)) comps.Add(GameLayout.Location);
+                if (string.Equals(kind, "knowledgeTriggerRange", StringComparison.OrdinalIgnoreCase)) comps.Add(GameLayout.KnowledgeTriggerRange);
+            }
+        }
+        return new TemplateData(guid, Str(name), comps, spawns, bar, marker, kill, killScene) { MapLocationUnread = mapUnread };
     }
 
     // a chunk part's id: "<part 0's id>.p<part>" (a clash suffix "~<hex>" last), part 0 its resource's id

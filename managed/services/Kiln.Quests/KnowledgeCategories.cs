@@ -8,7 +8,8 @@
 //     set rewards);
 //   - the NPC dialogues (the template view's npcDialog components): each line's "heard" id and the ids its operations set;
 //   - the skill-point rewards (the knowledge registry: its kind, shroudRoot or elixirWell, from the game's named queries);
-//   - the world progress index (WorldIndex: the named queries, the obelisk achievement queries, spires, flame shrines);
+//   - the world progress index (WorldIndex: the named queries, the obelisk achievement queries, spires, flame shrines, and since
+//     0.2.0-dev.32.17 the map discoveries: the ids the world scene's map locations set when a player comes near);
 //   - gameKnowledge.achievements, itemInfo.itemId, recipeRegistry.recipes (the generated per item / per recipe objects).
 // A requirement that is a named query counts the knowledge its actions read, nested queries followed (CategoryViaQuery says
 // which categories came only that way). An id no source names is Unknown, with the reason; never a guess from an id's value.
@@ -59,6 +60,11 @@ public enum KnowledgeCategory : uint
     Item = 1 << 13,
     /// <summary>A recipe's own knowledge: the id is a recipe's id (the game makes one object per recipe).</summary>
     Recipe = 1 << 14,
+    /// <summary>A map discovery: set when a player comes near a named place of the world map (a placement of the world
+    /// scene whose template is a map location, ecs::Location with a KnowledgeTriggerRange; the world progress index). Most of
+    /// them pay exploration XP. A flame shrine's or a spire's discovery and a quest's search area can be one too (the flags
+    /// add up). Since 0.2.0-dev.32.17.</summary>
+    Discovery = 1 << 15,
 }
 
 /// <summary>Where the categories stand (<see cref="KnowledgeCategoryReport.State"/>). Since 0.2.0-dev.32.13.</summary>
@@ -76,7 +82,8 @@ public enum KnowledgeCategoryState
 
 /// <summary>One source of the categories and how it read. Since 0.2.0-dev.32.13.</summary>
 /// <param name="Name">The source: <c>journal quests</c>, <c>journal lore</c>, <c>journal collections</c>, <c>dialogue</c>,
-/// <c>journal hints</c>, <c>skill points</c>, <c>world places</c>, <c>named queries</c>, <c>achievements</c>, <c>items</c>, <c>recipes</c>.</param>
+/// <c>journal hints</c>, <c>skill points</c>, <c>world places</c>, <c>named queries</c>, <c>achievements</c>, <c>items</c>, <c>recipes</c>,
+/// <c>map discoveries</c> (since 0.2.0-dev.32.17).</param>
 /// <param name="Read">True when it fully read. A failed source may still have supplied some ids before it failed.</param>
 /// <param name="Entries">How many entries it gave (quests, pages, lines, rewards, ...).</param>
 /// <param name="Detail">What it read, or why it did not.</param>

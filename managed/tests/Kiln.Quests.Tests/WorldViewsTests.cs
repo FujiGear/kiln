@@ -63,6 +63,8 @@ public sealed class WorldViewsTests : IDisposable
             });
         foreach (var x in t.Extra ?? [])
             _views.Value(v, t.Id, $"components[{char.ToLowerInvariant(x[0])}{x[1..]}]", new JsonObject { ["$kind"] = x });
+        _views.Value(v, t.Id, "components[].$kind", new JsonArray((t.Extra ?? [])
+            .Select(x => (JsonNode?)JsonValue.Create(char.ToLowerInvariant(x[0]) + x[1..])).ToArray()));
     }
 
     private readonly Dictionary<Guid, string> _ids = [];
@@ -224,6 +226,63 @@ public sealed class WorldViewsTests : IDisposable
         Assert.Equal(Text(raw), Text(views));
         Assert.Equal(raw.Components.Order(), views.Components.Order());
         Assert.Single(WorldCatalogBuilder.BossPlacers([views]));   // the boss list finds it, as from the bytes
+    }
+
+    // kindred-api (0.2.0-dev.32.17): a map location's components (location, knowledgeTriggerRange) read through the views as the
+    // byte reader reads them; a build whose view refuses the kind for every template leaves every map location unread (a reason),
+    // never "not one".
+    [Fact]
+    public void A_map_location_reads_through_the_views_as_the_byte_reader_reads_it_and_a_kind_no_template_reads_is_unread()
+    {
+        var label = new T("8kMapLabel_Test_Lake", Guid.NewGuid(), Extra: ["Location", "KnowledgeTriggerRange"]);
+        var area = new T("MapMarker_Test_HintArea", Guid.NewGuid(), Marker: true, Extra: ["KnowledgeTriggerRange"]);
+        var plain = new T("Props_Test", Guid.NewGuid());
+        T[] all = [label, area, plain];
+        foreach (var t in all) _ids[t.Guid] = t.Id;
+        foreach (var t in all) AddTemplate(t);
+        var raw = new RawWorldData(_bytes);
+        var views = new ViewWorldData(_bytes);
+        foreach (var t in all)
+        {
+            Assert.Equal(raw.Template(t.Guid)!.IsMapLocation, views.Template(t.Guid)!.IsMapLocation);
+            Assert.Equal(raw.Template(t.Guid)!.Components.Order(), views.Template(t.Guid)!.Components.Order());
+            Assert.Null(views.Template(t.Guid)!.MapLocationUnread);
+        }
+        Assert.True(views.Template(label.Guid)!.IsMapLocation);
+        Assert.False(views.Template(area.Guid)!.IsMapLocation);
+        // The view emits null for an empty variant slot: a known absence, not a failed read.
+        _views.Value(ViewWorldData.TemplateView, label.Id, "components[].$kind", new JsonArray(null, "location", "knowledgeTriggerRange"));
+        Assert.True(views.Template(label.Guid)!.IsMapLocation);
+        Assert.Null(views.Template(label.Guid)!.MapLocationUnread);
+
+        _views.RefuseField(ViewWorldData.TemplateView, "components[].$kind",
+            "template.components[].$kind: the game holds a kind of value Kiln has no name for on this build");
+        var refused = new ViewWorldData(_bytes).Template(label.Guid)!;
+        Assert.False(refused.IsMapLocation);
+        Assert.Contains("no name for", refused.MapLocationUnread);
+        Assert.Equal(raw.Template(label.Guid)!.Name, refused.Name);   // the rest reads as before
+    }
+
+    [Fact]
+    public void A_single_templates_unread_components_do_not_look_like_a_known_absence()
+    {
+        var good = new T("8kMapLabel_Good", Guid.NewGuid(), Extra: ["Location", "KnowledgeTriggerRange"]);
+        var bad = new T("8kMapLabel_Unread", Guid.NewGuid(), Extra: ["Location", "KnowledgeTriggerRange"]);
+        foreach (var t in new[] { good, bad }) { _ids[t.Guid] = t.Id; AddTemplate(t); }
+        _views.Refuse(ViewWorldData.TemplateView, bad.Id, "components[location]", RegistryReads.Unavailable, "components did not read");
+        _views.Refuse(ViewWorldData.TemplateView, bad.Id, "components[].$kind", RegistryReads.Unavailable, "components did not read");
+        var templates = new ViewWorldData(_bytes).Templates([good.Guid, bad.Guid]);
+        Assert.True(templates[good.Guid]!.IsMapLocation);
+        Assert.Null(templates[good.Guid]!.MapLocationUnread);
+        Assert.False(templates[bad.Guid]!.IsMapLocation);
+        Assert.NotNull(templates[bad.Guid]!.MapLocationUnread);
+        Assert.Equal(bad.Name, templates[bad.Guid]!.Name);  // unrelated fields keep reading
+        var global = new[]
+        {
+            new ScenePlacement(0, 0, good.Guid, new WorldPosition(0, 0, 0), [new TriggerOp(TriggerOp.Range, 0x100, 0, 1)], null, 0),
+            new ScenePlacement(0, 1, bad.Guid, new WorldPosition(1, 0, 0), [new TriggerOp(TriggerOp.Range, 0x101, 0, 1)], null, 0),
+        };
+        Assert.Null(WorldCatalogBuilder.Discoveries(global, g => templates[g], out _));
     }
 
     // fix-views-perf: INT3b's lab read the bosses in 31.6 s on the views route (0.33 s on the byte reader), one kiln.registry.view

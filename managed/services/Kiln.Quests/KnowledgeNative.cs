@@ -248,7 +248,8 @@ internal static unsafe class KnowledgeNative
         public fixed byte Reason[160];
         public ulong QuestExperienceWithheld;  // kf-quest-xp: present when Size >= 224
         public byte GuardReady;                // kf-api-fixes (0.2.0-dev.32.14): present when Size >= 232
-        public fixed byte ReservedEnd[7];
+        public byte WithheldEvents;            // kindred-api (0.2.0-dev.32.17): was reserved, 0 from an older native
+        public fixed byte ReservedEnd[6];
     }
 
     /// <summary>The size of <see cref="ShareStatus"/> from kf-quest-xp (0.2.0-dev.32.13) up to <see cref="ShareStatus.QuestExperienceWithheld"/>.</summary>
