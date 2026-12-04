@@ -2682,7 +2682,8 @@
         "was": "Fidata prima: {fingerprint}",
         "trust": "Fidati di questa chiave",
         "trusted": "Chiave fidata",
-        "again": "Premi di nuovo il pulsante per connetterti con essa."
+        "again": "Premi di nuovo il pulsante per connetterti con essa.",
+        "failed": "La chiave non è stata salvata"
       },
       "plan": {
         "op": {
@@ -2719,6 +2720,8 @@
       },
       "failed": "Impossibile raggiungere il server",
       "writeFailed": "La modifica non è stata scritta",
+      "readFailed": "Non è stato possibile leggere i file del server",
+      "planFailed": "Non è stato possibile pianificare la modifica",
       "refresh": "Rileggi",
       "edit": "Connessione",
       "hostTitle": "Il tuo host fa girare questo server",

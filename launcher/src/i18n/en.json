@@ -3649,7 +3649,8 @@
         "was": "Trusted before: {fingerprint}",
         "trust": "Trust this key",
         "trusted": "Key trusted",
-        "again": "Press the button again to connect with it."
+        "again": "Press the button again to connect with it.",
+        "failed": "The key was not saved"
       },
       "plan": {
         "op": {
@@ -3686,6 +3687,8 @@
       },
       "failed": "Could not reach the server",
       "writeFailed": "The change was not written",
+      "readFailed": "The server's files could not be read",
+      "planFailed": "The change could not be planned",
       "refresh": "Read again",
       "edit": "Connection",
       "hostTitle": "Your host runs this server",

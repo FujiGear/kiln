@@ -3,15 +3,21 @@
 //! - **Where it writes** ([`may_write`]): only inside `kiln/` and `mods/` of the game folder, plus the game folder's own
 //!   `dinput8.dll` while the Kiln install runs ([`Session::allow_proxy`]).
 //! - **What it deletes** ([`may_delete`]): only what the launcher first renamed to (or created under) a `.kiln-` name
-//!   in those folders, and a mod's `.disabled` switch. A live file or folder is never deleted by its own name.
+//!   in those folders, and a mod's `.disabled` switch. A live file or folder is never deleted by its own name, with one
+//!   exception ([`Session::remove_stored`], 32.18): putting back a change on a host that refuses the `.kiln-rm-` name,
+//!   what that change uploaded under its own name (the journal's `Stored` step) inside `kiln/` and `mods/`, below their
+//!   top folders. Never in the game folder itself: its `dinput8.dll` is only ever written, with the old copy's bytes.
 //! - **Transfers**: an upload or download that breaks off is resumed where it stopped after a reconnect, at most
 //!   [`ATTEMPTS`] tries with growing pauses; a failed login is not tried again (a host may lock the account). The size
 //!   is checked after every transfer. One connection at a time, and an optional bandwidth cap.
 //! - **Hosts that limit connections** (G-Portal, 32.18: one passive port, data connections that time out after a few
-//!   hundred quick files): a transfer that fails for the network is tried up to [`PATIENT_ATTEMPTS`] times with longer
-//!   pauses (so is any operation once the host limited the session), and the FTP client leaves a gap between data
-//!   connections from the first one that failed ([`Transport::pace`]), doubled at each further failure up to
-//!   [`PACE_MAX`]. The caller keeps the gap for the server's next connection ([`super::quirks`]).
+//!   hundred quick files): once a data connection of the session went through ([`Transport::data_worked`]), a transfer
+//!   that fails for the network is tried up to [`PATIENT_ATTEMPTS`] times with longer pauses (so is any operation once
+//!   the host limited the session, or from the start when it limited the server's last one), and the FTP client leaves
+//!   a gap between data connections from the first one that failed ([`Transport::pace`]), doubled at each further
+//!   failure up to [`PACE_MAX`]. The caller keeps the gap for the server's next connection ([`super::quirks`]). A host
+//!   whose very first data connection never goes through (passive ports blocked: a setup problem, not a limit) gets the
+//!   ordinary [`ATTEMPTS`] and its error in about 50 s, not 3 minutes.
 
 use super::path::RPath;
 use crate::{Error, ErrorCode, Result};
@@ -78,6 +84,11 @@ pub trait Transport: Send {
     }
     /// Starts with this gap (the server's last session's, see [`super::quirks`]).
     fn set_pace(&mut self, _pace: Duration) {}
+    /// Whether a data connection of this session went through (FTP: opened, and its command accepted), in this
+    /// connection or an earlier one. Protocols without separate data connections: always.
+    fn data_worked(&self) -> bool {
+        true
+    }
 }
 
 /// The gap after a data connection failed when the gap was `pace`: [`PACE_MIN`], then doubled, at most [`PACE_MAX`].
@@ -87,7 +98,8 @@ pub fn slower(pace: Duration) -> Duration {
 
 /// How many times an operation is tried when the connection fails.
 pub const ATTEMPTS: u32 = 3;
-/// How many times a transfer is tried when the connection fails (and any operation once the host limited the session).
+/// How many times a transfer is tried when the connection fails, once a data connection of the session went through
+/// (and any operation once the host limited the session).
 pub const PATIENT_ATTEMPTS: u32 = 6;
 /// The gap between data connections after the first one that failed, doubled at each further failure up to [`PACE_MAX`].
 pub const PACE_MIN: Duration = Duration::from_millis(500);
@@ -125,6 +137,13 @@ pub fn may_delete(p: &RPath) -> bool {
     p.depth() >= 2 && top_is_ours(p) && (p.name() == ".disabled" || p.segments().skip(1).any(is_temp_name))
 }
 
+/// May the put-back delete `p`, which the change it puts back uploaded under its own name ([`Session::remove_stored`])?
+/// Only inside `kiln/` and `mods/` below their top folders (where [`may_delete`] applies): never the game folder's own
+/// files, never the two folders themselves.
+pub fn may_delete_stored(p: &RPath) -> bool {
+    p.depth() >= 2 && top_is_ours(p)
+}
+
 fn refused(what: &str, p: &RPath) -> Error {
     Error::new(ErrorCode::Refused, format!("{what} {p} refused: on a rented server the launcher writes only inside kiln/ and mods/"))
 }
@@ -159,6 +178,8 @@ pub struct Session {
     patient: Vec<Duration>,
     pub meter: Meter,
     made: std::collections::BTreeSet<String>,
+    /// Started with the gap of a server whose last session the host limited ([`Self::set_pace`]): patient from the start.
+    remembered: bool,
 }
 
 impl Session {
@@ -171,6 +192,7 @@ impl Session {
             patient: [2, 5, 10, 20, 40].map(Duration::from_secs).to_vec(),
             meter: Meter::default(),
             made: Default::default(),
+            remembered: false,
         }
     }
 
@@ -196,9 +218,16 @@ impl Session {
         self.t.pace()
     }
 
-    /// Starts with the gap the server's last session ended with.
+    /// Starts with the gap the server's last session ended with (a host that limited it: the session is patient from
+    /// the start).
     pub fn set_pace(&mut self, pace: Duration) {
         self.t.set_pace(pace.min(PACE_MAX));
+        self.remembered = !pace.is_zero();
+    }
+
+    /// Whether a data connection of this session went through ([`Transport::data_worked`]).
+    pub fn data_worked(&self) -> bool {
+        self.t.data_worked()
     }
 
     /// The Kiln install may write the game folder's dinput8.dll while this is on.
@@ -260,9 +289,13 @@ impl Session {
         }
     }
 
-    /// Transfers are patient; so is everything else once the host limited this session.
+    /// Transfers are patient once a data connection of the session went through, and so is everything else once the
+    /// host then limited it; all of it from the start when the host limited the server's last session. A host whose
+    /// very first data connection never goes through has its passive ports blocked (a setup problem, no limit to wait
+    /// out): the ordinary tries.
     fn attempts(&self, op: Op) -> u32 {
-        if op == Op::Data || !self.t.pace().is_zero() { PATIENT_ATTEMPTS } else { ATTEMPTS }
+        let worked = self.t.data_worked();
+        if self.remembered || (worked && (op == Op::Data || !self.t.pace().is_zero())) { PATIENT_ATTEMPTS } else { ATTEMPTS }
     }
 
     pub fn list(&mut self, dir: &RPath) -> Result<Option<Vec<Entry>>> {
@@ -328,6 +361,17 @@ impl Session {
     /// Uploads `from` to `p` (a new file at a `.kiln-` name, or one the plan creates), resumed where the server's copy
     /// stopped after a broken connection, its size checked against the local file at the end.
     pub fn upload(&mut self, from: &Path, p: &RPath) -> Result<u64> {
+        self.send(from, p, true)
+    }
+
+    /// Writes `from` over the file at `p`, whole at every try (what is there is not the start of this file: a resume
+    /// would keep its bytes), its size checked at the end. Putting a change back: an old copy over the change's own
+    /// upload, which the host would not let the launcher move aside.
+    pub(crate) fn overwrite(&mut self, from: &Path, p: &RPath) -> Result<u64> {
+        self.send(from, p, false)
+    }
+
+    fn send(&mut self, from: &Path, p: &RPath, resume: bool) -> Result<u64> {
         if !may_write(p, self.proxy) {
             return Err(refused("writing", p));
         }
@@ -337,7 +381,7 @@ impl Session {
         let meter = self.meter.clone();
         self.retry_data(|t, attempt| {
             // after a broken transfer, go on from what the server has (when it is not more than this file)
-            let have = if attempt == 0 { 0 } else { t.stat(p)?.filter(|e| e.kind == Kind::File && e.size <= size).map(|e| e.size).unwrap_or(0) };
+            let have = if attempt == 0 || !resume { 0 } else { t.stat(p)?.filter(|e| e.kind == Kind::File && e.size <= size).map(|e| e.size).unwrap_or(0) };
             f.seek(SeekFrom::Start(have))?;
             let r = t.put(p, have, &mut Throttled { inner: &mut f, limit, start: Instant::now(), moved: 0, meter: &meter });
             match r {
@@ -426,33 +470,51 @@ impl Session {
     }
 
     pub fn remove_file(&mut self, p: &RPath) -> Result<()> {
-        if !may_delete(p) {
-            return Err(Error::new(ErrorCode::Refused, format!("deleting {p} refused: the launcher deletes only what it parked under a .kiln- name")));
+        self.remove_file_as(p, false)
+    }
+
+    /// Deletes a parked or staged tree (a `.kiln-` name), files first. Links in it are removed, never followed.
+    pub fn remove_tree(&mut self, p: &RPath) -> Result<()> {
+        self.remove_tree_as(p, false)
+    }
+
+    /// Deletes, under its own name, a file or folder the change being put back uploaded under that name, when the host
+    /// refused to move it to its `.kiln-rm-` name first (32.18; [`super::push`]'s `Stored` step is the one caller: the
+    /// journal says the launcher put it there, where nothing was). Only where [`may_delete_stored`] allows.
+    pub(crate) fn remove_stored(&mut self, p: &RPath) -> Result<()> {
+        self.remove_tree_as(p, true)
+    }
+
+    fn deletable(p: &RPath, stored: bool) -> Result<()> {
+        if may_delete(p) || (stored && may_delete_stored(p)) {
+            return Ok(());
         }
+        Err(Error::new(ErrorCode::Refused, format!("deleting {p} refused: the launcher deletes only what it parked under a .kiln- name")))
+    }
+
+    fn remove_file_as(&mut self, p: &RPath, stored: bool) -> Result<()> {
+        Self::deletable(p, stored)?;
         self.retry(|t, attempt| match t.remove_file(p) {
             Err(e) if attempt > 0 && e.code == ErrorCode::NotFound => Ok(()),
             r => r,
         })
     }
 
-    /// Deletes a parked or staged tree (a `.kiln-` name), files first. Links in it are removed, never followed.
-    pub fn remove_tree(&mut self, p: &RPath) -> Result<()> {
-        if !may_delete(p) {
-            return Err(Error::new(ErrorCode::Refused, format!("deleting {p} refused: the launcher deletes only what it parked under a .kiln- name")));
-        }
+    fn remove_tree_as(&mut self, p: &RPath, stored: bool) -> Result<()> {
+        Self::deletable(p, stored)?;
         match self.stat(p)? {
             None => Ok(()),
             Some(e) if e.kind == Kind::Dir => {
                 for c in self.list(p)?.unwrap_or_default() {
                     let cp = p.child(&c.name)?;
-                    if c.kind == Kind::Dir { self.remove_tree(&cp)? } else { self.remove_file(&cp)? }
+                    if c.kind == Kind::Dir { self.remove_tree_as(&cp, stored)? } else { self.remove_file_as(&cp, stored)? }
                 }
                 if !self.lists_dotfiles() {
                     // a host that hides dot names in listings: the names the launcher's trees may hold
                     for n in [".disabled", ".kiln-source.json"] {
                         let cp = p.join(n)?;
                         if self.stat(&cp)?.is_some_and(|e| e.kind == Kind::File) {
-                            self.remove_file(&cp)?;
+                            self.remove_file_as(&cp, stored)?;
                         }
                     }
                 }
@@ -461,7 +523,7 @@ impl Session {
                     r => r,
                 })
             }
-            Some(_) => self.remove_file(p),
+            Some(_) => self.remove_file_as(p, stored),
         }
     }
 }
@@ -563,6 +625,14 @@ mod tests {
         for no in ["kiln/mods/x", "kiln/mods/x/x.dll", "kiln", "mods", "kiln/kiln-old-x","dinput8.dll", ".kiln-rm-x", "savegame/.kiln-rm-x",
                    "kiln/state/server-library.json", "mods/x/.disabledx", "kiln/mods/x/.kiln-source.json", "kiln/mods/.kiln-x"] {
             assert!(!may_delete(&p(no)), "{no}");
+        }
+        // what a put-back may delete under its own name (the change uploaded it there): inside kiln/ and mods/ only,
+        // never the game folder's own files or the two folders
+        for ok in ["kiln/kiln-core.dll", "kiln/.install.json", "kiln/mods/night-owl", "mods/Sprint", "kiln/dotnet/shared/x.dll"] {
+            assert!(may_delete_stored(&p(ok)), "{ok}");
+        }
+        for no in ["dinput8.dll", "DINPUT8.DLL", "kiln", "mods", "", "enshrouded_server.json", "savegame/x", "logs/a", "kilnx/a"] {
+            assert!(!may_delete_stored(&p(no)), "{no}");
         }
     }
 }

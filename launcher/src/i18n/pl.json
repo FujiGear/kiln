@@ -2772,7 +2772,8 @@
         "was": "Wcześniej zaufany: {fingerprint}",
         "trust": "Zaufaj temu kluczowi",
         "trusted": "Klucz zaufany",
-        "again": "Naciśnij przycisk ponownie, aby się z nim połączyć."
+        "again": "Naciśnij przycisk ponownie, aby się z nim połączyć.",
+        "failed": "Klucz nie został zapisany"
       },
       "plan": {
         "op": {
@@ -2809,6 +2810,8 @@
       },
       "failed": "Nie udało się dotrzeć do serwera",
       "writeFailed": "Zmiana nie została zapisana",
+      "readFailed": "Nie udało się odczytać plików serwera",
+      "planFailed": "Nie udało się zaplanować zmiany",
       "refresh": "Odczytaj ponownie",
       "edit": "Połączenie",
       "hostTitle": "Ten serwer prowadzi twój hosting",
