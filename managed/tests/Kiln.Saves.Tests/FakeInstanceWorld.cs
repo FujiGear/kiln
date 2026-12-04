@@ -104,10 +104,26 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
     {
         Require();
         ReadHolderCalls++;
+        if (Unreadable.Contains(holder.Value)) throw new KilnUnavailableException(OffCapability, "this holder cannot be read in the test");
         // a leaving player's inventory reads as long as its entity exists
         initialized = Holders.TryGetValue(holder.Value, out var h) && h.Initialized;
         return initialized ? Items.Values.Where(i => i.Holder == holder).OrderBy(i => i.Slot).Select(Info).ToList() : [];
     }
+
+    public bool HasInventory(EntityId holder)
+    {
+        Require();
+        if (Unreadable.Contains(holder.Value)) throw new KilnUnavailableException(OffCapability, "this holder cannot be read in the test");
+        return Holders.ContainsKey(holder.Value);
+    }
+
+    /// <summary>Holders whose inventory read cannot answer (a save that cannot read a player's inventory).</summary>
+    public readonly HashSet<uint> Unreadable = [];
+
+    /// <summary>Players kiln.players still lists in game although their entity is gone: its list is the last step's, and a
+    /// hosted world paused at its pause menu does not step between the leave save and the shutdown save (PepegaJedi's
+    /// kiln.prev.log, 2026-12-04: both saves at step 149740, "players: left" only after the world stopped).</summary>
+    public readonly Dictionary<uint, HolderIdentity> StaleInGame = new();
 
     public IDisposable Follow(ItemInstanceRef item)
     {
@@ -120,6 +136,8 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
     {
         HolderCalls++;
         if (SpawnOff) throw new KilnUnavailableException("kiln.spawn", "holder identity unavailable in the test");
+        // a player's identity comes from kiln.players' list (CharacterStore.KeyOf): a stale entry still answers
+        if (!Holders.ContainsKey(holder.Value) && StaleInGame.TryGetValue(holder.Value, out var stale)) return stale;
         return !Holders.TryGetValue(holder.Value, out var h) ? HolderIdentity.None
             : h.Identity.Kind == HolderKind.Player && !h.InGame && ForgetLeavingCharacter ? HolderIdentity.OfPlayer(default, h.Identity.Name)
             : h.Identity;
@@ -134,7 +152,9 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
     }
 
     public IReadOnlyList<(EntityId Entity, CharacterKey Character, ulong Visit)> PlayersInGame() =>
-        Holders.Values.Where(h => h.Identity.Kind == HolderKind.Player && h.InGame).Select(h => (h.Entity, h.Identity.Character, h.Identity.Visit)).ToList();
+        Holders.Values.Where(h => h.Identity.Kind == HolderKind.Player && h.InGame).Select(h => (h.Entity, h.Identity.Character, h.Identity.Visit))
+            .Concat(StaleInGame.Where(kv => !Holders.ContainsKey(kv.Key)).Select(kv => (new EntityId(kv.Key), kv.Value.Character, kv.Value.Visit)))
+            .ToList();
 
     private sealed class Handle(FakeInstanceWorld w, ItemInstanceRef item) : IDisposable
     {
@@ -204,6 +224,23 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
             i.Holder = EntityId.None;
             i.Slot = -1;
         }
+    }
+
+    /// <summary><see cref="DestroyPlayerEntity"/> before kiln.players' next scan: its list still shows the player in game
+    /// (<see cref="StaleInGame"/>) until the test clears it.</summary>
+    public void DestroyPlayerEntityListed(EntityId player)
+    {
+        StaleInGame[player.Value] = Holders[player.Value].Identity;
+        DestroyPlayerEntity(player);
+    }
+
+    /// <summary>An entity with an inventory and no persistent identity: a bag item's own inventory, which holds the bag's
+    /// pages once the player entity that wore it is gone.</summary>
+    public EntityId Bag()
+    {
+        var e = new EntityId(_nextId++);
+        Holders[e.Value] = new FakeHolder { Entity = e, Identity = HolderIdentity.None };
+        return e;
     }
 
     /// <summary>The next step: the item entities left by a holder's teardown go (Gone, from a place nowhere).</summary>

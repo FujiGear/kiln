@@ -24,9 +24,13 @@ internal sealed record Witness(IReadOnlyList<WitnessEntry> Entries, bool Settled
 /// was gone from a player's inventory at the save: destroyed, or the player leaving, not known yet).</param>
 /// <param name="Alt">A player's record: its slot (-1: not in the inventory then) at every other state the client may bring
 /// back as its character file (the join of that visit and the saves after it). A client brings back the file of the last
-/// save it received, which need not be the last save Kiln read.</param>
+/// save it received, which need not be the last save Kiln read. A state with no witness is one whose list a save could not
+/// read: its slot when the save read the item there, -2 when it did not.</param>
+/// <param name="Retry">Set aside by Kiln before 0.2.0-dev.32.18 only because a state had not been read
+/// (<see cref="InstanceMatcher.LegacyUnreadReason"/>), which a leave's teardown made at every quit of a hosted world: checked
+/// once more by rule 2 (<see cref="InstanceMatcher.Match"/>).</param>
 internal readonly record struct MatchRecord(int Slot, StableFingerprint Stable, uint Seen, bool Aside = false, bool OnlyTrusted = false,
-    IReadOnlyList<(uint Seen, int Slot)>? Alt = null)
+    IReadOnlyList<(uint Seen, int Slot)>? Alt = null, bool Retry = false)
 {
     /// <summary>Every observation: the main one (when it has one) and the alternates.</summary>
     public IEnumerable<(uint Seen, int Slot)> Observations => (Seen != 0 ? [(Seen, Slot)] : Array.Empty<(uint, int)>()).Concat(Alt ?? []);
@@ -252,6 +256,22 @@ internal static class InstanceMatcher
     /// may round by one unit).</summary>
     internal const double RatioTolerance = 0.002;
 
+    /// <summary>The reason Kiln before 0.2.0-dev.32.18 gave a record it set aside because one of its states had not been
+    /// read. Saved with the record ("why"); a record with exactly this reason is checked once more (<see cref="MatchRecord.Retry"/>).</summary>
+    internal const string LegacyUnreadReason = "one of the states the character may come back as was not read (a save that could not read the inventory)";
+
+    internal const string NoListReason = "it was saved without the holder's list of items, so whether a look-alike stood beside it is not known";
+
+    internal const string UnreadReason = "a save could read neither the inventory nor this item in it, so the character may have come back " +
+                                         "with a file Kiln never saw: which item is this one is not known";
+
+    internal const string UnreadGoneReason = "it was gone from the player's inventory at the save, and a save could not read the inventory, so " +
+                                             "the inventory can never be shown unchanged";
+
+    /// <summary>The start of the reason a <see cref="MatchRecord.Retry"/> record keeps when this check does not bring it
+    /// back (it is not checked again).</summary>
+    internal const string RetriedPrefix = "set aside by an earlier Kiln because a save could not read the inventory; checked again: ";
+
     /// <summary>Whether the holder's list now equals a witness: the same slots, each with the same item id and full
     /// fingerprint (stable part equal, durability and fuel ratios within <see cref="RatioTolerance"/>).</summary>
     public static bool SameAsWitness(IReadOnlyList<WitnessEntry> witness, IReadOnlyList<MatchItem> items)
@@ -325,7 +345,8 @@ internal static class InstanceMatcher
     internal static IEnumerable<(uint Seen, int Slot)> PossibleFiles(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses,
         IReadOnlyList<MatchItem> items, bool asMade, bool world)
     {
-        var all = r.Observations.ToList();
+        // a state whose list was not read has nothing to doubt with: the save read the item in it (else no rule 2 at all)
+        var all = r.Observations.Where(o => witnesses.ContainsKey(o.Seen)).ToList();
         if (world || !asMade) return all;
         var possible = all.Where(o => !witnesses[o.Seen].Settled || SameAsWitness(witnesses[o.Seen].Entries, items)).ToList();
         return possible.Count > 0 ? possible : all;
@@ -354,20 +375,50 @@ internal static class InstanceMatcher
         // What a record would take, before conflicts are looked at: record -> (item, kind, reason).
         var proposal = new Dictionary<int, (int item, MatchKind kind, string reason)>();
         var untrusted = new List<int>();
+        var unread = new HashSet<int>();  // rule 2 only: a state's list was not read, but the item was read in it
+        var retry = new List<int>();
         for (var r = 0; r < records.Count; r++)
         {
             var rec = records[r];
-            if (rec.Aside)
+            if (rec.Aside && !rec.Retry)
             {
                 outcome[r] = new MatchOutcome(r, MatchKind.AlreadyAside, -1, "set aside in an earlier session; it is never attached automatically");
                 continue;
             }
-            // No witness: nobody knows whether a look-alike stood beside it at the save, nor whether the holder is as saved.
-            if (!rec.Observations.Any() || rec.Observations.Any(o => !witnesses.ContainsKey(o.Seen)))
+            // No witness of its own observation: nobody knows whether a look-alike stood beside it at the save, nor whether
+            // the holder is as saved.
+            if (!rec.Observations.Any() || (rec.Seen != 0 && !witnesses.ContainsKey(rec.Seen)))
             {
-                outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, rec.Seen == 0 || !witnesses.ContainsKey(rec.Seen)
-                    ? "it was saved without the holder's list of items, so whether a look-alike stood beside it is not known"
-                    : "one of the states the character may come back as was not read (a save that could not read the inventory)");
+                outcome[r] = rec.Retry
+                    ? new MatchOutcome(r, MatchKind.AlreadyAside, -1, RetriedPrefix + NoListReason)
+                    : new MatchOutcome(r, MatchKind.SetAside, -1, NoListReason);
+                continue;
+            }
+            // A state whose list was not read (a save that could not read the inventory) may be the file the client came
+            // back with. Where that save read the item in the inventory, the file holds it: if the character came back with
+            // it, the item is there, so the one item of its kind is it (rule 2), never "the item in its slot" (rule 1). Where
+            // it did not, a look-alike may stand in its place: not certain.
+            var unlisted = rec.Observations.Where(o => !witnesses.ContainsKey(o.Seen)).ToList();
+            if (rec.Retry)
+            {
+                // Before 0.2.0-dev.32.18 a leave's teardown left such a state at every quit of a hosted world (a save after
+                // the player entity was gone, which sends nothing), with the item not read in it (-2).
+                if (rec.OnlyTrusted || unlisted.Any(o => o.Slot == -1))
+                    outcome[r] = new MatchOutcome(r, MatchKind.AlreadyAside, -1,
+                        RetriedPrefix + (rec.OnlyTrusted ? "it was gone from the player's inventory at the save" : NoListReason));
+                else
+                    retry.Add(r);
+                continue;
+            }
+            if (unlisted.Count > 0)
+            {
+                if (rec.OnlyTrusted || unlisted.Any(o => o.Slot < 0))
+                {
+                    outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, rec.OnlyTrusted ? UnreadGoneReason : UnreadReason);
+                    continue;
+                }
+                unread.Add(r);
+                untrusted.Add(r);
                 continue;
             }
             var v = Vouched(rec, witnesses, items, trustedGeneration, world);
@@ -402,8 +453,9 @@ internal static class InstanceMatcher
         }
 
         // Rule 2: the one item of the holder with this item id and stable fingerprint, wanted by exactly one record.
-        // Every active record counts as wanting it (trusted ones too): a twin on either side is never resolved.
-        var active = Enumerable.Range(0, records.Count).Where(r => !records[r].Aside).ToArray();
+        // Every active record counts as wanting it (trusted ones too, and those checked again): a twin on either side is
+        // never resolved.
+        var active = Enumerable.Range(0, records.Count).Where(r => !records[r].Aside || records[r].Retry).ToArray();
         foreach (var group in untrusted.GroupBy(r => records[r].Stable))
         {
             var fp = group.Key;
@@ -431,26 +483,63 @@ internal static class InstanceMatcher
                         : $"at a saved state without this item the holder had a look-alike {fp}; the one now may be that one");
                     continue;
                 }
+                var cause = unread.Contains(r)
+                    ? "the list of a saved state was not read (the item was read in it), so not by its slot"
+                    : "the holder changed";
                 proposal[r] = items[it].Slot == records[r].Slot
-                    ? (it, MatchKind.AttachExact, $"the holder changed; the one item {fp} is still in its slot {records[r].Slot}")
-                    : (it, MatchKind.AttachMoved, $"the holder changed; the one item {fp} moved from slot {records[r].Slot} to {items[it].Slot}");
+                    ? (it, MatchKind.AttachExact, $"{cause}; the one item {fp} is still in its slot {records[r].Slot}")
+                    : (it, MatchKind.AttachMoved, $"{cause}; the one item {fp} moved from slot {records[r].Slot} to {items[it].Slot}");
                 continue;
             }
             var why = $"{candidates.Length} item{(candidates.Length == 1 ? "" : "s")} and {wanting} record{(wanting == 1 ? "" : "s")} {fp} in a holder that changed since the save";
             foreach (var r in group) outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, why);
         }
 
-        // Rule 3: several records for one item: every one of them is set aside.
+        // A record set aside before 0.2.0-dev.32.18 only for a state that was not read: rule 2 once more, with every other
+        // record of the holder (set aside or not) counting as wanting its item, and every state Kiln read counting for the
+        // look-alike doubt (the state not read may be the file, so none is ruled out). Otherwise it stays aside, unannounced.
+        foreach (var r in retry)
+        {
+            var fp = records[r].Stable;
+            var candidates = Enumerable.Range(0, items.Count).Where(i => items[i].Fields.Stable == fp).ToArray();
+            var wanting = records.Count(x => x.Stable == fp);
+            if (candidates.Length != 1 || wanting != 1)
+            {
+                outcome[r] = new MatchOutcome(r, MatchKind.AlreadyAside, -1, RetriedPrefix +
+                    $"{candidates.Length} item{(candidates.Length == 1 ? "" : "s")} and {wanting} record{(wanting == 1 ? "" : "s")} {fp} in the holder");
+                continue;
+            }
+            var doubt = records[r].Observations.Where(o => witnesses.ContainsKey(o.Seen))
+                .Select(o => (o.Slot, Twins: witnesses[o.Seen].Entries.Count(e => e.Fields.Stable == fp)))
+                .FirstOrDefault(o => o.Slot >= 0 ? o.Twins > 1 : o.Twins > 0);
+            if (doubt.Twins > 0)
+            {
+                outcome[r] = new MatchOutcome(r, MatchKind.AlreadyAside, -1, RetriedPrefix + (doubt.Slot >= 0
+                    ? $"at a save the holder had {doubt.Twins} items {fp}"
+                    : $"at a saved state without this item the holder had a look-alike {fp}"));
+                continue;
+            }
+            var it = candidates[0];
+            const string cause = "set aside by an earlier Kiln only because a save could not read the inventory";
+            proposal[r] = items[it].Slot == records[r].Slot
+                ? (it, MatchKind.AttachExact, $"{cause}; the one item {fp} is in its slot {records[r].Slot}")
+                : (it, MatchKind.AttachMoved, $"{cause}; the one item {fp} moved from slot {records[r].Slot} to {items[it].Slot}");
+        }
+
+        // Rule 3: several records for one item: every one of them is set aside (one checked again stays aside).
+        MatchOutcome NotCertain(int r, string why) => records[r].Retry
+            ? new MatchOutcome(r, MatchKind.AlreadyAside, -1, RetriedPrefix + why)
+            : new MatchOutcome(r, MatchKind.SetAside, -1, why);
         foreach (var crowd in proposal.GroupBy(p => p.Value.item).Where(g => g.Count() > 1).ToArray())
             foreach (var (r, _) in crowd)
             {
                 proposal.Remove(r);
-                outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, $"{crowd.Count()} records want the item in slot {items[crowd.Key].Slot}");
+                outcome[r] = NotCertain(r, $"{crowd.Count()} records want the item in slot {items[crowd.Key].Slot}");
             }
 
         foreach (var (r, (it, kind, reason)) in proposal)
             outcome[r] = items[it].HasLiveData
-                ? new MatchOutcome(r, MatchKind.SetAside, -1, $"the item in slot {items[it].Slot} already carries data of this session")
+                ? NotCertain(r, $"the item in slot {items[it].Slot} already carries data of this session")
                 : new MatchOutcome(r, kind, it, reason);
 
         return outcome.Select(o => o!.Value).ToArray();
