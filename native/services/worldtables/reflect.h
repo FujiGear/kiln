@@ -22,6 +22,12 @@ bool read_pool_layout(const uint8_t* image_base, size_t image_size, const std::s
                       Layouts* L, uint32_t* item_pool, std::string* why);
 // The preview model's layout (keen::VoxelModelResource). false: shapes get no preview on this build; the rest is unaffected.
 bool read_model_layout(const uint8_t* image_base, size_t image_size, ModelLayout* M, std::string* why);
+// Where an ItemInfo names its preview model (equipment.voxelObject: a building shape's; equipment.terrainVoxelObject: a terrain shape's),
+// for scaled game shapes (merge.h GameShape). false: scaled shapes draw their preview from their cells on this build; the rest is unaffected.
+struct ItemModelRefs {
+    uint32_t voxel_object = 0, terrain_voxel_object = 0;
+};
+bool read_item_model_refs(const uint8_t* image_base, size_t image_size, ItemModelRefs* out, std::string* why);
 // Where the game's table of crafting props is (merge.h CraftingPropLayout). false: crafting props are left out on this build; the rest is unaffected.
 bool read_crafting_prop_layout(const uint8_t* image_base, size_t image_size, CraftingPropLayout* C, std::string* why);
 // Where the per-id terrain tables are (terrain.h). false: terrain materials get no particle class or look on this build; the rest is unaffected.

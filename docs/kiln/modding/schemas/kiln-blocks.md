@@ -66,6 +66,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `resourcePatches` | object |  | Changes to the game's own resources, made before the game reads them: fields, a template's components, a list's length (a mod with "boot": true; docs/kiln/modding/resource-patches.md). Not blocks: kiln.content applies them. |
 | `routines` | object |  | Day plans for villagers: windows of the game day, each with one of the game's own villager tasks, and a fallback. Bound to a villager by code (Routines.Assign) or by an NPC block's routine. Server; asks nothing of players' games. |
 | `rules` | object |  | Rules, for behaviours to name. |
+| `scaledShapes` | object |  | The game's own shapes at 2, 3 or 4 times their size, each a hammer entry of its own: a table each game merges at its start, so needs "clients": "mod". |
 | `screenEffects` | object |  | Full-screen effects: colour grading, a tint, a vignette, fades and flashes. Drawn by each Kiln client; players' games need nothing for them. |
 | `seats` | object |  | Seats: the game's sitting, comfort of the chair category. |
 | `sounds` | object |  | Sounds of the mod's own: clips and how they play. kiln cook writes their steps into assets/cook.json (tools/soundcook blocks) and cooks them. An effect, a station or code plays one by its name. Players need the mod (clients "mod"). |
@@ -1676,6 +1677,20 @@ On a trigger, every so often, when its conditions hold, do something.
 | `name` | string |  |  |
 | `on` | `"onUpdate"` \| `"onEnter"` \| `"onExit"` \| `"onStartAttack"` \| `"onEndAttack"` \| `"onEnterState"` \| `"onExitState"` \| `"OnUpdate"` \| `"OnEnter"` \| `"OnExit"` \| `"OnStartAttack"` \| `"OnEndAttack"` \| `"OnEnterState"` \| `"OnExitState"` |  |  |
 | `when` | array of [condition](#condition) |  |  |
+
+## scaledShape
+
+One of the game's building or terrain shapes at 2, 3 or 4 times its size each way, as a hammer entry of its own, taking the materials the game's shape takes. Its box stays within 32 cells a side and 4,096 cells.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `description` | string |  |  |
+| `name` | string |  | The name in the build menu. Omitted: the game shape's name and the scale (Wall ×2). min length 1 |
+| `of` | string | yes | The game shape's Kiln id: game: and its debug name in lower case (WorldTables.GameShapes lists them), e.g. game:blueprint_voxel_block_wall_straight_4m. Pattern `^game:[a-z0-9_.-]+(~[0-9a-f]{8,32})?$`. |
+| `recipe` | [recipe](#recipe) |  |  |
+| `scale` | integer | yes | How many times bigger each way. min 2 max 4 |
+| `tweak` | [tweak](#tweak) |  |  |
+| `was` | [name](#name) |  |  |
 
 ## screenColor
 

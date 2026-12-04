@@ -26,6 +26,7 @@ internal static partial class Compiler
         SeatBlock s => DefineFurniture(ctx, low, name, s, SeatStarter, "a seat"),
         InteractBlock i => Part(ctx, low, name, i, (x, b) => CheckInteract(x, b, "")),
         BlueprintBlock b => DefineBlueprint(ctx, low, name, b),
+        ScaledShapeBlock s => DefineScaledShape(ctx, low, name, s),
         HairBlock h => DefineBodyLook(ctx, low, name, h.Name, h.Description, h.Look, h.Was, h, BodyLook.Hair),
         BeardBlock b => DefineBodyLook(ctx, low, name, b.Name, b.Description, b.Look, b.Was, b, BodyLook.Beard),
         _ => null,

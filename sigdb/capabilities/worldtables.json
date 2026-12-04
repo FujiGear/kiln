@@ -190,6 +190,150 @@
         "managed/services/Kiln.Blocks/Blocks.cs:79"
       ],
       "confidence": "checked"
+    },
+    "worldtables.scaled_shapes": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.worldtables",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.worldtables"
+        ],
+        "layouts": [
+          "keen::ItemInfo.equipment",
+          "keen::EquipmentSetup.voxelObject",
+          "keen::EquipmentSetup.terrainVoxelObject",
+          "keen::ItemInfo.debugName",
+          "keen::ItemInfo.objectId"
+        ]
+      },
+      "writes": [
+        {
+          "what": "adds a game shape k times bigger (2..4) to the served blueprint-items table under its clone's item id (each cell k x k x k), and serves the game shape's VoxelModelResource with its size and cells k times under the clone's GUID",
+          "layouts": [
+            "keen::VoxelBlueprintItemRegistryResource.blueprintItems",
+            "keen::VoxelBlueprintItem@size",
+            "keen::VoxelBlueprintItem.itemId",
+            "keen::VoxelBlueprintItem.data",
+            "keen::VoxelBlueprintItem.size",
+            "keen::VoxelBlueprintItem.isDataCompressed",
+            "keen::VoxelModelResource@size",
+            "keen::VoxelModelResource.size",
+            "keen::VoxelModelResource.data",
+            "keen::VoxelModelResource.isTerrain"
+          ],
+          "at": "native/services/worldtables/merge.cpp:1953"
+        }
+      ],
+      "api": [
+        "Blocks.Define(ScaledShapeBlock)",
+        "WorldTables.ScaledShapesAvailable",
+        "WorldTables.GameShapes"
+      ],
+      "evidence": [
+        "native/services/worldtables/worldtables.cpp:583-632",
+        "native/services/worldtables/worldtables.cpp:1361-1370",
+        "native/services/worldtables/merge.cpp:1850-1990",
+        "native/services/worldtables/reflect.cpp:267-292",
+        "managed/services/Kiln.Blocks/World/ScaledShapeBlocks.cs:85-121"
+      ],
+      "confidence": "checked",
+      "note": "The clone item's boxes, snap offsets, basement and colliders are kiln.gamedata {\"mul\": k} item rules on the game's own values (kiln.content's rows); nothing of the game's is a literal here."
+    },
+    "worldtables.shape_preview_large": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.worldtables",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "worldtables.preview_layout"
+        ],
+        "capabilities": [
+          "kiln.worldtables",
+          "kiln.hooks",
+          "hooks.read_original",
+          "hooks.code_state"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "worldtables/PreviewSizeCheck",
+          "mode": "steer",
+          "at": "native/services/worldtables/preview.cpp:89"
+        },
+        {
+          "symbol": "worldtables/PreviewRotate",
+          "mode": "steer",
+          "at": "native/services/worldtables/preview.cpp:118"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a fresh shape-preview object whose fill wants 1025..4096 cells gets Kiln storage for 4096 cells and bits, its capacity words and Kiln's allocator (tagged) in its two allocator words; the rotation's stack array gets the same allocator. The game's destructor, resize and epilogue free through that allocator's slots",
+          "via": [
+            "worldtables/PreviewSizeCheck",
+            "worldtables/PreviewRotate",
+            "worldtables/PreviewResize",
+            "worldtables/PreviewAllocCall"
+          ],
+          "constants": [
+            "worldtables/preview.data",
+            "worldtables/preview.count",
+            "worldtables/preview.capacity",
+            "worldtables/preview.allocator",
+            "worldtables/preview.inline",
+            "worldtables/preview.inline_cap",
+            "worldtables/preview.inline_bytes",
+            "worldtables/preview.bits",
+            "worldtables/preview.bits_capacity",
+            "worldtables/preview.bits_allocator",
+            "worldtables/preview.bits_inline",
+            "worldtables/preview.bits_inline_cap",
+            "worldtables/rotate.allocator",
+            "worldtables/alloc.alloc",
+            "worldtables/alloc.free",
+            "worldtables/alloc.tag"
+          ],
+          "at": "native/services/worldtables/preview.cpp:74"
+        }
+      ],
+      "api": [
+        "WorldTables.LargeShapePreviewAvailable",
+        "WorldTables.ShapePreviewCapacity"
+      ],
+      "evidence": [
+        "native/services/worldtables/preview.cpp:89-122",
+        "native/services/worldtables/preview.cpp:137-195",
+        "native/services/worldtables/preview.h:32-57",
+        "native/services/worldtables/worldtables.cpp:1371-1388",
+        "sigdb/symbols/client.d/shape-preview.json:1-109"
+      ],
+      "confidence": "checked",
+      "note": "Hooks go in only at a start whose merged shapes include one of game_cells+1..4096 cells; preview::check relates every capture to the others before anything is installed."
+    },
+    "worldtables.preview_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "api": [
+        "WorldTables.LargeShapePreviewAvailable"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/shape-preview.json:77-109",
+        "native/services/worldtables/preview.cpp:157-167"
+      ],
+      "confidence": "checked",
+      "note": "Only resolves the preview's sites, layout and allocator slots; worldtables.shape_preview_large is the row that hooks and writes."
     }
   }
 }

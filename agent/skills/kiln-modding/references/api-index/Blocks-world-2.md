@@ -53,6 +53,18 @@
 - `Sound { get; init; } -> SoundRef?` — A looping sound in place of its kind's: a cue of this mod (then `clients: mod`), `"other-mod:name"`, or a cue's GUID.
 - `Vfx { get; init; } -> VfxRef?` — In place of its kind's fire or steam.
 
+## ScaledShapeBlock `upcoming` — One of the game's building or terrain shapes at 2, 3 or 4 times its size, as a hammer entry of its own...
+- `Description { get; init; } -> string?` — The description.
+- `const MaxPreviewCells = 4096 -> int` — The most cells a scaled shape's box has (its ghost is one cell per cell of its box): Kiln's bound, past the game's...
+- `const MaxScale = 4 -> int` — The largest `ScaledShapeBlock.Scale`.
+- `const MinScale = 2 -> int` — The smallest `ScaledShapeBlock.Scale`.
+- `Name { get; init; } -> string?` — The name players read in the build menu.
+- `Of { get; init; } -> string` — The game shape, by its Kiln id: `game:` and its debug name in lower case (`GameShape.Id`).
+- `Recipe { get; init; } -> RecipeBlock?` — How it is made.
+- `Scale { get; init; } -> int` — How many times bigger each way: 2, 3 or 4.
+- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the shape's item: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
+- `Was { get; init; } -> string?` — The name this block had before a rename.
+
 ## SeatBlock — A seat: the game's sitting, and comfort of the chair category.
 - `Sits { get; init; } -> SpotBlock?` — Where the player sits.
 
@@ -463,12 +475,18 @@ enum: Building, Terrain
 - `static CraftingProps { get; } -> IReadOnlyList<WorldCraftingProp>` — The crafting props of mods in the game's table (`PropBlock.Provides`), in the order of their places.
 - `static Forget(Guid material) -> bool` — Stops keeping an absent mod's material in every world.
 - `static GameMaterialId(string material) -> int` — A game material's cell id from what a mod writes: a `GameMaterials` name, `Cell<id>`, or its GUID. -1: not a game...
+- `static GameShapes { get; } -> IReadOnlyList<GameShape>` `upcoming` — The game's shapes, by Kiln id: what `ScaledShapeBlock.Of` names.
 - `static GetMaterialBudget(WorldMaterialCategory category) -> CapacityQueryResult` `0.2.4` — Reads an immutable process snapshot.
 - `static GetMaterialPoolRegistration(Guid registrationId) -> DefinitionRegistrationResult` `0.2.4` — Reads a receipt without waiting.
 - `static GetPoolBudget(string pool) -> CapacityQueryResult` `0.2.4` — Reads one 64-entry pool's process snapshot.
 - `static Hash { get; } -> string` — What a client and a server have to agree on: 16 hex digits covering live materials, crafting props and, when...
+- `static LargeShapePreviewAvailable { get; } -> bool` `upcoming` — `WorldTables.LargeShapePreviewCapability` is available now.
+- `const LargeShapePreviewCapability = "worldtables.shape_preview_large" -> string` `upcoming` — The capability of ghosts past the game's own room: the client draws a shape's ghost of up to...
 - `static Materials { get; } -> IReadOnlyList<WorldMaterial>` — Every material in the tables: the building materials, then the terrain ones, live ones first in each.
 - `static RemoveStoredMaterialPool(string pool) -> bool` `0.2.4` — Removes the stored definition of one material pool, `"mod:key"`: what a `Blocks.Define` with...
+- `static ScaledShapesAvailable { get; } -> bool` `upcoming` — `WorldTables.ScaledShapesCapability` is available now.
+- `const ScaledShapesCapability = "worldtables.scaled_shapes" -> string` `upcoming` — The capability of `ScaledShapeBlock`: kiln.worldtables read the game's shapes on this build.
+- `static ShapePreviewCapacity { get; } -> int` `upcoming` — The most cells a shape's ghost under the cursor can hold on this client: `ScaledShapeBlock.MaxPreviewCells` with...
 - `static State { get; } -> string` — `off`, `waiting`, `untouched` or `merged`.
 - `static StatusJson() -> string` — JSON: state, hash, ids, tweaks, each table's bytes against the game's, what was refused and why.
 - `static Tweaks { get; } -> IReadOnlyList<(int CellId, string Mod, string Block)>` — The tweaks of game materials in the tables, in load order: (cell id, mod, block).

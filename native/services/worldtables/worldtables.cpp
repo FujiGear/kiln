@@ -25,6 +25,7 @@
 #include "kiln_boot_collector.hpp"
 #include "merge.h"
 #include "pool_store.h"
+#include "preview.h"
 #include "reflect.h"
 #include "surfacecheck.h"
 #include "terrain.h"
@@ -161,6 +162,35 @@ void report_pool_caps(uint32_t reason,const std::string& text) {
         const std::string why=on?"boot table snapshots":text;
         caps->report(g_self,KilnStr{name,std::strlen(name)},on?KILN_CAP_AVAILABLE:KILN_CAP_UNAVAILABLE,on?KILN_CAP_REASON_NONE:reason,KilnStr{why.data(),why.size()});
     }
+}
+
+// ---- scaled game shapes and their previews (K11) ---------------------------------------------------------------------
+// worldtables.scaled_shapes: the game's shapes read, so a ScaledShapeBlock can be made from one. worldtables.shape_preview_large (client):
+// the client draws a shape's ghost past the game's own room, up to kMaxPreviewCells (preview.h); its hooks go in only at a start
+// whose shapes need them.
+struct ShapeRows {
+    uint32_t shapes = KILN_CAP_PENDING, preview = KILN_CAP_PENDING;
+    uint32_t shapes_reason = KILN_CAP_REASON_SESSION, preview_reason = KILN_CAP_REASON_SESSION;
+    std::string shapes_text = "decided when the game's resources are ready", preview_text = "decided when the game's resources are ready";
+};
+ShapeRows g_shape_rows;
+preview::Probe g_preview;
+bool g_preview_probed = false;
+std::string g_preview_why;  // why the hooks are not in though a shape of this start needs them
+void report_shape_caps() {
+    const auto* caps=static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE,sizeof(KILN_CAPS_SERVICE)-1},1));
+    if(!caps || caps->header.size<sizeof(KilnCapsApi))return;
+    const ShapeRows& r = g_shape_rows;
+    const auto one = [&](const char* name, uint32_t state, uint32_t reason, const std::string& text) {
+        caps->report(g_self, KilnStr{name, std::strlen(name)}, state, state == KILN_CAP_AVAILABLE ? KILN_CAP_REASON_NONE : reason, KilnStr{text.data(), text.size()});
+    };
+    one("worldtables.scaled_shapes", r.shapes, r.shapes_reason, r.shapes_text);
+    one("worldtables.shape_preview_large", r.preview, r.preview_reason, r.preview_text);
+}
+// Both rows off for one reason (the service is off).
+void shape_rows_off(uint32_t reason, const std::string& why) {
+    g_shape_rows = ShapeRows{KILN_CAP_UNAVAILABLE, KILN_CAP_UNAVAILABLE, reason, reason, why, why};
+    report_shape_caps();
 }
 
 
@@ -505,6 +535,19 @@ size_t own_size() {
     return nt->OptionalHeader.SizeOfImage;
 }
 
+// An item resource's debug name; false when it has none.
+bool item_debug_name(const uint8_t* b, size_t n, std::string* name) {
+    const ItemLayout& I = g_item_layout;
+    int32_t off = 0;
+    uint32_t len = 0;
+    std::memcpy(&off, b + I.debug_name, 4);
+    std::memcpy(&len, b + I.debug_name + 4, 4);
+    const int64_t at = int64_t{I.debug_name} + off;
+    if (!off || !len || at < 0 || static_cast<uint64_t>(at) + len > n) return false;
+    name->assign(reinterpret_cast<const char*>(b + at), len);
+    return true;
+}
+
 void read_names() {
     if (g_names.read) return;
     g_names.read = true;
@@ -514,13 +557,8 @@ void read_names() {
         size_t n = 0;
         if (g_assets->resource_data(&k, &p, &n) != KILN_OK || !p || n < I.stride) continue;
         const auto* b = static_cast<const uint8_t*>(p);
-        int32_t off = 0;
-        uint32_t len = 0;
-        std::memcpy(&off, b + I.debug_name, 4);
-        std::memcpy(&len, b + I.debug_name + 4, 4);
-        const int64_t at = int64_t{I.debug_name} + off;
-        if (!off || !len || at < 0 || static_cast<uint64_t>(at) + len > n) continue;
-        const std::string name(reinterpret_cast<const char*>(b + at), len);
+        std::string name;
+        if (!item_debug_name(b, n, &name)) continue;
         Guid g;
         std::memcpy(g.b.data(), b + I.object_id, 16);
         g_names.item.emplace(name, g);
@@ -531,6 +569,85 @@ void read_names() {
         if (!material.empty()) g_names.material.emplace(material, b[I.voxel_id]);
         g_names.blocks.push_back({name, item_id_of(g), b[I.voxel_id]});
     }
+}
+
+// ---- the game's shapes: what a ScaledShapeBlock's "of" names ------------------------------------------------------------
+std::vector<GameShape> g_game_shapes;  // the game's own shapes (not its block items), by Kiln id
+bool g_game_shapes_read = false;
+std::string g_game_shapes_why;         // why they don't read on this build ("" when they do)
+ItemModelRefs g_item_models;
+bool g_item_models_ok = false;
+
+// The game's shapes: the entries of its blueprint-items table that are no block item's, each with its item's debug name, Kiln id and
+// preview model. Read from the game's own table, before any mod's entry is in it.
+void read_game_shapes(const Bytes& table, const Layouts& L) {
+    g_game_shapes.clear();
+    g_game_shapes_why.clear();
+    g_game_shapes_read = true;
+    read_names();
+    std::set<uint32_t> blocks;
+    for (const GameBlockItem& b : g_names.blocks) blocks.insert(b.item_id);
+    std::vector<ShapeEntry> entries;
+    if (!read_shape_entries(table, L, blocks, &entries, &g_game_shapes_why)) return;
+    std::string mwhy;
+    g_item_models_ok = read_item_model_refs(own_base(), own_size(), &g_item_models, &mwhy);
+    if (!g_item_models_ok) WT_W("worldtables: this build's items don't name their preview models (%s): scaled shapes draw their preview from their cells", mwhy.c_str());
+    std::map<uint32_t, size_t> entry_of;
+    for (size_t i = 0; i < entries.size(); ++i) entry_of.emplace(entries[i].item_id, i);
+    std::map<std::string, int> named;  // stable name -> how many of the game's items have it (a shared one takes a ~ suffix)
+    struct Item { std::string name; Guid guid, model; };
+    std::map<uint32_t, Item> items;
+    const ItemLayout& I = g_item_layout;
+    for (const KilnAssetKey& k : keys_of(kTypeItem)) {
+        const void* p = nullptr;
+        size_t n = 0;
+        if (g_assets->resource_data(&k, &p, &n) != KILN_OK || !p || n < I.stride) continue;
+        const auto* b = static_cast<const uint8_t*>(p);
+        Item it;
+        if (!item_debug_name(b, n, &it.name)) continue;
+        ++named[stable_item_name(it.name)];
+        std::memcpy(it.guid.b.data(), b + I.object_id, 16);
+        const uint32_t id = item_id_of(it.guid);
+        if (!entry_of.count(id)) continue;
+        if (g_item_models_ok && uint64_t{std::max(g_item_models.voxel_object, g_item_models.terrain_voxel_object)} + 16 <= n) {
+            Guid voxel, terrain;
+            std::memcpy(voxel.b.data(), b + g_item_models.voxel_object, 16);
+            std::memcpy(terrain.b.data(), b + g_item_models.terrain_voxel_object, 16);
+            it.model = voxel.zero() ? terrain : voxel;
+        }
+        items[id] = std::move(it);
+    }
+    for (ShapeEntry& e : entries) {
+        const auto it = items.find(e.item_id);
+        if (it == items.end()) continue;  // no item of the game's has it: nothing a mod could name
+        GameShape g;
+        g.debug_name = it->second.name;
+        g.item = it->second.guid;
+        g.model = it->second.model;
+        g.id = game_item_id(g.debug_name, g.item, named[stable_item_name(g.debug_name)] > 1);
+        g.entry = std::move(e);
+        g_game_shapes.push_back(std::move(g));
+    }
+    std::sort(g_game_shapes.begin(), g_game_shapes.end(), [](const GameShape& a, const GameShape& b) { return a.id < b.id; });
+}
+
+// A scaled shape made from the game's shape it names; "" when it is, else why not.
+std::string resolve_scaled_shape(Shape* sh) {
+    if (!g_game_shapes_read) return "the game's shapes aren't read yet";
+    if (!g_game_shapes_why.empty()) return "the game's shapes don't read on this build (" + g_game_shapes_why + ")";
+    std::string why;
+    const GameShape* base = find_game_shape(g_game_shapes, sh->scale_of, &why);
+    if (!base) return why;
+    if (!g_model_ok) {
+        std::string mwhy;
+        g_model_ok = read_model_layout(own_base(), own_size(), &g_model, &mwhy);
+    }
+    Bytes model;
+    KilnAssetKey k{};
+    std::memcpy(k.guid, base->model.b.data(), 16);
+    k.type = kTypeVoxelModel;
+    const bool has_model = g_model_ok && !base->model.zero() && bytes_of(k, &model);
+    return resolve_scaled(sh, base->entry, base->debug_name, has_model ? &model : nullptr, g_model_ok ? &g_model : nullptr);
 }
 
 // "Cell143", a material's GUID, or a name: the cell id, or -1.
@@ -740,9 +857,40 @@ std::string status_text() {
         m["itemId"] = sh.item_id;
         m["size"] = ojson::array({sh.x, sh.y, sh.z});
         m["roof"] = sh.roof;
+        if (sh.scaled()) {
+            m["of"] = sh.scale_of;
+            m["scale"] = sh.scale;
+            m["base"] = sh.base_name;
+            m["terrain"] = sh.terrain_brush;
+            m["previewCells"] = uint64_t{sh.x} * sh.y * sh.z;
+            m["preview"] = sh.model.empty() ? "cells" : "game";
+        }
         shapes.push_back(std::move(m));
     }
     o["shapes"] = std::move(shapes);
+    // the client's room for a shape's ghost (WorldTables.ShapePreviewCapacity)
+    if (g_preview_probed) {
+        ojson p = ojson::object();
+        p["gameCells"] = g_preview.game_cells;
+        p["capacity"] = g_preview.ready ? uint64_t{kMaxPreviewCells} : g_preview.game_cells;
+        p["armed"] = preview::armed();
+        p["grown"] = preview::grown();
+        if (!g_preview.ready) p["why"] = g_preview.text;
+        else if (!g_preview_why.empty()) p["why"] = g_preview_why;
+        o["shapePreview"] = std::move(p);
+    }
+    // the game's own shapes, what a ScaledShapeBlock's "of" names (WorldTables.GameShapes)
+    if (g_game_shapes_read) {
+        ojson game = ojson::array();
+        for (const GameShape& g : g_game_shapes) {
+            const ShapeEntry& e = g.entry;
+            const uint64_t cells = filled_cells(e.compressed, e.data);
+            game.push_back({{"id", g.id}, {"debugName", g.debug_name}, {"item", g.item.text()}, {"itemId", e.item_id}, {"size", ojson::array({e.x, e.y, e.z})},
+                            {"cells", cells}, {"terrain", !e.compressed}, {"model", !g.model.zero()}});
+        }
+        o["gameShapes"] = std::move(game);
+        if (!g_game_shapes_why.empty()) o["gameShapesWhy"] = g_game_shapes_why;
+    }
     ojson props = ojson::array();
     for (const CraftingProp& c : g_craft) {
         ojson m = ojson::object();
@@ -767,6 +915,7 @@ void go_off(const std::string& why) {
     g_state.store(KILN_WT_OFF);
     g_budgets_ready=false;g_budget_cap=false;g_pool_cap=false;
     report_pool_caps(KILN_CAP_REASON_FAULTED,why);
+    shape_rows_off(KILN_CAP_REASON_FAULTED, why);
     g_off_reason = why;
     g_placed.clear();
     g_pool_served.clear();
@@ -832,6 +981,7 @@ void merge_locked() {
         go_off("the material pools or the blueprint items aren't there");
         return;
     }
+    read_game_shapes(blueprints.game, L);
     std::vector<Output> worlds;
     for (const KilnAssetKey& k : keys_of(kTypeWorld)) {
         Output o;
@@ -1025,6 +1175,16 @@ void merge_locked() {
         go_off(why);
         return;
     }
+    // scaled game shapes: each made from the game's shape it names; one that can't be is refused by name, and the others go on
+    if (std::any_of(g_shapes.begin(), g_shapes.end(), [](const Shape& sh) { return sh.scaled(); })) {
+        std::vector<Shape> made;
+        for (Shape& sh : g_shapes) {
+            const std::string swhy = sh.scaled() ? resolve_scaled_shape(&sh) : "";
+            if (swhy.empty()) made.push_back(std::move(sh));
+            else g_refused.push_back(shape_label(sh) + ": " + swhy);
+        }
+        g_shapes = std::move(made);
+    }
     // shapes of the mods' own: their entries after the block items', each with its own cells
     if (!g_shapes.empty()) {
         std::vector<std::string> refused;
@@ -1036,7 +1196,7 @@ void merge_locked() {
         blueprints.merged = std::move(with_shapes);
         for (const std::string& r : refused) g_refused.push_back(r);
         for (const Shape& sh : g_shapes)
-            if (std::none_of(refused.begin(), refused.end(), [&](const std::string& r) { return r.rfind("block blueprint " + sh.block + " (mod " + sh.mod + ")", 0) == 0; }))
+            if (std::none_of(refused.begin(), refused.end(), [&](const std::string& r) { return r.rfind(shape_label(sh), 0) == 0; }))
                 g_shapes_in.push_back(sh);
     }
     // The crafting props recipes can ask to stand near: the next free places of the game's table of them. A build that doesn't resolve it leaves them out and keeps the rest.
@@ -1143,7 +1303,7 @@ void merge_locked() {
         g_model_ok = g_model_ok || read_model_layout(own_base(), own_size(), &g_model, &mwhy);
         for (const Shape& sh : g_shapes_in) {
             if (!g_model_ok) break;
-            const Bytes model = voxel_model(sh, g_model);
+            const Bytes model = sh.model.empty() ? voxel_model(sh, g_model) : sh.model;
             KilnAssetKey k{};
             std::memcpy(k.guid, sh.item.b.data(), 16);
             k.type = kTypeVoxelModel;
@@ -1152,7 +1312,8 @@ void merge_locked() {
         }
         if (!g_model_ok) WT_W("worldtables: this build's preview models don't read (%s): shapes place, and the client shows the shape they start from under the cursor", mwhy.c_str());
         for (const Shape& sh : g_shapes_in)
-            WT_I("worldtables: shape %s (mod %s): item %s (0x%08x), %ux%ux%u cells%s", sh.block.c_str(), sh.mod.c_str(), sh.item.text().c_str(), sh.item_id, sh.x, sh.y, sh.z, sh.roof ? ", roof" : "");
+            WT_I("worldtables: shape %s (mod %s): item %s (0x%08x), %ux%ux%u cells%s%s", sh.block.c_str(), sh.mod.c_str(), sh.item.text().c_str(), sh.item_id, sh.x, sh.y, sh.z,
+                 sh.roof ? ", roof" : "", sh.scaled() ? (", " + sh.base_name + " x" + std::to_string(sh.scale) + (sh.model.empty() ? ", preview from its cells" : "")).c_str() : "");
     }
     g_changes = std::move(changes);
     g_hash = g_custom_pools.empty()?handshake_hash(g_placed,g_craft):handshake_hash(g_placed,g_craft,g_custom_pools,g_shapes_in);
@@ -1195,6 +1356,40 @@ void merge_locked() {
         WT_I("worldtables: nothing to change: the game's %zu tables are served as they are (registry fnv %s); hash %s", outputs.size(), hex64(fnv64(outputs[0].game)).c_str(), g_hash.c_str());
 }
 
+// After the merge: the scaled shapes' row, and on a client the large-preview row; the preview hooks go in when a shape of this start
+// has a ghost past the game's own room (at most kMaxPreviewCells).
+void decide_shape_rows() {
+    if (g_state.load() == KILN_WT_OFF) return;  // go_off reported both
+    ShapeRows r;
+    if (g_game_shapes_read && g_game_shapes_why.empty()) {
+        r.shapes = KILN_CAP_AVAILABLE;
+        r.shapes_text = std::to_string(g_game_shapes.size()) + " game shapes can be scaled x" + std::to_string(kMinShapeScale) + "..x" + std::to_string(kMaxShapeScale);
+    } else {
+        r.shapes = KILN_CAP_UNAVAILABLE, r.shapes_reason = KILN_CAP_REASON_SYMBOL_MISSING;
+        r.shapes_text = g_game_shapes_why.empty() ? "the game's shapes were not read" : "the game's shapes don't read on this build: " + g_game_shapes_why;
+    }
+    if (!g_preview_probed) g_preview = preview::probe(g_api), g_preview_probed = true;
+    if (!g_preview.ready) {
+        r.preview = KILN_CAP_UNAVAILABLE, r.preview_reason = g_preview.reason, r.preview_text = g_preview.text;
+    } else {
+        uint64_t need = 0;
+        for (const Shape& sh : g_shapes_in) {
+            const uint64_t cells = uint64_t{sh.x} * sh.y * sh.z;
+            if (cells > g_preview.game_cells && cells <= kMaxPreviewCells) need = std::max(need, cells);
+        }
+        if (need && !preview::armed() && !preview::arm(g_api, g_self, &g_preview_why)) {
+            r.preview = KILN_CAP_UNAVAILABLE, r.preview_reason = KILN_CAP_REASON_FAULTED, r.preview_text = "its hooks could not go in: " + g_preview_why;
+            WT_W("worldtables: shape previews: %s: a shape whose ghost is past %llu cells shows none", r.preview_text.c_str(), static_cast<unsigned long long>(g_preview.game_cells));
+        } else {
+            r.preview = KILN_CAP_AVAILABLE;
+            r.preview_text = g_preview.text + (preview::armed() ? ": in" : ": its hooks go in at a start whose shapes need them");
+            if (need) WT_I("worldtables: shape previews: %s (the largest shape of this start: %llu cells)", r.preview_text.c_str(), static_cast<unsigned long long>(need));
+        }
+    }
+    g_shape_rows = std::move(r);
+    report_shape_caps();
+}
+
 const KilnWorldTablesApi* table();
 
 // The mod a merge error or refusal names: "... (mod <id>)..." or "... (<block>, mod <id>): ...".
@@ -1218,6 +1413,7 @@ void KILN_CALL on_resources_ready(void*) {
         WT_I("worldtables: the game's resource service is up: merging from the bytes kiln.assets serves now");
         try {
             merge_locked();
+            decide_shape_rows();
         } catch (const std::exception& e) {
             go_off(std::string("the merge failed: ") + e.what());
         }
@@ -1616,20 +1812,41 @@ KilnResult KILN_CALL t_define(KilnStr json, char* report, size_t cap, size_t* ou
             for (const Shape& sh : mf.shapes) {
                 ojson b = ojson::object();
                 b["name"] = sh.block;
-                b["kind"] = sh.terrain_brush ? "terrainBrush" : "blueprint";
+                b["kind"] = sh.scaled() ? "scaledShape" : sh.terrain_brush ? "terrainBrush" : "blueprint";
                 b["item"] = sh.item.text();
+                const char* section = sh.scaled() ? "scaledShapes" : sh.terrain_brush ? "toolBrushShapes" : "blueprints";
                 const auto it = g_boot_definitions.find(mf.mod + "/b/" + sh.block);
-                const bool in = std::any_of(g_shapes_in.begin(), g_shapes_in.end(), [&](const Shape& x) { return x.mod == mf.mod && x.block == sh.block; });
+                const auto in = std::find_if(g_shapes_in.begin(), g_shapes_in.end(), [&](const Shape& x) { return x.mod == mf.mod && x.block == sh.block; });
+                // a scaled shape: what it is made from and how big it is, from this start's table or (new) from the game's shape now
+                Shape made = sh;
+                std::string swhy;
+                if (sh.scaled() && in != g_shapes_in.end()) made = *in;
+                else if (sh.scaled()) swhy = resolve_scaled_shape(&made);
+                if (sh.scaled() && swhy.empty()) {
+                    b["of"] = sh.scale_of;
+                    b["scale"] = sh.scale;
+                    b["base"] = made.base_name;
+                    b["terrain"] = made.terrain_brush;
+                    b["size"] = ojson::array({made.x, made.y, made.z});
+                    b["previewCells"] = uint64_t{made.x} * made.y * made.z;
+                    b["baseItemId"] = made.base_item_id;
+                    b["cells"] = filled_cells(!made.terrain_brush, made.bits);
+                }
                 if (!usable) b["status"] = off;
-                else if (it != g_boot_definitions.end() && it->second == sh.definition && in) {
+                else if (it != g_boot_definitions.end() && it->second == sh.definition && in != g_shapes_in.end()) {
                     b["status"] = "registered";
-                    if (g_from_code.count(mf.mod + "/" + sh.block)) keep_block(sh.terrain_brush ? "toolBrushShapes" : "blueprints", sh.block);
+                    if (g_from_code.count(mf.mod + "/" + sh.block)) keep_block(section, sh.block);
                 } else {
                     b["status"] = "pending";
-                    keep_block(sh.terrain_brush ? "toolBrushShapes" : "blueprints", sh.block);
+                    // a game shape this build doesn't have, or one too big, is refused now rather than at the next start
+                    if (!swhy.empty() && g_game_shapes_read) {
+                        errors.push_back("code: block scaledShape " + sh.block + ", of: " + swhy);
+                        continue;
+                    }
+                    keep_block(section, sh.block);
                 }
                 for (const std::string& r : g_refused)
-                    if (r.find("block blueprint " + sh.block + " (mod " + mf.mod + ")") == 0) errors.push_back(r);
+                    if (r.find(shape_label(sh)) == 0) errors.push_back(r);
                 blocks.push_back(std::move(b));
             }
             for (const CraftingProp& c : mf.craft_props) {
@@ -2055,17 +2272,20 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_test_missing_field = cfg.test_missing_field;
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_WORLDTABLES_SERVICE, sizeof(KILN_WORLDTABLES_SERVICE) - 1}, &kTable);
     if (rc != KILN_OK) return rc;
+    report_shape_caps();  // pending until the game's resources are ready
     KilnBuildInfo bi{sizeof bi};
     api->build_info(&bi);
     if (!cfg.enabled) {
         g_off_reason = "off by kiln/config/worldtables.json";
         report_pool_caps(KILN_CAP_REASON_POLICY,g_off_reason);
+        shape_rows_off(KILN_CAP_REASON_POLICY,g_off_reason);
         WT_I("worldtables: off by kiln/config/worldtables.json: the game's tables are untouched");
         return KILN_OK;
     }
     if (!bi.hooks_enabled) {
         g_off_reason = "hooks disabled (safe idle)";
         report_pool_caps(KILN_CAP_REASON_POLICY,g_off_reason);
+        shape_rows_off(KILN_CAP_REASON_POLICY,g_off_reason);
         WT_I("worldtables: hooks disabled (safe idle): the game's tables are untouched");
         return KILN_OK;
     }

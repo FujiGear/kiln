@@ -1189,6 +1189,8 @@ internal static partial class KilnApis
         "P:Kiln.WorldConcurrent.CanWrite=kiln.world", // WriteMembers() != null: Services.Get("kiln.world")
         "P:Kiln.WorldConcurrent.IsAvailable=kiln.world", // returns false first when the table of kiln.world is null
         "P:Kiln.WorldProgress.Available=kiln.knowledge", // via Kiln.Knowledge.Available
+        "P:Kiln.WorldTables.LargeShapePreviewAvailable=worldtables.shape_preview_large", // Is("worldtables.shape_preview_large")
+        "P:Kiln.WorldTables.ScaledShapesAvailable=worldtables.scaled_shapes", // Is("worldtables.scaled_shapes")
     };
 
     /// <summary>Kiln's managed services: assembly Kiln.&lt;name&gt;, referenced through KilnServices (KILN108).</summary>

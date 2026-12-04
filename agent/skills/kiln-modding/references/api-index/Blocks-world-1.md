@@ -328,6 +328,21 @@ enum: UpTo, Add
 - `WaterPerCraft { get; init; } -> int` — Water one craft needs (Fuel units, 64 a charge); 0 when the recipe needs none or the options pour none.
 - `WaterStock { get; init; } -> int` — Water in the base's water sources (units).
 
+## GameShape `upcoming` — One of the game's building or terrain shapes, as a `ScaledShapeBlock` names it.
+- `GameShape(string Id, string DebugName, Guid Item, uint ItemId, int SizeX, int SizeY, int SizeZ, int Cells, bool Terrain)`
+- `Cells { get; init; } -> int` — What a placement of it fills in the open: its cells, or for a terrain shape its fill in whole cells.
+- `DebugName { get; init; } -> string` — Its item's debug name.
+- `DisplayName { get; } -> string` — The name players read for it (the item's own, else a readable form of its debug name).
+- `Id { get; init; } -> string` — Its Kiln id: `game:` and its item's debug name in lower case (with `~` and its GUID's first 8 hex digits when two...
+- `Item { get; init; } -> Guid` — Its item's GUID.
+- `ItemId { get; init; } -> uint` — Its item's id.
+- `PreviewCells { get; } -> int` — The cells of its box: what its ghost under the cursor holds.
+- `SizeX { get; init; } -> int` — Cells across (half a metre each).
+- `SizeY { get; init; } -> int` — Cells up.
+- `SizeZ { get; init; } -> int` — Cells deep.
+- `Terrain { get; init; } -> bool` — A terrain shape (fill bytes, the terrain materials), not a building one.
+- `WhyNotScale(int scale) -> string?` — Why it can't be made `scale` times bigger, or null when it can: a scale outside 2..4, a side past 32 cells, a box...
+
 ## Hardness — How hard a material is: which column of a tool's or an explosion's damage applies to it.
 enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 
