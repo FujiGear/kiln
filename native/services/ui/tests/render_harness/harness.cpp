@@ -939,6 +939,7 @@ int check() {
     }
     widgets_check(req);  // kiln.ui.widgets (scene_components.h)
     chrome_check(req);   // kiln.ui.chrome's windows against what a callback leaves open (scenes_chrome.inl)
+    chrome_scale_check(req);  // a game-look window's one scale: panels a page sizes fill their rectangles (scenes_chrome.inl)
     set_size(1920, 1080, 1);
     widgets_look_check(req);  // kiln.ui.widgets' panel, list and drop-down the same in every look (scene_components.h)
     fail += check_library();

@@ -960,6 +960,45 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         Assert.Equal("button B|B|0|250|0|", Last);
     }
 
+    // a framed window of the game look (kiln.ui.chrome) drawn with "Match the game's UI scale" off at Windows 150 %
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint ChromeBegin(NativeStr name, ChromeNative.Window* w) => ChromeNative.Visible;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void ChromeEnd() { }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static float ChromeScale() => 1.5f;
+
+    [Fact]
+    public void Widths_in_a_framed_window_are_at_its_scale_where_it_is_not_the_games()
+    {
+        // kiln.ui.widgets draws a framed window's widgets at the window's scale (window_skin.h unit_in_window, 0.2.0-dev.32.17):
+        // a width in units becomes that many pixels at it there, at the game's outside (no kiln.ui.theme here: 1)
+        var chrome = (ChromeNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(ChromeNative.Table));
+        chrome->Header = new ServiceHeader { Size = (uint)sizeof(ChromeNative.Table), Version = 1 };
+        chrome->Begin = &ChromeBegin;
+        chrome->End = &ChromeEnd;
+        chrome->ScaleHere = &ChromeScale;
+        FakeUiTable.Other[ChromeNative.Service] = (nint)chrome;
+        UiWindowChrome.ResetForTests();
+        try
+        {
+            var on = false;
+            Assert.True(UiWindowChrome.Begin("Creative###creative", "Creative", 0, titleRow: true, closeButton: true, 1, out _));
+            _ui.Toggle("A", ref on, new() { Width = 200 });
+            UiWindowChrome.End();
+            _ui.Toggle("A", ref on, new() { Width = 200 });
+            Assert.Equal(new[] { 300f, 200f }, Widths);
+        }
+        finally
+        {
+            FakeUiTable.Other.Remove(ChromeNative.Service);
+            UiWindowChrome.ResetForTests();
+            NativeMemory.Free(chrome);
+        }
+    }
+
     [Fact]
     public void The_wrappers_allocate_nothing_per_frame()
     {

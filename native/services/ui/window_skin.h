@@ -72,6 +72,18 @@ inline float look_scale(bool match_game, float dpi_scale, float unit_scale) {
     return std::isfinite(dpi_scale) && dpi_scale > 0 ? dpi_scale : 1.0f;
 }
 
+// Pixels per UI unit of what Kiln draws inside a game-look window (kiln.ui.chrome's) whose look is at `window` pixels per
+// unit (0: not in one), where kiln.ui.theme's scale is `unit` (since 0.2.0-dev.32.17). The window's own scale, which Ui.Scale
+// (scale_here) answers in it and a page lays out with: the widgets, Kiln's type styles and the sizes a page passes in UI
+// units (a panel it sized from a rectangle it laid out: width / Ui.Scale) are then at the window's one scale. It differs
+// from `unit` only where the window does not follow the game's UI scale ("Match the game's UI scale" off: the display's
+// DPI rule), where a panel came out (game scale / DPI scale) times the page's rectangle. Elsewhere, and where the two are
+// within a thousandth of each other (the default), exactly `unit`, as before.
+inline float unit_in_window(float unit, float window) {
+    if (!(std::isfinite(window) && window > 0) || !(std::isfinite(unit) && unit > 0)) return unit;
+    return std::fabs(window - unit) <= unit * 1e-3f ? unit : window;
+}
+
 // ---- the window frame ----
 
 // A framed window's layout, units, relative to the window's top left. ImGui's title bar carries the title row, so
@@ -460,6 +472,10 @@ const KilnUiChromeApi* chrome_table();  // ui.cpp registers it
 void skin_game_look(ImGuiStyle& st, float dpi_scale);
 // style.cpp, each frame before the looks are built: the game look must be built again (its scale or the tokens changed).
 bool skin_look_stale(float dpi_scale);
+// The look scale of the kiln.ui.chrome window (a game-look Ui.Window or Ui.Screen) the drawing is in now: its contents,
+// their child windows, pop-ups and tooltips (the window is in ImGui's window stack); 0 outside one. Render thread, inside a
+// frame. theme.cpp's theme_unit_pixels draws in it at that scale (unit_in_window).
+float chrome_window_scale();
 // style.cpp: pushes the classic game look (KILN_UI_STYLE_GAME) or the player's look with it (PLAYER); KILN builds as usual.
 void style_push_classic(uint32_t style);
 }  // namespace kui

@@ -33,17 +33,18 @@ public sealed unsafe partial class UiDraw
     // that as 0 (the widget's own width).
     private const float FillWidth = -1.17549435E-38f;
 
-    // UiWidgetOptions.Width for the widgets that take kiln.ui's next item width (UI units to pixels; negative: all of it)
+    // UiWidgetOptions.Width for the widgets that take kiln.ui's next item width (UI units to pixels at the widgets' scale here,
+    // UiWindowChrome.WidgetScale; negative: all of it)
     private static void NextWidth(float units)
     {
         if (units == 0 || float.IsNaN(units)) return;
         var t = T3;
         if (t == null) return;
-        t->SetNextItemWidth(units > 0 ? units * UiGameLook.Scale.Scale : FillWidth);
+        t->SetNextItemWidth(units > 0 ? units * UiWindowChrome.WidgetScale : FillWidth);
     }
 
     // A kiln.ui image handle for a picture drawn about `units` UI units across (an item's icon is read at that size).
-    private static ulong ImageHandle(UiImage? image, float units) => ImagePixels(image, units * UiGameLook.Scale.Scale);
+    private static ulong ImageHandle(UiImage? image, float units) => ImagePixels(image, units * UiWindowChrome.WidgetScale);
 
     // ... about `pixels` across.
     private static ulong ImagePixels(UiImage? image, float pixels)

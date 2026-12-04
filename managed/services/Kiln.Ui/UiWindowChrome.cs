@@ -112,6 +112,9 @@ internal static unsafe class UiWindowChrome
     private static int _started;
     private static ModConfig<GameLookSettings>? _config;
     private static int _handed = -1;  // the MatchGameUiScale kiln.ui has (-1: none yet)
+    // the look scale of each framed window open now, innermost last: what kiln.ui.chrome records at its begin (Begin; Frame
+    // drops what a frame left open)
+    private static readonly List<float> OpenScales = [];
 
     /// <summary>Tests: the player's look in place of kiln.json's.</summary>
     internal static UiLook? LookOverride;
@@ -207,6 +210,7 @@ internal static unsafe class UiWindowChrome
             PanelAlpha = panelAlpha,
         };
         var name = Utf8.Of(IdOnly(key));
+        OpenScales.Add(t->ScaleHere != null ? t->ScaleHere() : 0);  // the look around it, as kiln.ui.chrome reads it at its begin
         var r = t->Begin(name, &w);
         closed = (r & ChromeNative.Closed) != 0;
         return (r & ChromeNative.Visible) != 0;
@@ -216,7 +220,23 @@ internal static unsafe class UiWindowChrome
     internal static void End()
     {
         var t = ChromeNative.T;
+        if (OpenScales.Count > 0) OpenScales.RemoveAt(OpenScales.Count - 1);
         if (t != null) t->End();
+    }
+
+    /// <summary>Pixels per unit of kiln.ui.widgets here (its panels, rows, widths, the styled text): inside a framed window that
+    /// does not draw at the game's UI scale ("Match the game's UI scale" off), the window's own scale (its Ui.Scale), elsewhere
+    /// the game look's (<see cref="UiGameLook.Scale"/>). A page that lays out in pixels at another scale (Ui.Scale in a window
+    /// of Kiln's ember look) turns its sizes into widget units with this one (kiln.ui's own rule, window_skin.h
+    /// unit_in_window; since 0.2.0-dev.32.17). Render thread.</summary>
+    internal static float WidgetScale => UnitInWindow(UiGameLook.Scale.Scale, OpenScales.Count > 0 ? OpenScales[^1] : 0);
+
+    /// <summary>window_skin.h unit_in_window: the game's <paramref name="unit"/> where <paramref name="window"/> (a framed
+    /// window's scale, 0: none) is it within 0.1 % (the default: bit for bit), else the window's.</summary>
+    internal static float UnitInWindow(float unit, float window)
+    {
+        if (!(float.IsFinite(window) && window > 0) || !(float.IsFinite(unit) && unit > 0)) return unit;
+        return MathF.Abs(window - unit) <= unit * 1e-3f ? unit : window;
     }
 
     /// <summary>Ui.Scale here: the scale of the look in effect (kiln.ui.chrome's scale_here: every look is built at its own
@@ -233,6 +253,7 @@ internal static unsafe class UiWindowChrome
     /// is built with it from the next frame), and registers the config once.</summary>
     internal static void Frame()
     {
+        OpenScales.Clear();
         var t = ChromeNative.T;
         if (t == null) return;
         Start();
@@ -279,6 +300,7 @@ internal static unsafe class UiWindowChrome
         _handed = -1;
         LookOverride = null;
         MatchOverride = null;
+        OpenScales.Clear();
         ChromeNative.ResetForTests();
     }
 }
