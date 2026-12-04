@@ -5335,6 +5335,12 @@
           "kind": "improved"
         },
         {
+          "title": "Mouse cursor in Kiln's menus",
+          "text": "The mouse cursor shows in Kiln's menus again when Windows' display scale times Kiln's UI size is below 100 % (invisible there since 0.2.0-dev.29.16).",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
           "title": "Fall mods in a joined game",
           "text": "Mods that slow or stop falls, or forbid the glider, now work in a game that joined a server: the joined game's own falls are predicted with the mod's rules, not only applied by the server.",
           "area": "core",

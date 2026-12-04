@@ -455,6 +455,7 @@ void theme_make_style(const KilnUiTokens& t, float scale, float em, ImGuiStyle& 
     st.ScaleAllSizes(scale > 0 ? scale : 1.0f);
     for (size_t i = 0; i < sizeof lines / sizeof lines[0]; ++i)
         if (drawn[i] && *lines[i] < 1) *lines[i] = 1;
+    keep_cursor(st);
     st.FontSizeBase = body.size * em;
     st.FontScaleDpi = scale > 0 ? scale : 1.0f;
     st.FontScaleMain = t.text_scale;

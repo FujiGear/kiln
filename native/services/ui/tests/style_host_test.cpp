@@ -332,6 +332,40 @@ static std::vector<uint8_t> icon_px(int w, int h, int x0, int y0, int x1, int y1
         }
     return px;
 }
+// Since 0.2.0-dev.32.16: ImGui's ScaleAllSizes truncates the cursor scale, so below scale 1 (Windows 100 % with Kiln's Size
+// at 75 % or 90 %) the software cursor Kiln menus draw had no size. Every look keeps it at least 1, the base look ImGui
+// draws the cursor with included; at 1 and above ImGui's whole-number scale stays.
+static void cursor_scale() {
+    KilnUiThemeDef d = theme_def(KILN_UI_STYLE_KILN);
+    KilnHandle th = 0;
+    CHECK(kui::theme_create(3, &d, &th) == KILN_OK && th != 0);
+    for (uint32_t lk : {KILN_UI_LOOK_GAME, KILN_UI_LOOK_KILN, KILN_UI_LOOK_TRANSLUCENT, KILN_UI_LOOK_THEME}) {
+        CHECK(set(lk, 0.55f, 1.0f, 1.0f, lk == KILN_UI_LOOK_THEME ? th : 0) == KILN_OK);
+        for (float scale : {0.75f, 0.9f}) {
+            kui::style_apply_base(scale);  // ui.cpp's apply_style: the display's scale times Kiln's Size
+            CHECK(ImGui::GetStyle().MouseCursorScale >= 1.0f);
+            frame([&] {
+                for (uint32_t s : {KILN_UI_STYLE_GAME, KILN_UI_STYLE_KILN, KILN_UI_STYLE_PLAYER}) {
+                    kui::style_push(s);
+                    CHECK(ImGui::GetStyle().MouseCursorScale >= 1.0f);
+                    kui::style_pop();
+                }
+                CHECK(kui::theme_push(th));
+                CHECK(ImGui::GetStyle().MouseCursorScale >= 1.0f);
+                kui::style_pop();
+            });
+            CHECK(ImGui::GetStyle().MouseCursorScale >= 1.0f);  // the base look ImGui::Render drew the cursor with
+        }
+    }
+    kui::style_apply_base(2.0f);
+    CHECK(near(ImGui::GetStyle().MouseCursorScale, 2.0f));  // above 1: ImGui's own scale
+    kui::style_apply_base(1.5f);
+    CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.0f));  // and its whole-number truncation
+    CHECK(set(KILN_UI_LOOK_GAME) == KILN_OK);
+    kui::style_apply_base(1.0f);
+    CHECK(kui::theme_free(th) == KILN_OK);
+}
+
 static void images() {
     // A preview's stable UI-image handle is a real record, but stays pixel/texture/descriptor-free and draws nothing.
     const KilnHandle preview = kui::image_create_preview(4, 120, 240);
@@ -803,6 +837,7 @@ int main() {
         std::printf("style_host_test: no system TTF found: the atlas part of the font checks is skipped\n");
     }
 
+    cursor_scale();
     images();
 
     ImGui::DestroyContext();
