@@ -93,6 +93,8 @@ struct Scope {
     ImGuiErrorRecoveryState imgui;        // ImGui's stack sizes at the begin
     int tables, tab_bars, multi_selects;  // tables, tab bars and multi-selects open at the begin (any window)
     bool menu_bar;                        // the window's menu bar open at the begin
+    bool set_pos;                         // a SetCursorPos with no item after it yet at the begin (the caller's), and
+    ImVec2 cursor;                        // where it left the cursor
     Extra extra;
 };
 struct Scopes {
@@ -275,6 +277,8 @@ inline uint64_t scope_begin(uint64_t owner) {
     s.tab_bars = g->CurrentTabBarStack.Size;
     s.multi_selects = g->MultiSelectTempDataStacked;
     s.menu_bar = s.window->DC.MenuBarAppending;
+    s.set_pos = s.window->DC.IsSetPos;
+    s.cursor = s.window->DC.CursorPos;
     if (const auto save = detail::state().scope_hooks.save) save(s.extra);
     ss.at.push_back(s);
     return s.token;
@@ -358,8 +362,10 @@ inline void recover(const Scope& s) {
     end_while(at.SizeOfFocusScopeStack, [&] { return g.FocusScopeStack.Size; }, __LINE__, "Missing PopFocusScope()",
               [] { ImGui::PopFocusScope(); });
     // a SetCursorPos the drawing left with no item after it: ImGui finds it at the window's End, which is Kiln's call (or
-    // after the next drawing); checked here so the error names this drawing's owner, and found once
-    if (w->DC.IsSetPos) ImGui::ErrorCheckUsingSetCursorPosToExtendParentBoundaries();
+    // after the next drawing); checked here so the error names this drawing's owner, and found once. One the caller made
+    // before the scope, untouched inside it, is the caller's: left to ImGui.
+    const bool moved = w->DC.CursorPos.x != s.cursor.x || w->DC.CursorPos.y != s.cursor.y;
+    if (w->DC.IsSetPos && (!s.set_pos || moved)) ImGui::ErrorCheckUsingSetCursorPosToExtendParentBoundaries();
 }
 
 // Ends the innermost scope: kiln.ui's part, then recover(), while its owner is still current.

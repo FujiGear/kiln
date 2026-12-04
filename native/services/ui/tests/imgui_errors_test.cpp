@@ -191,6 +191,25 @@ static void test_set_cursor_pos() {
     CHECK(imerr::hits() == 3);  // every frame's mistake counted, one line
 }
 
+static void test_callers_set_cursor_pos() {
+    std::printf("the caller's SetCursorPos before a mod's callback that draws nothing stays the caller's\n");
+    install(imerr::Mode::Log);
+    begin_frame();
+    ImGui::SetNextWindowPos(ImVec2(10, 10));
+    ImGui::SetNextWindowSize(ImVec2(300, 200));
+    kui_draw::t_begin(S("Kiln window"), nullptr, 0);
+    kui_draw::t_text(S("Kiln's line"));
+    kui_draw::t_set_cursor_pos(10, 500);  // Kiln's own
+    const uint64_t scope = imerr::scope_begin(8);  // a mod's callback that only answers (a HUD line's text, a tint)
+    imerr::scope_end(scope);
+    CHECK(GImGui->CurrentWindow->DC.IsSetPos);  // still the caller's to follow with an item
+    kui_draw::t_text(S("Kiln's next line"));
+    kui_draw::t_end();
+    end_frame();
+    CHECK(lines_with("mod:other") == 0);
+    CHECK(g_lines.empty());
+}
+
 static void test_unbalanced() {
     std::printf("a mod's Begin with no End, pushes, group, ID and tree left open\n");
     install(imerr::Mode::Log);
@@ -423,6 +442,7 @@ static void test_setting() {
 int main() {
     setup();
     test_set_cursor_pos();
+    test_callers_set_cursor_pos();
     test_unbalanced();
     test_end_too_many();
     test_kiln_table_and_tab_bar_stay();
