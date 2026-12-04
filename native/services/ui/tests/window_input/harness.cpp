@@ -66,6 +66,9 @@ std::atomic<bool> g_overlay_failed{false};  // ui.cpp: the overlay turned off du
 std::atomic<bool> g_menu_fell_back{false};  // overlay_guard.cpp: Kiln's menu fell back to the game's own rows (never here)
 std::atomic<uint32_t> g_chat_completion_demand{0};  // chat_input_probe.cpp: chat Tab completion's overlay demand (never here)
 std::atomic<uint32_t> g_chat_click_demand{0};       // chat_click.cpp: clickable chat lines' overlay demand (never here)
+std::atomic<uint64_t> g_texture_due_ms{UINT64_MAX};  // render_texture.cpp: kiln.render's next capture (none here; want_draw)
+std::atomic<uint32_t> g_faces_demand{0};             // faces.cpp: kiln.render's world face batches (none here; want_draw)
+void vk_display_message(HWND, uint32_t, uint64_t) {}  // vk.cpp: Kiln's looks follow a display change (no swapchain here)
 std::atomic<HWND> g_hwnd{nullptr};  // input_poll_window's (drawing off); never called here
 thread_local CallbackLifetime* t_callback = nullptr;
 int g_errors = 0;

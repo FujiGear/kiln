@@ -186,7 +186,7 @@ float g_vx = -1, g_vy = -1;
 
 // ---- Kiln's pointer on Dear ImGui while a Kiln screen has the mouse (pointer_space.h, since 0.2.0-dev.32.17) ----
 // Capture ended: the system cursor Kiln hid at its start comes back (window thread; kShowCursorMsg hid it).
-constexpr UINT kRestoreCursorMsg = WM_APP + 0x4B3;
+constexpr UINT kRestoreCursorMsg = WM_APP + 0x4B3;  // kiln-game-value: not a game value: Kiln's own window message (WM_APP id)
 // The game window's client area in its mouse messages' coordinates (pointer::pack_size; 0 = not known): WM_SIZE on the
 // window thread, input_attach once; input_replay and input_new_frame read it on the render thread.
 std::atomic<uint64_t> g_client_size{0};
