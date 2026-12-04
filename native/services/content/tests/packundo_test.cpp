@@ -28,6 +28,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <thread>
 
 // What newcontent.cpp takes from <windows.h> and <intrin.h> beyond host/windows.h (as text_test.cpp).
 inline unsigned long long GetTickCount64() { return 1000; }
@@ -46,6 +47,8 @@ inline long long _InterlockedOr64(volatile long long* p, long long v) {
 // ============================================================================================= the fake game =====
 namespace fake {
 std::vector<std::string> lines;
+thread_local bool watch_reset_lock = false;
+std::atomic<int> reset_lock_probe{0};
 std::map<KilnOwner, std::string> owner_labels;
 const void* KILN_CALL service(KilnStr, uint32_t) { return nullptr; }
 uint32_t KILN_CALL side() { return KILN_SIDE_SERVER; }
@@ -102,7 +105,10 @@ bool rd(uintptr_t p, void* out, size_t n) {
     return true;
 }
 void* near_alloc(uintptr_t, size_t n) { return std::calloc(1, n ? n : 1); }
-void StoreMutex::lock() { m_.lock(); }
+void StoreMutex::lock() {
+    if (fake::watch_reset_lock) fake::reset_lock_probe.store(1);
+    m_.lock();
+}
 void StoreMutex::unlock() { m_.unlock(); }
 bool StoreMutex::try_lock() { return m_.try_lock(); }
 StoreMutex g_store;
@@ -384,11 +390,94 @@ void journal_cost() {
     kc::nc_packs_end();
 }
 
+// host10s (0.2.0-dev.32.17): nc_export_fingerprint, content_export_revision's part for the definitions the content sync sends, moves
+// for a definition added, redefined (a new version), orphaned or adopted, and stays while nothing changed; with 8,000 definitions
+// (journal_cost's) it costs a fraction of a millisecond.
+void export_fingerprint() {
+    // The any-thread revision reader holds store_mutex while it reads world membership. A reset must take the same lock.
+    std::unique_lock held(kc::store_mutex());
+    fake::reset_lock_probe.store(0);
+    std::thread reset([] {
+        fake::watch_reset_lock = true;
+        kc::reset_ws(KILN_WORLD_SERVER, 0, 0);
+        fake::reset_lock_probe.store(2);
+    });
+    while (fake::reset_lock_probe.load() == 0) std::this_thread::yield();
+    const bool protected_reset = fake::reset_lock_probe.load() == 1;
+    held.unlock();
+    reset.join();
+    check(protected_reset, "fingerprint: world membership resets share the any-thread reader's store lock");
+    constexpr const char* kF = "11111111-0000-4000-8000-000000000008";
+    const uint64_t f0 = kc::nc_export_fingerprint();
+    check(kc::nc_export_fingerprint() == f0, "fingerprint: the same while nothing changed");
+    kc::nc_packs_begin();
+    check(define(kA, item(kF, "Fir", "Fir Plank")), "fingerprint: a's pack defines F");
+    const uint64_t f1 = kc::nc_export_fingerprint();
+    check(f1 != f0, "fingerprint: a new definition moves it");
+    check(define(kA, item(kF, "Fir", "Fir Board")), "fingerprint: a's pack redefines F");
+    const uint64_t f2 = kc::nc_export_fingerprint();
+    check(f2 != f1 && kc::nc_export_fingerprint() == f2, "fingerprint: a redefinition (a new version) moves it, once");
+    kc::nc_packs_end();
+    kc::nc_packs_begin();
+    kc::nc_packs_end();
+    check(def(kF)->orphan && kc::nc_export_fingerprint() != f2, "fingerprint: F in no pack (an orphan) moves it");
+    const uint64_t f3 = kc::nc_export_fingerprint();
+    kc::nc_packs_begin();
+    define(kA, item(kF, "Fir", "Fir Board"));
+    kc::nc_packs_end();
+    check(!def(kF)->orphan && kc::nc_export_fingerprint() != f3, "fingerprint: F adopted again moves it");
+    const uint64_t adopted = kc::nc_export_fingerprint();
+    const auto no_op_progress = kc::nc_export_changes();
+    check(define(kA, item(kF, "Fir", "Fir Board")), "fingerprint: identical definition accepted");
+    check(kc::nc_export_changes() == no_op_progress, "export progress: an identical redefinition does not advance it");
+    check(kc::nc_export_fingerprint() == adopted, "fingerprint: identical definition does not move it");
+    kc::nc_pack_mark(kA);
+    check(define(kA, item(kF, "Fir", "Fir Changed")), "fingerprint: definition changed under a pack mark");
+    check(kc::nc_export_fingerprint() != adopted, "fingerprint: changed definition body moves it");
+    kc::nc_pack_rollback(kA);
+    check(kc::nc_export_fingerprint() == adopted, "fingerprint: rollback restores the content fingerprint, not its version");
+    kc::nc_pack_unmark();
+    {
+        std::lock_guard lock(kc::store_mutex());
+        auto& world = kc::g_ws[KILN_WORLD_SERVER];
+        world.world = 0x9876;
+        world.items[def(kF)->id] = 0x1234;
+        check(kc::nc_export_fingerprint() != adopted, "fingerprint: first server registration moves it without a body change");
+        world.items.clear();
+        world.world = 0;
+        check(kc::nc_export_fingerprint() == adopted, "fingerprint: losing server membership restores the pending fingerprint");
+        const auto mod = def(kF)->mod;
+        def(kF)->mod = "other-mod";
+        check(kc::nc_export_fingerprint() != adopted, "fingerprint: definition mod eligibility is an input");
+        def(kF)->mod = mod;
+    }
+    {
+        std::lock_guard lock(kc::store_mutex());
+        auto d = def(kF);
+        d->version = UINT64_MAX;
+        d->export_version = UINT64_MAX;
+        d->export_body = 0;
+        check(kc::nc_export_fingerprint() == adopted, "fingerprint: a cold body cache at UINT64_MAX still hashes the content");
+    }
+    const auto changes = kc::nc_export_changes();
+    define(kA, item(kF, "Fir", "Transient"));
+    define(kA, item(kF, "Fir", "Fir Board"));
+    check(kc::nc_export_changes() != changes, "export progress: a body changed and restored between samples is still detectable");
+    const double t0 = cpu_seconds();
+    constexpr int kReps = 20;
+    uint64_t sink = 0;
+    for (int i = 0; i < kReps; ++i) sink ^= kc::nc_export_fingerprint();
+    const double ms = (cpu_seconds() - t0) * 1e3 / kReps;
+    std::printf("  nc_export_fingerprint over %zu definitions: %.3f ms (sanitized -O1 build)\n", kc::g_defs.size(), ms);
+    check(sink != 1 && ms < 5.0, "fingerprint: one look over every definition costs under 5 ms even sanitized");
+}
+
 }  // namespace
 
 int main() {
     run();
     journal_cost();
+    export_fingerprint();
     if (failures) std::printf("packundo-test: %d check(s) FAILED\n", failures);
     else std::printf("packundo-test: all checks passed\n");
     return failures ? 1 : 0;

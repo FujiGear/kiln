@@ -27,6 +27,9 @@ uint64_t g_gen = 0;              // +1 per change of any slot (store_generation)
 uint64_t g_below_gen = 0;        // +1 per change of what a registry layer is computed over (store_below_generation)
 // live-balance 4d: +1 per flush that changed a balance value (store_balance_revision); read without the lock, on any thread
 std::atomic<uint64_t> g_balance_revision{0};
+// host10s (0.2.0-dev.32.17): +1 per batch that changed the bytes a slot holds (store_value_revision); read without the lock
+std::atomic<uint64_t> g_value_revision{0};
+std::atomic<uint64_t> g_failed_flush_revision{0};  // invalidates definition-field memoization after a write did not land
 
 // The slot at addr or the first after it, from `from` (a slot at or before addr): a few steps forward when addresses come in
 // order and close together (a turn's slots: a table's fields side by side), else the map's own search.
@@ -747,6 +750,7 @@ uint32_t store_reset(bool revert, std::string* error) {
     g_txns.clear();
     g_skipped.clear();
     g_evals.clear();
+    g_value_revision.fetch_add(1, std::memory_order_acq_rel);  // the store holds nothing now (store_value_revision)
     return n;
 }
 
@@ -823,6 +827,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     g_dirty.clear();
     g_layout_pending = false;  // every dirty slot is written below (or found refused): memory holds the layers' values
     if (!dirty.empty()) ++g_flushes;
+    bool values_moved = false;  // host10s: a slot's bytes changed in this batch (store_value_revision)
     for (auto& d : dirty) {
         const uintptr_t addr = d->first;
         Slot& s = d->second;
@@ -843,6 +848,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
                 s.foreign = true, ++g_below_gen;
                 std::memcpy(s.foreign_was, s.current, s.n);  // sfi R3: a run-time writer is named over Kiln's last write
                 std::memcpy(s.current, now, s.n);
+                values_moved = true;  // the slot holds another writer's value now (store_value_revision)
                 fold(s, want);  // the registry's layers left out: what an older path's own change in this flush writes (today's behaviour)
             }
         }
@@ -897,6 +903,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
             uint8_t now[kSlotBytes] = {};
             if (!rd(w.addr, now, w.n) || std::memcmp(now, w.bytes, w.n) != 0) unwritten->push_back(w.addr);
         }
+    if (failed) g_failed_flush_revision.fetch_add(1, std::memory_order_acq_rel);
     if (failed && error) {
         char b[96];
         std::snprintf(b, sizeof b, "%zu of %zu writes failed (first at %p)", writes.size() - done, writes.size(),
@@ -922,6 +929,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
                 if (gd_balance_items_field(s.field)) durability_changed = true;
             }
 #endif
+            if (std::memcmp(s.current, now, s.n) != 0) values_moved = true;
             std::memcpy(s.current, now, s.n);
         }
         s.dirty = false;
@@ -936,6 +944,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         }
     }
     if (!dirty.empty()) ++g_gen;
+    if (values_moved) g_value_revision.fetch_add(1, std::memory_order_acq_rel);  // once per batch, after every slot landed
 #if KC_GAMEDATA
     // All leaves have landed before consumers re-read the pair. No-op, failed and unrelated writes never notify.
     if (balance_moved) g_balance_revision.fetch_add(1, std::memory_order_acq_rel);  // once per batch, every leaf landed
@@ -951,6 +960,9 @@ uint64_t store_generation() {
 }
 
 uint64_t store_balance_revision() { return g_balance_revision.load(std::memory_order_acquire); }
+
+uint64_t store_value_revision() { return g_value_revision.load(std::memory_order_acquire); }
+uint64_t store_failed_flush_revision() { return g_failed_flush_revision.load(std::memory_order_acquire); }
 
 uint32_t store_changed() {
     std::lock_guard lock(g_mu);
@@ -1058,6 +1070,8 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
                 bad(addr, "not readable");
                 continue;
             }
+            // what memory holds there now is what the store holds: a change if it is not the original (store_value_revision)
+            if (std::memcmp(s.current, s.original, ts.n) != 0) g_value_revision.fetch_add(1, std::memory_order_acq_rel);
             sl = g_slots.emplace(addr, std::move(s)).first;
         } else if (sl->second.n != ts.n) {
             bad(addr, "a slot of another size");

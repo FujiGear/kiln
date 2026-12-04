@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <chrono>
+#include <array>
 #include <cstring>
 #include <ctime>
 #include <cwctype>
@@ -59,7 +60,33 @@
 
 namespace kc {
 bool eml_live_generation(std::string* hex, std::string* why);  // gamedata_bootview_eml.cpp
+#if KC_GAMEDATA
+namespace gd {
+uint64_t clones_export_fingerprint();  // gamedata.h (gamedata_clones.cpp)
+uint64_t clones_export_changes();
 }
+#endif
+
+// host10s: sample all native inputs and mutation progress under the store lock. A body changed and restored while the
+// managed side copies its document must stay pending even though its final content fingerprint is the same (ABA).
+uint64_t content_export_revision() {
+    std::lock_guard lock(store_mutex());
+    std::array<uint64_t, 5> inputs{store_value_revision(), nc_export_fingerprint(), nc_export_changes(), 0, 0};
+#if KC_GAMEDATA
+    inputs[3] = gd::clones_export_fingerprint();
+    inputs[4] = gd::clones_export_changes();
+#endif
+    static std::array<uint64_t, 5> previous{};
+    static uint64_t revision = 0;
+    static bool sampled = false;
+    if (!sampled || inputs != previous) {
+        previous = inputs;
+        sampled = true;
+        ++revision;  // unsigned wrap is valid; consumers compare equality, never ordering
+    }
+    return revision;
+}
+}  // namespace kc
 // This DLL's Kiln build (native/cmake/kiln_build_stamp.cpp, compiled into every kiln_service DLL): version + "+<date>.<git>".
 extern "C" const char* KILN_CALL kiln_build_stamp(void);
 
@@ -1004,9 +1031,10 @@ KilnResult KILN_CALL h_install(uint64_t ticket, uint32_t flags, KilnRegistryLive
 KilnResult KILN_CALL h_discard(uint64_t ticket) { registry_live_discard(ticket); return KILN_OK; }
 KilnResult KILN_CALL h_build_report() { return registry_live_build_report() ? KILN_OK : KILN_ERR_UNAVAILABLE; }
 uint64_t KILN_CALL h_balance_revision() { return store_balance_revision(); }  // v5, live-balance 4d: content sync's per-step read
+uint64_t KILN_CALL h_export_revision() { return content_export_revision(); }  // v6, host10s: content sync builds only after it moved
 const KilnRegistryHostApi kHostTable = {{sizeof(KilnRegistryHostApi), KILN_REGISTRY_HOST_VERSION}, &h_set_order, &h_set_mode, &h_read_pass,
                                         &h_epoch, &h_read_pass_in, &h_prepare, &h_install, &h_discard, &h_build_report, &h_gate_reload,
-                                        &h_balance_revision};
+                                        &h_balance_revision, &h_export_revision};
 
 // ---- the limits registry's hooks (limits.h): installed only when a registry value is not the game's ----
 kiln::RawHook g_altar_hook, g_gift_hook;

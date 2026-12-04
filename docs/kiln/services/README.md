@@ -241,8 +241,11 @@ hot reload begins and ends, and kiln-content.dll passes it on to the Gate (`kiln
 needs no Gate table of its own ([gate.md](gate.md)); v5 (96 bytes, 0.2.0-dev.32.2) adds `balance_revision()`, which moves once
 per store batch that changed a balance value (restoration and sync included). Its one other consumer is Kiln.Content's content
 sync, which reads it each step while it serves content to send a balance change at once ([content.md](content.md#resident-balance-synchronization));
-it takes exactly v5 of at least 96 bytes and otherwise keeps the periodic export. Kiln.Host checks the version (1 to 5) and the
-size it has (24, 32, 80, 88, 96) and logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
+it takes v5 of at least 96 bytes or v6 of at least 104 and otherwise keeps the periodic export. v6 (104 bytes, 0.2.0-dev.32.17,
+host10s) adds `export_revision()`: another value whenever what kiln-content exports for the content sync (or the definitions it
+sends with it) may have changed, the same while nothing did; the content sync builds its document again only after it moved
+([sync.md](../sync.md#content-sync)). Kiln.Host checks the version (1 to 6) and the size it has (24, 32, 80, 88, 96, 104) and
+logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
 `KilnApi` resolves, and only the published table of a Kiln service owner.
 
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from

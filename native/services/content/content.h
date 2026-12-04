@@ -426,6 +426,13 @@ uint64_t store_generation();  // changes with every change of a slot (what store
 // restoration, owner removal and sync included); identical values, failed writes and other sections never move it. Any thread
 // (an atomic load): kiln.internal.registry v5 balance_revision, which content sync reads each step to send balance at once.
 uint64_t store_balance_revision();
+// host10s (0.2.0-dev.32.17): +1 once per store batch (store_flush) that changed the bytes any slot holds (Kiln's write, a revert, an
+// owner's removal, a slot another writer took over), once per store_reset, and for a slot a rolled-back transaction makes again
+// over a changed value; identical values and failed writes never move it. Any thread (an atomic load). content_export_revision's
+// part for what export_changes_json reads from the store.
+uint64_t store_value_revision();
+// +1 per flush with a refused write, any thread. Definition field memoization must retry after a failed batch.
+uint64_t store_failed_flush_revision();
 // Puts made on this thread while one lives are leaf values (a number, a flag, an enum, a reference or id: nothing a path through
 // memory is resolved by), so they leave store_layout_pending as it is (EMBER #3). A put with an evaluation is never one.
 struct StoreLeafPuts {
@@ -652,6 +659,16 @@ void nc_pack_add(KilnOwner owner, uint32_t kind, const std::string& list_json, c
 KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& json, bool pack, const std::string& source,
                      std::string* report);
 std::string nc_definitions_json();
+// host10s: a fingerprint of what the content sync's "@definitions" takes from the definitions (each one's kind, normalized body, GUID,
+// mod, world membership, orphan and placeholder flags, internal or not): another value when any of it changed. O(definitions),
+// store_mutex taken.
+uint64_t nc_export_fingerprint();
+uint64_t nc_export_changes();  // progress across real mutations, including change-and-undo between export samples
+// host10s (0.2.0-dev.32.17): kiln.internal.registry v6 export_revision: another value whenever export_changes_json or the
+// definitions the content sync sends with it may have changed (store_value_revision, definition fingerprints and mutation
+// progress). Change-and-undo stays visible; identical redefinitions do not advance it. The same value while none changed. Content sync's server builds its document again only when it moved. Any
+// thread; takes store_mutex for a moment (O(definitions + clones), no game memory read).
+uint64_t content_export_revision();
 bool nc_is_new(uint32_t kind, uint32_t id);
 void nc_drops_table(const Entry& table);           // a drop table seen for the first time (store_mutex held)        // a definition's entry (kitbash refs allowed without opt-in)
 bool nc_icon_alias(const uint8_t from[16], const uint8_t to[16]);  // false without the UI texture hook

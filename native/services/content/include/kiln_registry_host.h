@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: MIT
- * kiln.internal.registry v5: what Kiln.Host tells kiln.registry (kiln_registry.h) before the stage, a runtime pass's reads,
- * (v3) Registry.Reauthor's turn prepared off the world tick, (v4) a hot reload's begin and end for the Gate, and (v5) the balance
- * revision Kiln.Content's content sync reads each step (its second consumer; read by offset). Kiln-internal
+ * kiln.internal.registry v6: what Kiln.Host tells kiln.registry (kiln_registry.h) before the stage, a runtime pass's reads,
+ * (v3) Registry.Reauthor's turn prepared off the world tick, (v4) a hot reload's begin and end for the Gate, (v5) the balance
+ * revision Kiln.Content's content sync reads each step (its second consumer; read by offset) and (v6) the export revision it
+ * builds its document by. Kiln-internal
  * (docs/kiln/services/README.md "Kiln-internal tables"): NOT a public ABI, never in native/core/abi, kiln-abi or the SDK;
  * it may change between Kiln builds. Published by kiln-content.dll (a kiln/services DLL of this very build) and meant for
  * the managed host: Kiln.Host checks header.version and header.size per version and, on a mismatch, logs it and runs the stage
- * without its order (orderSource "folders"); Kiln.Content reads only v5's balance_revision (exactly v5, at least 96 bytes).
+ * without its order (orderSource "folders"); Kiln.Content reads only balance_revision (v5 of at least 96 bytes or v6 of at least
+ * 104) and v6's export_revision.
  * Resolving it from the managed host's KilnApi needs the core to hand out this one published internal name to it
  * (native/core/src/api.cpp, api_service_managed_host), as it does kiln.internal.tasks.host: registry slice S11.
  *
@@ -28,7 +30,7 @@ extern "C" {
 #endif
 
 #define KILN_REGISTRY_HOST_SERVICE "kiln.internal.registry"
-#define KILN_REGISTRY_HOST_VERSION 5u
+#define KILN_REGISTRY_HOST_VERSION 6u
 
 /* set_mode: where the stage runs (P1-PLAN.md section 1). */
 enum {
@@ -110,6 +112,13 @@ typedef struct KilnRegistryHostApi {
      * it serves content and sends a moved balance at once (at most once a second) instead of at its 10-second periodic export.
      * Any thread (an atomic load). */
     uint64_t(KILN_CALL* balance_revision)(void);
+    /* v6 (0.2.0-dev.32.17, host10s): another value whenever what kiln-content's export_changes gives the content sync may have
+     * changed, or the definitions it sends with it (kiln.content's and kiln.gamedata's): a store batch that changed a slot's bytes,
+     * a store reset, a definition's exported body changed, or a definition orphaned or registered in a world; the same value
+     * for identical writes and redefinitions, failed writes and game ticks. Kiln.Content's content sync builds its document again
+     * only after it moved and 10 s passed since the last build, instead of every 10 s whatever happened. Any thread; takes kiln-content's
+     * store lock for a moment (no game memory is read: O(definitions)). */
+    uint64_t(KILN_CALL* export_revision)(void);
 } KilnRegistryHostApi;
 
 #ifdef __cplusplus
@@ -117,23 +126,25 @@ typedef struct KilnRegistryHostApi {
 #endif
 
 #ifdef __cplusplus
-static_assert(sizeof(KilnRegistryHostApi) == 96 && offsetof(KilnRegistryHostApi, set_order) == 8 &&
+static_assert(sizeof(KilnRegistryHostApi) == 104 && offsetof(KilnRegistryHostApi, set_order) == 8 &&
                   offsetof(KilnRegistryHostApi, set_mode) == 16 && offsetof(KilnRegistryHostApi, read_pass) == 24 &&
                   offsetof(KilnRegistryHostApi, epoch) == 32 && offsetof(KilnRegistryHostApi, read_pass_in) == 40 &&
                   offsetof(KilnRegistryHostApi, prepare) == 48 && offsetof(KilnRegistryHostApi, install) == 56 &&
                   offsetof(KilnRegistryHostApi, discard) == 64 && offsetof(KilnRegistryHostApi, build_report) == 72 &&
                   offsetof(KilnRegistryHostApi, gate_reload) == 80 && offsetof(KilnRegistryHostApi, balance_revision) == 88 &&
-                  sizeof(KilnRegistryPassCall) == 32 && sizeof(KilnRegistryTurnItem) == 16,
-              "kiln.internal.registry v5 (Kiln-internal; checked with the build stamp, not an ABI promise)");
+                  offsetof(KilnRegistryHostApi, export_revision) == 96 && sizeof(KilnRegistryPassCall) == 32 &&
+                  sizeof(KilnRegistryTurnItem) == 16,
+              "kiln.internal.registry v6 (Kiln-internal; checked with the build stamp, not an ABI promise)");
 #else
-_Static_assert(sizeof(KilnRegistryHostApi) == 96 && offsetof(KilnRegistryHostApi, set_order) == 8 &&
+_Static_assert(sizeof(KilnRegistryHostApi) == 104 && offsetof(KilnRegistryHostApi, set_order) == 8 &&
                    offsetof(KilnRegistryHostApi, set_mode) == 16 && offsetof(KilnRegistryHostApi, read_pass) == 24 &&
                    offsetof(KilnRegistryHostApi, epoch) == 32 && offsetof(KilnRegistryHostApi, read_pass_in) == 40 &&
                    offsetof(KilnRegistryHostApi, prepare) == 48 && offsetof(KilnRegistryHostApi, install) == 56 &&
                    offsetof(KilnRegistryHostApi, discard) == 64 && offsetof(KilnRegistryHostApi, build_report) == 72 &&
                    offsetof(KilnRegistryHostApi, gate_reload) == 80 && offsetof(KilnRegistryHostApi, balance_revision) == 88 &&
-                   sizeof(KilnRegistryPassCall) == 32 && sizeof(KilnRegistryTurnItem) == 16,
-               "kiln.internal.registry v5 (Kiln-internal; checked with the build stamp, not an ABI promise)");
+                   offsetof(KilnRegistryHostApi, export_revision) == 96 && sizeof(KilnRegistryPassCall) == 32 &&
+                   sizeof(KilnRegistryTurnItem) == 16,
+               "kiln.internal.registry v6 (Kiln-internal; checked with the build stamp, not an ABI promise)");
 #endif
 
 #endif /* KILN_REGISTRY_HOST_H */

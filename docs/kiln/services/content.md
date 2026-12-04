@@ -1577,7 +1577,8 @@ instead of waiting for its periodic export, so a capable joined client receives 
 plus transport time and retries. Several changes inside one step make one export. At most one such prompt export goes per second:
 under rapid changes (a mod changing balance every step) the later changes of that second ride the next one, so a client is at most
 about **1 second** behind. Every other kind of change keeps its timing: a value-only change of items, recipes or other gamedata
-sections, with an unchanged generation/count, still goes at the periodic export (up to about 10 seconds). Peers without
+sections, with an unchanged generation/count, still goes at the periodic export (up to about 10 seconds; since 0.2.0-dev.32.17 that
+export is built only when kiln-content's export revision moved, [sync.md](../sync.md#content-sync)). Peers without
 `contentBalance: 1` still get nothing of balance, and the wire format is unchanged. Without this build's kiln-content.dll (an
 older one does not publish the revision) balance falls back to the periodic export. This is prompt delivery, not a same-step
 activation barrier.

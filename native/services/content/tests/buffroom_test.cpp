@@ -131,6 +131,10 @@ bool guid_parse(const std::string& s, uint8_t out[16]) {
     for (int i = 0; i < 8; ++i) out[8 + i] = static_cast<uint8_t>(d[i]);
     return true;
 }
+bool g_test_field_cache = false, g_field_error = false;
+uint32_t g_field_puts = 0, g_field_flushes = 0;
+uint64_t g_failed_flushes = 0;
+uint64_t store_failed_flush_revision() { return g_failed_flushes; }
 uintptr_t g_test_world = 0;
 uintptr_t active_world() { return g_test_world; }
 uint32_t active_kind() { return KILN_WORLD_SERVER; }
@@ -141,7 +145,7 @@ const Entry* Registry::lookup(const std::string&) const { unreachable("Registry:
 Registry& reg(uint32_t) { unreachable("reg"); }
 const Field* Schema::find(const std::string&) const { unreachable("Schema::find"); }
 bool store_drop(KilnOwner, uintptr_t) { return false; }
-size_t store_flush(std::string*) { return 0; }
+size_t store_flush(std::string*) { if (g_test_field_cache) ++g_field_flushes; return 0; }
 void store_for_each(const std::function<void(uintptr_t, const Slot&)>&) {}
 void store_originals(uintptr_t, size_t, uint8_t*) {}
 std::string data_dir() {
@@ -155,8 +159,11 @@ bool gd_ready() { return g_test_ready; }
 uint32_t g_after = 0;
 void after_changes() { ++g_after; }
 uint32_t apply_value(KilnOwner, uint64_t, uint32_t, const GEntry&, const std::string&, const gjson&, const std::string&,
-                     std::vector<std::string>*) {
-    return 0;
+                     std::vector<std::string>* errors) {
+    if (!g_test_field_cache) return 0;
+    ++g_field_puts;
+    if (g_field_error) { errors->push_back("injected field failure"); return 0; }
+    return 1;
 }
 void forget_added(KilnOwner, uintptr_t) {}
 void GRegistry::add(GEntry e) {
@@ -690,6 +697,70 @@ void test_results() {
     fs::remove_all(kc::data_dir(), ec);
 }
 
+void test_unchanged_live_fields() {
+    using namespace kc::gd;
+    g_defs.clear();
+    g_defs_layered.clear();
+    kc::g_test_field_cache = true;
+    kc::g_field_puts = kc::g_field_flushes = 0;
+    kc::g_failed_flushes = 0;
+    Def d;
+    d.section = KILN_GD_BUFFS; d.name = "CacheProbe"; d.mod = "test";
+    d.fields = {{"x", 2}};
+    GEntry e; e.id = 0x1234; e.addr = 0x7000;
+    apply_fields(d, e);
+    check(kc::g_field_puts == 1, "live fields: the initial definition applies");
+    d.warnings = {"a prior call's parse note"};
+    apply_fields(d, e);
+    check(d.warnings.empty(), "live fields: a no-op registration still clears the prior call's notes");
+    check(kc::g_field_puts == 1 && kc::g_field_flushes == 0,
+          "live fields: an identical definition neither resets nor reapplies its store layers");
+    d.fields["x"] = 3;
+    apply_fields(d, e);
+    check(kc::g_field_puts == 2, "live fields: changed fields still apply");
+    ++kc::g_failed_flushes;
+    apply_fields(d, e);
+    check(kc::g_field_puts == 3, "live fields: a failed write invalidates the unchanged-field fast path");
+    g_defs_layered.clear();
+    apply_fields(d, e);
+    check(kc::g_field_puts == 4, "live fields: a world reset reapplies even at the same address");
+    e.addr = 0x8000;
+    apply_fields(d, e);
+    check(kc::g_field_puts == 5, "live fields: another live record reapplies");
+    d.fields["x"] = 4; kc::g_field_error = true;
+    apply_fields(d, e);
+    kc::g_field_error = false;
+    apply_fields(d, e);
+    check(kc::g_field_puts == 7, "live fields: a refused field remains retryable");
+    // A child with an unchanged body must still follow a changed ancestor's fields.
+    Def parent; parent.section = KILN_GD_BUFFS; parent.name = "CacheParent"; parent.fields = {{"p", 1}};
+    parent.guid[0] = 0xfe;
+    GEntry pe; pe.id = kc::fnv1a(parent.guid, 16); pe.name = parent.name; pe.clone = true;
+    std::memcpy(pe.guid, parent.guid, 16);
+    buffs.add(pe); g_defs.push_back(parent);
+    d.base = parent.name;
+    apply_fields(d, e);
+    const auto before = kc::g_field_puts;
+    g_defs[0].fields["p"] = 2;
+    apply_fields(d, e);
+    check(kc::g_field_puts == before + 2, "live fields: changed ancestor fields invalidate an unchanged child");
+    d.base.clear();
+    d.fields = {{"x", UINT64_C(9007199254740993)}};
+    apply_fields(d, e);
+    auto numeric_before = kc::g_field_puts;
+    d.fields["x"] = 9007199254740992.0;
+    apply_fields(d, e);
+    check(kc::g_field_puts == numeric_before + 1,
+          "live fields: lossy integer-to-float equality cannot skip a changed field");
+    d.fields["x"] = 0.0;
+    apply_fields(d, e);
+    numeric_before = kc::g_field_puts;
+    d.fields["x"] = -0.0;
+    apply_fields(d, e);
+    check(kc::g_field_puts == numeric_before + 1, "live fields: signed zero is a different encoded field value");
+    kc::g_test_field_cache = false;
+}
+
 int main() {
     try {
         test_room();
@@ -697,6 +768,7 @@ int main() {
         test_slots_and_map();
         test_batches();
         test_results();
+        test_unchanged_live_fields();
     } catch (const std::exception& e) {
         std::printf("FAIL threw: %s\n", e.what());
         ++failures;
