@@ -134,6 +134,42 @@ public sealed class BuildHistoryPaceTests
     }
 
     [Fact]
+    public void A_cell_changed_after_a_paced_undo_restored_it_is_kept_by_the_redo_where_the_entrys_writes_overlapped()
+    {
+        using var kiln = Start(cellsPerTick: 512);  // one block a tick
+        const string owner = "player:95013";
+        var a = new CellBox(64, 104, 64, 16, 8, 8);  // x 64..80: two blocks
+        var b = new CellBox(76, 104, 64, 12, 8, 8);  // x 76..88: overlaps a inside a's second block
+        kiln.Run(() =>
+        {
+            var t = Build.BeginTransaction(As(95013));
+            Build.Write(a, Enumerable.Repeat(Voxel.Of(3), (int)a.Count).ToArray(), t.Options);
+            Build.Write(b, Enumerable.Repeat(Voxel.Of(4), (int)b.Count).ToArray(), t.Options);
+            t.Commit(); t.Dispose();
+        });
+        var c = new CellPos(77, 104, 64);  // in the overlap: b's write is its change, a's is a no-op there
+        // b's patch goes first: its clipped block x 76..80 in the call, then x 80..88; then a's x 64..72 and x 72..80
+        var undo = kiln.Run(() => Build.Undo(owner));
+        Assert.False(undo.IsCompleted);
+        Assert.Equal(Voxel.Air, FakeBuildTable.Get(c));  // restored by the first slice
+        kiln.Run(() => Build.Write(new CellBox(c.X, c.Y, c.Z, 1, 1, 1), [Voxel.Of(7)], new BuildOptions { Journal = false }));
+        kiln.StepUntil(() => undo.IsCompleted, 20);
+        Assert.True(undo.Result!.Complete, undo.Result.Reason);
+        Assert.Equal(Voxel.Of(7), FakeBuildTable.Get(c));  // a's slice over x 72..80 wrote around it, not over it
+        Assert.Single(Build.RedoHistory(owner));
+        var redo = kiln.Run(() => Build.Redo(owner));
+        kiln.StepUntil(() => redo.IsCompleted, 20);
+        // the later 7 wins: had a's slice been composed with b's in the undo's record, it would say c went 4 -> 7, and the
+        // redo would write 4 over the 7
+        Assert.Equal(Voxel.Of(7), FakeBuildTable.Get(c));
+        Assert.Equal(1, redo.Result!.CellsKept);
+        Assert.False(redo.Result.Complete);
+        Assert.Equal((int)b.Count - 1, Count(kiln, b, Voxel.Of(4)));
+        Assert.Equal(12 * 8 * 8, Count(kiln, a, Voxel.Of(3)));  // a's x 64..76
+        Reset(kiln);
+    }
+
+    [Fact]
     public void An_owners_own_edit_during_a_paced_undo_drops_that_undos_redo()
     {
         using var kiln = Start(cellsPerTick: 2048);

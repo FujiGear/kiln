@@ -358,7 +358,8 @@ tick), as before.
   entry is gone by its turn returns null. Before, a second undo/redo for the same owner while one ran refused with
   `InvalidOperationException`; it now waits its turn.
 - **Edits between steps.** A cell changed after the undo began, before the undo reached it, is kept like any cell
-  changed since the edit (`CellsKept`); a cell the undo already restored is not written again. An edit by the same
+  changed since the edit (`CellsKept`); a cell the undo already restored is not written again, and if another edit
+  changes it after that, a redo of that undo leaves it as that edit left it (also where the entry's writes overlapped). An edit by the same
   owner during a paced undo clears its redo stack as any edit does, so that undo leaves no redo record.
 - **Tiles.** Each step reloads the tiles it needs; a tile that streams out between steps is waited for up to the call's
   timeout (default 20 s) before the call fails with "a voxel tile unloaded during reversal".

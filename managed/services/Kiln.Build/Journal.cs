@@ -109,9 +109,23 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
         return list;
     }
 
+    // An undo/redo's own record (JournalReversal.Inverse): each patch keeps what its write did, never composed with the
+    // patches before it. A reversal writes each cell at most once (the changed cells of an entry's patches never overlap),
+    // so there is nothing to compose; and since 0.2.0-dev.32.18 a reversal goes over several ticks, so another edit can
+    // land on a cell it already restored before a later slice of an overlapping patch reads that cell again. Composed,
+    // that slice would record the restored value as its before and the other edit's value as its after, and a redo would
+    // then overwrite the other edit.
+    public bool Literal;
+
     // Compose overlapping patches: the first before and final after win. Older overlap becomes a no-op. This prevents
     // undo of an intermediate value written later by somebody else (A->B->C, now B must not be reverted to A).
     public void AddCells(CellBox box, Voxel[] before, Voxel[] after)
+    {
+        if (!Literal) Compose(box, before);
+        Cells.Add((box, before, after));
+    }
+
+    private void Compose(CellBox box, Voxel[] before)
     {
         foreach (var old in Cells)
         {
@@ -128,7 +142,6 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
                 old.After[i] = old.Before[i];
             }
         }
-        Cells.Add((box, before, after));
     }
 
     public void AddPlaced(EntityId id)
@@ -249,7 +262,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     private readonly long _waterRecorded = entry.WaterUnknownUnits + entry.Water.Sum(p => p.Credits.Sum(c => (long)Math.Abs(c)));
     private WaterPatch? _waterInverse; // the current column's redo/undo record, added once the column is done
     internal bool WaitingForWater { get; private set; }
-    internal readonly JournalEntry Inverse = new(entry.Kind, entry.Owner);
+    internal readonly JournalEntry Inverse = new(entry.Kind, entry.Owner) { Literal = true };  // JournalEntry.Literal
     private int _patch = entry.Cells.Count - 1;
     private CellSlabs? _cells;  // the current patch's slices, whole engine blocks (since 0.2.0-dev.32.18)
     // The last step wrote nothing because the rest of the caller's budget holds no whole block (and it allowed no split).
