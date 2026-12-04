@@ -5,7 +5,7 @@
 #include "notification_ring.h"
 #include <stdatomic.h>
 #define CAP 64
-_Static_assert(ATOMIC_LLONG_LOCK_FREE==2&&ATOMIC_INT_LOCK_FREE==2&&ATOMIC_SHORT_LOCK_FREE==2,"notification queue must stay lock-free");
+_Static_assert(ATOMIC_LLONG_LOCK_FREE==SFI_ALWAYS_LOCK_FREE&&ATOMIC_INT_LOCK_FREE==SFI_ALWAYS_LOCK_FREE&&ATOMIC_SHORT_LOCK_FREE==SFI_ALWAYS_LOCK_FREE,"notification queue must stay lock-free");
 typedef struct Slot{_Atomic uint64_t stamp,owner;_Atomic uint32_t kind,claimed;_Atomic uint16_t name[64];}Slot;
 static Slot slots[CAP];
 static _Atomic uint64_t sequence;

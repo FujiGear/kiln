@@ -15,7 +15,7 @@ typedef LONG (NTAPI* SfiRegisterNotification)(ULONG, void(NTAPI*)(ULONG,const Sf
 __declspec(dllimport) BOOL WINAPI K32EnumProcessModules(HANDLE,HMODULE*,DWORD,LPDWORD);
 _Static_assert(sizeof(SfiBreach)==152 && offsetof(SfiBreach,module)==24, "monitor event ABI");
 _Static_assert(sizeof(SfiFileId)==24, "monitor file identity ABI");
-_Static_assert(ATOMIC_LLONG_LOCK_FREE == 2 && ATOMIC_INT_LOCK_FREE == 2, "loader callback needs lock-free x64 atomics");
+_Static_assert(ATOMIC_LLONG_LOCK_FREE == SFI_ALWAYS_LOCK_FREE && ATOMIC_INT_LOCK_FREE == SFI_ALWAYS_LOCK_FREE, "loader callback needs lock-free x64 atomics");
 /* Native host APIs may be called by mod-owned threads too. Static TLS is
  * provisioned by the OS before registration; callback reads allocate nothing. */
 __declspec(thread) static uint64_t active_owner;
