@@ -162,6 +162,20 @@ public sealed unsafe class GameplayHeldInputsTests : FakeTableTest
     }
 
     [Fact]
+    public void A_held_action_that_held_decide_cannot_judge_turns_the_row_off_and_names_it()
+    {
+        ProtectHolds.Start();
+        _wanted = 0x3f;
+        Assert.Equal(CapabilityState.Available, Row.State);
+        _decideRc = ProtectNative.ErrInvalidArgument;
+        Assert.False(ClientActionFilters.Decide("flameAltarAction", 2, 7, new byte[12], false));  // it runs as sent
+        Step();
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.Faulted), (Row.State, Row.Reason));
+        Assert.Contains("flameAltarAction", Row.ReasonText, StringComparison.Ordinal);
+        Assert.Single(Backend.Lines, l => l.Contains("could not be judged", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void An_input_that_cannot_be_read_gets_no_filter_and_turns_the_row_off_with_its_reason()
     {
         _unreadable = 1u << 4;

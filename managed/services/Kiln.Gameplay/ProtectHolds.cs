@@ -15,7 +15,8 @@ internal static unsafe class ProtectHolds
     private static readonly object Gate = new();
     private static Filter[] _filters = [];
     private static (string Action, string Reason)[] _unreadable = [];
-    private static bool _started, _logged;
+    private static bool _started;
+    private static string? _fault;  // the first held action held_decide could not judge (logged once; the row's text)
     private static IDisposable? _tick;
 
     /// <summary>One client action kiln.gameplay.protect judges from a held copy.</summary>
@@ -87,10 +88,10 @@ internal static unsafe class ProtectHolds
         fixed (byte* p = payload)
             rc = t->HeldDecide(entity, f.Index, version, p, (uint)payload.Length, &cancel);
         if (rc == ProtectNative.Ok) return cancel != 0;
-        if (!_logged)
+        if (_fault is null)
         {
-            _logged = true;
-            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Gameplay: a held {f.Action} could not be judged (kiln error {rc}); it runs as the game sends it");
+            _fault = $"a held {f.Action} could not be judged (kiln error {rc}); such actions run as the game sends them";
+            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Gameplay: {_fault}");
         }
         return false;
     }
@@ -104,6 +105,7 @@ internal static unsafe class ProtectHolds
             return (CapabilityReason.ServiceOlder, "kiln.gameplay.protect has no held_decide (a kiln-gameplay.dll older than 0.2.0-dev.32.18)");
         if (_unreadable.Length > 0)
             return (CapabilityReason.Faulted, string.Join("; ", _unreadable.Select(u => $"{u.Action}: {u.Reason}")));
+        if (_fault is { } fault) return (CapabilityReason.Faulted, fault);
         var intake = ClientActionDecisions.Intake;
         if (intake is null) return (CapabilityReason.ServiceMissing, "Kiln.Players is not running: it holds the client actions");
         foreach (var f in Filters)
@@ -131,7 +133,7 @@ internal static unsafe class ProtectHolds
         lock (Gate)
         {
             _started = false;
-            _logged = false;
+            _fault = null;
             _filters = [];
             _unreadable = [];
             _tick?.Dispose();

@@ -697,12 +697,12 @@
       ],
       "evidence": [
         "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:52",
-        "managed/services/Kiln.Gameplay/ProtectHolds.cs:99-126",
+        "managed/services/Kiln.Gameplay/ProtectHolds.cs:100-128",
         "native/services/gameplay/protect.cpp:646-714",
         "native/services/gameplay/held_layout.h:56-96"
       ],
       "confidence": "checked",
-      "note": "since 0.2.0-dev.32.18: one named ClientActionFilters filter per input held_input reports READY; unavailable when Kiln.Players is missing or cannot hold an action alone, when kiln.types and sigdb disagree on an action's place in PlayerInput (faulted), or with an older kiln-gameplay.dll. Host test: native/services/gameplay/tests/held_test.cpp."
+      "note": "since 0.2.0-dev.32.18: one named ClientActionFilters filter per input held_input reports READY; unavailable when Kiln.Players is missing or cannot hold an action alone, when kiln.types and sigdb disagree on an action's place in PlayerInput or held_decide could not judge a held action (faulted), or with an older kiln-gameplay.dll. Host test: native/services/gameplay/tests/held_test.cpp."
     },
     "gameplay.objects": {
       "kind": "managed-row",
