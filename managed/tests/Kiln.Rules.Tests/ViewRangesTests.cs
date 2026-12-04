@@ -177,4 +177,23 @@ public sealed unsafe class ViewRangesCapabilityTests
         }
         finally { field.SetValue(null, previous); NativeMemory.Free(table); }
     }
+
+    // A dedicated server has none of the display hooks (view_ranges.cpp installs nothing there): the row is wrong-side,
+    // not symbol-missing, whatever the hook bits say (0.2.0-dev.32.18; a lab on server 27094742 showed SymbolMissing).
+    [Theory]
+    [InlineData(0u, true, true, CapabilityState.Unavailable, CapabilityReason.WrongSide)]
+    [InlineData(0u, false, true, CapabilityState.Unavailable, CapabilityReason.WrongSide)]
+    [InlineData(0x3c0000u, true, true, CapabilityState.Unavailable, CapabilityReason.WrongSide)]
+    [InlineData(0u, true, false, CapabilityState.Unavailable, CapabilityReason.SymbolMissing)]
+    [InlineData(0x100000u, true, false, CapabilityState.Unavailable, CapabilityReason.SymbolMissing)]
+    [InlineData(0u, false, false, CapabilityState.Unavailable, CapabilityReason.ServiceOlder)]
+    [InlineData(0x40000u, true, false, CapabilityState.Available, CapabilityReason.None)]
+    [InlineData(0x80000u, true, false, CapabilityState.Available, CapabilityReason.None)]
+    public void RowIsWrongSideOnADedicatedServer(uint hooks, bool table, bool server, CapabilityState state, CapabilityReason reason)
+    {
+        var (s, r, detail) = RulesCaps.ViewRangesRow(hooks, table, server);
+        Assert.Equal((state, reason), (s, r));
+        if (server) Assert.Contains("dedicated server", detail);
+        else Assert.Equal(RulesCaps.ViewRangesDetail(hooks), detail);
+    }
 }

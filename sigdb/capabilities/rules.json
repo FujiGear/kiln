@@ -2066,7 +2066,7 @@
         "managed/services/Kiln.Rules/RulesCapabilities.cs:29-35",
         "native/services/rules/view_ranges.cpp:47-77"
       ],
-      "note": "Available when the compass or the nameplate hook is in (client only: view_ranges.cpp rejects a dedicated server); reported on both sides, unavailable on the server."
+      "note": "Available when the compass or the nameplate hook is in (client only: view_ranges.cpp rejects a dedicated server); reported on both sides, unavailable on the server with reason WrongSide (since 0.2.0-dev.32.18)."
     },
     "rules.zone": {
       "kind": "sigdb-feature",
