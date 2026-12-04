@@ -24,6 +24,7 @@
 | `Position` | `WorldPosition?` in metres (x east, y up, z north) |
 | `Permissions` | the user group's rights: `KickBan`, `AccessInventories`, `EditBase`, `EditWorld`, `ExtendBase`, `ReceiveExp` (`Can(...)`) |
 | `State` | `Joining`, `InGame`, `Leaving` |
+| `IsInGameplay` | (since 0.2.0-dev.32.17) the player's game finished loading and plays: the game's own `PlayerInput.fromClientIsReadyForGameplay`, read each server-world step. A player is `InGame` (has an entity) while their game is still loading; this says when they play. `IsInGameplayKnown` says whether it was read (in-game players of the records source, while the row `players.gameplay` is on: `Players.InGameplayAvailable`). No event fires when it changes: poll it |
 | `Slot`, `UserGroupId`, `AccountId`, `Handle`, `JoinedStep` | raw game data (see `docs/re/players.md`) |
 | `CharacterId` | the game's id of the character this player plays; per-character data: [character-data.md](character-data.md) |
 
@@ -144,6 +145,9 @@ Kiln.Players follows [the API contract](../modding/contract.md). `Players` and `
   may decide a write. `players.admin` reads and reports the bit; EMF's admin commands and mod messages and
   `/talents grant` give admin rights by it only while `players.admin_rights` is on. A mod that lets `IsAdmin` choose a
   write can ask `Capabilities.Is("players.admin_rights")` the same way.
+  `players.gameplay` (0.2.0-dev.32.17, reported by the native kiln.players): pending until the first server-world step,
+  then on when the build's reflection has the one-byte `PlayerInput.fromClientIsReadyForGameplay` and the player records
+  passed their checks; off (with the reason) otherwise, and then `IsInGameplayKnown` stays false.
 - **Errors.** Without kiln.players the reads (`All`, `Connected`, `Count`, `Find`, `FindBySteamId`, `IsPlayer`,
   `PositionOf`, `Joined`, `Left`) throw `KilnUnavailableException` naming `kiln.players`; `PositionOf` without
   positions names `players.positions`; `Progression`'s calls name `kiln.progression`. All three are
@@ -193,7 +197,9 @@ native reader of the file would miss an in-memory grant or a node registered as 
 `list`, `get`, `find_name`, `find_steam_id`, `events`, `status` read the last step's snapshot from any thread;
 `position` reads live on the tick thread; `raw_slot` and `probe_position` are tick-thread diagnostics; `events(after,
 ...)` replays the ring of the last 64 events (for pollers). `KilnPlayer` is frozen in v1 (arrays are packed at
-`sizeof(KilnPlayer)` = 224).
+`sizeof(KilnPlayer)` = 224). Since 0.2.0-dev.32.17 `flags` may carry `KILN_PLAYER_HAS_GAMEPLAY` (the ready flag was read
+this scan) and `KILN_PLAYER_IN_GAMEPLAY` (the player's game plays), for in-game players of the records source while the
+row `players.gameplay` is on; an older kiln.players never sets them, so test `KILN_PLAYER_HAS_GAMEPLAY` first.
 
 ## How it works
 

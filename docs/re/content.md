@@ -322,10 +322,16 @@ newcontent-test done: 24 PASS, 0 FAIL
 
 ### 8.1 The loca language slot (client 26404966) **[dis]**
 - `LocaPool_lookup` `0x12168e0` `(Result* out, LocaPool* pool, u32 id)`: id 0 → error 0x12; id == `pool+0x18`
-  (0x69691905) → a constant; else it searches `pool+0xe0` (an override slot, when its blob `+0x20` is loaded), then
-  `pool+0x40` (keenglish) **if `[pool+0xd8] == 0`**, then `pool+0x90` (the current language's slot), then `pool+0x40`
-  as the final fallback (error 3 "Loading" when keenglish is not loaded, 0x1f "Unknown Tag Id" when no slot has it).
-  `LocaRecord` `0x12165f0` has the same slot order (`+0xe0`, `+0x90`, `+0x40`).
+  (0x69691905) → a constant; else it searches `pool+0xe0` (the **selected** language's slot, when its table `+0x20` is
+  loaded), then `pool+0x40` (keenglish) **if `[pool+0xd8] == 0`**, then `pool+0x90` (the **fallback** language's slot,
+  En_Us), then `pool+0x40` as the final fallback (error 3 "Loading" when keenglish is not loaded, 0x1f "Unknown Tag Id"
+  when no slot has it). `LocaRecord` `0x12165f0` has the same slot order (`+0xe0`, `+0x90`, `+0x40`). Corrected
+  0.2.0-dev.32.17 (client 26430625 **[dis]**, matching EMF's reading): this page called `+0xe0` an override slot and
+  `+0x90` the current language's; the slot loader (`0x1216ff9`.., `0x1217097`) fills the slot `+0xe0` with the table
+  whose language equals `+0xd8` (the selected language) and `+0x90` with the one whose language equals `+0x88` (the
+  fallback language, En_Us, written when the pool is made). A selected language with no table leaves `+0xe0+0x20` null:
+  the player then sees the fallback language's texts. The per-slot search the lookup calls, `LocaSlotFind`
+  (`0x1216280` on 26430625) `bool (StringView{const char*, u64}* out, Slot*, u32 tag)`, reads one slot's table.
 - `pool+0xd8` is the current **keen::LanguageId**. `0x1216b60` `(pool, u32 lang)` sets it (`cmp [rcx+0xd8], edx; je;
   mov [rcx+0xd8], edx`) and reloads the language slot; its only caller `0x850d45` passes the user's choice
   (`[settings+0x1d8]`, 0 = the system language from `0x907be0`). The pool constructor `0x1215d20` writes it from its
@@ -339,7 +345,12 @@ newcontent-test done: 24 PASS, 0 FAIL
   see and calls the lookup on the game client's main thread only, where the game also switches the language (`0x1216b60`,
   from the settings) and its UI looks texts up every frame.
 - Sigdb: `@content/LocaLookup.language` (scope LocaLookup, `48 8D 6E 40 39 BE {content/loca.language:d32} 75`),
-  feature `content.loca_language`.
+  feature `content.loca_language`. Since 0.2.0-dev.32.17 feature `content.loca_tables` (kiln.content's text_language()
+  and item_name()): `@content/LocaLookup.tables` and `@content/LocaLookup.fallback` (scope LocaLookup: the two slot
+  searches, capturing `content/loca.active_slot` 0xe0, `content/loca.fallback_slot` 0x90, `content/loca.slot_table`
+  0x20 and `content/LocaSlotFind`), `@content/LocaLoad.languages` and `@content/LocaLoad.slots` (the loader: second votes
+  for `content/loca.language` and the slots, and `content/loca.fallback_language` 0x88). Same values on 26430625,
+  27054636, 27063612 and 27093864; the dedicated server has no text pool.
 - `keen::LanguageId` from the game's reflection (server and client the same) **[refl] [rt]**: 0 none, 1 en-us, 2 en-gb,
   3 de-de, 4 nl-nl, 5 fr-fr, 6 it-it, 7 es-es, 8 es-mx, 9 ru-ru, 10 pl-pl, 11 ja-jp, 12 id-id, 13 ko-kr, 14 ms-my,
   15 pt-pt, 16 pt-br, 17 th-th, 18 tr-tr, 19 vi-vn, 20 zh-cn, 21 zh-tw, 22 fr-ca, 23 es-419, 24 bg-bg, 25 cs-cz,

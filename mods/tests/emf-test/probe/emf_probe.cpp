@@ -228,6 +228,7 @@ void ws_cb(const char* key, double, void*) {
 // ---- v28-v49 (EMF 0.6.3 to 0.6.22) on a dedicated server, inside a server world callback ----
 int g_v40_callbacks = 0;
 uint32_t g_on_hits = 0, g_on_hit_kills = 0;  // on_hit deliveries (v31, carried since 0.2.0-dev.30.3), killing blows
+uint32_t g_on_players = 0;  // on_player deliveries (v28, carried since 0.2.0-dev.32.17): none without players
 void v40_checks(EmfWorld* w) {
     // carried: chat lines with flags (kiln.chat's server lines have no speaker), world_to_screen (a server has no screen)
     check(A->chat_broadcast_ex("[probe] a system line for everyone", EMF_CHAT_SYSTEM) && A->chat_broadcast_ex("[probe] flags 0", 0),
@@ -239,15 +240,23 @@ void v40_checks(EmfWorld* w) {
     float px = -1, py = -1;
     check(!A->world_to_screen(0, 0, 0, &px, &py) && px == -1 && py == -1, "world_to_screen is false on a dedicated server (px, py untouched)");
 
-    // not carried yet: the documented failure, cleared buffers, a reason where the request has room, no callback
+    // carried since 0.2.0-dev.32.17: on_player (the server world's players; false only where this build cannot tell when a
+    // player's game is ready), item_name and game_language (0 and an empty buffer on a dedicated server, as EMF)
     char buf[32];
     auto dirty = [&] { std::memset(buf, 'x', sizeof buf); };
-    check(!A->on_player([](EmfWorld*, const EmfPlayerEvent*, void*) { ++g_v40_callbacks; }, nullptr), "on_player answers false");
+    check(A->on_player(
+              [](EmfWorld*, const EmfPlayerEvent* e, void*) {
+                  if (e && e->size == sizeof(EmfPlayerEvent)) ++g_on_players;
+              },
+              nullptr) &&
+              !A->on_player(nullptr, nullptr),
+          "on_player takes a callback and refuses none");
     dirty();
     const bool name0 = A->item_name(w, kWood, 0, buf, sizeof buf) == 0 && buf[0] == 0;
     dirty();
     check(name0 && A->game_language(buf, sizeof buf) == 0 && buf[0] == 0 && A->game_language(nullptr, 0) == 0,
-          "item_name and game_language answer 0 with an empty buffer");
+          "item_name and game_language answer 0 with an empty buffer on a dedicated server");
+    // not carried yet: the documented failure, cleared buffers, a reason where the request has room, no callback
     dirty();
     check(!A->player_character_name(w, 1, buf, sizeof buf) && buf[0] == 0, "player_character_name answers false with an empty buffer");
     EmfHitRule rule{};

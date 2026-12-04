@@ -11,12 +11,13 @@ API (`docs/modding/lua.md` in matenm/emf-enshrouded), with the Kiln service behi
 - **tested**: `probe` = the conformance probe (`mods/tests/emf-test/probe`, lab server), `host` = host test
   (`native/plugins/emf/tests/run.sh`), `client` = only a joined player can show it (client checklist in
   [emf.md](emf.md)), `lab-mod` = a shipped EMF mod uses it in the lab check (`tools/emf/lab-check.py`).
-- Counts: **91 full, 29 partial, 24 not yet out of 144.** The v27 prefix has 90 slots (75 full, 15 partial). v28 to
-  v40 append 45: twelve full (`world_to_screen`; since 0.2.0-dev.31.13 `buff_types`, `buff_type`, `buffs_of`,
+- Counts: **93 full, 30 partial, 21 not yet out of 144.** The v27 prefix has 90 slots (75 full, 15 partial). v28 to
+  v40 append 45: fourteen full (`world_to_screen`; since 0.2.0-dev.31.13 `buff_types`, `buff_type`, `buffs_of`,
   `buff_remove`, `on_buff`, `marker_remove`, `marker_clear`, `marker_unsend`, `enemy_order_cancel`,
-  `enemy_move_cancel` and `enemy_moving`), twelve partial (`chat_tell_ex`, `chat_broadcast_ex`, `on_hit` since
-  0.2.0-dev.30.3; since 0.2.0-dev.31.13 `buff_text`, `buff_apply`, `player_view`, `marker_set`, `marker_types`,
-  `marker_send`, `enemy_order`, `enemy_target` and `enemy_move`) and 21 not yet
+  `enemy_move_cancel` and `enemy_moving`; since 0.2.0-dev.32.17 `on_player` and `game_language`), thirteen partial
+  (`chat_tell_ex`, `chat_broadcast_ex`, `on_hit` since 0.2.0-dev.30.3; since 0.2.0-dev.31.13 `buff_text`,
+  `buff_apply`, `player_view`, `marker_set`, `marker_types`, `marker_send`, `enemy_order`, `enemy_target` and
+  `enemy_move`; since 0.2.0-dev.32.17 `item_name`) and 18 not yet
   ([the table below](#v28-to-v40-emf-063-to-068)). v43 to v46 append 7: two full, two partial and three not yet
   ([their table](#v43-to-v46-emf-0613-to-0614)). v47 appends 2, both full (`spawn_facing`,
   `find_wall_ex`; [v47](#v47-emf-0619)); v48 and v49 append none ([v48](#v48-emf-0620), [v49](#v49-emf-0622)). Counts are C table slots, not
@@ -134,8 +135,9 @@ not carry yet. Host tests check every answer (`tests/glue_test.cpp`, `test_v40`;
 |---|---|---|---|
 | `chat_tell_ex`, `chat_broadcast_ex` (30) | `kiln.chat` server lines, which a player's game shows without a speaker's name: with `EMF_CHAT_SYSTEM` as EMF documents. Other flags are refused. | partial: flags 0 sends the same line without a name (on EMF a plain line shows under the player's own name) | probe; client (the line on screen) |
 | `world_to_screen` (33) | `kiln.render`'s camera: display pixels, false behind the camera or before a frame. False on a dedicated server. | full | host; client |
-| `on_player` (28) | Answer: `false`. No join, leave or death callback comes. | not yet | host, probe |
-| `item_name`, `game_language` (29) | Answer: 0 and an empty buffer ("use the debug name"). | not yet | host, probe |
+| `on_player` (28) | Since 0.2.0-dev.32.17. EMF's roster on the server world ([below](#players-on-kiln-v28)): `kiln.players`' list (account, and `KILN_PLAYER_IN_GAMEPLAY` for "ready to play"; the host, the local player on a hosted world, at once, whatever that flag says for them), read at most every 250 ms while a callback is on; nothing before the world's load (`kiln.saves`' LOADED), then everyone there 1 s after the first step that follows it, the host first; left when the account's entity is gone (back as another entity: left, then joined); died from kiln-emf's own EntityDiedEvent relay, the killer the root source of the last HitEvent on them within 10 s (not themselves). A callback added later is told who is there at its next step; a faulting one is switched off. False for a null callback, and on a game build where `kiln.players` cannot tell when a player's game is ready (capability `players.gameplay` off; the reason is logged). | full ("died" also for a mod that calls it after the worlds started, where EMF gives only joined and left) | host (`tests/players_test.cpp`); probe (the call on a dedicated server; joins and deaths need a joined player, not run yet) |
+| `item_name` (29) | Since 0.2.0-dev.32.17. `kiln.content` `item_name`: the name the game shows (its text pool, Kiln's texts of new items first) in the language shown, EMF's cleaning (markup out, `<u+XXXX>` in, trimmed, 255 bytes), cut between characters, the whole length returned. Flags 0: English where EMF's screens cannot draw the script; on Kiln those are `kiln.ui`'s overlay, which draws Chinese, Japanese, Korean and Cyrillic once `kiln.ui` reports that language's glyphs ready, and Thai never. `EMF_ITEM_NAME_GAME_TEXT`: the language shown always. 0 on the dedicated server, before the game's text is known, for an item without a name or an unknown item, and without a world. Any thread. | partial: for a few steps after a language change (while Kiln copies the names on the main thread) it answers 0, as before the game's text is known; a Cyrillic name on EMF's screens is English until `kiln.ui` has the Cyrillic glyphs (EMF's own fonts have them) | host (`tests/text_test.cpp`); probe (0 on a dedicated server); client check pending |
+| `game_language` (29) | Since 0.2.0-dev.32.17. `kiln.content` `text_language`: the language the game's texts come in (the selected one while its table is loaded, else the fallback, En_Us), its keen::LanguageId, and EMF's code from the game's reflection ("en_us", "es_419"). 0 and "" on the dedicated server or before the game's text is known. | full | host (`tests/text_test.cpp`); probe (0 on a dedicated server); client check pending |
 | `player_character_name` (30) | Answer: `false` and an empty buffer. | not yet | host, probe |
 | `on_hit` (31) | Since 0.2.0-dev.30.3. The game's HitEvents of the server world, as EMF's core takes them: kiln-emf's own relay program for HitEvent (the one `on_event` uses: a `kiln.world` SYSTEM program, host only) copies them in the step, and after the step, on the tick thread, each becomes EMF's `EmfHit`: attacker = root source, part, target = root target (else the part), amount and stamina (positive = damage), the game's flags (`EMF_HIT_KILLED` on the killing blow), damage types, attack kinds, weapon category, program, impact, reaction, target faction, position; `health_before` -1; `health_after` = `kiln.combat` `health()` of the part, else of the target; `weapon_item` = the weapon entity's ItemState `itemId`, where kiln.types puts it on the running build (0 on a build without it); `from_mod` = a `damage()` hit (kiln.combat's impact ids, so a Kiln mod's damage counts too). Terrain and building hits are never passed. At most 16 callbacks, null refused; a faulting callback is switched off. A call before the worlds are set up is kept (EMF: any time). | partial: entity hits only: fall, shroud, cold and drowning damage (`EMF_HIT_KIND_FALL` to `_DROWNING`, which EMF reads from its own hooks on four game programs) never arrive; `health_after` of a placed object whose Health is gone is -1 (EMF: the object's maximum). The mod's log says so once, at its first `on_hit`. | host (`tests/hits_test.cpp`); probe (lab: passed 2026-11-21, the Vukah killing blow reached `on_hit` with `EMF_HIT_KILLED`) |
 | `on_hit_before`, `hit_rule_add`, `hit_rule_remove` (31) | Answer: `false` / 0. Hits are not changed. | not yet | host, probe |
@@ -166,31 +168,6 @@ not carry yet. Host tests check every answer (`tests/glue_test.cpp`, `test_v40`;
 A mod that registers a callback through a function that is not carried and ignores the `false` runs without that
 feature and without an error of its own: the one log line and `state/emf.json` `unsupported` are where it shows.
 
-### Player and language seams still needed (dev.32.17, issue #142)
-
-The glue-only audit used upstream `a47284006f0eb22240639f8870bbc5ff5fcb8ef2`, its `docs/modding/lua.md`,
-`sdk/include/emf/emf_api.h`, `src/core/api.cpp`, `player_events.cpp`, `item_text.cpp` and `game_text.cpp`.
-The following functions remain **not yet**, with their existing failure answers and once-per-mod logs. They need
-Kiln service work before the adapter can carry EMF's exact contract; no game read or hook was added here.
-
-- **`on_player`:** `kiln.players` exposes joins/leaves, but not `PlayerInput.fromClientIsReadyForGameplay`.
-  EMF waits for that flag for remote players, announces the initial roster one second after world data (host first),
-  introduces that roster to late subscribers, and includes deaths with the last hitter within ten seconds. Relaying
-  a raw Kiln JOINED would claim readiness the service has not established. A ready-player service seam is needed;
-  death/hit delivery must also be composed and tested before the whole slot can be called carried.
-- **`item_name`:** `kiln.items` exposes debug names, not localized display names. `kiln.content.text` reads the
-  current language only, on the main thread, with markup retained. It has no English lookup for EMF's screen-font
-  fallback and no any-thread localized-item-name seam. Those missing reads belong in Kiln, not in EMF glue.
-- **`game_language`:** `kiln.content.text_info` and `kiln.ui.screen` expose the selected language, but not whether its
-  active text table exists. EMF's `GameText::language` reports English when it does not (also when its selected id is
-  zero). Returning the selected id, or guessing from a compiled language list, would break that documented fallback.
-  Kiln needs to expose the effective text language and its code; the adapter can then convert `de-de` to `de_de`.
-
-The v32 buff family was already carried before this lane. The existing production-adapter host tests cover the
-Beastmaster cleanse pattern, including two removals of the same debuff type selecting different instances. No new
-buff implementation or literal reads are needed for that pattern. Its actual effect on a tamed beast remains an
-in-game check, not something a stand-in engine can prove.
-
 ### Hits on Kiln (v31)
 
 `on_hit` observes; it cannot change a hit (`const EmfHit*`, as in EMF). What it costs: the HitEvent relay is
@@ -212,6 +189,30 @@ raw links for `hook_pattern`), EMF's rule matcher (MIT, `src/core/hits.cpp`, `hi
 target's parts, write-back into the HitCandidate (kiln.combat's `HitOffsets`), and a lab check that a cancelled hit
 leaves no number, reaction, aggro or credit. Best estimate: 2 to 3 days with host tests and one lab run. Fall, shroud,
 cold and drowning damage for `on_hit` would come with it (EMF reads them around four game programs), about 1 more day.
+
+### Players on Kiln (v28)
+
+The list is `kiln.players`' last scan of the server world: players in game with the account of their record and the
+name `player_name` gives. "Ready to play" is the game's own flag (`PlayerInput.fromClientIsReadyForGameplay`, the field
+EMF reads), which `kiln.players` reports as `KILN_PLAYER_IN_GAMEPLAY` (since 0.2.0-dev.32.17); a player whose
+PlayerInput it could not read counts as ready (EMF's rule). The host, the local player on a hosted world (`kiln.client`'s
+session HOST and its local player), counts as ready as soon as they are on the list, whatever `KILN_PLAYER_IN_GAMEPLAY`
+says for them, as EMF treats its host, so a hosted game always announces its host. That is kiln-emf's policy only:
+`kiln.players`' flag stays as the game sets it. Until `kiln.client` knows the local player the host waits like anyone
+else and joins, as the host, at the first read that knows them; a dedicated server has no host. Whether this game build
+can read the field is the capability row `players.gameplay`: while it is pending (no world ran yet) the list is not
+read, and where it is off no player event comes at all and `on_player` answers false, logged as
+`on_player: ...; EMF mods get no player events` (a "joined" while a player's game still loads would break EMF's
+contract).
+
+"Died" comes from kiln-emf's own relays of EntityDiedEvent and HitEvent (the ones `on_event` and `on_hit` use),
+registered at start when an EMF mod is loaded; while no `on_player` callback is on they do not read the game's event
+queues. Their fields (`deadEntityId`, `targetId`, `rootSourceId`) come from the game's reflection (`kiln.types`). Where
+they are missing, joined and left still come and `kiln.log` and each mod's log say
+`on_player: no "died" events (...); joined and left come`, as EMF says it.
+
+Two things are Kiln's own and change no timing: a scan with no answer changes nothing (EMF reads "nobody there"), and a
+load seen in one server session never arms the next one.
 
 ### Markers on Kiln (v33 and v47's bar)
 
@@ -276,6 +277,9 @@ No engine call or write is in kiln-emf itself, and no hook or signature was adde
 What only a live game can show (no in-game check has run): the HUD icon and the effect of a given buff, a removed
 debuff's effect ending on a tamed creature, saving of a given buff, and the faction refusal. `buff_apply` with an `item`
 stays refused until the game's food path (`actor_apply_buff` with the used item) can be reached for any target.
+Beastmaster's cleanse pattern is covered by the production-adapter host tests (re-checked for issue #142 in
+0.2.0-dev.32.17), including two removals of the same debuff type selecting different instances; its effect on a tamed
+beast remains an in-game check.
 
 ## v43 to v46 (EMF 0.6.13 to 0.6.14)
 
@@ -426,8 +430,8 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.tell`, `emf.broadcast` with options (`system`) (1.22) | `chat_tell_ex`, `chat_broadcast_ex` | full with `system`; without it partial, as `emf.tell` |
 | `emf.world_to_screen` | `world_to_screen` | full (client) |
 | `emf.player_data`, `emf.save_player_data` | the Lua host's own files under `emf/config` | full |
-| `emf.on_player_joined`, `emf.on_player_left`, `emf.on_player_died` (1.20) | `on_player` | not yet |
-| `emf.item_name`, `emf.language` (1.21) | `item_name`, `game_language` | not yet (`emf.item_name` gives the debug name and `false`, `emf.language` `nil`, as on a dedicated server) |
+| `emf.on_player_joined`, `emf.on_player_left`, `emf.on_player_died` (1.20) | `on_player` | since 0.2.0-dev.32.17: full (as C) |
+| `emf.item_name`, `emf.language` (1.21) | `item_name`, `game_language` | since 0.2.0-dev.32.17: partial / full (as C; on the dedicated server `emf.item_name` gives the debug name and `false`, `emf.language` `nil`, as on EMF) |
 | `emf.on_hit` (1.23) | v31 `on_hit` | partial (since 0.2.0-dev.30.3): entity hits, the default, arrive after the server step with every field of EMF's hit table; `{kinds = ...}` with fall, shroud, cold or drowning gets none of those |
 | `emf.hit_rule`, `emf.hit_rule_remove` | v31 `hit_rule_add`, `hit_rule_remove` | not yet (`nil` / `false`) |
 | `emf.buff_types`, `emf.buff_type`, `emf.buffs`, `emf.apply_buff`, `emf.remove_buff`, `emf.on_buff` | v32 | since 0.2.0-dev.31.13: full, except `emf.apply_buff` with `{item = ...}` (false, logged) and a type's `name` / `description`, which are nil on the dedicated server (as EMF) and, off the game's main thread, until it looked them up |
@@ -475,9 +479,14 @@ portraits and their appearance in Beastmaster remain unchecked. See [eml.md](eml
 ## Changelog
 
 - **0.2.0-dev.32.17:** v43 `player_permissions` / Lua `world:permissions` carried on `kiln.players`, with the
-  one-Pre-snapshot timing difference documented above; `EMF_PERM_KICK_BAN` follows the game's admin bit, as in EMF. Counts: 91 full, 29 partial, 24 not yet. The #142 glue audit
-  leaves player events and item/language localization blocked on the specific service seams above; it does not claim
-  Companion, Villager Jobs or Kill Counter fully work. Existing Beastmaster buff-cleansing glue is unchanged.
+  one-Pre-snapshot timing difference documented above; `EMF_PERM_KICK_BAN` follows the game's admin bit, as in EMF.
+  `on_player` (v28; [players on Kiln](#players-on-kiln-v28)), `item_name` and `game_language`
+  (v29) are carried, on Kiln's new pieces: `kiln.players`' `KILN_PLAYER_IN_GAMEPLAY` (row `players.gameplay`) and
+  `kiln.content`'s `text_language` and `item_name` (rows `content.text_language`, `content.item_names`). The mods
+  that asked for them (Companion; Mage Skills through the Lua host, whose log said `lua called on_player, not
+  supported`) and the Lua host's `emf.on_player_*`, `emf.item_name` and `emf.language` get them. Existing Beastmaster
+  buff-cleansing glue is unchanged.
+  - Counts, recounted from the rows: 93 full, 30 partial, 21 not yet (was 91 / 28 / 25).
 
 - **0.2.0-dev.31.13:** three parts of EMF's API that Beastmaster uses, on Kiln alone:
   - v32 buffs (all seven functions) and v35 `player_view` on Kiln's services: `kiln.playerstate` reads (with the new

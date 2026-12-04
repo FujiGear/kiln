@@ -345,6 +345,41 @@
       "confidence": "guess",
       "note": "reads a player's aim through kiln.playerstate's registry binding; the binding's reads were not walked"
     },
+    "players.gameplay": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.players",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.players"
+        ],
+        "features": [
+          "players.reflection",
+          "players.records"
+        ],
+        "layouts": [
+          "keen::ecs::PlayerInput.fromClientIsReadyForGameplay"
+        ]
+      },
+      "api": [
+        "Player.IsInGameplay",
+        "Player.IsInGameplayKnown",
+        "Players.InGameplayAvailable",
+        "KILN_PLAYER_IN_GAMEPLAY"
+      ],
+      "evidence": [
+        "native/services/players/players.cpp:363-375",
+        "native/services/players/players.cpp:523-524",
+        "native/services/players/playerstate.cpp:491-496",
+        "native/services/players/playerstate.cpp:575-583"
+      ],
+      "confidence": "checked",
+      "note": "reads the one-byte bool PlayerInput.fromClientIsReadyForGameplay of each in-game player's entity (the game's reflection by name, width checked) in the server world's Pre; nothing is written"
+    },
     "players.bans": {
       "kind": "managed-row",
       "sides": [

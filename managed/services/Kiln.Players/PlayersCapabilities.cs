@@ -20,6 +20,10 @@ internal static unsafe class PlayersCaps
     /// running server world).</summary>
     public const string Positions = "players.positions";
 
+    /// <summary>kiln.players' row: each in-game player's ready flag is read (<see cref="Player.IsInGameplay"/>; since
+    /// 0.2.0-dev.32.17).</summary>
+    public const string Gameplay = "players.gameplay";
+
     /// <summary>The synchronous jump-choice hook is installed in kiln.jump (server and prediction).</summary>
     public const string JumpSelection = "players.jump_selection";
 

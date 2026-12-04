@@ -286,6 +286,8 @@ struct Fields {
     Field ctx_used_slot, ctx_used_item;
     // PlayerInput.fromClient.camera (keen::ecs::ClientCamera)
     Field cam_pos, cam_rot, cam_dist, cam_fov;
+    // PlayerInput.fromClientIsReadyForGameplay (kiln.players' gameplay flag, since 0.2.0-dev.32.17)
+    Field gameplay;
     // game data
     Field item_category, item_ammo, item_slot, item_buff, item_name, buff_slot, sub_name;
 };
@@ -486,6 +488,12 @@ void resolve_all() {
     L.cam_dist = cam("fromClient.camera.distance");
     L.cam_fov = cam("fromClient.camera.fovY");
     if (L.cam_pos.width != 24 || L.cam_rot.width != 16) L.cam_pos = L.cam_rot = Field{};  // not the layout aim() reads
+    // kiln.players' gameplay flag: the game's one-byte bool, by name (its offset moves between builds)
+    L.gameplay = cam("fromClientIsReadyForGameplay");
+    if (L.gameplay && L.gameplay.width != 1) {
+        PSW("PlayerInput.fromClientIsReadyForGameplay is %u bytes on this build, not the game's bool: players.gameplay is off", L.gameplay.width);
+        L.gameplay = Field{};
+    }
     L.ctx_used_slot = field_of("keen::ecs::ActorInput", "triggerContext.usedItem.slotId");
     L.ctx_used_item = field_of("keen::ecs::ActorInput", "triggerContext.usedItem.itemId");
     L.item_category = field_of("keen::ItemInfo", "category");
@@ -560,6 +568,18 @@ const uint8_t* comp_of(uintptr_t world, Comp c, uint32_t entity, uint64_t* size 
     std::memcpy(&ps, out, sizeof ps);
     if (size) *size = ps.size;
     return ps.size ? ps.p : nullptr;
+}
+
+// The gameplay flag of one player entity in `world` (that world's thread, no sim step running): 1 ready, 0 not yet,
+// -1 not read (no PlayerInput on the entity, a fault, or the field is not resolved on this build).
+int gameplay_of(uintptr_t world, KilnEntity e) {
+    if (!world || !e || !L.gameplay || !F.get_component) return -1;
+    uint64_t size = 0;
+    const uint8_t* p = comp_of(world, C_PINPUT, e, &size);
+    if (!p || static_cast<uint64_t>(L.gameplay.off) + 1 > size) return -1;
+    uint8_t v = 0;
+    if (!seh_copy(p + L.gameplay.off, &v, 1)) return -1;
+    return v ? 1 : 0;
 }
 
 int64_t ecs_now(uintptr_t world) {
@@ -1454,6 +1474,23 @@ void ready() {
         if (g_api->subscribe_world(g_owner, &on_world_event, nullptr, &h) != KILN_OK)
             PSW("client actions: no world events: held actions are not dropped at a world's stop (their holder check still applies)");
     }
+}
+
+// kiln.players' gameplay flag (since 0.2.0-dev.32.17; players.cpp, the server world's Pre). The first call resolves the
+// reflection, as every kiln.playerstate read does.
+int gameplay_ready(uintptr_t world, KilnEntity entity) {
+    ensure();
+    return gameplay_of(world, entity);
+}
+
+bool gameplay_known(std::string* why) {
+    ensure();
+    if (L.gameplay) return true;
+    if (why) {
+        if (!F.type_by_hash || !F.get_component) *why = "the game's reflection (players.reflection) or GetComponent did not resolve on this build";
+        else *why = "this build's reflection has no keen::ecs::PlayerInput.fromClientIsReadyForGameplay (a one-byte bool)";
+    }
+    return false;
 }
 
 }  // namespace kiln::playerstate

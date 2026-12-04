@@ -56,8 +56,9 @@
  * definitions (new items and recipes); v4 appends set_ref / undefine_owner / info (kitbash references,
  * per-language texts, loot / drops / knowledge of new items, missing-content placeholders) and the field flag in
  * KilnContentField.reserved[0]; icon_alias, txn_begin / txn_end (0.2.0-dev.28) and text / text_info (0.2.0-dev.29.18:
- * the game's own texts on a client) and pack_mod_reloaded (0.2.0-dev.31.13) are appended to v4 (check header.size). Check header.version (or header.size)
- * before calling an appended function. */
+ * the game's own texts on a client) and pack_mod_reloaded (0.2.0-dev.31.13) are appended to v4 (check header.size), and
+ * since 0.2.0-dev.32.17 text_language / item_name (the language the game's texts really come in, an item's name from any
+ * thread). Check header.version (or header.size) before calling an appended function. */
 #ifndef KILN_CONTENT_H
 #define KILN_CONTENT_H
 #include "../kiln_api.h"
@@ -186,6 +187,37 @@ typedef struct KilnContentTextInfo {
     char language_key[16];  /* that language's key from the game's reflection ("de-de"), NUL-terminated; "" when unknown */
     char detail[160];       /* the row's text, NUL-terminated */
 } KilnContentTextInfo;
+
+/* text_language() (since 0.2.0-dev.32.17): the game's text pool's languages (game client). The game keeps the selected
+ * language's table and a fallback language's table (En_Us, set when the game makes the pool); its lookup searches the
+ * selected one first, then the fallback one. A selected language with no table loaded (a language the game ships no
+ * texts for, or one still loading) shows the fallback language's texts. */
+enum {
+    KILN_CONTENT_TEXT_SELECTED_LOADED = 1u, /* the selected language's table is loaded */
+    KILN_CONTENT_TEXT_FALLBACK_LOADED = 2u, /* the fallback language's table is loaded */
+    KILN_CONTENT_TEXT_ITEM_NAMES = 4u,      /* item_name() answers for these tables now (its copy is made) */
+};
+typedef struct KilnContentTextLanguage {
+    uint32_t size;          /* in: sizeof(KilnContentTextLanguage) */
+    uint32_t state;         /* KILN_CAP_*: the row content.text_language */
+    uint32_t reason;        /* KILN_CAP_REASON_* (0 when available) */
+    uint32_t flags;         /* KILN_CONTENT_TEXT_* */
+    uint32_t selected;      /* keen::LanguageId the player chose (1 en-us, 3 de-de, ...); 0 none or unknown */
+    uint32_t effective;     /* the language the game's texts come in: `selected` while its table is loaded, else `fallback`;
+                               0 unknown */
+    uint32_t fallback;      /* the game's fallback language; 0 unknown */
+    uint32_t items;         /* items item_name() knows a name of now (0 while its copy is being made) */
+    uint64_t generation;    /* changes whenever the selected language or a table changes (a cache key); 0 while unknown */
+    char selected_key[16];  /* the languages' keys from the game's reflection ("de-de"), NUL-terminated; "" when unknown */
+    char effective_key[16];
+    char fallback_key[16];
+    char detail[160];       /* the row's text, NUL-terminated */
+} KilnContentTextLanguage;
+
+/* item_name() flags (since 0.2.0-dev.32.17) */
+enum {
+    KILN_CONTENT_ITEM_NAME_FALLBACK = 1u, /* the name in the fallback language (En_Us) instead of the language shown */
+};
 
 typedef struct KilnContentApi {
     KilnServiceHeader header; /* { sizeof(KilnContentApi), KILN_CONTENT_VERSION } */
@@ -370,6 +402,27 @@ typedef struct KilnContentApi {
      * for a mod that has no data packs now and had none in the last application. Any thread. KILN_ERR_INVALID_ARGUMENT:
      * no mod id. */
     KilnResult(KILN_CALL* pack_mod_reloaded)(KilnStr mod, KilnStr reason);
+
+    /* ---- appended to v4, since 0.2.0-dev.32.17 (check header.size): text languages and item names (game client) ---- */
+
+    /* text_language: the selected, effective and fallback languages of the game's texts and whether their tables are
+     * loaded (the row content.text_language), read from the game's text pool now. Any thread. KILN_ERR_INVALID_ARGUMENT:
+     * out NULL or out->size smaller than this struct. KILN_OK also when the row is not available: state, reason and
+     * detail say why (a dedicated server, this build's pool layout did not resolve, the game has not looked a text up
+     * yet), and the languages are 0. */
+    KilnResult(KILN_CALL* text_language)(KilnContentTextLanguage* out);
+    /* item_name: the name of an item of the client world's item registry (its ItemInfo.name tag's text) as the game
+     * shows it: in the effective language (Kiln's own texts of new items first, then the game's tables, as text()), or
+     * with KILN_CONTENT_ITEM_NAME_FALLBACK in the fallback language (En_Us). UTF-8 with the game's markup, copied into
+     * buffer (NUL-terminated, cut at cap); *out_len = the whole name's length (KILN_ERR_BUFFER_TOO_SMALL when it did not
+     * fit). Any thread: kiln.content copies every item's names on the game client's main thread (the client world's
+     * Pre) when the client world's items, the selected language, a table or one of Kiln's texts change, a few hundred
+     * items a step, and answers from that copy (the row content.item_names; after a text change the last copy answers
+     * until the next is made). KILN_ERR_NOT_FOUND: no such item, or the item has no name or
+     * no text in that language. KILN_ERR_UNAVAILABLE: not here or not now (a dedicated server, no client world, the
+     * row is off, the copy for the current tables is still being made: text_language's KILN_CONTENT_TEXT_ITEM_NAMES).
+     * KILN_ERR_INVALID_ARGUMENT: unknown flags. */
+    KilnResult(KILN_CALL* item_name)(uint32_t item_id, uint32_t flags, char* buffer, size_t cap, size_t* out_len);
 } KilnContentApi;
 
 

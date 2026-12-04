@@ -17,6 +17,7 @@ pub const KILN_CONTENT_HAS_RANDOM_LOOT: i32 = 32;
 pub const KILN_CONTENT_HAS_RECIPES: i32 = 2;
 pub const KILN_CONTENT_INPUTS: i32 = 0;
 pub const KILN_CONTENT_ITEMS: i32 = 1;
+pub const KILN_CONTENT_ITEM_NAME_FALLBACK: i32 = 1;
 pub const KILN_CONTENT_LOOT: i32 = 3;
 pub const KILN_CONTENT_LOOT_RULES: i32 = 5;
 pub const KILN_CONTENT_MODIFIED: i32 = 1;
@@ -27,6 +28,9 @@ pub const KILN_CONTENT_RANDOM_LOOT: i32 = 6;
 pub const KILN_CONTENT_RECIPES: i32 = 2;
 pub const KILN_CONTENT_REF_ALLOW_GAME: i32 = 1;
 pub const KILN_CONTENT_SERVICE: &[u8] = b"kiln.content\0";
+pub const KILN_CONTENT_TEXT_FALLBACK_LOADED: i32 = 2;
+pub const KILN_CONTENT_TEXT_ITEM_NAMES: i32 = 4;
+pub const KILN_CONTENT_TEXT_SELECTED_LOADED: i32 = 1;
 pub const KILN_CONTENT_VERSION: u32 = 4;
 pub const KILN_CONTENT_WORLD_LOADED: i32 = 0;
 pub const KILN_CV_BOOL: i32 = 1;
@@ -121,6 +125,24 @@ pub struct KilnContentTextInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnContentTextLanguage {
+    pub size: u32,
+    pub state: u32,
+    pub reason: u32,
+    pub flags: u32,
+    pub selected: u32,
+    pub effective: u32,
+    pub fallback: u32,
+    pub items: u32,
+    pub generation: u64,
+    pub selected_key: [core::ffi::c_char; 16],
+    pub effective_key: [core::ffi::c_char; 16],
+    pub fallback_key: [core::ffi::c_char; 16],
+    pub detail: [core::ffi::c_char; 160],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnContentApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnContentStatus) -> KilnResult>,
@@ -158,4 +180,6 @@ pub struct KilnContentApi {
     pub text: Option<unsafe extern "C" fn(u32, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub text_info: Option<unsafe extern "C" fn(*mut KilnContentTextInfo) -> KilnResult>,
     pub pack_mod_reloaded: Option<unsafe extern "C" fn(KilnStr, KilnStr) -> KilnResult>,
+    pub text_language: Option<unsafe extern "C" fn(*mut KilnContentTextLanguage) -> KilnResult>,
+    pub item_name: Option<unsafe extern "C" fn(u32, u32, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
 }

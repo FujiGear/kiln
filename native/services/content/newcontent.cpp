@@ -61,6 +61,7 @@
 #include "registry_live.h"
 #include "registry/visibility.h"
 #include "shown_self.h"  // the game's shown-item swap: a copy of a building tool shows as itself (client hooks below)
+#include "text_names.h"  // text_language() / item_name(): the pool's languages and the item-name copy (since 0.2.0-dev.32.17)
 #include "refs.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"  // the row content.text
@@ -541,6 +542,8 @@ bool same_view(const TextView& v, const std::string* s) {
     return v.p && v.n == s->size() && std::memcmp(v.p, s->data(), s->size()) == 0;
 }
 
+std::atomic<uint64_t> g_text_gen{0};  // +1 per changed tag text (item_name()'s copy is made again: newcontent.cpp, "text languages")
+
 // Sets the texts of one tag (empty set: nothing). Unchanged texts keep their entry. Texts in some languages only, with no "en" or "*" (a German
 // description alone): those languages get theirs and the rest are left to the game, which has no text for the tag, so they show none.
 void set_texts(uint32_t tag, const TextSet& texts, KilnOwner boot_owner = 0) {
@@ -591,6 +594,7 @@ void set_texts(uint32_t tag, const TextSet& texts, KilnOwner boot_owner = 0) {
         }
     }
     shard.store(next.release());
+    g_text_gen.fetch_add(1, std::memory_order_release);
 }
 
 void set_text(uint32_t tag, const std::string& text, KilnOwner boot_owner = 0) {
@@ -3859,6 +3863,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* t, void*) {
     if (!w) return;
     client_diag(w);
     sync_world(KILN_WORLD_CLIENT, w);
+    item_names_step(w);  // item_name()'s copy (since 0.2.0-dev.32.17): only when the items, the language or a table changed
     const bool fresh = templates_changed(KILN_WORLD_CLIENT);
     // its own clones only: a clone the hosted server world has is written in the server world's Pre (retry_kitbash)
     if ((fresh || t->step % 50 == 7) && g_ws[KILN_WORLD_CLIENT].world == w && g_ws[KILN_WORLD_CLIENT].ireg)
@@ -4259,6 +4264,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         }
         reset_ws(ev->kind, 0, 0);
     }
+    if (ev->event == KILN_WORLD_STOPPING && ev->kind == KILN_WORLD_CLIENT) item_names_world_stops(ev->world);
     if (ev->event == KILN_WORLD_STOPPING && ev->kind == KILN_WORLD_SERVER) {
         // its claims on clones end for client worlds set up after this (server_claim_live)
         KilnSessionInfo si{};
@@ -4284,6 +4290,7 @@ struct LocaRecResult {  // the game's Result<const LocaTagResource*>
 };
 
 void note_pool(void* pool);  // game texts (below): the LocaPool the game looks its texts up in
+void lang_pool_seen(const void* pool);  // text languages (below): the row content.text_language once the pool is seen
 
 LocaRecResult* __fastcall hk_locarec(LocaRecResult* out, void* pool, uint32_t id) {
     note_pool(pool);
@@ -4399,6 +4406,7 @@ void note_pool(void* pool) {
     g_loca_pool.store(pool, std::memory_order_release);
     // once per process: the row goes from pending to available (kiln.caps takes a report from any thread)
     if (g_text_on && !g_text_announced.exchange(true)) text_row(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, kTextOn);
+    lang_pool_seen(pool);  // content.text_language (since 0.2.0-dev.32.17), once
 }
 
 // kiln.ui (client), only for its UI thread id (screen(), any thread): the main thread in the main menu, where no
@@ -4517,7 +4525,10 @@ void nc_text_info(KilnContentTextInfo* out) {
     std::memcpy(out->detail, detail.data(), std::min(detail.size(), sizeof out->detail - 1));
 }
 
-void nc_text_boot() { text_boot(); }
+void nc_text_boot() {
+    text_boot();
+    text_language_boot();  // content.text_language and content.item_names (since 0.2.0-dev.32.17)
+}
 
 KilnResult KILN_CALL nc_text_api(uint32_t id, char* buf, size_t cap, size_t* len) {
     if (len) *len = 0;
@@ -4536,6 +4547,331 @@ KilnResult KILN_CALL nc_text_info_api(KilnContentTextInfo* out) {
     if (!out || out->size < sizeof(KilnContentTextInfo)) return KILN_ERR_INVALID_ARGUMENT;
     nc_text_info(out);
     return KILN_OK;
+}
+
+// ============================================================================================= text languages ==
+// text_language() / item_name() (since 0.2.0-dev.32.17; the rows content.text_language and content.item_names). The pool's
+// selected language and its slot, the fallback language (En_Us, written when the game makes the pool) and its slot, and
+// the slots' table pointer (null while that language has no table) come from sigdb per build (content.loca_tables,
+// docs/re/content.md section 8.1) and are read under SEH from any thread. item_name() answers from a copy kiln.content
+// makes on the game client's main thread, the client world's Pre: the game frees and loads its tables there (a language
+// change), so no other thread ever calls the game's lookups. The copy holds the raw text (the game's markup kept, as
+// text()); what a caller makes of it is the caller's.
+namespace {
+
+struct LocaView {  // the game's StringView: what the per-slot search (content/LocaSlotFind) writes
+    const char* text;
+    uint64_t len;
+};
+using SlotFindFn = bool(__fastcall*)(LocaView* out, void* slot, uint32_t tag);
+
+struct LocaTables {
+    bool on = false;   // content.loca_tables resolved and the hooks of content.loca are in
+    int64_t language = 0, fallback_language = 0, selected_slot = 0, fallback_slot = 0, slot_table = 0;
+    uintptr_t slot_find = 0;
+    uint32_t reason = KILN_CAP_REASON_SYMBOL_MISSING;
+    std::string why = "needs content.loca_tables: the game's text pool layout did not resolve on this build";
+} LT;
+
+const char* const kLangRow = "content.text_language";
+const char* const kNamesRow = "content.item_names";
+const char* const kLangOn = "the game's selected, effective and fallback text languages (game client, any thread)";
+const char* const kNamesWaiting = "waits for a client world: item names are copied in its Pre";
+const char* const kNamesOn = "item names in the language shown and the fallback one, from a copy made in the client world's Pre (any thread)";
+constexpr size_t kNamesPerStep = 512;    // items copied in one client-world step
+constexpr size_t kMaxName = 4096;        // a longer "name" is not one
+
+std::atomic<bool> g_lang_announced{false}, g_names_announced{false};
+std::mutex g_names_mu;                                   // the published copy and the generation's key
+std::shared_ptr<const textnames::NameCopy> g_names;      // g_names_mu
+textnames::TableKey g_gen_key;                           // g_names_mu
+uint64_t g_gen = 0;                                      // g_names_mu
+std::atomic<uintptr_t> g_names_world{0};                 // the client world the copies are for now (0: none)
+
+void row(const char* name, uint32_t state, uint32_t reason, const std::string& text) {
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (caps && caps->report) caps->report(g_owner, KilnStr{name, std::strlen(name)}, state, reason, KilnStr{text.data(), text.size()});
+}
+
+// The pool's languages and slots (any thread; SEH reads).
+textnames::PoolRead read_pool(const void* pool) {
+    textnames::PoolRead r;
+    const auto p = reinterpret_cast<uintptr_t>(pool);
+    if (!p || !LT.on) return r;
+    r.ok = rd(p + static_cast<uintptr_t>(LT.language), &r.selected, 4) &&
+           rd(p + static_cast<uintptr_t>(LT.fallback_language), &r.fallback, 4) &&
+           rd(p + static_cast<uintptr_t>(LT.selected_slot + LT.slot_table), &r.selected_table, 8) &&
+           rd(p + static_cast<uintptr_t>(LT.fallback_slot + LT.slot_table), &r.fallback_table, 8);
+    return r;
+}
+
+size_t language_count() {
+    std::lock_guard lock(g_text_mu);
+    load_languages();
+    return g_lang_keys.size();
+}
+
+std::string language_key_of(uint32_t lang) {
+    std::lock_guard lock(g_text_mu);
+    load_languages();
+    return lang < g_lang_keys.size() ? g_lang_keys[lang] : std::string();
+}
+
+// +1 whenever any caller sees other tables than the last one did.
+uint64_t generation_for(const textnames::TableKey& k) {
+    std::lock_guard lock(g_names_mu);
+    if (!g_gen || !(k == g_gen_key)) {
+        g_gen_key = k;
+        ++g_gen;
+    }
+    return g_gen;
+}
+
+std::shared_ptr<const textnames::NameCopy> current_names() {
+    std::lock_guard lock(g_names_mu);
+    return g_names;
+}
+
+// The copy that answers for these tables now, or null (none made yet, being made again, another world's).
+std::shared_ptr<const textnames::NameCopy> names_for(const textnames::PoolRead& r) {
+    auto c = current_names();
+    if (!c || !(c->key == textnames::key_of(r)) || c->world != g_names_world.load(std::memory_order_acquire)) return nullptr;
+    return c;
+}
+
+// Why text_language() is off, or "" when it can answer (pool known and sane).
+bool lang_state(const void* pool, const textnames::PoolRead& r, uint32_t* state, uint32_t* reason, std::string* why) {
+    if (!g_text_on) {
+        *state = KILN_CAP_UNAVAILABLE, *reason = g_text_reason, *why = g_text_off;
+    } else if (!LT.on) {
+        *state = KILN_CAP_UNAVAILABLE, *reason = LT.reason, *why = LT.why;
+    } else if (!pool) {
+        *state = KILN_CAP_PENDING, *reason = KILN_CAP_REASON_SESSION, *why = kTextWaiting;
+    } else if (!textnames::sane(r, language_count())) {
+        char b[160];
+        std::snprintf(b, sizeof b, "the game's text pool does not read as sigdb says (languages %u / %u): nothing is answered", r.selected,
+                      r.fallback);
+        *state = KILN_CAP_UNAVAILABLE, *reason = KILN_CAP_REASON_FAULTED, *why = b;
+    } else {
+        *state = KILN_CAP_AVAILABLE, *reason = KILN_CAP_REASON_NONE, *why = kLangOn;
+        return true;
+    }
+    return false;
+}
+
+// The pool was seen (note_pool, the game's first text lookup): the row content.text_language says what it reads.
+void lang_pool_seen(const void* pool) {
+    if (!g_text_on || !LT.on || g_lang_announced.exchange(true)) return;
+    uint32_t state = 0, reason = 0;
+    std::string why;
+    lang_state(pool, read_pool(pool), &state, &reason, &why);
+    row(kLangRow, state, reason, why);
+    if (state != KILN_CAP_AVAILABLE) LOGW("new content: %s", why.c_str());
+}
+
+// Guarded calls into the game (no C++ objects in these frames: SEH).
+bool call_slot_find(uintptr_t fn, void* slot, uint32_t tag, LocaView* out, bool* found) {
+    __try {
+        *found = reinterpret_cast<SlotFindFn>(fn)(out, slot, tag);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool copy_text(const char* p, uint64_t n, std::string* out) {
+    if (!p || !n || n > kMaxName) return false;
+    std::string s(static_cast<size_t>(n), '\0');
+    if (!rd(reinterpret_cast<uintptr_t>(p), s.data(), s.size())) return false;
+    *out = std::move(s);
+    return true;
+}
+
+// Kiln's own text of a tag in one language (a definition's name), as hk_loca would answer it in that language.
+const TextView* own_text(uint32_t tag, uint32_t lang) {
+    const TextMap* m = text_shard(tag).load(std::memory_order_acquire);
+    if (!m) return nullptr;
+    auto it = m->find(tag);
+    if (it == m->end()) return nullptr;
+    const TextEntry& e = *it->second;
+    if (g_loca_lang_off && lang < e.by_lang.size() && e.by_lang[lang].p) return &e.by_lang[lang];
+    return e.all.p ? &e.all : nullptr;
+}
+
+// A tag's text as the game's UI gets it now (Kiln's own first, then the game's lookup): 1 found, 0 none, -1 the game's
+// table is still loading (no copy is made from it).
+int shown_text(void* pool, uint32_t tag, std::string* out) {
+    if (const TextView* t = text_for(tag, pool)) return copy_text(t->p, t->n, out) ? 1 : 0;
+    LocaResult r{};
+    if (!call_lookup(pool, tag, &r)) return 0;
+    if (r.error == 3) return -1;  // "Loading" (as text())
+    if (r.error) return 0;
+    return copy_text(r.text, r.len, out) ? 1 : 0;
+}
+
+// A tag's text in the fallback language: Kiln's own in that language, else the game's search of the fallback slot alone.
+bool fallback_text(void* pool, const textnames::PoolRead& pr, uint32_t tag, std::string* out) {
+    if (const TextView* t = own_text(tag, pr.fallback)) return copy_text(t->p, t->n, out);
+    if (!pr.fallback_table || !LT.slot_find) return false;
+    LocaView v{};
+    bool found = false;
+    void* slot = static_cast<uint8_t*>(pool) + LT.fallback_slot;
+    return call_slot_find(LT.slot_find, slot, tag, &v, &found) && found && copy_text(v.text, v.len, out);
+}
+
+// The copy being made (the client world's thread only).
+struct NameBuild {
+    bool active = false;
+    textnames::TableKey key;
+    uintptr_t world = 0;
+    uint32_t session = 0, count = 0;
+    uint64_t version = 0, texts = 0;  // g_version, g_text_gen when it began
+    std::vector<std::pair<uint32_t, uintptr_t>> items;  // id, ItemInfo
+    size_t next = 0;
+    std::shared_ptr<textnames::NameCopy> copy;
+    // what the published copy was made from
+    bool done = false;
+    textnames::TableKey done_key;
+    uintptr_t done_world = 0;
+    uint32_t done_session = 0, done_count = 0;
+    uint64_t done_version = 0, done_texts = 0;
+} g_nb;
+
+}  // namespace
+
+void item_names_world_stops(uintptr_t world) {
+    uintptr_t w = world;
+    g_names_world.compare_exchange_strong(w, 0, std::memory_order_acq_rel);
+    // its copy goes too: a later client world at the same address (another session, other items) must not be answered from
+    // it while its own is made
+    std::lock_guard lock(g_names_mu);
+    if (g_names && g_names->world == world) g_names.reset();
+}
+
+// The client world's Pre: makes the copy item_name() answers from, a few hundred items a step, whenever the client world's
+// items, the selected language, a table or one of Kiln's texts changed. Nothing is answered from a copy of other tables
+// or of another client world meanwhile (a text change alone keeps the last copy answering).
+void item_names_step(uintptr_t world) {
+    if (!g_text_on || !LT.on || !world) return;
+    void* pool = g_loca_pool.load(std::memory_order_acquire);
+    if (!pool) return;
+    g_names_world.store(world, std::memory_order_release);
+    const textnames::PoolRead pr = read_pool(pool);
+    if (!textnames::sane(pr, language_count())) return;
+    const WorldState& ws = g_ws[KILN_WORLD_CLIENT];
+    if (ws.world != world || !ws.ireg || !items_loaded(ws.ireg)) return;
+    const textnames::TableKey key = textnames::key_of(pr);
+    const uint32_t count = map_count(ws.ireg + E.items_map);
+    const uint64_t version = g_version.load();
+    const uint64_t texts = g_text_gen.load(std::memory_order_acquire);  // a tag's text changed (a pack, a boot text)
+    NameBuild& b = g_nb;
+    if (b.done && b.done_key == key && b.done_world == world && b.done_session == ws.session && b.done_count == count &&
+        b.done_version == version && b.done_texts == texts)
+        return;  // the copy is current
+    if (!b.active || !(b.key == key) || b.world != world || b.session != ws.session || b.count != count || b.version != version ||
+        b.texts != texts) {
+        std::vector<uint32_t> ids;
+        std::vector<uint64_t> infos;
+        if (!map_read(ws.ireg + E.items_map, &ids, &infos)) return;
+        b.active = true, b.key = key, b.world = world, b.session = ws.session, b.count = count, b.version = version, b.texts = texts;
+        b.items.clear();
+        for (size_t i = 0; i < ids.size() && i < infos.size(); ++i) b.items.emplace_back(ids[i], static_cast<uintptr_t>(infos[i]));
+        b.next = 0;
+        b.copy = std::make_shared<textnames::NameCopy>();
+        b.copy->key = key;
+        b.copy->world = world;
+    }
+    const bool own_fallback = textnames::wants_fallback_text(pr);
+    const size_t end = std::min(b.items.size(), b.next + kNamesPerStep);
+    for (; b.next < end; ++b.next) {
+        const auto [id, info] = b.items[b.next];
+        uint8_t guid[16] = {}, zero[16] = {};
+        if (!info || !rd(info + L.i_name, guid, 16) || std::memcmp(guid, zero, 16) == 0) continue;
+        const uint32_t tag = fnv1a(guid, 16);
+        textnames::NameEntry e;
+        const int got = shown_text(pool, tag, &e.shown);
+        if (got < 0) return;  // the game's table is loading: this step stops here, the item is asked again next step
+        e.has_shown = got > 0;
+        if (own_fallback) e.has_fallback = fallback_text(pool, pr, tag, &e.fallback);
+        else if (e.has_shown) e.fallback = e.shown, e.has_fallback = true;
+        if (!e.has_shown && !e.has_fallback) continue;
+        b.copy->named += e.has_shown;
+        b.copy->names.emplace(id, std::move(e));
+    }
+    if (b.next < b.items.size()) return;
+    const std::shared_ptr<const textnames::NameCopy> made = b.copy;
+    {
+        std::lock_guard lock(g_names_mu);
+        g_names = made;
+    }
+    b.active = false;
+    b.done = true, b.done_key = key, b.done_world = world, b.done_session = ws.session, b.done_count = count, b.done_version = version;
+    b.done_texts = texts;
+    b.copy.reset();
+    b.items.clear();
+    if (!g_names_announced.exchange(true)) {
+        row(kNamesRow, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, kNamesOn);
+        LOGI("new content: item names copied for item_name(): %zu of %zu items named (language %u, effective %u)", made->named,
+             static_cast<size_t>(count), pr.selected, textnames::effective(pr));
+    }
+}
+
+void text_language_boot() {
+    if (g_api->side() != KILN_SIDE_CLIENT || !g_text_on) {
+        row(kLangRow, KILN_CAP_UNAVAILABLE, g_text_reason, g_text_off);
+        row(kNamesRow, KILN_CAP_UNAVAILABLE, g_text_reason, g_text_off);
+        return;
+    }
+    if (!LT.on) {
+        row(kLangRow, KILN_CAP_UNAVAILABLE, LT.reason, LT.why);
+        row(kNamesRow, KILN_CAP_UNAVAILABLE, LT.reason, LT.why);
+        return;
+    }
+    if (void* pool = g_loca_pool.load(std::memory_order_acquire)) lang_pool_seen(pool);
+    else row(kLangRow, KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, kTextWaiting);
+    if (!g_names_announced.load()) row(kNamesRow, KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, kNamesWaiting);
+}
+
+KilnResult KILN_CALL nc_text_language_api(KilnContentTextLanguage* out) {
+    if (!out || out->size < sizeof(KilnContentTextLanguage)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof *out);
+    out->size = size;
+    void* pool = g_loca_pool.load(std::memory_order_acquire);
+    const textnames::PoolRead r = read_pool(pool);
+    std::string why;
+    if (lang_state(pool, r, &out->state, &out->reason, &why)) {
+        out->selected = r.selected;
+        out->fallback = r.fallback;
+        out->effective = textnames::effective(r);
+        out->flags = textnames::flags_of(r);
+        out->generation = generation_for(textnames::key_of(r));
+        if (auto c = names_for(r)) {
+            out->flags |= KILN_CONTENT_TEXT_ITEM_NAMES;
+            out->items = static_cast<uint32_t>(c->named);
+        }
+        textnames::put_key(out->selected_key, language_key_of(out->selected));
+        textnames::put_key(out->effective_key, language_key_of(out->effective));
+        textnames::put_key(out->fallback_key, language_key_of(out->fallback));
+    }
+    textnames::put_key(out->detail, why);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL nc_item_name_api(uint32_t item_id, uint32_t flags, char* buffer, size_t cap, size_t* out_len) {
+    if (out_len) *out_len = 0;
+    if (buffer && cap) buffer[0] = 0;
+    if (flags & ~static_cast<uint32_t>(KILN_CONTENT_ITEM_NAME_FALLBACK)) return KILN_ERR_INVALID_ARGUMENT;
+    void* pool = g_loca_pool.load(std::memory_order_acquire);
+    const textnames::PoolRead r = read_pool(pool);
+    uint32_t state = 0, reason = 0;
+    std::string why;
+    if (!lang_state(pool, r, &state, &reason, &why)) return KILN_ERR_UNAVAILABLE;
+    const auto c = names_for(r);
+    if (!c) return KILN_ERR_UNAVAILABLE;
+    std::string text;
+    if (const KilnResult rc = textnames::answer(*c, item_id, flags, &text)) return rc;
+    return textnames::copy_out(text, buffer, cap, out_len);
 }
 
 namespace {
@@ -5617,6 +5953,7 @@ extern "C" __declspec(dllexport) KilnResult KILN_CALL kc_nc_boot_pack_v1(
                 // All tags were checked and every replacement allocated before the first shard is changed.
                 for (size_t shard = 0; shard < kShards; ++shard)
                     if (next[shard]) g_texts[shard].store(next[shard].release());
+                g_text_gen.fetch_add(1, std::memory_order_release);
             }
             nc_forget_unbound(owner);
             {
@@ -5829,6 +6166,30 @@ void nc_boot() {
         g_loca_hook.install(g_api, g_owner, N.loca_fn, reinterpret_cast<void*>(&hk_loca), "content/LocaLookup");
         g_locarec_hook.install(g_api, g_owner, locarec, reinterpret_cast<void*>(&hk_locarec), "content/LocaRecord");
         N.loca = static_cast<bool>(g_loca_hook) && static_cast<bool>(g_locarec_hook);
+    }
+    // text_language() / item_name() (since 0.2.0-dev.32.17): the pool's languages, its two slots and the per-slot search
+    if (N.loca && g_loca_lang_off && feat("content.loca_tables") && cst("content/loca.language", &LT.language) &&
+        cst("content/loca.fallback_language", &LT.fallback_language) && cst("content/loca.active_slot", &LT.selected_slot) &&
+        cst("content/loca.fallback_slot", &LT.fallback_slot) && cst("content/loca.slot_table", &LT.slot_table) &&
+        sym("content/LocaSlotFind", &LT.slot_find) && LT.language == g_loca_lang_off && LT.fallback_language > 0 &&
+        LT.selected_slot > 0 && LT.fallback_slot > 0 && LT.slot_table > 0 && LT.selected_slot != LT.fallback_slot) {
+        LT.on = true;
+    } else if (N.loca) {
+        if (feat("content.loca_tables")) {  // resolved, but not a layout the readers can use: nothing is guessed
+            char b[200];
+            std::snprintf(b, sizeof b, "content.loca_tables is inconsistent on this build (language +%#llx / +%#llx, fallback +%#llx, "
+                          "slots +%#llx / +%#llx, table +%#llx)", static_cast<unsigned long long>(LT.language),
+                          static_cast<unsigned long long>(g_loca_lang_off), static_cast<unsigned long long>(LT.fallback_language),
+                          static_cast<unsigned long long>(LT.selected_slot), static_cast<unsigned long long>(LT.fallback_slot),
+                          static_cast<unsigned long long>(LT.slot_table));
+            LT.why = b;
+            LT.reason = KILN_CAP_REASON_FAULTED;
+        } else {
+            LT.why = "needs content.loca_tables: the game's text pool layout did not resolve on this build";
+        }
+        LOGW("new content: text_language() and item_name() off: %s", LT.why.c_str());
+    } else {
+        LT.why = "needs content.loca: the game's text lookup did not resolve on this build";
     }
     // text(): the game's texts (the row content.text, reported by nc_text_boot)
     g_text_on = N.loca;

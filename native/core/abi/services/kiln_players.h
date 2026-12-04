@@ -21,7 +21,8 @@
  * Joined / left: a player has joined when their record is in game and their entity exists (the moment the game logs
  * "[server] Player '<name>' logged in with Permissions:"); they have left when the record leaves that state ("Remove
  * Entity for Player"), is reused by another connection, or is freed. Players already in game when you subscribe get
- * no JOINED: read list() first.
+ * no JOINED: read list() first. A joined player's game may still be loading: KILN_PLAYER_IN_GAMEPLAY (since
+ * 0.2.0-dev.32.17, capability row players.gameplay) says when it plays.
  *
  * KilnPlayer is frozen for v1 (arrays of it are packed at sizeof(KilnPlayer)); later versions add new functions. */
 #ifndef KILN_PLAYERS_H
@@ -54,7 +55,7 @@ enum {
     KILN_PLAYER_CAN_RECEIVE_EXP = 0x20u,
 };
 
-/* KilnPlayer.flags: which fields are known. */
+/* KilnPlayer.flags: which fields are known, and (since 0.2.0-dev.32.17) whether the player is in gameplay. */
 enum {
     KILN_PLAYER_HAS_POSITION = 0x01u,    /* position is valid (entity has a transform) */
     KILN_PLAYER_HAS_STEAM_ID = 0x02u,    /* steam_id came from the game log */
@@ -62,6 +63,15 @@ enum {
     KILN_PLAYER_HAS_PERMISSIONS = 0x08u, /* permissions are known (record, or the login line's list) */
     KILN_PLAYER_FROM_RECORDS = 0x10u,    /* this entry is the game's player record */
     KILN_PLAYER_FROM_LOG = 0x20u,        /* this entry was built from the game log only (fallback) */
+    /* since 0.2.0-dev.32.17: the gameplay flag below was read for this player in the last scan (an in-game player of the
+     * records source whose entity has a PlayerInput, on a build whose reflection has the field; the capability row
+     * players.gameplay says whether the build can read it). Without it KILN_PLAYER_IN_GAMEPLAY is 0 and means nothing. */
+    KILN_PLAYER_HAS_GAMEPLAY = 0x40u,
+    /* since 0.2.0-dev.32.17: the player's game says it is ready for gameplay (the game's own
+     * PlayerInput.fromClientIsReadyForGameplay): its loading is over. A player is in game (KILN_PLAYER_IN_GAME, JOINED)
+     * before this, while their game still loads. Valid only with KILN_PLAYER_HAS_GAMEPLAY. No event fires when it
+     * changes: read list()/get() each step or as often as you need. */
+    KILN_PLAYER_IN_GAMEPLAY = 0x80u,
 };
 
 typedef struct KilnPlayer {

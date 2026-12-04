@@ -288,8 +288,10 @@ void KILN_CALL on_ready(void*) {
     // relay only when an EMF mod is loaded, v31)
     components_on_ready();
     hits_on_ready(loaded > 0);
+    players_on_ready(loaded > 0);  // v28: the EntityDiedEvent / HitEvent relays of on_player
     events_on_ready();
     hits_after_ready();
+    players_after_ready();
     game_on_ready();
     hud_on_ready();
     install_ticks();

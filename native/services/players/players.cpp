@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "kiln_api.h"
+#include "gameplay_flags.h"
 #include "log_tracker.h"
 #include "jump.h"
 #include "playerstate.h"
@@ -356,6 +357,29 @@ void read_position(KilnPlayer& p, uintptr_t world) {
     p.flags |= KILN_PLAYER_HAS_POSITION;
 }
 
+// ---------------------------------------------------------------------------------------------- gameplay row -----
+// players.gameplay (since 0.2.0-dev.32.17): whether KILN_PLAYER_IN_GAMEPLAY is read on this build (gameplay_flags.h).
+// Reported at boot (pending, or off with the reason) and again at each world's first scan (validate_once).
+std::atomic<bool> g_gameplay_on{false};  // the flag is read in the scans (tick thread writes, any thread reads)
+
+void report_gameplay(bool validated) {
+    if (!g_api) return;
+    int field = -1;
+    std::string why;
+    const bool reflection = g_api->feature(KilnStr{"players.reflection", 18});
+    const bool records = validated ? g_records_ok.load() : L.records;
+    if (reflection && records && validated) field = kiln::playerstate::gameplay_known(&why) ? 1 : 0;
+    const kiln::players::GameplayRow r = kiln::players::gameplay_row(reflection, records, validated, field, why);
+    g_gameplay_on = r.state == KILN_CAP_AVAILABLE;
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !caps->report) return;
+    caps->report(g_owner, KilnStr{kiln::players::kGameplayRow, std::strlen(kiln::players::kGameplayRow)}, r.state, r.reason,
+                 KilnStr{r.text.data(), r.text.size()});
+    if (validated)
+        logf(r.state == KILN_CAP_AVAILABLE ? KILN_LOG_INFO : KILN_LOG_WARN, "players: gameplay flag %s (%s)",
+             r.state == KILN_CAP_AVAILABLE ? "on" : "off", r.text.c_str());
+}
+
 // ---------------------------------------------------------------------------------------------- validation -------
 void validate_once() {
     if (g_validated) return;
@@ -417,6 +441,7 @@ void validate_once() {
          static_cast<unsigned long long>(L.rec_name), static_cast<unsigned long long>(L.rec_entity),
          static_cast<unsigned long long>(L.rec_account), g_admin_ok ? "on" : "off", g_positions_ok ? "on" : "off",
          g_log_ok ? "on" : "off");
+    report_gameplay(true);
 }
 
 // ---------------------------------------------------------------------------------------------- the scan ---------
@@ -495,6 +520,8 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
             }
             read_admin(p, infos);
             read_position(p, world);
+            if (g_gameplay_on && p.state == KILN_PLAYER_IN_GAME)
+                p.flags = kiln::players::with_gameplay(p.flags, p.state, kiln::playerstate::gameplay_ready(world, p.entity));
             now.push_back(p);
         }
     } else if (g_log_ok) {
@@ -1009,6 +1036,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         L.admin = false;
     }
     report_admin_rights();
+    report_gameplay(false);
     KilnHandle h = 0;
     g_log_ok = api->subscribe_log(owner, &on_log, nullptr, &h) == KILN_OK;
     api->subscribe_world(owner, &on_world, nullptr, &h);

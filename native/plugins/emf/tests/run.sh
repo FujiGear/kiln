@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host tests of kiln-emf's EmfApi v10 wheel, v18 attributes, v22-v26 logic, v28-v49 answers, v31 on_hit, v32 buffs, v33 markers, v35 player_view and v39/v40 orders (src/v26_model.*, api_*.cpp
+# Host tests of kiln-emf's EmfApi v10 wheel, v18 attributes, v22-v26 logic, v28-v49 answers, v28 on_player, v29 item names, v31 on_hit, v32 buffs, v33 markers, v35 player_view and v39/v40 orders (src/v26_model.*, api_*.cpp
 # against fake Kiln services): no game, no Wine.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -72,6 +72,17 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     "$here/hits_test.cpp" "$here/../src/api_hits.cpp" "$here/../src/hits_model.cpp" "$here/../src/api_events.cpp" \
     -o "$out/hits_test"
 for mode in "" no-mods no-relay mod-event bad-layout bad-size item-layout; do "$out/hits_test" $mode; done
+# v28 on_player through the production event relay, v29 item_name and game_language (0.2.0-dev.32.17; also built
+# natively: emf-players-test, emf-text-test)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/players_test.cpp" "$here/../src/api_players.cpp" "$here/../src/players_model.cpp" "$here/../src/api_events.cpp" \
+    -o "$out/players_test"
+for mode in "" host unavailable goes-off no-types no-mods; do "$out/players_test" $mode; done
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/text_test.cpp" "$here/../src/api_text.cpp" -o "$out/text_test"
+"$out/text_test"
 # v32 buffs and v35 player_view (0.2.0-dev.31.13): the production adapters with fake services; the two Impact programs
 # through kiln.abilities' own verifier
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -D__fastcall= \

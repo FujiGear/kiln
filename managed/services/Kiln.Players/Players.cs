@@ -84,6 +84,14 @@ public sealed partial record Player
     public uint Handle { get; init; }
     /// <summary>Server-world step when Kiln saw the join; 0 if they were in game before Kiln watched.</summary>
     public ulong JoinedStep { get; init; }
+    /// <summary>The player's game finished loading and plays (the game's own ready flag, read at the last server-world
+    /// step). False when unknown; see <see cref="IsInGameplayKnown"/>. No event fires when it changes: read it each step
+    /// (since 0.2.0-dev.32.17).</summary>
+    public bool IsInGameplay { get; init; }
+    /// <summary>True when <see cref="IsInGameplay"/> was read for this player at the last scan: an in-game player of the
+    /// game's records, on a build where <see cref="Players.InGameplayAvailable"/> is true. False: it is false because it is
+    /// unknown (since 0.2.0-dev.32.17).</summary>
+    public bool IsInGameplayKnown { get; init; }
 
     /// <summary>The player is logged in: <see cref="State"/> is <see cref="PlayerState.InGame"/>.</summary>
     public bool InGame => State == PlayerState.InGame;
@@ -225,6 +233,8 @@ public static unsafe partial class Players
     internal const int NameMax = 128;
     private const int Ok = 0, NotFound = 2, Unavailable = 3, BufferTooSmall = 5;
     private const uint HasPosition = 0x01, HasSteamId = 0x02, HasAdmin = 0x04, HasPermissions = 0x08;
+    // kiln-game-value: not a game value: Kiln's own C ABI flag bits (KILN_PLAYER_HAS_GAMEPLAY / KILN_PLAYER_IN_GAMEPLAY, kiln_players.h)
+    private const uint HasGameplay = 0x40, InGameplay = 0x80;  // since 0.2.0-dev.32.17
 
     private static Table* _table;
     private static bool _looked;
@@ -267,6 +277,11 @@ public static unsafe partial class Players
     /// <summary>True when kiln.players is loaded and works on this game build (capability <c>kiln.players</c>).</summary>
     [AnyThread]
     public static bool Available => T != null && Source != PlayerSource.None;
+
+    /// <summary>True when kiln.players reads each in-game player's ready flag (<see cref="Player.IsInGameplay"/>): the
+    /// capability row <c>players.gameplay</c>, pending until a server world ran (since 0.2.0-dev.32.17).</summary>
+    [AnyThread]
+    public static bool InGameplayAvailable => T != null && Capabilities.Is(PlayersCaps.Gameplay);
 
     /// <summary>Where the data comes from on this build.</summary>
     [AnyThread]
@@ -700,5 +715,7 @@ public static unsafe partial class Players
         AccountId = p->AccountId,
         Handle = p->Handle,
         JoinedStep = p->JoinedStep,
+        IsInGameplay = (p->Flags & HasGameplay) != 0 && (p->Flags & InGameplay) != 0,
+        IsInGameplayKnown = (p->Flags & HasGameplay) != 0,
     };
 }

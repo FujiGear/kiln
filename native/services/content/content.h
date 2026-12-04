@@ -674,6 +674,12 @@ void nc_text_info(KilnContentTextInfo* out);            // any thread
 void nc_text_boot();                                    // kiln_plugin_main, after nc_boot: reports the row content.text
 KilnResult KILN_CALL nc_text_api(uint32_t loca_id, char* buffer, size_t cap, size_t* out_len);  // the table's text()
 KilnResult KILN_CALL nc_text_info_api(KilnContentTextInfo* out);                              // the table's text_info()
+// since 0.2.0-dev.32.17: the text pool's languages and item names from any thread (newcontent.cpp, "text languages")
+void item_names_step(uintptr_t client_world);        // the client world's Pre: item_name()'s copy, when something changed
+void item_names_world_stops(uintptr_t client_world); // KILN_WORLD_STOPPING of the client world: its copy is not answered
+void text_language_boot();                           // nc_text_boot: the rows content.text_language and content.item_names
+KilnResult KILN_CALL nc_text_language_api(KilnContentTextLanguage* out);  // the table's text_language()
+KilnResult KILN_CALL nc_item_name_api(uint32_t item_id, uint32_t flags, char* buffer, size_t cap, size_t* out_len);  // item_name()
 // kiln.assets (any side; client for icons), looked up lazily: it may register after kiln.content. nullptr = none yet.
 const KilnAssetsApi* assets_api();
 uintptr_t active_world();  // content.cpp: the world whose registries kiln.content serves (0 = none / not ready)

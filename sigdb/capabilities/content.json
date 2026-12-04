@@ -324,6 +324,32 @@
       "confidence": "checked",
       "note": "reads the LocaPool's current language id (bounded 0x20..0x400) so the loca hooks pick a definition's text; the hooks themselves are content.loca's"
     },
+    "content.loca_tables": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "content.loca",
+          "content.loca_language"
+        ]
+      },
+      "api": [
+        "KilnContentApi.text_language",
+        "KilnContentApi.item_name"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:6170-6192",
+        "native/services/content/newcontent.cpp:4597-4606",
+        "native/services/content/newcontent.cpp:4673-4680",
+        "native/services/content/newcontent.cpp:4713-4720"
+      ],
+      "confidence": "checked",
+      "note": "reads the LocaPool's selected and fallback languages and both slots' table pointers, and calls the game's per-slot search content/LocaSlotFind (a read of one table) on the fallback slot; nothing is written or hooked"
+    },
     "content.loot": {
       "kind": "sigdb-feature",
       "sides": [
@@ -944,6 +970,59 @@
       ],
       "confidence": "checked",
       "note": "text(): the game's own text of a loca id, read through the loca lookup; on only when content.loca's hooks went in"
+    },
+    "content.text_language": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "content.text"
+        ],
+        "features": [
+          "content.loca_tables"
+        ]
+      },
+      "api": [
+        "KilnContentApi.text_language"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:4834-4858",
+        "native/services/content/newcontent.cpp:4818-4832"
+      ],
+      "confidence": "checked",
+      "note": "text_language(): the pool's languages read under SEH from any thread; refused (faulted) when the values are not languages of the build's reflection"
+    },
+    "content.item_names": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "content.text",
+          "content.text_language"
+        ],
+        "features": [
+          "content.loca_tables"
+        ]
+      },
+      "api": [
+        "KilnContentApi.item_name"
+      ],
+      "evidence": [
+        "native/services/content/newcontent.cpp:4753-4816",
+        "native/services/content/newcontent.cpp:4860-4874"
+      ],
+      "confidence": "checked",
+      "note": "item_name(): a copy of every client-world item's name tag text made in the client world's Pre through the game's lookup (the hook's continuation) and per-slot search, answered from any thread; reads only"
     },
     "content.ui_texture": {
       "kind": "sigdb-feature",

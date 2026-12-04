@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.playerstate inside kiln-players.dll (kiln_playerstate.h): what players.cpp calls.
 #pragma once
+#include <string>
+
 #include "kiln_api.h"
 
 namespace kiln::playerstate {
@@ -9,5 +11,11 @@ namespace kiln::playerstate {
 void main(const KilnApi* api, KilnOwner owner);
 // on_ready: looks up the services it reads (kiln.build's base list, kiln.client's local player).
 void ready();
+// kiln.players' gameplay flag (since 0.2.0-dev.32.17): PlayerInput.fromClientIsReadyForGameplay of `entity` in `world`, by
+// the game's reflection. Call on that world's thread with no sim step running (kiln.players' Pre). 1 ready, 0 not yet,
+// -1 not read (no PlayerInput on the entity, a fault, or the field is not on this build: gameplay_known says which).
+int gameplay_ready(uintptr_t world, KilnEntity entity);
+// Whether this build's reflection has the flag (resolves the reflection on the first call); *why says what is missing.
+bool gameplay_known(std::string* why);
 
 }  // namespace kiln::playerstate

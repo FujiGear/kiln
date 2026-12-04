@@ -454,6 +454,7 @@ void poll_saves() {
             logf(KILN_LOG_INFO, "world save loaded (slot 0x%04x, revision %u): on_load", e.slot, e.revision);
             persisted_settings_after_load(e.slot);
             fire_saves(true, e.slot);
+            players_world_loaded();  // v28: everyone there joins 1 s after the next step
         } else if (e.kind == KILN_SAVE_EVENT_WRITTEN) {
             if (e.slot) g_last_slot = e.slot;
             fire_saves(false, e.slot ? e.slot : g_last_slot);
