@@ -57,11 +57,19 @@ Status for displays: `ContentSync.Status` (client: state, fields, bytes), `Conte
     "maxStackSize": 1000}`).
   - The state is rebuilt when the content generation (a pack reload) or the number of changed fields changes. A change
     of value only is rebuilt 10 s after the last build at the earliest, and only when kiln-content's export revision
-    (Kiln-internal, `kiln.internal.registry` v6, since 0.2.0-dev.32.17) moved: a store batch that changed a value, a
-    definition defined, redefined, orphaned or registered, or a new program the document names. A change of value only is
+    (Kiln-internal, `kiln.internal.registry` v6, since 0.2.0-dev.32.17) moved: a store batch changed a value, or a
+    definition's exported body or registration state changed. Program changes are checked separately below. Identical
+    redefinitions (including clones redefined every step) and a pack undo back to the same body do not move the definition
+    fingerprint merely because their version changed. A change of value only is
     therefore sent within about 10 s, a new field within 1 s; a server whose content does not change builds nothing more
     (until 0.2.0-dev.32.17 it built the whole state again every 10 s on the world's tick, which grew with the mods into a
     short pause: host10s). With an older kiln-content.dll the state is rebuilt every 10 s as before.
+  - The other export inputs are checked separately: machine-local field marks and the immutable resource pointers/lengths
+    of named programs; `maxContentKiB`, `sendContent` and the Kiln-only template count prompt a rebuild without waiting for
+    the gap. Store revisions and machine-local marks are captured before the build, and program signatures before any
+    program bytes are copied, so a change during a build stays pending for the next check. Balance keeps its faster path.
+    Definition texts include every language; selecting a UI language or refreshing item display names does not change the
+    wire document. Its `@name` fields are registry debug names, not localized display names.
   - The state id is the FNV-1a hash of the document. The document is deflated and sent to every client that does not
     have that id yet: at join, and after every change.
   - Random loot and drop tables are rolled on the server, so they are not sent. The client world has no loot
@@ -372,6 +380,9 @@ another machine or over the internet.
 - Code that writes game memory without kiln.content (a native plugin poking ItemInfo) is invisible to the export.
 - Value-only changes reach clients within 10 s, not at once. The managed Content API could signal edits; see the
   report. A writer that changes a recipe's list header in game memory without kiln.content (it is read from memory at the
-  export) moves no revision: since 0.2.0-dev.32.17 it is sent with the next change kiln-content sees.
+  export) moves no revision: since 0.2.0-dev.32.17 it is sent with the next change kiln-content sees. This is not a supported
+  synchronization writer; use the content/registry list APIs for a bounded delivery time. Raw in-place mutations of gamedata
+  lists or their pointed-to records are outside that contract too. Pack reload/undo, live registry edits and gamedata APIs
+  use the layered store (or redefine a clone), and are covered.
 - `matchServer` cannot put back a local change of a field the server's state also holds. The server's value wins
   there anyway.

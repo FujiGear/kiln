@@ -105,11 +105,13 @@ internal static unsafe class SyncPrograms
         var guids = new SortedSet<Guid>();
         Collect(doc, guids);
         var list = new JsonArray();
-        var named = new Key[guids.Count];
+        var named = guids.Select(MakeKey).ToArray();
+        // Capture before copying any program: a replacement during ResourceRead must remain pending for the next look.
+        var signature = Signature(t, named);
         var i = 0;
         foreach (var g in guids)
         {
-            var k = named[i++] = MakeKey(g);
+            var k = named[i++];
             if (t->ResourceIsNew(&k) != 1) continue;
             nuint n = 0;
             t->ResourceRead(&k, null, 0, &n);
@@ -122,7 +124,7 @@ internal static unsafe class SyncPrograms
         }
         if (list.Count > 0) doc["@programs"] = list;
         _named = named;
-        _namedSignature = Signature(t, named);
+        _namedSignature = signature;
         return list.Count;
     }
 

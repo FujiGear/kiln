@@ -29,7 +29,36 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private static string? _registryExport;
     private static int _exports;  // the server role's exports only (the client's apply exports its own state too)
     private static bool _serverSide;
-    private static ulong _exportRevision;
+    private static ulong _exportRevision, _balanceRevision;
+    private static bool _programNew, _changeProgramDuringRead;
+    private static nint _program, _nextProgram;
+    private static string _definitions = "[]";
+    private static Action? _duringExport;
+    private static uint _hostPlayer;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientStateMirror
+    {
+        public uint Size, Side, Session, Generation, LocalPlayer, Flags, ClientSession, ServerSession;
+        public ulong ClientSteps, ServerSteps;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Size = 56)]
+    private struct ClientTableMirror
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<ClientStateMirror*, int> State;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeHostingState(ClientStateMirror* state)
+    {
+        state->Side = 1;
+        state->Session = (uint)ClientState.Hosting;
+        state->LocalPlayer = _hostPlayer;
+        state->ServerSession = 1;
+        return 0;
+    }
     private static readonly List<string> AppliedDocuments = [];
 
     // ---- kiln.content, kiln.gamedata, kiln.assets and kiln.internal.registry, faked as in ContentSyncDeliveryTests ----
@@ -46,7 +75,13 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private static int FakeExport(uint kinds, byte* buf, nuint cap, nuint* len)
     {
         if (_registryExport is null) { *len = 0; return 3; }
-        if (_serverSide) _exports++;
+        if (_serverSide)
+        {
+            _exports++;
+            var action = _duringExport;
+            _duringExport = null;
+            action?.Invoke();
+        }
         return CopyJson(_registryExport, buf, cap, len);
     }
 
@@ -73,7 +108,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private static int FakeDefine(ulong owner, uint kind, NativeStr json, byte* report, nuint cap, nuint* len) => 3;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeDefinitions(byte* buffer, nuint cap, nuint* length) => CopyJson("[]", buffer, cap, length);
+    private static int FakeDefinitions(byte* buffer, nuint cap, nuint* length) => CopyJson(_definitions, buffer, cap, length);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeGameDataStatus(byte* buffer, nuint cap, nuint* length) =>
@@ -82,10 +117,33 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     // kiln.assets: no program of the document is a new one (a server whose mods made none), so the programs pass reads the whole
     // document and adds nothing, as on fafawanji's server
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeIsNew(SyncPrograms.Key* k) => 0;
+    private static int FakeIsNew(SyncPrograms.Key* k) => _programNew ? 1 : 0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static ulong FakeBalanceRevision() => 0;
+    private static int FakeResourceData(SyncPrograms.Key* k, void** p, nuint* n)
+    {
+        *p = (void*)_program;
+        *n = _program == 0 ? 0u : 3u;
+        return _program == 0 ? 2 : 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeResourceRead(SyncPrograms.Key* k, void* p, nuint cap, nuint* n)
+    {
+        *n = _program == 0 ? 0u : 3u;
+        if (_program == 0) return 2;
+        if (cap < 3) return ContentNative.BufferTooSmall;
+        new ReadOnlySpan<byte>((void*)_program, 3).CopyTo(new Span<byte>(p, 3));
+        if (_changeProgramDuringRead)
+        {
+            _changeProgramDuringRead = false;
+            _program = _nextProgram;
+        }
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static ulong FakeBalanceRevision() => _balanceRevision;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static ulong FakeExportRevision() => _exportRevision;
@@ -124,7 +182,8 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         }
 
         public NetNative.Status Status() => new() { Roles = NetNative.RoleServer | NetNative.RoleClient, MaxFrame = 60000 };
-        public NetNative.PeerInfo? Info(uint peer) => new NetNative.PeerInfo { Peer = peer, Flags = peer == Peer ? NetNative.PeerProved : 0 };
+        public NetNative.PeerInfo? Info(uint peer) => new NetNative.PeerInfo { Peer = peer, Entity = peer == Peer ? _hostPlayer : 0,
+            Flags = peer == Peer ? NetNative.PeerProved | (_hostPlayer != 0 ? NetNative.PeerHasPlayer : 0u) : 0 };
         public int Kick(uint peer, uint reason) => NetNative.Ok;
 
         public void Pump()
@@ -138,7 +197,10 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     /// <summary><paramref name="version"/> 6 publishes the export revision (104 bytes); 5 is a kiln-content.dll without it.</summary>
     private void Setup(uint version)
     {
-        _registryExport = null; _exports = 0; _exportRevision = 1; AppliedDocuments.Clear();
+        _registryExport = null; _exports = 0; _exportRevision = 1; _balanceRevision = 0; AppliedDocuments.Clear();
+        _definitions = "[]"; _programNew = _changeProgramDuringRead = false; _program = _nextProgram = 0; _duringExport = null; _hostPlayer = 0;
+        Swap(typeof(SyncPrograms), "_named", Array.Empty<SyncPrograms.Key>());
+        Swap(typeof(SyncPrograms), "_namedSignature", 0UL);
         NetNative.TestTransport = _loop;
         NetEngine.TestServerRole = true;
         NetAdmission.TestGate = _gate;
@@ -167,6 +229,8 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         var assets = Alloc<SyncPrograms.AssetsTable>();
         assets->Header = new ServiceHeader { Size = (uint)sizeof(SyncPrograms.AssetsTable), Version = 1 };
         assets->ResourceIsNew = &FakeIsNew;
+        assets->ResourceRead = &FakeResourceRead;
+        assets->ResourceData = &FakeResourceData;
         Serve("kiln.assets", assets, typeof(SyncPrograms), "_assets");
         Swap(typeof(SyncPrograms), "_looked", false);
 
@@ -377,6 +441,220 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         Assert.Equal(2, _exports);
     }
 
+    [Fact]
+    public void A_program_changed_while_the_document_is_built_is_not_lost()
+    {
+        Setup(6);
+        Join();
+        _registryExport = ModsDocument(1);
+        _programNew = _changeProgramDuringRead = true;
+        _program = ProgramBytes("old");
+        _nextProgram = ProgramBytes("new");
+        Look(25);
+        Assert.Equal(1, _exports);
+        Later(10.5);
+        Look(50);
+        Assert.True(_exports == 2, $"[FAIL] program export: expected 2, got {_exports}");
+        Assert.Contains("bmV3", ServedDocument(), StringComparison.Ordinal);
+    }
+
+    private static ContentSync.Export ServedExport() =>
+        (ContentSync.Export)typeof(ContentSync).GetField("_export", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+    private static string ServedDocument()
+    {
+        var export = ServedExport();
+        using var packed = new MemoryStream(export.Parts.SelectMany(p => p).ToArray());
+        using var deflate = new System.IO.Compression.DeflateStream(packed, System.IO.Compression.CompressionMode.Decompress);
+        using var reader = new StreamReader(deflate, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    private static nint ProgramBytes(string text)
+    {
+        var p = (byte*)NativeMemory.Alloc(3);
+        Encoding.ASCII.GetBytes(text).CopyTo(new Span<byte>(p, 3));
+        return (nint)p;  // immutable, process-lifetime, as kiln.assets' resource_data
+    }
+
+    [Fact]
+    public void Named_program_replacement_removal_and_new_registration_are_seen_without_a_store_change()
+    {
+        Setup(6);
+        Join();
+        _registryExport = ModsDocument(1);
+        Look(25);
+        _programNew = true;
+        _program = ProgramBytes("one");
+        Later(10.5); Look(50);
+        Assert.True(_exports == 2, $"[FAIL] program export: expected 2, got {_exports}");
+        _program = ProgramBytes("two");
+        Later(10.5); Look(75);
+        Assert.True(_exports == 3, $"[FAIL] program export: expected 3, got {_exports}");
+        _program = 0;
+        Later(10.5); Look(100);
+        Assert.True(_exports == 4, $"[FAIL] program export: expected 4, got {_exports}");
+        Later(10.5); Look(125);
+        Assert.True(_exports == 4, $"[FAIL] program export: expected 4, got {_exports}");
+    }
+
+    [Fact]
+    public void Definition_only_changes_include_names_and_all_languages_and_orphans_come_off()
+    {
+        Setup(6);
+        Join();
+        _registryExport = "{\"format\":1,\"@fields\":0}";
+        _definitions = "[{\"kind\":\"item\",\"guid\":\"11111111-0000-4000-8000-000000000001\",\"id\":\"0x1\",\"name\":\"Fir\",\"state\":\"registered\",\"worlds\":[\"server\"],\"placeholder\":true,\"mod\":\"trees\",\"definition\":{\"name\":\"Fir\",\"displayName\":\"Fir Board\",\"texts\":{\"de\":{\"name\":\"Tanne\"}}}}]";
+        Tick(25);
+        Assert.Contains("Fir Board", ServedDocument(), StringComparison.Ordinal);
+        _definitions = _definitions.Replace("Tanne", "Tannenbrett", StringComparison.Ordinal);
+        _exportRevision++;
+        Later(10.5); Tick(50);
+        Assert.Equal(2, _exports);
+        Assert.Contains("Tannenbrett", ServedDocument(), StringComparison.Ordinal);
+        _definitions = _definitions.Replace("registered", "orphaned", StringComparison.Ordinal);
+        _exportRevision++;
+        Later(10.5); Tick(75);
+        Assert.Equal(3, _exports);
+        Assert.DoesNotContain("@definitions", ServedDocument(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_v6_layout_is_additive_and_a_missing_tail_keeps_periodic_fallback()
+    {
+        Assert.Equal(104, sizeof(ContentSync.BalanceRevisionTable));
+        Assert.Equal((nint)88, Marshal.OffsetOf<ContentSync.BalanceRevisionTable>(nameof(ContentSync.BalanceRevisionTable.BalanceRevision)));
+        Assert.Equal((nint)96, Marshal.OffsetOf<ContentSync.BalanceRevisionTable>(nameof(ContentSync.BalanceRevisionTable.ExportRevision)));
+        Setup(6);
+        var table = (ContentSync.BalanceRevisionTable*)Backend.Tables["kiln.internal.registry"];
+        table->ExportRevision = null;
+        Join();
+        _registryExport = ModsDocument(1);
+        Look(25);
+        Later(10.5); Look(50);
+        Assert.Equal(2, _exports);
+    }
+
+    [Fact]
+    public void Content_settings_and_template_count_remain_prompt_inputs()
+    {
+        Setup(6);
+        var peer = Join();
+        _registryExport = ModsDocument(1);
+        Look(25);
+        var settings = SyncSettings.Current;
+        var (send, max) = (settings.SendContent, settings.MaxContentKiB);
+        try
+        {
+            settings.SendContent = false;
+            Look(50);
+            Assert.Equal(2, _exports);
+            settings.SendContent = true;
+            Look(75);
+            Assert.Equal(3, _exports);
+            Assert.NotNull(ContentSync.AckedStateOf(peer));
+            settings.MaxContentKiB = max + 1;
+            Look(100);
+            Assert.Equal(4, _exports);
+            // The loopback has no native gate (its current template count is zero). Simulate a count that fell from one.
+            ServedExport().KilnTemplates = 1;
+            Look(125);
+            Assert.Equal(5, _exports);
+            Assert.Equal(0u, ServedExport().KilnTemplates);
+        }
+        finally { settings.SendContent = send; settings.MaxContentKiB = max; }
+    }
+
+    [Fact]
+    public void The_hosts_own_peer_is_answered_without_sending_or_applying_the_document()
+    {
+        Setup(6);
+        _hostPlayer = 0x91;
+        var client = Alloc<ClientTableMirror>();
+        client->Header = new ServiceHeader { Size = (uint)sizeof(ClientTableMirror), Version = 1 };
+        client->State = &FakeHostingState;
+        var field = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Swap(typeof(Client), "_table", Pointer.Box(client, field.FieldType));
+        var peer = Join();
+        Assert.True(Client.IsHosting);
+        Assert.Equal(Client.LocalPlayer, peer.Player);
+        _registryExport = ModsDocument(18);
+        Look(25);
+        Assert.Equal(1, _exports);
+        Assert.Empty(AppliedDocuments);
+        var deliveries = (Dictionary<uint, ContentSync.Delivery>)typeof(ContentSync).GetField("Deliveries", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        Assert.True(deliveries[Peer].Answered);
+        Assert.Equal(0, deliveries[Peer].Sends);
+        Later(10.5); Look(50);
+        Assert.Equal(1, _exports);
+    }
+
+    [Fact]
+    public void A_new_connection_gets_the_cached_export_without_a_rebuild()
+    {
+        Setup(6);
+        Join();
+        _registryExport = ModsDocument(1);
+        Look(25);
+        var applied = AppliedDocuments.Count;
+        NetEngine.OnPeer(NetNative.PeerServer, false);
+        NetEngine.OnPeer(Peer, false);
+        var returning = Join();
+        Assert.Null(ContentSync.AckedStateOf(returning));
+        Later(10.5); Look(50);
+        Assert.Equal(1, _exports);
+        Assert.True(AppliedDocuments.Count > applied);
+        Assert.NotNull(ContentSync.AckedStateOf(returning));
+    }
+
+    [Fact]
+    public void A_store_change_during_export_and_revision_wrap_are_not_lost()
+    {
+        Setup(6);
+        Join();
+        _registryExport = ModsDocument(1);
+        _exportRevision = ulong.MaxValue;
+        _duringExport = () => _exportRevision = 0;
+        Look(25);
+        Later(10.5); Look(50);
+        Assert.Equal(2, _exports);
+        Later(10.5); Look(75);
+        Assert.Equal(2, _exports);
+    }
+
+    [Fact]
+    public void A_machine_local_mark_rebuilds_once_without_a_native_revision_change()
+    {
+        Setup(6);
+        Join();
+        var guid = System.Guid.NewGuid();
+        _registryExport = "{\"format\":1,\"@fields\":1,\"templates\":{\"" + guid + "\":{\"model\":1}}}";
+        Look(25);
+        ContentSync.MarkMachineLocal("templates", guid, "model");
+        Later(10.5); Look(50);
+        Assert.Equal(2, _exports);
+        ContentSync.MarkMachineLocal("templates", guid, "model");
+        Later(10.5); Look(75);
+        Assert.Equal(2, _exports);
+    }
+
+    [Fact]
+    public void Balance_still_rebuilds_promptly_and_is_coalesced_to_one_second()
+    {
+        Setup(6);
+        Join();
+        _registryExport = ModsDocument(1);
+        Look(25);
+        _balanceRevision++; _exportRevision++;
+        Later(.1); Tick(26);
+        Assert.Equal(2, _exports);
+        _balanceRevision++; _exportRevision++;
+        Later(.1); Tick(27);
+        Assert.Equal(2, _exports);
+        Later(1); Tick(28);
+        Assert.Equal(3, _exports);
+    }
+
     /// <summary>fafawanji's 18 mods: every look at the 10-second mark cost the whole build on the world tick (here the managed half
     /// alone, kiln-content's export being a fake that copies the text; sync_export_cost_test.sh times the native half). Now a look
     /// with nothing changed reads the revision and stops.</summary>
@@ -388,7 +666,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         _registryExport = ModsDocument(18);
         Look(25);  // the first build (a world start or a join), not a periodic one
         var times = new List<double>();
-        for (ulong step = 50; step <= 225; step += 25)
+        for (ulong step = 50; step <= 575; step += 25)
         {
             Later(10.5);
             times.Add(TimedTick(step));
@@ -396,8 +674,10 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
             ClientTick();
             _loop.Pump();
         }
-        var worst = times.Skip(1).Max();  // the first timed look also pays its JIT
-        Assert.True(worst < 5.0, $"host10s: the 10-second look cost {string.Join(", ", times.Select(t => t.ToString("F1", CultureInfo.InvariantCulture)))} ms " +
+        Assert.Equal(1, _exports);  // deterministic guard: a fast runner must not hide a full rebuild
+        var warmed = times.Skip(1).OrderBy(t => t).ToArray();  // ignore JIT, then scheduling outliers on a loaded runner
+        var median = warmed[warmed.Length / 2];
+        Assert.True(median < 5.0, $"host10s: the 10-second look cost {string.Join(", ", times.Select(t => t.ToString("F1", CultureInfo.InvariantCulture)))} ms " +
                                  $"with 18 mods ({_registryExport.Length / 1024} KiB)");
     }
 
