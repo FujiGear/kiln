@@ -236,8 +236,8 @@ typedef struct KilnPlayerStateApi {
      * One lease per owner (a call replaces the owner's last one); the legacy client_action_hold stays its own wildcard
      * lease beside them. An action is held when any lease covers (player, action), once per (player, action, version),
      * and listed by client_action_held as before: an equipment listener no longer delays unrelated client actions by
-     * a step. At most 1024 players and 64 indices per lease, 32 owners. Server world, Pre. KILN_ERR_UNAVAILABLE: the
-     * hold point did not resolve on this build (status client_hold 0). */
+     * a step. Since 0.2.0-dev.32.17 there is no Kiln-side cap on owners or the lists beyond the ABI's uint32_t counts.
+     * Server world, Pre. KILN_ERR_UNAVAILABLE: the hold point did not resolve on this build (status client_hold 0). */
     KilnResult(KILN_CALL* client_action_interest)(KilnOwner owner, const KilnEntity* entities, uint32_t entity_count,
                                                   const uint32_t* action_indices, uint32_t action_count);
 } KilnPlayerStateApi;

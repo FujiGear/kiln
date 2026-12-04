@@ -1105,7 +1105,7 @@ rather than reasoning on a `StationInfo` from before it.
 | `StationPlacedEvent`, `StationRemovedEvent` | a production station appeared or is gone (the first scan of a world sets the baseline and posts none) |
 | `BasesChangedEvent` | the game rebuilt its bases (an altar placed, removed or upgraded): `Added`, `Removed`, `Changed` (old and new id), `Kept` (a split keeps the old id for one part, a rename does not); the first rebuild after a world starts is a watch's baseline and posts nothing |
 | `StationCraftedEvent` | a station finished a cycle: its outputs are in its inventory. Once per cycle |
-| `StationPlayerActionEvent` | a player pressed a station button (fill, select, stop, use-all, water) or crafted at a bench (`Action == Craft`: then `Station` is a workbench), before the game runs it: `Cancel()` and the game never runs it |
+| `StationPlayerActionEvent` | a player pressed a station button (fill, select, stop, use-all, water) or crafted at a bench (`Action == Craft`: then `Station` is a workbench), before the game runs it: `Cancel()` and the game never runs it. Since 0.2.0-dev.32.17 a button Kiln's protection refuses arrives canceled, with `DeniedByObject` / `ObjectName` or `DeniedByZone` / `ZoneName` (below) |
 | `StationChangedEvent` | a Kiln.Stations call changed a station (not a dry run, not `Unchanged`): the record of the call itself, with the result and `ByMod`, the mod that called. For "did my own call do this", use this one |
 | `BaseEnteredEvent`, `BaseLeftEvent` (since 0.2.0-dev.31.33) | a player came into a base, or is no longer in one (`Reason`: `Moved`, `PlayerLeft`, `BaseChanged` when an altar change gave the base another id or took it away). Kiln looks where each player stands twice a second (the game's own lookup, `Bases.At`) while a handler listens; the first look (a handler's first, a new world's first) only learns; a join inside a base is an enter; a player without a position for a look (loading) has not left; a world that stops posts nothing. Players with or without Kiln alike |
 
@@ -1125,6 +1125,44 @@ Events.On<StationPlayerActionEvent>(e =>
     if (e.Action == StationPlayerAction.Stop && Stations.IsStation(e.Station) && IsLockedStation(e.Station)) e.Cancel();
 });
 ```
+
+### Base protection of a station's buttons (since 0.2.0-dev.32.17)
+The game's server checks almost none of a production station's buttons: select (or resume), use-all, stop and water are
+not checked at all, and fill from chests only by the user group's access to inventories inside a base
+(`docs/re/stations.md`). Kiln's protection can now refuse each of them on the server, for vanilla and Kiln clients alike:
+- **`GameplayActions.Station`** (0x200) on a protection zone (at the station's position; the zone's `Kinds` limits it,
+  a station is `InteractionKinds.Station`) or on a protected object (the station, or the entity it is part of) refuses
+  the buttons to every player the zone or object does not allow (`AllowedSteamIds`, `AllowAdmins`). The object is
+  asked first, then the zones (`kiln.gameplay.protect` `host_denies`). A bench craft (`Action == Craft`) is not a
+  button: `Craft` and `Interact` refuse it, as before.
+- **Kiln's base protection** (Kiln.Admin's protected bases: the KAP's `bases_set` with `protect`) adds `Station` to the zones it
+  makes when the base's stations are private (`kinds` with `station`, the default); the KAP's `zones_add` and
+  `objects_protect` take `station` as a deny name.
+- **Mods**: `StationPlayerActionEvent` arrives before the game runs the button. A button the protection refuses
+  arrives canceled, with the refusal's id and name (`DeniedByObject` and `ObjectName`, or `DeniedByZone` and
+  `ZoneName`); a handler subscribed with `receiveCanceled: true` may set `Canceled = false` to let it through, and any
+  handler may `Cancel()` another. The verdict after the handlers is final.
+- **Default**: nothing denies `Station` unless a zone or object names it (`GameplayActions.All` does not include it),
+  and nobody listens: then Kiln holds nothing and the game runs every button as before.
+
+How it holds the button: a client's `playerCraftingAction` reaches the server's `PlayerInput` inside the game's step,
+after Kiln's Pre (`docs/re/player-state.md`, "How a client's input gets there"), so a check in Pre cannot stop it.
+Kiln.Players holds that one client action (its selective hold, `client_action_interest`, on all seven measured builds)
+while something denies `Station` or a `StationPlayerActionEvent` handler listens, and decides it in the next Pre: the
+press runs one step later (about 17 ms), or never. This is a menu-command delay, not a delay to movement or combat.
+Other client actions are not held for this: a transfer arriving in the same step can run before the held station
+button. There is no cross-action transaction or promise of original ordering; the game checks the station's resources
+when the allowed button actually runs. The same action field also carries bench crafts, so those wait too while this
+hold is on (their protection verdict still comes from `CraftEvent`). Where the selective hold is not available,
+Kiln follows the generic `PlayerClientActionEvent`, as before 0.2.0-dev.32.17. That holds every action only where
+Kiln.Players' generic hold is available; without its hold point, `CanCancel` is false and protection cannot stop the
+button through this fallback.
+
+The station mutation itself needs no client-prediction rollback: `player_crafting` has host-only flags `0x210` in all
+four measured client program catalogs, including its fill and water transactions. The server never executes a denied
+button. This does **not** prove that every optimistic menu display immediately reverts; no rejection packet is sent,
+and the visible behavior of a real joined client has not been tested. Inventory moves use a different, predicted
+program (`inventory_actions`) and are not covered by `GameplayActions.Station`.
 
 ### A villager at a station
 "A station started working" is `StationStateChangedEvent` with `After == StationState.Running` and `Before` another

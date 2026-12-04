@@ -44,7 +44,7 @@ public sealed class BaseTests : AdminTest
         var z = Assert.Single(_made.Made).Zone;
         Assert.Equal((ZoneShape.Box, new WorldPosition(0, 0, 0), new WorldPosition(40, 30, 40)), (z.Shape, z.Min, z.Max));
         Assert.Equal(GameplayActions.Build | GameplayActions.Break | GameplayActions.Terraform | GameplayActions.Interact |
-            GameplayActions.Loot | GameplayActions.Transfer | GameplayActions.Altar | GameplayActions.Craft, z.Deny);
+            GameplayActions.Loot | GameplayActions.Transfer | GameplayActions.Altar | GameplayActions.Craft | GameplayActions.Station, z.Deny);
         Assert.Equal(InteractionKinds.Door | InteractionKinds.Station | InteractionKinds.Altar | InteractionKinds.Container | InteractionKinds.Bed, z.Kinds);
         Assert.Equal([Ann, Bo], z.AllowedSteamIds);
         Assert.True(z.AllowAdmins);
@@ -66,6 +66,10 @@ public sealed class BaseTests : AdminTest
         Set($$$"""{"altar":"{{{A1}}}","protect":{"kinds":["container"]}}""");
         _guard.Sync();
         Assert.Equal(GameplayActions.Interact | GameplayActions.Loot | GameplayActions.Transfer | GameplayActions.Craft, _made.Made[0].Zone.Deny);
+        // stations private: crafts and the stations' buttons (select, stop, fill, water; since 0.2.0-dev.32.17)
+        Set($$$"""{"altar":"{{{A1}}}","protect":{"kinds":["station"]}}""");
+        _guard.Sync();
+        Assert.Equal(GameplayActions.Interact | GameplayActions.Loot | GameplayActions.Craft | GameplayActions.Station, _made.Made[0].Zone.Deny);
         // nothing refused: no zone
         Set($$$"""{"altar":"{{{A1}}}","protect":{"kinds":[]}}""");
         _guard.Sync();

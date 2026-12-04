@@ -97,7 +97,7 @@ internal static unsafe class FakeEntityScreens
     }
 
     /// <summary>kiln-core's done() for a request (the last by default), as its UI tick calls it.</summary>
-    public static void Deliver(uint status, uint why = 0, string reason = "", int index = -1)
+    public static void Deliver(uint status, uint why = 0, string reason = "", int index = -1, uint flags = 0)
     {
         var r = Requests[index < 0 ? Requests.Count - 1 : index];
         UiEntityScreens.Result result = default;
@@ -107,6 +107,7 @@ internal static unsafe class FakeEntityScreens
         result.Target = r.Target;
         result.Screen = r.Screen;
         result.Why = why;
+        result.Flags = flags;
         var bytes = Encoding.UTF8.GetBytes(reason);
         for (var i = 0; i < bytes.Length; i++) result.Reason[i] = bytes[i];
         ((delegate* unmanaged[Cdecl]<UiEntityScreens.Result*, void*, void>)r.Done)(&result, (void*)r.User);
@@ -168,10 +169,11 @@ public sealed class EntityScreenTests : IDisposable
         Assert.Equal((8, 12, 16), (Marshal.OffsetOf<UiEntityScreens.NativeStatus>(nameof(UiEntityScreens.NativeStatus.Screens)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.NativeStatus>(nameof(UiEntityScreens.NativeStatus.Pending)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.NativeStatus>(nameof(UiEntityScreens.NativeStatus.Reason)).ToInt32()));
-        Assert.Equal((8, 16, 20, 24, 32), (Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Id)).ToInt32(),
+        Assert.Equal((8, 16, 20, 24, 28, 32), (Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Id)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Target)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Screen)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Why)).ToInt32(),
+            Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Flags)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.Result>(nameof(UiEntityScreens.Result.Reason)).ToInt32()));
         Assert.Equal((8, 16, 24), (Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.GetStatus)).ToInt32(),
             Marshal.OffsetOf<UiEntityScreens.Table>(nameof(UiEntityScreens.Table.Request)).ToInt32(),
@@ -179,13 +181,19 @@ public sealed class EntityScreenTests : IDisposable
         // the kinds and the refusals are the header's numbers
         Assert.Equal((1, 2, 3, 4, 5), ((int)EntityScreenKind.NpcCrafting, (int)EntityScreenKind.StationCrafting,
             (int)EntityScreenKind.StorageChest, (int)EntityScreenKind.Factory, (int)EntityScreenKind.FlameAltar));
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 },
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 },
             Enum.GetValues<EntityScreenRefusal>().Select(v => (int)v));
         Assert.Equal(18, (int)EntityScreenRefusal.NoCraftingMenu);  // kiln#179 (0.2.0-dev.32.11)
+        Assert.Equal(19, (int)EntityScreenRefusal.Protected);  // 0.2.0-dev.32.17
+        // the altar's pages (v4, 0.2.0-dev.32.17) and the result's F_CONFIRMED
+        Assert.Equal((6, 7, 8, 9, 10), ((int)EntityScreenKind.AltarUpgrade, (int)EntityScreenKind.FlameUpgrade,
+            (int)EntityScreenKind.AltarDeactivate, (int)EntityScreenKind.AltarReskill, (int)EntityScreenKind.AltarItemPickup));
+        Assert.Equal(1u, UiEntityScreens.FlagConfirmed);
         Assert.Equal((10, 11, 12, 13, 14, 15, 16, 17), ((int)EntityScreenRefusal.NoInventory, (int)EntityScreenRefusal.NotInStationBase,
             (int)EntityScreenRefusal.NotAnAltar, (int)EntityScreenRefusal.NoPermission, (int)EntityScreenRefusal.Locked,
             (int)EntityScreenRefusal.NotOffered, (int)EntityScreenRefusal.ServerMissing, (int)EntityScreenRefusal.NotConfirmed));
-        // kiln.ui.entitycheck's layouts (native/core/abi/services/kiln_ui_entity_check.h)
+        // kiln.ui.entitycheck's layouts (native/core/abi/services/kiln_ui_entity_check.h; screens since 0.2.0-dev.32.17)
+        Assert.Equal(12, Marshal.OffsetOf<UiEntityScreensNet.CheckStatus>(nameof(UiEntityScreensNet.CheckStatus.Screens)).ToInt32());
         Assert.Equal((208, 16, 24, 8, 16), (Unsafe.SizeOf<UiEntityScreensNet.CheckStatus>(),
             Marshal.OffsetOf<UiEntityScreensNet.CheckStatus>(nameof(UiEntityScreensNet.CheckStatus.Reason)).ToInt32(),
             Unsafe.SizeOf<UiEntityScreensNet.CheckTable>(),
@@ -249,19 +257,19 @@ public sealed class EntityScreenTests : IDisposable
     {
         Assert.Throws<ArgumentException>(() => { _ = Ui.OpenEntityScreen(EntityId.None, EntityScreenKind.NpcCrafting, Ct); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Ui.OpenEntityScreen(Npc, (EntityScreenKind)0, Ct); });
-        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Ui.OpenEntityScreen(Npc, (EntityScreenKind)6, Ct); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Ui.OpenEntityScreen(Npc, (EntityScreenKind)11, Ct); });
         Assert.Empty(Requests);
-        Assert.False(Ui.CanOpenEntityScreen((EntityScreenKind)6));
-        Assert.Contains("not an EntityScreenKind", Ui.EntityScreenUnavailableReason((EntityScreenKind)6));
+        Assert.False(Ui.CanOpenEntityScreen((EntityScreenKind)11));
+        Assert.Contains("not an EntityScreenKind", Ui.EntityScreenUnavailableReason((EntityScreenKind)11));
     }
 
     [Fact]
-    public async Task KilnsOwnBoundIsAResultNotAnException()
+    public async Task AFullOlderRuntimeQueueIsAResultNotAnException()
     {
         FakeEntityScreens.RequestRc = UiEntityScreens.BufferTooSmall;
         var busy = await Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct);
         Assert.Equal((false, EntityScreenRefusal.Busy), (busy.Ok, busy.Refusal));
-        Assert.Contains("16", busy.Reason);
+        Assert.Contains("older", busy.Reason);
         Assert.Equal(0, UiEntityScreens.Open);
         FakeEntityScreens.RequestRc = UiEntityScreens.Revoked;
         Assert.Throws<InvalidOperationException>(() => { _ = Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct); });
@@ -474,7 +482,7 @@ public sealed class EntityScreenTests : IDisposable
                 (16, EntityScreenRefusal.ServerMissing), (17, EntityScreenRefusal.NotConfirmed), (14, EntityScreenRefusal.Locked),
                 (13, EntityScreenRefusal.NoPermission), (15, EntityScreenRefusal.NotOffered), (12, EntityScreenRefusal.NotAnAltar),
                 (11, EntityScreenRefusal.NotInStationBase), (10, EntityScreenRefusal.NoInventory),
-                (18, EntityScreenRefusal.NoCraftingMenu), (19, EntityScreenRefusal.NotSeen),
+                (18, EntityScreenRefusal.NoCraftingMenu), (19, EntityScreenRefusal.Protected), (20, EntityScreenRefusal.NotSeen),
             };
             foreach (var (why, refusal) in cases)
             {
@@ -590,6 +598,193 @@ public sealed class EntityScreenTests : IDisposable
         FakeEntityCheck.Decide(^1, 17, reason);
         Assert.True(System.Text.Encoding.UTF8.GetByteCount(replies[^1].Item2.Reason) <= UiEntityScreensNet.ReasonBytes);
         Assert.StartsWith("éé", replies[^1].Item2.Reason);
+    }
+
+    // ---- v4 (0.2.0-dev.32.17): the altar's pages, the crafting kinds asked to the server, ServerConfirmed ----
+
+    [Fact]
+    public async Task AltarPagesAreKindsAndTheResultSaysWhetherTheServerConfirmed()
+    {
+        FakeEntityScreens.Screens = 0x7FEu;  // kinds 1..10
+        foreach (var kind in new[] { EntityScreenKind.AltarUpgrade, EntityScreenKind.FlameUpgrade, EntityScreenKind.AltarDeactivate,
+                     EntityScreenKind.AltarReskill, EntityScreenKind.AltarItemPickup })
+            Assert.True(Ui.CanOpenEntityScreen(kind), kind.ToString());
+        var mod = Mod("screens-v4", 78);
+        try
+        {
+            var page = As(mod, () => Ui.OpenEntityScreen(new EntityId(820), EntityScreenKind.AltarReskill, Ct));
+            Assert.Equal((820u, 9u), (Requests[^1].Target, Requests[^1].Screen));
+            FakeEntityScreens.Deliver(UiEntityScreens.Opened, flags: 1);
+            UiKeyDispatch.Drain();
+            var opened = await page;
+            Assert.True(opened.Opened && opened.ServerConfirmed);
+            // a crafting screen no server could check (F_UNCHECKED): opened, not confirmed
+            var npc = As(mod, () => Ui.OpenEntityScreen(Npc, EntityScreenKind.NpcCrafting, Ct));
+            FakeEntityScreens.Deliver(UiEntityScreens.Opened, flags: 2);
+            UiKeyDispatch.Drain();
+            var unchecked_ = await npc;
+            Assert.True(unchecked_.Opened);
+            Assert.False(unchecked_.ServerConfirmed);
+            // a refusal is never confirmed; Kiln's protection is its own refusal
+            var station = As(mod, () => Ui.OpenEntityScreen(Station, EntityScreenKind.StationCrafting, Ct));
+            FakeEntityScreens.Deliver(UiEntityScreens.NotOpened, 19, "Kiln's protection refuses the player this entity (zone 5 denies Interact)", flags: 1);
+            UiKeyDispatch.Drain();
+            var refused = await station;
+            Assert.Equal((EntityScreenRefusal.Protected, false), (refused.Refusal, refused.ServerConfirmed));
+            Assert.Contains("zone 5", refused.Reason);
+        }
+        finally { mod.Retire(); }
+        // a kiln-core older than 0.2.0-dev.32.17 does not open the pages
+        FakeEntityScreens.Screens = (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5);
+        Assert.False(Ui.CanOpenEntityScreen(EntityScreenKind.AltarUpgrade));
+        Assert.Contains("does not open AltarUpgrade", Ui.EntityScreenUnavailableReason(EntityScreenKind.AltarUpgrade));
+        Assert.False(Ui.CanOpenEntityScreen((EntityScreenKind)11));
+    }
+
+    [Fact]
+    public void AClientAsksOnTheCheckChannelWhereTheServerHasIt()
+    {
+        var wide = new List<EntityScreenAsk>();
+        var old = new List<EntityScreenAsk>();
+        UiEntityScreensNet.IsHosting = static () => false;
+        UiEntityScreensNet.SendCheckToServer = m => { wide.Add(m); return true; };
+        UiEntityScreensNet.SendToServer = m => { old.Add(m); return true; };
+        // a Kiln server of 0.2.0-dev.32.17 or newer: every kind on kiln:ui.entitycheck
+        UiEntityScreensNet.ServerHasCheckChannel = static () => true;
+        UiEntityScreensNet.ServerHasChannel = static () => true;
+        Assert.True(UiEntityScreensNet.Ask(1, 500, 1));
+        Assert.True(UiEntityScreensNet.Ask(2, 820, 6));
+        Assert.True(UiEntityScreensNet.Ask(3, 800, 3));
+        Assert.Equal(new[] { new EntityScreenAsk(1, 500, 1), new EntityScreenAsk(2, 820, 6), new EntityScreenAsk(3, 800, 3) }, wide);
+        Assert.Empty(old);
+        // a Kiln server of 0.2.0-dev.32.3 to 32.16: the older channel for a chest, factory or altar only; a crafting kind
+        // or a page is not sent (kiln-core opens a crafting kind on the client's checks, refuses a page SERVER_MISSING)
+        UiEntityScreensNet.ServerHasCheckChannel = static () => false;
+        Assert.True(UiEntityScreensNet.Ask(4, 800, 5));
+        Assert.False(UiEntityScreensNet.Ask(5, 500, 1));
+        Assert.False(UiEntityScreensNet.Ask(6, 600, 2));
+        Assert.False(UiEntityScreensNet.Ask(7, 820, 6));
+        Assert.Equal(new EntityScreenAsk(4, 800, 5), Assert.Single(old));
+        // vanilla: nothing sent
+        UiEntityScreensNet.ServerHasChannel = static () => false;
+        Assert.False(UiEntityScreensNet.Ask(8, 500, 1));
+        Assert.Equal(3, wide.Count);
+        Assert.Single(old);
+        Assert.Equal(0, FakeEntityCheck.Checks.Count);
+    }
+
+    [Fact]
+    public void ACheckChannelSendFailureDoesNotBecomeAClientOnlyCraftingOpen()
+    {
+        UiEntityScreensNet.IsHosting = static () => false;
+        UiEntityScreensNet.ServerHasCheckChannel = static () => true;
+        UiEntityScreensNet.SendCheckToServer = static _ => false;
+        var answers = new List<(ulong Id, uint Why, string Reason)>();
+        UiEntityScreensNet.Answer = (id, why, reason) => answers.Add((id, why, reason));
+        // Returning false tells native code "no server checks this kind" and enables its unchecked fallback.
+        Assert.True(UiEntityScreensNet.Ask(81, 500, 1));
+        Assert.Equal((81ul, 17u), (Assert.Single(answers).Id, answers[0].Why));
+        Assert.Contains("send", answers[0].Reason);
+    }
+
+    [Fact]
+    public unsafe void AThrowingCheckLinkAnswersNotConfirmedInsteadOfReportingNoServer()
+    {
+        UiEntityScreensNet.IsHosting = static () => false;
+        UiEntityScreensNet.ServerHasCheckChannel = static () => true;
+        UiEntityScreensNet.SendCheckToServer = static _ => throw new InvalidOperationException("test send fault");
+        var answers = new List<(ulong Id, uint Why, string Reason)>();
+        UiEntityScreensNet.Answer = (id, why, reason) => answers.Add((id, why, reason));
+        Assert.True(UiEntityScreensNet.Link());
+        var ask = (delegate* unmanaged[Cdecl]<ulong, uint, uint, void*, uint>)Assert.Single(FakeEntityScreens.Links);
+        Assert.Equal(1u, ask(82, 500, 1, null));
+        Assert.Equal((82ul, 17u), (Assert.Single(answers).Id, answers[0].Why));
+    }
+
+    [Theory]
+    [InlineData(NetPeerState.Connecting)]
+    [InlineData(NetPeerState.Rejected)]
+    [InlineData(NetPeerState.Closed)]
+    public void AnUnreadyConnectionIsNotEvidenceOfAVanillaServer(NetPeerState state)
+    {
+        var engine = typeof(Network).Assembly.GetType("Kiln.NetEngine", throwOnError: true)!;
+        var link = engine.GetField("_link", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var previous = link.GetValue(null);
+        try
+        {
+            var peer = (NetPeer)Activator.CreateInstance(typeof(NetPeer), System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance, null, [3u], null)!;
+            typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(peer, state);
+            link.SetValue(null, peer);
+            UiEntityScreensNet.IsHosting = static () => false;
+            UiEntityScreensNet.ServerHasCheckChannel = static () => false;
+            UiEntityScreensNet.ServerHasChannel = static () => false;
+            var answers = new List<(ulong Id, uint Why, string Reason)>();
+            UiEntityScreensNet.Answer = (id, why, reason) => answers.Add((id, why, reason));
+            Assert.True(UiEntityScreensNet.Ask(83, 500, 1));
+            Assert.Equal((83ul, 17u), (Assert.Single(answers).Id, answers[0].Why));
+        }
+        finally { link.SetValue(null, previous); }
+    }
+
+    [Fact]
+    public void TheServerChecksEveryKindOnTheCheckChannelAndAnswersThere()
+    {
+        var peer = (NetPeer)Activator.CreateInstance(typeof(NetPeer), System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance, null, [3u], null)!;
+        var wide = new List<(NetPeer, EntityScreenAnswer)>();
+        var old = new List<(NetPeer, EntityScreenAnswer)>();
+        UiEntityScreensNet.SendCheckToClient = (p, m) => { wide.Add((p, m)); return true; };
+        UiEntityScreensNet.SendToClient = (p, m) => { old.Add((p, m)); return true; };
+        UiEntityScreensNet.OnServerCheckAsk(peer, new EntityId(3), new EntityScreenAsk(70, 500, 1));
+        var c = Assert.Single(FakeEntityCheck.Checks);
+        Assert.Equal((3u, 500u, 1u), (c.Player, c.Target, c.Screen));
+        FakeEntityCheck.Decide(0, 19, "Kiln's protection refuses the player this entity (protected object 41)");
+        var (to, answer) = Assert.Single(wide);
+        Assert.Same(peer, to);
+        Assert.Equal(new EntityScreenAnswer(70, 19, "Kiln's protection refuses the player this entity (protected object 41)"), answer);
+        Assert.Empty(old);
+        // a page; then the kinds the channel does not know
+        UiEntityScreensNet.OnServerCheckAsk(peer, new EntityId(3), new EntityScreenAsk(71, 820, 10));
+        Assert.Equal(10u, FakeEntityCheck.Checks[^1].Screen);
+        FakeEntityCheck.Decide(^1, 0, "");
+        UiEntityScreensNet.OnServerCheckAsk(peer, new EntityId(3), new EntityScreenAsk(72, 820, 11));
+        UiEntityScreensNet.OnServerCheckAsk(peer, new EntityId(3), new EntityScreenAsk(73, 820, 0));
+        Assert.Equal(new[] { (70ul, 19u), (71ul, 0u), (72ul, 17u), (73ul, 17u) }, wide.Select(w => (w.Item2.Id, w.Item2.Why)));
+        // the older channel keeps its kinds (a crafting kind there is refused, as before)
+        UiEntityScreensNet.OnServerAsk(peer, new EntityId(3), new EntityScreenAsk(74, 500, 1));
+        Assert.Equal((74ul, 17u), (old[^1].Item2.Id, old[^1].Item2.Why));
+        // This server advertised the checking channel but its check is off: NOT_CONFIRMED for every kind.
+        // That is a failed check, not evidence of an older/vanilla server.
+        FakeEntityCheck.CheckRc = UiEntityScreens.ErrUnavailable;
+        FakeEntityCheck.Reason = "measured on another build";
+        UiEntityScreensNet.OnServerCheckAsk(peer, new EntityId(3), new EntityScreenAsk(75, 600, 2));
+        UiEntityScreensNet.OnServerCheckAsk(peer, new EntityId(3), new EntityScreenAsk(76, 800, 3));
+        Assert.Equal(((75ul, 17u), (76ul, 17u)), ((wide[^2].Item2.Id, wide[^2].Item2.Why), (wide[^1].Item2.Id, wide[^1].Item2.Why)));
+        Assert.Contains("measured on another build", wide[^2].Item2.Reason);
+        FakeEntityCheck.Free();
+        UiEntityScreensNet.ResetForTests();
+        UiEntityScreensNet.SendCheckToClient = (p, m) => { wide.Add((p, m)); return true; };
+        UiEntityScreensNet.OnServerCheckAsk(peer, new EntityId(3), new EntityScreenAsk(77, 500, 1));
+        Assert.Equal((77ul, 17u), (wide[^1].Item2.Id, wide[^1].Item2.Why));
+        Assert.Contains("no kiln.ui.entitycheck", wide[^1].Item2.Reason);
+        FakeEntityCheck.Install();
+    }
+
+    [Fact]
+    public void AHostChecksACraftingKindInProcessToo()
+    {
+        var answers = new List<(ulong, uint, string)>();
+        UiEntityScreensNet.IsHosting = static () => true;
+        UiEntityScreensNet.LocalPlayer = static () => new EntityId(1);
+        UiEntityScreensNet.Answer = (id, why, reason) => answers.Add((id, why, reason));
+        Assert.True(UiEntityScreensNet.Ask(9, 600, 2));
+        Assert.Equal((1u, 600u, 2u), (FakeEntityCheck.Checks[^1].Player, FakeEntityCheck.Checks[^1].Target, FakeEntityCheck.Checks[^1].Screen));
+        FakeEntityCheck.Decide(^1, 0, "");
+        Assert.Equal((9ul, 0u, ""), Assert.Single(answers));
+        FakeEntityCheck.CheckRc = UiEntityScreens.ErrUnavailable;
+        Assert.True(UiEntityScreensNet.Ask(10, 500, 1));
+        Assert.Equal((10ul, 17u), (answers[^1].Item1, answers[^1].Item2));  // the host's failed check cannot allow an unchecked open
     }
 
     [Fact]

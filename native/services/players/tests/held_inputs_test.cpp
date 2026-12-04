@@ -155,6 +155,72 @@ int main() {
         h.hold_point(w, kActions, leases, holdable);
         CHECK(h.size() == 0 && h.stats.held == 1);
     }
+    // No interest: no write, no hold and no delayed press. A selective lease leaves another action in this step.
+    {
+        World w;
+        ClientLeases leases;
+        HeldInputs h;
+        Player& a = w.join(5, 100, 10);
+        a.send(7, 3);
+        const int writes = w.writes;
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(h.empty() && w.writes == writes && a.version() == 7);
+        const std::vector<ActionLayout> two = {kActions[0], {0x40, 0x48, 0x8, 16}};
+        uint32_t other = 9;
+        std::memcpy(a.input + 0x48, &other, 4);
+        lease(leases, 5);  // action 0 only
+        h.hold_point(w, two, leases, holdable);
+        uint32_t now = 0;
+        std::memcpy(&now, a.input + 0x48, 4);
+        CHECK(h.size() == 1 && h.held()[0].index == 0 && now == 9);
+    }
+    // A second press arrives while the last listener/protection releases the lease. Replaying the allowed first
+    // press must not overwrite that second press. Drain it once on the next step even with no listener left.
+    {
+        World w;
+        ClientLeases leases;
+        HeldInputs h;
+        Player& a = w.join(5, 100, 10);
+        lease(leases, 5);
+        a.send(7, 3);
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(h.decide(5, 0, 7, false));
+        a.send(8, 4);
+        leases.clear();
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(a.version() == 7 && a.input[0x20] == 3);
+        a.consume(7);  // the game's program runs the first press
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(a.version() == 8 && a.input[0x20] == 4 && h.empty());
+        CHECK(h.stats.ran == 2);
+        a.consume(8);
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(h.empty() && h.stats.ran == 2);  // neither press is replayed twice
+    }
+    // With a live lease, consecutive allowed/canceled presses are independent and preserve their payloads.
+    for (bool cancel_first : {false, true}) {
+        World w;
+        ClientLeases leases;
+        HeldInputs h;
+        Player& a = w.join(5, 100, 10);
+        lease(leases, 5);
+        a.send(7, 3);
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(h.decide(5, 0, 7, cancel_first));
+        a.send(8, 4);
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(h.size() == 1 && h.held()[0].version == 8 && h.held()[0].bytes[0] == 4);
+        if (!cancel_first) {
+            CHECK(a.version() == 7 && a.input[0x20] == 3);
+            a.consume(7);
+        } else CHECK(a.version() == 7 && a.consumed_version() == 7);
+        CHECK(h.decide(5, 0, 8, false));
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(a.version() == 8 && a.input[0x20] == 4 && h.empty());
+        a.consume(8);
+        h.hold_point(w, kActions, leases, holdable);
+        CHECK(h.empty() && h.stats.ran == (cancel_first ? 1u : 2u));
+    }
     std::printf("held_inputs_test: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -60,7 +60,7 @@ internal static partial class Ops
     internal static Func<string, (WorldPosition Min, WorldPosition Max)?> BaseBoxOfAltar { get; set; } = _ => null;
 
     /// <summary>The zone actions an admin can name (GameplayActions' names: the numbers and "All" are not accepted).</summary>
-    internal static readonly string[] ZoneActionNames = ["build", "break", "terraform", "interact", "loot", "craft", "spawn", "transfer", "altar"];
+    internal static readonly string[] ZoneActionNames = ["build", "break", "terraform", "interact", "loot", "craft", "spawn", "transfer", "altar", "station"];
 
     /// <summary>The zone shapes zones_add takes (gameplay_status <c>zoneShapes</c>; since 0.2.0-dev.32.3).</summary>
     internal static readonly string[] ZoneShapeNames = ["sphere", "box"];
@@ -86,7 +86,7 @@ internal static partial class Ops
         StartZoneEffects();
         bridge.Register("gameplay_status", _ => GameplayState());
         bridge.Register("zones_list", _ => ZonesJson());
-        // {name, x, y, z, radius, deny?: [build, break, terraform, interact, loot, craft, spawn, transfer, altar], owners?: [steamId],
+        // {name, x, y, z, radius, deny?: [build, break, terraform, interact, loot, craft, spawn, transfer, altar, station], owners?: [steamId],
         //  allowAdmins?, kinds?: [container, door, ...], pvp?: "safe" | "arena" | null, base?: altar id (x/y/z/radius then optional),
         //  heal?: 1-25 | null, calm?: bool, shape?: "sphere" | "box" | null, size?: {x, y, z} (a box: each side 1-4000 m)}
         bridge.Register("zones_add", req => ZonesAdd(req, log));
@@ -361,6 +361,7 @@ internal static partial class Ops
         "build" => GameplayActions.Build, "break" => GameplayActions.Break, "terraform" => GameplayActions.Terraform,
         "interact" => GameplayActions.Interact, "loot" => GameplayActions.Loot, "craft" => GameplayActions.Craft,
         "spawn" => GameplayActions.Spawn, "transfer" => GameplayActions.Transfer, "altar" => GameplayActions.Altar,
+        "station" => GameplayActions.Station,
         _ => throw new AdminError($"unknown action '{a}' ({string.Join(", ", ZoneActionNames)})"),
     };
 

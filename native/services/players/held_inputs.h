@@ -179,19 +179,22 @@ private:
             if (v != h.version) {
                 // PlayerInput shows the hidden version (no input came since) or a newer one: put this one back so the
                 // program runs it now; the newer one is held in turn and shows h.version until its own input returns.
-                if (newer && holding) {
+                if (newer) {
                     next.entity = h.entity;
                     next.index = h.index;
                     next.version = v;
                     next.shown = h.version;
                     next.owner = h.owner;
+                    // Even when the lease just ended, replaying this press overwrites the newer one. Keep it for
+                    // the next hold point; no listener remains to decide it, so it is already allowed.
+                    next.decision = holding ? Wait : Run;
                     if (!p.copy(next.bytes.data(), pi + a.offset, a.bytes)) return;
                 }
                 if (!p.copy(pi + a.offset, h.bytes.data(), a.bytes)) return;
             }
             ++stats.ran;
             remember_passed(h.entity, h.index, h.version, h.owner);
-            if (newer && holding) keep.push_back(next);
+            if (newer) keep.push_back(next);
         } else {
             if (!p.copy(sc + a.consumed, &h.version, 4)) return;
             if (v == h.shown) p.copy(pi + a.version, &h.version, 4);  // the hidden copy shows its real, now consumed, version

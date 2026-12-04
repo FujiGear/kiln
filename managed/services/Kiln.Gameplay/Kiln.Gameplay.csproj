@@ -12,6 +12,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
+    <!-- 0.2.0-dev.32.17: Kiln.Blocks refuses station buttons through kiln.gameplay.protect (HostDenied, ProtectionDenies) -->
+    <InternalsVisibleTo Include="Kiln.Blocks" />
+    <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Kiln.Creatures/ReflectedShape.cs" Link="ReflectedShape.cs" />

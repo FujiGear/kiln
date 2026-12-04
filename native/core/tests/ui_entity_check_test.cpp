@@ -520,10 +520,12 @@ void ec_arguments() {
               table()->check(owner(1), kPlayer, kChest, 0, &on_done, nullptr, &id) == KILN_ERR_INVALID_ARGUMENT &&
               table()->check(owner(1), kPlayer, kChest, CHEST, nullptr, nullptr, &id) == KILN_ERR_INVALID_ARGUMENT,
           "entity check args: owner, player, target, screen 0 or no done -> INVALID_ARGUMENT, id 0");
-    CHECK(table()->check(owner(1), kPlayer, kChest, KILN_UI_ENTITY_SCREEN_NPC_CRAFTING, &on_done, nullptr, &id) ==
+    CHECK(table()->check(owner(1), kPlayer, kChest, KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP + 1, &on_done, nullptr, &id) ==
                   KILN_ERR_UNAVAILABLE &&
+              table()->check(owner(1), kPlayer, kChest, 32, &on_done, nullptr, &id) == KILN_ERR_UNAVAILABLE &&
+              table()->check(owner(1), kPlayer, kChest, 0x80000003u, &on_done, nullptr, &id) == KILN_ERR_UNAVAILABLE &&
               id == 0,
-          "entity check args: a v1 kind -> UNAVAILABLE (the server checks only chests, factories and altars)");
+          "entity check args: a kind it does not know (11, 32, 0x80000003) -> UNAVAILABLE");
     CHECK(table()->check(2, kPlayer, kChest, CHEST, &on_done, nullptr, &id) == KILN_ERR_REVOKED,
           "entity check args: a retired owner -> REVOKED");
     // one open check per player (a client asks one at a time): a second for the same player is refused at once and
@@ -972,6 +974,146 @@ void ec_moved() {
     }
 }
 
+// ---- since 0.2.0-dev.32.17: the crafting kinds, the altar's pages, Kiln's protection, status().screens ----
+namespace {
+constexpr uint32_t NPC = KILN_UI_ENTITY_SCREEN_NPC_CRAFTING, STATION_CRAFT = KILN_UI_ENTITY_SCREEN_STATION_CRAFTING;
+constexpr uint32_t kNpc = 5010, kBench = 5011;
+struct Denied {
+    uint32_t player, target;
+};
+std::vector<Denied> protect_asked;
+uint32_t deny_object = 0, deny_zone = 0;  // what kiln.gameplay.protect answers (both 0: allowed)
+bool fake_protect(uint32_t player, uint32_t target, uint32_t* object, uint32_t* zone) {
+    protect_asked.push_back({player, target});
+    *object = deny_object;
+    *zone = deny_zone;
+    return deny_object || deny_zone;
+}
+void setup17(bool with_protect = true) {
+    setup();
+    // an NPC whose press opens its dialog (no OpenHudScreen of a crafting screen), a bench with no sequence at all
+    make_sequence(0x777, {{26}});
+    for (auto [e, seq] : {std::pair{kNpc, 0x777u}, {kBench, 0u}}) {
+        uint8_t* o = comp(0x78ee0f23u, e, 0x38);
+        o[0x2d] = 1;
+        std::memcpy(o + 8, &seq, 4);
+    }
+    protect_asked.clear();
+    deny_object = deny_zone = 0;
+    env().protect_denies = with_protect ? &fake_protect : nullptr;
+}
+
+void ec17_kinds_and_screens() {
+    setup17();
+    KilnUiEntityCheckStatus s{};
+    s.size = sizeof s;
+    s.screens = 0xdead;
+    CHECK(table()->status(&s) == KILN_OK && s.available == 1 && s.screens == 0x7FEu,
+          "entity check 32.17: status().screens lists kinds 1..10 (%#x)", s.screens);
+    setup17();
+    open_features.clear();  // the feature off: unavailable, no kinds
+    s = status_now();
+    CHECK(s.available == 0 && s.screens == 0, "entity check 32.17: unavailable -> screens 0 (%#x)", s.screens);
+    // the crafting kinds: the game's offer, lock and target selection; no screen test (an NPC's press opens its dialog)
+    setup17();
+    prepared();
+    const uint64_t a = ask(owner(1), kNpc, NPC), b = ask(owner(1), kBench, STATION_CRAFT, kOtherPlayer);
+    query(kPlayer);
+    step(kOtherPlayer);
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_WHY_NONE) && ended(b, KILN_UI_ENTITY_SCREEN_WHY_NONE),
+          "entity check 32.17: an NPC (its press opens its dialog) and a station (no sequence) -> yes, no screen test");
+    setup17();
+    prepared();
+    comps[{0x78ee0f23u, kNpc}][0x2d] = 0;
+    const uint64_t c = ask(owner(1), kNpc, NPC);
+    step();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED), "entity check 32.17: an NPC that offers nothing now -> NOT_OFFERED");
+    setup17();
+    prepared();
+    uint8_t* l = tmpl(0xfba1f222u, kBench, 0x100);
+    comp(0x7cd057a3u, kBench, 2);
+    l[0x14] = 0x02;
+    player_perms = 0x01;
+    const uint64_t d = ask(owner(1), kBench, STATION_CRAFT);
+    step();
+    CHECK(ended(d, KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION),
+          "entity check 32.17: a station whose lock needs a permission the group lacks -> NO_PERMISSION");
+    setup17();
+    prepared();
+    rules[kNpc] = Rules::Refuse;
+    const uint64_t e = ask(owner(1), kNpc, NPC);
+    step();
+    CHECK(ended(e, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED),
+          "entity check 32.17: the game's target selection refuses an NPC (its dialogue condition) -> NOT_CONFIRMED");
+    // the altar's pages: the altar's own checks (its press opens 12)
+    setup17();
+    prepared();
+    uint64_t pages[5] = {};
+    for (uint32_t k = KILN_UI_ENTITY_SCREEN_ALTAR_UPGRADE; k <= KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP; ++k) {
+        pages[k - KILN_UI_ENTITY_SCREEN_ALTAR_UPGRADE] = ask(owner(1), kAltar, k);
+        step();
+    }
+    bool all = true;
+    for (uint64_t id : pages) all &= ended(id, KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    CHECK(all, "entity check 32.17: each altar page about an altar -> yes (the press opens 12)");
+    setup17();
+    prepared();
+    const uint64_t f = ask(owner(1), kChest, KILN_UI_ENTITY_SCREEN_ALTAR_RESKILL);
+    step();
+    CHECK(ended(f, KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR) && std::strstr(result_of(f)->reason.c_str(), "22, not 12"),
+          "entity check 32.17: an altar page about a chest -> NOT_AN_ALTAR");
+}
+
+void ec17_protection() {
+    // a protected object, then a zone: PROTECTED with the refusal's id; asked with the player and the entity
+    setup17();
+    prepared();
+    deny_object = 41;
+    const uint64_t a = ask(owner(1), kChest, CHEST);
+    step();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_WHY_PROTECTED) && std::strstr(result_of(a)->reason.c_str(), "protected object 41") &&
+              protect_asked.size() == 1 && protect_asked[0].player == kPlayer && protect_asked[0].target == kChest,
+          "entity check 32.17: a protected object denies the player -> PROTECTED ('%s')",
+          result_of(a) ? result_of(a)->reason.c_str() : "");
+    setup17();
+    prepared();
+    deny_zone = 5;
+    const uint64_t b = ask(owner(1), kNpc, NPC);
+    step();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_WHY_PROTECTED) && std::strstr(result_of(b)->reason.c_str(), "zone 5"),
+          "entity check 32.17: a zone denies Interact at an NPC -> PROTECTED ('%s')",
+          result_of(b) ? result_of(b)->reason.c_str() : "");
+    setup17();
+    prepared();
+    deny_zone = 5;
+    const uint64_t c = ask(owner(1), kAltar, KILN_UI_ENTITY_SCREEN_ALTAR_DEACTIVATE);
+    step();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_WHY_PROTECTED), "entity check 32.17: a zone denies an altar's page -> PROTECTED");
+    // the game's own refusal first: protection is not asked
+    setup17();
+    prepared();
+    deny_object = 41;
+    comps[{0x78ee0f23u, kChest}][0x2d] = 0;
+    const uint64_t d = ask(owner(1), kChest, CHEST);
+    step();
+    CHECK(ended(d, KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED) && protect_asked.empty(),
+          "entity check 32.17: the game refuses first (NOT_OFFERED), protection not asked");
+    // nothing denies, or no kiln.gameplay: yes, as before
+    setup17();
+    prepared();
+    const uint64_t e = ask(owner(1), kChest, CHEST);
+    step();
+    CHECK(ended(e, KILN_UI_ENTITY_SCREEN_WHY_NONE) && protect_asked.size() == 1,
+          "entity check 32.17: protection asked, nothing denies -> yes");
+    setup17(false);
+    prepared();
+    const uint64_t f = ask(owner(1), kChest, CHEST);
+    step();
+    CHECK(ended(f, KILN_UI_ENTITY_SCREEN_WHY_NONE) && protect_asked.empty(),
+          "entity check 32.17: without kiln.gameplay -> yes, as before");
+}
+}  // namespace
+
 int main() {
     ec_install();
     ec_unavailable();
@@ -981,6 +1123,8 @@ int main() {
     ec_refusals();
     ec_moved();
     ec_wait_fault_delivery();
+    ec17_kinds_and_screens();
+    ec17_protection();
     std::printf("%d passed, %d failed\n", passes, failures);
     return failures ? 1 : 0;
 }

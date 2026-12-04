@@ -1398,6 +1398,184 @@ public sealed unsafe class StationsTests : IDisposable
         Assert.Null(StationsCore.Decode(new EntityId(1), p.AsSpan(0, 0x40), true));
     }
 
+    private static byte[] Button(StationPlayerAction action, uint station = 3300)
+    {
+        var p = new byte[68];
+        BitConverter.TryWriteBytes(p.AsSpan(0), station);
+        BitConverter.TryWriteBytes(p.AsSpan(4), 0x1234u);
+        p[0x40] = (byte)action;
+        return p;
+    }
+
+    // 0.2.0-dev.32.17 (Jace #14d): a station's buttons through Kiln's protection, held alone (a named filter)
+    [Fact]
+    public void TheGuardHoldsTheButtonsOnlyWhileSomethingDeniesThemOrListens()
+    {
+        try
+        {
+            StationGuard.Update(listened: false, protecting: false, selective: true);
+            Assert.False(StationGuard.On || StationGuard.FollowsGeneric);  // the game runs every button as before
+            StationGuard.Update(listened: false, protecting: true, selective: true);
+            Assert.True(StationGuard.On && !StationGuard.FollowsGeneric);  // only playerCraftingAction is held
+            Assert.Equal(StationsCore.CraftingActionName, StationGuard.Instance.Action);
+            StationGuard.Update(listened: true, protecting: false, selective: true);
+            Assert.True(StationGuard.On);
+            using var kiln = Kiln();
+            kiln.Run(() => StationGuard.Update(listened: true, protecting: false, selective: false));
+            Assert.True(!StationGuard.On && StationGuard.FollowsGeneric);  // no selective hold here: the generic event, as before
+            kiln.Run(() => StationGuard.Update(listened: false, protecting: false, selective: false));
+            Assert.False(StationGuard.On || StationGuard.FollowsGeneric);
+        }
+        finally
+        {
+            StationGuard.ResetForTests();
+        }
+    }
+
+    private sealed class SelectiveIntake : ClientActionDecisions.IIntake
+    {
+        public void Start() { }
+        public string? WhyNotSelective() => null;
+    }
+
+    [Fact]
+    public void AListenerIsHeldBeforeTheGuardsLaterServiceTick()
+    {
+        using var kiln = Kiln();
+        var intake = ClientActionDecisions.Intake;
+        try
+        {
+            ClientActionDecisions.SetIntake(new SelectiveIntake());
+            StationGuard.ProtectionInterestOverride = static () => false;
+            StationGuard.Update(listened: false, protecting: false, selective: true);
+            var handler = kiln.Run(() => Events.On<StationPlayerActionEvent>(_ => { }));
+            // Kiln.Players' pump can precede the guard's tick. Its first interest read must already see the handler.
+            Assert.True(kiln.Run(() => StationGuard.Instance.On));
+            handler.Dispose();
+            Assert.False(kiln.Run(() => StationGuard.Instance.On));
+            StationGuard.ProtectionInterestOverride = static () => true;
+            Assert.True(kiln.Run(() => StationGuard.Instance.On));  // protection alone, still before the guard's tick
+            StationGuard.ProtectionInterestOverride = static () => false;
+            Assert.False(kiln.Run(() => StationGuard.Instance.On));
+        }
+        finally
+        {
+            StationGuard.ResetForTests();
+            ClientActionDecisions.SetIntake(intake);
+        }
+    }
+
+    [Fact]
+    public void AButtonAProtectionDeniesIsRefusedAndAHandlerMayAllowIt()
+    {
+        using var kiln = Kiln();
+        try
+        {
+            var asked = new List<(EntityId, EntityId)>();
+            StationGuard.DeniedOverride = (EntityId player, EntityId station, out uint obj, out uint zone) =>
+            {
+                asked.Add((player, station));
+                obj = station.Value == 3300 ? 7u : 0u;
+                zone = station.Value == 3301 ? 4u : 0u;
+                return obj != 0 || zone != 0;
+            };
+            // nobody listens: the protection alone decides
+            Assert.True(kiln.Run(() => StationGuard.Decide(new EntityId(2), Button(StationPlayerAction.Select), false)));
+            Assert.True(kiln.Run(() => StationGuard.Decide(new EntityId(2), Button(StationPlayerAction.Water, 3301), false)));
+            Assert.False(kiln.Run(() => StationGuard.Decide(new EntityId(2), Button(StationPlayerAction.Stop, 3302), false)));
+            // a bench craft is CraftEvent's (GameplayActions.Craft): never asked here
+            asked.Clear();
+            Assert.False(kiln.Run(() => StationGuard.Decide(new EntityId(2), Button(StationPlayerAction.Craft), false)));
+            Assert.Empty(asked);
+            // already canceled by the generic event: stays canceled, nothing asked or posted
+            Assert.True(kiln.Run(() => StationGuard.Decide(new EntityId(2), Button(StationPlayerAction.Fill, 3302), true)));
+            Assert.Empty(asked);
+            // a handler sees the refusal and allows the owner's friend; a plain handler never sees a refused button
+            var seen = new List<StationPlayerActionEvent>();
+            var plain = 0;
+            kiln.Run(() =>
+            {
+                Events.On<StationPlayerActionEvent>(e =>
+                {
+                    seen.Add(e);
+                    if (e.Player == new EntityId(3)) e.Canceled = false;
+                }, receiveCanceled: true);
+                Events.On<StationPlayerActionEvent>(_ => plain++, EventPriority.Low);
+            });
+            Assert.True(kiln.Run(() => StationGuard.Decide(new EntityId(2), Button(StationPlayerAction.Fill), false)));
+            Assert.False(kiln.Run(() => StationGuard.Decide(new EntityId(3), Button(StationPlayerAction.UseAllOptions, 3301), false)));
+            Assert.Equal((7u, 0u, StationPlayerAction.Fill), (seen[0].DeniedByObject, seen[0].DeniedByZone, seen[0].Action));
+            Assert.Equal((0u, 4u), (seen[1].DeniedByObject, seen[1].DeniedByZone));
+            Assert.Equal(1, plain);  // only the allowed one
+            // and any handler may refuse a button nothing protects
+            kiln.Run(() => Events.On<StationPlayerActionEvent>(e => { if (e.Action == StationPlayerAction.Stop) e.Cancel(); }));
+            Assert.True(kiln.Run(() => StationGuard.Decide(new EntityId(2), Button(StationPlayerAction.Stop, 3302), false)));
+        }
+        finally
+        {
+            StationGuard.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public void AThrowingButtonHandlerKeepsTheProtectionVerdictAndDoesNotKeepTheHoldAlive()
+    {
+        using var kiln = Kiln();
+        var intake = ClientActionDecisions.Intake;
+        try
+        {
+            ClientActionDecisions.SetIntake(new SelectiveIntake());
+            StationGuard.ProtectionInterestOverride = static () => false;
+            StationGuard.DeniedOverride = (EntityId _, EntityId station, out uint obj, out uint zone) =>
+            {
+                obj = station.Value == 3300 ? 7u : 0u;
+                zone = 0;
+                return obj != 0;
+            };
+            var handler = kiln.Run(() => Events.On<StationPlayerActionEvent>(_ => throw new InvalidOperationException("test handler"), receiveCanceled: true));
+            Assert.True(kiln.Run(() => StationGuard.Instance.On));
+            Assert.True(kiln.Run(() => StationGuard.Decide(new EntityId(2), Button(StationPlayerAction.Stop), false)));
+            Assert.False(kiln.Run(() => StationGuard.Decide(new EntityId(2), Button(StationPlayerAction.Stop, 3302), false)));
+            handler.Dispose();
+            Assert.False(kiln.Run(() => StationGuard.Instance.On));
+        }
+        finally
+        {
+            StationGuard.ResetForTests();
+            ClientActionDecisions.SetIntake(intake);
+        }
+    }
+
+    [Fact]
+    public void TheFiltersOfAnActionDecideAfterTheGenericVerdict()
+    {
+        using var kiln = Kiln();
+        var intake = ClientActionDecisions.Intake;
+        try
+        {
+            ClientActionDecisions.SetIntake(new SelectiveIntake());
+            StationGuard.ProtectionInterestOverride = static () => false;
+            ClientActionFilters.ResetForTests();
+            StationGuard.Start();  // registers the filter once (a second Start adds nothing)
+            StationGuard.Start();
+            Assert.Single(ClientActionFilters.All, f => ReferenceEquals(f, StationGuard.Instance));
+            StationGuard.DeniedOverride = (EntityId _, EntityId _, out uint obj, out uint zone) => { obj = 9; zone = 0; return true; };
+            StationGuard.Update(listened: false, protecting: false, selective: true);
+            Assert.Empty(ClientActionFilters.Wanted());
+            Assert.False(kiln.Run(() => ClientActionFilters.Decide(StationsCore.CraftingActionName, 2, 1, Button(StationPlayerAction.Select), false)));  // off: not asked
+            kiln.Run(() => Events.On<StationPlayerActionEvent>(_ => { }));
+            Assert.Equal([StationsCore.CraftingActionName], ClientActionFilters.Wanted());
+            Assert.True(kiln.Run(() => ClientActionFilters.Decide(StationsCore.CraftingActionName, 2, 1, Button(StationPlayerAction.Select), false)));
+            Assert.False(kiln.Run(() => ClientActionFilters.Decide("changeEquipmentAction", 2, 1, Button(StationPlayerAction.Select), false)));  // not its action
+            Assert.True(kiln.Run(() => ClientActionFilters.Decide(StationsCore.CraftingActionName, 2, 1, Button(StationPlayerAction.Stop), true)));  // the generic verdict stands
+        }
+        finally
+        {
+            StationGuard.ResetForTests();
+            ClientActionDecisions.SetIntake(intake);
+        }
+    }
+
     [Fact]
     public void AResultIsReadFromTheNativeRecord()
     {

@@ -82,7 +82,7 @@ KilnResult copy_in(const KilnGameplayZone* in, Zone* z) {
     if (!in || in->size < sizeof(KilnGameplayZone)) return KILN_ERR_INVALID_ARGUMENT;
     // a SMALLEST_WINS zone may deny nothing: it still decides where it is the smallest (it lifts a bigger zone's denies)
     const bool ranked = (in->flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) != 0;
-    if (in->shape > KILN_GAMEPLAY_ZONE_BOX || (in->deny & ~KILN_GAMEPLAY_DENY_ALL2) || (in->deny == 0 && !ranked))
+    if (in->shape > KILN_GAMEPLAY_ZONE_BOX || (in->deny & ~KILN_GAMEPLAY_DENY_ALL3) || (in->deny == 0 && !ranked))
         return KILN_ERR_INVALID_ARGUMENT;
     if (in->shape != KILN_GAMEPLAY_ZONE_BOX && !(in->radius > 0 && in->radius < 1e6)) return KILN_ERR_INVALID_ARGUMENT;
     if (in->shape != KILN_GAMEPLAY_ZONE_SPHERE && !(in->max.y >= in->min.y)) return KILN_ERR_INVALID_ARGUMENT;

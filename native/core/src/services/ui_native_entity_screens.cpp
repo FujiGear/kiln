@@ -3,10 +3,13 @@
 // play data (the screen's target, its crafting workshop, the HUD screen) inside the game's player-UI update, beside
 // kiln.ui.values and its siblings: the client-owned kind localUi, schema/registry/localUi.json; a request is kept with
 // its owner and nothing of it reaches another player; DESIGN 8.1 G15)
-// kiln.ui.entityscreens v2 (abi/services/kiln_ui_entity_screens.h, v1 since 0.2.0-dev.32.2, v2 since 0.2.0-dev.32.3; EMBER
+// kiln.ui.entityscreens v4 (abi/services/kiln_ui_entity_screens.h, v1 since 0.2.0-dev.32.2, v2 since 0.2.0-dev.32.3; EMBER
 // #14d): a game screen about an entity for the local player: an NPC's crafting screen (HudScreenType 27, NpcCrafting) or a
 // crafting station's (25, StationBasedCrafting); since v2 a storage chest (22), a factory (28) or a Flame Altar (12),
-// each only after the server's yes (kiln.ui.entitycheck, asked through the link Kiln.Ui sets). Evidence:
+// each only after the server's yes (kiln.ui.entitycheck, asked through the link Kiln.Ui sets); since v4
+// (0.2.0-dev.32.17) the altar's subpages (13..17, each the build's by name inside the altar UI's own range of its pages:
+// sigdb feature ui.entity_screens.altar_pages), as the altar, and the crafting kinds asked to the server too where one
+// can check them (else opened on the client's own checks as before: F_UNCHECKED). Evidence:
 // sigdb/symbols/client.d/ui-entity-screens.json (client 26430625, static analysis; native/services/ui/tests/
 // ui_entity_screens_sigdb_test.py and ui_entity_screens_v2_sigdb_test.py), the research answers r14cd part d and r14d2,
 // docs/re/game-ui.md "Entity screens v2".
@@ -60,6 +63,13 @@
 // setter with 1, the game's own back, and answers NOT_IN_STATION_BASE); altar = HUD 12, the target, play+base and
 // play+level (the altar UI's own gate).
 //
+// v4: an altar page (ALTAR_UPGRADE .. ALTAR_ITEM_PICKUP) is opened and looked at as the altar (the altar UI draws every
+// page with the same gate: play+base and play+level of the target), with the page's own HUD. The crafting kinds are
+// asked to the server when the link is there (Kiln.Ui reports "not sent" only with no checking channel): a refusal
+// ends NOT_OPENED with the server's why, a yes opens within YES_MS as v2's. Only no link or a successful "not sent"
+// opens on the client's own checks as before (F_UNCHECKED). A link fault or a server unable to check cannot enable
+// that fallback. The result's flags say which (F_CONFIRMED, F_UNCHECKED).
+//
 // No game pointer is kept: a request remembers the play data's address only to recognize the same play data in a later
 // update (compared, never read), and only within the client session it was asked in.
 //
@@ -98,11 +108,14 @@ constexpr const char* kMergeLabel = "ui.entity_screens/PlayerUiMerge";
 // the setter's back, restoring the return screen (ui/EntityScreenSetter's pattern pins both).
 constexpr uint8_t kHudNone = 0, kHudInGame = 1;
 constexpr const char* kHudNoUiName = "NoUi";
-constexpr const char* kHudNames[] = {nullptr, "NpcCrafting", "StationBasedCrafting", "StorageChest", "FactoryCrafting",
-                                     "FlameAltar"};  // by KILN_UI_ENTITY_SCREEN_* (1..5)
+constexpr const char* kHudNames[] = {nullptr,           "NpcCrafting",     "StationBasedCrafting", "StorageChest",
+                                     "FactoryCrafting", "FlameAltar",      "AltarUpgrade",         "FlameUpgrade",
+                                     "AltarDeactivate", "AltarReskill",    "AltarItemPickup"};  // by KILN_UI_ENTITY_SCREEN_* (1..10)
 static_assert(KILN_UI_ENTITY_SCREEN_NPC_CRAFTING == 1 && KILN_UI_ENTITY_SCREEN_STATION_CRAFTING == 2 &&
               KILN_UI_ENTITY_SCREEN_STORAGE_CHEST == 3 && KILN_UI_ENTITY_SCREEN_FACTORY == 4 &&
-              KILN_UI_ENTITY_SCREEN_FLAME_ALTAR == 5);
+              KILN_UI_ENTITY_SCREEN_FLAME_ALTAR == 5 && KILN_UI_ENTITY_SCREEN_ALTAR_UPGRADE == 6 &&
+              KILN_UI_ENTITY_SCREEN_FLAME_UPGRADE == 7 && KILN_UI_ENTITY_SCREEN_ALTAR_DEACTIVATE == 8 &&
+              KILN_UI_ENTITY_SCREEN_ALTAR_RESKILL == 9 && KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP == 10);
 // The play data's fields, as sigdb captures them; a value that is not the running build's measured one (the
 // qualification) refuses (a wrong but readable field cannot be told apart at run time).
 constexpr const char* kFields[] = {"ui/entity_screens.target", "ui/entity_screens.workshop", "ui/entity_screens.hud",
@@ -136,6 +149,11 @@ constexpr const char* kChestFields[] = {"ui/entity_chest.target", "ui/entity_che
                                         "ui/entity_chest.stride", "ui/entity_chest.entity"};
 constexpr const char* kFactoryFields[] = {"ui/entity_factory.row", "ui/entity_factory.base_valid"};
 constexpr const char* kAltarFields[] = {"ui/entity_altar.hud", "ui/entity_altar.level", "ui/entity_altar.base"};
+// v4 (0.2.0-dev.32.17): the altar's subpages. The altar UI draws a page whose HUD h passes its own range test
+// (uint8_t)(h + pages_from) <= pages_span (lea eax,[rcx+pages_from]; cmp al,pages_span; jbe): each page kind's screen
+// (kiln.types, by name) must pass it on the running build, else that page stays off.
+constexpr const char* kAltarPagesRow = "ui.entity_screens.altar_pages";
+constexpr const char* kAltarPagesFields[] = {"ui/entity_altar.pages_from", "ui/entity_altar.pages_span"};
 // A captured call or exit and its body-pinned twin must be one address (the sigdb fragment's comment).
 struct Twin {
     const char *body, *capture;
@@ -178,7 +196,7 @@ struct Layout {
     bool view_item = false;  // v2: ClientInteractionLock.itemUsed can be read on this build (kViewItemRow)
     int64_t offered = 0, lock_item = 0, lock_permission = 0, item_used = 0;  // v2: the client view's fields (kiln.types)
     uint8_t no_ui = 0;           // HudScreenType NoUi (kiln.types)
-    uint8_t screen[6] = {};      // HudScreenType of each kind (kiln.types; 0: that kind is off)
+    uint8_t screen[11] = {};     // HudScreenType of each kind (kiln.types; 0: that kind is off)
     uintptr_t npc_gate = 0;  // NPC crafting: the NPC window's gate (the hook site)
     uint8_t dialog = 0;      // NPC crafting: HudScreenType NpcDialog as the gate compares it
     uint32_t kinds = 0;  // bit (1u << kind) for each kind available
@@ -197,7 +215,8 @@ struct Request {
     uintptr_t play = 0;        // the play data it was asked in: an identity, never read outside that play's update
     uint32_t frames = 0;       // UI frames since it became the head, or since it was asked
     uint32_t wait_why = KILN_UI_ENTITY_SCREEN_WHY_NO_UPDATE;  // why it was not asked yet (the last reason seen)
-    uint8_t server = 0;        // v2: 0 the server not asked yet, 1 asked (its answer waits), 2 its yes
+    uint8_t server = 0;        // v2: 0 the server not asked yet, 1 asked (its answer waits), 2 its yes; v4: 3 no server
+                               // could check it (a crafting kind only: opened on the client's own checks)
     double asked_ms = 0;       // v2: when the server was asked (now_ms); its yes opens only within YES_MS of it
     uint64_t ask_frame = 0;    // crafting kinds: kiln.ui's last completed UI frame when the game was asked
     uint32_t ask_menu = 0;     // crafting kinds: the workshop of the crafting menu kiln.ui still showed then (0: none)
@@ -246,7 +265,17 @@ uint32_t kinds_now() {
 }
 
 uint8_t hud_of(uint32_t kind) { return kind < std::size(g_layout.screen) ? g_layout.screen[kind] : 0; }
-bool v2(uint32_t kind) { return kind >= KILN_UI_ENTITY_SCREEN_STORAGE_CHEST && kind <= KILN_UI_ENTITY_SCREEN_FLAME_ALTAR; }
+// The kinds opened only after the server's yes and the client's own view: v2's chest, factory and altar, v4's altar
+// pages.
+bool v2(uint32_t kind) {
+    return kind >= KILN_UI_ENTITY_SCREEN_STORAGE_CHEST && kind <= KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP;
+}
+// v4: an altar's subpages
+constexpr uint32_t kPageKinds = (1u << KILN_UI_ENTITY_SCREEN_ALTAR_UPGRADE) | (1u << KILN_UI_ENTITY_SCREEN_FLAME_UPGRADE) |
+                                (1u << KILN_UI_ENTITY_SCREEN_ALTAR_DEACTIVATE) | (1u << KILN_UI_ENTITY_SCREEN_ALTAR_RESKILL) |
+                                (1u << KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP);
+constexpr uint32_t kV2Kinds = (1u << KILN_UI_ENTITY_SCREEN_STORAGE_CHEST) | (1u << KILN_UI_ENTITY_SCREEN_FACTORY) |
+                              (1u << KILN_UI_ENTITY_SCREEN_FLAME_ALTAR) | kPageKinds;
 
 const char* why_text(uint32_t why) {
     switch (why) {
@@ -280,12 +309,15 @@ const char* why_text(uint32_t why) {
             return "the entity offers no interaction now, or its interaction opens another screen";
         case KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING:
             return "no server to ask: these screens open only after the server's check (a server with Kiln "
-                   "0.2.0-dev.32.3 or newer)";
+                   "0.2.0-dev.32.3 or newer; an altar's pages 0.2.0-dev.32.17)";
         case KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED:
             return "the server did not confirm the open (the game's interaction checks refused it, or no answer came)";
         case KILN_UI_ENTITY_SCREEN_WHY_NO_CRAFTING_MENU:
             return "the game set the screen up but did not draw its crafting menu for the entity's workshop: Kiln put "
                    "the HUD back";
+        case KILN_UI_ENTITY_SCREEN_WHY_PROTECTED:
+            return "Kiln's protection on the server refuses the player this entity (a protected object, or a zone that "
+                   "denies Interact)";
         default: return "";
     }
 }
@@ -309,6 +341,11 @@ void end_locked(const Request& q, uint32_t status, uint32_t why, std::string_vie
     e.result.target = q.target;
     e.result.screen = q.kind;
     e.result.why = status == KILN_UI_ENTITY_SCREEN_NOT_OPENED ? why : KILN_UI_ENTITY_SCREEN_WHY_NONE;
+    // v4: what checked an open: the server (its yes) or, for a crafting kind no server could check, the client alone
+    e.result.flags = status != KILN_UI_ENTITY_SCREEN_OPENED ? 0u
+                     : q.server == 2                         ? KILN_UI_ENTITY_SCREEN_F_CONFIRMED
+                     : q.server == 3                         ? KILN_UI_ENTITY_SCREEN_F_UNCHECKED
+                                                             : 0u;
     copy_reason(e.result.reason,
                 status == KILN_UI_ENTITY_SCREEN_NOT_OPENED && text.empty() ? std::string_view(why_text(why)) : text);
     g->ended.push_back(e);
@@ -424,6 +461,11 @@ uint32_t look2(const Request& h, uint8_t hud, uint32_t target, const Seen2& s, b
             }
             return KILN_UI_ENTITY_SCREEN_WHY_NONE;
         case KILN_UI_ENTITY_SCREEN_FLAME_ALTAR:
+        case KILN_UI_ENTITY_SCREEN_ALTAR_UPGRADE:  // v4: a page, drawn by the altar UI with the altar's own gate
+        case KILN_UI_ENTITY_SCREEN_FLAME_UPGRADE:
+        case KILN_UI_ENTITY_SCREEN_ALTAR_DEACTIVATE:
+        case KILN_UI_ENTITY_SCREEN_ALTAR_RESKILL:
+        case KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP:
             if (!s.level || !s.base) return KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR;  // the altar UI closed itself
             return hud == h.hud ? KILN_UI_ENTITY_SCREEN_WHY_NONE : KILN_UI_ENTITY_SCREEN_WHY_REPLACED;
         default: return KILN_UI_ENTITY_SCREEN_WHY_REPLACED;
@@ -544,8 +586,10 @@ void merge(uintptr_t play) {
             id = h.id;  // revert below, outside the lock: game code runs
             revert_why = why;
         } else {
-            if (v2(h.kind) && h.server != 2) return;  // the server's answer first (on the UI tick)
-            if (v2(h.kind) && !yes_fresh(h)) {  // the server's yes is too old to open on: dropped, never applied
+            // v4: a crafting kind without a link has no server to check it: the client's own checks, as before
+            if (crafting(h.kind) && h.server == 0 && !g->ask) h.server = 3;
+            if (h.server < 2) return;  // the server's answer first (on the UI tick)
+            if (h.server == 2 && !yes_fresh(h)) {  // the server's yes is too old to open on: dropped, never applied
                 end_locked(h, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
                            "the server's yes expired before the game could open the screen (ask again)");
                 g->queue.pop_front();
@@ -725,7 +769,7 @@ void on_tick(uint64_t, void*) {
             if (env().client && env().client(&c) && (!c.local_player || c.session != h.session)) {
                 not_opened_locked(h, KILN_UI_ENTITY_SCREEN_WHY_WORLD_CHANGED);
                 g->queue.pop_front();
-            } else if (v2(h.kind) && h.server == 0) {
+            } else if (h.server == 0 && (v2(h.kind) || (crafting(h.kind) && g->ask))) {
                 if (!g->ask) {  // never a client-only open
                     not_opened_locked(h, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING);
                     g->queue.pop_front();
@@ -735,15 +779,19 @@ void on_tick(uint64_t, void*) {
                     h.asked_ms = env().now_ms ? env().now_ms() : 0;
                     ask = {g->ask, g->ask_user, h.id, h.target, h.kind};
                 }
-            } else if (v2(h.kind) && h.server == 1) {
+            } else if (h.server == 1) {
                 if (++h.frames >= KILN_UI_ENTITY_SCREENS_SERVER_FRAMES) {
                     end_locked(h, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
                                "the server did not answer in the wait");
                     g->queue.pop_front();
                 }
-            } else if (++h.frames >= KILN_UI_ENTITY_SCREENS_FRAMES) {
-                not_opened_locked(h, h.asked ? KILN_UI_ENTITY_SCREEN_WHY_NOT_SEEN : h.wait_why);
-                g->queue.pop_front();
+            } else {
+                // v4: a crafting kind without a link: no server can check it, the client's own checks (as before)
+                if (crafting(h.kind) && h.server == 0) h.server = 3;
+                if (++h.frames >= KILN_UI_ENTITY_SCREENS_FRAMES) {
+                    not_opened_locked(h, h.asked ? KILN_UI_ENTITY_SCREEN_WHY_NOT_SEEN : h.wait_why);
+                    g->queue.pop_front();
+                }
             }
         }
     }
@@ -757,7 +805,13 @@ void on_tick(uint64_t, void*) {
             std::lock_guard lk(g->mu);
             for (auto it = g->queue.begin(); it != g->queue.end(); ++it)
                 if (it->id == ask.id && it->server == 1) {
-                    not_opened_locked(*it, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING);
+                    if (called && crafting(it->kind)) {  // v4: the link reported no checking server (vanilla or older)
+                        it->server = 3;
+                        it->frames = 0;
+                        break;
+                    }
+                    not_opened_locked(*it, crafting(it->kind) ? KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED
+                                                              : KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING);
                     g->queue.erase(it);
                     break;
                 }
@@ -889,6 +943,30 @@ bool ensure(std::string* why) {
                 &off2) &&
         altar_hud == l.hud && l.screen[KILN_UI_ENTITY_SCREEN_FLAME_ALTAR])
         l.kinds |= 1u << KILN_UI_ENTITY_SCREEN_FLAME_ALTAR;
+    // v4: the altar's pages, on the altar and their own feature; each page's screen (kiln.types) inside the altar UI's
+    // range of its pages on this build
+    if (l.kinds & (1u << KILN_UI_ENTITY_SCREEN_FLAME_ALTAR)) {
+        int64_t from = 0, span = 0;
+        int64_t* pages_out[] = {&from, &span};
+        std::string off3;
+        if (!kind_on(kAltarPagesRow, kAltarPagesFields, std::size(kAltarPagesFields), pages_out, nullptr, 0, &off3) ||
+            from < 0 || from > UINT8_MAX || span < 0 || span > UINT8_MAX) {
+            logf(KILN_LOG_WARN, "ui.entity_screens: an altar's pages are not available: %s",
+                 off3.empty() ? "its range is not a byte's" : off3.c_str());
+        } else {
+            std::string outside;
+            for (uint32_t k = KILN_UI_ENTITY_SCREEN_ALTAR_UPGRADE; k <= KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP; ++k) {
+                if (!l.screen[k]) continue;  // not named on this build (logged above)
+                if (static_cast<uint8_t>(l.screen[k] + from) <= span)
+                    l.kinds |= 1u << k;
+                else
+                    outside += std::string(outside.empty() ? "" : ", ") + kHudNames[k];
+            }
+            if (!outside.empty())
+                logf(KILN_LOG_WARN, "ui.entity_screens: the altar UI does not draw %s as its pages on this build: those "
+                                    "pages stay off", outside.c_str());
+        }
+    }
     // every v2 kind needs the client's own view of the press rules (review-es2): without it none opens
     const Env& ev = env();
     const bool readers = ev.client_world && ev.component && ev.template_component && ev.singleton && ev.call_permissions;
@@ -909,11 +987,8 @@ bool ensure(std::string* why) {
         else if (!fields_known)
             off2 = "kiln.types does not describe ClientInteractionOffer.isOffered, InteractionLock.requiredItem and "
                    "requiredPermission as Kiln reads them on this build";
-        if (l.kinds & ((1u << KILN_UI_ENTITY_SCREEN_STORAGE_CHEST) | (1u << KILN_UI_ENTITY_SCREEN_FACTORY) |
-                       (1u << KILN_UI_ENTITY_SCREEN_FLAME_ALTAR)))
-            off2 = "chests, factories and altars need the client's view of the press rules: " + off2;
-        l.kinds &= ~((1u << KILN_UI_ENTITY_SCREEN_STORAGE_CHEST) | (1u << KILN_UI_ENTITY_SCREEN_FACTORY) |
-                     (1u << KILN_UI_ENTITY_SCREEN_FLAME_ALTAR));
+        if (l.kinds & kV2Kinds) off2 = "chests, factories and altars need the client's view of the press rules: " + off2;
+        l.kinds &= ~kV2Kinds;
         l.perms = 0;
     }
     if (!off2.empty())
@@ -994,8 +1069,8 @@ void install_on_tick() {
         g_on.store(true, std::memory_order_release);
     }
     logf(KILN_LOG_INFO, "ui.entity_screens: kiln-core hooks the game's player-UI update (opens an NPC's or a station's "
-                        "crafting screen, and a chest, factory or altar screen after the server's yes, for the local "
-                        "player on a mod's request, one at a time; kinds %#x)",
+                        "crafting screen, and a chest, factory or altar screen or an altar page after the server's yes, "
+                        "for the local player on a mod's request, one at a time; kinds %#x)",
          kinds_now());
 }
 
@@ -1033,7 +1108,9 @@ KilnResult request_for(KilnOwner owner, KilnEntity target, uint32_t screen, Kiln
         const bool in_world = env().client && env().client(&c) && c.local_player != 0;
         std::lock_guard lk(g->mu);
         if (g->ready < 0) return KILN_ERR_UNAVAILABLE;  // off meanwhile; a scheduled install still takes requests
-        if (g->queue.size() >= KILN_UI_ENTITY_SCREENS_WAITING) return KILN_ERR_BUFFER_TOO_SMALL;
+        // The only queue bound is the ABI representation: KilnUiEntityScreenStatus.pending is uint32_t.
+        // Mod requests have no arbitrary Kiln-side cap (the HUD still processes them one at a time).
+        if (g->queue.size() >= UINT32_MAX) return KILN_ERR_BUFFER_TOO_SMALL;
         // under the lock: an owner retired after this check has its request removed by entity_screens_owner_retired
         if (!env().owner_alive(owner)) return KILN_ERR_REVOKED;
         // v3: a switch only of a session still open, under this lock (the nav lock after it): a close the game's update
@@ -1102,7 +1179,7 @@ KilnResult KILN_CALL answer(uint64_t id, uint32_t why, const char* reason) {
         std::string text = reason ? std::string(reason) : std::string();
         std::lock_guard lk(g->mu);
         for (auto it = g->queue.begin(); it != g->queue.end(); ++it) {
-            if (it->id != id || !v2(it->kind) || it->server != 1) continue;
+            if (it->id != id || !(v2(it->kind) || crafting(it->kind)) || it->server != 1) continue;
             if (why == KILN_UI_ENTITY_SCREEN_WHY_NONE && !yes_fresh(*it)) {  // a late yes: dropped, never applied
                 end_locked(*it, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
                            "the server's yes came too late to open on (ask again)");
@@ -1116,7 +1193,8 @@ KilnResult KILN_CALL answer(uint64_t id, uint32_t why, const char* reason) {
                 return KILN_OK;
             }
             // a refusal the server can tell; anything else is its generic no
-            const bool known = why >= KILN_UI_ENTITY_SCREEN_WHY_NO_INVENTORY && why <= KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED;
+            const bool known = (why >= KILN_UI_ENTITY_SCREEN_WHY_NO_INVENTORY && why <= KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) ||
+                               why == KILN_UI_ENTITY_SCREEN_WHY_PROTECTED;
             end_locked(*it, KILN_UI_ENTITY_SCREEN_NOT_OPENED, known ? why : KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, text);
             g->queue.erase(it);
             return KILN_OK;

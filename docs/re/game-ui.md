@@ -1136,6 +1136,33 @@ Static only: nothing of it has been seen in a running game.
   `0xbd0a79` / `0xbd0b2b`. Each is a safe mid-hook site on all four clients (whole, position-independent first 5 bytes; no branch
   lands inside: `native/services/ui/tests/ui_screen_rows_sigdb_test.py`).
 
+## Entity screens v4: the altar's pages as kinds, crafting kinds checked by the server (clients 26430625, 27054636, 27063612, 27093864; 0.2.0-dev.32.17) **[dis]**
+
+Read for `Ui.OpenEntityScreen`'s page kinds and the server's check of the crafting kinds (EMBER #14d follow-ups;
+`docs/kiln/ui.md`, sigdb `ui.entity_screens.altar_pages` in `sigdb/symbols/client.d/ui-entity-screens.json`,
+`native/services/ui/tests/ui_entity_screens_v2_sigdb_test.py`). Static only.
+
+- **The altar UI's gate** (`ui/EntityAltarUi`, its start; 26430625 `0xbc3fb3`, 27054636 `0xbcef60`, 27063612 `0xbcef00`,
+  27093864 `0xbcf460`): `cmp cl,0Ch; je` (FlameAltar), then `lea eax,[rcx-0Dh]; cmp al,4; jbe` (13..17), then
+  `cmp cl,0Bh; jne` (out). Any HUD screen in 13..17 with the altar's target is drawn by the same function, behind the
+  same data gate as 12 (`play+base` and `play+level` nonzero, else `toggleHudScreen(1)`), so a page opens and is looked
+  at exactly as the altar (`ui/EntityAltarPages` captures `-13` as the unsigned disp8 `0xF3` and the span 4).
+- **The pages' names** (the reflection's `keen::HudScreenType`, every type dump of the seven builds): `AltarUpgrade` 13,
+  `FlameUpgrade` 14, `AltarDeactivate` 15, `AltarReskill` 16, `AltarItemPickup` 17. Kiln reads them by name (kiln.types)
+  and opens a page only when its value passes the gate's own test on the running build.
+- **The setter** (`ui/EntityScreenSetter`) makes any screen of 2 or more current, and the update's target clear spares
+  12..17 (the target stays while a page shows), so a page can be selected directly from the HUD, as Kiln does for 12.
+- **What each page uses** (section "Entity screens v2" 1.4): 13 and 14 the altar's and the Flame's upgrade recipes
+  (`play+level`, the world flame level), 15 `play.target`, 16 the respec item and cost, 17 not traced. Their actions
+  are the server's (section 2.3 of the r14d2 research: CraftRecipeEvent with CanExtendBase, the base action, the skill
+  reset).
+- **Not seen in a game:** a page opened directly (not from 12), and the altar UI's dialog record (`play+0x463de0`: an
+  altar dialog pending for the target is drawn first).
+- **The server's check for crafting kinds** (`kiln.ui.entitycheck`): the offer, the lock and the game's target
+  selection, as for a chest; the sequence's OpenHudScreen test is skipped (an NPC's press opens its dialog, 26, and a
+  station's sequence is not needed: the client sees the crafting menu drawn itself, kiln#179). A page is checked as the
+  altar (its press opens 12).
+
 ## Entity screen navigation: the crafting screens' top bar (kiln#181; clients 26430625, 27054636, 27063612, 27093864; 0.2.0-dev.32.16)
 
 This section uses static evidence only. The exes were read as bytes with Capstone; nothing was run. RVAs below are

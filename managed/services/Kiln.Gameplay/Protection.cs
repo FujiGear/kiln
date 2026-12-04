@@ -237,7 +237,8 @@ public static unsafe partial class Gameplay
     private static readonly Dictionary<uint, ObjectProtectionHandle> ObjectsById = new();
 
     private const GameplayActions ObjectActions = GameplayActions.Interact | GameplayActions.Loot | GameplayActions.Transfer |
-                                                  GameplayActions.Break | GameplayActions.Altar | GameplayActions.Craft;
+                                                  GameplayActions.Break | GameplayActions.Altar | GameplayActions.Craft |
+                                                  GameplayActions.Station;
 
     /// <summary>Protects one object (per mod; ends at unload or Dispose). A prop comes back with a new entity id after a
     /// restart: find it again (Spawn.Find by template near its position) and protect it again. Since mod API 0.2.30.</summary>
@@ -301,6 +302,30 @@ public static unsafe partial class Gameplay
         lock (Gate) return ObjectsById.TryGetValue(id, out var h) ? h.Object.Name : "";
     }
 
+    /// <summary>Would <paramref name="action"/> (one flag) by <paramref name="player"/> on the host entity be refused, as
+    /// kiln.gameplay refuses an interaction with it: a protected object first, then the zones at the host (kiln.gameplay.protect
+    /// host_denies, since 0.2.0-dev.32.17). False where the native side is older. Tick thread. Kiln.Blocks' station buttons.</summary>
+    internal static bool HostDenied(EntityId player, EntityId host, GameplayActions action, out uint objectId, out uint zoneId)
+    {
+        objectId = zoneId = 0;
+        var t = ProtectNative.T;
+        if (!ProtectNative.Has(t, &t->HostDenies) || t->HostDenies == null) return false;
+        uint o = 0, z = 0;
+        var denied = t->HostDenies(player.Value, host.Value, (uint)action, &o, &z) != 0;
+        objectId = o;
+        zoneId = z;
+        return denied;
+    }
+
+    /// <summary>The flags of <paramref name="actions"/> some zone or protected object denies now (kiln.gameplay.protect
+    /// denies_any, since 0.2.0-dev.32.17; None where the native side is older). Tick thread.</summary>
+    internal static GameplayActions ProtectionDenies(GameplayActions actions)
+    {
+        var t = ProtectNative.T;
+        if (!ProtectNative.Has(t, &t->DeniesAny) || t->DeniesAny == null) return GameplayActions.None;
+        return (GameplayActions)t->DeniesAny((uint)actions);
+    }
+
     internal static bool ObjectActive(uint id)
     {
         var t = ProtectNative.T;
@@ -338,7 +363,7 @@ public static unsafe partial class Gameplay
         if (value.Entity.IsNone || value.Entity.IsPlayer)
             throw new ArgumentException($"{api}: {value.Entity} is not an entity that can be protected (a player, or none)", nameof(value));
         if (value.Deny == GameplayActions.None || (value.Deny & ~ObjectActions) != 0)
-            throw new ArgumentException($"{api}: an object can deny Interact, Loot, Transfer, Break, Altar and Craft (got {value.Deny})", nameof(value));
+            throw new ArgumentException($"{api}: an object can deny Interact, Loot, Transfer, Break, Altar, Craft and Station (got {value.Deny})", nameof(value));
         if (value.Slots is { } s && s.Any(x => x is < 0 or > 127))
             throw new ArgumentException($"{api}: a slot is 0 to 127", nameof(value));
     }

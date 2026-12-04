@@ -183,8 +183,10 @@ void ui_frame() {
         // ChestWindow: either model missing -> toggleHudScreen(1); mode 2 without a row draws nothing and stays up
         if ((hud == kChestHud || hud == kFactoryHud) && (!model_of(t) || !model_of(get32(play_mem, kEntityAt))))
             hud = kInGame;
-        // the altar UI: no level or no base data -> toggleHudScreen(1)
-        if (hud == kAltarHud && (!play_mem[kLevelAt] || !play_mem[kAltarBaseAt])) hud = kInGame;
+        // the altar UI (FlameAltar and its pages 13..17, its own range test): no level or no base data ->
+        // toggleHudScreen(1)
+        const bool altar_ui = hud == kAltarHud || static_cast<uint8_t>(hud + 0xf3) <= 4;
+        if (altar_ui && (!play_mem[kLevelAt] || !play_mem[kAltarBaseAt])) hud = kInGame;
     }
     // kiln.ui after the frame: its screen, with the crafting menu for 3 frames after the builder ran
     ++fake::screen.frame;
@@ -266,6 +268,8 @@ bool fake_qualified(const char* f, std::string* why) {
     else if (feature == "ui.entity_screens.altar")
         want = {{"ui/entity_altar.hud", 0x1cd8}, {"ui/entity_altar.level", now ? 0x2cb0 : 0x2cac},
                 {"ui/entity_altar.base", 0x2c68}};
+    else if (feature == "ui.entity_screens.altar_pages")
+        want = {{"ui/entity_altar.pages_from", 0xf3}, {"ui/entity_altar.pages_span", 4}};
     else if (feature == "ui.entity_screens.view_item")
         builds = {kMeasured};
     else if (feature == kNpcRow)
@@ -909,13 +913,11 @@ void es_order_and_bound() {
     setup();
     prepared();
     const KilnOwner z = fake::owner("mod:many");
-    int ok = 0;
-    for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_WAITING; ++i) ok += ask(z, 500) != 0;
-    uint64_t id = 5;
-    const KilnResult rc = ask_rc(z, 500, NPC, &id);
-    CHECK(ok == int(KILN_UI_ENTITY_SCREENS_WAITING) && rc == KILN_ERR_BUFFER_TOO_SMALL && id == 0 &&
-              status_now().pending == KILN_UI_ENTITY_SCREENS_WAITING,
-          "entity screens bound: %u open, the next is refused (BUFFER_TOO_SMALL, id 0)", KILN_UI_ENTITY_SCREENS_WAITING);
+    constexpr uint32_t many = 65;  // beyond the old arbitrary 16-request cap, not a new limit
+    uint32_t ok = 0;
+    for (uint32_t i = 0; i < many; ++i) ok += ask(z, 500) != 0;
+    CHECK(ok == many && status_now().pending == many,
+          "entity screens queue: all %u mod requests accepted without a Kiln-side cap (got %u)", many, ok);
     step();
     update();
     ui_frame();
@@ -1187,6 +1189,7 @@ void setup2(bool linked = true) {
 }
 // The head's question goes out on the next UI tick; answer it (why) and run frames until it ends or `n` frames.
 void answer_head(uint32_t why, const char* reason = nullptr) {
+    if (asked_server.empty()) return;  // nothing asked (the test's CHECK says so)
     const Asked a = asked_server.back();
     T()->answer(a.id, why, reason);
 }
@@ -1454,11 +1457,14 @@ void es2_local_player_and_order() {
     ui_frame();
     update();
     ui_frame();
-    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && !result_of(b), "entity screens v2: first come first asked");
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && !result_of(b) && asked_server.size() == 2 && asked_server[1].id == b,
+          "entity screens v2: first come first asked (v4: then the crafting request's own question)");
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
     step();
     update();
     ui_frame();
-    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens v2: the v1 request after it opens without the server");
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_OPENED) && result_of(b)->r.flags == KILN_UI_ENTITY_SCREEN_F_CONFIRMED,
+          "entity screens v4: the crafting request after it opens on the server's yes (F_CONFIRMED)");
 }
 
 void es2_hosted_cancel_world() {
@@ -1653,12 +1659,14 @@ void es2_client_view() {
     prepared();
     view_comps.clear();
     const uint64_t e = ask(fake::owner("mod:v2"), 500, NPC);
+    ui_frame();  // v4: its question to the server first
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
     update();
     ui_frame();
     update();
     ui_frame();
     CHECK(ended(e, KILN_UI_ENTITY_SCREEN_OPENED) && perms_calls.empty(),
-          "entity screens v2 client view: an NPC's crafting screen (v1) does not read it");
+          "entity screens v2 client view: an NPC's crafting screen (v1) does not read it (v4: also after the server's yes)");
 }
 
 // Since 0.2.0-dev.32.16 the HUD screens are the running build's by name (kiln.types keen::HudScreenType) and the client
@@ -2280,6 +2288,246 @@ void es_review_cancel_during_ask() {
           ui_prev, npc_draws);
 }
 
+// ---- v4 (0.2.0-dev.32.17): the altar's subpages as kinds; the crafting kinds asked to the server; the result's flags ----
+constexpr uint32_t UPGRADE = KILN_UI_ENTITY_SCREEN_ALTAR_UPGRADE, FLAME_UP = KILN_UI_ENTITY_SCREEN_FLAME_UPGRADE,
+                   DEACTIVATE = KILN_UI_ENTITY_SCREEN_ALTAR_DEACTIVATE, RESKILL = KILN_UI_ENTITY_SCREEN_ALTAR_RESKILL,
+                   PICKUP = KILN_UI_ENTITY_SCREEN_ALTAR_ITEM_PICKUP;
+constexpr uint32_t kPageBits = (1u << UPGRADE) | (1u << FLAME_UP) | (1u << DEACTIVATE) | (1u << RESKILL) | (1u << PICKUP);
+constexpr uint32_t kFiveBits = (1u << NPC) | (1u << STATION) | (1u << CHEST) | (1u << FACTORY) | (1u << ALTAR);
+
+// setup2 with the altar's pages measured (client.d/ui-entity-screens.json: lea eax,[rcx-0x0d]; cmp al,4 on every client)
+void setup4(bool linked = true) {
+    setup2(linked);
+    open.insert("ui.entity_screens.altar_pages");
+    fake::constants["ui/entity_altar.pages_from"] = 0xf3;
+    fake::constants["ui/entity_altar.pages_span"] = 4;
+}
+
+void es4_altar_pages() {
+    setup4();
+    CHECK(T()->header.version == 4 && T()->header.size == sizeof(KilnUiEntityScreensApi),
+          "entity screens v4: the table says version 4, its size unchanged (%u)", T()->header.version);
+    prepared();
+    CHECK(status_now().screens == (kFiveBits | kPageBits),
+          "entity screens v4: the altar's pages on their feature -> bits 6..10 beside 1..5 (%#x)", status_now().screens);
+    const uint8_t page_huds[] = {13, 14, 15, 16, 17};  // AltarUpgrade .. AltarItemPickup (kiln.types, by name)
+    for (uint32_t k = UPGRADE; k <= PICKUP; ++k) {
+        setup4();
+        prepared();
+        const uint64_t a = ask(fake::owner("mod:pages"), kAltar, k);
+        update();
+        CHECK(writes.empty() && setter_calls.empty(), "entity screens v4 page %u: the game is not asked before the server", k);
+        yes_and_open();
+        CHECK(asked_server.size() == 1 && asked_server[0].screen == k && ended(a, KILN_UI_ENTITY_SCREEN_OPENED) &&
+                  result_of(a)->r.screen == k && result_of(a)->r.flags == KILN_UI_ENTITY_SCREEN_F_CONFIRMED &&
+                  setter_calls.size() == 1 && setter_calls[0].screen == page_huds[k - UPGRADE] &&
+                  play_mem[kHudAt] == page_huds[k - UPGRADE] && get32(play_mem, kTargetAt) == kAltar,
+              "entity screens v4 page %u: the server's yes, then the page's own screen (%u) about the altar: OPENED, "
+              "F_CONFIRMED",
+              k, setter_calls.empty() ? 0u : unsigned(setter_calls[0].screen));
+    }
+    // a page about an entity with no altar data: the altar UI closes itself
+    setup4();
+    prepared();
+    const uint64_t b = ask(fake::owner("mod:pages"), kChest, RESKILL);
+    yes_and_open();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR) &&
+              play_mem[kHudAt] == kInGame && result_of(b)->r.flags == 0,
+          "entity screens v4: a page about an entity with no altar data -> NOT_AN_ALTAR, flags 0");
+    // never a client-only open
+    setup4(false);
+    prepared();
+    const uint64_t c = ask(fake::owner("mod:pages"), kAltar, UPGRADE);
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING) && writes.empty() &&
+              setter_calls.empty() && std::strstr(result_of(c)->reason.c_str(), "0.2.0-dev.32.17"),
+          "entity screens v4: a page without a server -> SERVER_MISSING, nothing written (%s)",
+          result_of(c) ? result_of(c)->reason.c_str() : "");
+    setup4();
+    prepared();
+    const uint64_t d = ask(fake::owner("mod:pages"), kAltar, DEACTIVATE);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_PROTECTED, "a zone denies Interact here");
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(ended(d, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_PROTECTED) &&
+              result_of(d)->reason == "a zone denies Interact here" && writes.empty() && setter_calls.empty(),
+          "entity screens v4: the server's PROTECTED ends a page NOT_OPENED with its words, nothing written");
+    // the client's own view still has the last word (not offered here: waits, then the client's reason)
+    setup4();
+    prepared();
+    view_comps[{kClientOfferHash, kAltar}][8] = 0;
+    const uint64_t e = ask(fake::owner("mod:pages"), kAltar, FLAME_UP);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_FRAMES + 2 && !result_of(e); ++i) step();
+    CHECK(ended(e, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED) && setter_calls.empty(),
+          "entity screens v4: a page the client's own view refuses -> NOT_OFFERED, never opened");
+    // what turns the pages off, each alone
+    struct Case {
+        const char* name;
+        std::function<void()> make;
+        uint32_t want;
+        const char* log;
+    };
+    const uint32_t v1 = (1u << NPC) | (1u << STATION);
+    const Case cases[] = {
+        {"no pages feature", [] { open.erase("ui.entity_screens.altar_pages"); }, kFiveBits, "altar_pages did not resolve"},
+        {"the pages' range not the measured one", [] { fake::constants["ui/entity_altar.pages_from"] = 0xf4; }, kFiveBits,
+         "pages are not available"},
+        {"the pages' span missing", [] { fake::constants.erase("ui/entity_altar.pages_span"); }, kFiveBits,
+         "pages are not available"},
+        {"the altar off", [] { open.erase("ui.entity_screens.altar"); }, kFiveBits & ~(1u << ALTAR), "not available"},
+        {"no client view", [] { open.erase("ui.entity_screens.view"); }, v1, "client's view"},
+        {"AltarReskill renumbered outside the altar UI's pages", [] { fake::huds["AltarReskill"] = 40; },
+         kFiveBits | (kPageBits & ~(1u << RESKILL)), "does not draw AltarReskill"},
+        {"AltarItemPickup not named", [] { fake::huds.erase("AltarItemPickup"); },
+         kFiveBits | (kPageBits & ~(1u << PICKUP)), "AltarItemPickup"},
+    };
+    for (const auto& cs : cases) {
+        setup4();
+        cs.make();
+        prepared();
+        const uint32_t now = status_now().screens;
+        uint32_t off = 0;
+        for (uint32_t k = UPGRADE; k <= PICKUP && !off; ++k)
+            if (!(cs.want & (1u << k))) off = k;
+        uint64_t id = 9;
+        const KilnResult rc = off ? ask_rc(fake::owner("mod:pages"), kAltar, off, &id) : KILN_ERR_UNAVAILABLE;
+        CHECK(now == cs.want && rc == KILN_ERR_UNAVAILABLE && fake::logged(cs.log) >= 1,
+              "entity screens v4: %s -> screens %#x (want %#x), a request for an off page UNAVAILABLE, kiln.log says why",
+              cs.name, now, cs.want);
+    }
+}
+
+void es4_crafting_server() {
+    // the owner is made after each setup (setup resets the fake owners)
+    KilnOwner o = 0;
+    // a server that checks them: the question first, its yes opens (F_CONFIRMED)
+    setup4();
+    prepared();
+    o = fake::owner("mod:craft4");
+    const uint64_t a = ask(o, 600, STATION);
+    update();
+    CHECK(writes.empty() && setter_calls.empty(), "entity screens v4: a crafting kind waits for the server where a link is");
+    ui_frame();
+    CHECK(asked_server.size() == 1 && asked_server[0].id == a && asked_server[0].target == 600 &&
+              asked_server[0].screen == STATION,
+          "entity screens v4: the crafting kind's question goes to the server on the UI tick");
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && result_of(a)->r.flags == KILN_UI_ENTITY_SCREEN_F_CONFIRMED &&
+              setter_calls.size() == 1 && setter_calls[0].screen == kStation,
+          "entity screens v4: the server's yes, then the station's crafting screen: OPENED, F_CONFIRMED (%#x)",
+          result_of(a) ? result_of(a)->r.flags : 0u);
+    // the server refuses (Kiln's protection, the game's checks): NOT_OPENED with its why and words
+    for (uint32_t why : {KILN_UI_ENTITY_SCREEN_WHY_PROTECTED, KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED,
+                         KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED}) {
+        setup4();
+        prepared();
+        o = fake::owner("mod:craft4");
+        const uint64_t b = ask(o, 500, NPC);
+        ui_frame();
+        answer_head(why, "the server's words");
+        for (int i = 0; i < 3; ++i) step();
+        CHECK(ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, why) && result_of(b)->reason == "the server's words" &&
+                  result_of(b)->r.flags == 0 && writes.empty() && setter_calls.empty(),
+              "entity screens v4: the server's refusal %u ends a crafting kind NOT_OPENED, nothing written", why);
+    }
+    // A server that answers but cannot check must not enable the old/vanilla fallback, even with SERVER_MISSING.
+    setup4();
+    prepared();
+    o = fake::owner("mod:craft4");
+    const uint64_t c = ask(o, 600, STATION);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING);
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING) &&
+              result_of(c)->r.flags == 0 && writes.empty() && setter_calls.empty(),
+          "entity screens v4: a server's SERVER_MISSING reply refuses a crafting kind, never F_UNCHECKED");
+    // a link with no server that checks them (vanilla, or Kiln older than 0.2.0-dev.32.17: not sent)
+    setup4();
+    prepared();
+    o = fake::owner("mod:craft4");
+    link_sends = 0;
+    const uint64_t d = ask(o, 600, STATION);
+    ui_frame();
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(asked_server.size() == 1 && ended(d, KILN_UI_ENTITY_SCREEN_OPENED) &&
+              result_of(d)->r.flags == KILN_UI_ENTITY_SCREEN_F_UNCHECKED,
+          "entity screens v4: a link that cannot send it -> opened on the client's checks, F_UNCHECKED");
+    // A faulting link is not evidence of an older/vanilla server: fail closed, never bypass its checks.
+    setup4();
+    prepared();
+    o = fake::owner("mod:craft4");
+    env().call_entity_screen_ask = [](KilnUiEntityScreenAskFn, uint64_t, uint32_t, uint32_t, void*, uint32_t*) { return false; };
+    const uint64_t e = ask(o, 600, STATION);
+    ui_frame();
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(e, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) &&
+              result_of(e)->r.flags == 0 && writes.empty() && setter_calls.empty() &&
+              fake::logged("link to the server faulted") >= 1,
+          "entity screens v4: a faulting link -> NOT_CONFIRMED, nothing opened, kiln.log says so");
+    // no link at all (as every crafting open before v4)
+    setup();
+    prepared();
+    o = fake::owner("mod:craft4");
+    const uint64_t f = ask(o, 600, STATION);
+    step();
+    update();
+    ui_frame();
+    CHECK(ended(f, KILN_UI_ENTITY_SCREEN_OPENED) && result_of(f)->r.flags == KILN_UI_ENTITY_SCREEN_F_UNCHECKED,
+          "entity screens v4: no link -> opened as before, F_UNCHECKED");
+    // a server that checks them but does not answer: NOT_CONFIRMED, nothing written
+    setup4();
+    prepared();
+    o = fake::owner("mod:craft4");
+    const uint64_t g2 = ask(o, 600, STATION);
+    for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_SERVER_FRAMES + 2; ++i) step();
+    CHECK(ended(g2, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) && writes.empty(),
+          "entity screens v4: no answer in %u UI frames -> NOT_CONFIRMED", KILN_UI_ENTITY_SCREENS_SERVER_FRAMES);
+    // a late yes: dropped, never applied
+    setup4();
+    prepared();
+    o = fake::owner("mod:craft4");
+    const uint64_t h = ask(o, 600, STATION);
+    ui_frame();
+    fake::clock_ms += KILN_UI_ENTITY_SCREENS_YES_MS + 1;
+    T()->answer(h, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr);
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(ended(h, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) && writes.empty(),
+          "entity screens v4: a late yes for a crafting kind -> NOT_CONFIRMED, never applied");
+    // a v2 kind's SERVER_MISSING answer still refuses: never a client-only open
+    setup4();
+    prepared();
+    o = fake::owner("mod:craft4");
+    const uint64_t i2 = ask(o, kChest, CHEST);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING);
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(ended(i2, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING) && writes.empty(),
+          "entity screens v4: SERVER_MISSING for a chest still ends it NOT_OPENED");
+    // a chest opened on the server's yes says so
+    setup4();
+    prepared();
+    o = fake::owner("mod:craft4");
+    const uint64_t j = ask(o, kChest, CHEST);
+    yes_and_open();
+    CHECK(ended(j, KILN_UI_ENTITY_SCREEN_OPENED) && result_of(j)->r.flags == KILN_UI_ENTITY_SCREEN_F_CONFIRMED,
+          "entity screens v4: a chest opened on the server's yes -> F_CONFIRMED");
+}
+
 }  // namespace estest
 
 static void native_entity_screens_tests() {
@@ -2321,6 +2569,8 @@ static void native_entity_screens_tests() {
     estest::es_review_gate_once();
     estest::es_review_no_put_back_of_own();
     estest::es_review_cancel_during_ask();
+    estest::es4_altar_pages();
+    estest::es4_crafting_server();
     estest::v2_world = false;
     if (estest::write_before) env().write = estest::write_before;  // the shared fake's write for the tests after these
     if (estest::hook_mid_before) env().hook_mid = estest::hook_mid_before;

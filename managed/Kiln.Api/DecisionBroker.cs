@@ -1098,11 +1098,12 @@ internal static class ClientActionDecisions
     }
 
     /// <summary>Kiln.Players registers at its start (the first service tick, which can come after a mod's OnLoad
-    /// subscribed): the pump starts if the typed side is already there.</summary>
+    /// subscribed): the pump starts if the typed side or a named filter (<see cref="ClientActionFilters"/>) is already
+    /// there.</summary>
     public static void SetIntake(IIntake? intake)
     {
         _intake = intake;
-        if (intake is not null && _typed is not null) intake.Start();
+        if (intake is not null && (_typed is not null || ClientActionFilters.All.Length > 0)) intake.Start();
     }
 
     /// <summary>The intake opened a decision for <paramref name="held"/>.</summary>
@@ -1167,4 +1168,69 @@ internal static class ClientActionDecisions
         _typed = null;
         _intake = null;
     }
+}
+
+/// <summary>Kiln services that decide one client action by its name and hold only that action (since 0.2.0-dev.32.17):
+/// Kiln.Players takes a selective lease for the actions of the filters that are on (kiln.playerstate
+/// client_action_interest, its own owner), so a filter does not hold any other client action for a step, and asks each
+/// filter for the held actions of its name in the same Pre, after the generic <c>PlayerClientActionEvent</c>. The action
+/// is canceled when the generic event or any filter canceled it. Kiln.Blocks' station buttons (base protection, Jace's
+/// #14d).</summary>
+internal static class ClientActionFilters
+{
+    /// <summary>One filter.</summary>
+    internal interface IFilter
+    {
+        /// <summary>The game's field name of the client action it decides ("playerCraftingAction").</summary>
+        string Action { get; }
+
+        /// <summary>True while it wants the action held (read in every Pre).</summary>
+        bool On { get; }
+
+        /// <summary>One held action of <see cref="Action"/>'s name: the game has not run it. <paramref name="canceled"/> is
+        /// the verdict so far (the generic event's). Returns the new verdict, true for cancel. Tick thread, Pre.</summary>
+        bool Decide(uint entity, uint version, byte[] payload, bool canceled);
+    }
+
+    private static readonly object Gate = new();
+    private static IFilter[] _all = [];
+
+    /// <summary>Every registered filter (on or off).</summary>
+    public static IFilter[] All => Volatile.Read(ref _all);
+
+    /// <summary>Registers a filter once (Kiln services, at their start); Kiln.Players' pump starts if it is up.</summary>
+    public static void Add(IFilter filter)
+    {
+        lock (Gate)
+        {
+            if (Array.IndexOf(_all, filter) >= 0) return;
+            Volatile.Write(ref _all, [.. _all, filter]);
+        }
+        ClientActionDecisions.Intake?.Start();
+    }
+
+    /// <summary>Asks the filters of <paramref name="action"/> that are on, in their order; returns the final verdict.
+    /// A filter that throws keeps the verdict it was given.</summary>
+    public static bool Decide(string action, uint entity, uint version, byte[] payload, bool canceled)
+    {
+        foreach (var f in All)
+        {
+            if (!f.On || !string.Equals(f.Action, action, StringComparison.Ordinal)) continue;
+            try { canceled = f.Decide(entity, version, payload, canceled); }
+            catch (Exception) { }
+        }
+        return canceled;
+    }
+
+    /// <summary>The action names of the filters that are on (empty: none).</summary>
+    public static IReadOnlyList<string> Wanted()
+    {
+        List<string>? names = null;
+        foreach (var f in All)
+            if (f.On && !(names ??= []).Contains(f.Action)) names.Add(f.Action);
+        return names is null ? [] : names;
+    }
+
+    /// <summary>Test hook.</summary>
+    internal static void ResetForTests() => Volatile.Write(ref _all, []);
 }

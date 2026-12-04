@@ -447,6 +447,19 @@
         }
       ]
     },
+    "ui/EntityAltarPages": {
+      "comment": "The altar UI's gate, after its HUD 12 test (C 0xbc3fb3 on 26430625, 0xbcf460 on 27093864): `lea eax,[rcx+pages_from]; cmp al,pages_span; jbe`: the altar UI's own range of its subpage screens (HudScreenType AltarUpgrade .. AltarItemPickup, 13..17 on every measured build: pages_from is the disp8 0xF3, -13, as sigdb captures it unsigned). kiln.ui.entityscreens opens a subpage kind (ALTAR_UPGRADE .. ALTAR_ITEM_PICKUP, since 0.2.0-dev.32.17) only when kiln.types' value of its HudScreenType name lies inside this range: the screens are the game's by name, and the altar UI draws them.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "80 F9 0C 74 10 8D 41 {ui/entity_altar.pages_from:d8} 3C {ui/entity_altar.pages_span:d8} 76 09 80 F9 0B 0F 85",
+          "offset": 5
+        }
+      ]
+    },
     "ui/EntityViewPermissions": {
       "comment": "PlayerPermissions (C 0x3b8410; whole body, a leaf): out = BasicPlayerInfos[id-1]+0x9d (stride 0xa0) when id is 1..1023 and the record's first dword is id, else 0. Called by kiln.ui.entityscreens at the open of a chest, factory or altar for the local player with the client world's BasicPlayerInfos (the client view, review-es2). Independent anchor of ui.entity_screens.view (ui.entity_check's ui/EntityCheckPermissions names the same body); not a fallback RVA.",
       "find": [
@@ -600,6 +613,14 @@
     "ui/entity_altar.base": {
       "min_votes": 1,
       "comment": "play's altar base data byte (0x2c68). Capture: AltarGate."
+    },
+    "ui/entity_altar.pages_from": {
+      "min_votes": 1,
+      "comment": "The altar UI's first subpage screen, as the gate's `lea eax,[rcx+disp8]` holds it: the raw unsigned byte (0xF3 = -13 on every measured build; Kiln sign-extends it). Capture: AltarPages."
+    },
+    "ui/entity_altar.pages_span": {
+      "min_votes": 1,
+      "comment": "The altar UI's subpage span: `cmp al,span; jbe` (4: five pages, 13..17, on every measured build). Capture: AltarPages."
     },
     "ui/entity_npc.hud": {
       "min_votes": 3,
@@ -952,6 +973,55 @@
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a Flame Altar (HUD 12) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
+      }
+    },
+    "ui.entity_screens.altar_pages": {
+      "symbols": [
+        "ui/EntityAltarUi",
+        "ui/EntityAltarPages"
+      ],
+      "constants": [
+        "ui/entity_altar.pages_from",
+        "ui/entity_altar.pages_span"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "ui/entity_altar.pages_from": 243,
+              "ui/entity_altar.pages_span": 4
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/entity_altar.pages_from": 243,
+              "ui/entity_altar.pages_span": 4
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "ui/entity_altar.pages_from": 243,
+              "ui/entity_altar.pages_span": 4
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "ui/entity_altar.pages_from": 243,
+              "ui/entity_altar.pages_span": 4
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.17) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_v2_sigdb_test.py checks each entry against its exe. kiln.ui.entityscreens opens a Flame Altar subpage (ALTAR_UPGRADE, FLAME_UPGRADE, ALTAR_DEACTIVATE, ALTAR_RESKILL, ALTAR_ITEM_PICKUP) only with ui.entity_screens.altar and this feature resolved on this exact client SHA, each page's HudScreenType (kiln.types, by name) inside the range measured here, and the server's yes (ui.entity_check on the server: the altar's press opens the altar screen)."
       }
     },
     "ui.entity_screens.view": {

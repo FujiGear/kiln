@@ -267,7 +267,12 @@ enum {
     /* since 0.2.0-dev.31.33 (kiln.gameplay.protect present): */
     KILN_GAMEPLAY_DENY_TRANSFER = 0x80u,  /* move items into / out of containers inside, sort, area deposit, upgrade them */
     KILN_GAMEPLAY_DENY_ALTAR = 0x100u,    /* Flame Altar actions on altars inside */
-    KILN_GAMEPLAY_DENY_ALL2 = 0x1FFu,     /* every action a zone or a protected object can deny */
+    KILN_GAMEPLAY_DENY_ALL2 = 0x1FFu,     /* every action of 0.2.0-dev.31.33 (kept: its value stays what mods compiled against) */
+    /* since 0.2.0-dev.32.17: */
+    KILN_GAMEPLAY_DENY_STATION = 0x200u,  /* a production station's buttons (select / resume, use-all, stop, fill from chests,
+                                           * water) at stations inside: refused by the managed Kiln.Blocks, which holds the
+                                           * client's playerCraftingAction (kiln.playerstate) while something denies it */
+    KILN_GAMEPLAY_DENY_ALL3 = 0x3FFu,     /* every action a zone or a protected object can deny (since 0.2.0-dev.32.17) */
 };
 
 enum {

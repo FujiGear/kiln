@@ -71,12 +71,20 @@ int main() {
         CHECK(!l.set(0, a, 1, equip, 1));          // no owner
         CHECK(!l.set(1, nullptr, 1, equip, 1));    // a count without ids
         CHECK(!l.set(1, a, 1, nullptr, 1));
-        CHECK(!l.set(1, a, ClientLeases::kMaxEntities + 1, equip, 1));
-        CHECK(!l.set(1, a, 1, equip, ClientLeases::kMaxActions + 1));
         CHECK(l.empty());
-        for (uint64_t o = 1; o <= ClientLeases::kMaxOwners; ++o) CHECK(l.set(o, a, 1, equip, 1));
-        CHECK(!l.set(ClientLeases::kMaxOwners + 1, a, 1, equip, 1));  // one owner too many
-        CHECK(l.set(1, a, 1, equip, 1));                               // a known owner renews
+    }
+    // Mod interest is not capped by Kiln: the ABI counts carry these lists; they are not remote-player messages.
+    {
+        ClientLeases l;
+        std::vector<uint32_t> entities(1025), actions(65);
+        for (uint32_t i = 0; i < entities.size(); ++i) entities[i] = i + 1;
+        for (uint32_t i = 0; i < actions.size(); ++i) actions[i] = i;
+        CHECK(l.set(1, entities.data(), static_cast<uint32_t>(entities.size()), actions.data(), 1));
+        CHECK(l.covers(1025, 0));
+        CHECK(l.set(1, entities.data(), 1, actions.data(), static_cast<uint32_t>(actions.size())));
+        CHECK(l.covers(1, 64));
+        for (uint64_t o = 2; o <= 65; ++o) CHECK(l.set(o, entities.data(), 1, actions.data(), 1));
+        CHECK(l.set(1, entities.data(), 1, actions.data(), 1));  // existing owners still renew
     }
     // leases end without a renewal: `stale` hold points, then gone; a renewal starts the count again
     {

@@ -1,1 +1,5 @@
 #nullable enable
+Kiln.StationPlayerActionEvent.DeniedByObject.get -> uint
+Kiln.StationPlayerActionEvent.DeniedByZone.get -> uint
+Kiln.StationPlayerActionEvent.ObjectName.get -> string!
+Kiln.StationPlayerActionEvent.ZoneName.get -> string!

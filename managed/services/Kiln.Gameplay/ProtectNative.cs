@@ -44,7 +44,13 @@ internal static unsafe class ProtectNative
         public delegate* unmanaged[Cdecl]<uint, uint> ObjectActive;
         public delegate* unmanaged[Cdecl]<uint, uint> KindOf;
         public delegate* unmanaged[Cdecl]<Status*, int> GetStatus;
+        // since 0.2.0-dev.32.17 (check the header size: Has)
+        public delegate* unmanaged[Cdecl]<uint, uint, uint, uint*, uint*, byte> HostDenies;
+        public delegate* unmanaged[Cdecl]<uint, uint> DeniesAny;
     }
+
+    /// <summary>True when the native table is long enough to hold <paramref name="field"/> (a later addition).</summary>
+    public static bool Has(Table* t, void* field) => t != null && (byte*)field - (byte*)t + sizeof(nint) <= t->Header.Size;
 
     static ProtectNative()
     {

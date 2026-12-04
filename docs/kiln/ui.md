@@ -2553,7 +2553,7 @@ close answering no, coexistence with the game's own confirmations and error popu
 ## The game's screens about an entity (since 0.2.0-dev.32.2)
 `await Ui.OpenEntityScreen(target, screen, cancellationToken)` opens one of the game's own screens about an entity for
 the local player: the screen the game opens itself when the player talks to that NPC or uses that station, drawn by the
-game with its look, mouse, keyboard and controller input. It is not a Kiln overlay window. Five screens:
+game with its look, mouse, keyboard and controller input. It is not a Kiln overlay window. Ten screens:
 
 | `EntityScreenKind` | The game's screen | The entity |
 |---|---|---|
@@ -2562,8 +2562,16 @@ game with its look, mouse, keyboard and controller input. It is not a Kiln overl
 | `StorageChest` (since 0.2.0-dev.32.3) | a storage container's screen: its slots beside the player's | a chest the player could open |
 | `Factory` (since 0.2.0-dev.32.3) | a production station's screen: its recipe, inputs and outputs | a kiln, a smelter, a loom, ... in the player's base |
 | `FlameAltar` (since 0.2.0-dev.32.3) | the Flame Altar's screen | a Flame Altar |
+| `AltarUpgrade` (since 0.2.0-dev.32.17) | the altar's upgrade page | a Flame Altar |
+| `FlameUpgrade` (since 0.2.0-dev.32.17) | the Flame's upgrade page | a Flame Altar |
+| `AltarDeactivate` (since 0.2.0-dev.32.17) | the page that abandons the base (the game asks to confirm) | a Flame Altar |
+| `AltarReskill` (since 0.2.0-dev.32.17) | the skill reset page | a Flame Altar |
+| `AltarItemPickup` (since 0.2.0-dev.32.17) | the altar's item pickup page | a Flame Altar |
 
-The last three open only after the server's yes: see [chests, factories and Flame Altars](#chests-factories-and-flame-altars-since-020-dev323).
+Chests, factories, altars and the altar's pages open only after the server's yes: see [chests, factories and Flame
+Altars](#chests-factories-and-flame-altars-since-020-dev323) and [the altar's pages](#the-altars-pages-crafting-screens-checked-by-the-server-and-kilns-protection-since-020-dev3217).
+Since 0.2.0-dev.32.17 the two crafting screens are asked to the server first too where it can check them, and
+`EntityScreenOpenResult.ServerConfirmed` says whether it did.
 
 The result is an `EntityScreenOpenResult` (an `IKilnResult`). `Opened` (and `Ok`) means the game shows the screen
 about the entity. For `NpcCrafting` and `StationCrafting`, the game must also have drawn its crafting menu for the
@@ -2618,12 +2626,13 @@ catch (KilnUnavailableException e)
 - **Refusals** (`EntityScreenRefusal`): `NotInWorld` (asked with no local player in a world), `WorldChanged`,
   `HudHidden` (the game showed no HUD the whole wait: loading, its UI hidden), `NoUpdate` (the local player's HUD did
   not update during the wait), `TargetGone`, `NoWorkshop`, `Replaced` (another screen or entity took the HUD first: the
-  player closed it, another interaction), `NotSeen` (asked, but no later update came to see it), `Busy` (16 requests
-  open), `NoCraftingMenu` (since 0.2.0-dev.32.11: the game set the crafting screen up but drew no crafting menu for the
+  player closed it, another interaction), `NotSeen` (asked, but no later update came to see it), `Busy` (the runtime
+  cannot queue another request; older runtimes cap the queue at 16), `NoCraftingMenu` (since 0.2.0-dev.32.11: the game set the crafting screen up but drew no crafting menu for the
   entity; the HUD is back). They are results, not exceptions. `target` `EntityId.None` throws `ArgumentException`, a value that is not an
   `EntityScreenKind` `ArgumentOutOfRangeException`.
-- **One at a time.** The HUD shows one screen, so one request is asked at a time for the whole client, in order, at most
-  16 open (every mod together). Kiln asks in the local player's next player-UI update (the entity becomes the screen's
+- **One at a time.** The HUD shows one screen, so one request is asked at a time for the whole client, in order. Since
+  0.2.0-dev.32.17 mod requests have no Kiln-side queue cap beyond the native pending count's `uint32_t` representation.
+  Kiln asks in the local player's next player-UI update (the entity becomes the screen's
   target, the last station's workshop is cleared, the screen is selected; the game then reads the entity's own workshop)
   and looks in the first such update after a UI frame. Each step may take 30 UI frames (about half a second at 60 fps).
 - **The screen is the game's.** Once open, the player closes it with the game's back, another screen replaces it, and the
@@ -2738,6 +2747,56 @@ Not verified in a real game (static analysis of clients 26430625, 27054636, 2706
 - crafts from a screen opened this way accepted (and refused) by a joined server;
 - the screen closing when its entity disappears;
 - the game's own interactions and screens taking over while a request waits.
+
+### The altar's pages, crafting screens checked by the server, and Kiln's protection (since 0.2.0-dev.32.17)
+Jace (EMBER) asked for these after #14d. Three changes:
+- **The altar's pages are kinds of their own.** `AltarUpgrade`, `FlameUpgrade`, `AltarDeactivate`, `AltarReskill` and
+  `AltarItemPickup` open that page of a Flame Altar directly, as the player reaches it from the altar's screen. They
+  open exactly as `FlameAltar` does: only after the server's yes (the altar's checks: the player's press opens the
+  altar, the page is reached from it), only while this client's own view agrees, and only about an entity the game has
+  altar data for (`NotAnAltar` otherwise: the altar UI closes itself). Every action on a page (an upgrade, the abandon,
+  the skill reset, a pickup) stays the server's decision, as from a page the player opened. Each page's screen is the
+  running build's by name (kiln.types `keen::HudScreenType` `AltarUpgrade` .. `AltarItemPickup`), and must be one the
+  game's altar UI draws as its page on that build (its own range test, sigdb feature `ui.entity_screens.altar_pages`,
+  measured on clients 26430625, 27054636, 27063612 and 27093864). A build where a page is not named, or not in that
+  range, keeps only that page off (`Ui.CanOpenEntityScreen` false, `kiln.log` says why). A server with Kiln older than
+  0.2.0-dev.32.17 cannot check a page: `ServerMissing`.
+- **The server checks an NPC's and a station's crafting screen too.** On a server with Kiln 0.2.0-dev.32.17 or newer
+  (and on a host, in process), `NpcCrafting` and `StationCrafting` are asked to the server first, with the same checks
+  as a chest's (the game's target selection: offered now, the knowledge lock, an NPC's dialogue condition, the building
+  spark, the permission rules; and the lock), but without the screen test: an NPC's press opens its dialog first, and
+  the client already sees the crafting menu drawn itself. A refusal ends the request with the server's reason, and a yes
+  opens within 2 seconds of the question, as for a chest. Where no server can check them (a vanilla server, a Kiln
+  server older than 0.2.0-dev.32.17 without the checking channel), they open on the client's own checks as
+  before. `EntityScreenOpenResult.ServerConfirmed` says which: true when the server checked and said yes (always for an
+  opened chest, factory, altar or page), false when a crafting screen opened on the client's checks alone.
+- **Kiln's own protection is asked.** On a Kiln server the check also asks `kiln.gameplay.protect` (as for the player's
+  own press): a protected object (the entity, or the one it is part of) or a protection zone at the entity that denies
+  the player `Interact` refuses: `EntityScreenRefusal.Protected` (19), with the object's or zone's id in the reason.
+  The game's own refusals come first. Without kiln.gameplay nothing more is checked.
+
+How the question travels: a new channel `kiln:ui.entitycheck` v1 (not required, the same two messages) carries every
+kind. A client asks there when the server has it; else it asks a chest, factory or altar on `kiln:ui.entityscreens` (a
+Kiln server of 0.2.0-dev.32.3 to 32.16) and sends nothing for a crafting screen (opened on its own checks) or a page
+(`ServerMissing`). A server answers on the channel it was asked on, so clients of 0.2.0-dev.32.3 to 32.16 keep working.
+
+Native (kiln-core): `kiln.ui.entityscreens` v4 (the table and its structs keep their size): kinds 6 to 10,
+`KILN_UI_ENTITY_SCREEN_WHY_PROTECTED` (19), and `KilnUiEntityScreenResult.flags` (was `reserved`):
+`KILN_UI_ENTITY_SCREEN_F_CONFIRMED` (the server checked it and said yes) or `KILN_UI_ENTITY_SCREEN_F_UNCHECKED` (a
+crafting kind no server could check). The link (`link`, Kiln.Ui's) now also gets the crafting kinds: it answers 0 (not
+sent) when the server has no checking channel, which opens a crafting request on the client's own checks. An unready
+connection, a failed send on an advertised channel, an unavailable check on that server or a fault in the link is
+**not** an absent server: a crafting request ends `NotConfirmed`, never an unchecked open. `kiln.ui.entitycheck` v1 takes kinds 1 to 10 (`KilnUiEntityCheckStatus.screens`, was
+`reserved`, lists them) and asks `kiln.gameplay.protect`'s `host_denies` with Interact (see
+[gameplay.md](services/gameplay.md)).
+
+Not verified in a real game (static analysis of the four clients, host tests only):
+- each altar page opened directly by a mod (not from the altar's screen): drawn, its actions working, the game's back
+  from it; the altar's dialog-record case (the altar UI draws an altar's pending dialog first);
+- an NPC's and a station's crafting screen confirmed by a dedicated server and by a host, and refused by Kiln's
+  protection (a zone denying Interact, a protected station);
+- a crafting screen on a vanilla and on a 0.2.0-dev.32.16 server opening as before (`ServerConfirmed` false);
+- the extra wait of the server's answer (a round trip) before a crafting screen and a navigation session's switch.
 
 ### Navigation sessions: the mod's own top bar (since 0.2.0-dev.32.16)
 `await Ui.OpenEntityScreenSession(target, screen, entries, selected, cancellationToken)` opens an NPC's or a station's

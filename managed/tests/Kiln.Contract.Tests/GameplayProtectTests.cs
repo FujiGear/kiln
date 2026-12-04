@@ -16,6 +16,7 @@ public sealed class ProtectionEnumTests
     {
         Assert.Equal(0x80u, (uint)GameplayActions.Transfer);
         Assert.Equal(0x100u, (uint)GameplayActions.Altar);
+        Assert.Equal(0x200u, (uint)GameplayActions.Station);  // since 0.2.0-dev.32.17: KILN_GAMEPLAY_DENY_STATION
         Assert.Equal(0x7Fu, (uint)GameplayActions.All);  // unchanged: mods compiled against it keep its meaning
         Assert.Equal(3, (int)BuildOutcome.DeniedByObject);
         Assert.Equal([0u, 1u, 2u, 4u, 8u, 0x10u, 0x20u, 0x40u, 0x80u, 0x100u, 0x8000_0000u, 0xFFFF_FFFFu],
@@ -70,6 +71,18 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint FakeKindOf(uint e) => _kind;
+
+    // since 0.2.0-dev.32.17: an object 41 protects entity 4000's station buttons; zone 5 denies them at entity 4001
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte FakeHostDenies(uint player, uint host, uint action, uint* obj, uint* zone)
+    {
+        *obj = host == 4000 && action == 0x200 ? 41u : 0u;
+        *zone = host == 4001 && action == 0x200 ? 5u : 0u;
+        return (byte)(*obj != 0 || *zone != 0 ? 1 : 0);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeDeniesAny(uint actions) => actions & 0x208u;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeZoneKinds(uint id, uint kinds)
@@ -140,6 +153,8 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
         p->ObjectActive = &FakeObjectActive;
         p->KindOf = &FakeKindOf;
         p->GetStatus = &FakeProtectStatus;
+        p->HostDenies = &FakeHostDenies;
+        p->DeniesAny = &FakeDeniesAny;
         Serve("kiln.gameplay.protect", p, typeof(ProtectNative), "_t");
         Swap(typeof(Gameplay), "_listening", 0);
         // the rows the new events are produced under (no game here: the backend claims them)
@@ -178,6 +193,32 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
         Assert.False(h.Active);
         Assert.Empty(Gameplay.ProtectedObjects);
         Assert.Throws<ObjectDisposedException>(() => h.Update(h.Object));
+    }
+
+    [Fact]
+    public void Station_buttons_are_an_object_action_and_the_host_check_reads_the_native_answer()
+    {
+        var h = Gameplay.ProtectObject(new ProtectedObject { Entity = Chest, Deny = GameplayActions.Station });
+        Assert.Equal("add 77 4000 0x200 1 [] [] ", Calls[0]);
+        h.Dispose();
+        Assert.True(Gameplay.HostDenied(new EntityId(2), Chest, GameplayActions.Station, out var obj, out var zone));
+        Assert.Equal((41u, 0u), (obj, zone));
+        Assert.True(Gameplay.HostDenied(new EntityId(2), new EntityId(4001), GameplayActions.Station, out obj, out zone));
+        Assert.Equal((0u, 5u), (obj, zone));
+        Assert.False(Gameplay.HostDenied(new EntityId(2), new EntityId(4002), GameplayActions.Station, out obj, out zone));
+        Assert.Equal(GameplayActions.Station, Gameplay.ProtectionDenies(GameplayActions.Station | GameplayActions.Altar));
+        // an older kiln-gameplay.dll: its table ends at status, so nothing can be asked and nothing is denied
+        var t = ProtectNative.T;
+        t->Header.Size = (uint)(sizeof(ProtectNative.Table) - 2 * sizeof(nint));
+        try
+        {
+            Assert.False(Gameplay.HostDenied(new EntityId(2), Chest, GameplayActions.Station, out obj, out zone));
+            Assert.Equal(GameplayActions.None, Gameplay.ProtectionDenies(GameplayActions.Station));
+        }
+        finally
+        {
+            t->Header.Size = (uint)sizeof(ProtectNative.Table);
+        }
     }
 
     [Fact]

@@ -447,10 +447,12 @@ internal static unsafe class PlayerStateWatch
         var equipSubs = Events.HasSubscribers<PlayerEquipmentChangedEvent>() || Events.HasSubscribers<PlayerHotbarChangedEvent>();
         var clientSubs = Events.HasSubscribers<PlayerClientActionEvent>();
         var typed = ClientActionDecisions.Typed is { On: true } ty ? ty : null;  // Kiln.Items' typed equipment decisions
+        var named = ClientActionFilters.Wanted();  // Kiln services' named filters (Kiln.Blocks' station buttons)
         var armed = Volatile.Read(ref _armedUntil) > Environment.TickCount64;
         if (!clientSubs) StopHolding();
         if (typed is null) StopTypedLease();
-        if (!stateSubs && !actionSubs && !jumpSubs && !glideSubs && !equipSubs && !clientSubs && typed is null && !armed)
+        if (named.Count == 0) StopNamedLease();
+        if (!stateSubs && !actionSubs && !jumpSubs && !glideSubs && !equipSubs && !clientSubs && typed is null && named.Count == 0 && !armed)
         {
             if (Slots.Count > 0)
             {
@@ -476,7 +478,7 @@ internal static unsafe class PlayerStateWatch
         var extra = (stateSubs || armed) && (_ticks % ExtraEvery == 0 || !Slots[0].HasPrev);
         var want = PlayerStates.Native.WantActor;
         if (stateSubs || jumpSubs || armed) want |= PlayerStates.Native.WantMotion;
-        if (stateSubs || clientSubs || typed is not null || armed) want |= PlayerStates.Native.WantInput;
+        if (stateSubs || clientSubs || typed is not null || named.Count > 0 || armed) want |= PlayerStates.Native.WantInput;
         if (extra) want |= PlayerStates.Native.WantExtra | PlayerStates.Native.WantBaseZone;
         if (armed) want |= PlayerStates.Native.WantVitals;
         int rc;
@@ -488,7 +490,8 @@ internal static unsafe class PlayerStateWatch
         var canCancel = _cancelSupported == true && _cur[0].World == 0;
         var holding = clientSubs && Hold(t, n);
         var leased = typed is not null && TypedLease(t, n, typed);
-        if (holding || leased) PostHeldClientActions(t, typed, tick.Step);
+        var namedLeased = named.Count > 0 && NamedLease(t, n, named);
+        if (holding || leased || namedLeased) PostHeldClientActions(t, typed, tick.Step);
         for (var i = 0; i < n; i++)
         {
             var s = Slots[i];
@@ -588,6 +591,49 @@ internal static unsafe class PlayerStateWatch
         if (t != null && PlayerStates.Native.Has(t, &t->ClientActionInterest)) t->ClientActionInterest(_leaseOwner, null, 0, null, 0);  // what it held runs
     }
 
+    // The named filters' own lease (since 0.2.0-dev.32.17, ClientActionFilters): only the actions they name, for every
+    // watched player, so a filter (Kiln.Blocks' station buttons) does not delay any other client action by a step.
+    private static ulong _namedOwner;
+    private static bool _namedLeased;
+    private static uint[] _namedActions = [];
+    private static string _namedKey = "";
+    private static int _namedOf = -1;
+
+    private static bool NamedLease(PlayerStates.Native.Table* t, int n, IReadOnlyList<string> names)
+    {
+        if (_cur[0].World != 0 || !PlayerStates.Native.Has(t, &t->ClientActionInterest) || PlayerStates.Status is not { ClientActionCancel: true })
+            return false;
+        var all = PlayerStates.ClientActions;
+        var key = string.Join(",", names);
+        if (_namedOf != all.Count || !string.Equals(_namedKey, key, StringComparison.Ordinal))
+        {
+            _namedActions = all.Where(a => a.CanCancel && names.Contains(a.Name)).Select(a => (uint)a.Index).ToArray();
+            _namedOf = all.Count;
+            _namedKey = key;
+        }
+        if (_namedActions.Length == 0)
+        {
+            StopNamedLease();
+            return false;
+        }
+        if (_namedOwner == 0) _namedOwner = Backend.Current.OwnerCreate("kiln.players.named-hold");
+        if (_namedOwner == 0) return false;
+        int rc;
+        fixed (uint* e = _ids)
+        fixed (uint* a = _namedActions)
+            rc = t->ClientActionInterest(_namedOwner, e, (uint)n, a, (uint)_namedActions.Length);
+        _namedLeased = rc == PlayerStates.Native.Ok;
+        return _namedLeased;
+    }
+
+    private static void StopNamedLease()
+    {
+        if (!_namedLeased) return;
+        _namedLeased = false;
+        var t = PlayerStates.T;
+        if (t != null && PlayerStates.Native.Has(t, &t->ClientActionInterest)) t->ClientActionInterest(_namedOwner, null, 0, null, 0);  // what it held runs
+    }
+
     /// <summary>Kiln.Players' side of <see cref="ClientActionDecisions"/>, registered at its start.</summary>
     internal sealed class TypedIntake : ClientActionDecisions.IIntake
     {
@@ -656,6 +702,13 @@ internal static unsafe class PlayerStateWatch
                         var ev = Events.Post(new PlayerClientActionEvent(player, info, h.Version, payload, true, id));
                         cancel = ev.Canceled;
                         canceledBy = ev.CanceledBy;
+                    }
+                    // the named filters of this action (since 0.2.0-dev.32.17), after the generic event: one verdict
+                    var filtered = ClientActionFilters.Decide(info.Name, entity, h.Version, payload, cancel);
+                    if (filtered != cancel)
+                    {
+                        cancel = filtered;
+                        canceledBy = filtered ? "kiln" : null;
                     }
                     if (held is not null)
                     {
