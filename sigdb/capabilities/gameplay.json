@@ -1057,6 +1057,39 @@
       ],
       "confidence": "checked"
     },
+    "gameplay.zone_overlap": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Gameplay",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.gameplay",
+          "kiln.gameplay.protect"
+        ]
+      },
+      "writes": [
+        {
+          "what": "zones flagged KILN_GAMEPLAY_ZONE_SMALLEST_WINS decide by size: only the smallest that holds a position (ties: the newer) denies or lifts the actions any such zone denies",
+          "at": "native/services/gameplay/zones.cpp:110-123"
+        }
+      ],
+      "api": [
+        "ProtectionZone.Overlap",
+        "ZoneOverlap"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:47",
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:99",
+        "native/services/gameplay/protect.cpp:515",
+        "managed/services/Kiln.Gameplay/Protection.cs:411-412"
+      ],
+      "note": "Reported from kiln.gameplay.protect's status (ranked_zones); the decision runs inside kiln.gameplay's zone_check, which the building, terraform and intercept checks already call. Zones without the flag are unchanged."
+    },
     "kiln.gameplay": {
       "kind": "service",
       "sides": [

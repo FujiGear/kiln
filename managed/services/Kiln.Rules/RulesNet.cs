@@ -274,6 +274,17 @@ internal static class RulesStartup
         }
         try
         {
+            // since 0.2.0-dev.32.16: the rows rules.zones and rules.altar_classes*, the zones' tick and the altar classes'
+            // entity-data scope (no zone or class is taken up here, and kiln.saves is not started)
+            RuleZoneRuntime.Boot();
+            AltarClassRuntime.Boot();
+        }
+        catch (Exception e)
+        {
+            RulesRuntime.Log(LogLevel.Warn, $"rule zones and altar classes: {e.Message}");
+        }
+        try
+        {
             CreativeNet.Start();
             _ = CreativeFlame.Running;  // logs once when Creative Mode runs here
             CreativeMenu.Start();

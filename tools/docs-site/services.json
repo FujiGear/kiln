@@ -1497,12 +1497,21 @@
       "name": "Rules",
       "summary": "Per-player rules from several mods, layered (scopes, owners, how values combine), applied by Kiln's hooks and services (flight, placement, costs, mining), and creative mode with its /creative command",
       "guides": [
-        "docs/kiln/services/rules.md"
+        "docs/kiln/services/rules.md",
+        "docs/kiln/services/rule-zones.md"
       ],
       "capabilities": [
         {
           "name": "identity.entities",
           "members": 2
+        },
+        {
+          "name": "rules.altar_classes",
+          "members": 4
+        },
+        {
+          "name": "rules.zones",
+          "members": 7
         }
       ],
       "samples": [

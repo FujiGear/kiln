@@ -15,6 +15,18 @@ public enum ZoneShape
     Box = 2,
 }
 
+/// <summary>How a <see cref="ProtectionZone"/> combines with the zones it overlaps. Since 0.2.0-dev.32.16.</summary>
+public enum ZoneOverlap
+{
+    /// <summary>The zone denies wherever it holds, whatever other zones there say (every zone before 0.2.0-dev.32.16).</summary>
+    Combine = 0,
+    /// <summary>Of the <see cref="SmallestWins"/> zones that hold a position (every mod's), only the one with the smallest
+    /// volume decides there, whatever it denies; of two the same size, the newer one. A small zone inside a big one so lifts
+    /// the big one's denies, and may deny nothing at all (<see cref="GameplayActions.None"/>). <see cref="Combine"/> zones
+    /// still deny inside it. Capability <c>gameplay.zone_overlap</c>.</summary>
+    SmallestWins = 1,
+}
+
 /// <summary>A protected area: the listed actions are refused to every player who is not allowed. The game's own
 /// building, terraforming and spawning code asks the zone table synchronously (no mod code can run there); crafting,
 /// interaction and loot requests are checked in Pre before the game reads them.</summary>
@@ -46,6 +58,10 @@ public sealed record ProtectionZone
     public bool AllowAdmins { get; init; } = true;
     /// <summary>Which hosts the zone's Interact, Loot and Transfer denies cover (default all). Since mod API 0.2.30.</summary>
     public InteractionKinds Kinds { get; init; } = InteractionKinds.All;
+    /// <summary>How the zone combines with the zones it overlaps (default <see cref="ZoneOverlap.Combine"/>, as before). A
+    /// <see cref="ZoneOverlap.SmallestWins"/> zone may have <see cref="Deny"/> = <see cref="GameplayActions.None"/>. Since
+    /// 0.2.0-dev.32.16; needs capability <c>gameplay.zone_overlap</c>.</summary>
+    public ZoneOverlap Overlap { get; init; } = ZoneOverlap.Combine;
 
     /// <summary>True when <paramref name="p"/> is inside the zone's shape.</summary>
     public bool Contains(WorldPosition p) => Shape switch
@@ -407,7 +423,7 @@ public static unsafe partial class Gameplay
             z.Size = (uint)sizeof(GameplayNative.Zone);
             z.Deny = (uint)zone.Deny;
             z.Shape = (uint)zone.Shape;
-            z.Flags = zone.AllowAdmins ? 1u : 0u;
+            z.Flags = (zone.AllowAdmins ? 1u : 0u) | (zone.Overlap == ZoneOverlap.SmallestWins ? GameplayNative.ZoneSmallestWins : 0u);
             z.Center = GameplayNative.Vec3.From(zone.Center);
             z.Radius = zone.Radius;
             z.Min = GameplayNative.Vec3.From(zone.Min);

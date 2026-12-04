@@ -3,6 +3,47 @@
 ## ActiveAltarPlacementRules `0.2.42` — Optional checks on ordinary object and hammer placements within an active Flame Altar's full bounds.
 enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemiesNearby, IgnoreTooFarAway, IgnoreAreaOccupied, IgnoreSurfaceAngle, IgnoreTerrainMaterial, BuildInWater, IgnoreWaterSourceLimit, IgnoreTameAnimalLimit
 
+## AltarClass `upcoming` — What a mod marks a Flame Altar with.
+- `Exempt { get; init; } -> RuleExemptions` — Who the class does not apply to (the host always).
+- `Hidden { get; init; } -> bool` — Other players' games are not sent the altar.
+- `Name { get; init; } -> string` — The class's name, as events and lists show it (empty: "altar" and the altar's entity).
+- `NoTeleport { get; init; } -> bool` — Players who are not exempt cannot fast travel to the altar (the teleport is refused; a respawn there stands).
+- `Uncounted { get; init; } -> bool` — The altar does not count toward the base limit.
+
+## AltarClasses `upcoming` — Altar classes: a mod marks a Flame Altar (admin hubs, event areas) so that players cannot fast travel to it, kept with the altar across restarts.
+- `static All { get; } -> IReadOnlyList<AltarClassInfo>` — Every altar with a class.
+- `static Available { get; } -> bool` — True when altar classes work here (`AltarClasses.Capability`).
+- `const Capability = "rules.altar_classes" -> string` — The capability: classes are kept and their teleport gate holds.
+- `static Get(EntityId altar) -> AltarClassInfo?` — `altar`'s class; null when it has none.
+- `static HiddenAvailable { get; } -> bool` — True when `AltarClass.Hidden` works here (`AltarClasses.HiddenCapability`; no build yet).
+- `const HiddenCapability = "rules.altar_classes.hidden" -> string` — The capability of `AltarClass.Hidden`.
+- `static Remove(EntityId altar) -> AltarClassResult` — Removes `altar`'s class (from the altar's kept data too).
+- `static Set(EntityId altar, AltarClass value) -> AltarClassResult` — Marks `altar` with `value` (replacing its class, whoever set it).
+- `static UncountedAvailable { get; } -> bool` — True when `AltarClass.Uncounted` works here (`AltarClasses.UncountedCapability`; no build yet).
+- `const UncountedCapability = "rules.altar_classes.uncounted" -> string` — The capability of `AltarClass.Uncounted`.
+
+## AltarClassInfo `upcoming` — A Flame Altar's class as it stands.
+- `Active { get; } -> bool` — True while it applies: its mod is loaded.
+- `Altar { get; } -> EntityId` — The altar.
+- `Class { get; } -> AltarClass` — The class as set.
+- `DisplayName { get; } -> string` — Its name for players: `AltarClass.Name`, else "altar" and the entity.
+- `Kept { get; } -> bool` — True when the class is kept with the altar for a restart (kiln.saves knows the altar by its template and place)...
+- `Owner { get; } -> string` — The id of the mod that set the class.
+
+## AltarClassResult `upcoming` — The result of an `AltarClasses` call.
+- `Altar { get; } -> EntityId` — The altar.
+- `Ok { get; } -> bool` — True when `AltarClassResult.Status` is `AltarClassStatus.Ok`.
+- `Reason { get; } -> string?` — Why not, in words; null when `AltarClassResult.Ok`.
+- `Status { get; } -> AltarClassStatus` — What happened.
+
+## AltarClassStatus `upcoming` — What an `AltarClasses` call did.
+enum: Ok, NotFound, NotAnAltar, PartUnavailable
+
+## AltarTeleportRefusedEvent `upcoming` — A player was refused a fast travel to an altar whose class has `AltarClass.NoTeleport` (the teleport was canceled; the player stays where they are).
+- `Altar { get; } -> AltarClassInfo` — The altar and its class.
+- `From { get; } -> WorldPosition` — Where the player was.
+- `Player { get; } -> EntityId` — The player.
+
 ## CharacterFlightMode — How `PlayerRules.CharacterFlight` lets the character fly.
 enum: Off, Unlimited, BuildingArea
 
@@ -198,6 +239,19 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `Before { get; } -> EffectiveRules` — The player's rules before the change.
 - `Player { get; } -> EntityId` — The player entity whose rules changed.
 
+## PlayerRuleZoneChangedEvent `upcoming` — The rule zone that decides where a player stands changed (they walked in or out, or a zone changed around them).
+- `From { get; } -> RuleZoneInfo?` — The zone before; null: none.
+- `Player { get; } -> EntityId` — The player.
+- `Rules { get; } -> ZoneRules` — The rules of `PlayerRuleZoneChangedEvent.To` that apply to this player (`ZoneRules.None` when exempt or none).
+- `To { get; } -> RuleZoneInfo?` — The zone now; null: none.
+
+## RuleExemptions `upcoming` — Who a rule does not apply to.
+- `Admins { get; init; } -> bool` — Players Kiln.Permissions counts as admins (an admin group, the game's admin rights).
+- `Groups { get; init; } -> IReadOnlyCollection<string>` — Players in any of these Kiln.Permissions groups (`kiln/config/permissions.json`: their own, their server user...
+- `static None { get; } -> RuleExemptions` — No exemptions (only the host).
+- `Permission { get; init; } -> string?` — Players who have this permission node (`Permissions.Has`); null: none.
+- `SteamIds { get; init; } -> IReadOnlyCollection<ulong>` — These players, by SteamID64.
+
 ## Rules — Per-player rules: what the game lets a player do (fly, build where, at what cost, how fast they mine) and what they never run out of (health, stamina, mana, water).
 - `static Active { get; } -> IReadOnlyList<RuleSet>` — Every active rule set, in the order they were applied.
 - `static Apply(EntityId player, PlayerRules rules, TimeSpan? duration = null, string? label = null) -> RuleSet` — Applies `rules` to one player (`RuleScope.ForPlayer`).
@@ -308,9 +362,68 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `ShroudTimer { get; init; } -> bool` — The Shroud timer's hook (FreezeShroudTimer, MinShroudTime).
 - `ZoneForced { get; init; } -> ulong` — Building-zone tests turned to "near a base".
 
+## RuleZone `upcoming` — A rule zone: an area and the rules that hold in it.
+- `Altar { get; init; } -> EntityId` — A Flame Altar (as `Build.Bases` lists it): the zone is its build area, followed as it changes.
+- `Center { get; init; } -> WorldPosition` — The centre of a sphere or a cylinder.
+- `Exempt { get; init; } -> RuleExemptions` — Who the rules do not apply to (the host always).
+- `Max { get; init; } -> WorldPosition` — The highest corner of a box (the top of a cylinder).
+- `Min { get; init; } -> WorldPosition` — The lowest corner of a box (the bottom of a cylinder).
+- `Name { get; init; } -> string` — The zone's name, as players and events see it (empty: the zone's key).
+- `Persistent { get; init; } -> bool` — Kept with the world (default): there again after a restart.
+- `Radius { get; init; } -> double` — The radius of a sphere or a cylinder, in metres (default 16).
+- `RespawnFallback { get; init; } -> WorldPosition?` — `ZoneRules.NoRespawn`: where a player goes who has no earlier allowed respawn point; null: the respawn stays where...
+- `Rules { get; init; } -> ZoneRules` — The rules that hold inside.
+- `Shape { get; init; } -> ZoneShape` — The shape (default a box).
+- `VisitorKinds { get; init; } -> InteractionKinds` — `ZoneRules.VisitorsOnly`: which hosts its interaction and item-move refusals cover (default all...
+
+## RuleZoneInfo `upcoming` — A rule zone as it stands.
+- `Active { get; } -> bool` — True while it decides its area: its mod is loaded and its area is known (an altar's zone needs the altar).
+- `DisplayName { get; } -> string` — Its name for players: `RuleZone.Name`, else the key.
+- `Enforced { get; } -> ZoneRules` — The rules enforced now (a rule waits while its mechanism is being installed, or is off on this build).
+- `Key { get; } -> string` — The key its mod gave it.
+- `Max { get; } -> WorldPosition` — The highest corner of `RuleZoneInfo.Min`'s box.
+- `Min { get; } -> WorldPosition` — The area now (an altar's build area as it is now): its box, or the box around its sphere or cylinder.
+- `Order { get; } -> long` — Its place in the order zones were made (a larger number is newer: it wins a tie of the same size).
+- `Owner { get; } -> string` — The id of the mod that set it.
+- `Reason { get; } -> string` — Why it is not active, or which rules wait and why; empty when every rule holds.
+- `Volume { get; } -> double` — Its volume in cubic metres: what "the smallest wins" compares.
+- `Zone { get; } -> RuleZone` — The zone as set.
+
+## RuleZoneRefusedEvent `upcoming` — A rule zone stopped a player (Kiln's post, after the game refused it or Kiln moved the respawn): show "a rule stopped you".
+- `Action { get; } -> GameplayActions` — The action kiln.gameplay refused (`GameplayActions.None` for a respawn).
+- `MovedTo { get; } -> WorldPosition?` — `ZoneRules.NoRespawn`: where Kiln sent the player instead; null when it had nowhere to send them (no earlier allowed...
+- `Player { get; } -> EntityId` — The player.
+- `Position { get; } -> WorldPosition?` — Where (the build, the host, the respawn point); null when not known.
+- `Rule { get; } -> ZoneRules` — The rule that stopped it: `ZoneRules.NoBuilding`, `ZoneRules.NoTerraforming`, `ZoneRules.VisitorsOnly` or...
+- `Zone { get; } -> RuleZoneInfo` — The zone that decided there.
+
+## RuleZoneResult `upcoming` — The result of a `RuleZones` call.
+- `Key { get; } -> string` — The zone's key.
+- `Ok { get; } -> bool` — True when `RuleZoneResult.Status` is `RuleZoneStatus.Ok`.
+- `Reason { get; } -> string?` — Why not, in words; null when `RuleZoneResult.Ok`.
+- `Status { get; } -> RuleZoneStatus` — What happened.
+
+## RuleZones `upcoming` — Rule zones: areas with switchable rules (no building, no terraforming, no glider, no respawn, visitors only), exemptions by permission group, and one zone deciding...
+- `static All { get; } -> IReadOnlyList<RuleZoneInfo>` — Every mod's zones, in the order they were made.
+- `static At(WorldPosition position) -> RuleZoneInfo?` — The zone that decides at `position` (the smallest active zone there, ties to the newest); null: none.
+- `static Available { get; } -> bool` — True when rule zones work here (`RuleZones.Capability`).
+- `static AvailableRules { get; } -> ZoneRules` — The rules a zone can hold here: those none of whose capability rows is off (a rule whose mechanism is still being...
+- `const Capability = "rules.zones" -> string` — The capability: zones are kept and decide their areas (kiln.gameplay's overlap-resolving zones are here).
+- `static Get(string key) -> RuleZoneInfo?` — The calling mod's zone `key`; null when it has none.
+- `static LastAllowedRespawn(EntityId player) -> WorldPosition?` — Where `player` last respawned with no zone refusing it (a `ZoneRules.NoRespawn` zone sends them there); null when...
+- `static Remove(string key) -> RuleZoneResult` — Removes the calling mod's zone `key` (from the world's data too).
+- `static RulesFor(EntityId player, WorldPosition position) -> ZoneRules` — The rules that apply to `player` at `position`: the deciding zone's rules, `ZoneRules.None` when the player is...
+- `static Set(string key, RuleZone zone) -> RuleZoneResult` — Sets the calling mod's zone `key`, replacing the zone it had under that key (a replaced zone keeps its place in the...
+
+## RuleZoneStatus `upcoming` — What a `RuleZones` call did.
+enum: Ok, NotFound, RuleUnavailable, NoAltar, TooMany
+
 ## WaterRule — Water a player's containers get back (Kiln.Items' refill policies, on the player's inventories).
 - `ChargesPerSecond { get; init; } -> double` — Charges per second of game time; `Infinity` (the default) keeps the containers full.
 - `Items { get; init; } -> IReadOnlyList<string>?` — The items refilled: debug names (`Tool_T1_WateringCan`, a mod's `<mod>.<block>`) or ids (`0x8ec15337`).
 - `static KeepFull(params string[] items) -> WaterRule` — A rule that keeps the containers full.
 - `KeepsFull { get; } -> bool` — True when the water never runs out: `WaterRule.ChargesPerSecond` is infinite.
 - `static Rate(double chargesPerSecond, params string[] items) -> WaterRule` — A rule that gives water back at a fixed rate.
+
+## ZoneRules `upcoming` — The rules a `RuleZone` holds, each a switch.
+enum: None, NoBuilding, NoTerraforming, NoGlider, NoRespawn, VisitorsOnly

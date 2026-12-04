@@ -115,6 +115,20 @@ var zone = Gameplay.Protect(new ProtectionZone
   denies ignore it. `GameplayActions.Transfer` and `.Altar` are zone denies too (below); `GameplayActions.All` keeps its
   value (0x7F) and so does not include them.
 
+### Overlapping zones: `ZoneOverlap` (since 0.2.0-dev.32.16)
+
+A zone denies wherever it holds, whatever the zones around it say (`ZoneOverlap.Combine`, the default and every zone
+before 0.2.0-dev.32.16). A zone with `Overlap = ZoneOverlap.SmallestWins` takes part in one decision with every other
+`SmallestWins` zone, of any mod: where several hold a position, only the one with the smallest volume decides there
+(of two the same size, the newer one), with its own denies and allowed players. Such a zone may deny nothing
+(`GameplayActions.None`): inside a bigger `SmallestWins` zone it then lifts that zone's denies (an open market square in
+a protected town). `Combine` zones still deny inside it. The volume is the shape's own (a sphere's 4/3 pi r³, a
+cylinder's pi r² times its height, a box's three sides), so a sphere and a box compare as they look. An update keeps a
+zone's age. Capability `gameplay.zone_overlap` (`service-older` with a kiln-gameplay.dll older than 0.2.0-dev.32.16:
+`Gameplay.Protect` then throws `KilnUnavailableException` for a `SmallestWins` zone). The decision runs in kiln.gameplay's
+own zone check, so the game's building code, terraforming, interaction, loot, crafting and item moves all see it alike.
+[Rule zones](rule-zones.md) are built on it.
+
 ## What is interacted with: `InteractionKinds` (since mod API 0.2.30)
 
 `Gameplay.KindOf(entity)` and the events' `Kind` say what a host is, by Kiln's rules over its components, in this

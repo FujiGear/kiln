@@ -5,6 +5,10 @@
       "1": { "wrap": "method", "stubs": ["WorldPosition at"] },
       "2": { "wrap": "members" }
     } },
+    "docs/kiln/services/rule-zones.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method" },
+      "2": { "wrap": "members" }
+    } },
     "agent/skills/kiln-modding/references/api-pets.md": { "cover": "all", "fences": {
       "1": { "wrap": "members" },
       "2": { "wrap": "method", "stubs": ["EntityId player", "EntityId enemy"] },

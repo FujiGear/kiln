@@ -344,6 +344,7 @@ enum: None, Pending, Active, Removing
 - `Min { get; init; } -> WorldPosition` — The lowest corner of a box (the lowest height of a cylinder).
 - `MinY { get; init; } -> double` — Cylinder height range (sets Min.Y / Max.Y).
 - `Name { get; init; } -> string` — The zone's name, as `GameplayCancelableEvent.ZoneName` reports it.
+- `Overlap { get; init; } -> ZoneOverlap` `upcoming` — How the zone combines with the zones it overlaps (default `ZoneOverlap.Combine`, as before).
 - `Radius { get; init; } -> double` — The radius of a sphere or a cylinder, in metres (default 16).
 - `Shape { get; init; } -> ZoneShape` — The zone's shape (default `ZoneShape.Sphere`).
 
@@ -367,6 +368,9 @@ enum: None, Pending, Active, Removing
 - `Id { get; } -> uint` — The zone's id, as `GameplayCancelableEvent.DeniedByZone` reports it.
 - `Update(ProtectionZone zone) -> void` — Replaces the zone's shape, actions and owners.
 - `Zone { get; } -> ProtectionZone` — The zone as it is registered now (`ZoneHandle.Update` replaces it).
+
+## ZoneOverlap `upcoming` — How a `ProtectionZone` combines with the zones it overlaps.
+enum: Combine, SmallestWins
 
 ## ZoneShape — Shape of a `ProtectionZone`.
 enum: Sphere, Cylinder, Box

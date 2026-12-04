@@ -50,3 +50,7 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefine
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread \
     -I"$here/../../../core/abi" -I"$here/.." "$here/hammer_test.cpp" "$here/../hammer_core.cpp" -o "$out/hammer_test-tsan"
 "$out/hammer_test-tsan"
+# zones' overlaps (since 0.2.0-dev.32.16): KILN_GAMEPLAY_ZONE_SMALLEST_WINS through zones.cpp's own table and check
+g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" "$here/zone_rank_test.cpp" -o "$out/zone_rank_test"
+"$out/zone_rank_test"

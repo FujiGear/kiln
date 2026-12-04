@@ -408,6 +408,12 @@ public static unsafe partial class Gameplay
             throw Unavailable(Caps.AltarActions, $"{api}: {a}");
         if (zone.Kinds != InteractionKinds.All && ProtectPartOff(Caps.Kinds) is { } k)
             throw Unavailable(Caps.Kinds, $"{api}: {k}");
+        if (zone.Overlap == ZoneOverlap.SmallestWins && ProtectPartOff(Caps.ZoneOverlap) is { } o)
+            throw Unavailable(Caps.ZoneOverlap, $"{api}: {o}");
+        if (zone.Overlap is not (ZoneOverlap.Combine or ZoneOverlap.SmallestWins))
+            throw new ArgumentException($"{api}: unknown overlap {zone.Overlap}", nameof(zone));
+        if (zone.Deny == GameplayActions.None && zone.Overlap != ZoneOverlap.SmallestWins)
+            throw new ArgumentException($"{api}: a zone that denies nothing must be ZoneOverlap.SmallestWins (it then lifts the denies of the bigger SmallestWins zones around it)", nameof(zone));
     }
 
     private static void ApplyZoneKinds(uint id, ProtectionZone zone)
@@ -428,9 +434,11 @@ public static unsafe partial class Gameplay
             Caps.AltarActions => s.AltarActions != 0,
             Caps.Kinds => s.Kinds != 0,
             Caps.Objects => s.Objects != 0,
+            Caps.ZoneOverlap => s.RankedZones != 0,
             _ => false,
         };
         if (on) return null;
+        if (row == Caps.ZoneOverlap) return "this kiln-gameplay.dll does not resolve zone overlaps (older than 0.2.0-dev.32.16)";
         var why = ProtectNative.Reason(s);
         return why.Length > 0 ? why : $"{row} is off on this game build";
     }

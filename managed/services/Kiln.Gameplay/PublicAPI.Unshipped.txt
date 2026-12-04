@@ -9,6 +9,11 @@ Kiln.HammerMaterialResult.Ok.init -> void
 Kiln.HammerMaterialResult.Reason.get -> string?
 Kiln.HammerMaterialResult.Reason.init -> void
 Kiln.HammerMaterials
+Kiln.ProtectionZone.Overlap.get -> Kiln.ZoneOverlap
+Kiln.ProtectionZone.Overlap.init -> void
+Kiln.ZoneOverlap
+Kiln.ZoneOverlap.Combine = 0 -> Kiln.ZoneOverlap
+Kiln.ZoneOverlap.SmallestWins = 1 -> Kiln.ZoneOverlap
 const Kiln.HammerMaterials.Capability = "gameplay.hammer_material" -> string!
 override Kiln.HammerMaterialResult.Equals(object? obj) -> bool
 override Kiln.HammerMaterialResult.GetHashCode() -> int
