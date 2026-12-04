@@ -390,6 +390,37 @@ public sealed class BuildPatchTests : IDisposable
         finally { ResetJobs(kiln); }
     }
 
+    // LoadTimeout = Timeout.InfiniteTimeSpan is no deadline for a patch job's tiles, as for StartJob (kap-timeouts). Before
+    // the rel3218 merge StartPatchJob refused it as a negative timeout (ArgumentException at the StartPatchJob line); with
+    // the old TileWaitExpired the job would have rolled back at its first wait (waited >= -1 ms). Any other negative timeout
+    // is still refused. ApplyPatches never waits, so its LoadTimeout plays no part.
+    [Fact]
+    public void An_infinite_tile_timeout_lets_a_patch_job_wait_without_an_end()
+    {
+        using var kiln = Start(cellsPerTick: Per);
+        try
+        {
+            var set = new BuildPatchSet(Grid(kiln));
+            set.Add(new CellPos(64, 104, 64), Voxel.Of(6));
+            set.Add(new CellPos(80, 104, 64), Voxel.Of(6));
+            var job = kiln.Run(() => Build.StartPatchJob(set, new BuildOptions { LoadTimeout = Timeout.InfiniteTimeSpan }));
+            FakeBuildTable.Loaded = false;
+            kiln.Step(5);
+            Assert.Equal(BuildJobState.Waiting, job.Progress.State);
+            Assert.False(job.Completed.IsCompleted);
+            Assert.Equal(0, FakeBuildTable.PatchCalls);
+            FakeBuildTable.Loaded = true;
+            kiln.StepUntil(() => job.Completed.IsCompleted, 20);
+            Assert.True(job.Completed.Result.Succeeded, job.Completed.Result.Reason);
+            Assert.Equal(Voxel.Of(6), FakeBuildTable.Get(new CellPos(80, 104, 64)));
+            var other = new BuildPatchSet(Grid(kiln));
+            other.Add(new CellPos(64, 104, 96), Voxel.Of(6));
+            kiln.Run(() => Assert.Throws<ArgumentException>(() =>
+                Build.StartPatchJob(other, new BuildOptions { LoadTimeout = TimeSpan.FromMilliseconds(-2) })));
+        }
+        finally { ResetJobs(kiln); }
+    }
+
     [Fact]
     public void Patches_are_off_on_a_kiln_build_without_write_blocks()
     {
@@ -433,11 +464,22 @@ public sealed class BuildPatchTests : IDisposable
                 before[i] = Voxel.Of((byte)random.Next(3));
                 after[i] = random.Next(3) == 0 ? before[i] : Voxel.Of((byte)random.Next(3));
             }
-            entry.AddCells(box, before.ToArray(), after.ToArray());
+            // every tenth patch comes through Append, as a transaction's calls do, in an entry that also carries what the
+            // journal records besides cells since prop-journal (a state patch, water units): none of it takes part in compose
+            if (n % 10 == 9)
+            {
+                var call = new JournalEntry(BuildEditKind.Write, "test") { WaterUnknownUnits = 1 };
+                call.States.Add(new NoState(new EntityId((uint)n)));
+                call.AddCells(box, before.ToArray(), after.ToArray());
+                entry.Append(call);
+            }
+            else entry.AddCells(box, before.ToArray(), after.ToArray());
             var b = before.ToArray();
             ScanCompose(scan, box, b);
             scan.Add((box, b, after.ToArray()));
         }
+        Assert.Equal(300, entry.States.Count);
+        Assert.Equal(300, entry.WaterUnknownUnits);
         Assert.Equal(scan.Count, entry.Cells.Count);
         for (var i = 0; i < scan.Count; i++)
         {
@@ -445,6 +487,12 @@ public sealed class BuildPatchTests : IDisposable
             Assert.True(scan[i].Before.AsSpan().SequenceEqual(entry.Cells[i].Before), $"patch {i}: before differs");
             Assert.True(scan[i].After.AsSpan().SequenceEqual(entry.Cells[i].After), $"patch {i}: after differs");
         }
+    }
+
+    // A state patch that is never reversed here: it only rides along in the entry.
+    private sealed class NoState(EntityId entity) : JournalStatePatch(entity)
+    {
+        public override JournalStateOutcome Reverse(EntityId entity, bool fresh) => JournalStateOutcome.Done(null);
     }
 
     // JournalEntry.Compose as it was before 0.2.0-dev.32.18: every earlier patch, in order.

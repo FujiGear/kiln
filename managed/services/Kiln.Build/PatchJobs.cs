@@ -65,8 +65,9 @@ public static partial class Build
     /// <see cref="ApplyPatches"/> call of the job's own transaction, so a successful job makes one history entry; failure and
     /// cancellation roll back in budgeted slices (a later change wins). Cells added with an expected value that changed since
     /// are left as they are (<see cref="BuildPatchSet.Progress"/> counts them). The job owns the set: no
-    /// <see cref="ApplyPatches"/> call or second job may apply it. No transaction, Journal=false, DryRun or Unloaded options.
-    /// Since 0.2.0-dev.32.18.</summary>
+    /// <see cref="ApplyPatches"/> call or second job may apply it. No transaction, Journal=false, DryRun or Unloaded options,
+    /// and no negative <see cref="BuildOptions.LoadTimeout"/> other than <see cref="Timeout.InfiniteTimeSpan"/> (no deadline
+    /// for its tiles), as for <see cref="StartJob"/>. Since 0.2.0-dev.32.18.</summary>
     /// <exception cref="ArgumentException">Options a job cannot take, or a set made for another block edge than this world's
     /// grid.</exception>
     /// <exception cref="InvalidOperationException">The set is already being applied, or the server is stopping or runs no
@@ -81,8 +82,11 @@ public static partial class Build
         if (Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle)
             throw new InvalidOperationException("cannot start a build job while the server is stopping or no server world runs");
         var o = options ?? BuildOptions.Default;
-        if (!o.Journal || o.Transaction is not null || (o.Flags & (BuildFlags.Unloaded | BuildFlags.DryRun)) != 0 || o.LoadTimeout < TimeSpan.Zero)
-            throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout and no dry run", nameof(options));
+        // StartJob's rule: a negative LoadTimeout means nothing, except Timeout.InfiniteTimeSpan, no deadline (TileWaitExpired)
+        if (!o.Journal || o.Transaction is not null || (o.Flags & (BuildFlags.Unloaded | BuildFlags.DryRun)) != 0
+            || (o.LoadTimeout < TimeSpan.Zero && o.LoadTimeout != Timeout.InfiniteTimeSpan))
+            throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout (or Timeout.InfiniteTimeSpan) " +
+                                        "and no dry run", nameof(options));
         CheckEdge(set);
         // TODO(kb-jobs): Build.CheckJobPace(o);  -- the job pace check of StartJob, once kb-jobs lands it
         set.ClaimJob();

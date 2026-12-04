@@ -565,8 +565,9 @@ public static partial class Build
     /// changed cells before anything commits, and a refusal writes nothing of the call (the set stays where it was); the save
     /// rule (<see cref="BuildFlags.Transient"/>, <see cref="BuildFlags.GameSave"/>) as for <see cref="Write"/>. The call stops
     /// at the first block whose voxel tiles are not loaded and asks for them (<see cref="BuildPatchProgress.Waiting"/>;
-    /// nothing is posted when that is the first block); <see cref="BuildFlags.Unloaded"/> writes regardless. Since
-    /// 0.2.0-dev.32.18.</para></summary>
+    /// nothing is posted when that is the first block); <see cref="BuildFlags.Unloaded"/> writes regardless. It never waits,
+    /// so <see cref="BuildOptions.LoadTimeout"/> plays no part (the caller calls again; a <see cref="StartPatchJob"/> waits
+    /// up to its LoadTimeout). Since 0.2.0-dev.32.18.</para></summary>
     /// <param name="set">The cells to write.</param>
     /// <param name="maxBlocks">The most blocks this call applies; at least 1.</param>
     /// <param name="options">How to write (journal, flags, actor, label; a transaction's options to join it), or null for the

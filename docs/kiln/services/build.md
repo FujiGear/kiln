@@ -569,10 +569,12 @@ writer touch only the blocks they fall in, each once. `Build.PatchesAvailable` /
   transaction's `Options` to join it, so the whole set undoes as one. Bases and zones are checked on every block's changed
   cells before anything commits: a refusal (`Refusal`, `Reason`) writes nothing of the call and the set stays where it
   was. The call stops at the first block whose tiles are not loaded (`Waiting`; the blocks before it went). When that is
-  the first block, nothing is posted, so polling each step while tiles stream in is quiet. Save rules (`Transient`,
+  the first block, nothing is posted, so polling each step while tiles stream in is quiet. The call never waits, so
+  `LoadTimeout` plays no part. Save rules (`Transient`,
   `GameSave`) are as for `Write`. `Unloaded` writes regardless. No `DryRun`. A writer fault throws `BuildException`
   after recording the done blocks (and what changed of the faulted one) in the history entry.
-- `Build.StartPatchJob(set, options)` queues a `BuildJob` (same options rules as `StartJob`) that walks only the set's
+- `Build.StartPatchJob(set, options)` queues a `BuildJob` (same options rules as `StartJob`, so
+  `LoadTimeout = Timeout.InfiniteTimeSpan` waits for tiles without an end) that walks only the set's
   blocks on the shared job budget, whole blocks a slice (one block when the budget is below one). One history entry on
   success, rollback on cancel/refusal/fault. `Progress.TotalCells` is the set's cells. `NotUndoable` counts the blocks
   the job records, not its bounds. A set goes to calls or to one job, not both.
