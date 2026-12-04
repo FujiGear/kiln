@@ -25,6 +25,7 @@
 // Header only, no windows.h: ui.cpp, draw_slots.h (the slots' End guard) and the host test (tests/imgui_errors_test.sh)
 // share it. Scopes are per thread (the render thread's frame).
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -95,6 +96,7 @@ struct Scope {
     bool menu_bar;                        // the window's menu bar open at the begin
     bool set_pos;                         // a SetCursorPos with no item after it yet at the begin (the caller's), and
     ImVec2 cursor;                        // where it left the cursor
+    float alpha, disabled_alpha;          // disabled recovery also restores the caller's appearance
     Extra extra;
 };
 struct Scopes {
@@ -279,6 +281,8 @@ inline uint64_t scope_begin(uint64_t owner) {
     s.menu_bar = s.window->DC.MenuBarAppending;
     s.set_pos = s.window->DC.IsSetPos;
     s.cursor = s.window->DC.CursorPos;
+    s.alpha = g->Style.Alpha;
+    s.disabled_alpha = g->DisabledAlphaBackup;
     if (const auto save = detail::state().scope_hooks.save) save(s.extra);
     ss.at.push_back(s);
     return s.token;
@@ -310,8 +314,18 @@ inline void end_while(int floor, Count count, int line, const char* msg, End end
 inline void recover(const Scope& s) {
     ImGuiContext& g = *GImGui;
     const ImGuiErrorRecoveryState& at = s.imgui;
+    const bool restore_disabled = g.DisabledStackSize > at.SizeOfDisabledStack;
+    // A clear Disabled item flag is also a normal BeginDisabled(false), not evidence of ImGui's internal tooltip
+    // override. Only window Begin/End owns that override. End user blocks before End() invokes ImGui's recovery,
+    // leaving the automatic override (if any) for End() itself.
+    const auto disabled_to = [&](int floor) {
+        end_while(floor, [&] { return g.DisabledStackSize; }, __LINE__, "Missing EndDisabled()", [] { ImGui::EndDisabled(); });
+    };
     for (int c = g.CurrentWindowStack.Size; c > at.SizeOfWindowStack;) {
         ImGuiWindow* w = g.CurrentWindow;
+        const auto& ws = g.CurrentWindowStack.back();
+        const int override = ws.DisabledOverrideReenable && w->RootWindow == w ? 1 : 0;
+        disabled_to(std::max<int>(at.SizeOfDisabledStack, ws.StackSizesInBegin.SizeOfDisabledStack + override));
         if (w->Flags & ImGuiWindowFlags_ChildWindow) {
             if (g.CurrentTable != nullptr && g.CurrentTable->InnerWindow == w) {
                 missing(__LINE__, "Missing EndTable()");
@@ -348,19 +362,18 @@ inline void recover(const Scope& s) {
     end_while(at.SizeOfTreeStack, [&] { return w->DC.TreeDepth; }, __LINE__, "Missing TreePop()", [] { ImGui::TreePop(); });
     end_while(at.SizeOfGroupStack, [&] { return g.GroupStack.Size; }, __LINE__, "Missing EndGroup()", [] { ImGui::EndGroup(); });
     end_while(at.SizeOfIDStack, [&] { return w->IDStack.Size; }, __LINE__, "Missing PopID()", [] { ImGui::PopID(); });
-    end_while(at.SizeOfDisabledStack, [&] { return g.DisabledStackSize; }, __LINE__, "Missing EndDisabled()", [&] {
-        if (g.CurrentItemFlags & ImGuiItemFlags_Disabled) {
-            ImGui::EndDisabled();
-        } else {
-            ImGui::EndDisabledOverrideReenable();
-            g.CurrentWindowStack.back().DisabledOverrideReenable = false;
-        }
-    });
+    disabled_to(at.SizeOfDisabledStack);
     end_while(at.SizeOfColorStack, [&] { return g.ColorStack.Size; }, __LINE__, "Missing PopStyleColor()", [] { ImGui::PopStyleColor(); });
     end_while(at.SizeOfItemFlagsStack, [&] { return g.ItemFlagsStack.Size; }, __LINE__, "Missing PopItemFlag()", [] { ImGui::PopItemFlag(); });
     end_while(at.SizeOfStyleVarStack, [&] { return g.StyleVarStack.Size; }, __LINE__, "Missing PopStyleVar()", [] { ImGui::PopStyleVar(); });
     end_while(at.SizeOfFocusScopeStack, [&] { return g.FocusScopeStack.Size; }, __LINE__, "Missing PopFocusScope()",
               [] { ImGui::PopFocusScope(); });
+    if (restore_disabled) {
+        // PushItemFlag and BeginDisabled share ItemFlagsStack. A leaked flag above a disabled block can hide the
+        // transition that EndDisabled normally uses to restore alpha. Restore it after both stacks and style vars.
+        g.Style.Alpha = s.alpha;
+        g.DisabledAlphaBackup = s.disabled_alpha;
+    }
     // a SetCursorPos the drawing left with no item after it: ImGui finds it at the window's End, which is Kiln's call (or
     // after the next drawing); checked here so the error names this drawing's owner, and found once. One the caller made
     // before the scope, untouched inside it, is the caller's: left to ImGui.

@@ -335,6 +335,54 @@ static void test_kiln_table_and_tab_bar_stay() {
     CHECK(lines_with("Missing EndTable()") == 1);
 }
 
+static void test_disabled_recovery() {
+    std::printf("disabled recovery preserves the caller's alpha, item flags and tooltip override\n");
+    // Both values of BeginDisabled, nested disabled blocks, and an item flag above the block. Repeat inside an owned
+    // window too: End() runs ImGui's own recovery, so the block must be repaired before handing that window to End().
+    for (bool nested_window : {false, true}) for (bool disabled : {false, true}) for (bool flag : {false, true}) {
+        install(imerr::Mode::Log);
+        begin_frame();
+        ImGui::Begin("Kiln disabled host");
+        const float alpha = ImGui::GetStyle().Alpha;
+        const int items = GImGui->ItemFlagsStack.Size;
+        const int depth = GImGui->DisabledStackSize;
+        const uint64_t scope = imerr::scope_begin(7);
+        if (nested_window) ImGui::Begin("Mod disabled window");
+        ImGui::BeginDisabled(disabled);
+        ImGui::BeginDisabled(false);
+        if (flag) ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+        imerr::scope_end(scope);
+        CHECK(GImGui->CurrentWindow->Name && std::strcmp(GImGui->CurrentWindow->Name, "Kiln disabled host") == 0);
+        CHECK(ImGui::GetStyle().Alpha == alpha);
+        CHECK(GImGui->ItemFlagsStack.Size == items);
+        CHECK(GImGui->DisabledStackSize == depth);
+        CHECK(GImGui->CurrentItemFlags == GImGui->ItemFlagsStack.back());
+        ImGui::End();
+        end_frame();
+        // Isolate cases on the red run: the old recovery incorrectly leaves alpha at zero / the disabled value.
+        ImGui::GetStyle().Alpha = alpha;
+    }
+    install(imerr::Mode::Log);
+    begin_frame();
+    ImGui::Begin("Kiln disabled host");
+    ImGui::BeginDisabled(true);
+    ImGui::BeginTooltip();  // ImGui internally re-enables tooltips inside disabled blocks
+    CHECK(GImGui->CurrentWindowStack.back().DisabledOverrideReenable);
+    const float alpha = ImGui::GetStyle().Alpha;
+    const uint64_t scope = imerr::scope_begin(7);
+    ImGui::BeginDisabled(false);
+    imerr::scope_end(scope);
+    CHECK(GImGui->CurrentWindowStack.back().DisabledOverrideReenable);
+    CHECK(ImGui::GetStyle().Alpha == alpha);
+    ImGui::EndTooltip();
+    CHECK((GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0);
+    ImGui::EndDisabled();
+    CHECK(GImGui->DisabledStackSize == 0);
+    CHECK(ImGui::GetStyle().Alpha == alpha);
+    ImGui::End();
+    end_frame();
+}
+
 static void test_hard_assert_and_break() {
     std::printf("a hard IM_ASSERT and IM_DEBUG_BREAK\n");
     install(imerr::Mode::Log);
@@ -446,6 +494,7 @@ int main() {
     test_unbalanced();
     test_end_too_many();
     test_kiln_table_and_tab_bar_stay();
+    test_disabled_recovery();
     test_hard_assert_and_break();
     test_show_and_break_modes();
     test_scopes();
