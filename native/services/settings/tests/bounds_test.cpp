@@ -9,9 +9,11 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "../bounds.h"
 #include "nlohmann/json.hpp"
+#include "services/kiln_registry.h"
 #include "services/kiln_settings.h"
 
 static int checks = 0, failed = 0;
@@ -468,6 +470,57 @@ int main() {
         CHECK(st.count("hello") && st.count("kiln-set/myheal") && st.count("emf:gone"), "another mod's widening of the same setting stays");
         CHECK(kset::note_removed(st, "set:MyHeal", "enemyDamageFactor") && kset::note_removed(st, "hello", "enemyDamageFactor") && st.size() == 1,
               "a SET mod's and a Kiln mod's go by their Gate mod id too");
+    }
+
+    // ---- 0.2.0-dev.32.17: the registry's bounds never waited for on the tick (player report: 15.8 s at load on a slow drive)
+    {
+        using kset::BoundsStep;
+        const uint32_t start = KILN_REGISTRY_PHASE_START, prep = KILN_REGISTRY_STATUS_PREPARING;
+        CHECK(kset::registry_bounds_step(false, 0, 0, false) == BoundsStep::Skip, "no status: the readme's ranges stand for good");
+        CHECK(kset::registry_bounds_step(true, KILN_REGISTRY_PHASE_FINAL, 0, false) == BoundsStep::Wait, "before START: a later step");
+        CHECK(kset::registry_bounds_step(true, start, prep, false) == BoundsStep::Read,
+              "values not prepared and not asked for yet: read (the tick's refused read is what asks Kiln's worker)");
+        CHECK(kset::registry_bounds_step(true, start, prep, true) == BoundsStep::Wait,
+              "asked and still being prepared: wait, without a read (status only, each step)");
+        CHECK(kset::registry_bounds_step(true, KILN_REGISTRY_PHASE_WORLDLOAD, 0, true) == BoundsStep::Read,
+              "the preparation done (flag clear): read again");
+        CHECK(kset::wait_for_prepared(true, true, prep, false) && kset::wait_for_prepared(true, true, prep, true) &&
+                  !kset::wait_for_prepared(false, true, prep, false) && !kset::wait_for_prepared(true, false, prep, false),
+              "a refused read waits while status says the values are being prepared");
+        CHECK(kset::wait_for_prepared(true, true, 0, false) && !kset::wait_for_prepared(true, true, 0, true),
+              "a first refusal with nothing being prepared reads once more; a second one is the field's own (not mapped)");
+        // one start, step by step, as apply_registry_bounds walks it: a deferred base, prepared on the worker meanwhile
+        struct Step {
+            uint32_t flags;      // status flags at the step
+            bool refused;        // a resolved read refused (UNAVAILABLE) at this step
+            uint32_t flags_now;  // status flags right after the reads
+        };
+        auto walk = [&](const std::vector<Step>& steps, int* reads) {
+            bool asked = false, applied = false;
+            *reads = 0;
+            for (const Step& st : steps) {
+                if (applied) break;
+                const BoundsStep what = kset::registry_bounds_step(true, start, st.flags, asked);
+                if (what != BoundsStep::Read) continue;
+                ++*reads;
+                if (kset::wait_for_prepared(st.refused, true, st.flags_now, asked)) {
+                    asked = true;
+                    continue;
+                }
+                applied = true;
+            }
+            return applied;
+        };
+        int reads = 0;
+        CHECK(walk({{prep, true, prep}, {prep, false, 0}, {prep, false, 0}, {0, false, 0}}, &reads) && reads == 2,
+              "refused while preparing, no reads while it lasts, the registry's bounds applied once ready (2 reads)");
+        CHECK(walk({{prep, true, prep}, {0, true, 0}}, &reads) && reads == 2,
+              "a preparation that failed (flag clear, still refused): the readme's ranges stand, no more waiting");
+        CHECK(walk({{0, false, 0}}, &reads) && reads == 1, "values already prepared: applied at the first read");
+        CHECK(walk({{prep, true, 0}, {0, false, 0}}, &reads) && reads == 2,
+              "the preparation ended between the refused read and the status: one more read takes the values");
+        CHECK(walk({{0, true, 0}, {0, true, 0}, {0, true, 0}}, &reads) && reads == 2,
+              "a field this build does not map stays refused: applied at the second read, never waiting forever");
     }
 
     std::printf("settings-bounds-test: %d checks, %d failed\n", checks, failed);

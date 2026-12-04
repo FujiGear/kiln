@@ -617,6 +617,7 @@ struct Runner::Impl {
     // One deferred-base preparation at a time, held without mu while it decodes (dev.32 J1b); lock order prep_mu, then mu.
     std::mutex prep_mu;
     bool warm_posted = false;  // warm() posted this start's preparation to env.post_work
+    bool warm_failed = false;  // ...and it failed (kiln.log says why): a world's thread is refused from then on, unflagged
     std::unique_ptr<model::Source> lazy_source;
     OldWritesFn lazy_old;
     std::string lazy_error;
@@ -1527,8 +1528,36 @@ void Runner::warm() {
         const bool ok = prepare_live(nullptr, &why);
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
         if (ok) d_->log(0, "registry: the base was prepared on Kiln's worker for the first registry read (" + std::to_string(ms) + " ms)");
-        else d_->log(1, "registry: the base could not be prepared ahead of the first registry read (" + why + "); the first read prepares it");
+        else {
+            {
+                std::lock_guard lk(d_->mu);
+                d_->warm_failed = true;
+            }
+            d_->log(1, "registry: the base could not be prepared ahead of the first registry read (" + why +
+                           "); a read off the worlds' threads prepares it, a read on one is refused");
+        }
     });
+}
+
+bool Runner::preparing() const {
+    const Impl& d = *d_;
+    std::lock_guard lk(d.mu);
+    return phase_.load() >= Phase::Start && d.env.prepare_live && d.env.post_work && !d.full_live && !d.warm_failed &&
+           d.lazy_error.empty() && (d.inputs.empty() || d.data_only);
+}
+
+bool Runner::live_for_read(std::string* why) {
+    Impl& d = *d_;
+    if (d.env.post_work && d.env.on_world_thread && d.env.on_world_thread()) {
+        {
+            std::lock_guard lk(d.mu);
+            if (d.full_live) return true;
+        }
+        warm();  // posts the preparation once; the world's thread never waits for it (nor for prep_mu)
+        *why = "the registry's values are being prepared on Kiln's worker";
+        return false;
+    }
+    return prepare_live(nullptr, why);
 }
 
 KilnResult Runner::set_mode(uint32_t mode) {
@@ -3605,7 +3634,7 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
         return KILN_OK;
     };
     if (view != 1 && phase_.load() >= Phase::Start && d_->env.prepare_live) {
-        std::string why; if (!prepare_live(nullptr, &why)) return KILN_ERR_UNAVAILABLE;
+        std::string why; if (!live_for_read(&why)) return KILN_ERR_UNAVAILABLE;
     }
     std::lock_guard lk(d_->mu);
     const RegistrySpec* rs = d_->schema.registry(registry);
@@ -3678,7 +3707,7 @@ KilnResult Runner::select(uint32_t view, const std::string& registry, const std:
         return static_cast<KilnResult>(d_->decl().select(view, registry, glob, out));
     }
     if (view != 1 && phase_.load() >= Phase::Start && d_->env.prepare_live) {
-        std::string why; if (!prepare_live(nullptr, &why)) return KILN_ERR_UNAVAILABLE;
+        std::string why; if (!live_for_read(&why)) return KILN_ERR_UNAVAILABLE;
     }
     const json s = json::parse(selector, nullptr, false);
     std::string glob;

@@ -957,6 +957,125 @@ void preparation_holds_back_no_other_call(const std::string& dir) {
     check(rc1 == KILN_OK && rc2 == KILN_OK && first == "10" && second == "10" && opens == 1,
           "both first readers read the one preparation (" + std::to_string(opens) + " source opened)");
 }
+// 0.2.0-dev.32.17 (player report: kiln-settings' first resolved read on the tick waited 15.8 s for the base at load): a read on a
+// thread that steps a world never prepares the deferred base or waits for its preparation. Before the base is ready it is refused
+// at once (UNAVAILABLE), preparing() says so (kiln.registry's status flag PREPARING), and the preparation is posted to Kiln's
+// worker, once; other threads still wait for it; once it is ready the world's thread reads the values. Without a worker, a world's
+// thread prepares the base as before (nothing could prepare it for it).
+void world_thread_reads_never_wait_for_the_base(const std::string& dir) {
+    TreeView view = world(); Files files = warm_id_table(dir);
+    auto env = env_of(&view, &files, dir, &no_sections);
+    env.prepare_live = true;
+    std::mutex mu;
+    std::condition_variable cv;
+    bool inside = false, go = false;
+    int opens = 0, posts = 0;
+    auto source = env.source;
+    env.source = [&](std::string* why) {  // the base's decode, held until the test lets it go (a slow drive)
+        {
+            std::unique_lock l(mu);
+            ++opens, inside = true;
+            cv.notify_all();
+            cv.wait(l, [&] { return go; });
+        }
+        return source(why);
+    };
+    std::thread worker;
+    env.post_work = [&](std::function<void()> fn) { ++posts; worker = std::thread(std::move(fn)); };
+    std::atomic<std::thread::id> world_thread{};
+    env.on_world_thread = [&] { return world_thread.load() == std::this_thread::get_id(); };
+    stage::Runner runner(std::move(env));
+    check(!runner.preparing(), "before the stage nothing is being prepared");
+    runner.run({}); runner.finish({});
+    check(runner.preparing() && posts == 0 && opens == 0, "after a start that read no registry values, its base waits (preparing, nothing posted)");
+    const std::string wood = "game:material_t1_wood_logs";
+    // the "tick": a thread of its own marked as a world's; it must be back at once, whatever the decode does
+    std::atomic<int> tick_rc{-1}, tick_select_rc{-1};
+    std::atomic<bool> tick_back{false};
+    std::thread tick([&] {
+        world_thread.store(std::this_thread::get_id());
+        std::string v, ids;
+        tick_rc.store(runner.read(2, "items", wood, "maxStack", &v));
+        tick_select_rc.store(runner.select(0, "items", "\"*\"", &ids));
+        tick_back.store(true);
+    });
+    bool back = false;
+    for (int i = 0; i < 200 && !back; ++i) {  // 2 s: the world's thread never waits for the decode
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        back = tick_back.load();
+    }
+    { std::unique_lock l(mu); cv.wait_for(l, std::chrono::seconds(5), [&] { return inside; }); }
+    check(back, "a read and a select on a world's thread returned while the base was still being decoded");
+    check(tick_rc.load() == KILN_ERR_UNAVAILABLE && tick_select_rc.load() == KILN_ERR_UNAVAILABLE,
+          "both are refused UNAVAILABLE (not ready)");
+    check(posts == 1 && inside && runner.preparing(), "the refused read posted the preparation, once; it is under way (preparing)");
+    // another (non-world) thread waits for the preparation and reads the one base
+    std::string waited;
+    KilnResult waited_rc = KILN_ERR_INTERNAL;
+    std::thread reader([&] { waited_rc = runner.read(2, "items", wood, "maxStack", &waited); });
+    { std::lock_guard l(mu); go = true; cv.notify_all(); }
+    tick.join();
+    if (worker.joinable()) worker.join();
+    reader.join();
+    check(waited_rc == KILN_OK && waited == "10" && opens == 1, "a read off the worlds' threads waited for that preparation (one decode)");
+    check(!runner.preparing(), "preparing clears once the base is ready");
+    std::string after;
+    KilnResult after_rc = KILN_ERR_INTERNAL;
+    std::thread tick2([&] {
+        world_thread.store(std::this_thread::get_id());
+        after_rc = runner.read(2, "items", wood, "maxStack", &after);
+    });
+    tick2.join();
+    check(after_rc == KILN_OK && after == "10" && posts == 1, "once ready, a world's thread reads the values (nothing posted again)");
+    // no worker: a world's thread prepares the base itself, as before (nothing else could)
+    TreeView plain_view = world(); Files plain_files = warm_id_table(dir);
+    auto plain_env = env_of(&plain_view, &plain_files, dir, &no_sections);
+    plain_env.prepare_live = true;
+    plain_env.on_world_thread = [] { return true; };
+    stage::Runner plain(std::move(plain_env));
+    plain.run({}); plain.finish({});
+    std::string value;
+    check(!plain.preparing() && plain.read(2, "items", "game:plank", "maxStack", &value) == KILN_OK && value == "20",
+          "without a worker the world's thread prepares as before (and nothing is flagged preparing)");
+}
+// A preparation on the worker that fails clears preparing (kiln.log says why); a world's thread is refused from then on, a read off
+// the worlds' threads still tries to prepare the base itself, as before.
+void failed_preparation_clears_preparing(const std::string& dir) {
+    TreeView view = world(); Files files = warm_id_table(dir);
+    auto env = env_of(&view, &files, dir, &no_sections);
+    env.prepare_live = true;
+    int opens = 0;
+    auto source = env.source;
+    env.source = [&](std::string* why) -> std::unique_ptr<model::Source> {
+        if (++opens == 1) return *why = "the archive is not readable now", nullptr;  // the worker's attempt fails
+        return source(why);
+    };
+    std::thread worker;
+    env.post_work = [&](std::function<void()> fn) { worker = std::thread(std::move(fn)); };
+    std::atomic<std::thread::id> world_thread{};
+    env.on_world_thread = [&] { return world_thread.load() == std::this_thread::get_id(); };
+    stage::Runner runner(std::move(env));
+    runner.run({}); runner.finish({});
+    KilnResult first = KILN_ERR_INTERNAL, again = KILN_ERR_INTERNAL;
+    std::string v;
+    std::thread tick([&] {
+        world_thread.store(std::this_thread::get_id());
+        first = runner.read(2, "items", "game:plank", "maxStack", &v);
+    });
+    tick.join();
+    if (worker.joinable()) worker.join();
+    bool said = false;
+    for (const std::string& l : files.log) said = said || l.find("the base could not be prepared ahead of the first registry read") != std::string::npos;
+    check(first == KILN_ERR_UNAVAILABLE && said && !runner.preparing(), "the worker's failed preparation is said and clears preparing");
+    std::thread tick2([&] {
+        world_thread.store(std::this_thread::get_id());
+        again = runner.read(2, "items", "game:plank", "maxStack", &v);
+    });
+    tick2.join();
+    check(again == KILN_ERR_UNAVAILABLE && opens == 1, "a world's thread is still refused (it never decodes)");
+    check(runner.read(2, "items", "game:plank", "maxStack", &v) == KILN_OK && v == "20" && opens == 2,
+          "a read off the worlds' threads prepares the base itself, as before");
+}
 // G2 (start speed, owner 11-27): a start whose mods' code uses the registry API reads the whole base (the live back-end may read
 // or change any of it), so its order names such a mod; a data-only start reads only what its edits change, under its own cache
 // (registry_stage_test data_only_start_reads_what_it_changes).
@@ -1552,6 +1671,8 @@ int main(int argc, char** argv) {
         {"J1b review warm_during_the_live_handoff", [&] { warm_during_the_live_handoff(dir); }},
         {"base3 data_only_start_warms_on_request", [&] { data_only_start_warms_on_request(dir); }},
         {"J1b preparation_holds_back_no_other_call", [&] { preparation_holds_back_no_other_call(dir); }},
+        {"freeze world_thread_reads_never_wait_for_the_base", [&] { world_thread_reads_never_wait_for_the_base(dir); }},
+        {"freeze failed_preparation_clears_preparing", [&] { failed_preparation_clears_preparing(dir); }},
         {"P2 full_live_base_uses_cache", [&] { full_live_base_uses_cache(dir); }},
         {"P2 cache_without_entry_metadata_is_rejected", [&] { cache_without_entry_metadata_is_rejected(dir); }},
         {"P2 entry_backend_admission_and_inherited_reads", [&] { entry_backend_admission_and_inherited_reads(dir); }},

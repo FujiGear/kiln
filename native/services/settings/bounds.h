@@ -161,6 +161,23 @@ std::vector<SetLayer> emf_layers(const Store& store, const std::vector<std::stri
 // options).
 bool plausible_number(uint32_t kind, double kept_min, double kept_max, double max, const KilnSettingValue& v);
 
+// What kiln.settings does about the registry's difficulty bounds at a step (apply_registry_bounds: on the tick thread, at each
+// step until it read them). Since 0.2.0-dev.32.17 it never waits there for the registry's values (kiln_registry.h
+// KILN_REGISTRY_STATUS_PREPARING: a read on the tick is refused while they are prepared on Kiln's worker, and that refused read
+// is what asks for them). `status_ok`: kiln.registry's status answered; `phase`, `flags`: its KilnRegistryStatus; `asked`: an
+// earlier step's read was refused while they were being prepared.
+enum class BoundsStep {
+    Wait,  // ask again at a later step: the stage has not ended, or the values asked for are still being prepared
+    Read,  // read the bounds now (the readme's and the schema's ranges stand until they are read)
+    Skip,  // the registry cannot say (no status): the readme's ranges stand for good
+};
+BoundsStep registry_bounds_step(bool status_ok, uint32_t phase, uint32_t flags, bool asked);
+// After a step's reads: true when kiln.settings reads again at a later step instead of taking the readme's ranges for good: a read
+// was refused UNAVAILABLE and status says the values are being prepared now (that read asked for them), or it is the first refusal
+// (the preparation may have ended between the read and the status: one more read tells). A refusal after that, with nothing being
+// prepared, is the field's own (not mapped on this build).
+bool wait_for_prepared(bool refused, bool status_ok, uint32_t flags, bool asked);
+
 // A field's range in kiln.registry's schema_json ({"registries": {"difficulty": {"fields": {"<field>": {"min", "max"}}}}}).
 bool schema_range(const std::string& schema, const std::string& registry, const std::string& field, double* lo, double* hi);
 

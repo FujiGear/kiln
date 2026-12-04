@@ -9,6 +9,7 @@
 #include <iterator>
 
 #include "nlohmann/json.hpp"
+#include "services/kiln_registry.h"
 
 namespace kset {
 
@@ -406,6 +407,17 @@ bool plausible_number(uint32_t kind, double kept_min, double kept_max, double ma
                    static_cast<double>(v.integer) <= std::fmax(864000000000000.0, std::fmax(max, kept_max));
         default: return true;
     }
+}
+
+BoundsStep registry_bounds_step(bool status_ok, uint32_t phase, uint32_t flags, bool asked) {
+    if (!status_ok) return BoundsStep::Skip;
+    if (phase < KILN_REGISTRY_PHASE_START) return BoundsStep::Wait;  // the stage has not ended yet
+    if (asked && (flags & KILN_REGISTRY_STATUS_PREPARING)) return BoundsStep::Wait;  // still being prepared: no read until it clears
+    return BoundsStep::Read;
+}
+
+bool wait_for_prepared(bool refused, bool status_ok, uint32_t flags, bool asked) {
+    return refused && status_ok && ((flags & KILN_REGISTRY_STATUS_PREPARING) || !asked);
 }
 
 bool schema_range(const std::string& schema, const std::string& registry, const std::string& field, double* lo, double* hi) {
