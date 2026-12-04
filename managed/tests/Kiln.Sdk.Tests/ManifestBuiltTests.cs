@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
-// "built" (0.2.0-dev.32.17): the SDK writes when it built the mod into kiln.mod.json, the newest of the built assembly and the
-// project's own sigdb/client.json and sigdb/server.json (so a build that changes nothing writes the same file, and a build
-// that only updates the signatures still counts). The launcher compares it with the game's exe: a mod with its own
-// signatures built before the current game update gets a note. A project's own kiln.mod.json gets "built" unless it says it;
-// one that says another time is KILN003. The KilnManifest task runs on a stub project out of process, as in repository mode.
+// "built" (0.2.0-dev.32.17) dates artifacts, not game compatibility. Unchanged inputs preserve the manifest;
+// missing inputs do not invent a wall-clock stamp. A handwritten value is kept with KILN003 if it differs.
+// The task runs on a stub project out of process, as in repository mode.
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -13,7 +11,7 @@ public sealed class ManifestBuiltTests
 {
     private static readonly DateTime Assembly = new(2026, 11, 30, 10, 0, 0, DateTimeKind.Utc);
 
-    private static (int Code, string Output, JsonObject? Manifest, string Text) Generate(bool assembly, DateTime? fragment = null, string? own = null)
+    private static (int Code, string Output, JsonObject? Manifest, string Text) Generate(bool assembly, DateTime? fragment = null, string? own = null, bool repeat = false)
     {
         var dir = Directory.CreateTempSubdirectory("kiln-manifest-built-").FullName;
         try
@@ -45,6 +43,14 @@ public sealed class ManifestBuiltTests
                 """);
             var (code, text) = StubMsBuild.Run(Path.Combine(dir, "stub.proj"), "-t:Manifest");
             var raw = File.Exists(output) ? File.ReadAllText(output) : "";
+            if (repeat && code == 0)
+            {
+                File.SetLastWriteTimeUtc(output, Assembly);
+                var (again, againOutput) = StubMsBuild.Run(Path.Combine(dir, "stub.proj"), "-t:Manifest");
+                Assert.True(again == 0, againOutput);
+                Assert.Equal(raw, File.ReadAllText(output));
+                Assert.Equal(Assembly, File.GetLastWriteTimeUtc(output));
+            }
             var options = new System.Text.Json.JsonDocumentOptions { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true };
             return (code, text, raw.Length > 0 ? JsonNode.Parse(raw, documentOptions: options) as JsonObject : null, raw);
         }
@@ -75,14 +81,18 @@ public sealed class ManifestBuiltTests
     }
 
     [Fact]
-    public void Without_files_to_date_it_is_the_time_of_the_build()
+    public void Without_files_to_date_no_wall_clock_stamp_is_invented()
     {
-        var before = DateTime.UtcNow.AddSeconds(-2);
-        var (code, output, manifest, _) = Generate(assembly: false);
+        var (code, output, manifest, _) = Generate(assembly: false, repeat: true);
         Assert.True(code == 0, output);
-        var built = DateTime.Parse((string)manifest!["built"]!, System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
-        Assert.InRange(built, before, DateTime.UtcNow.AddSeconds(2));
+        Assert.False(manifest!.ContainsKey("built"));
+    }
+
+    [Fact]
+    public void No_op_build_preserves_manifest_bytes_and_write_time()
+    {
+        var (code, output, _, _) = Generate(assembly: true, repeat: true);
+        Assert.True(code == 0, output);
     }
 
     [Fact]

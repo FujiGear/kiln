@@ -91,7 +91,7 @@ internal sealed class Manifest
         "systems",  // dev.29 06a: {"replaces": [program names]}, a declaration for tools (Kiln.Systems); the host only accepts it
         "views",  // 0.2.0-dev.32: "prepare" (default) or "advanced" (the mod reads only advanced registry views)
         "icon",  // 0.2.0-dev.32.2 UI: the mod's icon, a PNG in the mod folder (ParseIcon)
-        "built",  // 0.2.0-dev.32.17: the UTC time Kiln.Sdk built the mod (the launcher's "made before the game update" note)
+        "built",  // 0.2.0-dev.32.17: the UTC time Kiln.Sdk built the mod (artifact metadata, not game compatibility)
     ];
 
     /// <summary>The warning for a <c>"built"</c> that is not a UTC time (kiln-manage's manifest.rs has the same text).</summary>
@@ -155,8 +155,8 @@ internal sealed class Manifest
     public KilnBuild? BuiltWith { get; init; }
 
     /// <summary><c>"built"</c> (0.2.0-dev.32.17): the UTC time Kiln.Sdk built the mod (<c>2026-12-01T08:25:00Z</c>); null when
-    /// absent or not a UTC time (a warning says so). The host only accepts it: the launcher compares it with the game's
-    /// exe for a mod with its own signatures. Never decides whether the mod loads.</summary>
+    /// absent or not a UTC time (a warning says so). Artifact metadata only: it does not declare game compatibility
+    /// or decide whether the mod loads.</summary>
     public string? Built { get; init; }
 
     /// <summary><c>"gate"</c> as written: 0 or 1, the Gate's generation of the mod (Kiln.Sdk writes 1 for every build with the
@@ -287,7 +287,8 @@ internal sealed class Manifest
             if (root.TryGetProperty("built", out var bu) && bu.ValueKind != JsonValueKind.Null)
             {
                 var t = bu.ValueKind == JsonValueKind.String ? bu.GetString()!.Trim() : null;
-                if (t is not null && BuiltTime.IsMatch(t)) built = t;
+                if (t is not null && BuiltTime.IsMatch(t) && DateTime.TryParseExact(t, "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _)) built = t;
                 else warnings.Add(BuiltWarning);
             }
             // the Gate (0.2.0-dev.32 round 3): "gate": 0 or 1, never a reason to refuse a mod

@@ -18,8 +18,8 @@ namespace Kiln.Sdk;
 /// built for the Gate, so its relative registry and content ops stack on the value beneath them instead of the game's value
 /// (<see cref="Gate"/> 0, or <c>"gate": 0</c> in the project's own kiln.mod.json, keeps the older base). Both get <c>"built"</c>
 /// (0.2.0-dev.32.17): when the mod was built, the newest of <see cref="AssemblyPath"/> and the project's own
-/// <c>sigdb/client.json</c> and <c>sigdb/server.json</c> (UTC, to the second; the time of the build when none is there), so the
-/// launcher can say when a mod with its own signatures was built before the current game update.
+/// <c>sigdb/client.json</c> and <c>sigdb/server.json</c> (UTC, to the second; omitted when none is there). This dates the
+/// artifacts, not game compatibility: rebuilding unchanged files does not assert that they were checked on a new game.
 /// </summary>
 public sealed class KilnManifest : Microsoft.Build.Utilities.Task
 {
@@ -254,8 +254,8 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
     }
 
     // "built": the newest of the assembly and the project's own signature fragments (Kiln.Sigs.targets ships them with the mod),
-    // so a build that changes neither writes the same manifest; the time of this build when none of them is there.
-    private string BuiltTime()
+    // so a build that changes neither writes the same manifest. Without inputs, omit it rather than invent a wall-clock time.
+    private string? BuiltTime()
     {
         var files = new List<string>();
         if (AssemblyPath.Length > 0) files.Add(AssemblyPath);
@@ -267,12 +267,12 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
             var t = File.GetLastWriteTimeUtc(f);
             if (newest is null || t > newest) newest = t;
         }
-        return (newest ?? DateTime.UtcNow).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        return newest?.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     // A project's own kiln.mod.json gets "built" as its first key unless it says it (its text otherwise as written); one that
     // says another time is kept, with KILN003. One that is not a time is the loader's own warning (Manifest.BuiltWarning).
-    private string WithBuilt(string text, string built)
+    private string WithBuilt(string text, string? built)
     {
         try
         {
@@ -280,7 +280,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return text;
             if (doc.RootElement.TryGetProperty("built", out _))
             {
-                if (Manifest.Parse(text).Built is { } t && t != built)
+                if (built is not null && Manifest.Parse(text).Built is { } t && t != built)
                     Log.LogWarning(null, "KILN003", null, Source, 0, 0, 0, 0,
                         $"kiln.mod.json says built {t}, but this build is from {built}: leave built out, the build writes it");
                 return text;
@@ -291,7 +291,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
             return text;  // the error comes from the validation that follows
         }
         var at = text.IndexOf('{');
-        return at < 0 ? text : text[..(at + 1)] + $"\n  \"built\": \"{built}\"," + text[(at + 1)..];
+        return at < 0 || built is null ? text : text[..(at + 1)] + $"\n  \"built\": \"{built}\"," + text[(at + 1)..];
     }
 
     // A project's own kiln.mod.json, with the stamp as its first key (its text otherwise as written).
@@ -357,7 +357,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
 
     private static bool Flag(string value) => value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
 
-    private string Generate(KilnBuild? stamp, int gate, string built)
+    private string Generate(KilnBuild? stamp, int gate, string? built)
     {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
@@ -431,7 +431,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
                 if (stamp.Api != null) w.WriteString("api", stamp.Api);
                 w.WriteEndObject();
             }
-            w.WriteString("built", built);
+            if (built is not null) w.WriteString("built", built);
             w.WriteNumber("gate", gate);
             w.WriteEndObject();
         }

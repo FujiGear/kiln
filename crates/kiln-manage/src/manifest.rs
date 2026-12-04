@@ -532,9 +532,8 @@ pub struct KilnManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kiln_build: Option<KilnBuild>,
     /// `"built"` (0.2.0-dev.32.17): the UTC time Kiln.Sdk built the mod (`2026-12-01T08:25:00Z`); None when absent or not
-    /// a UTC time (a warning says why). Only the launcher reads it: a mod with its own signatures (`sigdb/<side>.json`)
-    /// built before the game's exe was linked is named as made before the game update (crate::mod_age). Never decides
-    /// whether the mod loads.
+    /// a UTC time (a warning says why). Artifact metadata only: it does not declare game compatibility
+    /// or decide whether the mod loads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub built: Option<String>,
     /// `"boot": true` or `"boot": "required"`: the mod runs in Mod.OnBoot's definition phase (kiln.boot reads it the
@@ -847,7 +846,8 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
     let built = match root.get("built").filter(|n| !n.is_null()) {
         None => None,
         Some(n) => {
-            let t = n.as_str().map(str::trim).filter(|t| is_utc_time(t)).map(str::to_string);
+            let t = n.as_str().map(str::trim).filter(|t| is_utc_time(t) && !t.starts_with("0000-")
+                && crate::util::parse_rfc3339(t).is_some_and(|s| crate::util::rfc3339(s) == *t)).map(str::to_string);
             if t.is_none() {
                 warnings.push(BUILT_WARNING.to_string());
             }
