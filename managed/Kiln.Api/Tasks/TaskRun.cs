@@ -167,14 +167,22 @@ internal sealed class TaskRun
 
     // ---- admission ----
 
+    /// <summary>The bound pool, or <see cref="KilnUnavailableException"/> naming tasks.pool when there is none or it is
+    /// off.</summary>
+    internal static TaskBackend Backend()
+    {
+        var backend = TaskBackend.Current ?? throw new KilnUnavailableException(Capability, "Kiln's task pool is not running in this process");
+        if (backend.UnavailableReason is { } why) throw new KilnUnavailableException(Capability, why);
+        return backend;
+    }
+
     internal static KilnTask Start(Owner owner, string name, Delegate work, KilnTaskOptions? options, KilnTask task)
     {
         ValidateName(name);
         var o = options ?? default;
         if (!Enum.IsDefined(o.Priority))
             throw new ArgumentOutOfRangeException(nameof(options), o.Priority, "not a KilnTaskPriority");
-        var backend = TaskBackend.Current ?? throw new KilnUnavailableException(Capability, "Kiln's task pool is not running in this process");
-        if (backend.UnavailableReason is { } why) throw new KilnUnavailableException(Capability, why);
+        var backend = Backend();
         if (owner.Mod is { } mod && (mod.Unloading || !mod.Alive))
             throw new InvalidOperationException("the mod is unloading: it cannot start tasks");
         var run = new TaskRun(backend, owner, name, work, task, Capture(backend));

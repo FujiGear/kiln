@@ -1,6 +1,11 @@
 #nullable enable
+Kiln.BuildJob.Hold() -> System.IDisposable!
+Kiln.BuildOptions.CellsPerTick.get -> int?
+Kiln.BuildOptions.CellsPerTick.init -> void
 Kiln.BuildOptions.KeepFilledContainers.get -> bool
 Kiln.BuildOptions.KeepFilledContainers.init -> void
+Kiln.BuildOptions.MillisecondsPerTick.get -> double?
+Kiln.BuildOptions.MillisecondsPerTick.init -> void
 Kiln.PasteOptions.KeepFilledContainers.get -> bool
 Kiln.PasteOptions.KeepFilledContainers.init -> void
 Kiln.PasteResult.PropsKept.get -> int
@@ -31,6 +36,7 @@ override Kiln.PropRemoveResult.Equals(object? obj) -> bool
 override Kiln.PropRemoveResult.GetHashCode() -> int
 override Kiln.PropRemoveResult.ToString() -> string!
 static Kiln.Build.TryRemoveProp(Kiln.EntityId entity, Kiln.BuildOptions? options = null) -> Kiln.PropRemoveResult!
+static Kiln.BuildSurface.FromCells(Kiln.CellBox box, System.ReadOnlySpan<Kiln.Voxel> cellsWithShell, Kiln.BuildSurfaceMask! mask, int faceBudget = 50000) -> Kiln.BuildSurface!
 static Kiln.PropRemoveResult.operator !=(Kiln.PropRemoveResult? left, Kiln.PropRemoveResult? right) -> bool
 static Kiln.PropRemoveResult.operator ==(Kiln.PropRemoveResult? left, Kiln.PropRemoveResult? right) -> bool
 Kiln.BuildPatchProgress

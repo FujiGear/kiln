@@ -115,6 +115,7 @@ internal sealed unsafe class FakeNativeTasks : IDisposable
             TickHopIn = &HTickHopIn,
             ResumeAfterStepWorld = &HResumeAfterStepWorld,
             MenuFrame = &HMenuFrame,
+            HopBudget = &HHopBudget,
         };
         *_tasks = new KilnTasksApi { Size = (uint)sizeof(KilnTasksApi), Version = 1, Cancel = &TCancel, Status = &TStatus, DrainOwner = &TDrainOwner };
         s_current = this;
@@ -409,12 +410,39 @@ internal sealed unsafe class FakeNativeTasks : IDisposable
         lock (f._lock) return f.Find(lease) is { Cancel: true } ? 1u : 0u;
     }
 
+    /// <summary>The owners' own hop budgets (the appended hop_budget, since 0.2.0-dev.32.18) by (owner, world: 0 server,
+    /// 2 client, 3 menu), under _lock. The server step (RunHops) honours them as the core does; the client and menu lines
+    /// only keep them, for the tests to read (<see cref="HopBudgetOf"/>).</summary>
+    private readonly Dictionary<(ulong Owner, uint World), (uint Hops, ulong OwnerNs)> _hopBudgets = [];
+    public int HopBudgetCalls;
+
+    /// <summary><paramref name="owner"/>'s own hop budget in <paramref name="world"/>; null on the default.</summary>
+    public (uint Hops, ulong OwnerNs)? HopBudgetOf(ulong owner, uint world)
+    {
+        lock (_lock) return _hopBudgets.TryGetValue((owner, world), out var b) ? b : null;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HHopBudget(ulong owner, uint world, uint hops, ulong ownerNs)
+    {
+        var f = s_current!;
+        if (owner == 0 || world is not (0 or 2 or 3) || (hops != 0 && ownerNs == 0)) return KilnAbi.ErrInvalidArgument;
+        lock (f._lock)
+        {
+            f.HopBudgetCalls++;
+            if (hops == 0) f._hopBudgets.Remove((owner, world));
+            else f._hopBudgets[(owner, world)] = (hops, ownerNs);
+            return KilnAbi.Ok;
+        }
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int HSealOwner(ulong owner, uint* outstanding)
     {
         var f = s_current!;
         lock (f._lock)
         {
+            foreach (var world in new uint[] { 0, 2, 3 }) f._hopBudgets.Remove((owner, world));  // the seal ends them, as the core's
             f._sealed.Add(owner);
             *outstanding = f.SignalOwner(owner);
             return KilnAbi.Ok;
@@ -857,24 +885,35 @@ internal sealed unsafe class FakeNativeTasks : IDisposable
 
     private int RunHops()
     {
-        long clock = 0;
+        // As the core's run_tick_hops: an owner with its own budget (_hopBudgets) runs it whole, outside the step budget
+        // (its time, own, is left out of the step's); an owner on the default that finds the step spent waits, and the
+        // first such goes first next step.
+        long clock = 0, own = 0;
         int ran = 0, owners;
+        ulong? firstWaiting = null;
         lock (_lock) owners = _hops.Count;
         for (var turn = 0; turn < owners; turn++)
         {
-            if (clock >= HopStepNs) break;
             ulong owner;
+            (uint Hops, ulong OwnerNs)? budget;
             lock (_lock)
             {
                 if (_hops.Count == 0) break;
                 _hopTurn %= _hops.Count;
                 owner = _hops[_hopTurn].Owner;
                 _hopTurn = (_hopTurn + 1) % _hops.Count;
+                budget = _hopBudgets.TryGetValue((owner, 0), out var b) ? b : null;
             }
-            var ownerStart = clock;
-            for (var n = 0; n < HopsPerOwner; n++)
+            if (budget is null && clock - own >= HopStepNs)
             {
-                if (clock - ownerStart >= HopOwnerNs || clock >= HopStepNs) break;
+                firstWaiting ??= owner;
+                continue;
+            }
+            var (hops, ownerNs) = budget is { } mine ? ((long)mine.Hops, (long)Math.Min(mine.OwnerNs, long.MaxValue)) : (HopsPerOwner, HopOwnerNs);
+            var ownerStart = clock;
+            for (var n = 0L; n < hops; n++)
+            {
+                if (clock - ownerStart >= ownerNs || (budget is null && clock - own >= HopStepNs)) break;
                 Lease hop;
                 bool cancel;
                 lock (_lock)
@@ -888,10 +927,11 @@ internal sealed unsafe class FakeNativeTasks : IDisposable
                 clock += HopCostNs;
                 ran++;
             }
+            if (budget is not null) own += clock - ownerStart;
         }
         lock (_lock)
         {
-            var next = _hops.Count == 0 ? 0 : _hops[_hopTurn % _hops.Count].Owner;
+            var next = firstWaiting ?? (_hops.Count == 0 ? 0 : _hops[_hopTurn % _hops.Count].Owner);
             _hops.RemoveAll(q => q.Hops.Count == 0);
             _hopTurn = Math.Max(0, _hops.FindIndex(q => q.Owner == next));
         }

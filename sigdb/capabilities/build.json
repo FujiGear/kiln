@@ -1075,7 +1075,10 @@
       ],
       "api": [
         "Build.JobsAvailable",
-        "Build.StartJob"
+        "Build.StartJob",
+        "BuildOptions.CellsPerTick",
+        "BuildOptions.MillisecondsPerTick",
+        "BuildJob.Hold"
       ],
       "evidence": [
         "managed/services/Kiln.Build/Build.cs:55-56",
@@ -1083,7 +1086,7 @@
         "managed/services/Kiln.Build/Journal.cs:195"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values."
+      "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values. Since 0.2.0-dev.32.18 the same row covers a job's own pace (BuildOptions.CellsPerTick/MillisecondsPerTick) and BuildJob.Hold: managed scheduling only, nothing a game build can turn off."
     }
   }
 }

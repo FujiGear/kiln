@@ -2682,7 +2682,8 @@
         "was": "De confiance avant : {fingerprint}",
         "trust": "Faire confiance à cette clé",
         "trusted": "Clé de confiance",
-        "again": "Appuie de nouveau sur le bouton pour te connecter avec elle."
+        "again": "Appuie de nouveau sur le bouton pour te connecter avec elle.",
+        "failed": "La clé n'a pas été enregistrée"
       },
       "plan": {
         "op": {
@@ -2719,6 +2720,8 @@
       },
       "failed": "Serveur injoignable",
       "writeFailed": "La modification n'a pas été écrite",
+      "readFailed": "Les fichiers du serveur n'ont pas pu être lus",
+      "planFailed": "La modification n'a pas pu être planifiée",
       "refresh": "Relire",
       "edit": "Connexion",
       "hostTitle": "Ton hébergeur fait tourner ce serveur",

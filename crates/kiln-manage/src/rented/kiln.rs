@@ -10,8 +10,9 @@
 //! running Windows server holds open) and the new one moved into place, `dinput8.dll` second to last and the receipt
 //! `kiln/.install.json` last. A failure puts every step back. The two newest such backups are kept on the host.
 //! A host that refuses a temporary name (32.18, G-Portal: STOR of one `.kiln-up-` file answered 550) gets that file and
-//! every later one uploaded under its own name in the swap instead (journaled too), and from then on every file
-//! ([`Quirks`]); a file the host refuses under its own name too is named in the error, with what the player can do.
+//! every later one uploaded under its own name in the swap instead (journaled too), and once that worked, from then on
+//! every file ([`Quirks`], until a launcher update tries temporary names again); a file the host refuses under its own
+//! name too is named in the error, with what the player can do.
 //! `dinput8.dll` is the one file outside kiln/ the launcher writes, and only when the one there is Kiln's or none.
 
 use super::mirror::{self, Layout};
@@ -290,7 +291,7 @@ fn apply_with(spec: &super::RentedSpec, layout: &Layout, s: &mut Session, plan_i
     let backup_name = format!("rented-{}-{r}", crate::util::ts_compact(crate::util::now_unix()));
     let backup_remote = RPath::new(&format!("kiln/backups/.kiln-up-{r}-{backup_name}"))?;
     let mut j = Journal { format: 1, plan: plan.id.clone(), phase: Phase::Stage, staged: vec![stage_remote.as_str().into(), backup_remote.as_str().into()],
-        done: Vec::new(), parked: Vec::new(), proxy: true };
+        done: Vec::new(), parked: Vec::new(), proxy: true, kept: Vec::new() };
     push::save(&layout, &j)?;
     let local = pd.join("kiln-stage");
     // files that go up under their own names in the swap: every file on a host that refused a temporary name before,
@@ -304,7 +305,7 @@ fn apply_with(spec: &super::RentedSpec, layout: &Layout, s: &mut Session, plan_i
             s.mkdir_all(&RPath::new(d)?)?;
         }
         for f in &kp.upload {
-            if q.direct_upload {
+            if q.goes_direct() {
                 direct.insert(f.clone());
                 continue;
             }
@@ -356,6 +357,7 @@ fn apply_with(spec: &super::RentedSpec, layout: &Layout, s: &mut Session, plan_i
                     Ok(()) => false,
                     Err(e) if push::refused(&e) => {
                         progress.report(None, &format!("the server refused to move {f} into place ({}): it goes up under its own name", e.message));
+                        push::refused_move(&layout, &mut j)?;
                         q.refused_temp(f);
                         true
                     }
@@ -364,6 +366,7 @@ fn apply_with(spec: &super::RentedSpec, layout: &Layout, s: &mut Session, plan_i
                 if put {
                     progress.report(Some(0.1 + 0.8 * sent as f32 / total as f32), &format!("uploading {f}"));
                     push::store_direct(s, &layout, &mut j, &p.on(&local), &p, &r, progress).map_err(|e| push::named(f, e, PACK_BY_HAND))?;
+                    q.stored_direct(f);
                     sent += 1;
                 }
             }
@@ -373,8 +376,8 @@ fn apply_with(spec: &super::RentedSpec, layout: &Layout, s: &mut Session, plan_i
     if let Err(e) = swapped {
         let back = push::roll_back(s, &layout, &mut j, progress)?;
         drop_plan(&layout)?;
-        let how = if back { "Nothing on the server changed: every step was put back." } else { "Some steps could not be put back yet; the next connection tries again." };
-        return Err(Error::new(e.code, format!("{} {how}", e.message)).with_detail(push::put_back_detail(e.detail, back)));
+        let how = push::put_back_words(back, &j.kept);
+        return Err(Error::new(e.code, format!("{} {how}", e.message)).with_detail(push::put_back_detail(e.detail, back, &j.kept)));
     }
     s.allow_proxy(false);
     // in: from here on an interruption finishes the cleanup, it never puts the install back

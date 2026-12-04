@@ -33,8 +33,9 @@ namespace Kiln;
 /// own <see cref="OperationCanceledException"/> comes first.</para>
 /// <para><b>Where hops land.</b> Server-world hops run on the server world's tick before the mods' Pre handlers; client-world
 /// hops on the game's main thread at the client world's step, before its Pre subscribers. Each world has its own budget
-/// per mod and step (server: 64 hops and 2 ms per mod, 4 ms in all; client: 64 hops and 1 ms per mod, 2 ms in all); the
-/// rest waits for the next step and is never dropped. On a joined client a client-world hop is the mods' tick there
+/// per mod and step (server: 64 hops and 2 ms per mod, 4 ms in all; client: 64 hops and 1 ms per mod, 2 ms in all; a mod
+/// may set its own, with no upper limit: <see cref="KilnTasks.HopBudget"/>, since 0.2.0-dev.32.18); the rest waits for
+/// the next step and is never dropped. On a joined client a client-world hop is the mods' tick there
 /// (<c>Game.IsTickThread</c> is true, as in its <c>Context.Tick</c>); on a hosting client it is like a <c>Client.Tick</c>
 /// handler, and server-world tick-only APIs belong to a server-world hop.</para>
 /// <para><b>Menu hops</b> (since 0.2.0-dev.30). <c>ToTick(WorldKind.Menu)</c>, <c>OnTick(WorldKind.Menu, ...)</c> and

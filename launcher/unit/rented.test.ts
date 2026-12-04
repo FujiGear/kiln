@@ -5,7 +5,7 @@
 // a plan needs the "stopped in the host's panel" yes.
 import { expect, test } from "bun:test";
 import {
-  changeCounts, changePath, defaultPort, formOf, formProblems, kilnOffer, needsSecret, needsStopped, portAfter, specOf, trustOf,
+  changeCounts, changePath, defaultPort, formOf, formProblems, kilnOffer, needsSecret, needsStopped, portAfter, specOf, trustOf, unreachable,
   type LinkForm, type RentedPlan,
 } from "../src/pages/servers/rentedApi";
 
@@ -78,4 +78,15 @@ test("the Kiln offer: the newest server bundle, an update when the server has an
   expect(kilnOffer(b, null)).toEqual({ version: "0.2.0-dev.31.33", update: false });
   expect(kilnOffer(b, "0.2.0-dev.31.31")).toEqual({ version: "0.2.0-dev.31.33", update: true });
   expect(kilnOffer([{ version: "x", sides: ["client"] }], null)).toBeNull();
+});
+
+test("only a connection that failed reads as 'could not reach the server' (0.2.0-dev.32.18)", () => {
+  expect(unreachable({ code: "network", message: "connecting to 203.0.113.7:58000: connection timed out" })).toBe(true);
+  expect(unreachable({ code: "timeout", message: "FTP MLSD: timed out" })).toBe(true);
+  // what the server answered: a refused file, an earlier change still to put back, a bundle the launcher lacks, a key
+  // the record could not keep
+  for (const code of ["permission", "conflict", "not_found", "refused", "io", "internal", "auth_failed"])
+    expect(unreachable({ code, message: "x" })).toBe(false);
+  expect(unreachable(null)).toBe(false);
+  expect(unreachable(new Error("boom"))).toBe(false);
 });

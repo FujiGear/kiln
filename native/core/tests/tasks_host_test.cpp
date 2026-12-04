@@ -442,6 +442,84 @@ KILN_TASKS_TEST(tick_hops_budgets) {
     end_lease(s, 3, c);
 }
 
+// Since 0.2.0-dev.32.18 an owner may set its own tick-hop budget (host_hop_budget): any count and time, run whole when its
+// turn comes, outside the step budget; the other owners keep the defaults (64 hops / 2 ms, 4 ms a step). Fails on the code
+// before it: there was no host_hop_budget, and an owner past 64 hops or 2 ms always waited for the next step.
+KILN_TASKS_TEST(hop_budget_per_owner) {
+    HostPlatform p;
+    Env env;
+    Pool pool(config(), &p);
+    Service s(pool, env);
+    const Settled settled{pool};
+    s.host_bind(&hop_dispatch);
+    {
+        std::lock_guard lock(g_hops.mutex);
+        g_hops.seen.clear();
+        g_hops.platform = &p;
+        g_hops.cost_ns = 0;
+    }
+    check(s.host_hop_budget(0, KILN_WORLD_SERVER, 1, 1) == KILN_ERR_INVALID_ARGUMENT, "owner 0: refused");
+    check(s.host_hop_budget(1, 7, 1, 1) == KILN_ERR_INVALID_ARGUMENT, "not a hop world: refused");
+    check(s.host_hop_budget(1, KILN_WORLD_SERVER, 1, 0) == KILN_ERR_INVALID_ARGUMENT, "hops with no time: refused");
+    check(s.host_hop_budget(1, KILN_WORLD_SERVER, 0, 0) == KILN_OK, "clearing a budget never set: OK");
+    s.session_started(1);
+    const KilnLease a = suspended_lease(s, 1, "a"), b = suspended_lease(s, 2, "b");
+    // count: owner 1 takes 200 hops a step (any number: no ceiling), owner 2 keeps 64
+    check(s.host_hop_budget(1, KILN_WORLD_SERVER, 200, 10'000'000) == KILN_OK, "owner 1: 200 hops / 10 ms a step");
+    for (int i = 0; i < 250; ++i) s.host_tick_hop(a);
+    for (int i = 0; i < 70; ++i) s.host_tick_hop(b);
+    check(s.run_tick_hops() == 264 && hops_of(a) == 200 && hops_of(b) == 64, "owner 1 runs its 200, owner 2 still its 64");
+    check(s.run_tick_hops() == 56 && hops_of(a) == 250 && hops_of(b) == 70 && s.pending_tick_hops() == 0,
+          "the rest next step");
+    check(s.host_hop_budget(1, KILN_TASKS_WORLD_MENU, 0, 0) == KILN_OK &&
+              s.host_hop_budget(1, KILN_WORLD_CLIENT, 0, 0) == KILN_OK,
+          "a budget is per world: clearing the other lines leaves the server's (checked below)");
+    // time, 1.5 ms a hop. Owners 2 and 3 first: owner 2 runs two hops (its 2 ms), owner 3 one (the step's 4 ms is spent);
+    // owner 1 still runs its 10 ms whole (7 hops) after them: a spent step budget never skips an owner with its own
+    const auto clear_seen = [&](uint64_t cost_ns) {
+        std::lock_guard lock(g_hops.mutex);
+        g_hops.seen.clear();
+        g_hops.cost_ns = cost_ns;
+    };
+    const auto drain = [&] {  // runs what is left, then forgets it
+        clear_seen(0);
+        while (s.pending_tick_hops()) s.run_tick_hops();
+        clear_seen(0);
+    };
+    clear_seen(1500 * 1000);
+    const KilnLease c = suspended_lease(s, 3, "c");
+    for (const KilnLease l : {b, c, a})
+        for (int i = 0; i < 10; ++i) s.host_tick_hop(l);
+    check(s.run_tick_hops() == 10 && hops_of(b) == 2 && hops_of(c) == 1 && hops_of(a) == 7,
+          "defaults first: 2 + 1 in the step's 4 ms, then owner 1's 7 in its own 10 ms");
+    drain();  // the rotation empties: the next hops queue a new one, in their order
+    // owner 1 first: its 10.5 ms are not the step's, so owners 2 and 3 still share a whole 4 ms after it, as if it had
+    // not run (counted against the step, they would have had no turn)
+    clear_seen(1500 * 1000);
+    for (const KilnLease l : {a, b, c})
+        for (int i = 0; i < 10; ++i) s.host_tick_hop(l);
+    check(s.run_tick_hops() == 10 && hops_of(a) == 7 && hops_of(b) == 2 && hops_of(c) == 1,
+          "owner 1's 7 first, then 2 + 1: its time is not counted against the step");
+    drain();
+    // clearing restores the default
+    check(s.host_hop_budget(1, KILN_WORLD_SERVER, 0, 0) == KILN_OK, "owner 1: back to the default");
+    for (int i = 0; i < 100; ++i) s.host_tick_hop(a);
+    check(s.run_tick_hops() == 64 && hops_of(a) == 64, "cleared: 64 hops a step again");
+    drain();
+    // the seal ends an owner's budget with it (its hops still run, cancelled, at the default)
+    const KilnLease d = suspended_lease(s, 4, "d");
+    check(s.host_hop_budget(4, KILN_WORLD_SERVER, 200, 10'000'000) == KILN_OK, "owner 4: 200 hops");
+    for (int i = 0; i < 100; ++i) s.host_tick_hop(d);
+    uint32_t left = 0;
+    s.host_seal_owner(4, &left);
+    check(s.run_tick_hops() == 64 && hops_of(d) == 64, "sealed: owner 4's own budget is gone, 64 a step");
+    drain();
+    end_lease(s, 1, a);
+    end_lease(s, 2, b);
+    end_lease(s, 3, c);
+    end_lease(s, 4, d);
+}
+
 KILN_TASKS_TEST(tick_hops_cancelled_and_quiescence) {
     HostPlatform p;
     Env env;

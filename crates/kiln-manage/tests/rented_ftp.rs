@@ -1,15 +1,16 @@
 //! Kiln's FTP client against a small FTP server in this test (127.0.0.1, std sockets, a folder on disk), set up the
 //! way hosts that broke the launcher's Kiln install are (32.18, a G-Portal server): one passive port for every data
-//! connection, a filter that refuses some names (550 permission denied) and a limit on how many data connections may
-//! open in a second (the ones over it dropped, the transfer answered 425). No Docker: it runs on the Windows runner
-//! too. The client side is the launcher's own: `ops::open`, `kiln::plan_at` and `kiln::apply_at`.
+//! connection, a filter that refuses some names (550 permission denied), data connections the host refuses (dropped,
+//! the transfer answered 425) and a passive port that stops answering (the EPSV answer names a port nobody listens
+//! on). Every fault is counted, never timed, so the tests do not depend on the runner's speed. No Docker: it runs on
+//! the Windows runner too. The client side is the launcher's own: `ops::open`, `kiln::plan_at` and `kiln::apply_at`.
 use kiln_manage::rented::mirror::Layout;
+use kiln_manage::rented::path::RPath;
 use kiln_manage::rented::quirks::Quirks;
-use kiln_manage::rented::transport::Session;
+use kiln_manage::rented::transport::{Session, ATTEMPTS};
 use kiln_manage::rented::{kiln, ops, Auth, Protocol, RentedSpec, Secret};
 use kiln_manage::task::NoProgress;
 use kiln_manage::ErrorCode;
-use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -30,45 +31,64 @@ fn tmp(tag: &str) -> Tmp {
     Tmp(p)
 }
 
-/// What the server refuses or limits.
+/// What the server refuses.
 #[derive(Default, Clone)]
 struct Rules {
     /// STOR of a path for which this says yes: 550 permission denied (G-Portal's answer).
     refuse_stor: Option<fn(&str) -> bool>,
-    /// At most this many data connections in any `window`; the ones over it are dropped and answered 425.
-    limit: Option<(usize, Duration)>,
+    /// The first `n` STORs of a path for which this says yes: the data connection is dropped and the transfer answered
+    /// 425 (a host over its limit of data connections).
+    drop_stor: Option<(fn(&str) -> bool, u32)>,
+}
+
+/// Faults set while the server runs (shared by every control connection).
+#[derive(Default)]
+struct Faults {
+    /// The next this many EPSV answers name a passive port nobody listens on: the client's connection to it fails
+    /// (G-Portal's port 58000 stopped answering; on 127.0.0.1 a closed port refuses at once, which takes the client's
+    /// same path as a time-out: a data connection that never opened).
+    dead: u32,
+    /// Every EPSV answer does (passive ports blocked from the start).
+    dead_all: bool,
 }
 
 #[derive(Default)]
 struct Seen {
     stor: Vec<String>,
     refused: Vec<String>,
+    /// Transfers answered 425 ([`Rules::drop_stor`]).
     dropped: u32,
+    /// EPSV commands answered, and of those the ones that named the dead port.
+    epsv: u32,
+    dead: u32,
 }
 
 struct Server {
     port: u16,
     seen: Arc<Mutex<Seen>>,
+    faults: Arc<Mutex<Faults>>,
 }
 
 fn start(root: &Path, rules: Rules) -> Server {
     let ctrl = TcpListener::bind("127.0.0.1:0").unwrap();
     // one passive port for every data connection, as G-Portal's (58000)
     let data = Arc::new(TcpListener::bind("127.0.0.1:0").unwrap());
+    // a port that was free a moment ago, closed again: nothing listens there
+    let dead = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let port = ctrl.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let opened = Arc::new(Mutex::new(VecDeque::<Instant>::new()));
-    let (root, s2) = (root.to_path_buf(), seen.clone());
+    let faults = Arc::new(Mutex::new(Faults::default()));
+    let (root, s2, f2) = (root.to_path_buf(), seen.clone(), faults.clone());
     std::thread::spawn(move || {
         for c in ctrl.incoming() {
             let Ok(c) = c else { continue };
-            let (root, data, rules, seen, opened) = (root.clone(), data.clone(), rules.clone(), s2.clone(), opened.clone());
+            let (root, data, rules, seen, faults) = (root.clone(), data.clone(), rules.clone(), s2.clone(), f2.clone());
             std::thread::spawn(move || {
-                let _ = Conn::run(c, &root, &data, &rules, &seen, &opened);
+                let _ = Conn::run(c, &root, &data, dead, &rules, &seen, &faults);
             });
         }
     });
-    Server { port, seen }
+    Server { port, seen, faults }
 }
 
 /// One control connection.
@@ -76,9 +96,10 @@ struct Conn<'a> {
     w: TcpStream,
     root: &'a Path,
     data: &'a TcpListener,
+    dead: u16,
     rules: &'a Rules,
     seen: &'a Mutex<Seen>,
-    opened: &'a Mutex<VecDeque<Instant>>,
+    faults: &'a Mutex<Faults>,
     rest: u64,
     rnfr: Option<PathBuf>,
 }
@@ -89,9 +110,9 @@ fn mlsd_line(p: &Path, name: &str) -> String {
 }
 
 impl<'a> Conn<'a> {
-    fn run(c: TcpStream, root: &Path, data: &TcpListener, rules: &Rules, seen: &Mutex<Seen>, opened: &Mutex<VecDeque<Instant>>) -> std::io::Result<()> {
+    fn run(c: TcpStream, root: &Path, data: &TcpListener, dead: u16, rules: &Rules, seen: &Mutex<Seen>, faults: &Mutex<Faults>) -> std::io::Result<()> {
         let mut r = BufReader::new(c.try_clone()?);
-        let mut s = Conn { w: c, root, data, rules, seen, opened, rest: 0, rnfr: None };
+        let mut s = Conn { w: c, root, data, dead, rules, seen, faults, rest: 0, rnfr: None };
         s.say("220 test server")?;
         let mut line = String::new();
         loop {
@@ -133,23 +154,14 @@ impl<'a> Conn<'a> {
         Ok(sock)
     }
 
-    /// The data connection for a transfer, or None (refused: dropped, 425 said) when the host's limit is reached.
-    fn accept(&mut self) -> std::io::Result<Option<TcpStream>> {
+    /// The data connection for a transfer, or None when the host refuses it (`drop`: dropped, 425 said).
+    fn accept(&mut self, drop_it: bool) -> std::io::Result<Option<TcpStream>> {
         let sock = self.take()?;
-        if let Some((max, window)) = self.rules.limit {
-            let mut o = self.opened.lock().unwrap();
-            let now = Instant::now();
-            while o.front().is_some_and(|t| now.duration_since(*t) > window) {
-                o.pop_front();
-            }
-            if o.len() >= max {
-                drop(sock);
-                self.seen.lock().unwrap().dropped += 1;
-                drop(o);
-                self.say("425 Can't open data connection")?;
-                return Ok(None);
-            }
-            o.push_back(now);
+        if drop_it {
+            drop(sock);
+            self.seen.lock().unwrap().dropped += 1;
+            self.say("425 Can't open data connection")?;
+            return Ok(None);
         }
         self.say("150 ok")?;
         Ok(Some(sock))
@@ -164,7 +176,18 @@ impl<'a> Conn<'a> {
             "OPTS" | "TYPE" | "NOOP" => self.say("200 ok")?,
             "PWD" => self.say("257 \"/\" is the current directory")?,
             "EPSV" => {
-                let port = self.data.local_addr()?.port();
+                let dead = {
+                    let mut f = self.faults.lock().unwrap();
+                    let dead = f.dead_all || f.dead > 0;
+                    f.dead = f.dead.saturating_sub(1);
+                    dead
+                };
+                {
+                    let mut seen = self.seen.lock().unwrap();
+                    seen.epsv += 1;
+                    seen.dead += u32::from(dead);
+                }
+                let port = if dead { self.dead } else { self.data.local_addr()?.port() };
                 self.say(&format!("229 Entering Extended Passive Mode (|||{port}|)"))?
             }
             "CWD" => self.say(if p.is_dir() { "250 ok" } else { "550 no such folder" })?,
@@ -186,7 +209,7 @@ impl<'a> Conn<'a> {
                     drop(self.take()?);
                     return self.say("550 not found").map(|_| true);
                 }
-                let Some(mut d) = self.accept()? else { return Ok(true) };
+                let Some(mut d) = self.accept(false)? else { return Ok(true) };
                 for e in std::fs::read_dir(&p)? {
                     let e = e?;
                     let name = e.file_name().into_string().unwrap();
@@ -214,7 +237,8 @@ impl<'a> Conn<'a> {
                     self.seen.lock().unwrap().refused.push(arg.to_string());
                     return self.say("550 permission denied").map(|_| true);
                 }
-                let Some(mut d) = self.accept()? else { return Ok(true) };
+                let drop_it = self.rules.drop_stor.is_some_and(|(f, n)| f(arg) && self.seen.lock().unwrap().dropped < n);
+                let Some(mut d) = self.accept(drop_it)? else { return Ok(true) };
                 let mut buf = Vec::new();
                 d.read_to_end(&mut buf)?;
                 let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(cmd == "STOR" && self.rest == 0).open(&p)?;
@@ -232,7 +256,7 @@ impl<'a> Conn<'a> {
                     drop(self.take()?);
                     return self.say("550 not found").map(|_| true);
                 }
-                let Some(mut d) = self.accept()? else { return Ok(true) };
+                let Some(mut d) = self.accept(false)? else { return Ok(true) };
                 d.write_all(&std::fs::read(&p)?)?;
                 drop(d);
                 self.say("226 sent")?
@@ -388,21 +412,62 @@ fn a_name_the_host_refuses_everywhere_is_named_in_plain_words_and_the_server_is_
 }
 
 #[test]
-fn a_host_that_limits_data_connections_gets_every_file_with_a_gap_that_the_next_session_starts_from() {
-    // at most 6 data connections in any 400 ms (G-Portal let them time out on its one passive port; this one says 425)
-    let h = Host::new("limit", Rules { limit: Some((6, Duration::from_millis(400))), ..Default::default() });
-    let v1 = bundle(&h.dirs, &h.t.0, "a", 12);
+fn a_host_that_refuses_data_connections_gets_every_file_with_a_gap_that_the_next_session_starts_from() {
+    // the transfer of the staged receipt (the last upload) is refused twice: its data connection dropped, 425 answered
+    // (G-Portal let its data connections time out on its one passive port: see the next test). Counted, not timed.
+    let h = Host::new("limit", Rules { drop_stor: Some((|p: &str| p.contains("/.kiln-up-") && p.ends_with("/kiln/.install.json"), 2)), ..Default::default() });
+    let v1 = bundle(&h.dirs, &h.t.0, "a", 4);
     h.install(&v1).unwrap_or_else(|e| panic!("{e:?}"));
-    assert!(h.srv.seen.lock().unwrap().dropped >= 1, "the limit was reached");
-    for i in 0..12 {
+    assert_eq!(h.srv.seen.lock().unwrap().dropped, 2);
+    for i in 0..4 {
         assert!(h.game().join(format!("kiln/dotnet/shared/Microsoft.NETCore.App/10.0.14/System.Part{i:02}.dll")).is_file(), "{i}");
     }
+    assert!(h.game().join("kiln/.install.json").is_file());
     no_temp_names(&h);
     let q = Quirks::load(&h.layout);
-    assert!(q.pace_ms >= 500, "{q:?}");
+    assert_eq!(q.pace_ms, 1000, "500 ms after the first refusal, doubled at the second: {q:?}");
     assert!(!q.direct_upload);
     // the next session starts at half that gap
     let mut s = session(h.srv.port);
     q.apply(&mut s);
-    assert_eq!(s.pace(), q.start_pace());
+    assert_eq!(s.pace(), Duration::from_millis(500));
+}
+
+#[test]
+fn a_passive_port_that_stops_answering_widens_the_gap_and_the_transfer_goes_through_after_more_than_the_ordinary_tries() {
+    let h = Host::new("dial", Rules::default());
+    put(&h.game(), "kiln/keep.txt", b"x");
+    let local = h.t.0.join("a.bin");
+    std::fs::write(&local, b"0123456789").unwrap();
+    let mut s = session(h.srv.port);
+    s.upload(&local, &RPath::new("kiln/a.bin").unwrap()).unwrap();
+    assert!(s.data_worked(), "the passive port answered");
+    // then it stops answering for three data connections in a row (the client's connect fails: G-Portal's
+    // "connecting to <ip>:58000: connection timed out"), one more than the ordinary tries
+    h.srv.faults.lock().unwrap().dead = 3;
+    let t0 = Instant::now();
+    s.upload(&local, &RPath::new("kiln/b.bin").unwrap()).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(std::fs::read(h.game().join("kiln/b.bin")).unwrap(), b"0123456789");
+    assert_eq!(h.srv.seen.lock().unwrap().dead, 3);
+    assert_eq!(s.pace(), Duration::from_secs(2), "500 ms after the first failed connection, then 1 s, then 2 s");
+    // the client kept those gaps (a lower bound: a sleep is never shorter)
+    assert!(t0.elapsed() >= Duration::from_millis(500 + 1000 + 2000), "{:?}", t0.elapsed());
+}
+
+#[test]
+fn a_host_whose_passive_port_never_answers_fails_after_the_ordinary_tries_and_teaches_no_gap() {
+    let h = Host::new("blocked", Rules::default());
+    let v1 = bundle(&h.dirs, &h.t.0, "a", 2);
+    let p = kiln::plan_at(&h.dirs, "gp", h.layout.clone(), &mut session(h.srv.port), &v1, &mut NoProgress).unwrap();
+    // from the write's first data connection on, no passive connection opens (blocked ports: a setup problem, not a
+    // host that worked and then limited them)
+    h.srv.faults.lock().unwrap().dead_all = true;
+    h.srv.seen.lock().unwrap().epsv = 0;
+    let before = h.files();
+    let e = kiln::apply_at(&h.dirs, "gp", &spec(h.srv.port), h.layout.clone(), &mut session(h.srv.port), &p.id, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Network, "{e:?}");
+    assert_eq!(h.srv.seen.lock().unwrap().epsv, ATTEMPTS, "the ordinary tries, not the patient ones");
+    assert_eq!(h.files(), before);
+    // and no gap is kept: the next session is neither paced nor patient from the start
+    assert_eq!(Quirks::load(&h.layout).pace_ms, 0);
 }

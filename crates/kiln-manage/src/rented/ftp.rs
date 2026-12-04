@@ -162,6 +162,8 @@ pub struct Ftp {
     /// The gap kept between data connections (zero until the host let one fail), and when the last one opened.
     pace: Duration,
     last_data: Option<std::time::Instant>,
+    /// A data connection went through (opened, its command accepted) since the client connected, across reconnects.
+    data_ok: bool,
 }
 
 /// A refused write (STOR, APPE, MKD, RNTO answered 550 or 553) is Permission whatever the reply's text says: hosts
@@ -200,7 +202,7 @@ impl Ftp {
             _ => Some(super::tls::config(spec.pin_for(super::PinKind::TlsCert).map(|p| p.fingerprint.clone()), seen.clone())?),
         };
         let mut f = Ftp { spec: spec.clone(), secret: secret.clone(), ctrl: None, peer: None, base: "/".into(), feat: Feat::default(), tls, seen, epsv: true, list_a: None,
-            pace: Duration::ZERO, last_data: None };
+            pace: Duration::ZERO, last_data: None, data_ok: false };
         f.open()?;
         Ok(f)
     }
@@ -365,7 +367,9 @@ impl Ftp {
         if code != 125 && code != 150 {
             return Err(reply_error(cmd.split_whitespace().next().unwrap_or(cmd), code, &text));
         }
-        Ok(if self.tls.is_some() { Stream::Tls(self.handshake(sock)?) } else { Stream::Plain(sock) })
+        let data = if self.tls.is_some() { Stream::Tls(self.handshake(sock)?) } else { Stream::Plain(sock) };
+        self.data_ok = true;
+        Ok(data)
     }
 
     fn close_data(&mut self, data: Stream, wrote: bool, what: &str) -> Result<()> {
@@ -606,6 +610,10 @@ impl Transport for Ftp {
 
     fn set_pace(&mut self, pace: Duration) {
         self.pace = pace;
+    }
+
+    fn data_worked(&self) -> bool {
+        self.data_ok
     }
 }
 

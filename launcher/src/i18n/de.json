@@ -2682,7 +2682,8 @@
         "was": "Bisher vertraut: {fingerprint}",
         "trust": "Diesem Schlüssel vertrauen",
         "trusted": "Schlüssel vertraut",
-        "again": "Drück die Schaltfläche erneut, um damit zu verbinden."
+        "again": "Drück die Schaltfläche erneut, um damit zu verbinden.",
+        "failed": "Der Schlüssel wurde nicht gespeichert"
       },
       "plan": {
         "op": {
@@ -2719,6 +2720,8 @@
       },
       "failed": "Der Server ist nicht erreichbar",
       "writeFailed": "Die Änderung wurde nicht geschrieben",
+      "readFailed": "Die Dateien des Servers konnten nicht gelesen werden",
+      "planFailed": "Die Änderung konnte nicht geplant werden",
       "refresh": "Neu lesen",
       "edit": "Verbindung",
       "hostTitle": "Dein Hoster betreibt diesen Server",

@@ -253,6 +253,10 @@ uint32_t KILN_CALL h_menu_frame() {
         return 0;
     }
 }
+// An owner's own hop budget (since 0.2.0-dev.32.18): Kiln.Host's KilnTasks.HopBudget setter.
+KilnResult KILN_CALL h_hop_budget(KilnOwner owner, uint32_t world, uint32_t hops, uint64_t owner_ns) {
+    return with_service([&](tasks::Service& s) { return s.host_hop_budget(owner, world, hops, owner_ns); });
+}
 uint32_t KILN_CALL h_server_session() {
     const tasks::Service* service = g_service.load(std::memory_order_acquire);
     try {
@@ -389,7 +393,8 @@ const KilnTasksHostApi kHostTable = {{sizeof(KilnTasksHostApi), KILN_TASKS_HOST_
                                      &h_world_session,
                                      &h_tick_hop_in,
                                      &h_resume_after_step_world,
-                                     &h_menu_frame};
+                                     &h_menu_frame,
+                                     &h_hop_budget};
 
 // tasks.pool's source (caps.cpp reads it lock-free at every registry call): -1 no pool, 0 no worker, 1 available.
 int pool_state() {

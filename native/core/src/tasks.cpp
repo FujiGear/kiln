@@ -1397,7 +1397,13 @@ KilnResult Service::host_finish(KilnLease lease, uint32_t outcome) {
 
 uint32_t Service::host_is_cancelled(KilnLease lease) { return pool_.cancel_requested(lease) ? 1 : 0; }
 
-KilnResult Service::host_seal_owner(KilnOwner owner, uint32_t* outstanding) { return drain_owner(owner, 0, outstanding); }
+KilnResult Service::host_seal_owner(KilnOwner owner, uint32_t* outstanding) {
+    {
+        std::lock_guard lock(lease_mutex_);  // its own hop budgets end with it (since 0.2.0-dev.32.18)
+        for (auto& budgets : budgets_) budgets.erase(owner);
+    }
+    return drain_owner(owner, 0, outstanding);
+}
 
 // ---- tick hops ----
 
@@ -1451,6 +1457,17 @@ KilnResult Service::push_hop(KilnLease lease, uint32_t world, uint32_t session, 
     return KILN_OK;
 }
 
+KilnResult Service::host_hop_budget(KilnOwner owner, uint32_t world, uint32_t hops, uint64_t owner_ns) {
+    if (!owner || !hop_world(world) || (hops && !owner_ns)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(lease_mutex_);
+    auto& budgets = budgets_[hop_line(world)];
+    if (!hops)
+        budgets.erase(owner);
+    else
+        budgets[owner] = HopBudget{hops, owner_ns};
+    return KILN_OK;
+}
+
 std::size_t Service::pending_tick_hops(uint32_t world) const {
     if (!hop_world(world)) return 0;
     std::lock_guard lock(lease_mutex_);
@@ -1475,15 +1492,19 @@ std::size_t Service::run_tick_hops(uint32_t world) {
         std::lock_guard lock(lease_mutex_);
         owners = hops_[w].owners.size();
     }
-    // one turn per owner a step, starting where the last step stopped; each turn FIFO, bounded, checked between hops
+    // one turn per owner a step, starting where the last step stopped; each turn FIFO, bounded, checked between hops.
+    // Since 0.2.0-dev.32.18 an owner with its own budget (host_hop_budget) runs it whole, outside the step budget: its
+    // turns' time (own_ns) is left out of the step's, and a spent step budget never skips its turn. An owner on the
+    // default that finds the step budget spent gets no turn; the first such goes first next step (as before, when the
+    // round stopped at it).
     bool owner_stop = false, step_stop = false;
-    uint64_t served = 0, cancelled_ran = 0;
+    uint64_t served = 0, cancelled_ran = 0, own_ns = 0;
+    bool waiting = false;
+    KilnOwner first_waiting = 0;
     for (std::size_t turn = 0; turn < owners; ++turn) {
-        if (pool_.now_ns() - step_start >= step_ns) {
-            step_stop = true;  // counted below only if hops were left behind
-            break;
-        }
         KilnOwner owner = 0;
+        HopBudget budget{kHopsPerOwner, owner_ns};
+        bool own = false;
         {
             std::lock_guard lock(lease_mutex_);
             HopQueue& q = hops_[w];
@@ -1491,14 +1512,24 @@ std::size_t Service::run_tick_hops(uint32_t world) {
             q.turn %= q.owners.size();
             owner = q.owners[q.turn].first;
             q.turn = (q.turn + 1) % q.owners.size();
+            if (const auto it = budgets_[w].find(owner); it != budgets_[w].end()) {
+                budget = it->second;
+                own = true;
+            }
+        }
+        if (!own && pool_.now_ns() - step_start - own_ns >= step_ns) {
+            if (!waiting) first_waiting = owner;
+            waiting = true;
+            step_stop = true;  // counted below only if hops were left behind
+            continue;
         }
         const uint64_t owner_start = pool_.now_ns();
         std::size_t n = 0;
         bool emptied = false, step_over = false;
-        for (; n < kHopsPerOwner; ++n) {
+        for (; n < budget.hops; ++n) {
             const uint64_t now = pool_.now_ns();
-            step_over = now - step_start >= step_ns;
-            if (step_over || now - owner_start >= owner_ns) break;
+            step_over = !own && now - step_start - own_ns >= step_ns;
+            if (step_over || now - owner_start >= budget.owner_ns) break;
             Hop hop{};
             {
                 std::lock_guard lock(lease_mutex_);
@@ -1516,6 +1547,7 @@ std::size_t Service::run_tick_hops(uint32_t world) {
             if (cancelled) ++cancelled_ran;
             ++ran;
         }
+        if (own) own_ns += pool_.now_ns() - owner_start;
         if (n > 0) ++served;
         if (!emptied) {
             // A budget (its 64 hops, its owner budget, or the step's) ended this owner's turn: a stop is
@@ -1530,7 +1562,7 @@ std::size_t Service::run_tick_hops(uint32_t world) {
     {
         std::lock_guard lock(lease_mutex_);  // owners without pending hops leave the rotation
         HopQueue& q = hops_[w];
-        const KilnOwner next = q.owners.empty() ? 0 : q.owners[q.turn % q.owners.size()].first;
+        const KilnOwner next = waiting ? first_waiting : q.owners.empty() ? 0 : q.owners[q.turn % q.owners.size()].first;
         q.owners.erase(std::remove_if(q.owners.begin(), q.owners.end(), [](const auto& e) { return e.second.empty(); }),
                        q.owners.end());
         q.turn = 0;
