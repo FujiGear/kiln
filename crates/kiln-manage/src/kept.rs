@@ -625,6 +625,18 @@ fn mod_of<'a>(st: &'a mut KeptState, kind: ModKind, id: &str) -> &'a mut KeptMod
     st.mods.last_mut().expect("pushed")
 }
 
+/// Automatic deletion needs proof that the kept index is readable, not an empty best-effort view.
+pub(crate) fn hold_for_removal(dirs: &DataDirs) -> Result<crate::util::LockedFile> {
+    let held = lock(dirs)?;
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &state_path(dirs))?;
+    let state = load(dirs).ok_or_else(|| Error::new(ErrorCode::Refused,
+        "Earlier versions stay: the roll-back index could not be read."))?;
+    if !state.pending.is_empty() {
+        return Err(Error::new(ErrorCode::Refused, "Earlier versions stay: a roll-back transaction is unfinished."));
+    }
+    Ok(held)
+}
+
 /// The kept versions of every mod, read only (`library::list`): by `<kind>/<id>/<hash>`.
 pub(crate) fn info(dirs: &DataDirs) -> std::collections::HashMap<String, KeptInfo> {
     let mut out = std::collections::HashMap::new();

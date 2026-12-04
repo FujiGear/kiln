@@ -3793,7 +3793,7 @@
     },
     "rows": {
       "removeReplaced": "更新替换模组时，从模组库中移除旧版本。",
-      "removeReplacedMore": "仅当没有配置方案使用该版本时才移除。为回退保留的版本会一直保留，直到有更新的版本取代它。关闭后，旧版本会一直保留，直到你点击“清理”。",
+      "removeReplacedMore": "仅当没有任何配置使用该版本，且它未被保留用于回退时才会删除。更早的回退副本不会自动删除。之后可用清理功能删除未使用的版本。",
       "languageLauncher": "设置启动器的界面语言，立即生效。",
       "languageGame": "用于游戏内 Kiln 的菜单和提示。",
       "fire": "在「开始游戏」按钮上显示火焰动画。关闭后使用普通按钮。",
@@ -4648,7 +4648,7 @@
     "drop": {
       "undoKept": "已撤销，之后的更改已保留",
       "undoKeptDetail.other": "添加后有 {count} 个模组发生更改。",
-      "oldRemoved.other": "已从模组库中移除 {count} 个旧版本。",
+      "oldRemoved.other": "已从模组库中移除 {count} 个旧版本。 撤销无法恢复它们。",
       "undoGone.other": "{count} 个模组保持为更新后的版本：其旧版本已不在模组库中。",
       "undone": "已撤销",
       "noGame": "尚未找到游戏",

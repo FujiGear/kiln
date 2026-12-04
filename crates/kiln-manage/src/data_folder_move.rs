@@ -2498,7 +2498,7 @@ pub fn remove_old_copy(env: &DataEnv, progress: &mut dyn Progress) -> Result<Cle
         remove_empty_dirs(&p, &to_root.join(&e.name), &mut c.kept);
         report_unrecorded(&p, &recorded, &mut c.kept);
     }
-    for name in ["quick.lock", df::LOCK, MARKER, MOVE_MARKER] {
+    for name in ["quick.lock", "library-usage.lock", df::LOCK, MARKER, MOVE_MARKER] {
         let p = from.join(name);
         if file(&p) {
             remove(&p, &mut c);

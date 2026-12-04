@@ -2854,6 +2854,60 @@ impl Unused {
         Unused { usage: Usage::read(dirs), kept: crate::kept::info(dirs) }
     }
 
+    /// The automatic path must not mistake an unreadable reference source for an empty one. Clean up's
+    /// longstanding best-effort listing stays unchanged; both paths use exactly the same `unused` predicate.
+    fn checked(dirs: &DataDirs) -> Result<Unused> {
+        fn entries(root: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
+            crate::engine_mods::refuse_symlink_path(root, dir)?;
+            match std::fs::read_dir(dir) {
+                Ok(rd) => rd.map(|e| e.map(|e| e.path()).map_err(Error::from)).collect(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+                Err(e) => Err(e.into()),
+            }
+        }
+        fn read<T: serde::de::DeserializeOwned>(root: &Path, path: &Path) -> Result<Option<T>> {
+            crate::engine_mods::refuse_symlink_path(root, path)?;
+            crate::util::read_json(path)
+        }
+        let mut usage = Usage { profiles: Vec::new(), games: Vec::new() };
+        for p in entries(&dirs.root, &dirs.profiles())? {
+            for (rel, suffix) in [("meta.json", ""), ("pack/undo/meta.json", " (undo)"), ("pack/undo.new/meta.json", " (pending undo)")] {
+                if let Some(p) = read::<crate::profile::Profile>(&dirs.root, &p.join(rel))? {
+                    usage.profiles.push((format!("{}{suffix}", p.id), p.mods));
+                }
+            }
+        }
+        for p in entries(&dirs.root, &dirs.root.join("snapshots/before-beta/profiles"))? {
+            if let Some(p) = read::<crate::profile::Profile>(&dirs.root, &p.join("meta.json"))? {
+                usage.profiles.push((format!("{} (before beta)", p.id), p.mods));
+            }
+        }
+        // Validate install and local-server records too: game::known and game_folders deliberately skip bad records.
+        for p in entries(&dirs.root, &dirs.installs())?.into_iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
+            if p.file_name().is_some_and(|n| n.to_string_lossy().ends_with(".active.json")) {
+                read::<crate::profile::Activation>(&dirs.root, &p)?;
+            } else {
+                read::<crate::game::InstallRecord>(&dirs.root, &p)?;
+            }
+        }
+        #[derive(Deserialize)]
+        struct ServerFolder { dir: Option<PathBuf>, prefix: Option<PathBuf> }
+        for p in entries(&dirs.root, &dirs.root.join("servers"))?.into_iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
+            if let Some(s) = read::<ServerFolder>(&dirs.root, &p)? { let _ = (s.dir, s.prefix); }
+        }
+        let now = crate::util::now_unix();
+        for install in game_folders(dirs)? {
+            let server = install.kind == crate::game::GameKind::Server;
+            for (once, rel) in [(false, crate::paths::game::PROFILE), (true, crate::paths::game::PROFILE_ONCE)] {
+                if once && !crate::playonce::reads_once_profile(&install.path, server, now) { continue; }
+                if let Some(file) = read::<crate::profile::ProfileFile>(&install.path, &install.path.join(rel))? {
+                    usage.games.push(ActiveFile::of(&install, once, &file));
+                }
+            }
+        }
+        Ok(Unused { usage, kept: crate::kept::info(dirs) })
+    }
+
     fn unused(&self, dirs: &DataDirs, r: &LibraryRef) -> bool {
         !self.kept.contains_key(&crate::kept::info_key(r.kind, &r.id, &r.hash)) && self.usage.users(dirs, r).is_empty()
     }
@@ -2869,7 +2923,29 @@ pub(crate) fn remove_unused_of(
     refs: &[LibraryRef],
     find: &mut dyn FnMut(&Path, &str) -> Result<Option<crate::proc::ProcessInfo>>,
 ) -> RemoveReport {
-    let rule = Unused::read(dirs);
+    // quick::add already holds quick.lock (profile activation, other adds and roll backs wait). Profile saves,
+    // including modpack/Crucible saves, use this mutex, so none can pin a version between the read and removal.
+    // Same order as a kept transaction that saves a profile: kept -> profile mutex -> references lock.
+    let held: Result<_> = (|| {
+        let kept = crate::kept::hold_for_removal(dirs)?;
+        let profiles = crate::profile::one_at_a_time();
+        let references = crate::profile::references_lock(dirs)?;
+        Ok((kept, profiles, references))
+    })();
+    let _held = match held {
+        Ok(held) => held,
+        Err(error) => return RemoveReport {
+            failed: refs.iter().map(|r| RemoveFailure { entry: r.clone(), error: error.clone() }).collect(),
+            ..Default::default()
+        },
+    };
+    let rule = match Unused::checked(dirs) {
+        Ok(rule) => rule,
+        Err(error) => return RemoveReport {
+            failed: refs.iter().map(|r| RemoveFailure { entry: r.clone(), error: error.clone() }).collect(),
+            ..Default::default()
+        },
+    };
     let refs: Vec<&LibraryRef> = refs.iter().filter(|r| checked_entry(dirs, r).is_ok_and(|f| f.is_dir()) && rule.unused(dirs, r)).collect();
     let mut report = RemoveReport::default();
     if refs.is_empty() {
@@ -2885,7 +2961,32 @@ pub(crate) fn remove_unused_of(
     for r in refs {
         let done = guard.refuse_while_running(dirs, r)
             .and_then(|()| Guard::folder(dirs, r))
-            .and_then(|folder| guard.remove_checked(dirs, r, &folder, &Force::No));
+            .and_then(|folder| {
+                // Clean up is explicit; an automatic update must not discard edits/settings made in the Library.
+                crate::quick::validate_import_path(&folder)?;
+                let rec = record(dirs, r)?;
+                // kdh1 ignores dot entries; a plugin's SHA covers only its DLL. Neither proves that
+                // newly written settings/data beside the code are disposable. Imports copy no dot entries
+                // and a plugin import copies only that DLL, so preserve any such additions automatically.
+                let plugin = rec.file.as_ref().filter(|_| r.kind == ModKind::Plugin).map(|f| folder.join(f));
+                let mut pending = vec![folder.clone()];
+                while let Some(dir) = pending.pop() {
+                    for entry in std::fs::read_dir(&dir)? {
+                        let entry = entry?;
+                        if entry.file_name().as_encoded_bytes().first() == Some(&b'.')
+                            || plugin.as_ref().is_some_and(|file| entry.path() != *file)
+                        {
+                            return Err(Error::new(ErrorCode::Refused,
+                                "Extra files were added to this Library copy. It stays in your Library."));
+                        }
+                        if entry.file_type()?.is_dir() { pending.push(entry.path()); }
+                    }
+                }
+                if recorded_hash(&folder, &rec)? != r.hash {
+                    return Err(changed_error(r, &folder));
+                }
+                guard.remove_checked_inner(dirs, r, &folder, &Force::No, false)
+            });
         match done {
             Ok(_) => report.removed.push(r.clone()),
             Err(error) => report.failed.push(RemoveFailure { entry: r.clone(), error }),
@@ -3028,6 +3129,10 @@ impl Guard {
     /// goes next, and the moved folder last: a folder that cannot be deleted all the way is never an entry without its
     /// record. -> the moved folder when part of it is left (`*.removing-*`, removed by [`migrate_identities`]).
     fn remove_checked(&self, dirs: &DataDirs, r: &LibraryRef, folder: &Path, force: &Force) -> Result<Option<PathBuf>> {
+        self.remove_checked_inner(dirs, r, folder, force, true)
+    }
+
+    fn remove_checked_inner(&self, dirs: &DataDirs, r: &LibraryRef, folder: &Path, force: &Force, forget: bool) -> Result<Option<PathBuf>> {
         let used = self.usage.users(dirs, r);
         let past = match force {
             Force::No => used.is_empty(),
@@ -3045,7 +3150,8 @@ impl Guard {
         }
         let _ = std::fs::remove_file(taken_over_path(folder));
         // no longer kept for a roll back: its settings copy goes too
-        crate::kept::forget(dirs, r);
+        // Automatic removal already holds the kept lock and only removes non-kept entries. Do not re-lock it.
+        if forget { crate::kept::forget(dirs, r); }
         let rest = std::fs::remove_dir_all(&aside).err().map(|_| aside);
         if let Some(parent) = folder.parent() {
             let _ = std::fs::remove_dir(parent);

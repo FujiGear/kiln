@@ -179,7 +179,7 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   them). A folder with `.kiln-data-move.json` (`{format, id}`) is a move in progress: never an ordinary "use this one"
   or move target; only Choose folder after a broken pointer can recover a matching committed move, as above.
 - **Picked folder** (`data_folder::target_rule`): missing or empty (nothing, or only the pointer, the journal and file
-  record, `quick.lock`, `data-folder.lock`, the save backups' lock folder `save-locks/`, and in the default root the
+  record, `quick.lock`, `library-usage.lock`, `data-folder.lock`, the save backups' lock folder `save-locks/`, and in the default root the
   entry holding Kiln's state or settings folder):
   it becomes the data folder; a Kiln data folder: used as it is (no merge); anything else, and a volume root or mount
   point, gets the subfolder `Kiln` (Windows) or `kiln`, which must itself be missing, empty or a Kiln data folder. The
@@ -190,7 +190,7 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   folder, inside a game or server folder or Kiln's state or settings folder, a link, a file, a network path, not
   writable, too small, a path the game reads longer than 259 characters (Windows), a link or special file inside the data
   folder, a target that already holds an entry of a name the move would make there.
-- **Lock files** at the top of a data folder are `quick.lock` and `data-folder.lock`, by their names; inside `nexus/`
+- **Lock files** at the top of a data folder are `quick.lock`, `library-usage.lock` and `data-folder.lock`, by their names; inside `nexus/`
   every `*.lock`. Any other `*.lock` at the top is an entry the launcher does not know. (0.2.0-dev.32.8) The save
   backups' lock folder `save-locks/` (`data_folder::SAVE_LOCKS`, `is_lock_folder`: `saves` takes
   `save-locks/<sha256 of the game's id>`, an empty file per game, for every backup, restore and deletion of a backup)
@@ -1278,15 +1278,23 @@ Deactivate: move `profile.json` to `kiln/backups/profile-<ts>.json`, clear `[pro
 7. `missing`: what the added Kiln mods (non-optional `dependencies`, not `kiln`) and native mods (`requires`) need and
    the profile lacks (enabled, any version).
 8. (0.2.0-dev.32.17) With `removeReplacedVersions` on in `settings.json` (`kiln_manage::replaced`), after step 6: the
-   versions the add replaced (an entry of the same id in another version or build), and the kept versions step 6 pushed
-   out of the ones `keepVersions` keeps, are removed from the Library when Clean up's rule (`library_unused`) allows it
-   (no profile, saved pre-beta profile or known game's profile file lists the version, and no roll back keeps it), the
-   way Clean up removes them (`library_remove_many`'s checks). `removedFromLibrary: AddedMod[]` lists what went;
+   versions the add directly replaced (an entry of the same id in another version or build) are removed from the
+   Library when Clean up's rule (`library_unused`) allows it. Older roll-back copies pushed past `keepVersions` stay
+   for manual Clean up. Nothing may reference the version: no profile, saved pre-beta profile or known game's
+   profile file, and no roll back keeps it. Removal uses Clean up's checks (`library_remove_many`). `removedFromLibrary: AddedMod[]` lists what went;
    `notRemoved: {entry: AddedMod, reason}[]` what could not (a game or a server that may read it running, a file in
    use), each also one sentence in `notices`; the add never fails for it. While the game runs (`running`), nothing is
    removed: each version left that no roll back keeps is in `notRemoved` ("The game is running."). The launcher logs both
    lists to `launcher.log`. Off (the default), both lists are empty. The same holds for `library_add_to_profile`,
    `found_add` into the active profile and `nexus_download` / `nexus_link_install` (their `add`).
+   Automatic removal reads reference files strictly (including staged `pack/undo.new`, registered local server
+   profile files and the kept index); an unreadable source, edited Library payload, hidden file or extra plugin file
+   holds removal with a notice (the identity hashes do not cover those extra files).
+   Lock order: quick.lock (the add), kiln-kept.lock, profile mutation mutex, library-usage.lock. Profile create/save/delete
+   share the last two; save rejects newly introduced missing Library entries while the setting is on. The automatic
+   path skips kept-index forgetting because it holds that lock and only deletes entries that are not kept.
+   Clean up's best-effort listing and explicit removal behavior are unchanged. "Use <version>", roll back/Undo,
+   DLL replacement, modpack installs and non-active-profile found-add bypass this automatic hook.
 Undo is `profile_revert(profileId, changes)`: each changed entry goes back (removed when it was new), newest first; an
 entry changed since is left alone, and so is one whose version before is no longer in the Library (0.2.0-dev.32.17:
 removed by step 8 or by Clean up; the profile never names a version the Library lacks); then `profile.json` is written

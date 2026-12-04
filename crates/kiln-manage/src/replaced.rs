@@ -7,9 +7,9 @@
 //! Mods install or update, a found mod added to the active profile, a Library-only drop put into a profile). Not "Use
 //! <version>" in a mod's menu (the player picks among the versions the Library holds), a roll back or an Undo.
 //!
-//! What: per mod the update changed, the version it replaced, and the earlier versions the update pushed out of the
-//! ones kept for a roll back ([`crate::kept`]: a mod keeps at most `keepVersions`; those are versions an earlier update
-//! replaced). Each goes by Clean up's rule ([`crate::library::unused`]), read after the profile was saved and written
+//! What: per mod the update changed, only the version it replaced. Earlier roll-back copies are never swept, even
+//! when this update pushes them past `keepVersions`; manual Clean up can remove those ordinary versions later.
+//! Each goes by Clean up's rule ([`crate::library::unused`]), read after the profile was saved and written
 //! into the game: no profile (any of them, a saved pre-beta one too) and no game's profile file lists it, and no roll
 //! back keeps it. A version `keepVersions` still keeps stays (`keepVersions` means what it did). The removal is Clean
 //! up's ([`crate::library::remove_unused_of`]): never while a game, or a server that may read the version, runs.
@@ -19,7 +19,6 @@
 //! until the next Play), nothing is removed and the sentence says so.
 
 use crate::library::LibraryRef;
-use crate::manifest::ModKind;
 use crate::paths::DataDirs;
 use crate::quick::{AddedMod, ProfileChange};
 use serde::{Deserialize, Serialize};
@@ -58,14 +57,11 @@ pub struct Outcome {
     pub notices: Vec<String>,
 }
 
-/// The versions an update leaves, taken before the change is prepared ([`crate::kept::prepare`] may push earlier kept
-/// versions out), finished once the profile is saved and written into the game.
+/// The versions this update directly replaces, finished once its profile is saved and written into the game.
 #[derive(Debug, Clone)]
 pub(crate) struct Watch {
     /// Each change's version before, with its name (read while it is surely in the Library).
     left: Vec<AddedMod>,
-    /// The kept versions of the changed mods before the change.
-    kept_before: Vec<AddedMod>,
 }
 
 fn of(r: &AddedMod) -> LibraryRef {
@@ -87,7 +83,7 @@ fn same(a: &AddedMod, b: &AddedMod) -> bool {
 
 impl Watch {
     /// Before the change is prepared: the versions `changes` replace (an entry of the same mod in another version or
-    /// build; a mod new to the profile or switched on replaces none) and the changed mods' kept versions now. None
+    /// build; a mod new to the profile or switched on replaces none). None
     /// while the setting is off or nothing is replaced.
     pub(crate) fn start(dirs: &DataDirs, changes: &[ProfileChange]) -> Option<Watch> {
         if !enabled(dirs) {
@@ -104,29 +100,11 @@ impl Watch {
         if left.is_empty() {
             return None;
         }
-        let kept_before = Self::kept_of(dirs, &left);
-        Some(Watch { left, kept_before })
-    }
-
-    /// The kept versions of the mods of `left`.
-    fn kept_of(dirs: &DataDirs, left: &[AddedMod]) -> Vec<AddedMod> {
-        let mut mods: Vec<(ModKind, &str)> = left.iter().map(|m| (m.kind, m.id.as_str())).collect();
-        mods.sort();
-        mods.dedup();
-        let mut out = Vec::new();
-        for (kind, id) in mods {
-            for v in crate::kept::kept_versions(dirs, kind, id) {
-                let m = named(dirs, LibraryRef { kind, id: id.to_string(), version: v.version, hash: v.hash });
-                if !out.iter().any(|x| same(x, &m)) {
-                    out.push(m);
-                }
-            }
-        }
-        out
+        Some(Watch { left })
     }
 
     /// After the profile was saved (and, with the game closed, written into the game): removes what Clean up's rule
-    /// allows of the versions left and of the kept versions the change pushed out. `running`: the game runs, so its
+    /// allows of the versions directly replaced. `running`: the game runs, so its
     /// profile file still names the versions left: nothing is removed, and each one no roll back keeps gets a sentence.
     pub(crate) fn finish(self, dirs: &DataDirs, running: bool) -> Outcome {
         let mut finder = crate::proc::Finder::default();
@@ -140,16 +118,10 @@ impl Watch {
         running: bool,
         find: &mut dyn FnMut(&Path, &str) -> crate::Result<Option<crate::proc::ProcessInfo>>,
     ) -> Outcome {
-        let kept_now = Self::kept_of(dirs, &self.left);
-        let mut candidates = self.left;
-        for k in self.kept_before {
-            if !kept_now.iter().any(|x| same(x, &k)) && !candidates.iter().any(|x| same(x, &k)) {
-                candidates.push(k);
-            }
-        }
+        let candidates = self.left;
         let mut out = Outcome::default();
         if running {
-            for m in candidates.into_iter().filter(|m| !kept_now.iter().any(|k| same(k, m))) {
+            for m in candidates.into_iter().filter(|m| !crate::kept::is_kept(dirs, &of(m))) {
                 out.notices.push(format!("{} {} stays in your Library for now: the game is running. Clean up ({WHERE}) removes it once nothing uses it.",
                     m.name, m.version));
                 out.not_removed.push(NotRemoved { entry: m, reason: "The game is running.".into() });
@@ -176,6 +148,7 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manifest::ModKind;
     use crate::game::{GameInstall, GameKind, PathMode, Platform};
     use crate::profile::ProfileMod;
     use crate::task::NoProgress;
@@ -249,6 +222,77 @@ mod tests {
         let out = w.finish_with(&dirs, false, &mut |_, _| Ok(None));
         assert_eq!(out.removed.iter().map(|m| m.version.as_str()).collect::<Vec<_>>(), ["1.0.0"]);
         assert!(out.not_removed.is_empty() && out.notices.is_empty());
+    }
+
+    #[test]
+    fn a_profile_save_during_removal_waits_and_cannot_restore_a_missing_reference() {
+        let t = std::env::temp_dir().join(format!("km-replaced-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(&t).unwrap();
+        let t = Tmp(t.canonicalize().unwrap());
+        let dirs = DataDirs::at(t.0.join("data"));
+        let game = t.0.join("game");
+        put(&game, "enshrouded.exe", b"MZ");
+        std::fs::create_dir_all(game.join("kiln")).unwrap();
+        let g = GameInstall {
+            id: "g-race".into(), kind: GameKind::Client, path: game, exe: "enshrouded.exe".into(), app_id: crate::CLIENT_APP_ID,
+            library: None, platform: Platform::Proton, prefix: None, build_id: None, exe_sha256: None, steam_flavor: None,
+            path_mode: PathMode::Copy, source: "manual".into(),
+        };
+        crate::game::write_record(&dirs, &g, None).unwrap();
+        put(&dirs.root, "settings.json", br#"{ "keepVersions": 0 }"#);
+        let first = crate::quick::add_with(&dirs, &g, &[stacks(&t.0, "1.0.0")], false, &mut NoProgress).unwrap();
+        let mut stale = crate::profile::create(&dirs, "Delayed save", None).unwrap();
+        stale.mods = crate::profile::get(&dirs, first.profile_id.as_deref().unwrap()).unwrap().mods;
+        let up = crate::quick::add_with(&dirs, &g, &[stacks(&t.0, "1.1.0")], false, &mut NoProgress).unwrap();
+        put(&dirs.root, "settings.json", br#"{ "removeReplacedVersions": true, "keepVersions": 0 }"#);
+        let watch = Watch::start(&dirs, &up.changes).unwrap();
+        std::thread::scope(|scope| {
+            let (go, start) = std::sync::mpsc::channel();
+            let (done, result) = std::sync::mpsc::channel();
+            let dirs_ref = &dirs;
+            let save = scope.spawn(move || {
+                start.recv().unwrap();
+                done.send(crate::profile::save(dirs_ref, &stale)).unwrap();
+            });
+            let mut go = Some(go);
+            let out = watch.finish_with(&dirs, false, &mut |_, _| {
+                if let Some(go) = go.take() {
+                    go.send(()).unwrap();
+                    assert!(matches!(result.recv_timeout(std::time::Duration::from_millis(100)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout)), "save passed a deletion's reference lock");
+                }
+                Ok(None)
+            });
+            assert_eq!(out.removed.len(), 1);
+            assert_eq!(result.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap_err().code, crate::ErrorCode::Conflict);
+            save.join().unwrap();
+        });
+    }
+
+    #[test]
+    fn a_plugins_unhashed_extra_files_stay_in_the_library() {
+        let t = std::env::temp_dir().join(format!("km-replaced-plugin-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(&t).unwrap();
+        let t = Tmp(t);
+        let dirs = DataDirs::at(t.0.join("data"));
+        let prepared = t.0.join("prepared");
+        put(&prepared, "P.dll", b"plugin fixture");
+        let hash = crate::hash::sha256_file(&prepared.join("P.dll")).unwrap().0;
+        let r = LibraryRef { kind: ModKind::Plugin, id: "plugin-fixture".into(), version: "1.0.0".into(), hash: hash.clone() };
+        let record = serde_json::from_value(serde_json::json!({
+            "format": 1, "kind": "plugin", "id": r.id, "version": r.version, "hash": hash,
+            "imported": crate::util::now_rfc3339(), "size": 14, "file": "P.dll"
+        })).unwrap();
+        crate::library::commit_folder(&dirs, &prepared, record, &mut Default::default()).unwrap();
+        let file = crate::library::path_of(&dirs, &r).unwrap();
+        let settings = file.parent().unwrap().join("personal-settings.json");
+        std::fs::write(&settings, b"player settings").unwrap();
+        let report = crate::library::remove_unused_of(&dirs, &[r], &mut |_, _| Ok(None));
+        assert!(report.removed.is_empty(), "{report:?}");
+        assert!(file.is_file() && settings.is_file());
+        assert_eq!(report.failed.len(), 1);
     }
 
     #[test]

@@ -67,8 +67,8 @@ test("a change that switched another mod off is no add of its own", () => {
 // and Undo knows which updates stay updated (their old version is gone).
 test("the toast names the old versions an add removed from the Library, and Undo the updates that stay", () => {
   const r = { ...add([owl13, pm(owl12)], [lamp2, pm(lamp1)], [fog, null]), removedFromLibrary: [owl12] };
-  expect(removedLine(r)).toBe("Removed the old version from your Library.");
-  expect(removedLine({ removedFromLibrary: [owl12, lamp1] })).toBe("Removed 2 old versions from your Library.");
+  expect(removedLine(r)).toBe("Removed the old version from your Library. Undo cannot restore it.");
+  expect(removedLine({ removedFromLibrary: [owl12, lamp1] })).toBe("Removed 2 old versions from your Library. Undo cannot restore them.");
   expect(removedLine({})).toBe("");
   expect(removedLine({ removedFromLibrary: [] })).toBe("");
   expect(goneBefore(r).map((c) => c.after.id)).toEqual(["night-owl"]);

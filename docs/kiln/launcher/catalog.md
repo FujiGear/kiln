@@ -267,12 +267,19 @@ ShroudForge, SET, Greeneye, Flame, XHL and the other loaders' mods.
   install or update from Nexus Mods, a mod found in the game folder added to the loaded profile, a Library-only drop put
   into a profile), the version it replaced leaves your Library once nothing uses it, by the same rule as **Clean up**:
   no profile (any of them, not just the loaded one) and no game's profile file lists it, and it is not kept for a roll
-  back. **Earlier versions to keep** means what it did: the version an update keeps for a roll back stays, and goes
-  when a later update pushes it out of the kept ones. "Use <version>", a roll back and an Undo remove nothing. While the
+  back. **Earlier versions to keep** means what it did: roll-back copies stay. Even when a later update pushes a
+  copy past that count, it stays as an ordinary Library version for manual **Clean up**. Only the version this update
+  directly replaced is considered. "Use <version>", a roll back, Undo, Replace DLL, modpack installs and found mods
+  added to a non-active profile do not trigger this removal. While the
   game runs, it still uses the old version, so the old version stays and the update's message says so (Clean up
   removes it later). A version Kiln could not remove (a game running from another folder, a file in use) stays, the
   update's message says why, `launcher.log` has a line, and the update goes on. The update's toast says when the old
-  version left your Library; its **Undo** then leaves the mod at the new version (the old one is gone).
+  version left your Library and plainly warns that **Undo cannot restore it**; Undo leaves the mod at the new version.
+  Unreadable reference/roll-back files and player-edited Library files are kept with a soft notice. Local server
+  profiles (including stopped servers), pack undo copies and every known install are checked too.
+  Profile saves and deletion share a cross-process reference lock; stale saves cannot add a deleted version while
+  this setting is on. A synced server has independent copies, not a live Library reference; a shared pack pins its
+  installed profile and undo copies, not every downloadable release in its catalog.
 - **What is kept.** The mod's own files are the Library entry as you imported it. The settings are the files of its
   copy in the game folder that were not as Kiln put them there (changed or added since) and are settings files (`txt`,
   `ini`, `cfg`, `json`, `toml`, `yaml`, `yml`: the same list Kiln uses when it carries a mod's settings to its new

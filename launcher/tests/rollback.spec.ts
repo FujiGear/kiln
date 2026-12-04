@@ -92,4 +92,7 @@ test("Settings has Remove replaced versions in the Library card, off until turne
   await expect(toggle).toBeChecked();
   await expect.poll(async () => (await api<{ removeReplacedVersions?: boolean }>(page, "appSettingsGet")).removeReplacedVersions).toBe(true);
   expect((await api<{ keepVersions?: number }>(page, "appSettingsGet")).keepVersions).toBe(1);
+  await page.locator(".k-st-rail input").fill("remove replaced");
+  await expect(page.locator('[data-setting="removeReplaced"]')).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Remove replaced versions" })).toBeChecked();
 });

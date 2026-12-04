@@ -2,7 +2,7 @@
 //! settings.json, off by default): an update or import that replaces a mod's version in a profile removes the version it
 //! left from the Library when Clean up would (no profile and no game's profile file lists it, no roll back keeps it).
 //! Off, nothing changes; a version another profile uses, or one `keepVersions` keeps for a roll back, stays; a kept one
-//! the update pushes out goes; while the game runs nothing goes and the add says so; Undo never puts back a version the
+//! the update pushes out stays for manual Clean up; while the game runs nothing goes and the add says so; Undo never puts back a version the
 //! Library no longer has.
 
 use kiln_manage::game::{GameInstall, GameKind, PathMode, Platform};
@@ -135,26 +135,27 @@ fn with_the_setting_off_every_version_stays() {
 }
 
 /// `keepVersions` keeps its meaning: the version an update keeps for a roll back stays (with its settings, Roll back
-/// still works); the one a later update pushes out of the kept ones is a replaced version like any other, and goes.
+/// still works); a later update never automatically sweeps the earlier copies it pushes out.
 #[test]
-fn roll_back_copies_stay_and_one_pushed_out_goes() {
+fn roll_back_copies_stay_even_when_pushed_out() {
     let w = world("kept", r#"{ "removeReplacedVersions": true, "keepVersions": 1 }"#);
     w.drop_stacks("1.0.0", false);
     let r = w.drop_stacks("1.1.0", false);
     assert!(r.removed_from_library.is_empty() && r.not_removed.is_empty(), "{r:?}");
     assert_eq!(w.versions(), [v("1.1.0", false), v("1.0.0", true)]);
     let r = w.drop_stacks("1.2.0", false);
-    assert_eq!(r.removed_from_library.iter().map(|m| m.version.as_str()).collect::<Vec<_>>(), ["1.0.0"], "{r:?}");
-    assert_eq!(w.versions(), [v("1.2.0", false), v("1.1.0", true)]);
+    assert!(r.removed_from_library.is_empty(), "{r:?}");
+    assert_eq!(w.versions(), [v("1.2.0", false), v("1.0.0", false), v("1.1.0", true)]);
+    assert_eq!(library::unused(&w.dirs).unwrap(), [w.entry("1.0.0")]);
     // the roll back copy works as before
     let back = kept::rollback(&w.dirs, Some(&w.g), &w.pid(), ModKind::Kiln, "stacks", None).unwrap();
     assert_eq!(back.to.version, "1.1.0");
     assert_eq!(w.in_profile(&w.pid()), ["1.1.0"]);
     // a roll back is no update: 1.2.0 is kept now, nothing was removed
-    assert_eq!(w.versions(), [v("1.1.0", false), v("1.2.0", true)]);
+    assert_eq!(w.versions(), [v("1.1.0", false), v("1.0.0", false), v("1.2.0", true)]);
 }
 
-/// More kept versions than the update pushes out: only the pushed-out one goes, and Clean up's list never had the kept ones.
+/// Kept copies are not automatic-removal candidates, even after their retention ends.
 #[test]
 fn kept_versions_within_the_count_are_untouched() {
     let w = world("kept-two", r#"{ "removeReplacedVersions": true, "keepVersions": 2 }"#);
@@ -164,8 +165,8 @@ fn kept_versions_within_the_count_are_untouched() {
     }
     assert_eq!(w.versions(), [v("1.2.0", false), v("1.1.0", true), v("1.0.0", true)]);
     let r = w.drop_stacks("1.3.0", false);
-    assert_eq!(r.removed_from_library.iter().map(|m| m.version.as_str()).collect::<Vec<_>>(), ["1.0.0"]);
-    assert_eq!(w.versions(), [v("1.3.0", false), v("1.2.0", true), v("1.1.0", true)]);
+    assert!(r.removed_from_library.is_empty());
+    assert_eq!(w.versions(), [v("1.3.0", false), v("1.0.0", false), v("1.2.0", true), v("1.1.0", true)]);
 }
 
 /// The toast's Undo after the old version went: the profile keeps the new one instead of naming a version the Library
@@ -199,4 +200,144 @@ fn while_the_game_runs_the_old_version_stays_and_the_add_says_so() {
     assert!(r.notices.iter().any(|n| n.contains("Big Stacks 1.0.0 stays in your Library for now: the game is running")), "{:?}", r.notices);
     assert_eq!(w.in_profile(&w.pid()), ["1.1.0"]);
     assert_eq!(w.versions(), [v("1.1.0", false), v("1.0.0", false)]);
+}
+
+
+#[test]
+fn unreadable_reference_sources_hold_automatic_removal() {
+    for rel in ["profiles/broken/meta.json", "profiles/broken/pack/undo/meta.json", "profiles/broken/pack/undo.new/meta.json",
+                "snapshots/before-beta/profiles/broken/meta.json", "installs/broken.json",
+                "servers/broken.json", "library/kiln-kept.json"] {
+        let w = world(&format!("bad-{}", rel.replace('/', "-")), r#"{ "removeReplacedVersions": true, "keepVersions": 0 }"#);
+        w.drop_stacks("1.0.0", false);
+        put(&w.dirs.root, rel, b"not json");
+        let r = w.drop_stacks("1.1.0", false);
+        assert!(r.removed_from_library.is_empty(), "{rel}: {r:?}");
+        assert_eq!(w.entry("1.0.0").version, "1.0.0", "{rel}");
+        assert!(!r.not_removed.is_empty() && !r.notices.is_empty(), "{rel}: {r:?}");
+    }
+}
+
+#[test]
+fn a_stopped_server_profile_not_in_installs_still_pins_the_old_version() {
+    let w = world("server-profile", r#"{ "removeReplacedVersions": true, "keepVersions": 0 }"#);
+    w.drop_stacks("1.0.0", false);
+    let server = w.root.join("server");
+    put(&server, "kiln/profile.json", &std::fs::read(w.g.path.join("kiln/profile.json")).unwrap());
+    put(&w.dirs.root, "servers/local.json", serde_json::to_string(&serde_json::json!({"dir": server})).unwrap().as_bytes());
+    let r = w.drop_stacks("1.1.0", false);
+    assert!(r.removed_from_library.is_empty(), "{r:?}");
+    assert_eq!(w.entry("1.0.0").version, "1.0.0");
+}
+
+#[test]
+fn unreadable_other_game_profile_holds_removal() {
+    let w = world("bad-game-profile", r#"{ "removeReplacedVersions": true, "keepVersions": 0 }"#);
+    w.drop_stacks("1.0.0", false);
+    let other = GameInstall { id: "other".into(), path: w.root.join("other-game"), ..w.g.clone() };
+    put(&other.path, "kiln/profile.json", b"not json");
+    kiln_manage::game::write_record(&w.dirs, &other, None).unwrap();
+    let r = w.drop_stacks("1.1.0", false);
+    assert!(r.removed_from_library.is_empty(), "{r:?}");
+    assert_eq!(w.entry("1.0.0").version, "1.0.0");
+    assert!(!r.notices.is_empty());
+}
+
+#[test]
+fn a_stale_save_cannot_reintroduce_an_automatically_removed_version() {
+    let w = world("stale-save", r#"{ "removeReplacedVersions": true, "keepVersions": 0 }"#);
+    w.drop_stacks("1.0.0", false);
+    let old = profile::get(&w.dirs, &w.pid()).unwrap().mods;
+    let mut stale = profile::create(&w.dirs, "Other profile", None).unwrap();
+    stale.mods = old;
+    assert_eq!(w.drop_stacks("1.1.0", false).removed_from_library.len(), 1);
+    let error = profile::save(&w.dirs, &stale).expect_err("a delayed UI save must not resurrect a deleted reference");
+    assert_eq!(error.code, kiln_manage::ErrorCode::Conflict);
+    assert!(profile::get(&w.dirs, &stale.id).unwrap().mods.kiln.is_empty());
+}
+
+#[test]
+fn cleanup_extraction_matches_the_pre_lane_algorithm_on_fixtures() {
+    // 780a6262 library::unused: list, exclude kept versions, then Usage::users (public library::users).
+    fn compare(dirs: &DataDirs) {
+        let mut before = Vec::new();
+        for e in library::list(dirs, None).unwrap() {
+            for v in e.versions.into_iter().filter(|v| v.kept.is_none()) {
+                let r = LibraryRef { kind: e.kind, id: e.id.clone(), version: v.version, hash: v.hash };
+                if library::users(dirs, &r).is_empty() { before.push(r); }
+            }
+        }
+        assert_eq!(library::unused(dirs).unwrap(), before);
+    }
+    let w = world("cleanup-equivalence", r#"{ "keepVersions": 1 }"#);
+    compare(&w.dirs);
+    for version in ["1.0.0", "1.1.0", "1.2.0", "1.3.0"] {
+        w.drop_stacks(version, false);
+        compare(&w.dirs);
+    }
+    let mut pin = profile::get(&w.dirs, &w.pid()).unwrap();
+    let old = w.entry("1.0.0");
+    pin.mods.kiln = vec![ProfileMod { id: old.id, version: old.version, hash: old.hash, enabled: false }];
+    for rel in ["profiles/pin/meta.json", "profiles/pin/pack/undo/meta.json", "snapshots/before-beta/profiles/pin/meta.json"] {
+        put(&w.dirs.root, rel, &serde_json::to_vec(&pin).unwrap());
+        compare(&w.dirs);
+    }
+    let mut file = profile::read_game_profile(&w.g.path).unwrap().unwrap();
+    let old = w.entry("1.1.0");
+    file.mods.kiln[0].version = Some(old.version);
+    file.mods.kiln[0].hash = Some(old.hash);
+    let other = GameInstall { id: "other".into(), path: w.root.join("other-game"), ..w.g.clone() };
+    put(&other.path, "kiln/profile.json", &serde_json::to_vec(&file).unwrap());
+    kiln_manage::game::write_record(&w.dirs, &other, None).unwrap();
+    compare(&w.dirs);
+    // Live play-once files pin; expired ones do not, exactly as before the extraction.
+    std::fs::remove_file(other.path.join("kiln/profile.json")).unwrap();
+    put(&other.path, "kiln/profile.once.json", &serde_json::to_vec(&file).unwrap());
+    kiln_manage::playonce::write(&other.path, &kiln_manage::playonce::PlayOnce {
+        mode: kiln_manage::playonce::PlayOnceMode::Profile, created: kiln_manage::util::now_unix(), nonce: "fixture".into(), profile: None,
+    }).unwrap();
+    compare(&w.dirs);
+    std::fs::remove_file(other.path.join("kiln/play-once.ini")).unwrap();
+    compare(&w.dirs);
+}
+
+#[test]
+fn saved_profiles_and_other_install_files_pin_replaced_versions() {
+    for source in ["undo", "staged", "beta", "game", "once"] {
+        let w = world(&format!("pin-{source}"), r#"{ "removeReplacedVersions": true, "keepVersions": 0 }"#);
+        w.drop_stacks("1.0.0", false);
+        let p = profile::get(&w.dirs, &w.pid()).unwrap();
+        match source {
+            "undo" => put(&w.dirs.root, &format!("profiles/{}/pack/undo/meta.json", p.id), &serde_json::to_vec(&p).unwrap()),
+            "staged" => put(&w.dirs.root, &format!("profiles/{}/pack/undo.new/meta.json", p.id), &serde_json::to_vec(&p).unwrap()),
+            "beta" => put(&w.dirs.root, "snapshots/before-beta/profiles/saved/meta.json", &serde_json::to_vec(&p).unwrap()),
+            _ => {
+                let other = GameInstall { id: "other".into(), path: w.root.join("other-game"), ..w.g.clone() };
+                let rel = if source == "once" { "kiln/profile.once.json" } else { "kiln/profile.json" };
+                put(&other.path, rel, &std::fs::read(w.g.path.join("kiln/profile.json")).unwrap());
+                if source == "once" {
+                    kiln_manage::playonce::write(&other.path, &kiln_manage::playonce::PlayOnce {
+                        mode: kiln_manage::playonce::PlayOnceMode::Profile, created: kiln_manage::util::now_unix(), nonce: "fixture".into(), profile: None,
+                    }).unwrap();
+                }
+                kiln_manage::game::write_record(&w.dirs, &other, None).unwrap();
+            }
+        }
+        assert!(w.drop_stacks("1.1.0", false).removed_from_library.is_empty(), "{source}");
+        assert_eq!(w.entry("1.0.0").version, "1.0.0");
+    }
+}
+
+#[test]
+fn unhashed_and_modified_library_files_are_not_automatically_deleted() {
+    for file in ["personal-settings.json", ".personal-settings.json", "state/.personal-settings.json"] {
+        let w = world(&format!("modified-{}", file.replace('/', "-")), r#"{ "removeReplacedVersions": true, "keepVersions": 0 }"#);
+        w.drop_stacks("1.0.0", false);
+        let folder = library::path_of(&w.dirs, &w.entry("1.0.0")).unwrap();
+        put(&folder, file, br#"{"player":true}"#);
+        let r = w.drop_stacks("1.1.0", false);
+        assert!(r.removed_from_library.is_empty(), "{file}: {r:?}");
+        assert!(folder.join(file).is_file());
+        assert!(!r.notices.is_empty());
+    }
 }
