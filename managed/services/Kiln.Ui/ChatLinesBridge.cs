@@ -111,7 +111,8 @@ internal sealed class ChatLinesBridge : ChatLinesClient.ISink
     }
 }
 
-/// <summary>kiln.ui's chat_lines slot (kiln_ui.h KilnUiChatLines, after claim_back at 1104; the table is 1112 bytes).</summary>
+/// <summary>kiln.ui's chat_lines slot (kiln_ui.h KilnUiChatLines, after claim_back at 1104; TableChatLines is 1112 bytes, the
+/// draw scopes follow it: UiNativeDrawScope).</summary>
 internal static unsafe class UiNativeChatLines
 {
     internal const uint OpPut = 1, OpReset = 2, OpFeatures = 3, OpKeyLabels = 4;
