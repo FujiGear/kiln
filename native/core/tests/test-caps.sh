@@ -115,31 +115,8 @@ need('if (!f.boot_id.empty()) doc["bootId"] = f.boot_id;' in w and '{"bootStarte
 PY
 # Since 0.2.0-dev.32.17: a service DLL's kiln_service_manifest() lists every table its register_service calls publish (the
 # rows the core turns wrong-side on a side the DLL does not serve), nothing else, and names its sides.
-python3 -I - "$here/../../services" <<'PY'
-import glob, os, re, sys
-fails, seen = [], 0
-for d in sorted(glob.glob(os.path.join(sys.argv[1], "*"))):
-    src = {f: open(f, encoding="utf-8", errors="replace").read() for f in glob.glob(os.path.join(d, "*.cpp"))}
-    man = [(f, t) for f, t in src.items() if "kiln_service_manifest(void)" in t]
-    if not man:
-        continue
-    seen += 1
-    f, t = man[0]
-    body = t[t.find("kiln_service_manifest(void)"):]
-    body = body[:body.find("\n}\n")]
-    listed = set(re.findall(r"\b(KILN_[A-Z0-9_]+_SERVICE)\b", body))
-    published = set()
-    for text in src.values():
-        published |= set(re.findall(r"register_service\([^;]*?\b(KILN_[A-Z0-9_]+_SERVICE)\b", text, re.S))
-    name = os.path.basename(d)
-    if len(man) != 1: fails.append(f"{name}: {len(man)} manifests")
-    if listed != published: fails.append(f"{name}: manifest {sorted(listed)} vs register_service {sorted(published)}")
-    if not re.search(r'\\"sides\\":\[\\"(client|server)\\"(,\\"(client|server)\\")?\]', body): fails.append(f"{name}: no sides")
-    print(f"PASS manifest: {name} lists {len(listed)} table(s)" if not fails else f"... {name}")
-if fails or not seen:
-    sys.exit("FAIL service manifests: " + ("; ".join(fails) or "none found"))
-print(f"PASS service manifests: {seen} DLL(s), each in step with its register_service calls")
-PY
+python3 -I "$here/service_manifests_test.py" --self-test
+python3 -I "$here/service_manifests_test.py" "$here/../../services"
 # KilnApi.feature("qualified/<name>/<value>"): a capability the gate holds under <name> answers false for each value too
 python3 -I - "$here/../src/api.cpp" <<'PY'
 import re, sys

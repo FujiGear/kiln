@@ -23,7 +23,10 @@ capabilities from `boot.json` and `capabilities.json`.
 **Which run.** Since 0.2.0-dev.32.17 both files carry the boot's random id (`bootId`, 32 hex digits, new at every boot)
 and its start to the millisecond (`bootStarted`). The launcher and kiln-manage pair a report with its boot record by the
 id: equal ids are the same run, different or one-sided ids never are. A server overview after Start or Restart takes a
-boot record whose `bootStarted` is at or after the click, so a start in the same second as the click resolves. Older Kiln
+boot record whose `bootStarted` is at or after the click, so a start in the same second as the click resolves. This
+clock comparison is local only: remote and rented servers do not supply this panel's reports. If both system random
+sources fail, Kiln logs a warning and omits `bootId` in both files rather than using clock or PID bytes; readers then
+use the conservative write-time pairing rule. The millisecond start is still written in both files. Older Kiln
 has neither field: its report must not be older than the boot record, and its boot must have started after the click at
 the second resolution its `started` has (`bootMs` and `written` can prove a start in the click's own second); an
 ambiguous run shows an unknown count, never the previous run's.
@@ -67,7 +70,13 @@ A service says which sides it serves in Kiln's own code, and the core reports it
   (an error, a fault, a stamp mismatch) keeps today's rows. Kiln's own client-only DLLs export one: kiln-ui (with
   kiln.ui.tick, .input, .widgets, .chrome, .blocks, .theme, kiln.render, kiln.preview), kiln-vfx, kiln-audio,
   kiln-screen, kiln-npcspeech and kiln-steamguard; `test-caps.sh` checks each manifest against the tables the DLL
-  registers. The export is Kiln-internal, not part of the native plugin ABI.
+  can register, comparing the actual string names (including literals and expanded service-name macros), not just
+  the macro identifiers. Unrecognized registration syntax fails that check. The export is Kiln-internal, not part of
+  the native plugin ABI. Its full signature is `extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void)`.
+  It returns a NUL-terminated static UTF-8 string: no initialization, registration, allocation or ownership transfer.
+  The core calls it only after `kiln_plugin_main` returned unavailable, outside DllMain; it copies at most 4 KiB under
+  fault guards. It never loads an extra DLL to read the manifest. An absent export (including a third-party DLL), a
+  fault or a string without a terminator within that bound leaves the normal failure report unchanged.
 - Kiln's managed rows composed from such a service follow it: `ServiceCaps.Cause` and `Static` carry the reason of the
   first row they need that is off ("needs kiln.vfx: ..."), so `vfx.budget` and `blocks.vfx_registration` read
   `wrong-side`; `camera.local` is `wrong-side` when every `camera.local_*` row is; `pets.hud.client`, `ui.text_styles`,

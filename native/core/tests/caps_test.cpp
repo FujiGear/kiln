@@ -1216,6 +1216,19 @@ void core_rows(const std::filesystem::path& dir) {
               "manifest: the DLL's row and each table it publishes are wrong-side (%s / %s)", get("kiln.ui").text.c_str(),
               get("kiln.render").text.c_str());
         CHECK(is("kiln.fakeok", A, 0) && get("kiln.fakeok").text == "v3", "manifest: an in-core service of a listed name keeps its row");
+        caps::service_internal_refused("kiln-ui.dll", "stamp mismatch");
+        CHECK(is("kiln.ui.internal", U, KILN_CAP_REASON_SERVICE_OLDER),
+              "manifest: the separate stamp-mismatch gap is not hidden by client-only metadata");
+        for (const uint32_t reason : {KILN_CAP_REASON_SYMBOL_MISSING, KILN_CAP_REASON_POLICY, KILN_CAP_REASON_FAULTED}) {
+            caps::op([&](std::vector<caps::Event>& ev) {
+                caps::set_core_locked("t.real_gap", caps::kFeature, U, reason, "real failure", "sigdb", 0, ev);
+                return 0;
+            });
+            caps::service_dll_other_side("kiln-claims.dll",
+                R"({"format":1,"sides":["client"],"services":["t.real_gap"]})");
+            CHECK(is("t.real_gap", U, reason) && get("t.real_gap").text == "real failure",
+                  "manifest: real symbol, policy and fault rows keep their reason (%u)", reason);
+        }
         // a table someone else publishes later is there; when its publisher goes, the wrong-side row shows again
         const KilnOwner other = owner("service:kiln-other.dll");
         caps::service_published(other, "kiln.render", 7);
