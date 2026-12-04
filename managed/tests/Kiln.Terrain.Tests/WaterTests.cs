@@ -388,14 +388,14 @@ public sealed class WaterTests
         var r = await kiln.Run(() => Water.Fill(Box, new() { Actor = new(94016) }));
         Assert.True(r.Ok, r.Reason);
         var top = Box.Min with { Y = Box.Y + 1 };
-        f.SampleRefusal = b => b.SizeY == 1 && b.Contains(top) ? "BudgetExceeded" : null;
+        f.SampleRefusal = b => b.SizeY == 1 && b.Contains(Box.Min) ? "BudgetExceeded" : null;
         await Assert.ThrowsAsync<BuildException>(() => kiln.Run(() => Build.Undo("player:94016", TimeSpan.Zero)));
-        Assert.Equal(0, f.Wet[Box.Min]); // the bottom cell was drawn back before the stall
+        Assert.Equal(0, f.Wet[top]); // the top cell was drawn back before the stall (removals go from the surface down)
         f.SampleRefusal = null;
-        f.Wet[Box.Min] = 256; // other water flowed into the drained cell since
+        f.Wet[top] = 256; // other water flowed into the drained cell since
         var undo = await kiln.Run(() => Build.Undo("player:94016"));
-        Assert.True(f.Wet[Box.Min] == 256, "error a retried undo drew the already reversed volume a second time");
-        Assert.Equal(0, f.Wet[top]); Assert.True(undo!.Complete, undo.Reason);
+        Assert.True(f.Wet[top] == 256, "error a retried undo drew the already reversed volume a second time");
+        Assert.Equal(0, f.Wet[Box.Min]); Assert.True(undo!.Complete, undo.Reason);
     }
 
     [Fact]
