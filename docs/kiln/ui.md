@@ -870,7 +870,7 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
   pointer (a test driver) doesn't move anything through that lock; Kiln shows the system cursor for one message when capture
   starts, to end it. If a driver still gets nothing, open the screen from the pause menu.
 - **One pointer while Kiln has the mouse** (since 0.2.0-dev.32.17). The cursor Kiln draws is where every press lands
-  (`ImGui`'s `MousePos`, `Ui.Pointer`):
+  (`ImGui`'s `MousePos`, `UiDraw.Pointer`):
   - A button message carries its button only. Its own position (where the system cursor is) never moves the press.
   - Positions in the window's client coordinates (mouse moves, an absolute raw record, the Win32 backend's fallback)
     are scaled onto the swapchain Kiln draws in. Windows makes these differ with a "System" or "System (Enhanced)"
@@ -878,12 +878,14 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
     usual case), nothing changes.
   - While Kiln's cursor is drawn, a `WM_MOUSELEAVE` (the system cursor left the window, for example onto a second
     monitor) and the backend's system-cursor fallback no longer move Kiln's pointer away from where it is drawn.
-  - After a focus loss Kiln gives Dear ImGui its pointer back. A press in the same frame as the loss waits one frame,
-    because Dear ImGui drops the mouse buttons of that frame.
+  - After a focus loss Kiln gives Dear ImGui its pointer back. Mouse input in the same batch as the loss waits one
+    frame, whether the press came before or after the loss, because Dear ImGui drops that frame's mouse buttons.
+    Without a focus loss, button messages are fed immediately; raw/message twins and fast double-clicks count once.
   - A left or right press that reached the game window only as a raw input record (no button message, as when the
     system cursor was outside the window) counts once, after 100 ms without its message.
-  - On Windows the system arrow is hidden as soon as a capture starts, and the window's cursor comes back when it
-    ends. Under Wine the arrow still shows for one message, which ends XWayland's pointer lock.
+  - On Windows the system arrow is hidden as soon as a capture starts. It is restored at capture end, focus loss,
+    alt-tab, or Kiln's drawing shutdown/unload, without changing the game's `ShowCursor` counter or replacing a
+    cursor the game has since set. Under Wine the arrow still shows for one message, which ends XWayland's pointer lock.
   - Kiln's drawn cursor follows the look's scale (1.5 on a 4K screen; before, Dear ImGui rounded it down to 1).
   - kiln.log says, per capture: the client area, the window's DPI awareness and DPI, and the swapchain
     (`ui: pointer space: ...`); the first 8 presses, with where each landed and the message's own position

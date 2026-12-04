@@ -208,6 +208,7 @@ void input_attach(HWND hwnd);   // subclasses the window (idempotent; re-subclas
 bool input_attached();
 void input_replay();            // render thread, before ImGui::NewFrame: feeds queued window messages to ImGui
 void input_capture_changed();   // render thread: capture started/stopped (cursor clip, ImGui mouse cursor)
+void input_cursor_release();    // drawing failure / ImGui shutdown / Kiln unload: bounded window-thread cursor restore
 // render thread, after input_replay, instead of ImGui_ImplWin32_NewFrame: runs the Win32 backend's frame (or
 // `backend_new_frame`, a test's), sets the display to the swapchain's size and keeps Kiln's pointer the one Dear ImGui
 // draws and hit-tests while Kiln has the mouse (pointer_space.h; since 0.2.0-dev.32.17)

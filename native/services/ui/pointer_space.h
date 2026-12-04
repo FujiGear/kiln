@@ -69,34 +69,47 @@ public:
         float x = -1, y = -1;  // Kiln's pointer when the record came (-1: none)
         uint32_t time = 0;     // the record's message time
     };
-    // A window message's transition at message time `time`: true = feed it. Records waiting since before kTolMs of it
-    // were made alone (no message follows them now): they go to `before` first, in order.
+    // A window message's transition at message time `time`: true = feed it. Waiting records earlier in source
+    // order than its twin (or its release), and records older than kTolMs, go to `before` first, in order.
     bool message(int button, bool down, uint32_t time, std::vector<Press>* before) {
         const uint32_t kind = kind_of(button, down);
+        // Fed raw transitions precede every still-pending record. A late message for the first click must
+        // consume that lead before looking at a nearby second click waiting in pending_.
+        if (twins_.follow(mouse::Source::Message, kind, 0, time, true).matched) return false;
         auto twin = pending_.end();
-        uint32_t best = UINT32_MAX;
         for (auto it = pending_.begin(); it != pending_.end(); ++it) {
-            if (it->kind != kind) continue;
-            const uint32_t d = apart(it->time, time);
-            if (d <= mouse::kTolMs && d < best) {
-                twin = it;
-                best = d;
+            if (it->kind == kind && apart(it->time, time) <= mouse::kTolMs) {
+                twin = it;  // the oldest eligible transition: do not steal the next fast click's twin
+                break;
             }
         }
         if (twin != pending_.end()) {
-            pending_.erase(twin);  // its record: this message stands for both
-            flush_older(time, before);
+            // A message's matching release must never overtake its waiting raw-only press. Preserve raw
+            // source order even within kTolMs; any late message for a transition fed here follows its twin.
+            const size_t earlier = static_cast<size_t>(twin - pending_.begin());
+            for (size_t i = 0; i < earlier; ++i) take_front(before);
+            pending_.pop_front();  // its record: this message stands for both
             return true;
         }
+        if (!down) {
+            // The release may have no raw twin at all. A waiting press of this button still precedes it.
+            auto press = std::find_if(pending_.begin(), pending_.end(), [button](const Pending& p) {
+                return p.button == button && p.down;
+            });
+            if (press != pending_.end()) {
+                const size_t count = static_cast<size_t>(press - pending_.begin()) + 1;
+                for (size_t i = 0; i < count; ++i) take_front(before);
+            }
+        }
         flush_older(time, before);
-        if (twins_.follow(mouse::Source::Message, kind, 0, time).matched) return false;  // its record was fed already
+        if (twins_.follow(mouse::Source::Message, kind, 0, time, true).matched) return false;  // its record was fed already
         twins_.lead(mouse::Source::Message, kind, 0, time, false);
         return true;
     }
     // A raw record's transition at message time `time`, seen at wall time `wall` with Kiln's pointer at (x, y).
     void raw(int button, bool down, uint32_t time, uint64_t wall, float x, float y) {
         const uint32_t kind = kind_of(button, down);
-        if (twins_.follow(mouse::Source::Raw, kind, 0, time).matched) return;  // its message was fed already
+        if (twins_.follow(mouse::Source::Raw, kind, 0, time, true).matched) return;  // its message was fed already
         pending_.push_back({kind, button, down, time, wall, x, y});
     }
     // The records that waited kRawWaitMs for a message: made alone, fed now (in order).

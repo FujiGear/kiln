@@ -8,6 +8,7 @@
 #include "../pointer_space.h"
 
 #include <cstdio>
+#include <functional>
 
 using namespace kui::pointer;
 
@@ -53,6 +54,86 @@ void sizes() {
 
 using Presses = std::vector<RawButtons::Press>;
 
+void fast_clicks() {
+    // Two rapid clicks can share a Windows clock tick. The two sources keep their own order, but their
+    // timestamps may straddle a tick: matching the closest transition steals the second click's twin.
+    for (int button : {0, 1}) {
+        for (bool raw_first : {true, false}) {
+            RawButtons r;
+            Presses fed;
+            int presses = 0;
+            auto messages = [&] {
+                const uint32_t start = raw_first ? 1035u : 1000u;
+                for (uint32_t t : {start, start + 40}) {
+                    if (r.message(button, true, t, &fed)) ++presses;
+                    r.message(button, false, t + 5, &fed);
+                }
+            };
+            auto records = [&] {
+                const uint32_t start = raw_first ? 1000u : 1035u;
+                for (uint32_t t : {start, start + 40}) {
+                    r.raw(button, true, t, 5000, 10, 10);
+                    r.raw(button, false, t + 5, 5000, 10, 10);
+                }
+            };
+            if (raw_first) { records(); messages(); }
+            else { messages(); records(); }
+            r.due(5100, &fed);
+            for (const auto& p : fed) if (p.down) ++presses;
+            check(presses == 2 && r.waiting() == 0,
+                  raw_first ? "fast double-click, raw records first: exactly two presses"
+                            : "fast double-click, messages first: exactly two presses");
+        }
+    }
+}
+
+void click_interleavings() {
+    for (int button : {0, 1}) {
+        for (int skew : {-35, 0, 35}) for (bool expire_first : {false, true}) {
+            int runs = 0, failures = 0;
+            std::vector<bool> order;
+            std::function<void(int, int)> visit = [&](int nr, int nm) {
+                if (nr != 4 || nm != 4) {
+                    if (nr < 4) { order.push_back(true); visit(nr + 1, nm); order.pop_back(); }
+                    if (nm < 4) { order.push_back(false); visit(nr, nm + 1); order.pop_back(); }
+                    return;
+                }
+                RawButtons r;
+                std::vector<bool> fed;
+                int ri = 0, mi = 0;
+                constexpr uint32_t times[] = {1000, 1005, 1040, 1045};
+                auto append = [&](const Presses& presses) { for (const auto& p : presses) fed.push_back(p.down); };
+                for (bool raw : order) {
+                    if (raw) {
+                        r.raw(button, ri % 2 == 0, times[ri], expire_first && ri >= 2 ? 5101 : 5000, 10, 10);
+                        if (++ri == 2 && expire_first) {
+                            Presses expired;
+                            r.due(5100, &expired);
+                            append(expired);
+                        }
+                    } else {
+                        Presses before;
+                        const bool down = mi % 2 == 0;
+                        const bool feed = r.message(button, down, times[mi] + skew, &before);
+                        append(before);
+                        if (feed) fed.push_back(down);
+                        ++mi;
+                    }
+                }
+                Presses due;
+                r.due(5300, &due);
+                append(due);
+                ++runs;
+                if (fed != std::vector<bool>{true, false, true, false} || r.waiting()) ++failures;
+            };
+            visit(0, 0);
+            check(runs == 70 && failures == 0, expire_first
+                  ? "all 70 double-click interleavings with a raw timeout keep two complete clicks"
+                  : "all 70 ordered raw/message double-click interleavings keep two complete clicks");
+        }
+    }
+}
+
 void raw_buttons() {
     {
         RawButtons r;
@@ -93,6 +174,37 @@ void raw_buttons() {
     }
     {
         RawButtons r;
+        Presses due, before;
+        r.raw(0, true, 1000, 5000, 10, 10);
+        r.raw(0, false, 1005, 5000, 10, 10);
+        r.due(5100, &due);
+        r.raw(0, true, 1040, 5101, 10, 10);
+        r.raw(0, false, 1045, 5101, 10, 10);
+        int presses = 0;
+        for (uint32_t t : {1035u, 1075u}) {
+            if (r.message(0, true, t, &before)) ++presses;
+            r.message(0, false, t + 5, &before);
+        }
+        r.due(5300, &due);
+        for (const auto& p : due) if (p.down) ++presses;
+        for (const auto& p : before) if (p.down) ++presses;
+        check(presses == 2 && r.waiting() == 0,
+              "a timed-out first click and pending second click: late messages never steal the newer raw twin");
+    }
+    {
+        RawButtons r;
+        Presses before, due;
+        r.raw(0, true, 1000, 5000, 10, 10);
+        r.raw(0, false, 1008, 5008, 10, 10);
+        const bool release = r.message(0, false, 1008, &before);
+        r.due(5200, &due);
+        check(release && before.size() == 1 && before[0].down && due.empty(),
+              "a release message without its press message: the waiting raw press goes first, never stuck down later");
+        before.clear();
+        check(!r.message(0, true, 1000, &before) && before.empty(), "the missing press message arriving late: no duplicate");
+    }
+    {
+        RawButtons r;
         r.raw(1, true, 1000, 5000, 1, 2);  // a lone right press
         Presses before;
         check(r.message(0, true, 1600, &before) && before.size() == 1 && before[0].button == 1 && before[0].down &&
@@ -114,7 +226,8 @@ void raw_buttons() {
         Presses before;
         check(r.message(1, true, 1000, &before) && r.waiting() == 1 && before.empty(),
               "the right button's message is no twin of the left's record");
-        check(r.message(0, false, 1000, &before) && r.waiting() == 1, "nor is a release of a press");
+        check(r.message(0, false, 1000, &before) && r.waiting() == 0 && before.size() == 1 && before[0].down,
+              "a message-only release: no twin, but its waiting raw press goes before it");
     }
     {
         RawButtons r;
@@ -138,6 +251,8 @@ int main() {
     space();
     sizes();
     raw_buttons();
+    fast_clicks();
+    click_interleavings();
     std::printf("pointer_space_test: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

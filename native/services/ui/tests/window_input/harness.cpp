@@ -1613,6 +1613,16 @@ void replay_pointer_cases() {
     check(at == " (180, 100)", "a press lands at Kiln's pointer (180, 100), not at its message's own place (960, 540):%s", at.c_str());
     imgui_events_taken();
 
+    // The system cursor can also move over the game's non-client border/title bar while Kiln's raw pointer is
+    // elsewhere. That position must not replace the drawn pointer, just as a leave must not clear it.
+    send(WM_NCMOUSEMOVE, HTCAPTION, MAKELPARAM(-10, -10));
+    send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(180, 100));
+    send(WM_LBUTTONUP, 0, MAKELPARAM(180, 100));
+    kui::input_replay();
+    at = imgui_press_positions();
+    check(at == " (unmoved)", "a non-client move does not replace Kiln's drawn pointer before a press:%s", at.c_str());
+    imgui_events_taken();
+
     // the system cursor leaves the window (a second monitor, the game's own TrackMouseEvent) in the click's batch:
     // Dear ImGui would have no position for the press
     send(WM_MOUSEMOVE, 0, MAKELPARAM(300, 300));
@@ -1641,6 +1651,22 @@ void replay_pointer_cases() {
     check(loss && with_loss == 0 && at == " (400, 300)",
           "a press after a focus loss in one batch: not in the loss's frame (%d presses there), the next one at Kiln's pointer:%s",
           with_loss, at.c_str());
+    imgui_events_taken();
+    send(WM_SETFOCUS, 0, 0);
+    kui::input_replay();
+    imgui_events_taken();
+
+    // Reverse order: the press precedes the loss in the same batch. It must not be cleared by that frame either.
+    send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(400, 300));
+    send(WM_LBUTTONUP, 0, MAKELPARAM(400, 300));
+    send(WM_KILLFOCUS, 0, 0);
+    kui::input_replay();
+    const int before_loss = imgui_presses(0);
+    imgui_events_taken();
+    kui::input_replay();
+    check(before_loss == 0 && imgui_presses(0) == 1,
+          "a press before a focus loss in one batch survives on the next frame (%d with loss, %d next)",
+          before_loss, imgui_presses(0));
     imgui_events_taken();
     send(WM_SETFOCUS, 0, 0);
     kui::input_replay();
@@ -1724,6 +1750,16 @@ void replay_arrow() {
     kui::input_capture_changed();
     pump();
     const HCURSOR during = GetCursor();
+    if (!under_wine()) {
+        send(WM_KILLFOCUS, 0, 0);
+        check(GetCursor() == arrow, "Windows: focus loss restores the cursor even while the menu remains open");
+        send(WM_SETFOCUS, 0, 0);
+        check(GetCursor() == nullptr, "Windows: returning to the captured menu hides the cursor again");
+        send(WM_ACTIVATEAPP, FALSE, 0);
+        check(GetCursor() == arrow, "Windows: alt-tab restores the cursor without another render frame");
+        send(WM_ACTIVATEAPP, TRUE, 0);
+        check(GetCursor() == nullptr, "Windows: activation hides the cursor again while capturing");
+    }
     kui::g_interactive = 0;
     kui::input_capture_changed();
     pump();
@@ -1735,8 +1771,110 @@ void replay_arrow() {
               static_cast<void*>(during), static_cast<void*>(arrow));
     check(after == arrow, "the window's cursor is back after the capture (%p, was %p)", static_cast<void*>(after),
           static_cast<void*>(arrow));
+    if (!under_wine()) {
+        const int counter = ShowCursor(TRUE);
+        ShowCursor(FALSE);
+        kui::g_interactive = 1;
+        // WM_SETCURSOR can arrive before the posted capture-start message.
+        send(WM_SETCURSOR, reinterpret_cast<WPARAM>(g_win), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+        kui::input_capture_changed();
+        pump();
+        kui::input_cursor_release();  // the production drawing-failure / shutdown / on_unload cleanup, no render frame
+        check(GetCursor() == arrow, "Windows: shutdown cleanup restores even when WM_SETCURSOR hid first");
+        send(WM_SETCURSOR, reinterpret_cast<WPARAM>(g_win), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+        check(GetCursor() == arrow, "Windows: shutdown does not hide the cursor again while capture flags are still set");
+        kui::g_interactive = 0;
+        kui::input_capture_changed();
+        pump();
+        kui::g_interactive = 1;
+        kui::input_capture_changed();
+        pump();
+        const HCURSOR hand = LoadCursorW(nullptr, IDC_HAND);
+        SetCursor(hand);  // the game changes its own cursor while Kiln has the mouse
+        kui::g_interactive = 0;
+        kui::input_capture_changed();
+        pump();
+        check(GetCursor() == hand, "Windows: capture off preserves the game's replacement cursor");
+        const int after_counter = ShowCursor(TRUE);
+        ShowCursor(FALSE);
+        check(after_counter == counter, "Windows: capture and cleanup never change the game's ShowCursor counter");
+        SetCursor(arrow);
+    }
     kui::input_replay();
     imgui_events_taken();
+}
+
+// Exercise actual ImGui frames, not just the queued records: trickling and focus clearing happen in NewFrame.
+void replay_pointer_frames() {
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+    unsigned char* pixels = nullptr;
+    int w = 0, h = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+    io.ClearInputMouse();
+    imgui_events_taken();
+    kui::g_interactive = 1;
+    kui::input_capture_changed();
+    auto begin = [&] {
+        kui::input_replay();
+        kui::input_new_frame(1920, 1080, [] {});
+        io.DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+    };
+    send(WM_SETFOCUS, 0, 0);
+    send(WM_MOUSEMOVE, 0, MAKELPARAM(100, 100));
+    begin(); ImGui::EndFrame();
+    send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(100, 100));
+    begin();
+    check(ImGui::IsMouseClicked(0) && io.MousePos.x == 100 && io.MousePos.y == 100,
+          "frames: an ordinary message press is clickable immediately at the drawn pointer");
+    ImGui::EndFrame();
+    send(WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(130, 140));
+    begin();
+    check(ImGui::IsMouseDragging(0, 0) && io.MousePos.x == 130 && io.MousePos.y == 140,
+          "frames: a held drag follows mouse movement unchanged");
+    ImGui::EndFrame();
+    send(WM_LBUTTONUP, 0, MAKELPARAM(130, 140));
+    begin();
+    check(ImGui::IsMouseReleased(0) && !io.MouseDown[0], "frames: the message release ends the drag immediately");
+    ImGui::EndFrame();
+    send(WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+    send(WM_MOUSEHWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+    begin();
+    check(io.MouseWheel == 1 && io.MouseWheelH == -1, "frames: vertical and horizontal scrolling are unchanged");
+    ImGui::EndFrame();
+    send(WM_CHAR, 'x', 0);
+    begin();
+    check(io.InputQueueCharacters.Size == 1 && io.InputQueueCharacters[0] == 'x', "frames: character input is unchanged");
+    ImGui::EndFrame();
+    for (bool loss_first : {true, false}) {
+        send(WM_SETFOCUS, 0, 0);
+        begin(); ImGui::EndFrame();
+        if (loss_first) send(WM_KILLFOCUS, 0, 0);
+        send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(130, 140));
+        send(WM_LBUTTONUP, 0, MAKELPARAM(130, 140));
+        if (!loss_first) send(WM_KILLFOCUS, 0, 0);
+        int presses = 0, releases = 0;
+        bool placed = true;
+        for (int frame = 0; frame < 5; ++frame) {
+            begin();
+            if (ImGui::IsMouseClicked(0)) {
+                ++presses;
+                placed = placed && io.MousePos.x == 130 && io.MousePos.y == 140;
+            }
+            if (ImGui::IsMouseReleased(0)) ++releases;
+            ImGui::EndFrame();
+        }
+        check(presses == 1 && releases == 1 && placed && !io.MouseDown[0],
+              "frames: focus loss %s a click: one placed press and release (%d, %d)",
+              loss_first ? "before" : "after", presses, releases);
+    }
+    send(WM_SETFOCUS, 0, 0);
+    begin(); ImGui::EndFrame();
+    kui::g_interactive = 0;
+    kui::input_capture_changed();
+    begin(); ImGui::EndFrame();
 }
 
 void replay_screen_opens() {
@@ -1744,7 +1882,30 @@ void replay_screen_opens() {
     ImGui::CreateContext();
     ImGui::GetIO().DisplaySize = ImVec2(1920, 1080);
     check(ImGui_ImplWin32_Init(g_win), "ImGui's Win32 backend on the test window");
-    kui::input_replay();  // what the cases above left queued
+    // The first captured click of the session can have its raw record replayed a frame before the first
+    // button message. It must use twin matching too, not the old session-wide legacy-message latch.
+    kui::g_interactive = 1;
+    kui::input_capture_changed();  // discard the earlier tests' mouse messages, before any replay sees them
+    post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_LEFT_BUTTON_DOWN));
+    post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_LEFT_BUTTON_UP));
+    post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_MIDDLE_BUTTON_DOWN));
+    post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_MIDDLE_BUTTON_UP));
+    kui::input_replay();
+    check(imgui_presses(2) == 1, "before any button messages: the raw-only middle button keeps its existing fallback");
+    const int first_raw = imgui_presses(0);
+    post_pump(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(100, 100));
+    post_pump(WM_LBUTTONUP, 0, MAKELPARAM(100, 100));
+    kui::input_replay();
+    check(first_raw == 0 && imgui_presses(0) == 1,
+          "first click, raw a frame before the first message: no early feed, one immediate message press (%d early, %d total)",
+          first_raw, imgui_presses(0));
+    Sleep(150);
+    kui::input_replay();
+    check(imgui_presses(0) == 1, "first click: no duplicate after the raw wait");
+    imgui_events_taken();
+    kui::g_interactive = 0;
+    kui::input_capture_changed();
+    kui::input_replay();
     imgui_events_taken();
 
     // play: the game keeps its cursor at the centre for mouse look; an attack click, then a Kiln screen opens before
@@ -1817,6 +1978,7 @@ void replay_screen_opens() {
     send(WM_SIZE, SIZE_RESTORED, MAKELPARAM(1920, 1080));
     // pointer-api end
     replay_arrow();
+    replay_pointer_frames();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
 }
