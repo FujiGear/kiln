@@ -226,6 +226,7 @@ void overlay_turned_off(int level, const char* reason, const char* detail) {
         g_off_reason = std::string("the overlay's drawing is off: ") + (reason && *reason ? reason : "a Vulkan error");
         g_overlay_failed.store(true, std::memory_order_release);
         release_input_after_turn_off();
+        input_cursor_release();
         logf(level, "ui: Kiln's overlay drawing is off for the rest of this game session: %s%s%s. The game's frames go on "
              "as the game made them (Kiln hands each present on untouched); key bindings and the Mods menu still work, Kiln's "
              "windows and HUDs do not show. The next start tries the overlay again", reason && *reason ? reason : "a Vulkan error",
@@ -243,6 +244,7 @@ void overlay_turned_off(int level, const char* reason, const char* detail) {
     } catch (...) {
         g_overlay_failed.store(true, std::memory_order_release);
         release_input_after_turn_off();
+        input_cursor_release();
     }
 }
 
@@ -287,6 +289,7 @@ bool imgui_create(HWND hwnd, float dpi) {
 }
 
 void imgui_destroy() {
+    input_cursor_release();
     if (!g_imgui) return;
     size_t ini_size = 0;  // what ImGui's own shutdown saved while it had the file name
     if (const char* ini = ImGui::SaveIniSettingsToMemory(&ini_size)) g_ini.save(std::string(ini, ini_size));
@@ -296,9 +299,10 @@ void imgui_destroy() {
 }
 
 bool build_frame(float width, float height, float dpi) {
+    ImGui::GetIO().DisplaySize = ImVec2(width, height);  // this frame's swapchain: the space input_replay maps onto
     input_capture_changed();
     input_replay();
-    ImGui_ImplWin32_NewFrame();
+    input_new_frame(width, height);  // ImGui_ImplWin32_NewFrame, then the swapchain's size and Kiln's pointer
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(width, height);
     dpi *= user_scale();  // the player's scale (kiln.json ui.scale, set_look) on top of the display's
@@ -944,7 +948,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // crash guard that the overlay's start did not end it (overlay_guard.cpp); chat history's last file write is done
     // (chat_input_probe.cpp); the rich chat lines' crash guard knows the game did not end in their drawing (chat_rich.cpp)
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
-        info->on_unload = [](void*) { scroll_exit(); overlay_guard_exit(); chat_input_exit(); chat_rich_exit(); };
+        info->on_unload = [](void*) { input_cursor_release(); scroll_exit(); overlay_guard_exit(); chat_input_exit(); chat_rich_exit(); };
     // the cursor import slots are patched once vulkan-1.dll loads (vk_install), long after the exe's own start-up code
     if (!overlay_drawing_on()) {
         // No Vulkan load observer, exports, objects or pre-overlay callbacks in this mode.

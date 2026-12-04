@@ -59,6 +59,23 @@ static void scale_switch() {
     CHECK(near(skin::look_scale(true, 1.5f, NAN), 1.5f));
     CHECK(near(skin::look_scale(false, NAN, 2.0f), 1.0f));    // nonsense: 1
     CHECK(near(skin::look_scale(false, -1, 2.0f), 1.0f));
+    // what is drawn in a game-look window: at the window's scale (0.2.0-dev.32.17). Match on: the window is at the game's
+    // scale, so exactly the game's (bit for bit, also a hair off while the look is rebuilt); Match off at 1080p and Windows
+    // 150 %: the window's 1.5, not the game's 1 (a panel the page sized as rect / Ui.Scale came out at two thirds of it)
+    for (float unit : {0.6667f, 1.0f, 4.0f / 3.0f, 2.0f}) {
+        CHECK(skin::unit_in_window(unit, skin::look_scale(true, 1.5f, unit)) == unit);
+        CHECK(skin::unit_in_window(unit, unit * (1 + 5e-5f)) == unit);
+        CHECK(skin::unit_in_window(unit, 0) == unit);       // not in a game-look window: the game's
+        CHECK(skin::unit_in_window(unit, NAN) == unit);
+        CHECK(skin::unit_in_window(unit, -1) == unit);
+    }
+    for (float dpi : {1.0f, 1.25f, 1.5f, 2.0f, 3.0f})
+        for (float unit : {1.0f, 4.0f / 3.0f, 2.0f}) {
+            const float window = skin::look_scale(false, dpi, unit);  // Match off: the DPI rule
+            CHECK(skin::unit_in_window(unit, window) == (std::fabs(dpi - unit) <= unit * 1e-3f ? unit : dpi));
+        }
+    CHECK(skin::unit_in_window(1.0f, 1.5f) == 1.5f && skin::unit_in_window(2.0f, 1.5f) == 1.5f);
+    CHECK(skin::unit_in_window(0, 1.5f) == 0);  // no game scale yet: kiln.ui.theme's own answer stays
     // the window's fade as it appears: the shell's open motion; reduced motion shows it at once
     const KilnUiTokens t = theme::defaults();
     CHECK(near(skin::appear_alpha(t, 0), 0) && near(skin::appear_alpha(t, 220), 1) && skin::appear_alpha(t, 60) > 0.3f);

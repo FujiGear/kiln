@@ -23,6 +23,11 @@ internal static partial class CreativeMenu
 {
     private static readonly UiKit Kit = new();
 
+    // Pixels the page laid out (at the kit's scale, Ui.Scale) as kiln.ui.widgets units: at the widgets' own scale here
+    // (UiWindowChrome.WidgetScale: the window's in the game look, the game's in Kiln's ember look or a theme), so a panel
+    // or a row fills the rectangle it was given at any Windows display scale (0.2.0-dev.32.17).
+    private static float Units(float pixels) => UiWindowChrome.WidgetScale is > 0 and var s ? pixels / s : pixels;
+
     // the menu's own inputs (render thread)
     private static int _tab;                  // 0 Items, 1 Powers, 2 World
     private static string _search = "";
@@ -591,7 +596,7 @@ internal static partial class CreativeMenu
     private static void ItemsBook(UiDraw ui, UiKit k, UiRect book, List<CreativeItem> shown, int total, int have, int chipTotal, bool foundUnavailable)
     {
         k.At(book.X, book.Y);
-        if (!ui.BeginGamePanel("##creative.items.book", UiPanelStyle.Book, book.Width / k.Scale, book.Height / k.Scale)) return;
+        if (!ui.BeginGamePanel("##creative.items.book", UiPanelStyle.Book, Units(book.Width), Units(book.Height))) return;
         try
         {
             var title = _chip == 0 ? T("creative.tab.items") : _chipNames[_chip];
@@ -896,7 +901,7 @@ internal static partial class CreativeMenu
     private static void ItemInspector(UiDraw ui, UiKit k, UiRect info, CreativeStateMsg s, CreativeItem it)
     {
         k.At(info.X, info.Y);
-        if (!ui.BeginGamePanel("##creative.items.info", UiPanelStyle.Framed, info.Width / k.Scale, info.Height / k.Scale)) return;
+        if (!ui.BeginGamePanel("##creative.items.info", UiPanelStyle.Framed, Units(info.Width), Units(info.Height))) return;
         try
         {
             var on = (s.Access & CreativeAccess.On) != 0;
@@ -1143,7 +1148,7 @@ internal static partial class CreativeMenu
     private static void PowersBook(UiDraw ui, UiKit k, UiRect book, CreativeStateMsg s, IReadOnlyList<CreativePower>? powers, bool on)
     {
         k.At(book.X, book.Y);
-        if (!ui.BeginGamePanel("##creative.powers.book", UiPanelStyle.Book, book.Width / k.Scale, book.Height / k.Scale)) return;
+        if (!ui.BeginGamePanel("##creative.powers.book", UiPanelStyle.Book, Units(book.Width), Units(book.Height))) return;
         try
         {
             string? counter = powers is null ? null
@@ -1178,7 +1183,7 @@ internal static partial class CreativeMenu
                             var badge = p.Why is not null ? Capital(T("creative.powers.unavailable")) : T(p.On ? "widgets.on" : "widgets.off");
                             var row = new UiRowContent
                             {
-                                Title = p.Label, Subtitle = RowLine(k, p.Why ?? p.Value, x1 - x0, badge, null), Height = rowH / k.Scale,
+                                Title = p.Label, Subtitle = RowLine(k, p.Why ?? p.Value, x1 - x0, badge, null), Height = Units(rowH),
                                 Icon = Art(GroupArt(p.Group)), Badge = badge,
                                 Tone = p.Why is not null ? UiTone.Warn : p.On ? UiTone.Ok : UiTone.Neutral,
                             };
@@ -1192,7 +1197,7 @@ internal static partial class CreativeMenu
                     {
                         y += k.U(10);
                         ui.PlaceNextWidget(x0, y, x1, y + rowH);
-                        if (ui.ListRow("##creative.power.about", new UiRowContent { Title = T("creative.powers.server"), Chevron = true, Height = rowH / k.Scale,
+                        if (ui.ListRow("##creative.power.about", new UiRowContent { Title = T("creative.powers.server"), Chevron = true, Height = Units(rowH),
                                     Icon = Art("icons.genericIcons.dedicatedServer") },
                                 new UiWidgetOptions { Selected = _power == "" }))
                             _power = "";
@@ -1217,7 +1222,7 @@ internal static partial class CreativeMenu
     private static void PowerInspector(UiDraw ui, UiKit k, UiRect info, CreativeStateMsg s, CreativePower? p, bool on, bool old)
     {
         k.At(info.X, info.Y);
-        if (!ui.BeginGamePanel("##creative.powers.info", UiPanelStyle.Framed, info.Width / k.Scale, info.Height / k.Scale)) return;
+        if (!ui.BeginGamePanel("##creative.powers.info", UiPanelStyle.Framed, Units(info.Width), Units(info.Height))) return;
         try
         {
             float x0 = info.X + k.U(InfoX), x1 = info.X + info.Width - k.U(InfoX);
@@ -1313,7 +1318,7 @@ internal static partial class CreativeMenu
     private static void WorldBook(UiDraw ui, UiKit k, UiRect book, CreativeStateMsg s)
     {
         k.At(book.X, book.Y);
-        if (!ui.BeginGamePanel("##creative.world.book", UiPanelStyle.Book, book.Width / k.Scale, book.Height / k.Scale)) return;
+        if (!ui.BeginGamePanel("##creative.world.book", UiPanelStyle.Book, Units(book.Width), Units(book.Height))) return;
         try
         {
             var contentTop = k.BookHead(book, T("creative.tab.world"), s.Hours >= 0 ? Time.Format(s.Hours) : null);
@@ -1331,13 +1336,13 @@ internal static partial class CreativeMenu
                 UiRowContent[] rows =
                 [
                     new() { Title = T("creative.map.caption"), Trailing = map.Usable ? _mapNames[Math.Clamp(CreativeMap.Kept, 0, _mapNames.Length - 1)] : null,
-                        Subtitle = map.Line, Height = rowH / k.Scale },
+                        Subtitle = map.Line, Height = Units(rowH) },
                     new() { Title = T("creative.time.caption"), Trailing = s.Hours >= 0 ? Time.Format(s.Hours) : null,
                         Subtitle = (s.Access & CreativeAccess.Time) != 0 ? null : T((s.Access & CreativeAccess.Admin) != 0 ? "creative.time.cannot" : "creative.time.admin_only"),
-                        Height = rowH / k.Scale },
+                        Height = Units(rowH) },
                     new() { Title = T("creative.cycle.caption"), Trailing = CycleName(s.Cycle),
                         Subtitle = (s.Access & CreativeAccess.Cycle) != 0 ? null : T((s.Access & CreativeAccess.Admin) != 0 ? "creative.cycle.cannot" : "creative.cycle.admin_only"),
-                        Height = rowH / k.Scale },
+                        Height = Units(rowH) },
                 ];
                 for (var i = 0; i < rows.Length; i++)
                 {
@@ -1361,7 +1366,7 @@ internal static partial class CreativeMenu
     private static void WorldInspector(UiDraw ui, UiKit k, UiRect info, CreativeStateMsg s)
     {
         k.At(info.X, info.Y);
-        if (!ui.BeginGamePanel("##creative.world.info", UiPanelStyle.Framed, info.Width / k.Scale, info.Height / k.Scale)) return;
+        if (!ui.BeginGamePanel("##creative.world.info", UiPanelStyle.Framed, Units(info.Width), Units(info.Height))) return;
         try
         {
             float x0 = info.X + k.U(InfoX), x1 = info.X + info.Width - k.U(InfoX);

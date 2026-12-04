@@ -24,13 +24,19 @@ const KilnUiThemeApi* theme_table();
 // "not set" are Xbox. Any thread.
 void theme_set_pad_family(uint32_t family);
 KilnUiTokens theme_tokens_now();            // the tokens in effect (render thread inside a frame: with the overrides)
-float theme_unit_pixels();                  // pixels per UI unit of the game-look UI now (render thread)
+// Pixels per UI unit of the game-look UI now (render thread): kiln.ui.theme's scale (theme_game_unit_pixels), or inside a
+// game-look window that does not follow the game's UI scale ("Match the game's UI scale" off), the window's own scale
+// (window_skin.h unit_in_window; since 0.2.0-dev.32.17). What the widgets, Kiln's type styles and push_look draw at.
+float theme_unit_pixels();
+// kiln.ui.theme's scale (KilnUiScale.scale for the overlay's size): the game's pixels per unit times Kiln's Size. Render
+// thread. The game look is built at it (window_skin.cpp skin_game_look).
+float theme_game_unit_pixels();
 // Dear ImGui's style from tokens at `scale` pixels per UI unit (push_look's; the harness draws with it too). `em`: the
 // font's height in ems (font_metrics.h; ImGui sizes by height, the design by the em), 1 when unknown.
 void theme_make_style(const KilnUiTokens& t, float scale, float em, ImGuiStyle& st);
-// ImGui's ScaleAllSizes truncates the cursor scale: below scale 1 it is 0 and the software cursor Kiln menus draw has no
-// size. Every look keeps it at least 1 (style.cpp; since 0.2.0-dev.32.16).
-void keep_cursor(ImGuiStyle& st);
+// The software cursor Kiln menus draw follows the look's `scale`, at least 1 (style.cpp): ImGui's ScaleAllSizes
+// truncates it (0 below scale 1, since 0.2.0-dev.32.16 kept at 1; and 1 at a 4K screen's 1.5, since 0.2.0-dev.32.17 1.5).
+void keep_cursor(ImGuiStyle& st, float scale);
 // (font_em, a font's height in ems: font_metrics.h, after imgui.h)
 // An image's nine pieces (or one stretched piece) on `d` (null: counted only); quads (may be null): how many.
 KilnResult theme_draw_nine(ImDrawList* d, const ImTextureRef& tex, float iw, float ih, const KilnUiNineSlice& s, int* quads);

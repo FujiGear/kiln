@@ -208,6 +208,11 @@ void input_attach(HWND hwnd);   // subclasses the window (idempotent; re-subclas
 bool input_attached();
 void input_replay();            // render thread, before ImGui::NewFrame: feeds queued window messages to ImGui
 void input_capture_changed();   // render thread: capture started/stopped (cursor clip, ImGui mouse cursor)
+void input_cursor_release();    // drawing failure / ImGui shutdown / Kiln unload: bounded window-thread cursor restore
+// render thread, after input_replay, instead of ImGui_ImplWin32_NewFrame: runs the Win32 backend's frame (or
+// `backend_new_frame`, a test's), sets the display to the swapchain's size and keeps Kiln's pointer the one Dear ImGui
+// draws and hit-tests while Kiln has the mouse (pointer_space.h; since 0.2.0-dev.32.17)
+void input_new_frame(float width, float height, void (*backend_new_frame)() = nullptr);
 uint32_t input_take_pressed(uint32_t* mods);
 void key_name(uint32_t vk, char* out, size_t cap);
 // Runs the menu key, the wheel and the key subscribers; true = consumed. `mouse`: a mouse press (mouse_press.h), which
@@ -439,6 +444,9 @@ KilnResult graphics_status(KilnUiGraphicsStatus* out);     // any thread
 bool vk_install();  // called once vulkan-1.dll is loaded (from the LoadLibraryExW hook)
 void vk_extent(uint32_t* width, uint32_t* height);  // the game window's swapchain (any thread; 0 before one exists)
 void vk_status(KilnUiStatus* out);
+// A window message the display's scale follows (display_scale.h: WM_DPICHANGED, WM_DISPLAYCHANGE, WM_WINDOWPOSCHANGED):
+// noted for the next overlay frame, which works the scale out again. The window procedure's thread (input.cpp).
+void vk_display_message(HWND hwnd, uint32_t msg, uint64_t wparam);
 uint64_t vk_presents();  // frames the game presented through Kiln's present hook (the overlay crash guard)
 bool vk_drawing();       // a present call is making the overlay's frame right now (vk.cpp draw(), past its checks)
 KilnResult vk_subscribe_pre_overlay(KilnUiPreOverlayFn fn, KilnUiSwapchainGoneFn gone, void* user, KilnHandle* out);

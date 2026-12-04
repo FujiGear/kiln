@@ -287,7 +287,7 @@ void make_game(ImGuiStyle& st, const look::Palette& p, float scale) {
     game_shape(st);
     apply_roles(st, p, kAllRoles);
     st.ScaleAllSizes(scale);
-    keep_cursor(st);
+    keep_cursor(st, scale);
     st.FontScaleDpi = scale;
 }
 
@@ -352,7 +352,7 @@ void make_kiln(ImGuiStyle& st, float scale) {
     c[ImGuiCol_TextSelectedBg] = hex(0xff6a1a, 0.35f);
     c[ImGuiCol_NavCursor] = hex(0xf9c74f);
     st.ScaleAllSizes(scale);
-    keep_cursor(st);
+    keep_cursor(st, scale);
     st.FontScaleDpi = scale;
 }
 
@@ -1216,9 +1216,12 @@ std::vector<Image*> g_img_dead;
 
 // ImGui's ScaleAllSizes truncates the cursor scale (imgui.cpp: ImTrunc(MouseCursorScale * scale)): below scale 1 (the
 // display's scale times Kiln's Size, e.g. Windows 100 % with Size 85 %) it was 0, and the software cursor Kiln menus draw
-// had no size: invisible since 0.2.0-dev.29.16. Kept at least 1, as theme_make_style keeps 1-px lines; at 1 and above
-// ImGui's whole-number scale stays.
-void keep_cursor(ImGuiStyle& st) { st.MouseCursorScale = std::max(1.0f, st.MouseCursorScale); }
+// had no size: invisible since 0.2.0-dev.29.16 (kept at least 1 since 0.2.0-dev.32.16, as theme_make_style keeps 1-px
+// lines). Between whole numbers it lost the rest: a 4K screen's 1.5 drew the cursor at 1, very small (Ugano27). Since
+// 0.2.0-dev.32.17 it is the look's scale itself, at least 1.
+void keep_cursor(ImGuiStyle& st, float scale) {
+    st.MouseCursorScale = std::max(1.0f, std::isfinite(scale) ? scale : 1.0f);
+}
 
 float style_scale() { return g_scale; }
 float user_scale() { return g_user_scale.load(std::memory_order_relaxed); }

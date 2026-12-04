@@ -43,10 +43,12 @@
 
 #include "backends/imgui_impl_win32.h"
 #include "imgui.h"
+#include "imgui_internal.h"  // the Win32 backend's queued positions (input_new_frame)
 #include "input_device.h"
 #include "key_hold.h"
 #include "pad_slots.h"
 #include "pad_view.h"
+#include "pointer_space.h"
 #include "key_names.h"
 #include "mouse_press.h"
 #include "pad_keys.h"
@@ -74,6 +76,7 @@ struct Msg {
     UINT msg;
     WPARAM w;
     LPARAM l;
+    uint32_t time;  // its message time (GetMessageTime): pairs a raw record with its button message (pointer_space.h)
 };
 
 std::mutex g_qmu;
@@ -181,6 +184,62 @@ uint64_t g_last_legacy_move = 0, g_last_stats = 0;
 bool g_legacy_buttons_seen = false, g_legacy_wheel_seen = false;
 float g_vx = -1, g_vy = -1;
 
+// ---- Kiln's pointer on Dear ImGui while a Kiln screen has the mouse (pointer_space.h, since 0.2.0-dev.32.17) ----
+// Capture ended: the system cursor Kiln hid at its start comes back (window thread; kShowCursorMsg hid it).
+constexpr UINT kRestoreCursorMsg = WM_APP + 0x4B3;  // kiln-game-value: not a game value: Kiln's own window message (WM_APP id)
+// The game window's client area in its mouse messages' coordinates (pointer::pack_size; 0 = not known): WM_SIZE on the
+// window thread, input_attach once; input_replay and input_new_frame read it on the render thread.
+std::atomic<uint64_t> g_client_size{0};
+// Render thread.
+pointer::RawButtons g_raw_buttons;  // left/right presses from raw records and button messages, paired
+bool g_focus_cleared = false;       // a focus loss replayed while capturing: Dear ImGui cleared its pointer (ClearInputMouse)
+bool g_move_time_known = false;     // a WM_MOUSEMOVE was replayed this capture, at message time g_move_time
+uint32_t g_move_time = 0;
+struct CaptureCounts {              // one capture's mouse input, for kiln.log (input_capture_changed)
+    uint64_t moves = 0, left_msg = 0, right_msg = 0, left_raw = 0, right_raw = 0, raw_only = 0, leaves = 0, focus_lost = 0,
+             backend_dropped = 0, backend_taken = 0, reasserted = 0, deferred = 0;
+    int presses_said = 0;
+};
+CaptureCounts g_cc;
+// Window thread: the cursor the window had when Kiln hid the system arrow for a capture, and the capture's lines so far.
+HCURSOR g_arrow_saved = nullptr;
+bool g_arrow_hidden = false, g_arrow_suspended = false;
+std::atomic<bool> g_cursor_released{false};  // drawing failure / shutdown: do not hide again, even before capture updates
+int g_capture_events_said = 0;
+
+bool under_wine() {
+    static const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+    return wine;
+}
+
+// Window thread only. SetCursor changes a thread's cursor, not ShowCursor's visibility counter. Restore only
+// a null cursor we own: a cursor the game/another overlay set in the meantime is never overwritten.
+void hide_arrow() {
+    if (under_wine() || g_arrow_suspended || g_cursor_released.load()) return;
+    const HCURSOR was = SetCursor(nullptr);
+    if (!g_arrow_hidden) {
+        g_arrow_saved = was;
+        g_arrow_hidden = true;
+    }
+}
+void restore_arrow() {
+    if (!g_arrow_hidden) return;
+    g_arrow_hidden = false;
+    if (!GetCursor()) SetCursor(g_arrow_saved);
+    g_arrow_saved = nullptr;
+}
+
+// A leave, focus or activation message that reached the game window while Kiln captured input (up to 16 a capture).
+void say_capture_event(HWND h, const char* what) {
+    if (g_capture_events_said > 16) return;
+    if (++g_capture_events_said > 16) {
+        logf(KILN_LOG_INFO, "ui: while capturing: more leave, focus and activation messages (not logged this capture)");
+        return;
+    }
+    logf(KILN_LOG_INFO, "ui: while capturing: %s (game window in the foreground: %s)", what,
+         GetForegroundWindow() == h ? "yes" : "no");
+}
+
 // The middle and side buttons and the wheel as key presses (mouse_press.h). Window thread.
 mouse::Twins g_twins;            // a raw record or a message that led, for its twin from the other source
 mouse::Notches g_notches;        // the part of a wheel notch turned so far
@@ -235,7 +294,7 @@ void enqueue(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (!overlay_drawing_on()) return;
     std::lock_guard<std::mutex> lk(g_qmu);
     if (g_queue.size() >= 1024) g_queue.pop_front();
-    g_queue.push_back({h, m, w, l});
+    g_queue.push_back({h, m, w, l, static_cast<uint32_t>(GetMessageTime())});
 }
 
 bool is_mouse_msg(UINT m) {
@@ -803,11 +862,32 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return DefWindowProcW(h, m, w, l);
     }
     const bool cap = capturing();
+    if (!cap || g_cursor_released.load()) restore_arrow();
     const bool fed = g_feed_count.load(std::memory_order_relaxed) != 0;  // subscribe_window_input: records before Kiln's handling
     switch (m) {
         case kShowCursorMsg:
-            if (cap) SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+            g_capture_events_said = 0;  // a capture starts: its own leave, focus and activation lines
+            if (!cap) return 0;
+            if (under_wine()) {
+                SetCursor(LoadCursorW(nullptr, IDC_ARROW));  // ends XWayland's pointer lock; WM_SETCURSOR hides it again
+            } else {
+                // Windows: Kiln's drawn cursor is the only one. The arrow is hidden now, not at the next WM_SETCURSOR:
+                // Windows sends none while a window holds the mouse capture, and a second cursor that is not where
+                // Kiln's is would be aimed with (since 0.2.0-dev.32.17)
+                hide_arrow();
+            }
             return 0;
+        case kRestoreCursorMsg:
+            // capture ended: the cursor the window had comes back, unless the game set its own meanwhile
+            if (!cap || g_cursor_released.load()) restore_arrow();
+            return 0;
+        case WM_NCDESTROY:
+            restore_arrow();
+            break;
+        case WM_SIZE:  // the client area in the coordinates the window's mouse messages use (pointer_space.h)
+            if (pointer::usable_size(static_cast<uint32_t>(w), LOWORD(l), HIWORD(l)))
+                g_client_size.store(pointer::pack_size(LOWORD(l), HIWORD(l)), std::memory_order_relaxed);
+            break;
         case WM_INPUT: {
             UINT size = 0;
             GetRawInputData(reinterpret_cast<HRAWINPUT>(l), RID_INPUT, nullptr, &size, sizeof(RAWINPUTHEADER));
@@ -1044,20 +1124,40 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 chat->ime(m == WM_IME_STARTCOMPOSITION);  // the IME's own Up/Down stay the IME's
             break;
         case WM_SETFOCUS:
+            g_arrow_suspended = false;
+            if (cap) hide_arrow();
             if (fed) feed_focus_gained();
+            if (cap) say_capture_event(h, "WM_SETFOCUS: the game window has the keyboard focus again");
             keys_back();
             enqueue(h, m, w, l);
             break;
         case WM_KILLFOCUS:
+            g_arrow_suspended = true;
+            restore_arrow();
             if (fed) feed_focus_lost(m, w, l);
+            if (cap) {
+                char what[96];
+                std::snprintf(what, sizeof what, "WM_KILLFOCUS: the keyboard focus went to window %p", reinterpret_cast<void*>(w));
+                say_capture_event(h, what);
+            }
             if (const ChatInputSink* chat = g_chat_sink.load(std::memory_order_acquire)) chat->blur();
             forget_keys();
             enqueue(h, m, w, l);
             break;
         case WM_DPICHANGED:
+            vk_display_message(h, m, w);  // Kiln's looks follow at the next overlay frame (ImGui's backend ignores it)
             enqueue(h, m, w, l);
             break;
+        case WM_DISPLAYCHANGE:
+        case WM_WINDOWPOSCHANGED:
+            vk_display_message(h, m, w);  // the desktop's resolution or monitors, or the window on another monitor
+            break;
         case WM_ACTIVATEAPP:
+            g_arrow_suspended = !w;
+            if (!w) restore_arrow();
+            else if (cap) hide_arrow();
+            if (cap) say_capture_event(h, w ? "WM_ACTIVATEAPP 1: the game became the active application"
+                                            : "WM_ACTIVATEAPP 0: another application became the active one");
             if (fed) {
                 if (w) feed_focus_gained();
                 else feed_focus_lost(m, w, l);
@@ -1068,14 +1168,18 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             } else keys_back();
             break;
         case WM_SETCURSOR:
-            if (cap && LOWORD(l) == HTCLIENT) {
-                SetCursor(nullptr);  // ImGui draws the cursor
+            if (cap && !g_cursor_released.load() && (under_wine() || !g_arrow_suspended) && LOWORD(l) == HTCLIENT) {
+                if (under_wine()) SetCursor(nullptr);  // Wine's existing unlock / WM_SETCURSOR path
+                else hide_arrow();  // remember the cursor even if WM_SETCURSOR beats the capture-start message
                 return TRUE;
             }
             break;
         default:
             if (is_mouse_msg(m)) {
                 if (fed) feed_button_message(m, w, l);
+                if (cap && m == WM_MOUSELEAVE)
+                    say_capture_event(h, "WM_MOUSELEAVE: the system cursor left the game window's client area; Kiln's "
+                                         "pointer stays where it is drawn");
                 device_mouse_message(m, l);  // input_device.h
                 if (m == WM_MOUSEMOVE) g_n_move.fetch_add(1, std::memory_order_relaxed);
                 else if (m != WM_MOUSELEAVE && m != WM_NCMOUSEMOVE) g_n_buttons.fetch_add(1, std::memory_order_relaxed);
@@ -1633,12 +1737,72 @@ void describe_procedure(WNDPROC p, char* out, size_t cap) {
     }
 }
 
+// The DPI calls of Windows 10 1607 and later (user32; Wine has them too), looked up at run time. A DPI_AWARENESS_CONTEXT
+// is a handle.
+struct DpiCalls {
+    using Ctx = void*;
+    Ctx(WINAPI* window_context)(HWND) = nullptr;           // GetWindowDpiAwarenessContext
+    Ctx(WINAPI* thread_context)() = nullptr;               // GetThreadDpiAwarenessContext
+    Ctx(WINAPI* set_thread_context)(Ctx) = nullptr;        // SetThreadDpiAwarenessContext
+    int(WINAPI* awareness_of)(Ctx) = nullptr;              // GetAwarenessFromDpiAwarenessContext
+    BOOL(WINAPI* same)(Ctx, Ctx) = nullptr;                // AreDpiAwarenessContextsEqual
+    UINT(WINAPI* window_dpi)(HWND) = nullptr;              // GetDpiForWindow
+};
+const DpiCalls& dpi_calls() {
+    static const DpiCalls c = [] {
+        DpiCalls d;
+        if (HMODULE u = GetModuleHandleW(L"user32.dll")) {
+            d.window_context = reinterpret_cast<decltype(d.window_context)>(GetProcAddress(u, "GetWindowDpiAwarenessContext"));
+            d.thread_context = reinterpret_cast<decltype(d.thread_context)>(GetProcAddress(u, "GetThreadDpiAwarenessContext"));
+            d.set_thread_context = reinterpret_cast<decltype(d.set_thread_context)>(GetProcAddress(u, "SetThreadDpiAwarenessContext"));
+            d.awareness_of = reinterpret_cast<decltype(d.awareness_of)>(GetProcAddress(u, "GetAwarenessFromDpiAwarenessContext"));
+            d.same = reinterpret_cast<decltype(d.same)>(GetProcAddress(u, "AreDpiAwarenessContextsEqual"));
+            d.window_dpi = reinterpret_cast<decltype(d.window_dpi)>(GetProcAddress(u, "GetDpiForWindow"));
+        }
+        return d;
+    }();
+    return c;
+}
+
+// A DPI awareness context's name for kiln.log.
+const char* awareness_name(void* ctx) {
+    const DpiCalls& d = dpi_calls();
+    if (!ctx || !d.awareness_of) return "unknown";
+    if (d.same && d.same(ctx, reinterpret_cast<void*>(static_cast<intptr_t>(-4)))) return "per-monitor v2";
+    if (d.same && d.same(ctx, reinterpret_cast<void*>(static_cast<intptr_t>(-5)))) return "unaware (GDI scaled)";
+    switch (d.awareness_of(ctx)) {
+        case 0: return "unaware";
+        case 1: return "system";
+        case 2: return "per-monitor";
+        default: return "unknown";
+    }
+}
+
+// The game window's client area as its mouse messages measure it: GetClientRect under the window's own DPI context (the
+// calling thread's may differ). WM_SIZE keeps it from then on.
+void read_client_size(HWND hwnd) {
+    const DpiCalls& d = dpi_calls();
+    void* before = nullptr;
+    bool switched = false;
+    if (d.window_context && d.set_thread_context)
+        if (void* c = d.window_context(hwnd)) {
+            before = d.set_thread_context(c);
+            switched = before != nullptr;
+        }
+    RECT r{};
+    const bool ok = GetClientRect(hwnd, &r) != FALSE;
+    if (switched) d.set_thread_context(before);
+    if (ok && pointer::usable_size(0, r.right - r.left, r.bottom - r.top))
+        g_client_size.store(pointer::pack_size(r.right - r.left, r.bottom - r.top), std::memory_order_relaxed);
+}
+
 }  // namespace
 
 void input_attach(HWND hwnd) {
     const WNDPROC above_before = g_chain.hwnd == hwnd ? g_chain.above : nullptr;
     switch (chain::attach(g_chain, hwnd, &wndproc, games_procedure)) {
         case chain::Result::Subclassed:
+            read_client_size(hwnd);
             set_repeat_window();
             logf(KILN_LOG_INFO, "ui: game window %p subclassed (a key's down within %u ms of its last, without a release, "
                  "is a repeat)", reinterpret_cast<void*>(hwnd), g_keys.window());
@@ -1647,6 +1811,7 @@ void input_attach(HWND hwnd) {
         case chain::Result::Again:
             logf(KILN_LOG_INFO, "ui: the game set its own window procedure again; game window %p subclassed again",
                  reinterpret_cast<void*>(hwnd));
+            read_client_size(hwnd);
             g_attached = hwnd;
             break;
         case chain::Result::Unchanged:
@@ -1700,6 +1865,71 @@ bool input_attached() { return g_attached != nullptr; }
 
 bool input_key_held(uint32_t vk) { return g_keys.held(vk); }
 
+namespace {
+
+// A left (0) or right (1) button message's button; -1 for any other message.
+int lr_button(UINT m) {
+    switch (m) {
+        case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_LBUTTONUP: return 0;
+        case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: case WM_RBUTTONUP: return 1;
+        default: return -1;
+    }
+}
+
+// A whole-pixel position as a mouse message's lParam (two signed 16-bit words, as Windows packs them).
+LPARAM position_lparam(int32_t x, int32_t y) {
+    const auto word = [](int32_t v) { return static_cast<WORD>(static_cast<int16_t>(std::clamp(v, -32768, 32767))); };
+    return MAKELPARAM(word(x), word(y));
+}
+
+pointer::Space pointer_space(float display_w, float display_h) {
+    const uint64_t cs = g_client_size.load(std::memory_order_relaxed);
+    return {pointer::size_w(cs), pointer::size_h(cs), display_w, display_h};
+}
+
+// The first 8 presses of a capture, for kiln.log: where the press lands (Kiln's pointer: the drawn cursor), the message's
+// own position, and whether the game window had the foreground and the system cursor.
+void say_press(int button, const Msg* m, uint32_t time, const pointer::Space& space) {
+    if (g_cc.presses_said >= 8) return;
+    ++g_cc.presses_said;
+    char own[112];
+    if (m && space.identity())
+        std::snprintf(own, sizeof own, "a window message at (%d, %d)", GET_X_LPARAM(m->l), GET_Y_LPARAM(m->l));
+    else if (m)
+        std::snprintf(own, sizeof own, "a window message at (%d, %d), (%d, %d) on the swapchain", GET_X_LPARAM(m->l),
+                      GET_Y_LPARAM(m->l), space.map_px(GET_X_LPARAM(m->l)), space.map_py(GET_Y_LPARAM(m->l)));
+    else
+        std::snprintf(own, sizeof own, "a raw record only (no window message came)");
+    char since[48] = "no window mouse move this capture";
+    if (g_move_time_known) std::snprintf(since, sizeof since, "last window mouse move %d ms before", static_cast<int32_t>(time - g_move_time));
+    const HWND game = g_attached;
+    POINT c{};
+    bool over = false;
+    if (game && GetCursorPos(&c))
+        if (const HWND under = WindowFromPoint(c)) over = under == game || GetAncestor(under, GA_ROOT) == game;
+    logf(KILN_LOG_INFO, "ui: press %d while capturing: %s button, %s; it lands at Kiln's pointer (%.0f, %.0f), where Kiln "
+         "draws its cursor; %s; game window in the foreground: %s, system cursor over it: %s", g_cc.presses_said,
+         button ? "right" : "left", own, g_vx, g_vy, since, game && GetForegroundWindow() == game ? "yes" : "no",
+         over ? "yes" : "no");
+}
+
+// Raw left/right transitions whose window message never came (pointer_space.h RawButtons), fed where Kiln's pointer was
+// when each came.
+void feed_raw_presses(ImGuiIO& io, const std::vector<pointer::RawButtons::Press>& raws, const pointer::Space& space) {
+    for (const auto& p : raws) {
+        if (p.down) {
+            ++g_cc.raw_only;
+            say_press(p.button, nullptr, p.time, space);
+        }
+        const bool elsewhere = p.x >= 0 && (p.x != g_vx || p.y != g_vy);
+        if (elsewhere) io.AddMousePosEvent(p.x, p.y);
+        io.AddMouseButtonEvent(p.button, p.down);
+        if (elsewhere) io.AddMousePosEvent(g_vx, g_vy);
+    }
+}
+
+}  // namespace
+
 void input_replay() {
     std::deque<Msg> q;
     {
@@ -1708,11 +1938,13 @@ void input_replay() {
     }
     ImGuiIO& io = ImGui::GetIO();
     const uint64_t t = now_ms();
+    const bool cap = capturing();
     if (!g_legacy_buttons_seen)
         for (const auto& m : q)
             if ((m.msg >= WM_LBUTTONDOWN && m.msg <= WM_MBUTTONDBLCLK) || (m.msg >= WM_XBUTTONDOWN && m.msg <= WM_XBUTTONDBLCLK)) {
                 g_legacy_buttons_seen = true;
-                logf(KILN_LOG_INFO, "ui: the game window delivers mouse button messages; raw buttons ignored");
+                logf(KILN_LOG_INFO, "ui: the game window delivers mouse button messages; raw buttons stand in only for a "
+                     "left or right press whose message does not come");
                 break;
             }
     if (!g_legacy_wheel_seen)
@@ -1730,16 +1962,97 @@ void input_replay() {
             g_last_legacy_move = t;
             break;
         }
+    // Positions in the window's client coordinates go onto the swapchain Kiln draws in (identity when they are the same)
+    const pointer::Space space = pointer_space(io.DisplaySize.x, io.DisplaySize.y);
     bool pointer_moved = false;  // kiln.ui.widgets' input snapshot: KILN_UI_INPUT_POINTER_MOVED
-    for (const auto& m : q) {
+    // Dear ImGui cleared its pointer at a focus loss while Kiln had the mouse (ClearInputMouse): Kiln's pointer, still
+    // drawn there after it, is Dear ImGui's again, so a press without a move first lands where the cursor shows
+    if (g_focus_cleared && cap && g_vx >= 0) {
+        io.AddMousePosEvent(g_vx, g_vy);
+        ++g_cc.reasserted;
+    }
+    g_focus_cleared = false;
+    bool focus_lost = false;  // a focus loss in this batch while capturing, and no focus since
+    if (cap) {
+        for (const auto& m : q) {
+            if (m.msg == WM_KILLFOCUS) focus_lost = true;
+            else if (m.msg == WM_SETFOCUS) focus_lost = false;
+        }
+        if (focus_lost) {
+            // ClearInputMouse at this frame's focus loss erases presses on EITHER side of the loss.
+            // Keep the whole mouse sequence together for the next frame (including raw transitions and motion).
+            // Keyboard/focus events still run now; ordinary message presses without a loss never wait.
+            std::deque<Msg> mouse;
+            for (auto it = q.begin(); it != q.end();) {
+                if (it->msg == kRawMouseMsg || is_mouse_msg(it->msg)) {
+                    mouse.push_back(*it);
+                    it = q.erase(it);
+                } else ++it;
+            }
+            if (!mouse.empty()) {
+                std::lock_guard<std::mutex> lk(g_qmu);
+                g_queue.insert(g_queue.begin(), mouse.begin(), mouse.end());
+                ++g_cc.deferred;
+            }
+        }
+    }
+    std::vector<pointer::RawButtons::Press> raws;
+    for (size_t i = 0; i < q.size(); ++i) {
+        const Msg& m = q[i];
         if (m.msg == WM_MOUSEMOVE) g_last_legacy_move = t;
         if (m.msg != kRawMouseMsg) {
-            ImGui_ImplWin32_WndProcHandler(m.hwnd, m.msg, m.w, m.l);
+            if (cap) {
+                // The system cursor left the window (a second monitor, the game's own TrackMouseEvent): Kiln's pointer
+                // stays where it is drawn. Dear ImGui would drop it (-FLT_MAX), and its backend would then put the
+                // system cursor's place after this batch, behind a press in it.
+                if (m.msg == WM_MOUSELEAVE || m.msg == WM_NCMOUSEMOVE) {
+                    if (m.msg == WM_MOUSELEAVE) ++g_cc.leaves;
+                    // Keep the backend's tracking state current, but not its system-cursor position. Simply
+                    // skipping a leave leaves MouseTrackedArea stale, so re-entering would not rearm tracking.
+                    ImVector<ImGuiInputEvent>& events = ImGui::GetCurrentContext()->InputEventsQueue;
+                    const int before = events.Size;
+                    ImGui_ImplWin32_WndProcHandler(m.hwnd, m.msg, m.w, m.l);
+                    for (int j = before; j < events.Size;) {
+                        if (events[j].Type == ImGuiInputEventType_MousePos) events.erase(events.Data + j);
+                        else ++j;
+                    }
+                    continue;
+                }
+                // left/right: one press per physical press, from its message or (none came) its raw record. A message
+                // carries its button only: the press lands at Kiln's pointer, never at the message's own position
+                if (const int b = lr_button(m.msg); b >= 0) {
+                    const bool down = m.msg != WM_LBUTTONUP && m.msg != WM_RBUTTONUP;
+                    if (down) ++(b ? g_cc.right_msg : g_cc.left_msg);
+                    raws.clear();
+                    const bool feed = g_raw_buttons.message(b, down, m.time, &raws);
+                    feed_raw_presses(io, raws, space);
+                    if (!feed) continue;  // its raw record went to Dear ImGui already, alone
+                    if (down) say_press(b, &m, m.time, space);
+                }
+            }
+            LPARAM l = m.l;
+            int32_t mx = 0, my = 0;
             if (m.msg == WM_MOUSEMOVE) {
-                const float x = static_cast<float>(GET_X_LPARAM(m.l)), y = static_cast<float>(GET_Y_LPARAM(m.l));
+                mx = space.map_px(GET_X_LPARAM(m.l));
+                my = space.map_py(GET_Y_LPARAM(m.l));
+                if (!space.identity()) l = position_lparam(mx, my);
+            }
+            ImGui_ImplWin32_WndProcHandler(m.hwnd, m.msg, m.w, l);
+            if (m.msg == WM_MOUSEMOVE) {
+                const float x = static_cast<float>(mx), y = static_cast<float>(my);
                 pointer_moved = pointer_moved || x != g_vx || y != g_vy;
                 g_vx = x;
                 g_vy = y;
+                if (cap) {
+                    g_move_time = m.time;
+                    g_move_time_known = true;
+                    ++g_cc.moves;
+                }
+            } else if (m.msg == WM_KILLFOCUS && cap) {
+                focus_lost = g_focus_cleared = true;
+                ++g_cc.focus_lost;
+            } else if (m.msg == WM_SETFOCUS) {
+                focus_lost = g_focus_cleared = false;  // the loss and the return in one frame: Dear ImGui keeps the mouse
             }
             continue;
         }
@@ -1748,9 +2061,10 @@ void input_replay() {
         const int16_t data = static_cast<int16_t>((m.l >> 32) & 0xFFFF);
         const float W = io.DisplaySize.x > 0 ? io.DisplaySize.x : 1920, H = io.DisplaySize.y > 0 ? io.DisplaySize.y : 1080;
         if (t - g_last_legacy_move > 250 && (dx || dy || (flags & MOUSE_MOVE_ABSOLUTE))) {
-            if (g_vx < 0) {
-                g_vx = W / 2;
-                g_vy = H / 2;
+            if (g_vx < 0) {  // from where the cursor is drawn, else the middle
+                const bool drawn = ImGui::IsMousePosValid(&io.MousePos);
+                g_vx = drawn ? io.MousePos.x : W / 2;
+                g_vy = drawn ? io.MousePos.y : H / 2;
             }
             if (flags & MOUSE_MOVE_ABSOLUTE) {
                 const bool virt = (flags & MOUSE_VIRTUAL_DESKTOP) != 0;
@@ -1758,8 +2072,8 @@ void input_replay() {
                 const int sw = GetSystemMetrics(virt ? SM_CXVIRTUALSCREEN : SM_CXSCREEN), sh = GetSystemMetrics(virt ? SM_CYVIRTUALSCREEN : SM_CYSCREEN);
                 POINT p{sx + static_cast<LONG>(dx / 65535.0 * sw), sy + static_cast<LONG>(dy / 65535.0 * sh)};
                 if (ScreenToClient(m.hwnd, &p)) {
-                    g_vx = static_cast<float>(p.x);
-                    g_vy = static_cast<float>(p.y);
+                    g_vx = space.map_x(static_cast<float>(p.x));
+                    g_vy = space.map_y(static_cast<float>(p.y));
                 }
             } else {
                 g_vx = std::clamp(g_vx + static_cast<float>(dx), 0.0f, W - 1);
@@ -1768,28 +2082,49 @@ void input_replay() {
             io.AddMousePosEvent(g_vx, g_vy);
             pointer_moved = true;
         }
-        if (!g_legacy_buttons_seen) {
+        if (!cap && !g_legacy_buttons_seen) {
             if (buttons & RI_MOUSE_LEFT_BUTTON_DOWN) io.AddMouseButtonEvent(0, true);
             if (buttons & RI_MOUSE_LEFT_BUTTON_UP) io.AddMouseButtonEvent(0, false);
             if (buttons & RI_MOUSE_RIGHT_BUTTON_DOWN) io.AddMouseButtonEvent(1, true);
             if (buttons & RI_MOUSE_RIGHT_BUTTON_UP) io.AddMouseButtonEvent(1, false);
+        }
+        if (!g_legacy_buttons_seen) {  // the existing middle-button fallback is independent of left/right pairing
             if (buttons & RI_MOUSE_MIDDLE_BUTTON_DOWN) io.AddMouseButtonEvent(2, true);
             if (buttons & RI_MOUSE_MIDDLE_BUTTON_UP) io.AddMouseButtonEvent(2, false);
         }
+        if (cap) {
+            // left/right from the record: its button message stands for it when one comes (kRawWaitMs), else it does
+            static constexpr struct {
+                int button;
+                uint16_t flag;
+                bool down;
+            } kLeftRight[] = {{0, RI_MOUSE_LEFT_BUTTON_DOWN, true}, {0, RI_MOUSE_LEFT_BUTTON_UP, false},
+                              {1, RI_MOUSE_RIGHT_BUTTON_DOWN, true}, {1, RI_MOUSE_RIGHT_BUTTON_UP, false}};
+            for (const auto& e : kLeftRight)
+                if (buttons & e.flag) {
+                    if (e.down) ++(e.button ? g_cc.right_raw : g_cc.left_raw);
+                    g_raw_buttons.raw(e.button, e.down, m.time, t, g_vx, g_vy);
+                }
+        }
         if ((buttons & RI_MOUSE_WHEEL) && !g_legacy_wheel_seen) io.AddMouseWheelEvent(0, static_cast<float>(data) / WHEEL_DELTA);
+    }
+    if (cap && !focus_lost) {  // never feed a due raw press into the frame that clears the mouse for focus loss
+        raws.clear();
+        g_raw_buttons.due(t, &raws);
+        feed_raw_presses(io, raws, space);
     }
     const bool feeding = capturing();  // one answer for the feed and the snapshot
     if (feeding) feed_pad(io);
     latch_snapshot(pointer_moved, feeding);
     // one line per capture, 2 s in: which input reaches the overlay (was every 2 s while open)
     static bool capture_was = false, stats_done = false;
-    const bool cap = capturing();
-    if (cap && !capture_was) {
+    const bool cap_now = capturing();
+    if (cap_now && !capture_was) {
         g_last_stats = t;
         stats_done = false;
     }
-    capture_was = cap;
-    if (cap && !stats_done && t - g_last_stats >= 2000) {
+    capture_was = cap_now;
+    if (cap_now && !stats_done && t - g_last_stats >= 2000) {
         stats_done = true;
         logf(KILN_LOG_INFO, "ui: input while capturing: %llu WM_MOUSEMOVE, %llu button msgs, %llu raw mouse (%llu absolute); cursor (%.0f, %.0f)",
              static_cast<unsigned long long>(g_n_move.load()), static_cast<unsigned long long>(g_n_buttons.load()),
@@ -1797,11 +2132,94 @@ void input_replay() {
     }
 }
 
+void input_new_frame(float width, float height, void (*backend_new_frame)()) {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    const int before = ctx ? ctx->InputEventsQueue.Size : 0;
+    if (backend_new_frame) backend_new_frame();
+    else ImGui_ImplWin32_NewFrame();
+    if (!ctx) return;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(width, height);  // the backend gave the client area's size: Kiln draws on the swapchain
+    // The backend's own position (the system cursor, when no WM_MOUSEMOVE tracks the window: its fallback) comes after
+    // the replayed input. It is in client coordinates: onto the swapchain. While Kiln has the mouse and its own pointer,
+    // it is dropped: Kiln's pointer is the one drawn and hit (a press of this batch would land at Kiln's pointer and the
+    // frame after draw the cursor at the system's).
+    const bool cap = capturing();
+    const pointer::Space space = pointer_space(width, height);
+    ImVector<ImGuiInputEvent>& events = ctx->InputEventsQueue;
+    for (int i = before; i < events.Size;) {
+        ImGuiInputEvent& e = events[i];
+        if (e.Type != ImGuiInputEventType_MousePos) {
+            ++i;
+            continue;
+        }
+        const bool valid = e.MousePos.PosX > -FLT_MAX && e.MousePos.PosY > -FLT_MAX;
+        if (cap && (g_vx >= 0 || !valid)) {
+            events.erase(events.Data + i);
+            ++g_cc.backend_dropped;
+            continue;
+        }
+        if (valid) {
+            e.MousePos.PosX = space.map_x(e.MousePos.PosX);
+            e.MousePos.PosY = space.map_y(e.MousePos.PosY);
+            if (cap) {  // Kiln had no pointer yet this capture: this one is Kiln's from here on
+                g_vx = e.MousePos.PosX;
+                g_vy = e.MousePos.PosY;
+                ++g_cc.backend_taken;
+            }
+        }
+        ++i;
+    }
+}
+
+namespace {
+
+// The capture's pointer space for kiln.log: a client area other than the swapchain shows Windows scaling the window
+// (a DPI override), and its scale.
+void say_pointer_space() {
+    const DpiCalls& d = dpi_calls();
+    const ImVec2 ds = ImGui::GetCurrentContext() ? ImGui::GetIO().DisplaySize : ImVec2(0, 0);
+    const pointer::Space sp = pointer_space(ds.x, ds.y);
+    const HWND h = g_attached;
+    void* wc = h && d.window_context ? d.window_context(h) : nullptr;
+    const UINT dpi = h && d.window_dpi ? d.window_dpi(h) : 0;
+    void* tc = d.thread_context ? d.thread_context() : nullptr;
+    logf(KILN_LOG_INFO, "ui: pointer space: client %dx%d (window DPI awareness %s, DPI %u), swapchain %.0fx%.0f, render "
+         "thread awareness %s: %s", sp.client_w, sp.client_h, awareness_name(wc), dpi, ds.x, ds.y, awareness_name(tc),
+         sp.identity() ? "window positions used as they are" : "window positions scaled onto the swapchain");
+}
+
+void say_capture_counts() {
+    const CaptureCounts& c = g_cc;
+    const auto u = [](uint64_t v) { return static_cast<unsigned long long>(v); };
+    logf(KILN_LOG_INFO, "ui: this capture's mouse: %llu window moves; left presses %llu as messages, %llu as raw records "
+         "(%llu raw only, fed to the menu); right presses %llu as messages, %llu as raw records; %llu leaves, %llu focus "
+         "losses, %llu presses a frame later after one, pointer given back %llu times; the backend's positions %llu "
+         "dropped, %llu taken", u(c.moves), u(c.left_msg), u(c.left_raw), u(c.raw_only), u(c.right_msg), u(c.right_raw),
+         u(c.leaves), u(c.focus_lost), u(c.deferred), u(c.reasserted), u(c.backend_dropped), u(c.backend_taken));
+}
+
+}  // namespace
+
+void input_cursor_release() {
+    g_cursor_released.store(true);
+    if (const HWND h = g_attached) {
+        // Cleanup cannot depend on another render frame. On unload the window thread may already be stopping:
+        // ask it synchronously with a bounded wait, then leave a queued restore if it was busy.
+        DWORD_PTR result = 0;
+        if (!SendMessageTimeoutW(h, kRestoreCursorMsg, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result))
+            PostMessageW(h, kRestoreCursorMsg, 0, 0);
+    }
+    // No ShowCursor counter or global cursor was changed: process/thread teardown also releases SetCursor(nullptr)
+    // after a fatal crash, when neither this cleanup nor a window procedure can run.
+}
+
 void input_capture_changed() {
     const bool cap = capturing();
     if (cap == g_was_capturing) return;
     g_was_capturing = cap;
     if (cap) {
+        g_cursor_released.store(false);
         // The mouse input of play, still queued, is not the new screen's: during play the game keeps its cursor at the
         // window's centre for mouse look, so an attack click from just before the screen opened (or seconds of them,
         // after a hitch) clicked whatever the screen has there (a Close button, "Clear the list").
@@ -1828,9 +2246,18 @@ void input_capture_changed() {
         if (cap) g_real_clip_cursor(nullptr);
         else if (g_game_clipped) g_real_clip_cursor(&g_game_clip);
     }
-    if (cap && g_attached) PostMessageW(g_attached, kShowCursorMsg, 0, 0);  // SetCursor belongs on the window's thread
+    // SetCursor belongs on the window's thread: the system arrow hidden for the capture (shown under Wine) and back after
+    if (g_attached) PostMessageW(g_attached, cap ? kShowCursorMsg : kRestoreCursorMsg, 0, 0);
+    if (!cap) say_capture_counts();
     logf(KILN_LOG_INFO, "ui: input capture %s", cap ? "on" : "off");
     g_vx = g_vy = -1;
+    g_raw_buttons.clear();
+    g_focus_cleared = false;
+    if (cap) {
+        g_cc = CaptureCounts{};
+        g_move_time_known = false;
+        say_pointer_space();
+    }
 }
 
 KilnResult input_feed_subscribe(KilnOwner owner, KilnUiWindowInputFn fn, void* user, KilnHandle* out) {

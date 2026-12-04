@@ -15,7 +15,9 @@
  * - plays its sounds (hover, click or confirm, toggle, slider step, focus move) through kiln.ui.theme, so the player's
  *   sound switch and the game's cooldowns apply; animates by the theme's motion tokens (none with reduced motion);
  * - takes its colours, sizes and type from the tokens in effect (kiln.ui.theme push_tokens / UiDraw.TokenOverride), its
- *   sizes in UI units times the theme's scale; the game's art when it is loaded, a flat drawing when it is not;
+ *   sizes in UI units times the theme's scale (inside a kiln.ui.chrome window drawn at another scale, "Match the game's
+ *   UI scale" off: the window's, its scale_here, since 0.2.0-dev.32.17); the game's art when it is loaded, a flat drawing
+ *   when it is not;
  * - returns KILN_UI_W_* result bits (0 when it was not drawn).
  *
  * Every drawing call is for a frame callback (KilnUiFrameFn) inside a window or a child; elsewhere it draws nothing and

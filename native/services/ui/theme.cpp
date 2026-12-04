@@ -27,6 +27,7 @@
 #include "theme.h"
 #include "theme_tokens.h"
 #include "ui.h"
+#include "window_skin.h"
 
 namespace kui {
 namespace {
@@ -340,7 +341,7 @@ void theme_set_pad_family(uint32_t family) {
 
 KilnUiTokens theme_tokens_now() { return current(); }
 
-float theme_unit_pixels() {
+float theme_game_unit_pixels() {
     float w = 1920, h = 1080;
     if (ImGui::GetCurrentContext()) {
         w = ImGui::GetIO().DisplaySize.x;
@@ -348,6 +349,10 @@ float theme_unit_pixels() {
     }
     return scale_now(w, h, g_text_scale.load(std::memory_order_relaxed)).scale;
 }
+
+// Inside a game-look window, its own scale where it does not follow the game's UI scale (window_skin.h unit_in_window):
+// the widgets, the type styles and the sizes a page passes in units are at the scale the page laid the window out with.
+float theme_unit_pixels() { return skin::unit_in_window(theme_game_unit_pixels(), chrome_window_scale()); }
 
 // Dear ImGui's style from the tokens at `scale` pixels per unit: square corners, opaque surfaces, the design's paddings.
 void theme_make_style(const KilnUiTokens& t, float scale, float em, ImGuiStyle& st) {
@@ -455,7 +460,7 @@ void theme_make_style(const KilnUiTokens& t, float scale, float em, ImGuiStyle& 
     st.ScaleAllSizes(scale > 0 ? scale : 1.0f);
     for (size_t i = 0; i < sizeof lines / sizeof lines[0]; ++i)
         if (drawn[i] && *lines[i] < 1) *lines[i] = 1;
-    keep_cursor(st);
+    keep_cursor(st, scale > 0 ? scale : 1.0f);
     st.FontSizeBase = body.size * em;
     st.FontScaleDpi = scale > 0 ? scale : 1.0f;
     st.FontScaleMain = t.text_scale;

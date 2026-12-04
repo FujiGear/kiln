@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../style.cpp"
+#include "../display_scale.h"
 #include "draw_slots.h"
 
 #undef NDEBUG
@@ -334,7 +335,7 @@ static std::vector<uint8_t> icon_px(int w, int h, int x0, int y0, int x1, int y1
 }
 // Since 0.2.0-dev.32.16: ImGui's ScaleAllSizes truncates the cursor scale, so below scale 1 (Windows 100 % with Kiln's Size
 // at 75 % or 90 %) the software cursor Kiln menus draw had no size. Every look keeps it at least 1, the base look ImGui
-// draws the cursor with included; at 1 and above ImGui's whole-number scale stays.
+// draws the cursor with included; since 32.17 it also retains fractional scales above 1.
 static void cursor_scale() {
     KilnUiThemeDef d = theme_def(KILN_UI_STYLE_KILN);
     KilnHandle th = 0;
@@ -358,12 +359,111 @@ static void cursor_scale() {
         }
     }
     kui::style_apply_base(2.0f);
-    CHECK(near(ImGui::GetStyle().MouseCursorScale, 2.0f));  // above 1: ImGui's own scale
+    CHECK(near(ImGui::GetStyle().MouseCursorScale, 2.0f));  // above 1: the look's scale
+    // Since 0.2.0-dev.32.17: no whole-number truncation (ImGui's ScaleAllSizes): a 4K screen's 1.5 drew the cursor at 1,
+    // very small (Ugano27); every look's cursor is its scale
     kui::style_apply_base(1.5f);
-    CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.0f));  // and its whole-number truncation
+    CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.5f));
+    kui::style_apply_base(1.25f);
+    CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.25f));
+    frame([&] {
+        for (uint32_t s : {KILN_UI_STYLE_KILN, KILN_UI_STYLE_PLAYER}) {
+            kui::style_push(s);
+            CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.25f));
+            kui::style_pop();
+        }
+    });
     CHECK(set(KILN_UI_LOOK_GAME) == KILN_OK);
     kui::style_apply_base(1.0f);
+    CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.0f));  // default 1080p look: unchanged
     CHECK(kui::theme_free(th) == KILN_OK);
+}
+
+// A live Windows display-scale change (0.2.0-dev.32.17): input.cpp's window procedure hands WM_DPICHANGED on
+// (display_scale.h), vk.cpp works the display's scale out again at the next frame start, and ui.cpp's build_frame rebuilds
+// the looks at it before that frame (apply_style -> style_apply_base when the display's scale times Kiln's Size changed).
+// Every look follows from that frame, the cursor stays visible, and going through many scales and back leaves no texture
+// and no font size behind: the renderer holds one texture (the font atlas) and the atlas's baked sizes stay bounded.
+static void display_scale_change() {
+    namespace dpi = kui::dpi;
+    dpi::Watch watch;
+    float display = 1.0f, style_scale = 0.0f;  // vk.cpp's g_dpi, ui.cpp's g_style_scale
+    const float user = 1.0f;                   // Kiln's Size
+    auto frame_start = [&] {                   // vk.cpp draw() -> refresh_display_scale, then ui.cpp build_frame
+        float s = 0;
+        if (watch.take(1080.0f, [] { return 96u; }, &s)) display = s;
+        if (display * user != style_scale) {
+            kui::style_apply_base(display * user);
+            style_scale = display * user;
+        }
+    };
+    auto wm_dpichanged = [&](uint32_t d) { dpi::on_message(watch, dpi::kDpiChanged, (uint64_t{d} << 16) | d, [] { return nullptr; }); };
+    auto live_textures = [] {
+        int n = 0;
+        for (ImTextureData* t : ImGui::GetPlatformIO().Textures) n += t->Status != ImTextureStatus_Destroyed;
+        return n;
+    };
+    frame_start();
+    CHECK(near(ImGui::GetStyle().FontScaleDpi, 1.0f));
+    // the player sets Windows to 150 %, then 200 %, then back to 100 %: each frame after the message has every look at it
+    for (uint32_t d : {144u, 192u, 96u, 120u}) {
+        wm_dpichanged(d);
+        const float want = d / 96.0f;
+        CHECK(!near(ImGui::GetStyle().FontScaleDpi, want));  // not before the frame start
+        frame_start();
+        CHECK(near(ImGui::GetStyle().FontScaleDpi, want));  // the frame's base look (classic, at the display's scale)
+        CHECK(ImGui::GetStyle().MouseCursorScale >= 1.0f);
+        frame([&] {
+            kui::style_push(KILN_UI_STYLE_KILN);
+            CHECK(near(ImGui::GetStyle().FontScaleDpi, want));
+            CHECK(near(ImGui::GetStyle().WindowPadding.x, std::trunc(8.0f * want)));  // ImGui's default 8, scaled
+            kui::style_pop();
+            kui::style_push(KILN_UI_STYLE_GAME);  // the stub game look: twice the scale (skin_game_look above)
+            CHECK(near(ImGui::GetStyle().FontScaleDpi, 2.0f * want));
+            kui::style_pop();
+            kui::style_push(KILN_UI_STYLE_PLAYER);
+            CHECK(near(ImGui::GetStyle().FontScaleDpi, 2.0f * want));
+            kui::style_pop();
+            ImGui::Begin("scaled text");
+            ImGui::Text("The quick brown fox at %.2f", want);
+            ImGui::End();
+        });
+        CHECK(near(ImGui::GetStyle().FontScaleDpi, want));
+    }
+    // no message, no change
+    for (int n = 0; n < 3; ++n) {
+        frame_start();
+        frame();
+        CHECK(near(ImGui::GetStyle().FontScaleDpi, 1.25f));
+    }
+    // many scales (as a window dragged across monitors at 100 % to 300 %), each drawn for a few frames, then 100 % again
+    const int textures_before = live_textures();
+    int most_textures = 0, most_baked = 0;
+    for (int round = 0; round < 3; ++round)
+        for (uint32_t d = 96; d <= 288; d += 6) {
+            wm_dpichanged(d);
+            for (int n = 0; n < 3; ++n) {
+                frame_start();
+                frame([&] {
+                    ImGui::Begin("scaled text");
+                    ImGui::Text("ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 %u", d);
+                    ImGui::End();
+                });
+            }
+            most_textures = std::max(most_textures, live_textures());
+            most_baked = std::max(most_baked, ImGui::GetIO().Fonts->Builder->BakedPool.Size);
+        }
+    wm_dpichanged(96);
+    for (int n = 0; n < 4; ++n) {
+        frame_start();
+        frame();
+    }
+    CHECK(near(ImGui::GetStyle().FontScaleDpi, 1.0f));
+    CHECK(textures_before == 1 && live_textures() == 1);  // the font atlas only: no texture per scale
+    CHECK(most_textures <= 2);                            // a grown atlas's old texture goes the frame after
+    CHECK(most_baked < 3 * 33);                           // sizes unused for two frames are dropped when the atlas needs room
+    std::printf("style_host_test: display scale: %d live textures at most, %d baked font sizes at most\n", most_textures, most_baked);
+    kui::style_apply_base(1.0f);
 }
 
 static void images() {
@@ -838,6 +938,7 @@ int main() {
     }
 
     cursor_scale();
+    display_scale_change();
     images();
 
     ImGui::DestroyContext();
