@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.KnowledgeCategory.Discovery = 32768 -> Kiln.KnowledgeCategory

@@ -226,6 +226,37 @@ public sealed class WorldViewsTests : IDisposable
         Assert.Single(WorldCatalogBuilder.BossPlacers([views]));   // the boss list finds it, as from the bytes
     }
 
+    // kindred-api (0.2.0-dev.32.17): a map location's components (location, knowledgeTriggerRange) read through the views as the
+    // byte reader reads them; a build whose view refuses the kind for every template leaves every map location unread (a reason),
+    // never "not one".
+    [Fact]
+    public void A_map_location_reads_through_the_views_as_the_byte_reader_reads_it_and_a_kind_no_template_reads_is_unread()
+    {
+        var label = new T("8kMapLabel_Test_Lake", Guid.NewGuid(), Extra: ["Location", "KnowledgeTriggerRange"]);
+        var area = new T("MapMarker_Test_HintArea", Guid.NewGuid(), Marker: true, Extra: ["KnowledgeTriggerRange"]);
+        var plain = new T("Props_Test", Guid.NewGuid());
+        T[] all = [label, area, plain];
+        foreach (var t in all) _ids[t.Guid] = t.Id;
+        foreach (var t in all) AddTemplate(t);
+        var raw = new RawWorldData(_bytes);
+        var views = new ViewWorldData(_bytes);
+        foreach (var t in all)
+        {
+            Assert.Equal(raw.Template(t.Guid)!.IsMapLocation, views.Template(t.Guid)!.IsMapLocation);
+            Assert.Equal(raw.Template(t.Guid)!.Components.Order(), views.Template(t.Guid)!.Components.Order());
+            Assert.Null(views.Template(t.Guid)!.MapLocationUnread);
+        }
+        Assert.True(views.Template(label.Guid)!.IsMapLocation);
+        Assert.False(views.Template(area.Guid)!.IsMapLocation);
+
+        _views.RefuseField(ViewWorldData.TemplateView, "components[location]",
+            "template.components[location]: the game holds a kind of value Kiln has no name for on this build");
+        var refused = new ViewWorldData(_bytes).Template(label.Guid)!;
+        Assert.False(refused.IsMapLocation);
+        Assert.Contains("no name for", refused.MapLocationUnread);
+        Assert.Equal(raw.Template(label.Guid)!.Name, refused.Name);   // the rest reads as before
+    }
+
     // fix-views-perf: INT3b's lab read the bosses in 31.6 s on the views route (0.33 s on the byte reader), one kiln.registry.view
     // call per field (~110k). A world the server's size (12,269 templates, a scene of 1,601 chunk parts) gives the byte reader's
     // records through the views in a few thousand calls: the GUID map one, the templates 2,048 a call, a chunk part one (two when it

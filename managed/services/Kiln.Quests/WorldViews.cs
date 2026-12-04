@@ -3,7 +3,8 @@
 //  - ViewWorldData, the registry views (the Gate's one reader, owner decision 8; dev.32 round 3 lane G3b), Kiln names only:
 //    the knowledge query db (gameKnowledgeQueryResourceDb.queries), the templates (the template view: a template's name and
 //    the components world progress reads, by kind: bossHealthBar, mapMarker, triggerSpawner, randomSpawner,
-//    knowledgeTriggerOnKill, randomLootContainer, inventoryEmptyState) and the world scene's chunks (sceneEntityChunk, one
+//    knowledgeTriggerOnKill, randomLootContainer, inventoryEmptyState; location and knowledgeTriggerRange since
+//    0.2.0-dev.32.17, a map location's) and the world scene's chunks (sceneEntityChunk, one
 //    entry per chunk part since the review of J1d: <scene>.p<part>; its templates, entities and spawn components by kind).
 //    The route of a server (its views open after the registry stage, before the first mod loads), the only one there.
 //  - RawWorldData, GameDataReader's byte reader over kiln.assets (GameDataReader.cs): the labelled raw, best-effort fallback of
@@ -23,7 +24,7 @@
 // read_many_json), each answer parsed once:
 //  - the GUID map: one call, every template's id and GUID (each part 0 template key's GUID; one in parts by guid:, Codex R2-10;
 //    a view over one call's 65,536 entries: every part 0 GUID by guid:, 65,536 a call, Codex R3-06);
-//  - the templates, 2,048 a call: each one's name and the seven components it is looked at for (the view reads a template's
+//  - the templates, 2,048 a call: each one's name and the nine components it is looked at for (the view reads a template's
 //    components once and refuses the kinds it does not hold without walking to them);
 //  - a chunk part: one call for its templates, each entity's template index and position halves and each spawn data entry's start
 //    (one member of every element of a list: "entities[].templateIndex"), the indices and each spawn component's kind
@@ -254,8 +255,11 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
     [
         "name", "components[bossHealthBar].displayName", "components[mapMarker].markerId", "components[triggerSpawner].entityTemplate",
         "components[randomSpawner].spawnEntries", "components[knowledgeTriggerOnKill]", "components[randomLootContainer]",
-        "components[inventoryEmptyState]",
+        "components[inventoryEmptyState]", "components[location]", "components[knowledgeTriggerRange]",
     ];
+
+    /// <summary>The template fields that tell a map location (<see cref="TemplateData.IsMapLocation"/>; kindred-api).</summary>
+    private const int LocationField = 8, TriggerRangeField = 9;
 
     public Dictionary<Guid, TemplateData?> Templates(IReadOnlyCollection<Guid> guids)
     {
@@ -271,7 +275,15 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
             var batch = RegistryReads.AdvancedMany(TemplateView, page.ConvertAll(g => ids[g]), TemplateFields, out var why)
                         ?? throw new InvalidDataException($"the {TemplateView} view's templates did not read ({why})");
             if (batch.Rows.Count != page.Count) throw new InvalidDataException($"the {TemplateView} view answered {batch.Rows.Count} templates for {page.Count}");
-            for (var i = 0; i < page.Count; i++) result[page[i]] = TemplateOf(page[i], batch.Rows[i]);
+            // a field no template reads (the view has no name for the kind on this build): no template's map location is told
+            var unread = batch.Refused.TryGetValue(LocationField, out var r1) ? r1 : batch.Refused.TryGetValue(TriggerRangeField, out var r2) ? r2 : null;
+            for (var i = 0; i < page.Count; i++)
+            {
+                var t = TemplateOf(page[i], batch.Rows[i]);
+                result[page[i]] = t is not null && unread is not null
+                    ? t with { MapLocationUnread = $"the {TemplateView} view does not read a template's map location components ({unread})" }
+                    : t;
+            }
         }
         return result;
     }
@@ -323,6 +335,9 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
         }
         if (row.Node(6) is not null) comps.Add(Fnv.Component("RandomLootContainer"));
         if (row.Node(7) is not null) comps.Add(Fnv.Component("InventoryEmptyState"));
+        // a map location (kindred-api): the components whole, as the byte reader counts every component a template holds
+        if (row.TryGet(LocationField, out _)) comps.Add(GameLayout.Location);
+        if (row.TryGet(TriggerRangeField, out _)) comps.Add(GameLayout.KnowledgeTriggerRange);
         return new TemplateData(guid, Str(name), comps, spawns, bar, marker, kill, killScene);
     }
 

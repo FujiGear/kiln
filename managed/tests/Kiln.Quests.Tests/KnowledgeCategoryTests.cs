@@ -29,6 +29,7 @@ public sealed class KnowledgeCategoryTests : IDisposable
 
     private const uint Reward = 0x110, Visible = 0x100, ViaQuery = 0x101, ViaNested = 0x102, LorePage = 0x103, Item = 0x104, Recipe = 0x105,
         Achievement = 0x106, Root = 0x107, Well = 0x108, ObeliskRead = 0x109, SpireUnlock = 0x10a, ShrineFound = 0x10b, Collected = 0x10c, Hinted = 0x10d,
+        Discovered = 0x10e,
         Line = 0x200, Outcome = 0x201, LineTwo = 0x202, OutcomeTwo = 0x203, Nothing = 0x999, QuestQuery = 0x5000, Nested = 0x5001;
 
     private static JsonObject Req(uint id, string type) => new()
@@ -122,11 +123,15 @@ public sealed class KnowledgeCategoryTests : IDisposable
             new QueryAction(1, "back", new QueryData(QuestQuery, 0, 0, 0, false))]),
     ];
 
-    private static WorldCatalog Places() => new()
+    // the map discoveries: the fixture's one, others, or none read (unread)
+    private static WorldCatalog Places(IReadOnlyList<MapDiscovery>? discoveries = null, string why = "1 map location placements, 1 ids",
+        bool unread = false) => new()
     {
         Obelisks = [new Obelisk("north_obelisk", "north", null, new ProgressFact(KnowledgeQuery.IsSet(ObeliskRead), ProgressScope.Character))],
         Spires = [new Spire("spire_1", "Spire_Marker", 0, new WorldPosition(0, 0, 0), new ProgressFact(KnowledgeQuery.IsSet(SpireUnlock), ProgressScope.Both), null, null)],
         Shrines = [new FlameShrine("shrine_1", ShrineKind.Shrine, "north", null, 0, null, new ProgressFact(KnowledgeQuery.IsSet(ShrineFound), ProgressScope.Both))],
+        Discoveries = unread ? null : discoveries ?? [new MapDiscovery(Discovered, "8kMapLabel_Test_Lake", new WorldPosition(1, 2, 3))],
+        DiscoveriesWhy = why,
     };
 
     private static readonly (uint, KnowledgeObjectFlags)[] World =
@@ -134,7 +139,7 @@ public sealed class KnowledgeCategoryTests : IDisposable
 
     private static readonly (uint, KnowledgeObjectFlags)[] Player =
         [.. new[] { Reward, Visible, ViaQuery, ViaNested, LorePage, Item, Recipe, Achievement, Root, Well, ObeliskRead, SpireUnlock, ShrineFound, Collected, Hinted,
-            Line, Outcome, LineTwo, OutcomeTwo, Nothing }.Select(id => (id, KnowledgeObjectFlags.Player))];
+            Line, Outcome, LineTwo, OutcomeTwo, Nothing, Discovered }.Select(id => (id, KnowledgeObjectFlags.Player))];
 
     // the hints as the reflection reads them: the hint's own mark and its completion (the entry's item, as in the game's data)
     private static IReadOnlyList<(uint, KnowledgeQueryType, string)> Hints(out int hints)
@@ -220,6 +225,38 @@ public sealed class KnowledgeCategoryTests : IDisposable
         Assert.Contains(r.Sources, s => s is { Name: "dialogue", Read: true, Entries: 2 });
         Assert.Contains(r.Sources, s => s is { Name: "journal hints", Read: true, Entries: 1 } && s.Detail.Contains("reflection", StringComparison.Ordinal));
         Assert.Contains("QuestStep 3", r.ToString(), StringComparison.Ordinal);
+    }
+
+    // kindred-api (0.2.0-dev.32.17): the world progress index's map discoveries are Discovery, added to what else names the id
+    // (a flame shrine found on approach is both); discoveries that do not read leave the categories Partial, never a guess.
+    [Fact]
+    public void Map_discoveries_are_the_discovery_category_and_add_to_the_others()
+    {
+        Game();
+        var places = Places([new MapDiscovery(Discovered, "8kMapLabel_Test_Lake", new WorldPosition(1, 2, 3)),
+            new MapDiscovery(ShrineFound, "8kMapLabel_Test_Shrine", new WorldPosition(4, 5, 6))], "2 map location placements, 2 ids");
+        var r = Read(Sources(places: () => (Queries, places, "the world progress index (test)")));
+        Assert.True(r.State == KnowledgeCategoryState.Ready, r.ToString() + " | " + string.Join(" | ", r.Sources));
+        Assert.Equal(KnowledgeCategory.Discovery, KnowledgeCategoryIndex.Of(Discovered)?.Category);
+        Assert.Equal(KnowledgeCategory.FlameShrine | KnowledgeCategory.Discovery, KnowledgeCategoryIndex.Of(ShrineFound)?.Category);
+        Assert.StartsWith("map location 8kMapLabel_Test_Lake discovery", KnowledgeCategoryIndex.For(Discovered).Reason);
+        Assert.Equal(2, r.Player[KnowledgeCategory.Discovery]);
+        Assert.Contains(r.Sources, s => s is { Name: "map discoveries", Read: true, Entries: 2 } && s.Detail.StartsWith("2 map location placements", StringComparison.Ordinal));
+        Assert.Contains("Discovery 2", r.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Map_discoveries_that_do_not_read_leave_their_ids_unknown_and_the_categories_partial()
+    {
+        Game();
+        var places = Places(why: "the template view does not read a template's map location components (test)", unread: true);
+        var r = Read(Sources(places: () => (Queries, places, "the world progress index (test)")));
+        Assert.Equal(KnowledgeCategoryState.Partial, r.State);
+        Assert.Contains("map discoveries", r.Reason, StringComparison.Ordinal);
+        Assert.Contains(r.Sources, s => s is { Name: "map discoveries", Read: false } && s.Detail.Contains("(test)", StringComparison.Ordinal));
+        Assert.Null(KnowledgeCategoryIndex.Of(Discovered));
+        Assert.Contains("not read: ", KnowledgeCategoryIndex.For(Discovered).Reason, StringComparison.Ordinal);
+        Assert.Equal(KnowledgeCategory.FlameShrine, KnowledgeCategoryIndex.Of(ShrineFound)?.Category);   // the others still read
     }
 
     [Fact]

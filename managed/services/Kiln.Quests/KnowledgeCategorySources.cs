@@ -53,7 +53,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
     {
         // the named queries first: every Extern requirement below is looked up in them
         step("reading the world progress index (named queries, obelisks, spires, flame shrines)");
-        Places(build, sources);
+        var places = Places(build, sources);
         step("reading the journal");
         Journal(build, sources, _hints);
         step("reading the NPC dialogues");
@@ -64,6 +64,8 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
         Guard(sources, "achievements", () => Achievements(build));
         Guard(sources, "items", () => Items(build));
         Guard(sources, "recipes", () => Recipes(build));
+        step("reading the map discoveries");
+        Discoveries(build, sources, places);
     }
 
     public bool Objects(out IReadOnlyList<(uint Id, KnowledgeObjectFlags Flags)>? world, out IReadOnlyList<(uint Id, KnowledgeObjectFlags Flags)>? player,
@@ -136,7 +138,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
         return (WorldIndex.Queries, ok ? WorldIndex.PlacesIfBuilt : null, why);
     }
 
-    private void Places(KnowledgeCategoryBuilder build, List<KnowledgeCategorySource> sources)
+    private (WorldCatalog? Places, string Why) Places(KnowledgeCategoryBuilder build, List<KnowledgeCategorySource> sources)
     {
         var (queries, places, why) = _places();
         build.Queries(queries);
@@ -146,7 +148,7 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
         if (places is null)
         {
             sources.Add(new KnowledgeCategorySource("world places", false, 0, why));
-            return;
+            return (null, why);
         }
         void Fact(ProgressFact? f, KnowledgeCategory c, string label)
         {
@@ -162,6 +164,20 @@ internal sealed unsafe class KnowledgeCategorySources : IKnowledgeCategoryInputs
         foreach (var s in places.Shrines) Fact(s.Discovery, KnowledgeCategory.FlameShrine, $"flame shrine {s.Id}");
         sources.Add(new KnowledgeCategorySource("world places", true, places.Obelisks.Count + places.Spires.Count + places.Shrines.Count,
             $"{places.Obelisks.Count} obelisks, {places.Spires.Count} spires, {places.Shrines.Count} flame shrines; {why}"));
+        return (places, why);
+    }
+
+    // ---- the map discoveries (0.2.0-dev.32.17, kindred-api): the ids the world scene's map locations set on approach ----
+
+    private static void Discoveries(KnowledgeCategoryBuilder build, List<KnowledgeCategorySource> sources, (WorldCatalog? Places, string Why) index)
+    {
+        if (index.Places?.Discoveries is not { } list)
+        {
+            sources.Add(new KnowledgeCategorySource("map discoveries", false, 0, index.Places is null ? index.Why : index.Places.DiscoveriesWhy));
+            return;
+        }
+        foreach (var d in list) build.Id(d.Id, KnowledgeCategory.Discovery, $"map location {d.Template} discovery");
+        sources.Add(new KnowledgeCategorySource("map discoveries", true, list.Count, $"{index.Places.DiscoveriesWhy}; {index.Why}"));
     }
 
     // ---- the journal: quests, lore pages, collections ----

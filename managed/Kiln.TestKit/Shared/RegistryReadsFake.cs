@@ -72,6 +72,16 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
         return this;
     }
 
+    /// <summary>A field no entry of a view reads on this build (a kind the view has no name for, no such field): a batch
+    /// answers it in its top-level "refused", every entry's value null (kindred-api).</summary>
+    public RegistryReadsFake RefuseField(string view, string field, string reason)
+    {
+        lock (_lock) _refusedFields[(view, field)] = reason;
+        return this;
+    }
+
+    private readonly Dictionary<(string View, string Field), string> _refusedFields = [];
+
     /// <summary>The ids "*" selects in a view.</summary>
     public RegistryReadsFake Entries(string view, params string[] ids)
     {
@@ -263,7 +273,8 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
                 var why = new JsonObject();
                 for (var k = 0; k < fields.Length; k++)
                 {
-                    if (ReadOne(view, id, fields[k], out var t) == RegistryReads.Ok) values.Add(JsonNode.Parse(t));
+                    if (_refusedFields.ContainsKey((view, fields[k]))) values.Add(null);   // in the top-level "refused"
+                    else if (ReadOne(view, id, fields[k], out var t) == RegistryReads.Ok) values.Add(JsonNode.Parse(t));
                     else
                     {
                         values.Add(null);
@@ -278,7 +289,14 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
                 if (why.Count > 0) e["reasons"] = why;
                 entries.Add(e);
             }
-            text = new JsonObject { ["view"] = view, ["fields"] = new JsonArray([.. fields.Select(f => (JsonNode?)f)]), ["entries"] = entries }.ToJsonString();
+            var answer = new JsonObject { ["view"] = view, ["fields"] = new JsonArray([.. fields.Select(f => (JsonNode?)f)]) };
+            var everywhere = new JsonObject();
+            for (var k = 0; k < fields.Length; k++)
+                if (_refusedFields.TryGetValue((view, fields[k]), out var reason))
+                    everywhere[k.ToString(System.Globalization.CultureInfo.InvariantCulture)] = reason;
+            if (everywhere.Count > 0) answer["refused"] = everywhere;
+            answer["entries"] = entries;
+            text = answer.ToJsonString();
             return RegistryReads.Ok;
         }
     }
