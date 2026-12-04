@@ -3503,7 +3503,7 @@
         "native/core/src/services/ui_values_sources.cpp:5-26",
         "native/core/src/services/ui_values_sources.cpp:168-243",
         "native/core/src/services/ui_values_sources.cpp:249-256",
-        "native/core/src/services/ui_values_sources.cpp:327-366",
+        "native/core/src/services/ui_values_sources.cpp:327-408",
         "native/core/src/services/ui_values_service.cpp:634-687"
       ],
       "confidence": "checked",
@@ -3936,7 +3936,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/dev31-ui-native.json:75",
-        "native/core/src/services/ui_native_tints.cpp:5-7",
+        "native/core/src/services/ui_native_tints.cpp:5-9",
         "native/core/src/services/ui_native_tints.cpp:27-69",
         "native/core/src/services/ui_native_tints.cpp:85-96"
       ],

@@ -47,7 +47,7 @@
         "kiln.combat get_health"
       ],
       "evidence": [
-        "native/services/combat/combat.cpp:2407",
+        "native/services/combat/combat.cpp:2831",
         "native/services/combat/combat.cpp:2343-2369",
         "native/services/combat/engine.cpp:28-72",
         "native/services/combat/combat_internal.h:26-27"
@@ -2449,7 +2449,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/items.json:562",
-        "native/services/items/items.cpp:2190",
+        "native/services/items/items.cpp:2345",
         "native/services/items/engine.cpp:563-603",
         "managed/services/Kiln.Items/Items.cs:319"
       ],
@@ -3537,7 +3537,7 @@
       "evidence": [
         "native/services/markers/surfaces.cpp:428-433",
         "native/services/markers/surfaces.cpp:471-502",
-        "native/services/markers/surfaces.cpp:504-522",
+        "native/services/markers/surfaces.cpp:504-523",
         "native/services/markers/surfaces.cpp:120-132"
       ],
       "confidence": "checked",

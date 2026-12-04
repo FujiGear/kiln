@@ -2063,7 +2063,8 @@
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Rules/RulesCapabilities.cs:43-49",
+        "managed/services/Kiln.Rules/RulesCapabilities.cs:43-45",
+        "managed/services/Kiln.Rules/RulesCapabilities.cs:109-110",
         "native/services/rules/view_ranges.cpp:47-77"
       ],
       "note": "Available when the compass or the nameplate hook is in (client only: view_ranges.cpp rejects a dedicated server); reported on both sides, unavailable on the server."

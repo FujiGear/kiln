@@ -416,7 +416,7 @@
       ],
       "evidence": [
         "native/services/combat/combat.cpp:2841-2853",
-        "native/services/combat/combat.cpp:2900-2908",
+        "native/services/combat/combat.cpp:2900-2905",
         "native/services/combat/combat.cpp:592-606",
         "native/services/combat/combat_internal.h:29-40",
         "native/services/combat/combat.cpp:2389-2441",
@@ -854,7 +854,7 @@
           "literals": [
             "native/services/combat/combat.cpp:2844-2846 hit record size 0x150, kind +0x144, flags +0x98, health change +0xBC (the captures must equal these)"
           ],
-          "at": "native/services/combat/combat.cpp:2822-2831"
+          "at": "native/services/combat/combat.cpp:2822-2846"
         }
       ],
       "api": [
