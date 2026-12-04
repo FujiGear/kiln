@@ -19,7 +19,7 @@ import { TICKS } from "../ticks";
 import { sk, useServerEvents, useServers, type ServerInstanceX } from "./serverApi";
 import { flowRunning, retryFlow, runFlow, useServerFlows } from "./serverActions";
 import { backupFlow, kilnFlow, restartFlow, startFlow, stopServer } from "./serverFlows";
-import { kilnUpdateFor, newestServerBundle } from "./kilnUpdate";
+import { kilnReinstallFor, kilnUpdateFor, newestServerBundle } from "./kilnUpdate";
 import { stoppedSince, useActivity } from "./activityLog";
 import { RecentActivity } from "./RecentActivity";
 import { NewServerWizard } from "./NewServerWizard";
@@ -168,6 +168,7 @@ export default function ServersPage() {
     return {
       srv: s, st: status, flow: flows[s.id], remote, kiln,
       update: kilnUpdateFor(status?.installed, bundles.data, remote),
+      reinstall: kilnReinstallFor(status?.installed, bundles.data, remote),
       maxPlayers: queries[i]?.data?.maxPlayers ?? null,
       rates: status?.state === "running" && !remote ? rates(ticks[i]?.data?.text) : [],
     };
@@ -181,7 +182,8 @@ export default function ServersPage() {
     restart: (r) => void runFlow(qc, r.srv.id, restartFlow(r.srv.id, r.srv.name)),
     backup: (r) => void runFlow(qc, r.srv.id, backupFlow(r.srv.id, r.srv.name)),
     kiln: (r) => {
-      const version = r.update ?? newest?.version;
+      // an update, else (installed, nothing newer) Reinstall's own version, else an install of the newest
+      const version = r.update ?? (r.kiln ? r.reinstall : null) ?? newest?.version;
       if (!version) return;
       void runFlow(qc, r.srv.id, kilnFlow({ id: r.srv.id, name: r.srv.name, version, running: !!r.st?.pid, from: r.kiln }));
     },

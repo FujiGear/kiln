@@ -81,6 +81,32 @@ pub struct ServerStatus {
     /// a remote server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pack: Option<crate::buildpacks::PackNote>,
+    /// (since 0.2.0-dev.32.17) Kiln is in the folder of this running local server, yet this run never loaded it
+    /// (run::kiln_silent_of): the server page's warning with its repair, and the report's `server-kiln-silent`. Absent
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kiln_silent: Option<KilnSilent>,
+}
+
+/// (since 0.2.0-dev.32.17) A running local server with Kiln in its folder whose run never loaded Kiln: Kiln's
+/// dinput8.dll writes `kiln/logs/proxy.log` first thing in every start, and this run has none (and no boot.json or
+/// Kiln.Admin endpoint either) once its world runs or [`run::KILN_SILENT_AFTER_S`] passed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KilnSilent {
+    pub pid: u32,
+    /// The Kiln in the folder (ServerStatus.installed).
+    pub installed: String,
+    /// When the process started (RFC 3339 UTC), when it can be read.
+    pub started: Option<String>,
+    /// proxy.log's last write (RFC 3339 UTC): a start before this run's; None: there is none.
+    pub proxy_log: Option<String>,
+    /// Windows: whether the server process has Windows' "prefer system images" rule (which loads System32's
+    /// dinput8.dll instead of Kiln's); None: not Windows, or not readable.
+    pub server_prefers_system32: Option<bool>,
+    /// Windows: whether this launcher has that rule (what the servers it starts with std's start inherit,
+    /// run::spawn_windowless); None: not Windows.
+    pub launcher_prefers_system32: Option<bool>,
 }
 
 /// `<server>/kiln/mods/<id>/.kiln-source.json`: where a synced mod came from.

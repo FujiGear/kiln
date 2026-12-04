@@ -80,6 +80,10 @@ Kiln owns only `dinput8.dll`.
   suffix. An error, including a receipt-write error, rolls back files and restores the chain file's exact previous
   bytes. If the OS prevents rollback, the error names the retained recovery staging folder; later installs never
   delete originals held there.
+- (0.2.0-dev.32.17) After the last file is placed, every file of the bundle (config files aside) is read back from
+  disk (`install::verify_tree`), inside the same rollback: a file that is missing or other bytes (an antivirus took or
+  changed it, another tool wrote over it) fails the install with its name, `dinput8.dll` first, and the folder goes
+  back as it was. The launcher's `server_deploy` then checks the folder as `runtime_install` does.
 
 ## Proxy
 

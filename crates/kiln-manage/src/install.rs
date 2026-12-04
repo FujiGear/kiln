@@ -655,6 +655,38 @@ fn file_sha(p: &Path) -> Option<(String, u64)> {
     crate::hash::sha256_file(p).ok()
 }
 
+/// (0.2.0-dev.32.17) The files of `files` in `game_dir` as the bundle has them, each read again from disk: Err
+/// (HashMismatch) names every file that is missing, unreadable or other bytes, dinput8.dll first. Config files are not
+/// checked: an install writes them only when missing, and the player may edit them. An install checks its own work
+/// with it after the last file was placed, inside its rollback: a proxy or kiln\ file that an antivirus took or
+/// changed, another tool wrote over, or the system put elsewhere makes the install fail instead of saying "done"
+/// over a folder that starts without Kiln (lane win-deploy, a player's Windows server).
+pub fn verify_tree(game_dir: &Path, files: &[RuntimeFile]) -> Result<()> {
+    let mut wrong: Vec<(String, &'static str)> = Vec::new();
+    for f in files.iter().filter(|f| !f.config) {
+        match file_sha(&game_dir.join(&f.path)) {
+            Some((h, _)) if h.eq_ignore_ascii_case(&f.sha256) => {}
+            Some(_) => wrong.push((f.path.clone(), "other bytes")),
+            None => wrong.push((f.path.clone(), "missing or unreadable")),
+        }
+    }
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    wrong.sort_by_key(|(p, _)| p != PROXY);
+    let shown: Vec<String> = wrong.iter().take(5).map(|(p, why)| format!("{p} ({why})")).collect();
+    let proxy = wrong.iter().any(|(p, _)| p == PROXY);
+    Err(Error::new(ErrorCode::HashMismatch, format!(
+        "the install was undone: {} file(s) were not what was just written when read back: {}{}{}",
+        wrong.len(),
+        shown.join(", "),
+        if wrong.len() > shown.len() { ", ..." } else { "" },
+        if proxy { ". Without its dinput8.dll the game starts without Kiln. An antivirus or another mod tool may have changed it: allow the folder and install again" }
+        else { ". An antivirus or another mod tool may have changed them: allow the folder and install again" },
+    ))
+    .with_detail(serde_json::json!({ "files": wrong.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>() })))
+}
+
 /// Treat every existing Windows name as occupied, including unreadable files, directories and dangling symlinks.
 fn occupied(path: &Path) -> Result<bool> {
     let parent = path.parent().ok_or_else(|| Error::invalid("path has no parent"))?;
@@ -1259,7 +1291,10 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
             steps.push(Step::Placed { target, previous });
             progress.report(Some(0.5 + 0.4 * (i + 1) as f32 / total as f32), &format!("installed {}", f.path));
         }
-        Ok(())
+        // (0.2.0-dev.32.17) what the folder holds now is read again: a write that did not hold fails the install
+        // (rolled back), never "done" with a folder that would start without Kiln
+        progress.report(Some(0.9), "checking the installed files");
+        verify_tree(game_dir, files)
     })();
     if let Err(e) = outcome {
         return Err(rollback_error(steps, e, staging));

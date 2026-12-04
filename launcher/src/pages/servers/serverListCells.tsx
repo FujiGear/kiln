@@ -18,6 +18,8 @@ export interface ServerRow {
   remote: boolean;
   /** the Kiln version an update installs (kilnUpdate.ts), or null */
   update: string | null;
+  /** (0.2.0-dev.32.17) the Kiln version Reinstall puts back when there is no update (kilnReinstallFor), or null */
+  reinstall?: string | null;
   /** the Kiln in its folder (a remote server: the Kiln it runs) */
   kiln: string | null;
   maxPlayers: number | null;
@@ -146,6 +148,19 @@ export function RunsOnCell({ srv }: { srv: ServerInstanceX }) {
   return <span className="k-muted k-srow-runs" title={text}>{text}</span>;
 }
 
+/** The ··· menu's Kiln item: Update (an update waits), Install (no Kiln) or, since 0.2.0-dev.32.17, Reinstall (Kiln
+ *  installed, nothing newer: the same version again, a repair; before, the item was greyed out then), the version it
+ *  puts there, and whether it can run now (no action of the server runs, it is not starting or stopping, a status is
+ *  there, and there is a bundle to install). */
+export function kilnItem(row: ServerRow, target: string | null): { kind: "update" | "install" | "reinstall"; version: string | null; enabled: boolean } {
+  const st = row.st;
+  const busy = row.flow?.state === "running";
+  const moving = st?.state === "starting" || st?.state === "stopping";
+  const kind = row.update ? "update" : !row.kiln ? "install" : "reinstall";
+  const version = kind === "update" ? row.update : kind === "install" ? target : row.reinstall ?? null;
+  return { kind, version, enabled: !row.remote && !busy && !moving && !!st && !!version };
+}
+
 /** Quick actions: Update Kiln when there is one (else Console while it runs), Start or Stop, and the ··· menu. Clicks
  *  stay here (the row opens the server); the row's keys ignore keys from its buttons (ui/Table.tsx). */
 export function ActionsCell({ row, act, target }: { row: ServerRow; act: RowActions; target: string | null }) {
@@ -168,6 +183,8 @@ export function ActionsCell({ row, act, target }: { row: ServerRow; act: RowActi
   // a process here, or a remote server that answers (a remote status has no pid: kilnctl runs it over there)
   const canStop = busy === "start" || (!busy && (!!st?.pid || (row.remote && state === "running")));
   const canStart = !busy && !moving && !!st && !st.pid;
+  const item = kilnItem(row, target);
+  // the quick Update button: an update waits and the newest bundle is known (as before)
   const canKiln = !row.remote && !busy && !moving && !!st && !!target && (!!row.update || !row.kiln);
   const quick = row.update && !row.remote ? (
     <Button size="s" variant="ghost" disabled={!canKiln} onClick={() => act.kiln(row)} aria-label={t("servers.list.updateNamed", { name })}>{t("servers.head.updateKiln")}</Button>
@@ -179,8 +196,9 @@ export function ActionsCell({ row, act, target }: { row: ServerRow; act: RowActi
     { label: t("servers.activity.console"), onSelect: () => act.console(row) },
     { label: t("servers.backups.now"), disabled: !!busy || moving, onSelect: () => act.backup(row) },
     ...(!row.remote ? [{
-      label: <>{row.kiln ? t("servers.head.updateKiln") : t("servers.head.installKiln")}{canKiln && target && <span className="k-mono">{shortKiln(target)}</span>}</>,
-      sep: true, disabled: !canKiln, onSelect: () => act.kiln(row),
+      label: <>{item.kind === "reinstall" ? t("servers.list.reinstallKiln") : item.kind === "update" ? t("servers.head.updateKiln") : t("servers.head.installKiln")}
+        {item.enabled && item.version && <span className="k-mono">{shortKiln(item.version)}</span>}</>,
+      sep: true, disabled: !item.enabled, onSelect: () => act.kiln(row),
     }] : []),
     { label: t("servers.head.removeMenu"), danger: true, sep: true, disabled: !!st?.pid || !!busy, onSelect: () => act.remove(row) },
   ];

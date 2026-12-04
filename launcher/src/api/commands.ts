@@ -1412,6 +1412,21 @@ export interface ServerStatus {
   stillRunning?: StillRunning | null;
   /** (since 0.2.0-dev.32.15) the build packs of the server's exe; left out when there is none, and for a remote server */
   pack?: PackNote;
+  /** (since 0.2.0-dev.32.17) Kiln is in the folder of this running local server, yet this run never loaded it: the
+   * server page's warning with Repair (KilnSilentNotice). Absent otherwise. */
+  kilnSilent?: KilnSilent | null;
+}
+/** kiln_manage::server::KilnSilent: the run (`pid`, `started`) wrote no `kiln/logs/proxy.log` (`proxyLog`: the last
+ * one, from an earlier start; null: none). Windows: whether the server process (`serverPrefersSystem32`) and this
+ * launcher (`launcherPrefersSystem32`) have Windows' "prefer system images" rule, which loads System32's dinput8.dll
+ * instead of Kiln's; null elsewhere or unreadable. */
+export interface KilnSilent {
+  pid: number;
+  installed: string;
+  started: string | null;
+  proxyLog: string | null;
+  serverPrefersSystem32: boolean | null;
+  launcherPrefersSystem32: boolean | null;
 }
 /** kiln_manage::server::adopt::StillRunning. `why`: noRecord (no record names it: started outside this launcher, or by
  * an older one), otherProcess (the recorded run ended, another process runs), rights (it runs with rights this launcher
