@@ -331,8 +331,10 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
 - Undo, redo and a job's rollback do not read the switch: they put back or take away only what their entry recorded.
 
 `TryRemoveProp` answers every removal with a defined result, the switch or not: `PropRemoveRefusal.None` (removed),
-`NotFound` (no prop has the id: gone already, or not a prop), `Canceled` (a `BuildEditingEvent` handler canceled it),
-`HoldsItems`, `ItemsUnreadable`. `RemoveProp(e, o)` is `TryRemoveProp(e, o).Ok`. Not yet tried in a running game.
+`NotFound` (no entity has the id: gone already), `Canceled` (a `BuildEditingEvent` handler canceled it), `HoldsItems`,
+`ItemsUnreadable`. `RemoveProp(e, o)` is `TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a creature
+or villager id (`ArgumentException`: kiln.build never removes those), a transaction the options cannot join, and
+kiln.build's own refusals (`BuildException`). Not yet tried in a running game.
 
 ### Prop scale (since 0.2.0-dev.32.17)
 `BuildOptions.Scale` places a prop at an absolute scale: one factor for all three axes, the value `PlacedProp.Scale`
