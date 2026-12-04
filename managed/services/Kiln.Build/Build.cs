@@ -226,8 +226,9 @@ public static partial class Build
 
     // now + wait, held inside DateTime's range (years 1 to 9999: the format's limit, not Kiln's). A wait past its end
     // (TimeSpan.MaxValue, which FindGroundAsync and world_ground hand on from their caller) threw
-    // ArgumentOutOfRangeException before 0.2.0-dev.32.18; it is DateTime.MaxValue now, a deadline never reached.
-    private static DateTime Until(DateTime now, TimeSpan wait) =>
+    // ArgumentOutOfRangeException before 0.2.0-dev.32.18; it is DateTime.MaxValue now, a deadline never reached. Also the
+    // deadline of a container's items that undo, redo or a job's rollback puts back (JournalReversal.ItemsTimeout).
+    internal static DateTime Until(DateTime now, TimeSpan wait) =>
         wait >= DateTime.MaxValue - now ? DateTime.MaxValue : wait <= DateTime.MinValue - now ? DateTime.MinValue : now + wait;
 
     private static readonly object WaitLock = new();

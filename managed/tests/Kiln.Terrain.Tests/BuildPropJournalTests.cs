@@ -483,6 +483,30 @@ public sealed class BuildPropJournalTests
         kiln.StepUntil(() => items.Of(chest).Slots[0].Count == 20, 20);                   // the chest's items, all the same
     }
 
+    // A timeout with no end (TimeSpan.MaxValue, "until it is done", as Build.Load takes it since 0.2.0-dev.32.18): the
+    // chest's inventory deadline (now + timeout) threw ArgumentOutOfRangeException right after the chest was put back, so
+    // the undo failed with the chest back, still an undo entry and its items not given; and the items wait's bound (twice
+    // the timeout) threw OverflowException. The chest's inventory here is set up a tick after it is back, so the undo waits.
+    [Fact]
+    public async Task An_undo_whose_timeout_has_no_end_gives_a_containers_items_back()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        items.RealTicks = true;
+        const string owner = "player:95043";
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95043))));
+
+        var undo = kiln.Run(() => Build.Undo(owner, TimeSpan.MaxValue));
+        kiln.StepUntil(() => undo.IsCompleted, 20);
+        var result = await undo;
+        Assert.True(result!.Complete, result.Reason);
+        var slot = kiln.Run(() => items.Of(FakeBuildTable.LastPlaced).Slots[0]);
+        Assert.Equal((Wood, 20), (slot.Item, slot.Count));
+        Assert.Single(Build.RedoHistory(owner));
+    }
+
     // Item safety: a player who takes items from the chest while the undo gives them back keeps those, and the chest holds
     // the rest. Redo removes the chest with what it holds then (read at that removal), so a second undo does not give back
     // what the player took.

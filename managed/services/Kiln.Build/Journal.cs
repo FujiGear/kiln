@@ -387,7 +387,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 if (entry.RemovedItems.TryGetValue(p.Entity, out var items))
                 {
                     Inverse.PlacedItems[id] = null;
-                    _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, DateTime.UtcNow + ItemsTimeout)));
+                    _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, Build.Until(DateTime.UtcNow, ItemsTimeout))));
                 }
                 if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
@@ -659,7 +659,7 @@ public static partial class Build
                         if (!recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); recorded = true; }
                         // A restore ends itself (its container's inventory not ready by ItemsTimeout, else a tick or two
                         // for the gives); this bound only stops a give whose answer never comes.
-                        if (DateTime.UtcNow - waitStart >= limit * 2)
+                        if (DateTime.UtcNow - waitStart >= Twice(limit))
                             reversal.GiveUpItems("the items of a container put back were not all given back in time");
                         else await ItemsTick(run);
                         continue;
@@ -706,6 +706,11 @@ public static partial class Build
             run.Queue.Release(run);
         }
     }
+
+    // Twice a timeout, held inside TimeSpan's range (its limit, not Kiln's): TimeSpan.MaxValue ("until it is done", as
+    // Build.Load takes it) stays a wait without an end; doubled, it threw OverflowException.
+    private static TimeSpan Twice(TimeSpan t) =>
+        t.Ticks > long.MaxValue / 2 ? TimeSpan.MaxValue : t.Ticks < long.MinValue / 2 ? TimeSpan.MinValue : TimeSpan.FromTicks(t.Ticks * 2);
 
     private static bool Ended(HistoryRun run, long session) =>
         run.Queue.Ended || session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
