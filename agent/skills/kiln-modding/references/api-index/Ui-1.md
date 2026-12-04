@@ -117,7 +117,7 @@ enum: Right, Left, Bottom
 enum: Left, Right, Top, Bottom
 
 ## EntityScreenKind `0.2.35` — A game screen about an entity that `Ui.OpenEntityScreen` opens for the local player: the screen the game opens itself when the player talks to that NPC or uses that...
-enum: NpcCrafting, StationCrafting, StorageChest `0.2.36`, Factory `0.2.36`, FlameAltar `0.2.36`
+enum: NpcCrafting, StationCrafting, StorageChest `0.2.36`, Factory `0.2.36`, FlameAltar `0.2.36`, AltarUpgrade `upcoming`, FlameUpgrade `upcoming`, AltarDeactivate `upcoming`, AltarReskill `upcoming`, AltarItemPickup `upcoming`
 
 ## EntityScreenNavEnd `0.2.44` — Why a navigation session ended (`EntityScreenSession.EndReason`).
 enum: None, Closed, NotShown, WorldChanged, ByMod, Unavailable, Failed
@@ -135,10 +135,11 @@ enum: None, Closed, NotShown, WorldChanged, ByMod, Unavailable, Failed
 - `Reason { get; } -> string?` — Why it did not open, in words; null when `EntityScreenOpenResult.Ok`.
 - `Refusal { get; init; } -> EntityScreenRefusal` — Why the game did not show it; `EntityScreenRefusal.None` when it did.
 - `Screen { get; init; } -> EntityScreenKind` — The screen asked for.
+- `ServerConfirmed { get; } -> bool` `upcoming` — True when the server checked this open and said yes before the game showed it: always for an opened chest, factory...
 - `Target { get; init; } -> EntityId` — The entity it was about.
 
 ## EntityScreenRefusal `0.2.35` — Why the game did not show the screen (`EntityScreenOpenResult.Refusal`).
-enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`
+enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`, Protected `upcoming`
 
 ## EntityScreenSession `0.2.44` — A mod's navigation session over an NPC's or a station's crafting screen (`Ui.OpenEntityScreenSession`): the mod's `EntityScreenSession.Entries` in the screen's top...
 - `DisplayName { get; } -> string` — The session in words, for a log; never null.

@@ -265,11 +265,15 @@ enum: Craft, Fill, Select, UseAllOptions, Stop, Water
 - `Amount { get; } -> int` — Fill, Craft: how many crafts.
 - `CanCancel { get; } -> bool` — True: the game has not run it and a cancel stops it.
 - `Choices { get; } -> IReadOnlyList<CategoryChoice>` — The category choices made for the recipe.
+- `DeniedByObject { get; } -> uint` `upcoming` — The id of the protected object that refused it (`ObjectProtectionHandle.Id`; 0 = none).
+- `DeniedByZone { get; } -> uint` `upcoming` — The id of the protection zone that refused it (`GameplayActions.Station`; 0 = none).
 - `Involves(EntityId entity) -> bool` — True when `entity` is the player or the station.
+- `ObjectName { get; } -> string` `upcoming` — That protection's name (`ProtectedObject.Name`; "" when none or unknown).
 - `Player { get; } -> EntityId` — The player who pressed the button.
 - `Recipe { get; } -> uint` — Select, Fill, Craft: the recipe.
 - `Station { get; } -> EntityId` — The station, or the workbench for a `StationPlayerAction.Craft`.
 - `UseAllOptions { get; } -> bool` — UseAllOptions: the new value.
+- `ZoneName { get; } -> string` `upcoming` — That zone's name ("" when none, or a zone another assembly's code registered natively).
 
 ## StationRecipe `0.2.6` — A recipe as a station runs it.
 - `StationRecipe(uint Id, uint Workshop, IReadOnlyList<StationInput> Inputs, IReadOnlyList<StationStack> Outputs, TimeSpan Duration, int WaterCharges, bool AlwaysUnlocked)`

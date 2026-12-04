@@ -113,7 +113,7 @@ enum: None, Player, Creature, Npc, Prop, Pickup, Other, All, Default
 - `static Loot(EntityId guest, EntityId host, uint offerId = 0, bool lootAll = true, bool bypassInteraction = true) -> void` — A LootInteractionEvent.
 
 ## GameplayActions — Actions a protection zone can deny (and the action an event is about).
-enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, Transfer `0.2.30`, Altar `0.2.30`, All
+enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, Transfer `0.2.30`, Altar `0.2.30`, Station `upcoming`, All
 
 ## GameplayCancelableEvent — Base of the cancelable gameplay events: a protected object (`GameplayCancelableEvent.DeniedByObject`) or a protection zone (`GameplayCancelableEvent.DeniedByZone`)...
 - `DeniedByObject { get; } -> uint` `0.2.30` — Id of the protected object that denied this (`ObjectProtectionHandle.Id`; 0 = none).

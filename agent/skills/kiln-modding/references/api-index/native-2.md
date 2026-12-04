@@ -91,7 +91,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay_hammer.h `KilnGameplayHammerApi.status` @32 `0.2.44` — A copy of the counters.
 
 ## services/kiln_gameplay_protect.h — service `kiln.gameplay.protect`
-### KilnGameplayProtectApi — 72 bytes
+### KilnGameplayProtectApi — 88 bytes
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.zone_kinds` @8 `0.2.30` — Limits zone 'zone_id''s INTERACT, LOOT and TRANSFER denies to hosts of 'kinds' (KILN_GAMEPLAY_KIND_*; ALL...
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.object_add` @16 `0.2.30` — Protects one object, owned by 'owner'. *out_id never 0.
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.object_update` @24 `0.2.30` — Replaces a protection (same entity rules).
@@ -100,6 +100,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.object_active` @48 `0.2.30` — 1: the protection is active; 0: inactive (its entity is gone) or no such id.
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.kind_of` @56 `0.2.30` — KILN_GAMEPLAY_KIND_* of an entity (NONE for a player or an entity with no offer that fits no kind).
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.status` @64 `0.2.30` — Any thread.
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.host_denies` @72 `upcoming` — --- since 0.2.0-dev.32.17: check header.size --- Would 'action' (one KILN_GAMEPLAY_DENY_* bit) by 'player'...
+- kiln_gameplay_protect.h `KilnGameplayProtectApi.denies_any` @80 `upcoming` — The bits of 'actions' (KILN_GAMEPLAY_DENY_*) that some zone or some protected object denies now (to...
 
 ## services/kiln_gate.h — service `kiln.gate`
 ### KilnGateApi — 200 bytes
