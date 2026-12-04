@@ -11,6 +11,24 @@ public sealed class BuildTransaction : IDisposable
     private readonly ModContext? _mod;
     private bool _closed, _sealed;
     private readonly bool _jobOwned;
+    private int _pendingWater;
+    private bool _retiring;
+    internal bool PendingWater => _pendingWater != 0;
+    internal IDisposable HoldWater()
+    {
+        _pendingWater++;
+        return new WaterLease(this);
+    }
+    private sealed class WaterLease(BuildTransaction transaction) : IDisposable
+    {
+        private bool _disposed;
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (--transaction._pendingWater == 0 && transaction._retiring) transaction.Close();
+        }
+    }
     internal BuildTransaction(BuildOptions options, bool jobOwned = false)
     {
         if (options.Transaction is not null) throw new ArgumentException("a transaction cannot contain another transaction", nameof(options));
@@ -52,6 +70,7 @@ public sealed class BuildTransaction : IDisposable
         Services.RequireTickThread("BuildTransaction.Commit");
         if (_closed) return JournalId;
         if (_jobOwned) throw new InvalidOperationException("the build job controls this transaction; await its Completed task instead");
+        if (PendingWater) throw new InvalidOperationException("await the transaction's water edits before committing it");
         Validate(Options);
         return Close();
     }
@@ -61,7 +80,12 @@ public sealed class BuildTransaction : IDisposable
         if (_mod is not null) _mod.Retiring -= Retire;
         return _entry.HasContent ? Journal.Commit(_entry, _entry.Label) : 0;
     }
-    private void Retire() { if (!_closed) Close(); }
+    private void Retire()
+    {
+        if (_closed) return;
+        _retiring = true; _sealed = true;
+        if (!PendingWater) Close();
+    }
     internal void Seal() => _sealed = true;
     internal long FinishJob(bool retain)
     {

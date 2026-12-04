@@ -962,6 +962,12 @@ internal static partial class KilnApis
         "M:Kiln.Voiceover.PlayAt(Kiln.VoiceoverId,Kiln.WorldPosition,Kiln.UiText)", // Voiceover.PlayAt(VoiceoverId, WorldPosition, UiText?): via AudioRelay.Voice(byte, VoiceoverId, EntityId, WorldPosition?, EntityId, float)
         "M:Kiln.Voiceover.PlayFor(Kiln.EntityId,Kiln.VoiceoverId,Kiln.EntityId)", // Voiceover.PlayFor(EntityId, VoiceoverId, EntityId): Services.RequireTickThread
         "M:Kiln.Voiceover.Stop(System.TimeSpan)", // Voiceover.Stop(TimeSpan): via AudioRelay.VoiceStop(TimeSpan)
+        "M:Kiln.Water.BehaviourOf(System.Byte)", // Water.BehaviourOf(byte): Services.RequireTickThread
+        "M:Kiln.Water.Clear(Kiln.CellBox,Kiln.WaterOptions)", // Water.Clear(CellBox, WaterOptions?): via Water.Ensure()
+        "M:Kiln.Water.Column(System.Int32,System.Int32,System.Int32,System.Int32)", // Water.Column(int, int, int, int): via Water.Ensure()
+        "M:Kiln.Water.Draw(Kiln.WorldPosition,System.Double,System.Double,Kiln.WaterOptions)", // Water.Draw(WorldPosition, double, double, WaterOptions?): via Water.Point(WorldPosition, double, double, WaterOptions?, bool)
+        "M:Kiln.Water.Fill(Kiln.CellBox,Kiln.WaterOptions)", // Water.Fill(CellBox, WaterOptions?): via Water.Ensure()
+        "M:Kiln.Water.Pour(Kiln.WorldPosition,System.Double,System.Double,Kiln.WaterOptions)", // Water.Pour(WorldPosition, double, double, WaterOptions?): via Water.Point(WorldPosition, double, double, WaterOptions?, bool)
         "M:Kiln.World.ComponentSize(Kiln.EntityId,System.String)", // World.ComponentSize(EntityId, string): via World.Tick(string)
         "M:Kiln.World.Exists(Kiln.EntityId)", // World.Exists(EntityId): via World.Tick(string)
         "M:Kiln.World.Find(System.String)", // World.Find(string): via World.Tick(string)
@@ -1207,6 +1213,7 @@ internal static partial class KilnApis
         "P:Kiln.UiWidgets.Available=kiln.ui.widgets", // via Kiln.WidgetsNative.Available
         "P:Kiln.UpgradeStation.Available=blocks.upgrade_station", // Is("blocks.upgrade_station")
         "P:Kiln.Villagers.Available=kiln.creatures", // t != null: Services.Get("kiln.creatures")
+        "P:Kiln.Water.Available=build.read,build.water,kiln.build,kiln.queries,queries.water", // [CapabilityGuard("build.water")]; via Kiln.Water.RawAvailable; via Kiln.Build.Available; via Kiln.Queries.WaterAvailable
         "P:Kiln.World.Available=kiln.world", // WorldNative.T != null: Services.Get("kiln.world")
         "P:Kiln.World.KeepAreaAvailable=world.keep_area", // Is("world.keep_area")
         "P:Kiln.World.SupportsTrackedWrites=world.tracked_writes", // Is("world.tracked_writes")

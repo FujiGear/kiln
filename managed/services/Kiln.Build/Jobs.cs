@@ -76,7 +76,7 @@ public sealed class BuildJob
     private readonly TaskCompletionSource<BuildJobResult> _completed = new();
     private JournalReversal? _rollback;
     private long _offset, _changed;
-    private bool _cancel;
+    private bool _cancel, _rollbackRequested;
     private string _reason = "";
     private DateTime? _loadingSince;
     private readonly string _notUndoable;
@@ -115,7 +115,7 @@ public sealed class BuildJob
     {
         if (Completed.IsCompleted) return;
         if (_mod is not null) _mod.Retiring -= Cancel;
-        var complete = !_transaction.Entry.HasContent;
+        var complete = !_transaction.Entry.HasContent && !_transaction.PendingWater;
         _transaction.Seal();
         _transaction.FinishJob(false);
         _cancel = true;
@@ -131,6 +131,13 @@ public sealed class BuildJob
         ModContext.CurrentMod = _mod;
         try
         {
+            if (_transaction.PendingWater)
+            {
+                if (_cancel) _transaction.Seal();
+                Set(BuildJobState.Waiting, "waiting for the transaction's water edit");
+                return 0;
+            }
+            if (_rollbackRequested && _rollback is null) _rollback = new(_transaction.Entry);
             if (_cancel && _rollback is null) BeginRollback("canceled");
             if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
             if (_rollback is not null)
@@ -139,10 +146,11 @@ public sealed class BuildJob
                 var count = _rollback.Step(budget);
                 if (_rollback.Done) Finish(false, _rollback.Result.Complete);
                 else if (count == 0 && TileWaitExpired())
-                { _reason += "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
+                { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
                 else if (count > 0) _loadingSince = null;
                 return count;
             }
+            if (_offset == _box.Count) { Finish(true, true); return 0; }
             var (box, _, count0) = Build.JobSlice(_box, _offset, budget);
             if (!Build.IsLoaded(box))
             {
@@ -170,7 +178,7 @@ public sealed class BuildJob
             if (result.Refused || !result.Verified || result.Refusal == BuildRefusal.DryRun)
                 BeginRollback(result.Reason ?? "the write was not verified (or was a dry run)");
             else if (_cancel) BeginRollback("canceled");
-            else if (_offset == _box.Count) Finish(true, true);
+            else if (_offset == _box.Count && !_transaction.PendingWater) Finish(true, true);
             _loadingSince = null;
             return count0;
         }
@@ -195,7 +203,10 @@ public sealed class BuildJob
         _reason = reason;
         _transaction.Seal();
         _edit = null; // never retain/call a mod's kernel after cancellation or unload
-        _rollback = new(_transaction.Entry);
+        _rollbackRequested = true;
+        // Joined water calls append their successful slices when their async scope ends. Constructing the reversal
+        // earlier would capture a zero water-patch count and silently omit those writes from rollback.
+        if (!_transaction.PendingWater) _rollback = new(_transaction.Entry);
         _loadingSince = null;
         Set(BuildJobState.RollingBack, reason);
     }

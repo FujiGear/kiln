@@ -82,6 +82,7 @@ internal static unsafe class FakeBuildTable
             t->Ready = &ReadyFn;
             t->Read = &ReadFn;
             t->WriteCells = &WriteFn;
+            *((nint*)((byte*)t + 96)) = (nint)(delegate* unmanaged[Cdecl]<BuildNative.Base*, nuint, nuint*, int>)&BasesFn;
             var kit = typeof(Kiln.TestKit.KilnHarness).Assembly.GetType("Kiln.TestKit.KitBackend", throwOnError: true)!;
             var backend = kit.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
             kit.GetMethod("RegisterTable", BindingFlags.Public | BindingFlags.Instance)!.Invoke(backend, ["kiln.build", (nint)t]);
@@ -98,6 +99,21 @@ internal static unsafe class FakeBuildTable
     public static long LastWriteAddressed;
     /// <summary>prop_info answers "not found" while set (a prop not queryable right after it was placed).</summary>
     public static bool HidePropInfo;
+    internal static IReadOnlyList<PlayerBase> WaterBases = [];
+    internal static bool BaseReadsAvailable = true;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int BasesFn(BuildNative.Base* data, nuint capacity, nuint* count)
+    {
+        if (!BaseReadsAvailable) return Unavailable;
+        *count = (nuint)WaterBases.Count;
+        for (var i = 0; i < Math.Min((int)capacity, WaterBases.Count); i++)
+        {
+            var b = WaterBases[i];
+            data[i].Altar = b.Altar.Value; data[i].Center = new(b.Center);
+            data[i].Half = new(b.Half.X, b.Half.Y, b.Half.Z);
+        }
+        return data == null || capacity >= *count ? Ok : BuildNative.BufferTooSmall;
+    }
     public static bool FailAfterFirstCell, FailWrites;
     public static double TerrainScale, TerrainExpiry, SphereRadius, SphereMargin, SphereMinimum;
     public static byte SelectionFirst;
@@ -141,7 +157,7 @@ internal static unsafe class FakeBuildTable
     {
         lock (Lock)
         {
-            Cells.Clear(); Props.Clear();
+            Cells.Clear(); Props.Clear(); WaterBases = []; BaseReadsAvailable = true;
             FailAfterFirstCell = FailWrites = HidePropInfo = false;
             _loaded = true;
             _commits = 0;

@@ -57,6 +57,8 @@ public static partial class Build
     {
         ServiceCaps.Static("build.transactions", Available, CapabilityReason.ServiceMissing, "kiln.build is not running");
         ServiceCaps.Static("build.jobs", Available, CapabilityReason.ServiceMissing, "kiln.build is not running");
+        ServiceCaps.Static("build.water", Water.RawAvailable, CapabilityReason.ServiceMissing,
+            "water writes or their voxel/water readers are unavailable", "kiln.build", "build.read", "queries.water", "queries.water_write");
         ServiceCaps.Static(Caps.BaseLimits, BaseRulesNative.Here && World.Available, CapabilityReason.ServiceMissing,
             BaseRulesNative.Here ? "kiln.world is not running" : "kiln.base_rules is not in this build (kiln.content of 0.2.0-dev.31 or later publishes it)");
         ServiceCaps.Static(Caps.Surface, Available && Capabilities.Is("build.read"), CapabilityReason.ServiceMissing,
@@ -206,7 +208,7 @@ public static partial class Build
     private static IDisposable? _waitTick;
 
     // Completes at the next service tick (tick thread, no mod context): Kiln's own code has no mod scheduler to wait on.
-    private static Task NextServiceTick()
+    internal static Task NextServiceTick()
     {
         var next = new TaskCompletionSource();
         lock (WaitLock)

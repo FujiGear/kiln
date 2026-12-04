@@ -1,1 +1,93 @@
 #nullable enable
+const Kiln.Water.MaxRadius = 8 -> double
+const Kiln.Water.UnitsPerCell = 256 -> int
+Kiln.BuildEditKind.Water = 14 -> Kiln.BuildEditKind
+Kiln.UndoResult.WaterMissing.get -> double
+Kiln.UndoResult.WaterMissing.init -> void
+Kiln.UndoResult.WaterRestored.get -> double
+Kiln.UndoResult.WaterRestored.init -> void
+Kiln.Water
+Kiln.WaterBehaviour
+Kiln.WaterBehaviour.Boil = 4 -> Kiln.WaterBehaviour
+Kiln.WaterBehaviour.FastDrain = 3 -> Kiln.WaterBehaviour
+Kiln.WaterBehaviour.SlowDrain = 2 -> Kiln.WaterBehaviour
+Kiln.WaterBehaviour.Unknown = 0 -> Kiln.WaterBehaviour
+Kiln.WaterBehaviour.Waterproof = 1 -> Kiln.WaterBehaviour
+Kiln.WaterColumn
+Kiln.WaterColumn.<Clone>$() -> Kiln.WaterColumn!
+Kiln.WaterColumn.Box.get -> Kiln.CellBox
+Kiln.WaterColumn.Box.init -> void
+Kiln.WaterColumn.Cells.get -> double
+Kiln.WaterColumn.Deconstruct(out bool Ok, out string! Reason, out Kiln.CellBox Box, out System.Collections.Generic.IReadOnlyList<ushort>! Units) -> void
+Kiln.WaterColumn.DisplayName.get -> string!
+Kiln.WaterColumn.Equals(Kiln.WaterColumn? other) -> bool
+Kiln.WaterColumn.Ok.get -> bool
+Kiln.WaterColumn.Ok.init -> void
+Kiln.WaterColumn.Reason.get -> string!
+Kiln.WaterColumn.Reason.init -> void
+Kiln.WaterColumn.Units.get -> System.Collections.Generic.IReadOnlyList<ushort>!
+Kiln.WaterColumn.Units.init -> void
+Kiln.WaterColumn.WaterColumn(bool Ok, string! Reason, Kiln.CellBox Box, System.Collections.Generic.IReadOnlyList<ushort>! Units) -> void
+Kiln.WaterOptions
+Kiln.WaterOptions.<Clone>$() -> Kiln.WaterOptions!
+Kiln.WaterOptions.Actor.get -> Kiln.EntityId
+Kiln.WaterOptions.Actor.init -> void
+Kiln.WaterOptions.BasePermission.get -> System.Func<Kiln.PlayerBase!, bool>?
+Kiln.WaterOptions.BasePermission.init -> void
+Kiln.WaterOptions.ColumnsPerStep.get -> int
+Kiln.WaterOptions.ColumnsPerStep.init -> void
+Kiln.WaterOptions.DisplayName.get -> string!
+Kiln.WaterOptions.Equals(Kiln.WaterOptions? other) -> bool
+Kiln.WaterOptions.Flags.get -> Kiln.BuildFlags
+Kiln.WaterOptions.Flags.init -> void
+Kiln.WaterOptions.Journal.get -> bool
+Kiln.WaterOptions.Journal.init -> void
+Kiln.WaterOptions.Label.get -> string!
+Kiln.WaterOptions.Label.init -> void
+Kiln.WaterOptions.LoadTimeout.get -> System.TimeSpan
+Kiln.WaterOptions.LoadTimeout.init -> void
+Kiln.WaterOptions.Transaction.get -> Kiln.BuildTransaction?
+Kiln.WaterOptions.Transaction.init -> void
+Kiln.WaterOptions.WaterOptions() -> void
+Kiln.WaterResult
+Kiln.WaterResult.<Clone>$() -> Kiln.WaterResult!
+Kiln.WaterResult.CellsAdded.get -> double
+Kiln.WaterResult.CellsAdded.init -> void
+Kiln.WaterResult.CellsRemoved.get -> double
+Kiln.WaterResult.CellsRemoved.init -> void
+Kiln.WaterResult.Columns.get -> int
+Kiln.WaterResult.Columns.init -> void
+Kiln.WaterResult.ColumnsRefused.get -> int
+Kiln.WaterResult.ColumnsRefused.init -> void
+Kiln.WaterResult.Deconstruct(out bool Ok, out string! Reason, out double CellsAdded, out double CellsRemoved, out int Columns, out int ColumnsRefused, out long JournalId) -> void
+Kiln.WaterResult.DisplayName.get -> string!
+Kiln.WaterResult.Equals(Kiln.WaterResult? other) -> bool
+Kiln.WaterResult.JournalId.get -> long
+Kiln.WaterResult.JournalId.init -> void
+Kiln.WaterResult.Ok.get -> bool
+Kiln.WaterResult.Ok.init -> void
+Kiln.WaterResult.Reason.get -> string!
+Kiln.WaterResult.Reason.init -> void
+Kiln.WaterResult.WaterResult(bool Ok, string! Reason, double CellsAdded, double CellsRemoved, int Columns, int ColumnsRefused, long JournalId) -> void
+override Kiln.WaterColumn.Equals(object? obj) -> bool
+override Kiln.WaterColumn.GetHashCode() -> int
+override Kiln.WaterColumn.ToString() -> string!
+override Kiln.WaterOptions.Equals(object? obj) -> bool
+override Kiln.WaterOptions.GetHashCode() -> int
+override Kiln.WaterOptions.ToString() -> string!
+override Kiln.WaterResult.Equals(object? obj) -> bool
+override Kiln.WaterResult.GetHashCode() -> int
+override Kiln.WaterResult.ToString() -> string!
+static Kiln.Water.Available.get -> bool
+static Kiln.Water.BehaviourOf(byte material) -> Kiln.WaterBehaviour
+static Kiln.Water.Clear(Kiln.CellBox box, Kiln.WaterOptions? options = null) -> System.Threading.Tasks.Task<Kiln.WaterResult!>!
+static Kiln.Water.Column(int x, int z, int yMin, int yMax) -> Kiln.WaterColumn!
+static Kiln.Water.Draw(Kiln.WorldPosition at, double cells, double radius = 0.5, Kiln.WaterOptions? options = null) -> System.Threading.Tasks.Task<Kiln.WaterResult!>!
+static Kiln.Water.Fill(Kiln.CellBox box, Kiln.WaterOptions? options = null) -> System.Threading.Tasks.Task<Kiln.WaterResult!>!
+static Kiln.Water.Pour(Kiln.WorldPosition at, double cells, double radius = 0.5, Kiln.WaterOptions? options = null) -> System.Threading.Tasks.Task<Kiln.WaterResult!>!
+static Kiln.WaterColumn.operator !=(Kiln.WaterColumn? left, Kiln.WaterColumn? right) -> bool
+static Kiln.WaterColumn.operator ==(Kiln.WaterColumn? left, Kiln.WaterColumn? right) -> bool
+static Kiln.WaterOptions.operator !=(Kiln.WaterOptions? left, Kiln.WaterOptions? right) -> bool
+static Kiln.WaterOptions.operator ==(Kiln.WaterOptions? left, Kiln.WaterOptions? right) -> bool
+static Kiln.WaterResult.operator !=(Kiln.WaterResult? left, Kiln.WaterResult? right) -> bool
+static Kiln.WaterResult.operator ==(Kiln.WaterResult? left, Kiln.WaterResult? right) -> bool

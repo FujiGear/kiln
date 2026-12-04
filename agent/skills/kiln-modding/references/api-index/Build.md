@@ -181,7 +181,7 @@ enum: Air, Terrain, Building
 - `Origin { get; } -> string` — The mod that asked for it.
 
 ## BuildEditKind — What a Kiln edit is.
-enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, RemoveProp, Undo, Transaction `0.2.44`, Redo `0.2.44`
+enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, RemoveProp, Undo, Transaction `0.2.44`, Redo `0.2.44`, Water `upcoming`
 
 ## BuildException — An edit Kiln could not run at all (service unavailable, bad box, engine fault).
 - `BuildException(string message, int code = 0)`
@@ -562,6 +562,8 @@ enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, P
 - `PropsRemoved { get; init; } -> int` — Props removed by this reversal.
 - `PropsRestored { get; init; } -> int` — Props restored by this reversal.
 - `Reason { get; init; } -> string` `0.2.44` — Why `UndoResult.Complete` is false, in words (cells left alone, a prop that changed since, a prop put back without...
+- `WaterMissing { get; init; } -> double` `upcoming` — Recorded full-cell volume that could not be restored after flow, drainage or a refusal.
+- `WaterRestored { get; init; } -> double` `upcoming` — Full-cell volume restored (added or removed) by this reversal.
 
 ## Voxel — One voxel cell as the game stores it (a 0.5 m cube on svn 1285601): `Voxel.Material` and `Voxel.Fill` 0..255 (255 = solid; values between place the surface inside the...
 - `Voxel()`
@@ -585,3 +587,48 @@ enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, P
 - `SizeX { get; } -> double` — The grid's extent along x in metres: `VoxelGrid.CellsX` times `VoxelGrid.CellSize`.
 - `SizeZ { get; } -> double` — The grid's extent along z in metres: `VoxelGrid.CellsZ` times `VoxelGrid.CellSize`.
 - `TileCells { get; init; } -> int` — The size of a streaming tile in cells along x (the game streams 128 m tiles around players and bases).
+
+## Water `upcoming` — Simulated water, not voxel materials.
+- `static Available { get; } -> bool` — Whether the Build water API and its voxel/water readers and native writes are present.
+- `static BehaviourOf(byte material) -> WaterBehaviour` — Reads the current WaterWorldResource and its reflected enum by name; Unknown if unavailable or unfamiliar.
+- `static Clear(CellBox box, WaterOptions? options = null) -> Task<WaterResult>` — Clears water inside the box with the game's altar operation, sliced by column.
+- `static Column(int x, int z, int yMin, int yMax) -> WaterColumn` — Samples one XZ column over [yMin, yMax), at most 128 cells.
+- `static Draw(WorldPosition at, double cells, double radius = 0.5, WaterOptions? options = null) -> Task<WaterResult>` — Calls the game's Remove with a full-cell volume and radius in metres.
+- `static Fill(CellBox box, WaterOptions? options = null) -> Task<WaterResult>` — Pours the box's empty-cell volume minus existing sampled water, column by column at the lowest empty cell.
+- `const MaxRadius = 8 -> double` — Safety bound for the game's cubic temporary queue, in metres.
+- `static Pour(WorldPosition at, double cells, double radius = 0.5, WaterOptions? options = null) -> Task<WaterResult>` — Calls the game's Add with a full-cell volume and radius in metres.
+- `const UnitsPerCell = 256 -> int` — Internal water units in one full voxel cell.
+
+## WaterBehaviour `upcoming` — How a voxel material treats simulated water.
+enum: Unknown, Waterproof, SlowDrain, FastDrain, Boil
+
+## WaterColumn `upcoming` — A sampled water column; array entries cover consecutive cells from Box.Y, quantized to 1/256 cell.
+- `WaterColumn(bool Ok, string Reason, CellBox Box, IReadOnlyList<ushort> Units)`
+- `Box { get; init; } -> CellBox` — One XZ column and its half-open height range.
+- `Cells { get; } -> double` — Sampled full-cell volume.
+- `DisplayName { get; } -> string` — Never-null UI name.
+- `Ok { get; init; } -> bool` — Every cell was sampled.
+- `Reason { get; init; } -> string` — Plain refusal reason; empty on success, never null.
+- `Units { get; init; } -> IReadOnlyList<ushort>` — Read-only sampled units, 0 to UnitsPerCell per cell; empty on refusal.
+
+## WaterOptions `upcoming` — Settings for a simulated-water edit.
+- `Actor { get; init; } -> EntityId` — Player for protection checks and history ownership; none means the calling mod.
+- `BasePermission { get; init; } -> Func<PlayerBase, bool>?` — Optional additional check on every touched base (including with InBases).
+- `ColumnsPerStep { get; init; } -> int` — Maximum columns processed before yielding to the next update (1 to 64).
+- `DisplayName { get; } -> string` — Never-null label for a UI.
+- `Flags { get; init; } -> BuildFlags` — InBases, RespectZones, DryRun, Transient or GameSave.
+- `Journal { get; init; } -> bool` — Record sampled before/after columns for best-effort undo.
+- `Label { get; init; } -> string` — History label; null is treated as an empty label.
+- `LoadTimeout { get; init; } -> TimeSpan` — Maximum wait for each missing chunk or water-read budget.
+- `Transaction { get; init; } -> BuildTransaction?` — Optional explicit journal group, with the same actor/caller.
+
+## WaterResult `upcoming` — Outcome of a water edit; counts include successful work before a partial refusal.
+- `WaterResult(bool Ok, string Reason, double CellsAdded, double CellsRemoved, int Columns, int ColumnsRefused, long JournalId)`
+- `CellsAdded { get; init; } -> double` — Full-cell volume added.
+- `CellsRemoved { get; init; } -> double` — Full-cell volume removed.
+- `Columns { get; init; } -> int` — Columns processed.
+- `ColumnsRefused { get; init; } -> int` — Columns refused or left incomplete by a refusal; can include an attempted column counted in Columns.
+- `DisplayName { get; } -> string` — Never-null outcome name.
+- `JournalId { get; init; } -> long` — Committed edit id; zero for an uncommitted group or unjournaled edit.
+- `Ok { get; init; } -> bool` — Every requested column or game call succeeded.
+- `Reason { get; init; } -> string` — Plain refusal reason; empty on success, never null.

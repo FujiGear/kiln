@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
- * kiln.queries v1 (kiln-queries.dll): read-only questions about the server world.
+ * kiln.queries v1 (kiln-queries.dll): read-only questions about the server world, and (since 0.2.0-dev.32.17) the
+ * game's own water writes for Kiln.Build ("water writes" below).
  *   ray_voxels   the first voxel surface (terrain or building voxels) on a segment. Not a physics ray: it does not see
  *                entity colliders, props or creatures.
  *   entities     the entities whose origin (CurrentTransform position) is inside a sphere or an axis-aligned box.
@@ -31,7 +32,8 @@
  *          on the world's own thread too (the world is mid-step there; kiln.world's in_program, since 0.2.0-dev.28):
  *          cast the ray or submit the request in a tick handler and hand the result in.
  * Capabilities: "kiln.queries" (this table), "queries.voxel_ray" (ray_voxels; a sigdb feature), "queries.water" (water;
- * a sigdb feature, since 0.2.0-dev.32.14).
+ * a sigdb feature, since 0.2.0-dev.32.14), "queries.water_write" (water_add, water_remove, water_clear_box; a sigdb
+ * feature, since 0.2.0-dev.32.17: the only members that change the world).
  */
 #ifndef KILN_QUERIES_H
 #define KILN_QUERIES_H
@@ -170,7 +172,7 @@ typedef struct KilnQueryPathUpdate { /* 88 bytes */
  * The server's water simulation, read only: whether a point is under the water's surface, and how far the water
  * reaches above it. The question is the game's own in-water test (Town Portals 2.0.4 by GreeneyeDS, MIT, found it and
  * its level search), asked at `at` and, with max_rise above 0, up from there in 0.25 m steps to at.y + max_rise, the
- * last step halved four times (about 2 cm). Kiln writes no water. */
+ * last step halved four times (about 2 cm). The water writes are below (since 0.2.0-dev.32.17). */
 #define KILN_QUERY_WATER_MAX_RISE 16.0        /* metres */
 #define KILN_QUERY_WATER_PROBES_PER_STEP 4096u /* in-water tests per server step, every caller together */
 
@@ -193,9 +195,58 @@ typedef struct KilnQueryWaterResult { /* 48 bytes */
     uint32_t reserved;
 } KilnQueryWaterResult;
 
+/* ---- water writes (since 0.2.0-dev.32.17) ------------------------------------------------------------------------
+ * The game's own three water writes on the server's simulation: Add (the watering can's pour, a destroyed barrel's
+ * spill), Remove (the can's and the pump's fill at open water) and ClearBox (the flame altar's "Remove water"). Kiln's
+ * own: Kiln.Build's water edits call them after their base and zone rules; these calls apply no such rule and skip
+ * the game's own protected-area and permission checks. Amounts are units of 1/256 of a 0.5 m cell (0.125 m3). Water
+ * written here is the game's: it flows, drains into soil and is saved only where the game saves water (bases and Kiln's
+ * save regions). Capability "queries.water_write" (a sigdb feature). */
+#define KILN_QUERY_WATER_UNITS_PER_CELL 256u
+#define KILN_QUERY_WATER_MAX_RADIUS 8.0        /* metres: the game's fill queue grows with the radius cubed */
+#define KILN_QUERY_WATER_MAX_UNITS 262144u     /* one call: 1024 cells (128 m3) */
+#define KILN_QUERY_WATER_MAX_BOX 128.0         /* metres: clear_box's X and Z sides, as asked */
+#define KILN_QUERY_WATER_WRITES_PER_STEP 256u  /* write calls per server step, every caller together */
+#define KILN_QUERY_WATER_F_SPHERE 1u           /* water_add: the game's sphere pour (the radius at most a sphere's that holds the units) */
+
+/* KilnQueryWaterWriteResult.status */
+#define KILN_QUERY_WATER_WRITE_DONE 0u       /* the game's call ran; units is what it added or removed (0 is possible) */
+#define KILN_QUERY_WATER_WRITE_OUTSIDE 1u    /* outside the simulation's area: the game was not called */
+#define KILN_QUERY_WATER_WRITE_NOT_LOADED 2u /* water_add: the point's water chunk is not active (the game asked for it),
+                                                or the game's water is not running */
+#define KILN_QUERY_WATER_WRITE_NO_MEMORY 3u  /* water_add: the game had no memory for the fill */
+#define KILN_QUERY_WATER_WRITE_NOT_READY 4u  /* no server world, or the game has not updated its water in it yet */
+#define KILN_QUERY_WATER_WRITE_BUDGET 5u     /* the step's KILN_QUERY_WATER_WRITES_PER_STEP calls are used up */
+#define KILN_QUERY_WATER_WRITE_FAULT 6u      /* the game's call faulted or answered a code Kiln does not know: the water
+                                                may have changed in part; queries.water_write is off for the process */
+
+typedef struct KilnQueryWaterWriteRequest { /* 48 bytes */
+    uint32_t size;     /* sizeof(KilnQueryWaterWriteRequest) */
+    uint32_t flags;    /* water_add: 0 or KILN_QUERY_WATER_F_SPHERE; water_remove: 0 */
+    KilnVec3 at;       /* metres, finite and within the game's coordinate range (2^31 m) */
+    double radius;     /* metres: above 0, at most KILN_QUERY_WATER_MAX_RADIUS */
+    uint32_t units;    /* 1..KILN_QUERY_WATER_MAX_UNITS */
+    uint32_t reserved; /* 0 */
+} KilnQueryWaterWriteRequest;
+
+typedef struct KilnQueryWaterBoxRequest { /* 56 bytes */
+    uint32_t size;     /* sizeof(KilnQueryWaterBoxRequest) */
+    uint32_t reserved; /* 0 */
+    KilnVec3 min, max; /* metres, finite; min <= max on each axis; X and Z sides at most KILN_QUERY_WATER_MAX_BOX */
+} KilnQueryWaterBoxRequest;
+
+typedef struct KilnQueryWaterWriteResult { /* 80 bytes */
+    uint32_t size;     /* set by the caller: sizeof(KilnQueryWaterWriteResult) */
+    uint32_t ok;       /* 1: status is KILN_QUERY_WATER_WRITE_DONE */
+    uint32_t status;   /* KILN_QUERY_WATER_WRITE_* */
+    uint32_t units;    /* water_add: units the game added; water_remove: units it removed; else 0 */
+    KilnStr reason;    /* empty when ok, else "Outside", "NotLoaded", "OutOfMemory", "WorldNotReady", "BudgetExceeded", "Faulted" */
+    KilnVec3 min, max; /* water_clear_box with DONE: the box clamped to the simulation's area, what the game cleared */
+} KilnQueryWaterWriteResult;
+
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 80 (72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32),
-                                 KILN_QUERIES_VERSION } */
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 104 (80 before 0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14,
+                                 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
                                     KilnQueryEntityResult* result);
@@ -226,6 +277,25 @@ typedef struct KilnQueriesApi {
      * wrap stage or a system hook (the world is mid-step). KILN_ERR_UNAVAILABLE: "queries.water" is off (not on this
      * build, or the game's test faulted: off for the process). */
     KilnResult(KILN_CALL* water)(KilnOwner owner, const KilnQueryWaterRequest* request, KilnQueryWaterResult* out);
+    /* ---- since 0.2.0-dev.32.17. Check header.size before calling them. ----
+     * Water writes (above): tick thread, under the same gate as water (the tick thread must be the thread the game
+     * updates its water on, between two updates). KILN_OK: status says what happened (ok = 1 only for DONE); the
+     * refusals NOT_READY, BUDGET and OUTSIDE make no game call. KILN_ERR_INVALID_ARGUMENT: a request or result NULL or
+     * short, a number not finite or out of range, reserved or an unknown flag set, a box's min above its max or a side
+     * over KILN_QUERY_WATER_MAX_BOX. KILN_ERR_WRONG_THREAD: not the tick thread; reason "InsideProgram" inside a Kiln
+     * world program's update, a wrap stage, a system hook or the game's update; reason "OtherThread" when the game
+     * updates its water on another thread. KILN_ERR_UNAVAILABLE: "queries.water_write" is off (not on this build, or a
+     * write faulted earlier in this process).
+     * water_add: the game's Add at `at`: a breadth-first fill over the connected columns within `radius` horizontally;
+     *   a solid target cell is tried one cell up. NOT_LOADED: the point's chunk is not active (the game asked for it:
+     *   ask again a few steps later), or the game's water is not running (the game answers both with one code).
+     * water_remove: the game's Remove at `at` (one cell lower too when nothing was there). Its units are 0 also when the
+     *   chunk is not active (the game then asks for it): the game's answer does not tell the two apart.
+     * water_clear_box: the game's ClearBox on the box clamped to the simulation's area (min and max in the result);
+     *   chunks that are not active are cleared too. OUTSIDE: the box and the area do not meet. */
+    KilnResult(KILN_CALL* water_add)(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
+    KilnResult(KILN_CALL* water_remove)(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
+    KilnResult(KILN_CALL* water_clear_box)(KilnOwner owner, const KilnQueryWaterBoxRequest* request, KilnQueryWaterWriteResult* out);
 } KilnQueriesApi;
 
 #ifdef __cplusplus

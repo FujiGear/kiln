@@ -706,6 +706,158 @@ int main() {
         kb::g_chunks = kept;
         kb::g_boxes_stale = true;
     }
+    {
+        // ---- the water save of each record (docs/re/build.md §12, "Water per record"). The save counts the record's
+        // water columns from the bounds it is handed: floor(2 min), then trunc(2 (max - min)) a side. The save file keeps
+        // a record's bounds in whole half metres, rounded half away from zero, and the load counts its columns from those:
+        // a different count drops the record's water ("Water savegame size does not mach column count").
+        auto as_kept = [](float m) {  // what the save file keeps of a bound, as the load reads it back
+            const float twice = m * 2.f;
+            return static_cast<float>(static_cast<int32_t>(twice + (twice > 0.f ? 0.5f : twice < 0.f ? -0.5f : 0.f))) * 0.5f;
+        };
+        auto columns = [](const float* b) {  // {first x, x count, first z, z count}
+            return std::array<int64_t, 4>{static_cast<int64_t>(std::floor(b[0] * 2.f)), static_cast<int32_t>((b[4] - b[0]) * 2.f),
+                                          static_cast<int64_t>(std::floor(b[2] * 2.f)), static_cast<int32_t>((b[6] - b[2]) * 2.f)};
+        };
+        auto record = [](const uint8_t* e) {
+            alignas(16) std::array<float, 8> b{};
+            std::memcpy(b.data(), e + 0x10, 12);
+            std::memcpy(b.data() + 4, e + 0x20, 12);
+            return b;
+        };
+        std::vector<uint8_t> store;
+        const kb::ChunkSet chunks{{231, 62, 73}, {232, 62, 73}, {-3, 0, -5}, {-3, 0, -4}, {0, 0, 0}};
+        kb::g_chunks = chunks;
+        kb::g_boxes_stale = true;
+        FakeList l = regions_test::make_list(store);
+        const float blo[3] = {3620.25f, 978.55f, 1151.25f}, bhi[3] = {3660.25f, 1018.55f, 1191.25f};
+        regions_test::add_entry(l, base_id, blo, bhi);
+        kb::after_save_regions(0x1000, ok, &l.a, sites);
+        bool all_kiln = regions_test::kiln_entries(l.a) >= 3, matched = true, aligned = true, broken_before = true;
+        for (uint64_t i = 1; i < l.a.count; ++i) {
+            const auto b = record(l.a.data + i * 0x30);
+            alignas(16) std::array<float, 8> w{};
+            if (!kb::water_save_bounds(b.data(), w.data())) {
+                matched = false;
+                continue;
+            }
+            alignas(16) std::array<float, 8> loaded = b;
+            for (int k : {0, 1, 2, 4, 5, 6}) loaded[k] = as_kept(b[k]);
+            aligned = aligned && columns(w.data()) == columns(loaded.data()) && w[3] == b[3] && w[7] == b[7];
+            for (int k = 0; k < 3; ++k)
+                aligned = aligned && std::fmod(w[k], 16.f) == 0.f && std::fmod(w[4 + k], 16.f) == 0.f && w[k] < b[k] &&
+                          w[4 + k] > b[4 + k] && b[k] - w[k] < 0.1f && w[4 + k] - b[4 + k] < 0.1f;
+            broken_before = broken_before && columns(b.data()) != columns(loaded.data());
+        }
+        check(all_kiln && broken_before,
+              "a Kiln box's own bounds (0.05 m inside its chunks) give its water save a column count its load rejects");
+        check(matched, "the water save of every Kiln box gets bounds of its own");
+        check(aligned,
+              "those bounds are the box's chunk bounds: the save writes exactly the columns its load reads back");
+        alignas(16) std::array<float, 8> w{};
+        const auto base = record(l.a.data);
+        check(!kb::water_save_bounds(base.data(), w.data()), "a base's record keeps the game's own water save");
+        alignas(16) const float near[8] = {3696.1f, 992.05f, 1168.05f, 0.f, 3711.95f, 1007.95f, 1183.95f, 0.f};
+        alignas(16) const float off_grid[8] = {3696.05f, 992.05f, 1168.05f, 0.f, 3712.f, 1007.95f, 1183.95f, 0.f};
+        alignas(16) const float inverted[8] = {3712.05f, 992.05f, 1168.05f, 0.f, 3695.95f, 1007.95f, 1183.95f, 0.f};
+        check(!kb::water_save_bounds(near, w.data()) && !kb::water_save_bounds(off_grid, w.data()) &&
+                  !kb::water_save_bounds(inverted, w.data()),
+              "bounds a hair off a Kiln box's, on the chunk grid, or inverted are not a Kiln box's");
+        const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+        alignas(16) const float odd[8] = {nan, 992.05f, 1168.05f, 0.f, inf, 1007.95f, 1183.95f, 0.f};
+        check(!kb::water_save_bounds(odd, w.data()), "bounds that are not finite are not a Kiln box's");
+
+        // ---- every record (the owner's "fix for all bases", kiln/config/build.json "fixBaseWaterSave", default on): the
+        // water save of any record gets the bounds its load reads back, the record's bounds as the save file keeps them.
+        auto same = [](const float* a, const float* b) { return std::memcmp(a, b, 8 * sizeof(float)) == 0; };
+        auto loads = [&](const float* b) {  // the bounds the load reads back, pads as handed
+            alignas(16) std::array<float, 8> r{};
+            std::memcpy(r.data(), b, sizeof r);
+            for (int k : {0, 1, 2, 4, 5, 6}) r[k] = as_kept(b[k]);
+            return r;
+        };
+        // a base whose Flame Altar was placed on a whole metre: its zone centre sits 0.25 m off the grid (lab: sd, sb)
+        alignas(16) std::array<float, 8> quarter = base;
+        quarter[3] = 7.f, quarter[7] = -3.f;  // pads go through as handed
+        const auto q_load = loads(quarter.data());
+        check(columns(quarter.data()) != columns(q_load.data()),
+              "a quarter-metre base's own bounds save its water from other columns than its load puts them back in");
+        check(kb::water_save_box(quarter.data(), true, w.data()) == kb::WaterSave::Rounded && same(w.data(), q_load.data()),
+              "fixBaseWaterSave on: a quarter-metre base's water save gets the bounds its load reads (rounded half away "
+              "from zero to whole cells), pads kept");
+        check(columns(w.data()) == columns(q_load.data()) && w[0] == 3620.5f && w[4] == 3660.5f && w[2] == 1151.5f &&
+                  w[6] == 1191.5f,
+              "so it saves exactly the columns the load puts back, in the same place");
+        check(kb::water_save_box(quarter.data(), false, w.data()) == kb::WaterSave::Game && same(w.data(), quarter.data()),
+              "fixBaseWaterSave off: a base's water save keeps the game's own bounds");
+        alignas(16) const float neg[8] = {-100.25f, -20.25f, -60.75f, 0.f, -60.25f, 19.75f, -20.75f, 0.f};
+        const auto n_load = loads(neg);
+        check(kb::water_save_box(neg, true, w.data()) == kb::WaterSave::Rounded && same(w.data(), n_load.data()) &&
+                  w[0] == -100.5f && w[4] == -60.5f && w[5] == 20.f && columns(w.data()) == columns(n_load.data()),
+              "below zero the bounds round away from zero as the save file keeps them, and the columns match the load's");
+        // a base whose altar zone lies on whole cells (lab: sc, kept 100% across restarts): nothing to change
+        alignas(16) const float whole[8] = {3540.f, 978.5f, 1151.f, 0.f, 3580.f, 1018.5f, 1191.f, 0.f};
+        check(kb::water_save_box(whole, true, w.data()) == kb::WaterSave::Rounded && same(w.data(), whole),
+              "fixBaseWaterSave on: a whole-cell base's water save gets its own bounds unchanged");
+        // a Kiln box: its chunk bounds, with the switch on or off
+        const auto kiln = record(l.a.data + 0x30);
+        alignas(16) std::array<float, 8> chunk{};
+        const bool is_box = kb::water_save_bounds(kiln.data(), chunk.data());
+        check(is_box && kb::water_save_box(kiln.data(), true, w.data()) == kb::WaterSave::KilnBox && same(w.data(), chunk.data()) &&
+                  same(loads(kiln.data()).data(), chunk.data()),
+              "fixBaseWaterSave on: a Kiln box's water save gets its chunk bounds, which are also its load's");
+        check(kb::water_save_box(kiln.data(), false, w.data()) == kb::WaterSave::KilnBox && same(w.data(), chunk.data()),
+              "fixBaseWaterSave off: a Kiln box's water save still gets its chunk bounds");
+        // bounds the save file cannot keep as they are (not finite, past an i32 of half metres) go through as handed
+        alignas(16) const float far[8] = {-2e9f, 0.f, 0.25f, 0.f, 2e9f, 1.f, 1.25f, 0.f};
+        check(kb::water_save_box(odd, true, w.data()) == kb::WaterSave::Game && same(w.data(), odd) &&
+                  kb::water_save_box(far, true, w.data()) == kb::WaterSave::Game && same(w.data(), far),
+              "bounds that are not finite or past what the save file keeps go through as the game handed them");
+        alignas(16) const float tiny[8] = {0.25f, -0.25f, 0.2f, 0.f, 0.75f, 0.f, -0.2f, 0.f};
+        check(kb::water_save_box(tiny, true, w.data()) == kb::WaterSave::Rounded && w[0] == 0.5f && w[1] == -0.5f &&
+                  w[2] == 0.f && w[4] == 1.f && w[5] == 0.f && w[6] == 0.f && same(w.data(), loads(tiny).data()),
+              "around zero: 0.25 -> 0.5, -0.25 -> -0.5, 0.2 -> 0, 0 -> 0, as the save file keeps them");
+
+        // ---- the server admin's switch: kiln/config/build.json, read at start
+        check(kb::fix_base_water_save_setting("{\"fixBaseWaterSave\": false}") == false,
+              "build.json {\"fixBaseWaterSave\": false} turns the base water fix off");
+        check(kb::fix_base_water_save_setting("{\n  \"fixBaseWaterSave\" :true }") == true,
+              "build.json {\"fixBaseWaterSave\": true} keeps it on");
+        check(!kb::fix_base_water_save_setting("{}").has_value() &&
+                  !kb::fix_base_water_save_setting("{\"fixBaseWaterSave\": 0}").has_value() &&
+                  !kb::fix_base_water_save_setting("not json").has_value(),
+              "no key, another type or no JSON: the default (on)");
+        check(!kb::fix_base_water_save_setting("{\"other\": {\"fixBaseWaterSave\": false}}").has_value() &&
+                  !kb::fix_base_water_save_setting("[{\"fixBaseWaterSave\": false}]").has_value(),
+              "the key inside a nested object or an array is not the setting");
+        check(!kb::fix_base_water_save_setting("{\"note\": \"\\\"fixBaseWaterSave\\\": false\"}").has_value() &&
+                  !kb::fix_base_water_save_setting("{\"note\": \"fixBaseWaterSave\", \"x\": false}").has_value(),
+              "the key's text inside a string, or as a string value, is not the setting");
+        check(kb::fix_base_water_save_setting("{\"note\": \"{\\\"fixBaseWaterSave\\\": true}\", \"fixBaseWaterSave\":false}") == false,
+              "the top-level key after such a string is the setting");
+        check(!kb::fix_base_water_save_setting("{\"fixBaseWaterSave\": falsey}").has_value() &&
+                  !kb::fix_base_water_save_setting("{\"fixBaseWaterSave\": trueish}").has_value() &&
+                  kb::fix_base_water_save_setting("{\"fixBaseWaterSave\": false, \"x\": 1}") == false,
+              "a value that only starts with true or false is not one");
+
+        // ---- -0 and the edges of the save file's i32 of half metres (0x6fccd0: cvttss2si; a value past it is the
+        // game's "integer indefinite", so it goes through as handed)
+        alignas(16) const float negzero[8] = {-0.f, 1.f, -0.f, 0.f, 0.5f, 2.f, 0.5f, 0.f};
+        check(kb::water_save_box(negzero, true, w.data()) == kb::WaterSave::Rounded && w[0] == 0.f && !std::signbit(w[0]) &&
+                  !std::signbit(w[2]) && same(w.data(), loads(negzero).data()),
+              "-0 is kept as 0, as the save file keeps it");
+        const float top = 1073741760.f, past = 1073741824.f, bottom = -1073741824.f, below = -1073741952.f;
+        alignas(16) const float edge_hi[8] = {0.f, 0.f, 0.f, 0.f, top, 1.f, 1.f, 0.f};
+        alignas(16) const float edge_lo[8] = {bottom, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 0.f};
+        check(kb::water_save_box(edge_hi, true, w.data()) == kb::WaterSave::Rounded && same(w.data(), edge_hi) &&
+                  kb::water_save_box(edge_lo, true, w.data()) == kb::WaterSave::Rounded && same(w.data(), edge_lo),
+              "the last bounds the i32 holds (2 v up to 2^31 - 128, down to -2^31) are kept as they are");
+        alignas(16) const float over_hi[8] = {0.f, 0.f, 0.f, 0.f, past, 1.f, 1.f, 0.f};
+        alignas(16) const float over_lo[8] = {below, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 0.f};
+        check(kb::water_save_box(over_hi, true, w.data()) == kb::WaterSave::Game && same(w.data(), over_hi) &&
+                  kb::water_save_box(over_lo, true, w.data()) == kb::WaterSave::Game && same(w.data(), over_lo),
+              "one step past the i32 (2^31, below -2^31) goes through as the game handed it");
+    }
     kb::g_chunks = kept;
     kb::g_boxes_stale = true;
     kb::regions_flush();

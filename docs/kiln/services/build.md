@@ -141,6 +141,97 @@ Host tests: `managed/tests/Kiln.Terrain.Tests/SurfaceTests.cs` (fixed cells, exa
 thinning, compact paging, invalid data and tile waits). Actual tile streaming and rendered previews remain unverified
 in a running game.
 
+## Water (since 0.2.0-dev.32.17)
+
+`Water.Available` guards `build.water`. `Water.Pour(at, cells, radius, options)` and
+`Water.Draw(at, cells, radius, options)` call the game's water add/remove operations; amounts are full voxel cells
+(`Water.UnitsPerCell` = 256, one cell is 0.125 cubic metres on the current grid). `Water.Fill(box, options)` counts
+empty voxel cells per column, subtracts sampled water already there, and pours at the lowest empty cell.
+Unpainted building cells are occupied, not air. `Water.Clear(box, options)` uses the altar's water-clear operation.
+All world operations run on the server tick between updates, never in game hooks or world programs.
+
+Water is **not a voxel material**. It flows and boils on some materials. Stone and building blocks hold it, Kiln-written
+walls included; on some ground it may soak away slowly (in a lab, a dirt basin and a pit dug in natural ground held
+their water unchanged for 40 minutes). Nothing makes water stay inside the selection. Lakes outside real bases can refill after
+a clear; Kiln save boxes do not disable the game's keep-lake-level rule. `Water.BehaviourOf(material)` reads the
+current reflected water resource and enum by name, not a compiled material-id list; unknown data answers `Unknown`.
+`Water.Column(x, z, yMin, yMax)` samples cells in the half-open height interval. Samples are stored in 1/256-cell units,
+but the underlying `Queries.WaterDepth` has about 2 cm precision: these are estimates, not an exact layer decoder.
+
+`WaterOptions` carries `Actor`, `Flags`, `Transaction`, `Journal`, `Label`, `LoadTimeout`, `ColumnsPerStep` and
+`BasePermission`. Pours never use the game's sphere fill: in a lab it added 2 or 3 of 10 cells.
+The default is one column per step. Missing voxel/water chunks and spent read/write budgets wait for later ticks,
+up to the timeout (default 20 seconds); wrong-thread, outside-area, memory and fault refusals have plain reasons.
+The game answers "not loaded" both for an inactive water chunk and when its water is not running at all, so a pour
+that keeps getting that answer ends at the timeout with "that water isn't loaded yet, or the game's water isn't running".
+`Draw` cannot distinguish an inactive water chunk from a dry one: the game's Remove returns zero for both, while
+requesting an inactive chunk. A zero-volume draw therefore does not prove the water chunk was loaded.
+`Clear` does not wait for voxel tiles; the game's clear supports inactive water chunks too.
+Radius must be above zero and at most 8 metres, and sampled columns are limited to 128 cells of height per edit.
+These are bounds for the game's cubic queue and the per-step water probe budget, not mod selection policy.
+A radius under half a cell (0.25 m) acts as half a cell, the target column alone: the game's Add and Remove reach no
+column with less (they change nothing and answer OK).
+A partial operation returns its actual added/removed amounts and retains its successful patches for undo.
+
+Direct water calls bypass the game's player permission checks, so Kiln checks touched bases and requested protection
+zones itself, including a conservative one-cell horizontal fringe around each Fill pour. Without `InBases`, touching
+a base is refused; with `RespectZones`, the actor must pass building and terraforming zone checks. Missing rule data refuses rather than assuming permission. `BasePermission`, when supplied,
+must allow every touched base even with `InBases`; use it for an own-bases-only policy. The predicate can call
+`Bases.MayBuild` from Kiln.Blocks without making Kiln.Build depend on the higher-level blocks assembly.
+
+By default, water edits keep the touched save region with `Build.Keep`, using the existing region limits and extra
+Flame Altar trade-off. `GameSave` and `Transient` add no region. Unlike transient **voxel** edits, transient water is
+not restored by the disk voxel journal: water inside a base or an already kept box may still save. Water that flows
+outside the kept area is not guaranteed to survive a restart. Release regions with `Build.Release` as for voxels.
+The game saves each box's water with its terrain; kiln.build hands the game's water save of a Kiln box the box's chunk
+bounds (sigdb `build/WaterSaveRecord`, on all 7 builds), as the load reads them back. On a build where that name does
+not resolve (a kiln.log warning at start) the load drops that water as corrupt and only the terrain comes back.
+
+**Base water (`fixBaseWaterSave`, on by default, since 0.2.0-dev.32.17).** The game keeps a record's bounds in whole
+half metres, rounded, but saves its water from the unrounded bounds. So without a fix the water of a base whose edge
+lies on a half cell (a Flame Altar's zone centre sits a quarter metre off the grid) comes back half a metre further
+along each such axis (+X, +Z) at every load, and water next to a wall on that side runs into the wall and is lost: a
+lab basin of 6 x 6 columns kept about 70% at each restart, the same basin in a base whose edges lie on whole cells all
+of it (docs/re/build.md §12). With the fix the same hook hands the water save of every other record (every base) the
+record's bounds as the save file keeps them, the ones its load reads back, so the water comes back in the columns it
+was saved from, from the first save after the update on: a save written before it shifts once more at its load, and
+the half-cell column a base edge cuts on its low side is outside the saved bounds (as it is outside the loaded ones),
+so water there may still be lost. The saved file is the game's own format: the load is always the game's own code, Kiln changes only
+the bounds the save is handed. A server admin turns the fix off with `{"fixBaseWaterSave": false}` in
+`kiln/config/build.json` (the config folder: `kiln/config`, or the active profile's configDir), read at start: restart
+the server after a change. kiln.log says at start `save regions: base water save fix on` (or `off by
+kiln/config/build.json`), and once, at the first save that changes a base's bounds, `save regions: a base's water is
+saved with its bounds as the load reads them back`. Kiln's own boxes keep their chunk bounds either way. The fix runs
+with Kiln's save regions on (`build.persist`; when they are off, or `build/SaveRegions` does not resolve, kiln.log says
+at start that the water save fixes are off) wherever the world is saved: on a dedicated server (checked in a lab), and
+in the game of a player who hosts (the same hook on the 4 client builds; not checked in a lab).
+
+Water patches join `BuildTransaction` through `WaterOptions.Transaction` (retain its actor). Await water edits
+before committing: `Commit` refuses while one is pending, and a job waits for water calls joined through its transaction.
+They record sampled before/after column arrays and count against the owner's history cell budget. A write whose
+after-sample is unavailable retains explicitly missing volume, rather than guessing a distribution to undo.
+Undo and redo apply the edit's own rules again before every water write: the same flags and actor, and only the
+bases its `BasePermission` allowed during the edit (history keeps that list, not the mod's predicate). The check
+covers the write's one-cell horizontal fringe. Water a new base or zone now protects is left alone and counted as
+missing, with the reason. Volume an undo has already reversed is used up: if the undo stops part way (a timeout or an
+unload), or a job's rollback stops part way and keeps its history, a later undo never reverses that volume again.
+The game's Remove lowers a column's surface and its Add stacks on it, whatever cell they aim at, so a reversal takes
+removals from the top of each column down and additions from the bottom up. Undo reverses water **before** voxels;
+redo restores voxels **before** water. Reversal changes only the available recorded volume and preserves conflicts;
+`UndoResult.WaterRestored` and `WaterMissing` are in full-cell volumes. Missing water of at least 1% of what the edit
+recorded, or of a cell, makes `Complete` false with “some water had flowed or drained away since”, and so does nothing
+restored of recorded water (a small pour that flowed away). Less is within the sampling's precision (a full basin's
+sampled top cell can read 248 of 256 units) and still counts as complete, `WaterMissing` saying how much. Recorded reversal credit is capped to the operation's actual reported
+volume: water flowing into an after-sample must not make undo remove more than the edit poured. Redo contains only the part undo actually restored. History is
+session-only and water undo is best effort, not an exact rewind of a flowing simulation.
+
+Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.
+A lab on dedicated server 27054986 with a signed-in bot read back pours, draws, fills, clears, undo and redo, basins
+of stone, dirt and Kiln blocks, a Kiln-written wall (water levels out within seconds once part of it is removed),
+one-column clears and restarts. **Not observed:** what players see (the bot has no water of its own, so replication to
+clients is unknown), and the wait for an inactive water chunk: the dedicated server kept every chunk the lab reached
+(up to 8 km from the player) active, so `NotLoaded` retries and their timeout are covered by host tests only.
+
 ## Block facts, wall searches and controlled breaking
 
 Since 0.2.0-dev.30.6: `Build.BlockAt`, `Build.FindWall` and `Build.BreakBox` expose loaded cell facts, typed

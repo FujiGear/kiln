@@ -28,6 +28,13 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
     /// <summary>Why <see cref="Complete"/> is false, in words (cells left alone, a prop that changed since, a prop put
     /// back without its scale); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
     public string Reason { get; init; } = "";
+    /// <summary>Full-cell volume restored (added or removed) by this reversal. Since 0.2.0-dev.32.17.</summary>
+    public double WaterRestored { get; init; }
+    /// <summary>Recorded full-cell volume that could not be restored after flow, drainage or a refusal. A shortfall under
+    /// 1% of the water the edit recorded and under one cell is within the water sampling's precision and still counts
+    /// as <see cref="UndoResult.Complete"/>; any larger one, or nothing restored of recorded water, does not.
+    /// Since 0.2.0-dev.32.17.</summary>
+    public double WaterMissing { get; init; }
 }
 
 /// <summary>Per-owner bounds across undo and redo combined. Entries = 0 disables retention; the cell bound never evicts the
@@ -55,8 +62,50 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
     public readonly Dictionary<EntityId, PlacedProp> PlacedState = new();
     public readonly List<PlacedProp> Removed = new();
     public IReadOnlyList<EntityId> RemovedIds => Removed.Select(r => r.Entity).ToList();
-    public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0;
-    public long CellCount => Cells.Sum(c => (long)c.Before.Length);
+    public readonly List<WaterPatch> Water = new();
+    public long WaterUnknownUnits;
+    public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0;
+    public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
+        + (WaterUnknownUnits + Kiln.Water.UnitsPerCell - 1) / Kiln.Water.UnitsPerCell;
+
+    // Patches by column: a big fill's undo or a large grouped fill adds thousands of patches, and a scan of every
+    // patch per addition would be quadratic. Rebuilt when Water was changed directly (Add/RemoveAll on an edit's entry).
+    private Dictionary<(int X, int Z), List<WaterPatch>>? _waterColumns;
+    private int _waterIndexed = -1;
+
+    public void AddWater(WaterPatch patch)
+    {
+        if (_waterColumns is null || _waterIndexed != Water.Count)
+        {
+            _waterColumns = new();
+            foreach (var w in Water) WaterColumn(w.Box).Add(w);
+        }
+        var column = WaterColumn(patch.Box);
+        // As for voxel patches, compose overlapping grouped calls to first-before/final-after, not intermediate water.
+        foreach (var old in column)
+        {
+            var lo = Math.Max(old.Box.Y, patch.Box.Y); var hi = Math.Min(old.Box.End.Y, patch.Box.End.Y);
+            var moved = false;
+            for (var y = lo; y < hi; y++)
+            {
+                var i = y - old.Box.Y; var j = y - patch.Box.Y;
+                if (old.Credits[i] == 0) continue;
+                patch.Before[j] = old.Before[i]; old.After[i] = old.Before[i];
+                patch.Credits[j] = (int)Math.Clamp((long)patch.Credits[j] + old.Credits[i], -int.MaxValue, int.MaxValue);
+                old.Credits[i] = 0; moved = true;
+            }
+            // The moved credit is reversed under the rules of every edit that contributed to it.
+            if (moved) patch.Rules = WaterRules.Merge(patch.Rules, old.Rules);
+        }
+        column.Add(patch);
+        Water.Add(patch);
+        _waterIndexed = Water.Count;
+    }
+    private List<WaterPatch> WaterColumn(CellBox box)
+    {
+        if (!_waterColumns!.TryGetValue((box.X, box.Z), out var list)) _waterColumns[(box.X, box.Z)] = list = new();
+        return list;
+    }
 
     // Compose overlapping patches: the first before and final after win. Older overlap becomes a no-op. This prevents
     // undo of an intermediate value written later by somebody else (A->B->C, now B must not be reverted to A).
@@ -95,6 +144,8 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
     public void Append(JournalEntry other)
     {
         foreach (var c in other.Cells) AddCells(c.Box, c.Before, c.After);
+        foreach (var w in other.Water) AddWater(w);
+        WaterUnknownUnits += other.WaterUnknownUnits;
         foreach (var id in other.Placed)
         {
             Placed.Add(id);
@@ -186,8 +237,15 @@ internal static class Journal
 
 // Shared by undo/redo and job rollback. Each cell slice is a compare-and-write on the tick thread; no mod callback
 // occurs between reading and writing. Its inverse contains only actual changes, never cells skipped as conflicts.
-internal sealed class JournalReversal(JournalEntry entry)
+internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 {
+    private int _waterPatch = entry.Water.Count - 1, _waterStep;
+    private int[]? _waterOrder;
+    private long _waterRestored, _waterMissing = entry.WaterUnknownUnits;
+    // The water this reversal is to restore, in units: every patch's credit and the volume the edit could not sample.
+    private readonly long _waterRecorded = entry.WaterUnknownUnits + entry.Water.Sum(p => p.Credits.Sum(c => (long)Math.Abs(c)));
+    private WaterPatch? _waterInverse; // the current column's redo/undo record, added once the column is done
+    internal bool WaitingForWater { get; private set; }
     internal readonly JournalEntry Inverse = new(entry.Kind, entry.Owner);
     private int _patch = entry.Cells.Count - 1, _offset;
     private bool _props;
@@ -195,23 +253,36 @@ internal sealed class JournalReversal(JournalEntry entry)
     private int _removed, _putBack;
     private bool _complete = true;
     private readonly List<string> _why = new();
-    internal bool Done => _patch < 0 && _props;
+    internal bool Done => _patch < 0 && _props && _waterPatch < 0;
     internal UndoResult Result
     {
         get
         {
             var why = new List<string>();
             if (_kept > 0) why.Add($"{_kept} cells changed since and were left alone");
+            // Short by less than 1% of the recorded water and less than a cell is within the water sampling's precision
+            // (kw-lab: a filled basin's top cell read 248 of 256 after the game reported it full); WaterMissing still says
+            // how much. Nothing restored of recorded water is never complete (a small pour that flowed away)
+            var shortfall = WaterShort(_waterMissing, _waterRecorded) || _waterRestored == 0 && _waterRecorded > 0;
+            if (shortfall) why.Add("some water had flowed or drained away since, or could not be restored");
             why.AddRange(_why);
             if (!_complete && why.Count == 0) why.Add("a restored write did not read back as written");
-            return new(entry.Id, entry.Label, _restored, _kept, _removed, _putBack, _complete && _kept == 0)
-                { Reason = string.Join("; ", why) };
+            return new(entry.Id, entry.Label, _restored, _kept, _removed, _putBack, _complete && _kept == 0 && !shortfall)
+                { Reason = string.Join("; ", why), WaterRestored = _waterRestored / (double)Kiln.Water.UnitsPerCell,
+                    WaterMissing = _waterMissing / (double)Kiln.Water.UnitsPerCell };
         }
     }
     private void Incomplete(string why) { _complete = false; if (!_why.Contains(why)) _why.Add(why); }
+    // A reversal short of its recorded water by at least max(1 unit, min(one cell, 1% of what was recorded)) is not
+    // complete. In integers: 1% is compared as missing x 100 against recorded.
+    internal static bool WaterShort(long missing, long recorded) =>
+        missing >= 1 && (missing >= Kiln.Water.UnitsPerCell || missing * 100 >= recorded);
 
     internal int Step(int budget)
     {
+        WaitingForWater = false;
+        // Undo/rollback drains first; redo reconstructs voxels and props before water.
+        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) return StepWater();
         if (_patch >= 0)
         {
             var c = entry.Cells[_patch];
@@ -261,7 +332,86 @@ internal sealed class JournalReversal(JournalEntry entry)
             }
             _props = true;
         }
-        return 0;
+        // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.
+        return _waterPatch >= 0 ? StepWater() : 0;
+    }
+
+    private int StepWater()
+    {
+        // Unchanged cells need no read or write, so they take no step: a tall column with a little water costs its wet cells.
+        while (_waterPatch >= 0 && entry.Water[_waterPatch].Credits[WaterCell] == 0) NextWaterCell();
+        if (_waterPatch < 0) return 1;
+        var patch = entry.Water[_waterPatch];
+        var cell = WaterCell;
+        var box = patch.Box with { Y = patch.Box.Y + cell, SizeY = 1 };
+        var before = patch.Before[cell];
+        var credit = patch.Credits[cell];
+        var amount = Math.Abs(credit);
+        var sample = Kiln.Water.World.Sample(box);
+        if (sample.Units is null && sample.Reason is "BudgetExceeded" or "FrameBudget" or "WorldNotReady")
+        { WaitingForWater = true; return 0; }
+        if (sample.Units is null) { _waterMissing += amount; Incomplete(sample.Reason); }
+        else
+        {
+            var now = sample.Units[0];
+            // Removing cannot take more than the recorded addition still present. Adding never overwrites a
+            // later volume: restore only the missing part up to the recorded before level.
+            var desired = credit > 0 ? Math.Min(amount, now) : Math.Min(amount, Math.Max(0, before - now));
+            // Direct game calls skip the game's own protection checks, and a base or zone may have appeared since the
+            // edit. Re-apply the edit's rules to this write's footprint before every call, as the edit itself did.
+            var refusal = desired == 0 ? "" : Refusal(patch, box);
+            if (refusal.Length > 0) { _waterMissing += amount; Incomplete(refusal); }
+            else
+            {
+                var result = desired == 0 ? (WaterStatus.Ok, 0) : credit > 0
+                    ? Kiln.Water.Writes.Remove(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2)
+                    : Kiln.Water.Writes.Add(Kiln.Water.Center(box.Min), desired, Kiln.Water.World.Grid.CellSize / 2, false);
+                if (result.Item1 is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget && result.Item2 == 0)
+                { WaitingForWater = true; return 0; }
+                var changed = Math.Clamp(result.Item2, 0, desired);
+                _waterRestored += changed; _waterMissing += amount - changed;
+                if (result.Item1 != WaterStatus.Ok) Incomplete(Kiln.Water.Reason(result.Item1));
+                if (changed > 0)
+                {
+                    // Consume the reversed volume now. A reversal that stops later (a timeout, an unload, a job's
+                    // partial rollback kept as history) must never reverse this volume a second time.
+                    patch.Credits[cell] = credit > 0 ? credit - changed : credit + changed;
+                    var next = (ushort)(credit > 0 ? now - changed : now + changed);
+                    var inverse = _waterInverse ??= new(patch.Box, new ushort[patch.Before.Length], new ushort[patch.Before.Length])
+                        { Rules = patch.Rules };
+                    inverse.Before[cell] = now; inverse.After[cell] = next;
+                    inverse.Credits[cell] = next - now;
+                }
+            }
+        }
+        NextWaterCell();
+        return 1;
+    }
+
+    // The cell the current step reverses. The game's Remove lowers a column's surface and its Add stacks on it, whatever
+    // cell they aim at (kw-lab, server 27054986): removals go top-down and additions bottom-up, so each step's sample is
+    // the cell the game changes. Walked bottom-up, a filled column's undo took half of it (the upper cells read dry first).
+    private int WaterCell => (_waterOrder ??= WaterOrder(entry.Water[_waterPatch]))[_waterStep];
+    private static int[] WaterOrder(WaterPatch patch)
+    {
+        var cells = Enumerable.Range(0, patch.Credits.Length);
+        return cells.Where(i => patch.Credits[i] > 0).Reverse().Concat(cells.Where(i => patch.Credits[i] <= 0)).ToArray();
+    }
+
+    private void NextWaterCell()
+    {
+        if (++_waterStep < entry.Water[_waterPatch].Before.Length) return;
+        if (_waterInverse is not null) { Inverse.AddWater(_waterInverse); _waterInverse = null; }
+        _waterPatch--; _waterStep = 0; _waterOrder = null;
+    }
+
+    private static string Refusal(WaterPatch patch, CellBox cell)
+    {
+        // The half-cell-radius write can reach the neighbouring columns, as Fill's pour can: check that fringe too.
+        var footprint = cell with { X = cell.X - 1, Z = cell.Z - 1, SizeX = 3, SizeZ = 3 };
+        foreach (var rules in patch.Rules.Length > 0 ? patch.Rules : [WaterRules.Default])
+            if (Kiln.Water.World.Check(footprint, rules.Options) is { Length: > 0 } why) return why;
+        return "";
     }
 }
 
@@ -310,6 +460,12 @@ public static partial class Build
         if (e is null) return null;
         if (!Journal.Busy.Add(e.Owner)) throw new InvalidOperationException("an undo or redo is already running for this owner");
         var revision = Journal.Revision(e.Owner);
+        var session = Lifecycle.ServerSession;
+        var mod = e.Water.Count > 0 ? ModContext.CurrentMod : null;
+        // A retiring mod's scheduler drops queued continuations. Do not leave a player owner locked forever if
+        // that happens while this reversal is waiting for water.
+        Action retiring = () => Journal.Busy.Remove(e.Owner);
+        if (mod is not null) mod.Retiring += retiring;
         try
         {
             foreach (var c in e.Cells)
@@ -318,11 +474,29 @@ public static partial class Build
             Ensure("Build history");
             // Loading can yield: an edit/configuration may have evicted or invalidated this record in the meantime.
             if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
-            var reversal = new JournalReversal(e);
+            var reversal = new JournalReversal(e, redo);
+            var waitStart = DateTime.UtcNow;
+            var waterSteps = 0;
             while (!reversal.Done)
             {
-                if (reversal.Step(int.MaxValue) == 0 && !reversal.Done)
-                    throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
+                if (session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle)
+                    throw new BuildException("history: the server world ended during reversal", BuildNative.Unavailable);
+                var count = reversal.Step(int.MaxValue);
+                if (count == 0 && !reversal.Done)
+                {
+                    if (!reversal.WaitingForWater)
+                        throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
+                    if (DateTime.UtcNow - waitStart >= (timeout ?? TimeSpan.FromSeconds(20)))
+                        throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
+                    await Kiln.Water.World.NextTick();
+                }
+                else
+                {
+                    waitStart = DateTime.UtcNow;
+                    // Bound water reversal work too, including histories joined to ordinary voxel transactions.
+                    if (e.Water.Count > 0 && ++waterSteps >= 128 && !reversal.Done)
+                    { waterSteps = 0; await Kiln.Water.World.NextTick(); }
+                }
             }
             Journal.Reversed(e, reversal.Inverse, redo, revision);
             var result = reversal.Result;
@@ -330,9 +504,13 @@ public static partial class Build
             if (Events.HasSubscribers<BuildEditEvent>())
                 Events.Post(new BuildEditEvent(kind, e.Cells.Count > 0 ? e.Cells[0].Box : default, EntityId.None, Caller,
                     (redo ? "redo " : "undo ") + e.Label, null, redo ? reversal.Inverse.Placed : [], redo ? reversal.Inverse.RemovedIds : e.Placed,
-                    0, historyChanged: redo && result.CellsRestored > 0));
+                    0, historyChanged: redo && (result.CellsRestored > 0 || result.WaterRestored > 0)));
             return result;
         }
-        finally { Journal.Busy.Remove(e.Owner); }
+        finally
+        {
+            if (mod is not null) mod.Retiring -= retiring;
+            Journal.Busy.Remove(e.Owner);
+        }
     }
 }

@@ -12,6 +12,7 @@
 
 // Both production service translation units are linked; only the game-memory and game-call leaves are fake.
 #include "../path_core.h"
+#include "../water_core.h"
 
 static int g_checks = 0;
 #define CHECK(x)                                                              \
@@ -44,8 +45,17 @@ template <class T> static void poke(uintptr_t base, size_t off, T v) { std::memc
 static const GridLayout kLayout{0x1bf8, 0x1c00, 0x3870, 0x70, 0x10, 0x14, 0x18};
 static const uintptr_t kGrid = 0x100000, kRealms = 0x200000, kRayGrid = 0x400000;
 
+// the water's cell size, a float in the exe's read-only data (sigdb queries/WaterCellSize; since 0.2.0-dev.32.17)
+static const uintptr_t kCell = 0xb00000;
+static float cell_value = 0.5f;
+static bool cell_present = true;
+
 static void world(uint64_t realm_count, float ox, float oy, float oz, uint32_t shift, uint32_t ch, uint32_t cv) {
     g_mem.clear();
+    if (cell_present) {
+        g_mem[kCell].resize(sizeof cell_value);
+        std::memcpy(g_mem[kCell].data(), &cell_value, sizeof cell_value);
+    }
     g_mem[kGrid].assign(0x2000, 0);
     g_mem[kRealms].assign(0x3870 * 3, 0);
     g_mem[kRayGrid].assign(0x100, 0);
@@ -285,6 +295,7 @@ static std::string ray_report_text;
 static std::map<std::string, uint32_t> reported_rows;
 static uint32_t ray_report_state = KILN_CAP_AVAILABLE;
 static std::string service_feature_off;
+static std::string start_feature_off;  // the feature off from kiln_plugin_main on (service_start)
 static bool path_feature_enabled = false;
 static std::map<std::string, int64_t> path_constants;
 static KilnResult find_result = KILN_OK, position_result = KILN_OK;
@@ -299,9 +310,30 @@ static int water_update_calls = 0, water_calls = 0;
 static double water_surface = 0;
 static bool water_fault = false, water_reenter = false;
 static uintptr_t water_resource_seen = 0;
+// water writes (since 0.2.0-dev.32.17): their symbols and constants only when a test sets them; the game's Add, Remove,
+// ClearBox and InArea faked over a flat area
+static std::map<std::string, uintptr_t> write_symbols;
+static std::map<std::string, int64_t> write_constants;
+static int in_area_calls = 0, add_calls = 0, remove_calls = 0, clear_calls = 0;
+static bool in_area_answer = true, write_fault = false, write_in_update = false;
+static uint8_t add_error = 0;
+static int32_t add_added = 0;
+static uint32_t remove_answer = 0;
+static int64_t last_position[3] = {};
+static uint32_t last_units = 0;
+static float last_radius = 0, last_box[8] = {};
+static uint8_t last_sphere = 0;
 static KilnCapsApi service_caps{};
 static KilnApi service_api{};
 
+// what a water write (or InArea) was given (since 0.2.0-dev.32.17)
+static void write_seen(void* resource, const int64_t* position) {
+    CHECK(reinterpret_cast<uintptr_t>(resource) == 0x900000);
+    if (position) {
+        CHECK((reinterpret_cast<uintptr_t>(position) & 15) == 0);
+        std::memcpy(last_position, position, sizeof last_position);
+    }
+}
 namespace kq {
 bool seh_path_defaults(uintptr_t, void*) { ++game_calls; return false; }
 bool seh_path_create(uintptr_t, void*, uint32_t*, const void*) { ++game_calls; return false; }
@@ -310,11 +342,50 @@ bool seh_path_destroy(uintptr_t, void*, uint32_t, uint32_t, bool*) { ++game_call
 bool seh_copy(uintptr_t address, void* out, size_t n) { return fake_read(address, out, n); }
 // the game's in-water test over a flat surface at water_surface metres
 bool seh_water(uintptr_t fn, void* resource, const int64_t* position, uint8_t* inside, unsigned long* code) {
+    if (fn == 0x640000) {  // InArea, the same shape as the in-water test
+        ++in_area_calls;
+        write_seen(resource, position);
+        if (write_fault) { *code = 0xc0000005; return false; }
+        *inside = in_area_answer;
+        return true;
+    }
     CHECK(fn == 0x600000);
     ++water_calls;
     water_resource_seen = reinterpret_cast<uintptr_t>(resource);
     if (water_fault) { *code = 0xc0000005; return false; }
     *inside = static_cast<double>(position[1]) / 4294967296.0 < water_surface;
+    return true;
+}
+// the game's water writes (since 0.2.0-dev.32.17): each records what it was given
+bool seh_water_add(uintptr_t fn, void* resource, const int64_t* position, uint32_t units, float radius, uint8_t sphere, void* result,
+                   unsigned long* code) {
+    CHECK(fn == 0x610000 && (reinterpret_cast<uintptr_t>(result) & 15) == 0);
+    ++add_calls;
+    write_seen(resource, position);
+    last_units = units, last_radius = radius, last_sphere = sphere;
+    if (write_fault) { *code = 0xc0000005; return false; }
+    auto* r = static_cast<unsigned char*>(result);
+    std::memset(r, 0xcd, 12);  // the game writes 8 bytes at +0 and the added count at +8
+    r[0] = add_error;
+    std::memcpy(r + 8, &add_added, sizeof add_added);
+    return true;
+}
+bool seh_water_remove(uintptr_t fn, void* resource, const int64_t* position, uint32_t units, float radius, uint32_t* removed,
+                      unsigned long* code) {
+    CHECK(fn == 0x620000);
+    ++remove_calls;
+    write_seen(resource, position);
+    last_units = units, last_radius = radius;
+    if (write_fault) { *code = 0xc0000005; return false; }
+    *removed = remove_answer;
+    return true;
+}
+bool seh_water_clear(uintptr_t fn, void* resource, const float* box, unsigned long* code) {
+    CHECK(fn == 0x630000 && (reinterpret_cast<uintptr_t>(box) & 15) == 0);
+    ++clear_calls;
+    write_seen(resource, nullptr);
+    std::memcpy(last_box, box, sizeof last_box);
+    if (write_fault) { *code = 0xc0000005; return false; }
     return true;
 }
 bool seh_ray(uintptr_t fn, void* out, uintptr_t grid, const float* from, const float* to, const uint8_t* options, unsigned long* code) {
@@ -350,7 +421,7 @@ static void service_start(uint32_t minimum) {
     ray_report_state = KILN_CAP_AVAILABLE;
     ray_report_text.clear();
     reported_rows.clear();
-    service_feature_off.clear();
+    service_feature_off = start_feature_off;
     find_result = position_result = KILN_OK;
     service_session = 1;
     service_step = 10;
@@ -368,7 +439,7 @@ static void service_start(uint32_t minimum) {
     service_caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
         const std::string row(name.ptr, name.len);
         CHECK(row == "queries.voxel_ray" || row == "queries.ground" || row == "queries.line_of_sight" || row == "queries.path" || row == "queries.reachability" ||
-              row == "queries.water");
+              row == "queries.water" || row == "queries.water_write");
         CHECK(reason == KILN_CAP_REASON_FAULTED);
         reported_rows[row] = state;
         if (row == "queries.voxel_ray") {
@@ -402,13 +473,24 @@ static void service_start(uint32_t minimum) {
     service_api.server_world = []() -> uintptr_t { return 0x700000; };
     service_api.singleton = [](uintptr_t, KilnStr) -> uintptr_t { return kGrid; };
     service_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
-        *out = std::string(name.ptr, name.len) == "queries/RayMinLength" ? kMinimum : 0x600000;
+        const std::string key(name.ptr, name.len);
+        if (key.starts_with("queries/Water") && key != "queries/WaterServerUpdate" && key != "queries/WaterInside") {
+            const auto it = write_symbols.find(key);
+            if (it == write_symbols.end()) return KILN_ERR_NOT_FOUND;
+            *out = it->second;
+            return KILN_OK;
+        }
+        *out = key == "queries/RayMinLength" ? kMinimum : 0x600000;
         return KILN_OK;
     };
     service_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         if (std::string(name.ptr, name.len) == "queries/water.server_sim") {
             *out = water_sim;
             return water_sim >= 0 ? KILN_OK : KILN_ERR_NOT_FOUND;
+        }
+        if (const auto it = write_constants.find(std::string(name.ptr, name.len)); it != write_constants.end()) {
+            *out = it->second;
+            return KILN_OK;
         }
         if (const auto it = path_constants.find(std::string(name.ptr, name.len)); it != path_constants.end()) {
             *out = it->second;
@@ -679,9 +761,12 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 80);
+          sizeof(KilnQueriesApi) == 104);
     // appended in 0.2.0-dev.32.14: water
     CHECK(offsetof(KilnQueriesApi, water) == 72 && sizeof(KilnQueryWaterRequest) == 40 && sizeof(KilnQueryWaterResult) == 48);
+    // appended in 0.2.0-dev.32.17: the water writes
+    CHECK(offsetof(KilnQueriesApi, water_add) == 80 && offsetof(KilnQueriesApi, water_remove) == 88 && offsetof(KilnQueriesApi, water_clear_box) == 96);
+    CHECK(sizeof(KilnQueryWaterWriteRequest) == 48 && sizeof(KilnQueryWaterBoxRequest) == 56 && sizeof(KilnQueryWaterWriteResult) == 80);
     // appended in 0.2.0-dev.32 (the Gate): the owner-taking ray and entity queries after path_retire
     CHECK(offsetof(KilnQueriesApi, ray_voxels_by) == 56 && offsetof(KilnQueriesApi, entities_by) == 64);
 }
@@ -937,8 +1022,10 @@ static KilnQueryWaterResult water(double y, double rise, KilnResult want, KilnOw
 static std::string why(const KilnQueryWaterResult& r) { return std::string(r.reason.ptr, r.reason.len); }
 
 // the game's update: kiln.queries' hook runs first and then this, its original
+static KilnQueryWaterWriteResult add(double x, double y, double z, double radius, uint32_t units, KilnResult want, uint32_t flags = 0);
 static void fake_update(void*, void*) {
     ++water_update_calls;
+    if (write_in_update) CHECK(std::string(add(10, 20, 30, 1, 256, KILN_ERR_WRONG_THREAD).reason.ptr) == "InsideProgram");
     if (water_reenter) {
         const auto r = water(10, 0, KILN_ERR_WRONG_THREAD);  // the update is mid-step
         CHECK(why(r) == "InsideProgram");
@@ -1045,6 +1132,268 @@ static void test_water() {
     water_sim = -1;
 }
 
+// ---- water writes (since 0.2.0-dev.32.17) -----------------------------------------------------------------------------
+
+static const uintptr_t kSim = 0xa00000;
+
+static KilnQueryWaterWriteResult add(double x, double y, double z, double radius, uint32_t units, KilnResult want, uint32_t flags) {
+    KilnQueryWaterWriteRequest r{};
+    r.size = sizeof r;
+    r.flags = flags;
+    r.at = {x, y, z};
+    r.radius = radius;
+    r.units = units;
+    KilnQueryWaterWriteResult out{};
+    out.size = sizeof out;
+    CHECK(t_water_add(5, &r, &out) == want);
+    return out;
+}
+static KilnQueryWaterWriteResult remove_water(double radius, uint32_t units, KilnResult want, uint32_t flags = 0) {
+    KilnQueryWaterWriteRequest r{};
+    r.size = sizeof r;
+    r.flags = flags;
+    r.at = {10, 20, 30};
+    r.radius = radius;
+    r.units = units;
+    KilnQueryWaterWriteResult out{};
+    out.size = sizeof out;
+    CHECK(t_water_remove(5, &r, &out) == want);
+    return out;
+}
+static KilnQueryWaterWriteResult clear(KilnVec3 min, KilnVec3 max, KilnResult want) {
+    KilnQueryWaterBoxRequest r{};
+    r.size = sizeof r;
+    r.min = min;
+    r.max = max;
+    KilnQueryWaterWriteResult out{};
+    out.size = sizeof out;
+    CHECK(t_water_clear_box(5, &r, &out) == want);
+    return out;
+}
+static std::string why(const KilnQueryWaterWriteResult& r) { return std::string(r.reason.ptr, r.reason.len); }
+static int game_writes() { return in_area_calls + add_calls + remove_calls + clear_calls; }
+
+// The writes' sigdb names (server 27054986's values), the reader's when `reader`; the area: origin (40, -20, 60) cells,
+// size (200, 100, 300) cells of 0.5 m = world x -20..80, y 10..60, z -30..120.
+static void write_start(bool names, const char* off = "", void (*tweak)() = nullptr) {
+    write_symbols.clear();
+    write_constants.clear();
+    if (names) {
+        write_symbols = {{"queries/WaterAdd", 0x610000}, {"queries/WaterRemove", 0x620000}, {"queries/WaterClearBox", 0x630000},
+                         {"queries/WaterInArea", 0x640000}, {"queries/WaterCellSize", kCell}};
+        write_constants = {{"queries/water.origin", 0x84}, {"queries/water.origin_z", 0x8c}, {"queries/water.size", 0x60},
+                           {"queries/water.size_z", 0x68}, {"queries/water.add_added", 8}};
+    }
+    if (tweak) tweak();
+    in_area_calls = add_calls = remove_calls = clear_calls = 0;
+    in_area_answer = true;
+    write_fault = write_in_update = false;
+    add_error = 0, add_added = 0, remove_answer = 0;
+    // a world change: the last test's server is forgotten (the service forgets it when a world stops)
+    KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_SERVER, service_session, 0x700000};
+    on_world(&stop, nullptr);
+    start_feature_off = off;
+    water_start(0x1a8);
+    start_feature_off.clear();
+    g_mem[kResource].assign(8, 0);
+    poke<uintptr_t>(kResource, 0, kSim);
+    g_mem[kSim].assign(0x100, 0);
+    poke<int32_t>(kSim, 0x84, 40), poke<int32_t>(kSim, 0x88, -20), poke<int32_t>(kSim, 0x8c, 60);
+    poke<uint32_t>(kSim, 0x60, 200), poke<uint32_t>(kSim, 0x64, 100), poke<uint32_t>(kSim, 0x68, 300);
+}
+
+static void test_water_writes() {
+    // ---- off: no names, the feature off, the cell size unreadable: the game is never called -----------------------------
+    write_start(false);
+    update_once();
+    CHECK(add(10, 20, 30, 1, 256, KILN_ERR_UNAVAILABLE).status == 0 && remove_water(1, 256, KILN_ERR_UNAVAILABLE).ok == 0);
+    clear({0, 20, 0}, {10, 30, 10}, KILN_ERR_UNAVAILABLE);
+    CHECK(game_writes() == 0 && water(10, 0, KILN_OK).ok);  // the reader is untouched
+    write_start(true, "queries.water_write");
+    update_once();
+    add(10, 20, 30, 1, 256, KILN_ERR_UNAVAILABLE);
+    CHECK(game_writes() == 0 && water(10, 0, KILN_OK).ok);
+    write_start(true, "", [] { write_constants.erase("queries/water.size_z"); });  // one capture short
+    update_once();
+    add(10, 20, 30, 1, 256, KILN_ERR_UNAVAILABLE);
+    write_start(true, "", [] { write_symbols.erase("queries/WaterCellSize"); });
+    update_once();
+    add(10, 20, 30, 1, 256, KILN_ERR_UNAVAILABLE);
+    write_start(true, "", [] { write_constants["queries/water.add_added"] = 61; });  // past Kiln's scratch for Add's result
+    update_once();
+    add(10, 20, 30, 1, 256, KILN_ERR_UNAVAILABLE);
+    CHECK(game_writes() == 0 && reported_rows.empty());
+    cell_present = false;
+    write_start(true);
+    update_once();
+    add(10, 20, 30, 1, 256, KILN_ERR_UNAVAILABLE);
+    CHECK(reported_rows.at("queries.water_write") == KILN_CAP_UNAVAILABLE && !reported_rows.contains("queries.water") && game_writes() == 0);
+    cell_present = true;
+    cell_value = 0;  // not a size
+    write_start(true);
+    add(10, 20, 30, 1, 256, KILN_ERR_UNAVAILABLE);
+    cell_value = 0.5f;
+    CHECK(game_writes() == 0);
+
+    // ---- the writes without the reader: the update's hook still goes in ---------------------------------------------------
+    write_start(true, "queries.water");
+    CHECK(water_hook_fn != nullptr);
+    water(10, 0, KILN_ERR_UNAVAILABLE);
+    update_once();
+    auto r = add(10, 20, 30, 1, 256, KILN_OK);
+    CHECK(r.ok && r.status == KILN_QUERY_WATER_WRITE_DONE && add_calls == 1);
+
+    // ---- on --------------------------------------------------------------------------------------------------------------
+    write_start(true);
+    // the numbers first: the radius cap, the units, the flags, the box; nothing reaches the game
+    add(10, 20, 30, 0, 256, KILN_ERR_INVALID_ARGUMENT);
+    add(10, 20, 30, KILN_QUERY_WATER_MAX_RADIUS + 0.001, 256, KILN_ERR_INVALID_ARGUMENT);
+    add(10, 20, 30, NAN, 256, KILN_ERR_INVALID_ARGUMENT);
+    add(10, 20, 30, 1, 0, KILN_ERR_INVALID_ARGUMENT);
+    add(10, 20, 30, 1, KILN_QUERY_WATER_MAX_UNITS + 1, KILN_ERR_INVALID_ARGUMENT);
+    add(NAN, 20, 30, 1, 256, KILN_ERR_INVALID_ARGUMENT);
+    add(10, 20, 30, 1, 256, KILN_ERR_INVALID_ARGUMENT, 2);
+    remove_water(1, 256, KILN_ERR_INVALID_ARGUMENT, KILN_QUERY_WATER_F_SPHERE);
+    remove_water(9, 256, KILN_ERR_INVALID_ARGUMENT);
+    clear({5, 20, 0}, {4, 30, 10}, KILN_ERR_INVALID_ARGUMENT);
+    clear({0, 20, 0}, {KILN_QUERY_WATER_MAX_BOX + 1, 30, 10}, KILN_ERR_INVALID_ARGUMENT);
+    {
+        KilnQueryWaterWriteRequest q{sizeof q, 0, {10, 20, 30}, 1, 256, 0};
+        KilnQueryWaterWriteResult small{};
+        small.size = sizeof small - 8;
+        CHECK(t_water_add(5, &q, &small) == KILN_ERR_INVALID_ARGUMENT && t_water_add(5, &q, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+        KilnQueryWaterWriteResult out{};
+        out.size = sizeof out;
+        CHECK(t_water_add(5, nullptr, &out) == KILN_ERR_INVALID_ARGUMENT && t_water_clear_box(5, nullptr, &out) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    CHECK(game_writes() == 0);
+    // the thread: not the tick thread; before the update ran (not ready, no call); inside the update; inside a program;
+    // the update on another thread
+    service_tick = false;
+    r = add(10, 20, 30, 1, 256, KILN_ERR_WRONG_THREAD);
+    CHECK(r.reason.len == 0);
+    service_tick = true;
+    r = add(10, 20, 30, 1, 256, KILN_OK);
+    CHECK(!r.ok && r.status == KILN_QUERY_WATER_WRITE_NOT_READY && why(r) == "WorldNotReady");
+    CHECK(clear({0, 20, 0}, {10, 30, 10}, KILN_OK).status == KILN_QUERY_WATER_WRITE_NOT_READY && game_writes() == 0);
+    write_in_update = true;
+    update_once();
+    write_in_update = false;
+    service_world.in_program = [] { return world_in_program; };
+    world_in_program = 1;
+    CHECK(why(add(10, 20, 30, 1, 256, KILN_ERR_WRONG_THREAD)) == "InsideProgram");
+    CHECK(why(clear({0, 20, 0}, {10, 30, 10}, KILN_ERR_WRONG_THREAD)) == "InsideProgram");
+    world_in_program = 0;
+    g_stub_thread_id = 2;
+    CHECK(why(remove_water(1, 256, KILN_ERR_WRONG_THREAD)) == "OtherThread");
+    g_stub_thread_id = 1;
+    CHECK(game_writes() == 0);
+    // Add: InArea first, then the game's Add with what was asked
+    add_added = 300;
+    r = add(10.5, 20.25, -3, 2.5, 512, KILN_OK, KILN_QUERY_WATER_F_SPHERE);
+    CHECK(r.ok && r.status == KILN_QUERY_WATER_WRITE_DONE && r.units == 300 && r.reason.len == 0 && in_area_calls == 1 && add_calls == 1);
+    CHECK(last_position[0] == kq::water_fixed(10.5) && last_position[1] == kq::water_fixed(20.25) && last_position[2] == kq::water_fixed(-3));
+    CHECK(last_units == 512 && last_radius == 2.5f && last_sphere == 1);
+    r = add(10, 20, 30, KILN_QUERY_WATER_MAX_RADIUS, 256, KILN_OK);
+    CHECK(r.ok && last_sphere == 0 && last_radius == 8.0f);
+    add_error = 3, add_added = 0;  // the chunk is not active: the game asked for it
+    r = add(10, 20, 30, 1, 256, KILN_OK);
+    CHECK(!r.ok && r.status == KILN_QUERY_WATER_WRITE_NOT_LOADED && why(r) == "NotLoaded" && r.units == 0);
+    add_error = 2;
+    r = add(10, 20, 30, 1, 256, KILN_OK);
+    CHECK(!r.ok && r.status == KILN_QUERY_WATER_WRITE_NO_MEMORY && why(r) == "OutOfMemory");
+    add_error = 0;
+    // outside the area: InArea only
+    in_area_answer = false;
+    const int adds = add_calls, removes = remove_calls;
+    r = add(10, 20, 30, 1, 256, KILN_OK);
+    CHECK(!r.ok && r.status == KILN_QUERY_WATER_WRITE_OUTSIDE && why(r) == "Outside" && add_calls == adds);
+    CHECK(remove_water(1, 256, KILN_OK).status == KILN_QUERY_WATER_WRITE_OUTSIDE && remove_calls == removes);
+    in_area_answer = true;
+    // Remove: the units the game took (0 too: none there, or the chunk not active)
+    remove_answer = 128;
+    r = remove_water(0.25, 1024, KILN_OK);
+    CHECK(r.ok && r.units == 128 && last_units == 1024 && last_radius == 0.25f && remove_calls == removes + 1);
+    remove_answer = 0;
+    r = remove_water(0.25, 1024, KILN_OK);
+    CHECK(r.ok && r.units == 0);
+    // ClearBox: clamped to the area, what was cleared in the result
+    r = clear({-50, 0, -40}, {10, 70, 30}, KILN_OK);
+    CHECK(r.ok && clear_calls == 1 && r.min.x == -20 && r.min.y == 10 && r.min.z == -30 && r.max.x == 10 && r.max.y == 60 && r.max.z == 30);
+    CHECK(last_box[0] == -20 && last_box[1] == 10 && last_box[2] == -30 && last_box[3] == 0 && last_box[4] == 10 && last_box[5] == 60 &&
+          last_box[6] == 30 && last_box[7] == 0);
+    r = clear({90, 20, 0}, {100, 30, 10}, KILN_OK);  // wholly past the area's end: the game would wrap its count
+    CHECK(!r.ok && r.status == KILN_QUERY_WATER_WRITE_OUTSIDE && clear_calls == 1);
+    poke<uint32_t>(kSim, 0x68, 0);  // no area yet
+    CHECK(clear({0, 20, 0}, {10, 30, 10}, KILN_OK).status == KILN_QUERY_WATER_WRITE_NOT_READY && clear_calls == 1);
+    poke<uint32_t>(kSim, 0x68, 300);
+    // the step's budget: every write call counts, the refusal makes none; the next step has room again
+    int admitted = 0;
+    for (;;) {
+        r = remove_water(1, 256, KILN_OK);
+        if (!r.ok) break;
+        ++admitted;
+    }
+    CHECK(r.status == KILN_QUERY_WATER_WRITE_BUDGET && why(r) == "BudgetExceeded" && admitted > 0 &&
+          admitted < static_cast<int>(KILN_QUERY_WATER_WRITES_PER_STEP));
+    const int calls = game_writes();
+    CHECK(clear({0, 20, 0}, {10, 30, 10}, KILN_OK).status == KILN_QUERY_WATER_WRITE_BUDGET && game_writes() == calls);
+    ++service_step;
+    CHECK(add(10, 20, 30, 1, 256, KILN_OK).ok);
+    // the world stops: not ready until the next world's update
+    KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_SERVER, service_session, 0x700000};
+    on_world(&stop, nullptr);
+    CHECK(add(10, 20, 30, 1, 256, KILN_OK).status == KILN_QUERY_WATER_WRITE_NOT_READY);
+
+    // ---- faults: this call says FAULT, every later one is off; the reader goes on --------------------------------------
+    write_start(true);
+    update_once();
+    write_fault = true;
+    r = add(10, 20, 30, 1, 256, KILN_OK);
+    CHECK(!r.ok && r.status == KILN_QUERY_WATER_WRITE_FAULT && why(r) == "Faulted");
+    CHECK(reported_rows.at("queries.water_write") == KILN_CAP_UNAVAILABLE && !reported_rows.contains("queries.water"));
+    write_fault = false;
+    add(10, 20, 30, 1, 256, KILN_ERR_UNAVAILABLE);
+    clear({0, 20, 0}, {10, 30, 10}, KILN_ERR_UNAVAILABLE);
+    CHECK(water(10, 0, KILN_OK).ok);
+    // an Add answer Kiln does not know: off too
+    write_start(true);
+    update_once();
+    add_error = 7;
+    CHECK(add(10, 20, 30, 1, 256, KILN_OK).status == KILN_QUERY_WATER_WRITE_FAULT);
+    add_error = 0;
+    add(10, 20, 30, 1, 256, KILN_ERR_UNAVAILABLE);
+    // ClearBox and Remove faults
+    write_start(true);
+    update_once();
+    write_fault = true;
+    in_area_answer = true;
+    const int clears = clear_calls;
+    // InArea itself faults on a remove: off before any write
+    CHECK(remove_water(1, 256, KILN_OK).status == KILN_QUERY_WATER_WRITE_FAULT && remove_calls == 0);
+    write_start(true);
+    update_once();
+    write_fault = true;
+    CHECK(clear({0, 20, 0}, {10, 30, 10}, KILN_OK).status == KILN_QUERY_WATER_WRITE_FAULT && clear_calls == clears + 1);
+    write_fault = false;
+    // the area unreadable (the handle's simulation gone): a fault, off
+    write_start(true);
+    update_once();
+    g_mem.erase(kSim);
+    CHECK(clear({0, 20, 0}, {10, 30, 10}, KILN_OK).status == KILN_QUERY_WATER_WRITE_FAULT && clear_calls == 0);
+    // a fault in the reader leaves the writes on
+    write_start(true);
+    update_once();
+    water_fault = true;
+    water(10, 4, KILN_ERR_UNAVAILABLE);
+    water_fault = false;
+    CHECK(add(10, 20, 30, 1, 256, KILN_OK).ok && !reported_rows.contains("queries.water_write"));
+    write_symbols.clear();
+    write_constants.clear();
+    service_feature_off.clear();
+    water_sim = -1;
+}
+
 int main() {
     test_grid();
     test_ray_numbers();
@@ -1061,6 +1410,7 @@ int main() {
     test_path_layout_refusal();
     test_path_queue();
     test_water();
+    test_water_writes();
     std::printf("queries-test: PASS (%d checks)\n", g_checks);
     return 0;
 }
