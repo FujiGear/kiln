@@ -339,11 +339,11 @@ fi
 # when it is there, otherwise this copy (docs/kiln/engines/enshwick.md, "loader": "auto"). Its licence goes with it.
 ew=$out/enshwick-runtime
 if [[ -s $ew/enshwick.dll ]]; then
-  for required in LICENSE enshwick-version.txt; do
+  for required in LICENSE enshwick.tag; do
     [[ -s $ew/$required ]] || die "incomplete Enshwick loader build: $ew/$required"
   done
   mkdir -p "$stage/enshwick/kiln/plugins/enshwick"
-  install -m 644 "$ew/enshwick.dll" "$ew/enshwick-version.txt" "$stage/enshwick/kiln/plugins/enshwick/"
+  install -m 644 "$ew/enshwick.dll" "$ew/enshwick.tag" "$stage/enshwick/kiln/plugins/enshwick/"
   install -m 644 "$ew/LICENSE" "$stage/enshwick/kiln/plugins/enshwick/LICENSE.txt"
 else
   miss "Enshwick loader: no $ew/enshwick.dll (native/plugins/enshwick/tools/build-runtime.sh)"

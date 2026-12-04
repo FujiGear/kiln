@@ -140,7 +140,7 @@ def stage_fixture(root):
                  'host/Kiln.Host.dll', 'host/Kiln.Eml.dll', 'host/Kiln.Api.dll', 'host/Kiln.Game.dll',
                  'mods/kiln-admin/Kiln.Admin.dll', 'mods/kiln-admin/kiln.mod.json',
                  'mods/hello/Hello.dll', 'mods/hello/kiln.mod.json', 'cmake/bin/kiln-native-hello.dll',
-                 'enshwick-runtime/enshwick.dll', 'enshwick-runtime/LICENSE', 'enshwick-runtime/enshwick-version.txt'):
+                 'enshwick-runtime/enshwick.dll', 'enshwick-runtime/LICENSE', 'enshwick-runtime/enshwick.tag'):
         write(out / path, 'fixture only - never executed')
     for path in ('shroudforge-runtime.dll', 'kfc-runtime.dll', 'NOTICE.txt', 'SOURCE.txt', 'version.json',
                  'LICENSES/kfc-parser-GPL-3.0.txt', 'LICENSES/ShroudForge-MIT.txt'):
@@ -174,7 +174,7 @@ class StageTests(unittest.TestCase):
     def test_successful_build_commands_must_produce_required_components(self):
         for path in ('cmake/bin/plugins/kiln-eml.dll', 'cmake/bin/plugins/kiln-shroudforge.dll',
                      'host/Kiln.Eml.dll', 'shroudforge-build/shroudforge/shroudforge-runtime.dll',
-                     'enshwick-runtime/enshwick.dll'):
+                     'enshwick-runtime/enshwick.dll', 'enshwick-runtime/enshwick.tag'):
             with self.subTest(missing=Path(path).name), tempfile.TemporaryDirectory(prefix='kiln-stage-missing-') as tmp:
                 root = Path(tmp)
                 repo, out, bins, target = stage_fixture(root)
