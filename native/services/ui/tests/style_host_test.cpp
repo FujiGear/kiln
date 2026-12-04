@@ -335,7 +335,7 @@ static std::vector<uint8_t> icon_px(int w, int h, int x0, int y0, int x1, int y1
 }
 // Since 0.2.0-dev.32.16: ImGui's ScaleAllSizes truncates the cursor scale, so below scale 1 (Windows 100 % with Kiln's Size
 // at 75 % or 90 %) the software cursor Kiln menus draw had no size. Every look keeps it at least 1, the base look ImGui
-// draws the cursor with included; at 1 and above ImGui's whole-number scale stays.
+// draws the cursor with included; since 32.17 it also retains fractional scales above 1.
 static void cursor_scale() {
     KilnUiThemeDef d = theme_def(KILN_UI_STYLE_KILN);
     KilnHandle th = 0;
@@ -359,11 +359,23 @@ static void cursor_scale() {
         }
     }
     kui::style_apply_base(2.0f);
-    CHECK(near(ImGui::GetStyle().MouseCursorScale, 2.0f));  // above 1: ImGui's own scale
+    CHECK(near(ImGui::GetStyle().MouseCursorScale, 2.0f));  // above 1: the look's scale
+    // Since 0.2.0-dev.32.17: no whole-number truncation (ImGui's ScaleAllSizes): a 4K screen's 1.5 drew the cursor at 1,
+    // very small (Ugano27); every look's cursor is its scale
     kui::style_apply_base(1.5f);
-    CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.0f));  // and its whole-number truncation
+    CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.5f));
+    kui::style_apply_base(1.25f);
+    CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.25f));
+    frame([&] {
+        for (uint32_t s : {KILN_UI_STYLE_KILN, KILN_UI_STYLE_PLAYER}) {
+            kui::style_push(s);
+            CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.25f));
+            kui::style_pop();
+        }
+    });
     CHECK(set(KILN_UI_LOOK_GAME) == KILN_OK);
     kui::style_apply_base(1.0f);
+    CHECK(near(ImGui::GetStyle().MouseCursorScale, 1.0f));  // default 1080p look: unchanged
     CHECK(kui::theme_free(th) == KILN_OK);
 }
 

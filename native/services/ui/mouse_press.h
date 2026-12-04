@@ -71,7 +71,9 @@ public:
     };
     // What waiting leads of the other source cover of this input; they are used up as they cover it. `delta`: the
     // wheel's (0 for a button, which one lead covers).
-    Follow follow(Source s, uint32_t kind, int32_t delta, uint32_t time) {
+    // `ordered_buttons`: button transitions from each source are ordered, even when their timestamps straddle a
+    // clock tick. Pair the oldest eligible transition, not a newer click that happens to be closer in time.
+    Follow follow(Source s, uint32_t kind, int32_t delta, uint32_t time, bool ordered_buttons = false) {
         forget_older_than(time);
         Follow r;
         int32_t need = delta ? std::abs(delta) : 1;
@@ -81,6 +83,11 @@ public:
             for (auto it = q_.begin(); it != q_.end(); ++it) {
                 if (it->source == s || it->kind != kind) continue;
                 const uint32_t dt = distance(it->time, time);
+                if (ordered_buttons && !delta && dt <= kTolMs) {
+                    best = it;
+                    best_dt = dt;
+                    break;
+                }
                 if (dt < best_dt) {  // the oldest of equally close ones
                     best = it;
                     best_dt = dt;
