@@ -1,1 +1,2 @@
 #nullable enable
+static Kiln.Arg.Suggest(System.Func<string!, Kiln.CommandSource!, System.Collections.Generic.IEnumerable<string!>!>! suggest) -> Kiln.ArgumentType!

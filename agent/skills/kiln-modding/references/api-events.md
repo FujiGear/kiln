@@ -60,7 +60,9 @@ if (Permissions.Has(player, "mymod.fly")) { }
 ```
 Arg types: `Int`, `Double`, `Bool`, `Word`, `String`, `Greedy`, `Enum<T>`, `Choice`, `Player(s)`, `Entity(ies)`
 (`@s @a @p @r @e[...]`), `Position` (`~` relative), `Item`, `Duration`, `TimeOfDay`. `/help` and completion are
-built in. Console: `kiln/control/console/*.cmd`. Commands run on the tick thread: dev.29.18+ KILN105 warns about any
+built in. Since 0.2.0-dev.32.17: `Arg.Suggest((prefix, source) => names)` is one word with live suggestions from your
+mod at each completion (per player via `source.Player`; tick thread, 200 names, 5 ms, exceptions logged once); any word
+parses, unlike `Choice`. Console: `kiln/control/console/*.cmd`. Commands run on the tick thread: dev.29.18+ KILN105 warns about any
 blocking wait in a `[Command]` method, a `Commands.Register`/`Executes` handler or a `Chat.Received` handler.
 
 Since 0.2.0-dev.32.16: names and aliases may have one leading `/` (plain, typed and attributed commands).

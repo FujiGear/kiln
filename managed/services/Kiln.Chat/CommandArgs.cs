@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Argument types of typed commands (Brigadier's ArgumentType). Build them with Arg.*.
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
 
@@ -80,6 +81,34 @@ public static class Arg
     /// <summary>One of <paramref name="options"/> (any case); the value is the option as declared.</summary>
     public static ArgumentType Choice(params string[] options) =>
         options is { Length: > 0 } ? new ChoiceArg(options) : throw new ArgumentException("a choice needs options");
+
+    /// <summary>One word, as <see cref="Word"/>, with suggestions that <paramref name="suggest"/> makes while the player
+    /// types: a fresh list at each keystroke, for names that change while the game runs (materials that load late, mod
+    /// materials included, saved schematics, a player's own tools). Suggestions never limit what may be typed: any one word
+    /// parses (for a fixed list that only accepts its own options, use <see cref="Choice"/>). Value: the word as typed
+    /// (<see cref="string"/>). Since 0.2.0-dev.32.17.</summary>
+    /// <param name="suggest">(prefix, source) → names. <c>prefix</c> is the word typed so far (empty right after a
+    /// space) and <c>source</c> who is typing (<see cref="CommandSource.Player"/> for a player), so the list can differ
+    /// per player. Return the names that fit the prefix, best first: Kiln keeps your order and does not filter by the
+    /// prefix, so close matches may be offered too.</param>
+    /// <returns>The argument type, for <see cref="Commands.Argument"/>.</returns>
+    /// <remarks>
+    /// <para>When: once per completion request, on the thread that completes commands (the server's tick thread, as
+    /// <see cref="Commands.Complete"/>). Chat completion and the Commands page (its Use button fills the chat line, which
+    /// then completes) both end there; a player asks at most 10 times a second. It runs as code of the mod that made the
+    /// argument and is not called after that mod unloads.</para>
+    /// <para>Keep it fast: read a list you already keep, never wait, read files or call the game in it. Kiln reads at most
+    /// 200 names and stops reading after 5 ms, and logs once (one line per argument) when a call took longer. A call that
+    /// throws gives no suggestions for that request; the first exception is logged, later ones are not.</para>
+    /// <para>Left out: null or empty names, names with spaces, quotes, backslashes or control characters, names over 128
+    /// bytes (UTF-8), and repeats (any case). Completion lists are shorter still: chat shows the first 20.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="suggest"/> is null.</exception>
+    public static ArgumentType Suggest(Func<string, CommandSource, IEnumerable<string>> suggest)
+    {
+        ArgumentNullException.ThrowIfNull(suggest);
+        return new SuggestArg(suggest, ModCalls.Caller);
+    }
 
     /// <summary>One online player: name (exact, else a unique prefix, any case), entity id, <c>@s</c> (the player
     /// running the command), <c>@p</c> (the nearest player), <c>@r</c> (a random player), or any player selector that
@@ -367,6 +396,95 @@ internal sealed class ChoiceArg(string[] options) : ArgumentType
         var o = base.ToJson();
         o["options"] = new JsonArray([.. options.Select(n => (JsonNode)n)]);
         return o;
+    }
+}
+
+/// <summary>Arg.Suggest: one word, as Word(), with a mod's live suggestions (since 0.2.0-dev.32.17). The mod's callback is
+/// bounded here: at most <see cref="MaxSuggestions"/> names, reading stops after <see cref="Budget"/>, an exception or a slow
+/// call is logged once per argument, and a name that would not read back as one word is left out.</summary>
+internal sealed class SuggestArg(Func<string, CommandSource, IEnumerable<string>> suggest, ModContext? owner) : ArgumentType
+{
+    internal const int MaxSuggestions = 200;
+
+    /// <summary>How long Kiln reads one call's names (tests shorten it).</summary>
+    internal static TimeSpan Budget = TimeSpan.FromMilliseconds(5);
+
+    private int _threwLogged, _slowLogged;
+
+    public override string Name => "word";
+    public override Type ValueType => typeof(string);
+    public override string Describe() => "one word (Tab suggests)";
+
+    internal override JsonObject ToJson()
+    {
+        var o = base.ToJson();
+        o["greedy"] = false;
+        o["quotable"] = false;
+        o["suggested"] = true;  // live suggestions while typing; any word parses (no "options": they change)
+        return o;
+    }
+
+    internal override bool TryParse(ArgReader r, out object? value, out string error)
+    {
+        var s = r.Token();  // as Word(): a quoted token with a space is refused, anything else is the word
+        if (s.Any(char.IsWhiteSpace))
+        {
+            value = null;
+            error = $"'{s}' must be one word";
+            return false;
+        }
+        value = s;
+        error = "";
+        return true;
+    }
+
+    internal override IEnumerable<string> Suggest(string prefix, CommandSource source)
+    {
+        var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var start = Stopwatch.GetTimestamp();
+        var cut = false;
+        var ran = ModCalls.Try(owner, () =>
+        {
+            using var e = suggest(prefix, source)?.GetEnumerator();
+            if (e is null) return;
+            while (names.Count < MaxSuggestions && e.MoveNext())
+            {
+                if (Usable(e.Current) && seen.Add(e.Current)) names.Add(e.Current);
+                if (Stopwatch.GetElapsedTime(start) > Budget)
+                {
+                    cut = true;
+                    break;
+                }
+            }
+        }, out var error);
+        var took = Stopwatch.GetElapsedTime(start);
+        if (!ran)
+        {
+            if (error is not null && Interlocked.Exchange(ref _threwLogged, 1) == 0)
+                Log(LogLevel.Error, $"command suggestions {What()} threw (no suggestions for that request; later failures of this " +
+                    $"argument are not logged): {error}");
+            return [];
+        }
+        if ((cut || took > Budget) && Interlocked.Exchange(ref _slowLogged, 1) == 0)
+            Log(LogLevel.Warn, $"command suggestions {What()} took {Ms(took)} ms{(cut ? " (Kiln stopped reading)" : "")}: " +
+                $"they run on the server's tick, keep them under {Ms(Budget)} ms (logged once)");
+        return names;
+    }
+
+    /// <summary>A name that reads back as this one word: not empty, no whitespace, quote, backslash or control character,
+    /// at most 128 UTF-8 bytes (what a chat completion may carry).</summary>
+    internal static bool Usable(string? name) =>
+        ChatCompletionRules.Candidate(name) && !name!.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'' or '\\');
+
+    private string What() => $"{suggest.Method.DeclaringType?.Name}.{suggest.Method.Name}";
+
+    private static string Ms(TimeSpan t) => t.TotalMilliseconds.ToString("0.#", CultureInfo.InvariantCulture);
+
+    private void Log(LogLevel level, string text)
+    {
+        if (owner is not null) owner.Log.Write(level, text);
+        else Backend.Current.Log(0, level, "kiln.chat: " + text);
     }
 }
 
