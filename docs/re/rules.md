@@ -385,10 +385,10 @@ together.
 
 Guards: `rules/GlideStep` works on a copy and writes back only a finite velocity no faster than 150 m/s (or the
 game's own speed in that step when that was faster); a non-finite game velocity, heading or step time is left alone;
-the gravity scale is applied only when the result is finite. `set` bounds the values (sink x10, boost 1750 m/s,
-accelerations 5000 m/s²; until 0.2.0-dev.32.16 120 m/s and 100 m/s², which Kiln.Rules still holds a strength-1 boost to:
-a Creative boost strength up to x50 multiplies them). With `GLIDE_BOOST` the write-back bound is the larger of 150 m/s
-and `glide_max_speed` (above 150 m/s only with a strength over x1). A float the game converts into a 32.32 fixed-point position becomes INT64_MIN when non-finite
+the gravity scale is applied only when the result is finite. `set` bounds the values (sink x10, boost 120 m/s,
+accelerations 100 m/s²; since 0.2.0-dev.32.16 1750 m/s and 5000 m/s² for values flagged `GLIDE_STRENGTH`, which only
+Kiln.Rules sets, for a Creative boost strength over x1). With `GLIDE_BOOST` the write-back bound is the larger of 150 m/s
+and `glide_max_speed` (above 150 m/s only with `GLIDE_STRENGTH`). A float the game converts into a 32.32 fixed-point position becomes INT64_MIN when non-finite
 or huge, and the client's health-bar line of sight then runs for seconds per entity (docs/re/client.md, "The
 camera, health-bar line of sight, and a frozen client").
 Not done: a hit still ends a glide (the hit list could be hidden from the step, but its layout was not followed).

@@ -99,7 +99,8 @@ Every member is optional (null: no opinion).
 - multipliers multiply (two half-cost rules make a quarter);
 - floors take the highest;
 - `GlideBoost` takes the most generous of each value (the server's `maxGlideSpeed` holds `MaxSpeed` and `Climb`; a
-  Creative player's boost strength then multiplies the boost, see "Glider boost strength");
+  Creative player's boost strength then multiplies the boost, and a `maxGlideSpeed` the server set itself holds the
+  result too, see "Glider boost strength");
 - `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it);
 - `CharacterFlight`: an explicit `Off` wins, then the widest mode;
 - `NoClip` is a switch, with one addition: a death or a teleport of the player uses up the request of every rule set
@@ -191,7 +192,8 @@ Kiln's file has: deleting the block can never make the file look like an earlier
 removal default adds its own header note for the same reason: deleting that rule remains an owner edit, not an upgrade.
 Capping the glider boost strength players may pick (since 0.2.0-dev.32.16): `"maxStrength": 10` in the file's `glideBoost`
 block (1-50; left out = 50; 1 keeps every player at today's boost). Kiln's own file does not write it, so it is unchanged
-from 0.2.0-dev.32.15; an out-of-range value makes the preset refuse to load, like any other bad value.
+from 0.2.0-dev.32.15; an out-of-range value makes the preset refuse to load, like any other bad value. A `maxGlideSpeed`
+in rules.json other than its default 60 lowers the cap further (see "Glider boost strength").
 ```jsonc
 // <configDir>/rules/easy-farming.json
 { "water": { "chargesPerSecond": 2, "items": ["Tool_T1_WateringCan"] }, "digDamage": 3, "minStamina": 0.5 }
@@ -204,8 +206,8 @@ could name a preset too (an item that applies one while held, a quest reward of 
 `allowIgnoreTooFarAway`, `allowIgnoreAreaOccupied`, `allowIgnoreSurfaceAngle`, `allowIgnoreTerrainMaterial`,
 `allowBuildInWater` (all true; since 0.2.0-dev.32.2), `allowBuildInShroud`, `allowIgnoreBasePermissions` (**false** by default: other players' bases stay theirs),
 `allowInvulnerable`, `allowWater`, `minBuildCost`, `maxDigDamage`, `maxHealthFloor`, `maxStaminaFloor`, `maxManaFloor`,
-`allowFreezeShroudTimer`, `maxShroudFloor`, `allowUnlimitedGliding`, `allowGlideBoost`, `maxGlideSpeed` (60 m/s),
-`allowGlideSteer` (true), `maxGlideSteerAngle` (0..85 degrees, 85),
+`allowFreezeShroudTimer`, `maxShroudFloor`, `allowUnlimitedGliding`, `allowGlideBoost`, `maxGlideSpeed` (60 m/s; any
+other value also holds a Creative boost strength's final speed, see "Glider boost strength"), `allowGlideSteer` (true), `maxGlideSteerAngle` (0..85 degrees, 85),
 `allowNoFallDamage`, `allowFreeCrafting`, `allowKeepConsumables`, `allowCharacterFlight` (**false** by default),
 `allowNoClip` (**false** by default: a tool for admins and for debugging), `minSkillCost` (0..1, default 0: the lowest
 `SkillCost` any rule set may give; 1 turns skill-cost rules off; since mod API 0.2.30).
@@ -692,32 +694,55 @@ switch. x1 is the boost as before; the slider goes up to x50.
   x50: 750 m/s² up to 1750 m/s (about 2.3 s from a plain glide to the top), climbs up to 750 m/s, and slows by 400 m/s²
   after letting go (about 4.5 s back to a plain glide). Above 120 m/s a dive gains nothing beyond the boost's own top.
 - **In which order.** Rule sets merge as before (the most generous of each value, and of the strength); the server's
-  `maxGlideSpeed` holds `MaxSpeed` and `Climb` and the accelerations are held at 100 m/s² (what the native step held them
-  to before); then the strength multiplies. So `maxGlideSpeed` limits the boost at x1, and the creative preset's
-  `glideBoost.maxStrength` (1-50, left out = 50; see "As data") caps the strength. `allowGlideBoost: false` still takes the
-  whole boost away.
-- **Bounds.** Strengths are whole numbers 1-50. Natively the boost's speeds are held at 1750 m/s and its accelerations at
-  5000 m/s² (50 x the earlier 120 m/s and 100 m/s²), and every velocity a glider hook writes stays finite and no faster
-  than the boost's own top (or 150 m/s, or the game's own speed in that step). At x1 the boost is exactly the earlier one:
-  the native step bit for bit (`glide_steer_test.cpp` compares both steps with 0.2.0-dev.32.15's over every boost the
-  rules allow), the values too.
+  `maxGlideSpeed` holds `MaxSpeed` and `Climb` as before; then the strength multiplies every value (the accelerations
+  from at most 100 m/s², what the native step holds them to without a strength).
+- **The server's cap.** The creative preset's `glideBoost.maxStrength` (1-50, left out = 50; see "As data") caps the
+  strength. `maxGlideSpeed` in rules.json: at its default (60 m/s) it holds the boost before the strength, and only the
+  strength cap applies after; any other value is the server's own limit and holds the **final** speed and climb too: the
+  strength stops at the whole number that keeps the boost within it (100 m/s with Creative's 35 m/s boost: x2; under
+  70 m/s: x1), and the panel's cap says so. `allowGlideBoost: false` still takes the whole boost away (cap x1). A server
+  that wants exactly 60 m/s for everyone, strength included, sets `maxStrength` 1 (or a `maxGlideSpeed` such as 59.9).
+  Edits to rules.json apply at once; the panel shows a changed cap the next time the menu asks for its state.
+- **Bounds.** Strengths are whole numbers 1-50. The native step holds the boost as before (120 m/s, 100 m/s²) unless
+  Kiln.Rules marks the values a strength's with the flag `KILN_RULES_GLIDE_STRENGTH` (strength over x1 only): then at
+  1750 m/s and 5000 m/s². So native-API callers, rule sets at x1 and every glide rule outside Creative's strength keep
+  the earlier bounds. Every velocity a glider hook writes stays finite and no faster than the boost's own top (or
+  150 m/s, or the game's own speed in that step). At x1 the boost is exactly the earlier one: no flag, the same values
+  (`CreativeBoostTests`), and the native step bit for bit (`glide_steer_test.cpp` compares both steps with
+  0.2.0-dev.32.15's over every boost the rules allow).
 - **How it travels.** The player's game keeps the pick per world and character in `creative-map.json` (its `glider`
   section, left out while nothing is kept; never in a save) and sends it to the server (`kiln:creative` request kind
   `Boost` (11): a whole number 1-50; an older server drops it). The server keeps it for the session on Creative's own rule
-  set, also while the switch is off, held to the preset's cap. Kiln.Rules multiplies the boost and the multiplied values
+  set, also while the switch is off, held to the preset's `maxStrength` (rules.json's limits apply each time the rules
+  are resolved, so an edit there takes effect without a new request). Kiln.Rules multiplies the boost and the multiplied values
   go to the native glide step in the server's world and, over `kiln:rules` as every rule does, to the player's own
   prediction: both fly the same. The server's state says the strength in use and the cap in the glider boost's row
   (`; strength=N, maxStrength=M`); a game whose pick differs (a join, a world load, creative mode turned on) asks again,
-  at most once every 3 s while the state still differs. No new native field: the `KilnRulesPlayer` layout is unchanged.
-- **The panel.** The cap in the slider's caption ("up to 10x") and a line saying so when the preset sets one; a pick
+  at most once every 3 s while the state still differs. No new native field: the `KilnRulesPlayer` layout is unchanged;
+  one new flag bit (`KILN_RULES_GLIDE_STRENGTH`, 0x800000) rides with the values over `kiln:rules`, so the player's
+  prediction takes the same bounds as the server.
+- **Who decides.** The server alone: it applies the lower of the pick and its cap, and the request is refused unless the
+  player is in creative mode. A changed request, state row or prediction on the player's side changes nothing on the
+  server (the server's glide step uses its own values). Requests share the creative menu's limits (4 waiting and 64 a
+  second per player); a request that repeats the current pick is not logged.
+- **Mixed versions.** A game older than 0.2.0-dev.32.16 on a newer server: no slider and no request, so its strength
+  stays x1 (no flag). A newer game on an older server: no strength in the state, so no slider and no request. A newer
+  game on an older server whose rule set asks for accelerations over 100 m/s² (a mod's boost): the older server holds
+  them at 100 m/s² natively but sends the values as they are; the newer game holds them at 100 m/s² too, since no flag
+  came with them, so both fly the same (a native raise for every caller would have predicted the larger ones and been
+  corrected every step).
+- **The panel.** The cap in the slider's caption ("up to 10x") and a line saying so when the server has one (the
+  preset's `maxStrength` or an explicit `maxGlideSpeed`); x1 only: the slider is off and the panel says the server keeps
+  the usual strength. A pick
   over the cap stays the pick (a server with a higher cap uses more of it) and the panel says the boost uses the cap;
   "kept for this session only" on a server that does not say which world and character this is. A server older than
   0.2.0-dev.32.16 sends no strength, and the panel shows no slider. `/creative status` lists the players whose
   strength is over x1.
-- **Not shown by a test:** the game at these speeds (terrain streaming, how other players see such a glider). The game
-  holds a character whose surrounding voxels are not loaded yet where it was (docs/re/rules.md 8), its collision sweeps
-  from the last position to the new one, and one step moves at most 437.5 m (1750 m/s x the 0.25 s step budget), far
-  inside the game's fixed-point positions.
+- **Not shown by a test:** the game at these speeds (terrain streaming, collision at speed, the world's edge, how other
+  players see such a glider). What is known (docs/re/rules.md 8): the game holds a character whose surrounding voxels
+  are not loaded yet where it was, and its collision step sweeps the collider from the last position to the new one.
+  Kiln's part is bounded: no velocity faster than 1750 m/s (one step of Kiln's 0.25 s budget: 437.5 m), always finite,
+  far inside the game's fixed-point positions.
 
 ### Steering the glider: `GlideSteer`
 The game itself turns the glider (docs/re/rules.md 7, "The glider's pitch"): its `actor_rotation` program measures the
@@ -1135,8 +1160,8 @@ Kiln.Rules follows [the API contract](../modding/contract.md). `Rules`, `Creativ
   512 m margin): a flight that ended outside it leaves the character where it was (logged). The glider hooks never
   write a non-finite velocity, nor one faster than 150 m/s (or the boost's own top speed with a boost strength over x1,
   at most 1750 m/s, or the game's own speed in that step, when that was faster), and their values are bounded natively
-  as well (boost speed 1750 m/s and accelerations 5000 m/s² since 0.2.0-dev.32.16: 50 x the earlier 120 m/s and
-  100 m/s², which Kiln.Rules still holds the boost to at strength x1; sink x10).
+  as well (boost speed 120 m/s, accelerations 100 m/s², sink x10; since 0.2.0-dev.32.16 1750 m/s and 5000 m/s² only for
+  values flagged `KILN_RULES_GLIDE_STRENGTH`, a Creative boost strength over x1).
   Glider steering writes only a finite pitch step and never raises the nose past 85 degrees; it never writes the
   glider's item data (shared by every player with that glider).
 - Crafting costs, pouring costs (beyond refilling) and health/stamina/mana regeneration rates are not rules (hook
