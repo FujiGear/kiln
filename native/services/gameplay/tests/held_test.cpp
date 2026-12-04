@@ -916,6 +916,29 @@ void case_scan_then_hold() {
     CHECK(g_hold.stats.held == held);
 }
 
+// The game runs any version that differs from the consumed one, whatever its number: after a refused move, a move that
+// carries an earlier, allowed version's number is held and judged like any other.
+void case_earlier_version_number() {
+    g_case = "earlier_version_number";
+    reset_world();
+    protect_object(kChest, KILN_GAMEPLAY_DENY_TRANSFER);
+    subscribe(kAll);
+    send_transfer(P1, P1, kP1Inv, 0, P1, kP1Inv, 2);  // within the player's own inventory: allowed
+    const uint32_t first = sent(P1);
+    steps(3);
+    CHECK(g_fx.transfers == 1 && item_at(kP1Inv, 2) == 0xC1);
+    send_transfer(P1, kChest, kChestInv, 0, P1, kP1Inv, 1);  // out of the protected chest: refused
+    steps(3);
+    CHECK(g_fx.transfers == 1 && item_at(kChestInv, 0) == 0xA1 && consumed(P1, A_TRANSFER) == sent(P1));
+    send_transfer(P1, kChest, kChestInv, 0, P1, kP1Inv, 1);
+    wr<uint32_t>(g_queue.back().bytes.data(), 0, first);
+    steps(3);
+    CHECK(g_fx.transfers == 1 && item_at(kChestInv, 0) == 0xA1 && item_at(kP1Inv, 1) == 0);
+    CHECK(consumed(P1, A_TRANSFER) == first);
+    CHECK(events(KILN_GAMEPLAY_TRANSFER) == 3);
+    CHECK(last(KILN_GAMEPLAY_TRANSFER) && last(KILN_GAMEPLAY_TRANSFER)->object != 0);
+}
+
 void case_two_players() {
     g_case = "two_players";
     reset_world();
@@ -1057,6 +1080,7 @@ int main(int argc, char** argv) {
     case_world_restart();
     case_faulting_subscriber();
     case_scan_then_hold();
+    case_earlier_version_number();
     case_two_players();
     std::printf("%s: %d checks, %d failed\n", mode.c_str(), checks, failed);
     return failed ? 1 : 0;
