@@ -99,60 +99,8 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
     /// once, then retries the rays' cell cache. Null after at most 50 retries or <paramref name="timeout"/> (default
     /// <see cref="TimeLeft"/>, including the initial scan), or when no crossing exists. No ray starts after the deadline;
     /// a native ray already in flight cannot be cancelled, but a late result is discarded. Each null writes one debug-level line with its reason (no coordinates). Tick thread, from a mod's handler.</summary>
-    public async Task<WorldPosition?> FindGroundAsync(double fromHeight = 1500, TimeSpan? timeout = null)
-    {
-        var world = GroundWorld ?? new MapGroundWorld();
-        var budget = timeout ?? TimeLeft;
-        var start = world.NowMs;
-        MapGroundSearch? search = null;
-        var load = "not-run";
-        var retries = 0;
-        // kiln#177: one debug line per null result, with why (no coordinates, no player data).
-        WorldPosition? Null(string reason)
-        {
-            world.Debug($"FindGroundAsync null: reason={reason} first={search?.FirstRefusal ?? "-"} last={search?.LastRefusal ?? "-"} " +
-                $"load={load} retries={retries} elapsed={world.NowMs - start}ms budget={(long)Math.Max(0, budget.TotalMilliseconds)}ms");
-            return null;
-        }
-        WorldPosition? Done(MapGroundSearch s) => s.Ground ?? Null(s.Error is { } e ? "exception:" + e : s.InvalidRange ? "invalid-range" : "no-crossing");
-        if (budget <= TimeSpan.Zero) return Null("deadline");
-        var until = world.NowMs + (long)budget.TotalMilliseconds;
-        search = new MapGroundSearch(Position, fromHeight, world);
-        search.Scan(until);
-        if (world.NowMs >= until) return Null("deadline");
-        if (search.Finished) return Done(search);
-        if (!world.CanWait) return Null("no-mod-context");
-        var loaded = false;
-        try
-        {
-            // The rays' own cell cache follows some steps after the tiles are there (services/queries.md).
-            for (var i = 0; i < 50 && world.NowMs < until; i++)
-            {
-                retries = i + 1;
-                if (!loaded && search.Reason is not ("BudgetExceeded" or "FrameBudget"))
-                {
-                    loaded = true;
-                    load = "threw";
-                    var ok = await world.Load(new WorldPosition(Position.X - 1, MapGroundSearch.MinHeight, Position.Z - 1),
-                        new WorldPosition(Position.X + 1, fromHeight, Position.Z + 1), TimeSpan.FromMilliseconds(until - world.NowMs));
-                    load = ok ? "ok" : "failed";
-                    if (!ok) return Null("load-failed");
-                    search.Restart(); // streaming may reveal an earlier surface; recheck from the top
-                }
-                else await world.NextTick();
-                if (world.NowMs >= until) return Null("deadline");
-                search.Scan(until);
-                if (world.NowMs >= until) return Null("deadline");
-                if (search.Finished) return Done(search);
-            }
-        }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or BuildException)
-        {
-            return Null("exception:" + e.GetType().Name);
-        }
-        if (world.NowMs >= until) return Null("deadline");
-        return Null(search.LastRefusal is null or "NotLoaded" or "BudgetExceeded" or "FrameBudget" ? "retry-cap" : "refused");
-    }
+    public async Task<WorldPosition?> FindGroundAsync(double fromHeight = 1500, TimeSpan? timeout = null) =>
+        (await MapGroundFinder.FindAsync(Position, fromHeight, timeout ?? TimeLeft, GroundWorld ?? new MapGroundWorld())).Ground;
 }
 
 /// <summary>Who may run a map action: the check runs on the server before the handler, on the tick thread. Kiln provides

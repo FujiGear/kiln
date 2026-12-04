@@ -779,7 +779,8 @@ Admin edits by hand may touch bases (`InBases` is set: the admin asked for it by
 | `build_bases` | `Build.Bases` |
 | `build_read {x,y,z,sx,sy,sz}` | `Build.ReadAsync(new CellBox(...))` → base64 of the u16 cells (≤ 64k cells) |
 | `build_shape {edit, shape, x,y,z, hx,hy,hz, material?, level?, flags?}` | `Build.Dig/Add/Flatten/Smooth/Paint/Replace` with `InBases` only when asked |
-| `build_props {min, max, filter}` / `build_prop_place {template, x,y,z, yaw, item?}` / `build_prop_remove {entity}` | `Build.Props` / `PlaceProp` / `RemoveProp` |
+| `build_props {min, max, filter}` / `build_prop_place {template, x,y,z, yaw, item?, flags?}` / `build_prop_remove {entity}` | `Build.Props` / `PlaceProp` / `RemoveProp`; `build_prop_place` takes `Unloaded` (since 0.2.0-dev.32.17; the other ops refuse it) |
+| `world_ground {x, z, load?, timeoutMs?, from?}` (since 0.2.0-dev.32.17) | Kiln.Map's `FindGroundAsync` search (rays down the column, one `Build.Load` when unresolved) at any map spot |
 | `build_schematics` | the files in `kiln/data/kiln.build/schematics/` (name, size, props) |
 | `build_capture {name, min, max}` / `build_paste {name, x,y,z, rotation, mode}` | `Schematic.CaptureAsync(...).Save`, `Schematic.Load(...).Paste` |
 | `build_undo {owner?}` / `build_history {owner?}` | `Build.Undo` / `Build.History` (owner `"admin"` or a player's) |

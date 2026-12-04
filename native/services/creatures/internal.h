@@ -349,6 +349,12 @@ bool brains_switch_for(KilnEntity e);
 KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t on);
 KilnResult KILN_CALL villager_brains_status_api(KilnVillagerBrainsStatus* out);
 
+// ---------------------------------------------------------------------------------------------- stats.cpp ----
+// creatures.stats (since 0.2.0-dev.32.17): the two numbers of the game's creature formulas that are in its code, read from
+// the running exe in on_ready (stats_values.h); stats_read gives both, or 0 and 0 when they were not read (any thread).
+void stats_init();
+void stats_read(float* health_growth_per_level, float* attribute_points_per_level);
+
 // Component hashes used across files.
 namespace H {
 constexpr uint32_t Faction = ecs_hash("Faction"), Level = ecs_hash("Level"), Scale = ecs_hash("ScaleComponent"),

@@ -25,3 +25,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$here/catalog_data_test.cpp" -o "$KILN_OUT/creatures-tests/catalog-data-test"
 "$KILN_OUT/creatures-tests/catalog-data-test"
+# creature_stats' formula values (since 0.2.0-dev.32.17): read from sigdb's addresses or refused, never a number of Kiln's
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/../../../core/abi" \
+    "$here/stats_values_test.cpp" -o "$KILN_OUT/creatures-tests/stats-values-test"
+"$KILN_OUT/creatures-tests/stats-values-test"

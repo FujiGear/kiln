@@ -201,6 +201,8 @@ pub struct KilnCreaturesStatus {
     pub commands_sent: u64,
     pub marks_written: u64,
     pub copy_reads: u64,
+    pub health_growth_per_level: f32,
+    pub attribute_points_per_level: f32,
 }
 
 #[repr(C)]

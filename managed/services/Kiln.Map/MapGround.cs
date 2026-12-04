@@ -22,6 +22,7 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
     private VoxelGrid? _grid;
     internal bool Finished { get; private set; }
     internal WorldPosition? Ground { get; private set; }
+    internal VoxelRayHit? GroundHit { get; private set; }  // the ray's hit at Ground (its material, raw voxel)
     internal string? Reason { get; private set; }
 
     // Diagnostics for FindGroundAsync's null line (kiln#177): kept across Restart, never coordinates.
@@ -43,6 +44,7 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
         _grid = null;
         Finished = false;
         Ground = null;
+        GroundHit = null;
         Reason = null;
     }
 
@@ -106,6 +108,7 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
                     return;
                 }
                 Ground = hit.Position;
+                GroundHit = hit;
                 Finished = true;
                 return;
             }
@@ -116,6 +119,79 @@ internal sealed class MapGroundSearch(WorldPosition position, double fromHeight,
             Finished = true;
             Error = e.GetType().Name;
         }
+    }
+}
+
+/// <summary>One bounded search's end: the surface (with the ray's hit), or null and why. <paramref name="Resolved"/>: the
+/// column was read to the end (a surface, or none in the range): the voxel data was there.</summary>
+internal sealed record MapGroundOutcome(WorldPosition? Ground, VoxelRayHit? Hit, string? NullReason, bool Resolved);
+
+// FindGroundAsync's search with a bounded load and retries, shared with Kiln.Admin's world_ground op (one code path).
+internal static class MapGroundFinder
+{
+    /// <summary>The first air-to-solid crossing below <paramref name="fromHeight"/> at <paramref name="position"/> (x, z),
+    /// loading the column once when it is unresolved (unless <paramref name="load"/> is false: then an unresolved column
+    /// ends as <c>not-loaded</c>), within <paramref name="budget"/> and at most 50 retries. Every null writes one debug line
+    /// (kiln#177) that starts with <paramref name="label"/>.</summary>
+    internal static async Task<MapGroundOutcome> FindAsync(WorldPosition position, double fromHeight, TimeSpan budget,
+        IMapGroundWorld world, bool load = true, string label = "FindGroundAsync")
+    {
+        var start = world.NowMs;
+        MapGroundSearch? search = null;
+        var loadState = "not-run";
+        var retries = 0;
+        // kiln#177: one debug line per null result, with why (no coordinates, no player data).
+        MapGroundOutcome Null(string reason)
+        {
+            world.Debug($"{label} null: reason={reason} first={search?.FirstRefusal ?? "-"} last={search?.LastRefusal ?? "-"} " +
+                $"load={loadState} retries={retries} elapsed={world.NowMs - start}ms budget={(long)Math.Max(0, budget.TotalMilliseconds)}ms");
+            return new MapGroundOutcome(null, null, reason, reason is "no-crossing" or "invalid-range");
+        }
+        MapGroundOutcome Done(MapGroundSearch s) => s.Ground is { } g
+            ? new MapGroundOutcome(g, s.GroundHit, null, true)
+            : Null(s.Error is { } e ? "exception:" + e : s.InvalidRange ? "invalid-range" : "no-crossing");
+        if (budget <= TimeSpan.Zero) return Null("deadline");
+        var until = world.NowMs + (long)budget.TotalMilliseconds;
+        search = new MapGroundSearch(position, fromHeight, world);
+        search.Scan(until);
+        if (world.NowMs >= until) return Null("deadline");
+        if (search.Finished) return Done(search);
+        if (!world.CanWait) return Null("no-mod-context");
+        var loaded = false;
+        try
+        {
+            // The rays' own cell cache follows some steps after the tiles are there (services/queries.md).
+            for (var i = 0; i < 50 && world.NowMs < until; i++)
+            {
+                retries = i + 1;
+                if (!loaded && search.Reason is not ("BudgetExceeded" or "FrameBudget"))
+                {
+                    if (!load)
+                    {
+                        retries = i;  // no load was made: only the waits for a budget-limited search count
+                        return Null("not-loaded");
+                    }
+                    loaded = true;
+                    loadState = "threw";
+                    var ok = await world.Load(new WorldPosition(position.X - 1, MapGroundSearch.MinHeight, position.Z - 1),
+                        new WorldPosition(position.X + 1, fromHeight, position.Z + 1), TimeSpan.FromMilliseconds(until - world.NowMs));
+                    loadState = ok ? "ok" : "failed";
+                    if (!ok) return Null("load-failed");
+                    search.Restart(); // streaming may reveal an earlier surface; recheck from the top
+                }
+                else await world.NextTick();
+                if (world.NowMs >= until) return Null("deadline");
+                search.Scan(until);
+                if (world.NowMs >= until) return Null("deadline");
+                if (search.Finished) return Done(search);
+            }
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or BuildException)
+        {
+            return Null("exception:" + e.GetType().Name);
+        }
+        if (world.NowMs >= until) return Null("deadline");
+        return Null(search.LastRefusal is null or "NotLoaded" or "BudgetExceeded" or "FrameBudget" ? "retry-cap" : "refused");
     }
 }
 

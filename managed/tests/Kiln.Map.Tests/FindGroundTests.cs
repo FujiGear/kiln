@@ -422,6 +422,94 @@ public sealed class FindGroundTests
         Assert.DoesNotContain("7684", Line(c));
     }
 
+    // The shared finder (MapGroundFinder) that FindGroundAsync and Kiln.Admin's world_ground op run (since 0.2.0-dev.32.17).
+    private static Task<MapGroundOutcome> Find(Column c, bool load = true) =>
+        MapGroundFinder.FindAsync(new WorldPosition(7684.06, 0, 1531.44), 1500, TimeSpan.FromMilliseconds(4000), c, load, "world_ground");
+
+    [Fact]
+    public async Task The_finder_carries_the_rays_hit_with_a_found_surface()
+    {
+        var c = new Column();
+        c.Solids.Add((-200, 1400));
+        var o = await Find(c);
+        Assert.Equal(1400, o.Ground!.Value.Y);
+        Assert.True(o.Resolved);
+        Assert.Null(o.NullReason);
+        Assert.Equal(2408435457u, o.Hit!.Material);
+        Assert.Equal((ushort)0xff1c, o.Hit.Voxel);
+        Assert.Empty(c.Lines);
+    }
+
+    [Fact]
+    public async Task A_read_column_with_no_crossing_is_resolved_without_ground()
+    {
+        var o = await Find(new Column());
+        Assert.Null(o.Ground);
+        Assert.Null(o.Hit);
+        Assert.True(o.Resolved);
+        Assert.Equal("no-crossing", o.NullReason);
+    }
+
+    [Fact]
+    public async Task Without_load_an_unknown_column_ends_not_loaded_and_loads_nothing()
+    {
+        var c = new Column { Override = (_, _) => Refused("NotLoaded") };
+        c.Solids.Add((-200, 800));
+        var o = await Find(c, load: false);
+        Assert.Null(o.Ground);
+        Assert.False(o.Resolved);
+        Assert.Equal("not-loaded", o.NullReason);
+        Assert.Empty(c.Loads);
+        Assert.Equal(0, c.Ticks);
+        Assert.StartsWith("world_ground null: reason=not-loaded first=NotLoaded last=NotLoaded load=not-run retries=0 ", Line(c));
+    }
+
+    [Fact]
+    public async Task Without_load_a_streamed_column_still_finds_its_ground()
+    {
+        var c = new Column();
+        c.Solids.Add((-200, 800));
+        var o = await Find(c, load: false);
+        Assert.Equal(800, o.Ground!.Value.Y);
+        Assert.True(o.Resolved);
+        Assert.Empty(c.Loads);
+    }
+
+    [Fact]
+    public async Task Without_load_a_budget_limited_search_still_resumes()
+    {
+        var c = new Column { MaxRaysPerTick = 2 };
+        c.Solids.Add((-200, 100));
+        var o = await Find(c, load: false);
+        Assert.Equal(100, o.Ground!.Value.Y);
+        Assert.Empty(c.Loads);
+        Assert.True(c.Ticks >= 1);
+    }
+
+    [Fact]
+    public async Task A_loaded_column_carries_the_hit_found_after_the_load()
+    {
+        var loaded = false;
+        var c = new Column { Override = (p, _) => !loaded && p.Y > 735 ? Refused("NotLoaded") : null };
+        c.Solids.Add((-200, 800));
+        c.OnLoad = () => loaded = true;
+        var o = await Find(c);
+        Assert.Equal(800, o.Ground!.Value.Y);
+        Assert.Equal(800, o.Hit!.Position.Y);
+        Assert.True(o.Resolved);
+        Assert.Single(c.Loads);
+    }
+
+    [Fact]
+    public async Task An_unresolved_end_is_not_resolved()
+    {
+        var c = new Column { Override = (_, _) => Refused("NotLoaded"), LoadOk = false };
+        var o = await Find(c);
+        Assert.False(o.Resolved);
+        Assert.Equal("load-failed", o.NullReason);
+        Assert.StartsWith("world_ground null: reason=load-failed ", Line(c));
+    }
+
     [Fact]
     public async Task A_load_exception_logs_its_type()
     {

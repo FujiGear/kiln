@@ -22,6 +22,8 @@ export function problemText(p: Problem): string | null {
   if (!p) return null;
   if (p.min != null && p.max != null) return tr("admin.spawners.outOfRange", { field: fieldLabel(p.field), min: p.min, max: p.max });
   if (p.field === "name" || p.field === "place" || p.field === "group") return tr("admin.spawners.nameRule", { field: fieldLabel(p.field), max: p.max ?? LIMITS.nameMax });
+  if (p.above != null) return tr("admin.spawners.above", { field: fieldLabel(p.field), min: p.above });
+  if (p.min != null) return tr("admin.spawners.atLeast", { field: fieldLabel(p.field), min: p.min });
   return tr("admin.spawners.fieldMissing", { field: fieldLabel(p.field) });
 }
 
@@ -103,15 +105,17 @@ export function useWhereChoice(players: AdminPlayer[], places: Place[], opts: { 
   } };
 }
 
-/** Level, health and damage of what is spawned: steppers, each empty for the game's own value (a factor starts at 1). */
+/** Level, health and damage of what is spawned: steppers, each empty for the game's own value (a factor starts at 1).
+ *  No ends of Kiln's (since 0.2.0-dev.32.17): a whole level from 1 (the game keeps a creature at its template's
+ *  maximum), any factor above 0. */
 export function FactorInputs({ level, health, damage, onChange }: { level: number | null; health: number | null; damage: number | null; onChange: (v: { level?: number | null; health?: number | null; damage?: number | null }) => void }) {
   const t = useT();
   const game = t("admin.spawners.gameValue");
   return (
     <div className="ka-inline" style={{ alignItems: "flex-start", gap: "8px 16px" }}>
-      <Field label={t("admin.spawners.level")}><Stepper label={t("admin.spawners.level")} value={level} nullable placeholder={game} integer min={LIMITS.level.min} max={LIMITS.level.max} start={10} onCommit={(v) => onChange({ level: v })} /></Field>
-      <Field label={t("admin.spawners.health")}><Stepper label={t("admin.spawners.health")} value={health} nullable placeholder={game} min={LIMITS.health.min} max={LIMITS.health.max} step={0.25} start={1} unit={t("admin.pick.unit.times")} onCommit={(v) => onChange({ health: v })} /></Field>
-      <Field label={t("admin.spawners.damage")}><Stepper label={t("admin.spawners.damage")} value={damage} nullable placeholder={game} min={LIMITS.damage.min} max={LIMITS.damage.max} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={(v) => onChange({ damage: v })} /></Field>
+      <Field label={t("admin.spawners.level")}><Stepper label={t("admin.spawners.level")} value={level} nullable placeholder={game} integer min={LIMITS.level.min} start={10} onCommit={(v) => onChange({ level: v })} /></Field>
+      <Field label={t("admin.spawners.health")}><Stepper label={t("admin.spawners.health")} value={health} nullable placeholder={game} above={0} step={0.25} start={1} unit={t("admin.pick.unit.times")} onCommit={(v) => onChange({ health: v })} /></Field>
+      <Field label={t("admin.spawners.damage")}><Stepper label={t("admin.spawners.damage")} value={damage} nullable placeholder={game} above={0} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={(v) => onChange({ damage: v })} /></Field>
     </div>
   );
 }

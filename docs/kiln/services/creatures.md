@@ -548,6 +548,16 @@ enemy brain gate of villagers with a combat body: off from his first step unless
 the game's enemy01 program, [villager-combat.md](villager-combat.md#the-two-brains)). Game-state functions return
 `KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins: `api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
 
+**The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
+`attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
+(MaxHealth's growth per level, `(1 + level x growth)^4`; a player's expected attribute points per level in an attack's
+damage). kiln.creatures reads both in `on_ready` from the running exe, the f32 at the addresses the sigdb feature
+`creatures.stats` captures from the instructions that load them (`creatures/HealthGrowthPerLevel`,
+`creatures/AttributePointsPerLevel`; `sigdb/symbols/server.d/creature-stats.json`, shared by the client; `stats.cpp`).
+Both are 0 when the feature did not resolve or a value is not a finite number above 0; the `creatures.stats` row then says
+why. An older kiln.creatures does not write them: zero the struct before the call. Kiln.Admin's `creature_stats` uses them
+(Kiln.Creatures hands them to it internally; no public C# member) and is off without them.
+
 ## Cost
 
 Idle (no subscribers, no changes): two mid hooks that load one atomic, one Pre callback that walks the (empty) state
@@ -566,6 +576,10 @@ mkdir -p <lab>/kiln/data/kiln.creatures && touch <lab>/kiln/data/kiln.creatures/
 tools/lab/lab.sh start <lab>; grep -a creatures-test <lab>/kiln/logs/kiln.log    # ... summary: N PASS, 0 FAIL
 ```
 It spawns transient Vukahs 60 m from the base and destroys them; it unloads and reloads `elite-vukah` once.
+
+Without a game: `native/services/creatures/tests/run.sh` (Linux, sanitizers; `stats_values_test.cpp` is the formula
+values' reader) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
+exe copies: the probes, the values and their scope on each pinned build).
 
 `mods/tests/npc-rules-test/` and its `Companion/` build the same way (`NpcRulesTest.csproj` to `$KILN_OUT/mods/npc-rules-test`, `Companion/NpcRulesCompanion.csproj` to `$KILN_OUT/mods/npc-rules-companion`), and need the
 `force-ready` file. Forced-ready creatures fight each other; `grep -a npc-rules-test <lab>/kiln/logs/kiln.log` ends in a summary. To see what happens when a target does not resolve, break that symbol's pattern in the lab's `kiln/sigdb/server.d/creatures.json`: the test runs its short path.

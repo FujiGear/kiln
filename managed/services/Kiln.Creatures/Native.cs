@@ -126,6 +126,8 @@ internal static unsafe class CreaturesNative
         public byte Slots, Ai, Ready, Arsenals, Reflection, Commands, Marks, LabReady;
         public uint Catalog, CatalogLoaded, EngineCreatures, ArsenalCount, Entities, Layers, PrivateCopies, PendingFree;
         public ulong StateChanges, EventsDelivered, EventsDropped, CommandsSent, MarksWritten, CopyReads;
+        // since 0.2.0-dev.32.17: creatures.stats' two values of the game's code (0 when off; an older service leaves them 0)
+        public float HealthGrowthPerLevel, AttributePointsPerLevel;
     }
 
     [StructLayout(LayoutKind.Sequential)]

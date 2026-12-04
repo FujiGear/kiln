@@ -277,6 +277,34 @@
       "confidence": "checked",
       "note": "component and template-component lookups through the entity map (reads)"
     },
+    "creatures.stats": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.creatures",
+      "class": 1,
+      "inputs": {
+        "symbols": [
+          "@creatures/MaxHealth.growth",
+          "creatures/HealthGrowthPerLevel",
+          "@creatures/AttackDamage.points",
+          "creatures/AttributePointsPerLevel"
+        ]
+      },
+      "api": [
+        "KilnCreaturesStatus.health_growth_per_level",
+        "KilnCreaturesStatus.attribute_points_per_level"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/creature-stats.json:5-28",
+        "native/services/creatures/stats.cpp:22-44",
+        "native/services/creatures/stats_values.h:20-53"
+      ],
+      "confidence": "checked",
+      "note": "Kiln's own (Kiln.Creatures' internal Creatures.FormulaValues, for Kiln.Admin's creature_stats): the two numbers of the game's creature formulas that are in its code, not its data (MaxHealth's growth per level, an attack's attribute points per level), read once in on_ready from the f32 values in the exe's .rdata at the addresses the probes capture. A value that does not resolve, cannot be read, or is not a finite number above 0 lowers this row (faulted) with the reason and leaves both 0; creature_stats is then off. Read only: no hook, no write. Static research only (all 7 builds: creature_stats_sigdb_test.py); no lab boot read them yet."
+    },
     "creatures.table": {
       "kind": "sigdb-feature",
       "sides": [

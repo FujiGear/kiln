@@ -1770,7 +1770,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreatureCommand, target) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreatureCommand, value) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreatureCommand, pool) == 20);
-    assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreaturesStatus>() == 96);
+    assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreaturesStatus>() == 104);
     assert!(core::mem::align_of::<crate::services::kiln_creatures::KilnCreaturesStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesStatus, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesStatus, slots) == 4);
@@ -1795,6 +1795,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesStatus, commands_sent) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesStatus, marks_written) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesStatus, copy_reads) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesStatus, health_growth_per_level) == 96);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesStatus, attribute_points_per_level) == 100);
     assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnRuleWork>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_creatures::KilnRuleWork>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnRuleWork, kind) == 0);

@@ -29,13 +29,13 @@ export interface StepperProps extends StepRule {
 export function Stepper({ value, onCommit, label, unit, nullable, placeholder, disabled, id, width, ...rule }: StepperProps) {
   const t = useT();
   const step = (dir: -1 | 1) => { const v = stepValue(value, dir, rule); if (v !== value) onCommit(v); };
-  const atMin = value !== null && rule.min !== undefined && value <= rule.min;
+  const atMin = value !== null && ((rule.min !== undefined && value <= rule.min) || (rule.above !== undefined && stepValue(value, -1, rule) === value));
   const atMax = value !== null && rule.max !== undefined && value >= rule.max;
   const w = width ?? Math.min(110, 46 + 9 * String(rule.max ?? 9999).length + (rule.integer ? 0 : 14));
   return (
     <span className="ka-stepper" role="group" aria-label={label}>
       <IconButton size="s" className="ka-step" label={t("admin.pick.stepLess", { label })} icon={<Minus aria-hidden />} disabled={disabled || atMin} onClick={() => step(-1)} />
-      <NumberInput id={id} aria-label={label} value={value} integer={rule.integer} min={rule.min} max={rule.max} step={rule.step} placeholder={placeholder} disabled={disabled}
+      <NumberInput id={id} aria-label={label} value={value} integer={rule.integer} min={rule.min} max={rule.max} above={rule.above} step={rule.step} placeholder={placeholder} disabled={disabled}
         onCommit={(v) => onCommit(Number.isFinite(v) ? v : null)} style={{ width: w }} />
       <IconButton size="s" className="ka-step" label={t("admin.pick.stepMore", { label })} icon={<Plus aria-hidden />} disabled={disabled || atMax} onClick={() => step(1)} />
       {unit !== undefined && unit !== null && unit !== "" ? <span className="ka-unit">{unit}</span> : null}
