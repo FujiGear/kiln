@@ -18,9 +18,9 @@
     }
   },
   "declared": {
-    "symbols": 1898,
-    "constants": 1983,
-    "features": 423
+    "symbols": 1906,
+    "constants": 1986,
+    "features": 425
   },
   "features": {
     "abilities.attributes": true,
@@ -41,6 +41,7 @@
     "build.box_fill_air": true,
     "build.items": true,
     "build.persist": true,
+    "build.placement": true,
     "build.read": true,
     "build.write": true,
     "build.zones": true,
@@ -125,6 +126,7 @@
     "creatures.reflection": true,
     "creatures.rules": true,
     "creatures.slots": true,
+    "creatures.stats": true,
     "creatures.table": true,
     "emf.attributes": true,
     "emf.net_client": true,
@@ -498,7 +500,10 @@
     "build/BuildZoneAppend": "0xecb6d0",
     "build/BuildingConfigFind": "0xeac380",
     "build/CursorStockRet": "0x28fcc4",
+    "build/CursorZoneConfig": "0x29ae11",
     "build/ItemFind": "0xeb3e50",
+    "build/NoBuildZoneQuery": "0xec3a40",
+    "build/PlayableAreaContains": "0xec3560",
     "build/RetSaveRegionsBaseQuery": "0xe780a6",
     "build/RetSaveRegionsBaseZones": "0xe7fd2d",
     "build/RetSaveRegionsWorldSave": "0xe870c9",
@@ -678,6 +683,7 @@
     "creatures/ActionExec": "0x3636c0",
     "creatures/ArsenalFind": "0x126af90",
     "creatures/AttackAvailable": "0x36b660",
+    "creatures/AttributePointsPerLevel": "0x140007c",
     "creatures/BeginAttack": "0x36d230",
     "creatures/BehaviorUpdate": "0x379bb0",
     "creatures/ComponentMapFind": "0x9b8790",
@@ -688,6 +694,7 @@
     "creatures/EntityMapFind": "0x9bb4e0",
     "creatures/FindAttackBySequence": "0x3657c0",
     "creatures/HandleCondition": "0x370bf0",
+    "creatures/HealthGrowthPerLevel": "0x140011c",
     "creatures/ReadyProgram": "0x26cda0",
     "creatures/SelectAttack": "0x36aea0",
     "creatures/SetCurrentAttack": "0x36f290",
@@ -1747,11 +1754,14 @@
     "build/bzs.bases_data": "0x10",
     "build/bzs.dynamic": "0x60",
     "build/bzs.nobuild": "0x38",
+    "build/cursor.no_build_kinds": "0xff",
     "build/grid.interface": "0x28",
     "build/item.material_id": "0x458",
     "build/item.material_ref": "0x448",
     "build/item.placed_entity": "0x3c4",
     "build/level.stride": "0x28",
+    "build/nobuild.lenient": "0x1",
+    "build/nobuild.strict": "0x2",
     "build/region.size": "0x30",
     "build/save.zones": "0x30",
     "build/store.layer": "0x2c0",
@@ -3878,6 +3888,7 @@
       "symbols": {
         "@build/BuildZoneAdd.lists": "static",
         "@build/BuildZoneAppend.stride": "static",
+        "@build/NoBuildZoneQuery.result": "static",
         "@build/PlaceBlueprint.items": "static",
         "@build/PlacedEntity.read": "static",
         "@build/SaveRegions.call": "static",
@@ -3889,7 +3900,10 @@
         "@build/VoxelTileReady.fields": "static",
         "@build/VoxelWrite.commit": "static",
         "build/BuildZoneAppend": "static",
+        "build/CursorZoneConfig": "static",
         "build/ItemFind": "static",
+        "build/NoBuildZoneQuery": "static",
+        "build/PlayableAreaContains": "static",
         "build/RetSaveRegionsBaseQuery": "static",
         "build/RetSaveRegionsBaseZones": "static",
         "build/RetSaveRegionsWorldSave": "static",
@@ -3913,11 +3927,14 @@
         "build/bzs.bases_data": "static",
         "build/bzs.dynamic": "static",
         "build/bzs.nobuild": "static",
+        "build/cursor.no_build_kinds": "static",
         "build/grid.interface": "static",
         "build/item.material_id": "static",
         "build/item.material_ref": "static",
         "build/item.placed_entity": "static",
         "build/level.stride": "static",
+        "build/nobuild.lenient": "static",
+        "build/nobuild.strict": "static",
         "build/region.size": "static",
         "build/save.zones": "static",
         "build/store.layer": "static",
@@ -3940,6 +3957,7 @@
       "features": {
         "build.items": "static",
         "build.persist": "static",
+        "build.placement": "static",
         "build.read": "static",
         "build.write": "static",
         "build.zones": "static"
@@ -5018,6 +5036,21 @@
       },
       "features": {
         "crafting.sources": "static"
+      }
+    },
+    "creature-stats": {
+      "level": "static",
+      "date": "2026-12-04",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@creatures/AttackDamage.points": "static",
+        "@creatures/MaxHealth.growth": "static",
+        "creatures/AttributePointsPerLevel": "static",
+        "creatures/HealthGrowthPerLevel": "static"
+      },
+      "constants": {},
+      "features": {
+        "creatures.stats": "static"
       }
     },
     "creatures": {
