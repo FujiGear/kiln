@@ -237,7 +237,8 @@ internal static class Journal
 // occurs between reading and writing. Its inverse contains only actual changes, never cells skipped as conflicts.
 internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
 {
-    private int _waterPatch = entry.Water.Count - 1, _waterOffset;
+    private int _waterPatch = entry.Water.Count - 1, _waterStep;
+    private int[]? _waterOrder;
     private long _waterRestored, _waterMissing = entry.WaterUnknownUnits;
     private WaterPatch? _waterInverse; // the current column's redo/undo record, added once the column is done
     internal bool WaitingForWater { get; private set; }
@@ -326,12 +327,13 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     private int StepWater()
     {
         // Unchanged cells need no read or write, so they take no step: a tall column with a little water costs its wet cells.
-        while (_waterPatch >= 0 && entry.Water[_waterPatch].Credits[_waterOffset] == 0) NextWaterCell();
+        while (_waterPatch >= 0 && entry.Water[_waterPatch].Credits[WaterCell] == 0) NextWaterCell();
         if (_waterPatch < 0) return 1;
         var patch = entry.Water[_waterPatch];
-        var box = patch.Box with { Y = patch.Box.Y + _waterOffset, SizeY = 1 };
-        var before = patch.Before[_waterOffset];
-        var credit = patch.Credits[_waterOffset];
+        var cell = WaterCell;
+        var box = patch.Box with { Y = patch.Box.Y + cell, SizeY = 1 };
+        var before = patch.Before[cell];
+        var credit = patch.Credits[cell];
         var amount = Math.Abs(credit);
         var sample = Kiln.Water.World.Sample(box);
         if (sample.Units is null && sample.Reason is "BudgetExceeded" or "FrameBudget" or "WorldNotReady")
@@ -362,12 +364,12 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 {
                     // Consume the reversed volume now. A reversal that stops later (a timeout, an unload, a job's
                     // partial rollback kept as history) must never reverse this volume a second time.
-                    patch.Credits[_waterOffset] = credit > 0 ? credit - changed : credit + changed;
+                    patch.Credits[cell] = credit > 0 ? credit - changed : credit + changed;
                     var next = (ushort)(credit > 0 ? now - changed : now + changed);
                     var inverse = _waterInverse ??= new(patch.Box, new ushort[patch.Before.Length], new ushort[patch.Before.Length])
                         { Rules = patch.Rules };
-                    inverse.Before[_waterOffset] = now; inverse.After[_waterOffset] = next;
-                    inverse.Credits[_waterOffset] = next - now;
+                    inverse.Before[cell] = now; inverse.After[cell] = next;
+                    inverse.Credits[cell] = next - now;
                 }
             }
         }
@@ -375,11 +377,21 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         return 1;
     }
 
+    // The cell the current step reverses. The game's Remove lowers a column's surface and its Add stacks on it, whatever
+    // cell they aim at (kw-lab, server 27054986): removals go top-down and additions bottom-up, so each step's sample is
+    // the cell the game changes. Walked bottom-up, a filled column's undo took half of it (the upper cells read dry first).
+    private int WaterCell => (_waterOrder ??= WaterOrder(entry.Water[_waterPatch]))[_waterStep];
+    private static int[] WaterOrder(WaterPatch patch)
+    {
+        var cells = Enumerable.Range(0, patch.Credits.Length);
+        return cells.Where(i => patch.Credits[i] > 0).Reverse().Concat(cells.Where(i => patch.Credits[i] <= 0)).ToArray();
+    }
+
     private void NextWaterCell()
     {
-        if (++_waterOffset < entry.Water[_waterPatch].Before.Length) return;
+        if (++_waterStep < entry.Water[_waterPatch].Before.Length) return;
         if (_waterInverse is not null) { Inverse.AddWater(_waterInverse); _waterInverse = null; }
-        _waterPatch--; _waterOffset = 0;
+        _waterPatch--; _waterStep = 0; _waterOrder = null;
     }
 
     private static string Refusal(WaterPatch patch, CellBox cell)

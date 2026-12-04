@@ -168,6 +168,8 @@ requesting an inactive chunk. A zero-volume draw therefore does not prove the wa
 `Clear` does not wait for voxel tiles; the game's clear supports inactive water chunks too.
 Radius must be above zero and at most 8 metres, and sampled columns are limited to 128 cells of height per edit.
 These are bounds for the game's cubic queue and the per-step water probe budget, not mod selection policy.
+A radius under half a cell (0.25 m) acts as half a cell, the target column alone: the game's Add and Remove reach no
+column with less (they change nothing and answer OK).
 A partial operation returns its actual added/removed amounts and retains its successful patches for undo.
 
 Direct water calls bypass the game's player permission checks, so Kiln checks touched bases and requested protection
@@ -190,7 +192,8 @@ bases its `BasePermission` allowed during the edit (history keeps that list, not
 covers the write's one-cell horizontal fringe. Water a new base or zone now protects is left alone and counted as
 missing, with the reason. Volume an undo has already reversed is used up: if the undo stops part way (a timeout or an
 unload), or a job's rollback stops part way and keeps its history, a later undo never reverses that volume again.
-Undo reverses water **before** voxels;
+The game's Remove lowers a column's surface and its Add stacks on it, whatever cell they aim at, so a reversal takes
+removals from the top of each column down and additions from the bottom up. Undo reverses water **before** voxels;
 redo restores voxels **before** water. Reversal changes only the available recorded volume and preserves conflicts;
 `UndoResult.WaterRestored` and `WaterMissing` are in full-cell volumes. Missing water makes `Complete` false with
 “some water had flowed or drained away since”. Recorded reversal credit is capped to the operation's actual reported

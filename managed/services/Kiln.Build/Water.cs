@@ -63,8 +63,9 @@ public static class Water
     }
 
     /// <summary>Calls the game's Add with a full-cell volume and radius in metres. Water can leave the affected box.
-    /// Radius is above 0 through MaxRadius; amounts are rounded to 1/256 cell. The sampled affected box is at most
-    /// 128 cells tall. Since 0.2.0-dev.32.18.</summary>
+    /// Radius is above 0 through MaxRadius; one under half a cell acts as half a cell (the target column), the smallest
+    /// the game reaches. Amounts are rounded to 1/256 cell. The sampled affected box is at most 128 cells tall.
+    /// Since 0.2.0-dev.32.18.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static Task<WaterResult> Pour(WorldPosition at, double cells, double radius = .5, WaterOptions? options = null) => Point(at, cells, radius, options, false);
     /// <summary>Calls the game's Remove with a full-cell volume and radius in metres. Same safety bounds as Pour.
@@ -78,6 +79,9 @@ public static class Water
             || !double.IsFinite(radius) || radius <= 0 || radius > MaxRadius)
             throw new ArgumentException("water position, amount or radius is invalid");
         Ensure(); var o = Options(options);
+        // The game's Add and Remove reach no column with a radius under half a cell: they change nothing and answer OK
+        // (kw-lab, server 27054986: 0.249 m did nothing, 0.25 m reached the target column). Act as half a cell does.
+        radius = Math.Max(radius, World.Grid.CellSize / 2);
         // Include the possible vertical volume and the native disk's extra half-cell fringe.
         var margin = radius + World.Grid.CellSize;
         var height = Math.Max(margin, cells * World.Grid.CellSize);
