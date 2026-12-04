@@ -65,6 +65,9 @@ public static partial class Build
     /// <see cref="BuildEditingEvent"/> handler canceled it, or <see cref="BuildOptions.KeepFilledContainers"/> left a prop
     /// that holds items (or whose items could not be read). <see cref="RemoveProp"/> answers the same call with
     /// <see cref="PropRemoveResult.Ok"/>. Since 0.2.0-dev.32.18.</summary>
+    /// <remarks>With <see cref="BuildOptions.KeepFilledContainers"/> an inventory the game has not set up yet always stays
+    /// (<see cref="PropRemoveRefusal.ItemsUnreadable"/>; fail closed, so no items are ever destroyed), although the journal
+    /// records nothing for one.</remarks>
     /// <param name="entity">The prop (any static entity; never creatures, villagers or players).</param>
     /// <param name="options">Journal, transaction, actor, label and <see cref="BuildOptions.KeepFilledContainers"/>, as for
     /// <see cref="RemoveProp"/>.</param>
