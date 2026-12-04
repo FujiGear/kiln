@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
-// Kiln.Quests on the event bus: KnowledgeChangedEvent, DialogueLineEvent, DialogueKnowledgeEvent, KnowledgeRequestEvent
-// (docs/kiln/events.md, docs/kiln/services/knowledge.md "Events"). All posted on the tick thread from kiln.knowledge's
-// event ring, one step after the game's step that produced them; built only while someone subscribes.
+// Kiln.Quests on the event bus: KnowledgeChangedEvent, DialogueLineEvent, DialogueKnowledgeEvent, KnowledgeRequestEvent,
+// ExperienceWithheldEvent (docs/kiln/events.md, docs/kiln/services/knowledge.md "Events"). All posted on the tick thread
+// from kiln.knowledge's event ring, one step after the game's step that produced them; built only while someone subscribes.
+using System.Text.Json.Nodes;
+
 namespace Kiln;
 
 /// <summary>A knowledge value changed in the world map or a player's map: the game (a quest step, a dialogue line, a
@@ -217,6 +219,247 @@ public sealed class KnowledgeRequestEvent : CancelableResultEvent
     public override string ToString() => $"player {PlayerEntity} asks for 0x{Id:x8} {Type} {Value}{(Held ? " (held by the veto)" : "")}";
 }
 
+/// <summary>What kind of XP the experience guard kept from a player (<see cref="ExperienceWithheldEvent.Kind"/>). Since
+/// 0.2.0-dev.32.17.</summary>
+public enum WithheldExperienceKind : byte
+{
+    /// <summary>The XP a knowledge id pays when it is set for the player (exploring a place, lore, a quest step, ...): the game
+    /// queued it, and the guard took it out before it was paid.</summary>
+    Knowledge = 1,
+    /// <summary>One amount of a journal quest's reward, kept when the player finished the quest (its entry id is guarded).</summary>
+    QuestReward = 2,
+}
+
+/// <summary>The experience guard (<see cref="KnowledgeScope.WithholdExperience"/>) kept XP from a player: for which knowledge
+/// id, and how much when Kiln can tell. One event per withholding: the XP of a knowledge id
+/// (<see cref="WithheldExperienceKind.Knowledge"/>), or each amount of a quest's reward
+/// (<see cref="WithheldExperienceKind.QuestReward"/>; the same amounts also come as <see cref="PlayerExperienceGainedEvent"/>
+/// with <see cref="PlayerExperienceGainedEvent.Withheld"/>). Nothing was paid or shown to the player. Posted on the tick thread
+/// in the step after; only while someone subscribes, and only from a kiln.knowledge that reports them
+/// (<see cref="KnowledgeShareStatus.WithheldEvents"/>). Not cancelable (it already happened: grant the XP with
+/// <c>Progression.AddExperience</c> to pay it after all). Since 0.2.0-dev.32.17.</summary>
+public sealed class ExperienceWithheldEvent : KilnEvent
+{
+    static ExperienceWithheldEvent() => KnowledgeEventPump.Start();
+
+    internal ExperienceWithheldEvent(EntityId player, WithheldExperienceKind kind, uint knowledgeId, uint experienceId, uint amount,
+        ExperienceSource source, bool amountKnown, int entries, ulong step, string displayName, KnowledgeCategory category)
+    {
+        PlayerEntity = player;
+        Kind = kind;
+        KnowledgeId = knowledgeId;
+        ExperienceId = experienceId;
+        Amount = amount;
+        Source = source;
+        AmountKnown = amountKnown;
+        Entries = entries;
+        Step = step;
+        DisplayName = displayName;
+        Category = category;
+    }
+
+    /// <summary>The player's entity.</summary>
+    public EntityId PlayerEntity { get; }
+    /// <summary>The player; null when they left in the meantime.</summary>
+    public Player? Player => Players.Available ? Players.Find(PlayerEntity) : null;
+    /// <summary>Knowledge XP or a quest reward.</summary>
+    public WithheldExperienceKind Kind { get; }
+    /// <summary>The guarded id the XP was for: the knowledge id that was set (<see cref="WithheldExperienceKind.Knowledge"/>),
+    /// or the quest's entry id (<see cref="WithheldExperienceKind.QuestReward"/>, <see cref="JournalQuest.EntryId"/>).</summary>
+    public uint KnowledgeId { get; }
+    /// <summary>A name to show for <see cref="KnowledgeId"/>: the journal quest's name for a quest reward, else the catalog
+    /// name or one made from the id. Never null or empty.</summary>
+    public string DisplayName { get; }
+    /// <summary>What the game's data uses <see cref="KnowledgeId"/> for (<see cref="KnowledgeObjectInfo.Category"/>);
+    /// <see cref="KnowledgeCategory.Unknown"/> while <see cref="Knowledge.Categories"/> is not read.</summary>
+    public KnowledgeCategory Category { get; }
+    /// <summary>For knowledge XP: the experience value the id's player object pays (its experienceGainId, the
+    /// <see cref="KnowledgeObjectInfo.ExperienceId"/>); 0 for a quest reward, or when the object did not read.</summary>
+    public uint ExperienceId { get; }
+    /// <summary>The XP kept: a quest reward's amount as the game resolved it; for knowledge XP, the amount the game's balancing
+    /// table gives <see cref="ExperienceId"/> (what the game would have announced). 0 when not known
+    /// (<see cref="AmountKnown"/>).</summary>
+    public uint Amount { get; }
+    /// <summary>What the XP was for, as the game labels it (with <see cref="Amount"/>); <see cref="ExperienceSource.None"/>
+    /// when not known.</summary>
+    public ExperienceSource Source { get; }
+    /// <summary>True when <see cref="Amount"/> and <see cref="Source"/> are known: always for a quest reward; for knowledge
+    /// XP when the balancing table read (the game data's view of it) and has <see cref="ExperienceId"/>. Kiln never guesses
+    /// an amount.</summary>
+    public bool AmountKnown { get; }
+    /// <summary>The XP entries the guard took out of the game's pending list (normally 1); 1 for a quest reward's amount.
+    /// <see cref="Amount"/> is one entry's amount.</summary>
+    public int Entries { get; }
+    /// <summary>The server-world step it happened in.</summary>
+    public ulong Step { get; }
+
+    /// <summary>kiln.knowledge's event (kind 7, KILN_KNOW_EVENT_XP_WITHHELD) as the bus event; null for another kind or
+    /// flags Kiln does not know. <paramref name="values"/> gives a knowledge XP's amount and source by its experience value
+    /// id; <paramref name="named"/> the display name and category of an id (tick thread: the journal and the catalog).</summary>
+    internal static ExperienceWithheldEvent? From(in KnowledgeNative.Event e, ExperienceValueTable.Lookup values,
+        Func<uint, WithheldExperienceKind, (string Name, KnowledgeCategory Category)> named)
+    {
+        if (e.Kind != 7 || e.Target == 0) return null;
+        WithheldExperienceKind kind;
+        uint amount = 0;
+        var source = ExperienceSource.None;
+        bool known;
+        if (e.Flags == 2)
+        {
+            kind = WithheldExperienceKind.QuestReward;
+            amount = e.OldValue;
+            known = e.NewValue <= byte.MaxValue && Enum.IsDefined((ExperienceSource)e.NewValue);
+            source = known ? (ExperienceSource)e.NewValue : ExperienceSource.None;
+            if (!known) amount = 0;   // a source this Kiln has no name for: not guessed
+        }
+        else if (e.Flags == 1)
+        {
+            kind = WithheldExperienceKind.Knowledge;
+            known = e.Extra != 0 && values(e.Extra, out source, out amount);
+            if (!known) (amount, source) = (0, ExperienceSource.None);
+        }
+        else
+        {
+            return null;
+        }
+        var (name, category) = named(e.Id, kind);
+        return new ExperienceWithheldEvent(new EntityId(e.Target), kind, e.Id, kind == WithheldExperienceKind.Knowledge ? e.Extra : 0,
+            amount, source, known, (int)Math.Min(e.Request, int.MaxValue), e.Step, name, category);
+    }
+
+    /// <summary>The name and category of an id for the event (tick thread): a quest reward's journal quest, else the catalog
+    /// name; never null or empty.</summary>
+    internal static (string Name, KnowledgeCategory Category) NameOf(uint id, WithheldExperienceKind kind)
+    {
+        var fallback = $"knowledge_{id:x8}";
+        string? name = null;
+        try
+        {
+            if (kind == WithheldExperienceKind.QuestReward && Journal.Find(id) is { } q) name = q.DisplayName;
+            name ??= DisplayNames.Pick(null, null, null, Knowledge.NameOf(id), fallback).Name;
+        }
+        catch (Exception x) when (x is KilnUnavailableException or NotSupportedException or InvalidOperationException)
+        {
+            // the journal or the catalog are off: the name is made from the id
+        }
+        return (string.IsNullOrEmpty(name) ? DisplayNames.Derived(null, fallback) : name, KnowledgeCategoryIndex.For(id).Category);
+    }
+
+    /// <summary>The player, the kind, the id and the amount.</summary>
+    public override string ToString() =>
+        $"XP withheld from player {PlayerEntity}: {(Kind == WithheldExperienceKind.QuestReward ? "quest reward" : "knowledge")} " +
+        $"0x{KnowledgeId:x8} ({DisplayName}), {(AmountKnown ? $"{Amount} ({Source})" : "amount unknown")}" + (Entries > 1 ? $", {Entries} entries" : "");
+}
+
+/// <summary>The game's experience values: the balancing table's experienceValues (each value's id, source and amount),
+/// through the game data's advanced view of the table (Kiln names from the game's reflection, the values the game holds),
+/// read once per registry generation on the tick thread when an <see cref="ExperienceWithheldEvent"/> needs one. Kiln keeps
+/// no parser of the table's bytes and no amounts of its own: a list the view does not read, or an element whose source has
+/// no name Kiln knows, leaves those amounts unknown.</summary>
+internal static class ExperienceValueTable
+{
+    internal delegate bool Lookup(uint id, out ExperienceSource source, out uint amount);
+
+    internal const string View = FlameLimitsReader.View, Field = "experienceValues";
+
+    private static readonly object Lock = new();
+    private static IReadOnlyDictionary<uint, (ExperienceSource Source, uint Amount)>? _values;
+    private static ulong _generation;
+    private static string _why = "not read yet";
+
+    /// <summary>An experience value's source and amount; false when the table or the value does not read.</summary>
+    public static bool TryGet(uint id, out ExperienceSource source, out uint amount)
+    {
+        source = ExperienceSource.None;
+        amount = 0;
+        var values = Load();
+        if (values is null || !values.TryGetValue(id, out var v)) return false;
+        (source, amount) = v;
+        return true;
+    }
+
+    /// <summary>Why the table did not read ("" when it did).</summary>
+    public static string Why
+    {
+        get
+        {
+            lock (Lock) return _values is null ? _why : "";
+        }
+    }
+
+    /// <summary>Forgets the table read (tests).</summary>
+    internal static void Reset()
+    {
+        lock (Lock)
+        {
+            _values = null;
+            _generation = 0;
+            _why = "not read yet";
+        }
+    }
+
+    private static IReadOnlyDictionary<uint, (ExperienceSource, uint)>? Load()
+    {
+        var generation = RegistryReads.Generation;
+        lock (Lock)
+        {
+            if (generation == 0)
+            {
+                _why = "the registry stage has not ended (no game data views yet)";
+                return null;
+            }
+            if (_generation == generation) return _values;
+            _generation = generation;
+            _values = Read(out _why);
+            return _values;
+        }
+    }
+
+    private static Dictionary<uint, (ExperienceSource, uint)>? Read(out string why)
+    {
+        if (RegistryReads.Select(View, "*", out var listed) is not [var id, ..])
+        {
+            why = $"the {View} view has no entry ({listed})";
+            return null;
+        }
+        if (RegistryReads.Advanced(View, id, Field, out var list, out var refused) != RegistryReads.Ok || list is not JsonArray a)
+        {
+            why = $"{View}[{id}].{Field} did not read ({(refused.Length > 0 ? refused : "not a list")})";
+            return null;
+        }
+        why = "";
+        return Parse(a);
+    }
+
+    /// <summary>The values of the list as the view gives it (flat or nested keys; a source as its Kiln name or its number).
+    /// An element without an id, an amount or a known source is left out; the first of an id counts.</summary>
+    internal static Dictionary<uint, (ExperienceSource, uint)> Parse(JsonArray list)
+    {
+        var d = new Dictionary<uint, (ExperienceSource, uint)>(list.Count);
+        foreach (var e in list)
+        {
+            var id = ViewJson.IdOf(e, "experienceValueId");
+            if (id == 0 || RegistryReads.Number(ViewJson.Unwrap(ViewJson.Get(e, "experienceGain"))) is not { } gain ||
+                gain < 0 || gain > uint.MaxValue || gain != Math.Floor(gain) || SourceOf(ViewJson.Unwrap(ViewJson.Get(e, "source"))) is not { } source)
+                continue;
+            d.TryAdd(id, (source, (uint)gain));
+        }
+        return d;
+    }
+
+    private static ExperienceSource? SourceOf(JsonNode? n)
+    {
+        if (ViewJson.Text(n) is { } s)
+        {
+            foreach (var v in Enum.GetValues<ExperienceSource>())
+                if (string.Equals(v.ToString(), s, StringComparison.OrdinalIgnoreCase)) return v;
+            return null;
+        }
+        return RegistryReads.Number(n) is { } d && d >= 0 && d <= byte.MaxValue && d == Math.Floor(d) &&
+               Enum.IsDefined((ExperienceSource)(byte)d) ? (ExperienceSource)(byte)d : null;
+    }
+}
+
 /// <summary>Reads kiln.knowledge's event ring on the service tick and posts the events above.</summary>
 internal static unsafe class KnowledgeEventPump
 {
@@ -247,6 +490,7 @@ internal static unsafe class KnowledgeEventPump
         var dknow = Events.HasSubscribers<DialogueKnowledgeEvent>();
         var request = Events.HasSubscribers<KnowledgeRequestEvent>();
         var roster = Events.HasSubscribers<RosterUnlockChangedEvent>();
+        var withheld = Events.HasSubscribers<ExperienceWithheldEvent>();
         var rosterTable = roster && !_rosterOn ? KnowledgeNative.Roster(t) : null;
         if (rosterTable != null)
         {
@@ -264,7 +508,7 @@ internal static unsafe class KnowledgeEventPump
         }
         var last = t->LastSeq();
         if (last <= _cursor) return;
-        if (!changed && !line && !dknow && !request && !roster)
+        if (!changed && !line && !dknow && !request && !roster && !withheld)
         {
             _cursor = last;
             return;
@@ -296,6 +540,9 @@ internal static unsafe class KnowledgeEventPump
                     case 6 when roster && e.Npc != 0 && e.Target is 0 or 2:
                         Events.Post(new RosterUnlockChangedEvent(new CapacityWorldToken((CapacityWorldKind)e.Target, e.Npc), e.Id,
                             e.OldValue != 0, e.NewValue != 0, (ushort)e.Extra, e.Request));
+                        break;
+                    case 7 when withheld:
+                        if (ExperienceWithheldEvent.From(e, ExperienceValueTable.TryGet, ExperienceWithheldEvent.NameOf) is { } w) Events.Post(w);
                         break;
                     case 2 when line:
                         Events.Post(new DialogueLineEvent(new EntityId(e.Target), new EntityId(e.Npc), e.Id, (DialogueAction)e.OldValue, e.Step));

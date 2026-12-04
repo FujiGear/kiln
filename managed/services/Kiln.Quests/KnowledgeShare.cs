@@ -244,6 +244,12 @@ public sealed record KnowledgeShareStatus(bool GrantWithoutExperience, bool Obje
     /// <see cref="ExperienceGuard"/>. Since 0.2.0-dev.32.14.</summary>
     public bool GuardReady { get; init; }
 
+    /// <summary>The experience guard reports what it withholds: each time it keeps XP from a player,
+    /// <see cref="ExperienceWithheldEvent"/> says for which knowledge id (and the amount when Kiln can tell), for every
+    /// kind of XP it withholds, quest rewards included. False from a kiln.knowledge older than 0.2.0-dev.32.17 (the guard
+    /// works the same, without the events). Since 0.2.0-dev.32.17.</summary>
+    public bool WithheldEvents { get; init; }
+
     /// <summary>Which parts are on, and the counts.</summary>
     public override string ToString() =>
         $"grants without XP {(GrantWithoutExperience ? "on" : "OFF")}, objects {(Objects ? "on" : "OFF")} ({WorldObjects} world, " +
@@ -342,6 +348,7 @@ public static unsafe partial class Knowledge
                 QuestRewardGuard = quest && st.QuestGuard != 0,
                 QuestExperienceWithheld = quest ? st.QuestExperienceWithheld : 0,
                 GuardReady = ready ? st.GuardReady != 0 : st.Guard != 0,
+                WithheldEvents = ready && st.WithheldEvents != 0,  // a reserved 0 before 0.2.0-dev.32.17
             };
         }
     }

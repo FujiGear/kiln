@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Shared progression (0.2.0-dev.32.13): the managed side of kiln_knowledge.h's appended members against a synthetic table.
+// Shared progression (0.2.0-dev.32.13): the managed side of kiln_knowledge.h's appended members against a synthetic table; the
+// guard's withheld-XP events (0.2.0-dev.32.17, kindred-api): kiln.knowledge's ring event as the bus event, the amounts from the
+// balancing table's view.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Kiln.QuestTests;
@@ -35,12 +38,13 @@ public sealed unsafe class KnowledgeShareTests
     }
 
     private static uint _shareSize;
+    private static byte _withheldEvents;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int ShareStatusOf(KnowledgeNative.ShareStatus* st)
     {
         var size = Math.Min(st->Size, _shareSize);   // as the native side answers: at most its own size
-        var full = new KnowledgeNative.ShareStatus { Guard = 1, QuestGuard = 1, QuestExperienceWithheld = 750 };
+        var full = new KnowledgeNative.ShareStatus { Guard = 1, QuestGuard = 1, QuestExperienceWithheld = 750, GuardReady = 1, WithheldEvents = _withheldEvents };
         Buffer.MemoryCopy(&full, st, size, size);
         st->Size = size;
         return KnowledgeNative.Ok;
@@ -144,6 +148,153 @@ public sealed unsafe class KnowledgeShareTests
         {
             field.SetValue(null, saved);
             NativeMemory.Free(t);
+        }
+    }
+    [Fact]
+    public void The_share_status_says_whether_the_guard_reports_what_it_withholds()
+    {
+        var field = typeof(KnowledgeNative).GetField("_table", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var saved = field.GetValue(null);
+        var t = (KnowledgeNative.ShareTable*)NativeMemory.AllocZeroed((nuint)sizeof(KnowledgeNative.ShareTable));
+        try
+        {
+            t->V29.V1.Header.Size = (uint)sizeof(KnowledgeNative.ShareTable);
+            t->ShareStatusFn = &ShareStatusOf;
+            field.SetValue(null, Pointer.Box(t, typeof(KnowledgeNative.Table*)));
+            _shareSize = 232;
+            _withheldEvents = 1;
+            Assert.True(Knowledge.ShareStatus!.WithheldEvents);
+            _withheldEvents = 0;   // a 0.2.0-dev.32.14 .. 32.16 kiln.knowledge: the byte was reserved
+            Assert.False(Knowledge.ShareStatus!.WithheldEvents);
+            _withheldEvents = 1;
+            _shareSize = 224;      // older still: no byte at all
+            Assert.False(Knowledge.ShareStatus!.WithheldEvents);
+        }
+        finally
+        {
+            _withheldEvents = 0;
+            field.SetValue(null, saved);
+            NativeMemory.Free(t);
+        }
+        KnowledgeNative.ShareStatus ss = default;
+        Assert.Equal(225, (int)((byte*)&ss.WithheldEvents - (byte*)&ss));
+    }
+
+    // kiln.knowledge's KILN_KNOW_EVENT_XP_WITHHELD: flags 1 knowledge XP (request = entries cut, extra = the experience value id),
+    // 2 a quest reward's amount (old_value = amount, new_value = source)
+    private static KnowledgeNative.Event Ring(uint flags, uint id, ulong request = 1, uint extra = 0, uint oldValue = 0, uint newValue = 0, uint kind = 7,
+        uint player = 3) =>
+        new() { Seq = 9, Step = 41, Kind = kind, Target = player, Id = id, Flags = flags, Request = request, Extra = extra, OldValue = oldValue, NewValue = newValue };
+
+    private static bool Values(uint id, out ExperienceSource source, out uint amount)
+    {
+        (source, amount) = id == 0xabc ? (ExperienceSource.Exploration, 25u) : (ExperienceSource.None, 0u);
+        return id == 0xabc;
+    }
+
+    private static (string, KnowledgeCategory) Named(uint id, WithheldExperienceKind kind) =>
+        (kind == WithheldExperienceKind.QuestReward ? "The Test Quest" : $"place {id:x}", id == 0x700 ? KnowledgeCategory.Discovery : KnowledgeCategory.Unknown);
+
+    [Fact]
+    public void A_withheld_event_names_the_id_and_the_amount_for_knowledge_XP_and_quest_rewards()
+    {
+        var k = ExperienceWithheldEvent.From(Ring(1, 0x700, request: 1, extra: 0xabc), Values, Named)!;
+        Assert.Equal(new EntityId(3), k.PlayerEntity);
+        Assert.Equal(WithheldExperienceKind.Knowledge, k.Kind);
+        Assert.Equal(0x700u, k.KnowledgeId);
+        Assert.Equal(0xabcu, k.ExperienceId);
+        Assert.True(k.AmountKnown);
+        Assert.Equal(25u, k.Amount);
+        Assert.Equal(ExperienceSource.Exploration, k.Source);
+        Assert.Equal(1, k.Entries);
+        Assert.Equal(41ul, k.Step);
+        Assert.Equal("place 700", k.DisplayName);
+        Assert.Equal(KnowledgeCategory.Discovery, k.Category);
+        Assert.Contains("0x00000700 (place 700), 25 (Exploration)", k.ToString());
+
+        // an experience value the table does not have, or an object that did not read: the amount is unknown, never guessed
+        var unknown = ExperienceWithheldEvent.From(Ring(1, 0x701, request: 2, extra: 0xdef), Values, Named)!;
+        Assert.False(unknown.AmountKnown);
+        Assert.Equal((0u, ExperienceSource.None, 0xdefu, 2), (unknown.Amount, unknown.Source, unknown.ExperienceId, unknown.Entries));
+        Assert.Contains("amount unknown, 2 entries", unknown.ToString());
+        var unread = ExperienceWithheldEvent.From(Ring(1, 0x702, extra: 0), (uint _, out ExperienceSource s, out uint a) =>
+        {
+            (s, a) = (ExperienceSource.Quest, 1);
+            return true;
+        }, Named)!;
+        Assert.False(unread.AmountKnown);
+        Assert.Equal((0u, 0u), (unread.Amount, unread.ExperienceId));
+
+        // a quest reward's amount: as the game resolved it
+        var q = ExperienceWithheldEvent.From(Ring(2, 0x77, oldValue: 500, newValue: 3), Values, Named)!;
+        Assert.Equal(WithheldExperienceKind.QuestReward, q.Kind);
+        Assert.Equal((0x77u, 500u, ExperienceSource.Quest, 0u, 1, true), (q.KnowledgeId, q.Amount, q.Source, q.ExperienceId, q.Entries, q.AmountKnown));
+        Assert.Equal("The Test Quest", q.DisplayName);
+        Assert.Contains("quest reward 0x00000077", q.ToString());
+        var odd = ExperienceWithheldEvent.From(Ring(2, 0x77, oldValue: 500, newValue: 99), Values, Named)!;   // a source with no name here
+        Assert.False(odd.AmountKnown);
+        Assert.Equal((0u, ExperienceSource.None), (odd.Amount, odd.Source));
+
+        // another kind, flags this Kiln does not know, no player: no event
+        Assert.Null(ExperienceWithheldEvent.From(Ring(1, 0x700, kind: 1), Values, Named));
+        Assert.Null(ExperienceWithheldEvent.From(Ring(3, 0x700), Values, Named));
+        Assert.Null(ExperienceWithheldEvent.From(Ring(1, 0x700, player: 0), Values, Named));
+    }
+
+    [Fact]
+    public void A_withheld_events_name_is_never_empty_without_the_journal_or_the_catalog()
+    {
+        var (name, category) = ExperienceWithheldEvent.NameOf(0x1234, WithheldExperienceKind.QuestReward);   // no kiln.knowledge here
+        Assert.False(string.IsNullOrEmpty(name));
+        Assert.Contains("1234", name);
+        Assert.Equal(KnowledgeCategory.Unknown, category);
+        Assert.False(string.IsNullOrEmpty(ExperienceWithheldEvent.NameOf(0x1234, WithheldExperienceKind.Knowledge).Name));
+    }
+
+    [Fact]
+    public void Experience_values_come_from_the_balancing_tables_view_once_a_generation_and_unread_ones_stay_unknown()
+    {
+        const string entry = "game:balancingtable_82706b40";
+        var f = new RegistryReadsFake();
+        f.Entries(ExperienceValueTable.View, entry)
+         .Value(ExperienceValueTable.View, entry, ExperienceValueTable.Field, new JsonArray(
+             new JsonObject { ["source"] = "exploration", ["experienceValueId"] = 0xabc, ["experienceGain"] = 25 },
+             new JsonObject { ["source"] = "itemSetCompleted", ["experienceValueId"] = new JsonObject { ["value"] = 0xabd }, ["experienceGain"] = 300 },
+             new JsonObject { ["source"] = 4, ["experienceValueId"] = 0xabe, ["experienceGain"] = 7 },
+             new JsonObject { ["source"] = "dragonSlaying", ["experienceValueId"] = 0xabf, ["experienceGain"] = 9 },   // no name Kiln knows
+             new JsonObject { ["source"] = "lore", ["experienceValueId"] = 0xac0 },                                     // no amount
+             new JsonObject { ["source"] = "quest", ["experienceValueId"] = 0xabc, ["experienceGain"] = 99 }));         // the first counts
+        RegistryReads.Override = f;
+        ExperienceValueTable.Reset();
+        try
+        {
+            Assert.True(ExperienceValueTable.TryGet(0xabc, out var s, out var a));
+            Assert.Equal((ExperienceSource.Exploration, 25u), (s, a));
+            Assert.True(ExperienceValueTable.TryGet(0xabd, out s, out a));
+            Assert.Equal((ExperienceSource.ItemSetCompleted, 300u), (s, a));
+            Assert.True(ExperienceValueTable.TryGet(0xabe, out s, out a));
+            Assert.Equal((ExperienceSource.Combat, 7u), (s, a));
+            Assert.False(ExperienceValueTable.TryGet(0xabf, out _, out _));
+            Assert.False(ExperienceValueTable.TryGet(0xac0, out _, out _));
+            Assert.False(ExperienceValueTable.TryGet(0x999, out _, out _));
+            Assert.Equal("", ExperienceValueTable.Why);
+            var reads = f.Asked;
+            Assert.True(ExperienceValueTable.TryGet(0xabc, out _, out _));
+            Assert.Equal(reads, f.Asked);   // read once a generation
+
+            // a view that does not read the list: every amount unknown, with the reason
+            f.Refuse(ExperienceValueTable.View, entry, ExperienceValueTable.Field, RegistryReads.Unavailable, "balancingTable.experienceValues: test refusal");
+            f.Generation = 2;
+            Assert.False(ExperienceValueTable.TryGet(0xabc, out _, out _));
+            Assert.Contains("test refusal", ExperienceValueTable.Why);
+            // before the registry stage: nothing read
+            f.Generation = 0;
+            Assert.False(ExperienceValueTable.TryGet(0xabc, out _, out _));
+        }
+        finally
+        {
+            RegistryReads.Override = null;
+            ExperienceValueTable.Reset();
         }
     }
 }
