@@ -187,6 +187,13 @@ deterministic sampling at the caller's budget. `result.Pages(maxPageBytes)` emit
 dev.28+: `Build.WriteIfUnchanged` writes only while the cells still are what you read. Terrain overlays:
 [gameplay.md](gameplay.md).
 
+Since 0.2.0-dev.32.18, big edits computed off the tick: `var snap = Build.Snapshot(box)` (tick; readable on any thread),
+fill `new BuildPatchSet(Build.Grid!)` on a worker (`set.Add(box, after, snap.Expected(box))`: compare-and-write per cell),
+then on the tick `Build.ApplyPatches(set, maxBlocks, tx.Options)` each step until `progress.Done` (one native call per
+apply, only the engine blocks the set touches; `maxBlocks` is your pace, no Kiln limit), or `Build.StartPatchJob(set)`.
+`Build.ReadInto(box, span)` reads into your own buffer, allocation-free. Guard: `Build.PatchesAvailable` (`build.patches`).
+Guide: `docs/kiln/services/build.md` (Prepared block writes); host-tested only.
+
 **dev.20+ flame writes:** `await WorldProgress.SetFlameLevel(level)` (Quests) returns `FlameChange`: inspect `Ok`,
 `Reason`, `Marked` and `Mirrored`, not just queue acceptance. `LimitsAt(level)` reads derived limits. Client UI/fog/placement
 checks remain pending; a failed rollback is explicitly reported and may leave changed state.

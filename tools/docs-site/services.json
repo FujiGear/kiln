@@ -408,6 +408,10 @@
           "members": 1
         },
         {
+          "name": "build.patches",
+          "members": 2
+        },
+        {
           "name": "build.placement",
           "members": 2
         },
@@ -429,7 +433,7 @@
         },
         {
           "name": "kiln.build",
-          "members": 40
+          "members": 42
         }
       ],
       "samples": [

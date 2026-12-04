@@ -121,6 +121,11 @@ public sealed record VoxelGrid(double CellSize, WorldPosition Origin, int CellsX
 
     /// <summary>The grid's extent along z in metres: <see cref="CellsZ"/> times <see cref="CellSize"/>.</summary>
     public double SizeZ => CellsZ * CellSize;
+
+    /// <summary>The engine's commit block in cells per edge, as the native grid reports it: the game's voxel writer reads,
+    /// changes and commits whole blocks of this edge, so <see cref="BuildPatchSet"/> bins its cells into them. 0 when the
+    /// grid reports none (a kiln.build older than its block grid). Since 0.2.0-dev.32.18.</summary>
+    public int BlockEdge { get; init; }
 }
 
 /// <summary>How a Kiln edit may act. Kiln's edits never pass the game's building programs, so kiln.gameplay's

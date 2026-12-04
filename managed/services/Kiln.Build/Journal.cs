@@ -127,8 +127,11 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
 
     private void Compose(CellBox box, Voxel[] before)
     {
-        foreach (var old in Cells)
+        // Since 0.2.0-dev.32.18 only the patches that can overlap the box, in patch order (null: every patch; JournalIndex.cs)
+        var candidates = Candidates(box);
+        for (int k = 0, n = candidates?.Count ?? Cells.Count; k < n; k++)
         {
+            var old = Cells[candidates?[k] ?? k];
             var x0 = Math.Max(box.X, old.Box.X); var x1 = Math.Min(box.End.X, old.Box.End.X);
             var y0 = Math.Max(box.Y, old.Box.Y); var y1 = Math.Min(box.End.Y, old.Box.End.Y);
             var z0 = Math.Max(box.Z, old.Box.Z); var z1 = Math.Min(box.End.Z, old.Box.End.Z);

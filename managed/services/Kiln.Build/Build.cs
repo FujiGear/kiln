@@ -66,6 +66,9 @@ public static partial class Build
             BaseRulesNative.Here ? "kiln.world is not running" : "kiln.base_rules is not in this build (kiln.content of 0.2.0-dev.31 or later publishes it)");
         ServiceCaps.Static(Caps.Surface, Available && Capabilities.Is("build.read"), CapabilityReason.ServiceMissing,
             "kiln.build's voxel reader is unavailable", Caps.Service, "build.read");
+        ServiceCaps.Static(PatchesCapability, Available && BuildPatchNative.Blocks(T) != null && Capabilities.Is("build.read") &&
+            Capabilities.Is("build.write"), CapabilityReason.ServiceOlder, "kiln.build is older than the block-patch writer (0.2.0-dev.32.18)",
+            Caps.Service, "build.read", "build.write");
         if (!Available)
         {
             ServiceCaps.LowerFeatures(Caps.Service, Caps.Features);
@@ -137,7 +140,7 @@ public static partial class Build
             // at most the native write bound per axis (kiln_build.h: dims 1..4096); 0 = the grid names no block
             _blockEdge = (int)Math.Min(g.Block, 4096u);
             return _grid = new VoxelGrid(g.CellSize, g.Origin.ToPosition(), g.CellsMax[0], g.CellsMax[2], (int)g.TileCells[0],
-                (int)g.Level);
+                (int)g.Level) { BlockEdge = _blockEdge };
         }
     }
 
