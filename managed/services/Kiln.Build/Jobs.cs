@@ -143,7 +143,7 @@ public sealed class BuildJob
                 Set(BuildJobState.Waiting, "waiting for the transaction's water edit");
                 return 0;
             }
-            if (_rollbackRequested && _rollback is null) _rollback = new(_transaction.Entry);
+            if (_rollbackRequested && _rollback is null) _rollback = Rollback();
             if (_cancel && _rollback is null) BeginRollback("canceled");
             if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
             var used = 0;
@@ -172,7 +172,7 @@ public sealed class BuildJob
         if (_rollback.Done) Finish(false, _rollback.Result.Complete);
         else if (count == 0 && _rollback.NeedsRoom) { }  // the rest of this tick's budget holds no whole block
         else if (count == 0 && TileWaitExpired())
-        { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
+        { _reason += _rollback.WaitingForWater ? "; rollback water did not become ready in time" : _rollback.WaitingForItems ? "; rollback could not give a container's items back in time" : "; rollback voxel tiles did not stream in in time"; Finish(false, false); }
         else if (count > 0) _loadingSince = null;
         return count;
     }
@@ -216,6 +216,9 @@ public sealed class BuildJob
         _loadingSince = null;
         return count0;
     }
+    // A container a rollback puts back may take until the job's LoadTimeout (the caller's) to set up its inventory, the same
+    // wait as its tiles get (since 0.2.0-dev.32.18).
+    private JournalReversal Rollback() => new(_transaction.Entry) { ItemsTimeout = _transaction.Options.LoadTimeout };
     private bool TileWaitExpired()
     {
         var now = DateTime.UtcNow;
@@ -232,7 +235,7 @@ public sealed class BuildJob
         _rollbackRequested = true;
         // Joined water calls append their successful slices when their async scope ends. Constructing the reversal
         // earlier would capture a zero water-patch count and silently omit those writes from rollback.
-        if (!_transaction.PendingWater) _rollback = new(_transaction.Entry);
+        if (!_transaction.PendingWater) _rollback = Rollback();
         _loadingSince = null;
         Set(BuildJobState.RollingBack, reason);
     }

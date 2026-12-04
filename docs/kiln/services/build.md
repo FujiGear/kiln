@@ -318,11 +318,16 @@ and above 0, else `ArgumentOutOfRangeException` and nothing is placed. Kiln sets
   its own sizing sets all three axes from one number. Kiln sets both (the transform and, when the prop has one, its
   `ScaleComponent`), so the prop is drawn at the scale you asked for, and should collide at it (not yet confirmed in a
   running game). `PlacedProp.Scale` reads it back.
-- **Undo and redo.** Undoing a removal, or redoing an undone placement, puts a prop back at the scale Kiln gave it
-  (`BuildOptions.Scale`, `World.SetTransformScale`, or a kept scale set again after a restart), with `Complete = true`.
-  Any other prop comes back at its template's own scale, untouched: that needs no `build.prop_scale` and keeps nothing
-  beside the save. Only a scale a placement cannot set is lost, and named in `Reason`: one that is not uniform
-  (`World.SetTransformScale` can set one), or a Kiln-set scale while `build.prop_scale` is off.
+- **Undo and redo.** Undoing a removal, or redoing an undone placement, puts a prop back at the scale it had when it
+  was removed, read from the game then, with `Complete = true`: one Kiln gave it (`BuildOptions.Scale`,
+  `World.SetTransformScale`, or a kept scale set again after a restart) and, since 0.2.0-dev.32.18, also one the game
+  gave it, such as a scattered prop's random size (0.2.0-dev.32.17 put those back at their template's own). A prop at
+  its template's own scale (game data: the template's `ScaleComponent`, else 1) comes back untouched: that needs no
+  `build.prop_scale` and keeps nothing beside the save. Any other scale is put back as `BuildOptions.Scale` puts it,
+  kept beside the save as below. Only a scale a placement cannot set is lost, and named in `Reason`: one that is not
+  uniform (`World.SetTransformScale` can set one), or one other than the template's own while `build.prop_scale` is off.
+  When the template's own cannot be read (`kiln.gamedata` off), the scale is put back as it was, which needs
+  `build.prop_scale`.
 - **After a restart.** The game's save keeps no scale: a scaled prop loads at its template's own. Kiln keeps a value
   beside the save for the mod that placed it (with no mod context, as Kiln's own `/build`, for this session only), as `World.SetTransformScale` does ([world.md](world.md#transform-scale):
   same record, same matching by template and position, same limits), and sets it again once the world has loaded,
@@ -364,7 +369,8 @@ tick), as before.
 - **Tiles.** Each step reloads the tiles it needs; a tile that streams out between steps is waited for up to the call's
   timeout (default 20 s) before the call fails with "a voxel tile unloaded during reversal".
 - **Unload and stop.** A mod's undo/redo that is under way or queued still finishes after the mod unloads (it runs no
-  mod code); one waiting on water through that mod's scheduler gives its turn to the next call. A server stop fails
+  mod code); one waiting on water through that mod's scheduler, or for the items of a container it put back (it is in
+  `RedoHistory` by then, and the gives go on), gives its turn to the next call. A server stop fails
   every queued or unfinished one ("the server world ended"), so none runs in a later session.
 Since 0.2.0-dev.32.16, **each owner** gets the newest 64 entries and 24 Mi cells, across undo and redo combined.
 `Build.ConfigureHistory(new BuildHistoryDepth { Entries = 64, Cells = 24L << 20 }, owner)` changes one owner's limits;
@@ -401,17 +407,44 @@ call for the same owner refused with `InvalidOperationException`); see Journal a
 Placed props are tracked by entity identity **and** their recorded template/transform/item state: a moved or changed
 prop is left alone (a prop whose state could not be read when it was placed goes by identity alone). Restored props get new entity ids, which subsequent undo/redo tracks; a missing old identity is
 never replaced by a nearest-position/template guess. Props placed then removed within a group cancel each other.
-Since 0.2.0-dev.32.17 a removed prop is put back at the scale Kiln gave it, any other at its template's own, untouched
-([Prop scale](#prop-scale-since-020-dev3217)). A scale a placement cannot set (not uniform, or a Kiln-set scale while
-`build.prop_scale` is off) is put back at the template's own; the result
+A removed prop is put back at the scale it had (since 0.2.0-dev.32.18; 0.2.0-dev.32.17: only a scale Kiln gave it, any
+other at its template's own; [Prop scale](#prop-scale-since-020-dev3217)). A scale a placement cannot set (not uniform,
+or one other than the template's own while `build.prop_scale` is off) is put back at the template's own; the result
 then has `Complete = false` and a `Reason` naming the lost scale, rather than dropping the prop or hiding the loss.
+
+**A removed container's items (since 0.2.0-dev.32.18).** Removing a prop that holds items (a chest, a station) destroys
+them with it; before 0.2.0-dev.32.18 undo brought the prop back empty. A journaled removal (`RemoveProp`, a paste's
+`ClearProps`, an undo or redo that removes a prop) now reads the prop's items right before the game destroys it: every
+stack and the slot it was in, and for an item with an item entity (gear, a tool, a can) what a give can make again: its
+level, rarity, upgrades, dye, wear, gem slot and water. Undo puts the prop back, waits until the game has set up its
+inventory (up to the call's `timeout`, 20 s by default), then gives each stack back into the slot it was in (never
+merged into another stack, all of a stack or none of it), as Kiln's own give, not the calling mod's. The undo's task
+completes once the gives have run, a tick or two later. Redo removes the container again, with its items, only while it
+holds exactly what the undo put back (the same item and count in each slot); items put in or taken out since are a
+later change, which wins: the container is left alone and `Reason` says "a container's items changed since and it was
+left alone" (or that they could not be checked). The same rule holds for the undo of a redo. What cannot be kept is
+named in `Reason` with `Complete = false`, never dropped silently: items that could not be read when the prop was
+removed (kiln.items off; the prop comes back, and the reason says its items, if it held any, are not back), a stack the
+game would not take back (no room, refused), an inventory not set up in time, a piece of gear whose values could not be
+read (it comes back at its level and rarity only), and a gem that sat in a gem slot (it comes back beside its gear, in
+the container, not in the slot). Not kept: the item entities themselves (gear comes back as new items with the same
+values, so data kept on the old item entity, such as Kiln.Saves' instance data, does not follow it) and the prop's own
+water (a barrel's). A prop placed and removed in one entry records neither. Where items cannot be read at all, a prop
+whose template has no inventory (game data: no `InventorySetup`; a rock, a tree) records nothing, so its undo stays
+complete and its redo works; any other prop is named as above. The undo is in history (`RedoHistory`) as soon as the
+props are back, before the gives end, and the gives run on Kiln's own ticks: a caller that unloads meanwhile does not
+stop them, and the container is left alone by redo while what it holds was not read after them. A job's rollback
+(`StartJob`) waits for a container's inventory up to the job's `LoadTimeout`.
 
 **State another Kiln service keeps (since 0.2.0-dev.32.17).** An entry can also hold per-entity state that is not cells or
 props: today a loot chest's policy ([`LootChests.SetPolicy`/`ClearPolicy`](loot-chests.md#undo-and-redo-since-020-dev3217)).
 Undo puts the state from before back only while the entity still has what the edit left (`Reason` says so otherwise), and
 redo follows the same rule. State goes back before the entry's props are removed; state on a prop the reversal puts back
 follows the prop's new identity. Such an edit with no transaction is an entry of kind `BuildEditKind.State` (15), and every
-recorded one posts a `BuildEditEvent` of that kind.
+recorded one posts a `BuildEditEvent` of that kind. Since 0.2.0-dev.32.18 a journaled prop removal (`RemoveProp`, a paste's
+`ClearProps`, an undo or redo that removes a prop) also records the state that goes with the prop, read right before the
+game destroys it: undo puts it on the prop it brings back, and redo takes it off again before it removes the prop. A loot
+chest comes back with its policy ([loot-chests.md](loot-chests.md#undo-and-redo-since-020-dev3217)).
 
 **A prop that undo or redo put back stands for the old one (since 0.2.0-dev.32.17).** A prop comes back from undo or redo
 as a new entity. While history still names the old one, later undos and redos of other entries use the new one: undo of
@@ -463,7 +496,8 @@ complete rollback before shutdown is required. New jobs refuse while stopping or
 `Build.JobSettings` / `ConfigureJobs(new BuildJobSettings { CellsPerTick = 8192, MinimumTicksPerSecond = 15 })`
 configure **one budget per server shared by every mod/job**, including job cancellation rollback. Since
 0.2.0-dev.32.18 `Undo`/`Redo` are sliced too, at most `CellsPerTick` cells a tick each, one at a time (Journal and undo);
-other synchronous writes are not. Waiting jobs do not consume cells;
+other synchronous writes are not. An undo or redo that puts back a container waits a few ticks more for its items
+(since 0.2.0-dev.32.18). Waiting jobs do not consume cells;
 round-robin scheduling prevents one large job from permanently starving another. **A job uses all of the budget left to it
 (since 0.2.0-dev.32.18):** when a slice is smaller than that budget, more slices of whole blocks follow in the same tick,
 and its rollback does the same. Before, a job did one slice a tick of at most one z plane, so a box whose plane is smaller
@@ -488,6 +522,11 @@ this addition.
 |---|---|---|---|---|
 | `BuildEditingEvent` : cancelable | before a Kiln edit changes anything (cells, shapes, pastes, props) | tick, inside the call | the edit is skipped; the call returns `BuildRefusal.Canceled` (props: `EntityId.None`) | `Kind`, `Box`, `Actor`, `Origin` (mod id), `Label`; read-only |
 | `BuildEditEvent` | after a Kiln edit (also when the world refused it: zone, base, not loaded; and when `WriteIfUnchanged` found the cells changed) | tick, inside the call | no | `Kind`, `Box`, `Actor`, `Origin`, `Label`, `Result`, `PropsPlaced`, `PropsRemoved`, `JournalId`, `Changed` |
+
+For an undo or a redo (`Kind` `Undo` or `Redo`), `PropsPlaced` lists the props it put back, by their new ids, and
+`PropsRemoved` the props it actually removed, by the id each had then: a prop an earlier undo or redo put back is listed
+under the id it came back as (since 0.2.0-dev.32.18; before, an undo listed no props put back and the ids its entry had
+placed, also those of props it did not remove).
 
 Player edits with the build hammer are Kiln.Gameplay's `BuildEvent`s, not these.
 

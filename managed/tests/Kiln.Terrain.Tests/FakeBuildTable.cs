@@ -69,6 +69,10 @@ internal static unsafe class FakeBuildTable
     {
         lock (Lock)
         {
+            // the templates' own scales as game data has them (kiln.gamedata is not in the test kit): TemplateScales, else 1
+            Build.TemplateScale = static g => { lock (Lock) return TemplateScales.TryGetValue(g, out var s) ? s : 1f; };
+            // no prop holds items unless a test says so (FakeJournalItems.ContainerTemplates)
+            JournalItems.IO = new FakeJournalItems();
             if (_table != null) return;
             Assert(sizeof(WriteArgs) == 72 && sizeof(ResultArgs) == 56, "the mirrors of KilnBuildWrite and KilnBuildResult");
             var t = (Table*)NativeMemory.AllocZeroed((nuint)sizeof(Table));

@@ -216,4 +216,25 @@ public sealed unsafe class ItemSocketsTests
         var broken = ItemSockets.RecreateRequest(new EntityId(2), Ring(dur: 0), null, socket: true);
         Assert.Equal(0f, broken.Durability);    // a broken item stays broken (no free repair)
     }
+
+    // Kiln.Build's undo of a container's removal (since 0.2.0-dev.32.18) gives each piece of gear back like it was: the
+    // re-creation's request without the take, never merged, into the slot it was in, with a gem slot when it had one.
+    [Fact]
+    public void AGiveLikeAnItemIsTheRecreationWithoutTheTakeIntoItsSlotNeverMerged()
+    {
+        var slot = new SlotId(0x5_0000_0777);
+        var rx = ItemSockets.GiveLikeRequest(new EntityId(9), Ring(dye: 0x1234) with { HasSocket = true }, ItemRarity.Epic, slot);
+        Assert.Equal(9u, rx.Base.Entity);
+        Assert.Equal(slot.Value, rx.Base.Slot);
+        Assert.Equal(30u, rx.Base.Level);
+        Assert.Equal(4, rx.Base.Unlock);
+        Assert.Equal(0x1234u, rx.DyeItem);
+        Assert.Equal(0.25f, rx.Durability);
+        const uint want = ItemsNative.NoMerge | ItemsNative.AllOrNothing | ItemsNative.Level | ItemsNative.Rarity | ItemsNative.Unlock |
+                          ItemsNative.GemSlot | ItemsNative.GemSlotAny | ItemsNative.Dye | ItemsNative.DurabilityFlag;
+        Assert.Equal(want, rx.Base.Flags);
+        var plain = ItemSockets.GiveLikeRequest(new EntityId(9), Ring(), null, default);
+        Assert.Equal(0u, plain.Base.Flags & (ItemsNative.Replace | ItemsNative.GemSlot | ItemsNative.GemSlotAny));
+        Assert.Equal(0ul, plain.Base.Slot);                              // no slot: anywhere
+    }
 }

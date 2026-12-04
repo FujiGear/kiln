@@ -189,7 +189,8 @@ public sealed class BuildOptions
     /// mod's to judge). A value needs
     /// <see cref="Build.PropScaleAvailable"/> (capability <c>build.prop_scale</c>), else
     /// <see cref="KilnUnavailableException"/>. Uniform because the game builds a prop's collision once, when the prop is
-    /// made, from one factor. Undo and redo put a prop back at the scale Kiln gave it. The game's save keeps no scale:
+    /// made, from one factor. Undo and redo put a prop back at the scale Kiln gave it (since 0.2.0-dev.32.18 at the scale
+    /// it had, whoever set it). The game's save keeps no scale:
     /// Kiln keeps a value beside the save for the calling mod (as <c>World.SetTransformScale</c> does) and sets it again
     /// after a restart while that mod is loaded and lists <c>CurrentTransform</c> under <c>"writes"</c>; with no mod
     /// context (Kiln's own tools) it is for this session only. After a restart the prop shows at its scale but its
