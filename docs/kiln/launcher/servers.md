@@ -472,9 +472,11 @@ refused with the reason; place those by hand.
    back; once the swap is done, only the cleanup is finished.
    A host that refuses a temporary name (the STOR of a `.kiln-up-` copy, or the RNTO into place, answered 550/553;
    0.2.0-dev.32.18, a G-Portal server) gets that unit, and every one after it, uploaded under its own name in the swap
-   instead, journaled too (`Stored`: put back by moving it to a `.kiln-rm-` name and deleting that). The server's
-   `<data>/servers/rented/<id>/host.json` (`rented::quirks`) remembers it: its later changes upload every unit that way
-   from the start, and a Kiln plan's notes say to stop the server first.
+   instead, journaled too (`Stored`: put back by moving it to a `.kiln-rm-` name and deleting that; the game folder's
+   `dinput8.dll` is parked in `kiln/`). The server's `<data>/servers/rented/<id>/host.json` (`rented::quirks`)
+   remembers it: its later changes upload every unit that way from the start, and a Kiln plan's notes say to stop the
+   server first. A connection changed to another host, port or protocol forgets it (as it forgets the pinned key);
+   removing the server forgets it too.
 4. The mirror is pulled again. The plan's notes say to restart the server from the host's panel; native and engine
    mods, and Kiln, need the server stopped there first (the plan's "The server is stopped in my host's panel").
 
