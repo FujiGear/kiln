@@ -181,6 +181,20 @@ public sealed class BuildGuardTests
         FakeBuildTable.Loaded = false;
         Assert.False(await kiln.Run(() => Build.Load(Box, TimeSpan.FromMilliseconds(-2))));
     }
+
+    // 32.18 (kap-timeouts review): Kiln.Terrain's own tile wait (BuildTerrainBackend.Load: Terrain.Apply's batches, the
+    // overlays) added TerrainApplyOptions.LoadTimeout to the clock inline, and the options take any wait above 0, so
+    // TimeSpan.MaxValue threw ArgumentOutOfRangeException out of the apply. Its deadline is held inside DateTime's range
+    // now, as Build.Load's. Old code: no Until (the sum that threw was inline in Load), so this does not build there.
+    [Fact]
+    public void The_terrain_tile_wait_takes_a_timeout_longer_than_a_date_can_hold()
+    {
+        var now = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(DateTime.MaxValue, BuildTerrainBackend.Until(now, TimeSpan.MaxValue));
+        Assert.Equal(DateTime.MaxValue, BuildTerrainBackend.Until(now, Timeout.InfiniteTimeSpan));
+        Assert.Equal(now.AddSeconds(20), BuildTerrainBackend.Until(now, TimeSpan.FromSeconds(20)));
+        Assert.Equal(DateTime.MinValue, BuildTerrainBackend.Until(now, TimeSpan.MinValue));
+    }
 }
 
 /// <summary>The fake kiln.build table is one per process: its tests do not run beside each other.</summary>
