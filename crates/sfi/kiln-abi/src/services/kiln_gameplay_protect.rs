@@ -58,4 +58,6 @@ pub struct KilnGameplayProtectApi {
     pub object_active: Option<unsafe extern "C" fn(u32) -> u32>,
     pub kind_of: Option<unsafe extern "C" fn(KilnEntity) -> u32>,
     pub status: Option<unsafe extern "C" fn(*mut KilnGameplayProtectStatus) -> KilnResult>,
+    pub host_denies: Option<unsafe extern "C" fn(KilnEntity, KilnEntity, u32, *mut u32, *mut u32) -> bool>,
+    pub denies_any: Option<unsafe extern "C" fn(u32) -> u32>,
 }

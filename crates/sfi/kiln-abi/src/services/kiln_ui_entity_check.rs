@@ -15,7 +15,7 @@ pub struct KilnUiEntityCheckStatus {
     pub size: u32,
     pub available: u32,
     pub pending: u32,
-    pub reserved: u32,
+    pub screens: u32,
     pub reason: [core::ffi::c_char; 192],
 }
 
