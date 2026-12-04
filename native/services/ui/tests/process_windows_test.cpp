@@ -35,6 +35,10 @@ void only_the_game() {
     check(has(s, "the foreground window: the game window;") && has(s, "no other shown top-level window") &&
               !has(s, "hidden") && !has(s, "Enshrouded"),
           "only the game window: foreground is the game, no other shown window, the game's own class is not listed", s);
+    check(has(s, "; the game window's client size: 2560x1440;") && !has(s, "not shown"),
+          "the game window's own client size is named (a mod that picks the largest shown window compares against it)", s);
+    const auto hid = describe({win("Enshrouded", false, 800, 600, true)}, Foreground::Other, "");
+    check(has(hid, "; the game window's client size: 800x600 (not shown);"), "a game window that is not shown is said", hid);
 }
 
 void ate_windows_and_hidden_ones() {

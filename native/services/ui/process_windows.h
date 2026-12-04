@@ -7,8 +7,9 @@
 // it once picked as the game's (the largest shown top-level window of the process that is not its own, kept for as long as
 // that window exists); otherwise the turn goes on to the game, whose hotbar cycles. Such a hook runs before any window or
 // raw input record exists, so kiln.ui's window procedure never sees a turn the hook took (docs/re/input-ownership.md,
-// "Mods that hook the mouse themselves"). The line names the foreground window and every top-level window of the process
-// by class and client size (never a title), so a report shows whether such a mod can have picked another window.
+// "Mods that hook the mouse themselves"). The line names the foreground window, the game window's client size and every
+// other top-level window of the process by class and client size (never a title), so a report shows whether such a mod
+// can have picked another window.
 //
 // Plain logic: input.cpp gathers the windows (EnumWindows, same process), this formats them. Host test:
 // tests/process_windows_test.cpp.
@@ -45,21 +46,21 @@ inline std::string clean(const std::string& s) {
 
 /// The line's text after "ui: ". `all` holds the process's top-level windows (the game window among them, when found).
 inline std::string describe(const std::vector<Window>& all, Foreground fg, const std::string& fg_cls) {
-    std::string s = "the first wheel turn in play reached the game window untouched (no Kiln screen, panel or key binding "
-                    "took it); the foreground window: ";
+    std::string s = "the first wheel turn in play went on to the game (no Kiln screen, panel or key binding took it); the "
+                    "foreground window: ";
     switch (fg) {
         case Foreground::Game: s += "the game window"; break;
         case Foreground::Process: s += "another window of the game's process (" + clean(fg_cls) + ")"; break;
         case Foreground::Other: s += "a window of another program"; break;
         case Foreground::None: s += "none"; break;
     }
-    bool game_seen = false;
+    const Window* game = nullptr;
     std::vector<const Window*> shown;
     std::map<std::string, int> hidden;  // class -> count, sorted by name
     int n_hidden = 0;
     for (const auto& w : all) {
         if (w.game) {
-            game_seen = true;
+            game = &w;
             continue;
         }
         if (w.shown) shown.push_back(&w);
@@ -68,8 +69,14 @@ inline std::string describe(const std::vector<Window>& all, Foreground fg, const
             ++n_hidden;
         }
     }
-    if (!game_seen) s += "; the game window is not among the process's top-level windows";
     char size[48];
+    if (!game) {
+        s += "; the game window is not among the process's top-level windows";
+    } else {
+        // its own client size and whether it is shown: a window is picked over it only when shown and larger
+        std::snprintf(size, sizeof size, " %dx%d", static_cast<int>(game->w), static_cast<int>(game->h));
+        s += std::string("; the game window's client size:") + size + (game->shown ? "" : " (not shown)");
+    }
     if (shown.empty()) {
         s += "; no other shown top-level window in the game's process";
     } else {
