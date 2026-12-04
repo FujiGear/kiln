@@ -947,14 +947,24 @@ lost probes per client.
 
 ### The lint (`tools/gate/game_values.py`, check stage `values`)
 `tools/check.sh` scans the code that binds game memory for literals that look like game values: the native core services,
-services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game; tests, cook tools, the C ABI headers
-and generated files are out of scope. It flags displacements (`p + 0x104`, `info[0x104]`, `rd32(d + 8)`,
+services and plugins (ShroudLink's Rust too), the managed services and Kiln.Game, and since 0.2.0-dev.32.18 the mods in
+the repo (`mods/`: Kiln.Admin and the bundled samples); tests (`mods/tests` too), cook tools, the C ABI headers and
+generated files are out of scope. It flags displacements (`p + 0x104`, `info[0x104]`, `rd32(d + 8)`,
 `rd<uint32_t>(info, 0x674)`, `.add(0xa0)`), layout constants and game-struct size checks (`kDynamicAggroSize = 0xb20`,
 `static_assert(sizeof(WorldTransform) == 56)`), enum numbers next to a game enum's name (the names come from the
 reflection dumps in `sigdb/types/`; an enum body or a constant list over several lines counts by its first line and the
 comment above it, and a block of constants with no blank line between them by the comments above all of them),
 SHA-256s, link stamps and Steam build ids in code, and byte patterns: four or more byte literals in a row, or a pattern
-string like `"48 8B ?? 05"`. Comments and message strings are not scanned. Any hex constant counts as a layout value
+string like `"48 8B ?? 05"`. Since 0.2.0-dev.32.18 it also flags HUD screen and UI state numbers wherever they are
+compared, by the name compared and whatever the comments say (`Data.HudScreen == 4`, `hud != 22`, `screen.Hud is 1 or 4`,
+the `case 4:` labels of a `switch (s.hud_screen)`, the arms of a `screen.Hud switch { .. }`; 0, no screen, is not one;
+literal `HudScreen==4`), and decimal numbers (`0.01f`, `3f`, `1.5`, or a whole number given to a float declaration) in a
+statement about the game's data: its own comment or the comment right above it (in a run of declarations, the nearest
+one above) says "the game" or names a `keen::`/`ecs::` type, or its code names one or a game enum. Ordinary math (0,
+0.5, 1, 2, 10, 100, 1000, angles, 255, tolerances of 0.001 and below, pi, powers of two from 256) and constants named as
+limits are not flagged. Kind `float`, literal `name=value` for a constant (`kCreep=0.15f`), else the number. Kiln.Admin's
+creature_stats compiled in the game's 0.01 per level and 3 points per level in 0.2.0-dev.32.17; the stage saw neither
+(mods/ was not scanned, and decimal numbers were not checked). Comments and message strings are not scanned. Any hex constant counts as a layout value
 unless its name says it is a limit, version or magic number, or it has 8 or more digits (a hash): Kiln's own flags read
 better as `1u << n`, which counts only under a game enum's name. `python3 -I tools/gate/game_values.py --list` shows every hit and its standing; `--json <file>` writes them.
 

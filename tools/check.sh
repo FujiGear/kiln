@@ -42,8 +42,9 @@
 #           behind the Gate (pending, counted per lane). A new file that touches game data outside the Gate fails here;
 #           KILN_GATE_STRICT=1 fails the pending rows too (TM3/INT3, once every lane landed)
 #   values  tools/gate/game_values.py (a few seconds): no game value compiled into the game-binding code (native core services,
-#           services and plugins, ShroudLink's Rust, the managed services): a struct offset or size, an enum number, an exact
-#           build hash/stamp list or a byte pattern outside sigdb comes from sigdb or kiln.types per build, or carries a
+#           services and plugins, ShroudLink's Rust, the managed services, Kiln.Admin and the bundled sample mods): a struct
+#           offset or size, an enum or HUD screen number, a decimal number of the game's, an exact build hash/stamp list or
+#           a byte pattern outside sigdb comes from sigdb or kiln.types per build, or carries a
 #           reviewed exemption ("// kiln-game-value: <source or reason>", or a row of tools/gate/game_values.tsv, which holds
 #           the 12-01 inventory). A new one fails here (owner 12-01); KILN_GAME_VALUES_WARN=1 downgrades the stage to a
 #           warning for an emergency hotfix (docs/kiln/sigport.md, "Game values come from the build")
