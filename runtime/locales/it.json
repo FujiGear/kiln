@@ -888,7 +888,8 @@
       "holds": "mantiene la quota",
       "sinks": "scende al {percent}%",
       "anywhere": "ovunque",
-      "building_areas": "solo aree di costruzione"
+      "building_areas": "solo aree di costruzione",
+      "strength": "potenza x{value}"
     },
     "items": {
       "cannot_give": "La build del gioco di questo server non può dare oggetti.",
@@ -973,6 +974,15 @@
       "warning": "La nebbia rivelata resta rivelata: ciò che la rivelazione scopre resta scoperto sulla mappa di questo personaggio, anche dopo averla rimessa su Normale o aver lasciato il mondo. Kiln lo chiede una sola volta.",
       "confirm": "Rivela",
       "cancel": "Annulla"
+    },
+    "boost": {
+      "caption": "Potenza della spinta",
+      "cap": "fino a x{cap}",
+      "format": "x%.0f",
+      "help": "Quanto ti accelera la spinta: x1 è la spinta normale, x50 è molto veloce. Salvato per questo mondo e questo personaggio.",
+      "server_cap": "Questo server consente fino a x{cap}.",
+      "held": "Hai scelto x{want}, ma questo server consente fino a x{cap}, quindi la spinta usa x{cap}.",
+      "fixed": "Questo server mantiene la spinta dell'aliante alla sua potenza normale."
     },
     "flight": {
       "caption": "Volo del personaggio",

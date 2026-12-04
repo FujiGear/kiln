@@ -261,7 +261,8 @@ public static partial class Creative
             e.Display(effective) + (e.Name is "invulnerability" or "no-fall" && RulesRuntime.LandingGrace(player)
                 ? support.Invulnerability ? "; temporary safe-landing protection active (separate)" : "; safe-landing grace active but Combat protection unavailable" : "") +
             (e.Name == "character-flight" && effective.CharacterFlight == CharacterFlightMode.BuildingArea && !effective.FlightAreaAllowed
-                ? "; outside a verified building area: flight inactive" : ""), e.Display(restore),
+                ? "; outside a verified building area: flight inactive" : "") +
+            (e.Name == "glider-boost" ? BoostState(player, active, restore) : ""), e.Display(restore),
             active ? LockReason(player, set!, e, restore, support) : "Creative mode is not active.",
             e.Fields.Any(f => CreativeEffect.Grants(f, typeof(EffectiveRules).GetProperty(f.Name)!.GetValue(effective)) &&
                 CreativeEffect.Grants(f, typeof(EffectiveRules).GetProperty(f.Name)!.GetValue(others)) &&
@@ -306,5 +307,5 @@ public static partial class Creative
         finally { ModContext.CurrentMod = outer; }
     }
 
-    internal static void Forget(EntityId player) { Sets.Remove(player); Defaults.Remove(player); }
+    internal static void Forget(EntityId player) { Sets.Remove(player); Defaults.Remove(player); BoostWanted.Remove(player); }
 }

@@ -888,7 +888,8 @@
       "holds": "mantém a altitude",
       "sinks": "desce a {percent}%",
       "anywhere": "em qualquer lugar",
-      "building_areas": "só áreas de construção"
+      "building_areas": "só áreas de construção",
+      "strength": "força x{value}"
     },
     "items": {
       "cannot_give": "A build do jogo deste servidor não consegue dar itens.",
@@ -973,6 +974,15 @@
       "warning": "A névoa revelada continua revelada: o que a revelação do mapa descobre continua descoberto no mapa deste personagem, mesmo depois de voltar para Normal ou sair do mundo. O Kiln pergunta isso só uma vez.",
       "confirm": "Revelar",
       "cancel": "Cancelar"
+    },
+    "boost": {
+      "caption": "Força do impulso",
+      "cap": "até x{cap}",
+      "format": "x%.0f",
+      "help": "Quanto o impulso acelera você: x1 é o impulso normal, x50 é muito rápido. Guardado para este mundo e este personagem.",
+      "server_cap": "Este servidor permite até x{cap}.",
+      "held": "Você escolheu x{want}, mas este servidor permite até x{cap}, então o impulso usa x{cap}.",
+      "fixed": "Este servidor mantém o impulso do planador na força normal."
     },
     "flight": {
       "caption": "Voo do personagem",

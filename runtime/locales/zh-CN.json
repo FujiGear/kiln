@@ -880,7 +880,8 @@
       "holds": "保持高度",
       "sinks": "以 {percent}% 的速度下降",
       "anywhere": "任何地方",
-      "building_areas": "仅限建造区域"
+      "building_areas": "仅限建造区域",
+      "strength": "强度 {value} 倍"
     },
     "items": {
       "cannot_give": "此服务器的游戏版本不支持发放物品。",
@@ -965,6 +966,15 @@
       "warning": "揭开的迷雾不会恢复：地图揭示揭开的区域会一直留在此角色的地图上，即使你改回“普通”或离开世界。Kiln 只会询问一次。",
       "confirm": "揭示",
       "cancel": "取消"
+    },
+    "boost": {
+      "caption": "加速强度",
+      "cap": "最高 {cap} 倍",
+      "format": "%.0f 倍",
+      "help": "加速让你快多少：1 倍是平常的加速，50 倍非常快。按这个世界和这个角色保存。",
+      "server_cap": "此服务器最高允许 {cap} 倍。",
+      "held": "你选择了 {want} 倍，但此服务器最高允许 {cap} 倍，所以加速使用 {cap} 倍。",
+      "fixed": "此服务器让滑翔翼加速保持平常的强度。"
     },
     "flight": {
       "caption": "角色飞行",

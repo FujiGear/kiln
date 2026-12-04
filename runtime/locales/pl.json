@@ -904,7 +904,8 @@
       "holds": "utrzymuje wysokość",
       "sinks": "opada z prędkością {percent}%",
       "anywhere": "wszędzie",
-      "building_areas": "tylko obszary budowy"
+      "building_areas": "tylko obszary budowy",
+      "strength": "siła x{value}"
     },
     "items": {
       "cannot_give": "Wersja gry na tym serwerze nie może dawać przedmiotów.",
@@ -989,6 +990,15 @@
       "warning": "Odkryta mgła zostaje odkryta: to, co odkryje odkrywanie mapy, zostaje widoczne na mapie tej postaci, także po powrocie do Normalnego lub wyjściu ze świata. Kiln pyta o to tylko raz.",
       "confirm": "Odkryj",
       "cancel": "Anuluj"
+    },
+    "boost": {
+      "caption": "Siła przyspieszenia",
+      "cap": "do x{cap}",
+      "format": "x%.0f",
+      "help": "Jak bardzo przyspieszenie cię rozpędza: x1 to zwykłe przyspieszenie, x50 jest bardzo szybkie. Zapisane dla tego świata i tej postaci.",
+      "server_cap": "Ten serwer pozwala najwyżej na x{cap}.",
+      "held": "Wybrano x{want}, ale ten serwer pozwala najwyżej na x{cap}, więc przyspieszenie używa x{cap}.",
+      "fixed": "Ten serwer utrzymuje przyspieszenie lotni na zwykłej sile."
     },
     "flight": {
       "caption": "Lot postaci",

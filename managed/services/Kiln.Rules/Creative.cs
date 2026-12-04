@@ -67,6 +67,7 @@ public static partial class Creative
         RuleSet? made = null;
         try
         {
+            rules = WithBoostStrength(rules, BoostApplied(player, rules));  // the glider boost strength the player picked
             Defaults[player] = rules;
             // Capture before resolution so even a fully excluded/capped preset tracks Creative's player lifetime.
             Rules.Apply(RuleScope.ForPlayer(player), rules, null, PresetName, set => Sets[player] = made = set);
@@ -138,6 +139,7 @@ public static partial class Creative
     public static string Status()
     {
         var line = CreativeStatusText.Line(Players.Select(NameOf).ToList(), Rules.Status()) + " " + CreativeStatusText.MapLine(MapRows());
+        if (CreativeStatusText.BoostLine(BoostRows()) is { Length: > 0 } boost) line += " " + boost;
         if (CreativeFlame.Running) return CreativeFlame.Note + ". " + line;
         return CreativeFlame.SwitchedOff is { } off ? off + ". " + line : line;
     }
@@ -148,6 +150,7 @@ public static partial class Creative
         lock (MapReports) MapReports.Clear();
         Sets.Clear();
         Defaults.Clear();
+        BoostWanted.Clear();
         CreativeTools.WorldClosed();
         CreativeNet.WorldClosed();
     }

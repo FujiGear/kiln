@@ -144,6 +144,11 @@ internal static partial class CreativeText
                 return Num(f, "glideSink") is { } sink && sink != 1
                     ? sink == 0 ? KilnText.T("creative.value.holds") : KilnText.T("creative.value.sinks", ("percent", Math.Round(sink * 100).ToString("0", CultureInfo.InvariantCulture)))
                     : null;
+            case "glider-boost":
+                // the strength (since 0.2.0-dev.32.17), while the boost is on
+                return f.GetValueOrDefault("glideBoost") != "game" && Num(f, "strength") is { } strength && strength > 1
+                    ? KilnText.T("creative.value.strength", ("value", strength.ToString("0", CultureInfo.InvariantCulture)))
+                    : null;
             case "character-flight":
                 return f.GetValueOrDefault("characterFlight") switch
                 {
@@ -154,6 +159,16 @@ internal static partial class CreativeText
             default:
                 return null;
         }
+    }
+
+    /// <summary>The glider boost's strength and cap from its display text ("; strength=10, maxStrength=50", a server since
+    /// 0.2.0-dev.32.17); null when it has none (an older server: no slider) or they are not whole numbers 1..50.</summary>
+    public static (double Strength, double Cap)? Boost(string display)
+    {
+        var f = Fields(display);
+        if (Num(f, "strength") is not { } s || Num(f, "maxStrength") is not { } cap) return null;
+        bool Whole(double v) => v >= 1 && v <= GlideBoostRule.StrengthLimit && GlideBoostRule.CleanStrength(v) == v;
+        return Whole(s) && Whole(cap) && s <= cap ? (s, cap) : null;
     }
 
     // ----------------------------------------------------------------------------------------------------- rows --

@@ -116,6 +116,13 @@ enum {
                                                      deals it no damage, it is asked again with the next softer hardness
                                                      categories (keen::HardnessCategory, by name), and the first damage the tool
                                                      deals is used. Server world only */
+    /* since 0.2.0-dev.32.17 */
+    KILN_RULES_GLIDE_STRENGTH = 0x800000u,        /* GLIDE_BOOST's values are a boost strength's (Kiln.Rules sets it for a Creative
+                                                     player's glider boost strength over x1, values already multiplied):
+                                                     glide_max_speed and glide_climb are held at 1750 m/s and the three
+                                                     accelerations at 5000 m/s^2 instead of 120 m/s and 100 m/s^2. Without
+                                                     it every caller keeps the earlier bounds. Server world and the
+                                                     client's prediction world (kiln:rules carries it with the values) */
 };
 
 /* KilnRulesPlayer.active_altar_placement: ordinary object and hammer placement within a single active altar. */

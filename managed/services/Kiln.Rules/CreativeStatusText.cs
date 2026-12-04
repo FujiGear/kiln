@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The words of /creative status: who is in creative mode, and which of creative mode's hooks work in this game and which do
 // not. Plain English whoever asks (a server always speaks English; docs/kiln/translating-game.md), no hook ids.
+using System.Globalization;
+
 namespace Kiln;
 
 internal static class CreativeStatusText
@@ -47,6 +49,18 @@ internal static class CreativeStatusText
             ? $"{r.Name} {MapName(r.Applied)}"
             : $"{r.Name} {MapName(r.Kept)} (kept, not in use)").ToList();
         return $"Map reveal (reported by each player's game): {Join(parts)}.";
+    }
+
+    /// <summary>The glider boost strength part: each player's strength over x1 (and a pick the server's cap holds);
+    /// empty when every boost is at x1.</summary>
+    public static string BoostLine(IReadOnlyList<(string Name, double Picked, double Applied)> rows)
+    {
+        if (rows.Count == 0) return "";
+        static string X(double v) => v.ToString("0", CultureInfo.InvariantCulture);
+        var parts = rows.Select(r => r.Applied < r.Picked
+            ? $"{r.Name} x{X(r.Applied)} (picked x{X(r.Picked)}; the server's cap holds it)"
+            : $"{r.Name} x{X(r.Applied)}").ToList();
+        return $"Glider boost strength: {Join(parts)}.";
     }
 
     private static string MapName(int choice) => choice switch
