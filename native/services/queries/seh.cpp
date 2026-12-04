@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder frame (kiln.queries: per-frame reads of live state, the Gate's frame views; reads only)
+// gate: binder frame worldState (kiln.queries: per-frame reads of live state, the Gate's frame views; the game's water writes, since 0.2.0-dev.32.18)
 // No frame here holds a C++ object with a destructor, as __try requires.
 #include <windows.h>
 
@@ -35,6 +35,41 @@ bool seh_water(uintptr_t fn, void* resource, const int64_t* position, uint8_t* i
     using Fn = uint8_t (*)(void*, const int64_t*);
     __try {
         *inside = reinterpret_cast<Fn>(fn)(resource, position);
+        return true;
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool seh_water_add(uintptr_t fn, void* resource, const int64_t* position, uint32_t units, float radius, uint8_t sphere, void* result,
+                   unsigned long* code) {
+    // Result* Add(Result* out, Handle* sim, const i64 position[3], u32 units, f32 radius, u8 asSphere)
+    using Fn = void* (*)(void*, void*, const int64_t*, uint32_t, float, uint8_t);
+    __try {
+        reinterpret_cast<Fn>(fn)(result, resource, position, units, radius, sphere);
+        return true;
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool seh_water_remove(uintptr_t fn, void* resource, const int64_t* position, uint32_t units, float radius, uint32_t* removed,
+                      unsigned long* code) {
+    // u32 Remove(Handle* sim, const i64 position[3], u32 units, f32 radius)
+    using Fn = uint32_t (*)(void*, const int64_t*, uint32_t, float);
+    __try {
+        *removed = reinterpret_cast<Fn>(fn)(resource, position, units, radius);
+        return true;
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool seh_water_clear(uintptr_t fn, void* resource, const float* box, unsigned long* code) {
+    // void ClearBox(Handle* sim, const f32 box[8])
+    using Fn = void (*)(void*, const float*);
+    __try {
+        reinterpret_cast<Fn>(fn)(resource, box);
         return true;
     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
         return false;

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 // kiln.queries water's logic on the host (water_core.h): the request's checks, the level search over a fake water
 // surface (Town Portals 2.0.4's 0.25 m steps and four halvings), a fault mid-search, and the per-step test budget.
+// Water writes (since 0.2.0-dev.32.18): the requests' checks (the radius cap, the units, the box), the box clamped to
+// the simulation's area checked against the game's own clamp (ClearBox, decompiled), and Add's answers mapped.
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
+#include <string>
 
 #include "../water_core.h"
 
@@ -109,12 +112,197 @@ void budget() {
     CHECK(!b.admit(2, 12, 101));                 // never fits
 }
 
+// ---- water writes (since 0.2.0-dev.32.18) ----------------------------------------------------------------------------
+
+KilnQueryWaterWriteRequest wreq(double radius, uint32_t units, uint32_t flags = 0) {
+    KilnQueryWaterWriteRequest r{};
+    r.size = sizeof r;
+    r.flags = flags;
+    r.at = KilnVec3{100, 20, 200};
+    r.radius = radius;
+    r.units = units;
+    return r;
+}
+
+void write_requests() {
+    static_assert(sizeof(KilnQueryWaterWriteRequest) == 48 && sizeof(KilnQueryWaterBoxRequest) == 56 &&
+                  sizeof(KilnQueryWaterWriteResult) == 80);
+    auto r = wreq(0.25, 256);
+    CHECK(kq::valid_water_write(&r, true) && kq::valid_water_write(&r, false));
+    CHECK(!kq::valid_water_write(nullptr, true));
+    auto b = r;
+    b.size = 40;
+    CHECK(!kq::valid_water_write(&b, true));
+    b = r, b.reserved = 1;
+    CHECK(!kq::valid_water_write(&b, true));
+    // the radius: above 0, at most the cap (the game's queue grows with its cube)
+    b = r, b.radius = KILN_QUERY_WATER_MAX_RADIUS;
+    CHECK(kq::valid_water_write(&b, true));
+    b = r, b.radius = KILN_QUERY_WATER_MAX_RADIUS + 0.001;
+    CHECK(!kq::valid_water_write(&b, true) && !kq::valid_water_write(&b, false));
+    b = r, b.radius = 0;
+    CHECK(!kq::valid_water_write(&b, true));
+    b = r, b.radius = -1;
+    CHECK(!kq::valid_water_write(&b, false));
+    b = r, b.radius = NAN;
+    CHECK(!kq::valid_water_write(&b, true));
+    // the units: 1..the cap
+    b = r, b.units = 0;
+    CHECK(!kq::valid_water_write(&b, true));
+    b = r, b.units = KILN_QUERY_WATER_MAX_UNITS;
+    CHECK(kq::valid_water_write(&b, true));
+    b = r, b.units = KILN_QUERY_WATER_MAX_UNITS + 1;
+    CHECK(!kq::valid_water_write(&b, false));
+    // the sphere flag is Add's only; no other flag
+    b = r, b.flags = KILN_QUERY_WATER_F_SPHERE;
+    CHECK(kq::valid_water_write(&b, true) && !kq::valid_water_write(&b, false));
+    b = r, b.flags = 2;
+    CHECK(!kq::valid_water_write(&b, true));
+    // the point
+    b = r, b.at.y = INFINITY;
+    CHECK(!kq::valid_water_write(&b, true));
+    b = r, b.at.x = 3e9;
+    CHECK(!kq::valid_water_write(&b, true));
+}
+
+KilnQueryWaterBoxRequest breq(KilnVec3 min, KilnVec3 max) {
+    KilnQueryWaterBoxRequest r{};
+    r.size = sizeof r;
+    r.min = min;
+    r.max = max;
+    return r;
+}
+
+void box_requests() {
+    auto r = breq({0, 0, 0}, {10, 30, 10});
+    CHECK(kq::valid_water_box(&r));
+    CHECK(!kq::valid_water_box(nullptr));
+    auto b = r;
+    b.size = 48;
+    CHECK(!kq::valid_water_box(&b));
+    b = r, b.reserved = 2;
+    CHECK(!kq::valid_water_box(&b));
+    b = breq({5, 0, 0}, {4, 1, 1});  // min above max
+    CHECK(!kq::valid_water_box(&b));
+    b = breq({0, 5, 0}, {1, 4, 1});
+    CHECK(!kq::valid_water_box(&b));
+    b = breq({0, 0, 5}, {1, 1, 4});
+    CHECK(!kq::valid_water_box(&b));
+    b = breq({1, 1, 1}, {1, 1, 1});  // a point is a box
+    CHECK(kq::valid_water_box(&b));
+    // X and Z sides at most the cap; Y is the area's
+    b = breq({0, -5000, 0}, {KILN_QUERY_WATER_MAX_BOX, 5000, KILN_QUERY_WATER_MAX_BOX});
+    CHECK(kq::valid_water_box(&b));
+    b = breq({0, 0, 0}, {KILN_QUERY_WATER_MAX_BOX + 0.5, 1, 1});
+    CHECK(!kq::valid_water_box(&b));
+    b = breq({0, 0, 0}, {1, 1, KILN_QUERY_WATER_MAX_BOX + 0.5});
+    CHECK(!kq::valid_water_box(&b));
+    b = breq({0, NAN, 0}, {1, 1, 1});
+    CHECK(!kq::valid_water_box(&b));
+    b = breq({0, 0, 0}, {1, 1, INFINITY});
+    CHECK(!kq::valid_water_box(&b));
+}
+
+// The game's ClearBox (server 27054986 0x8f1a20 and its core 0x8f10e0, decompiled): the box made relative to the area
+// in floats, each side clamped once (min up to 0, max down to size * cell), then cells floor(min / cell) up to
+// ceil(max / cell) walked with an unsigned count. Returns that count's sign per axis: false when a count would wrap.
+bool game_walk_ok(const kq::WaterArea& a, const float box[8]) {
+    for (int i = 0; i < 3; ++i) {
+        const float o = static_cast<float>(a.origin[i]) * a.cell;
+        float lo = box[i];
+        lo = lo + o;
+        float hi = box[4 + i];
+        hi = hi + o;
+        const float s = static_cast<float>(a.size[i]) * a.cell;
+        if (lo <= 0.0f) lo = 0.0f;
+        if (s <= hi) hi = s;
+        const double first = std::floor(static_cast<double>(lo) / a.cell), last = std::ceil(static_cast<double>(hi) / a.cell);
+        if (last < first) return false;
+    }
+    return true;
+}
+
+void clamps() {
+    // origin (40, -20, 60) cells, size (200, 100, 300) cells of 0.5 m: world x -20..80, y 10..60, z -30..120
+    const kq::WaterArea a{{40, -20, 60}, {200, 100, 300}, 0.5f};
+    CHECK(kq::water_area_ok(a));
+    kq::WaterClamp c{};
+    // inside: unchanged
+    CHECK(kq::water_clamp_box(a, {0, 20, 0}, {10, 30, 10}, &c));
+    CHECK(c.min.x == 0 && c.min.y == 20 && c.min.z == 0 && c.max.x == 10 && c.max.y == 30 && c.max.z == 10);
+    CHECK(c.box[0] == 0 && c.box[1] == 20 && c.box[2] == 0 && c.box[3] == 0 && c.box[4] == 10 && c.box[5] == 30 &&
+          c.box[6] == 10 && c.box[7] == 0);
+    CHECK((reinterpret_cast<uintptr_t>(c.box) & 15) == 0);  // ClearBox reads it with movaps
+    // across every side: clamped to the area
+    CHECK(kq::water_clamp_box(a, {-50, 0, -40}, {10, 70, 130}, &c));
+    CHECK(c.min.x == -20 && c.min.y == 10 && c.min.z == -30 && c.max.x == 10 && c.max.y == 60 && c.max.z == 120);
+    CHECK(game_walk_ok(a, c.box));
+    // wholly past one side: outside (the game's own clamp would wrap its count here)
+    CHECK(!kq::water_clamp_box(a, {90, 20, 0}, {100, 30, 10}, &c));
+    CHECK(!kq::water_clamp_box(a, {0, 20, -100}, {10, 30, -40}, &c));
+    CHECK(!kq::water_clamp_box(a, {0, 61, 0}, {10, 70, 10}, &c));
+    CHECK(!kq::water_clamp_box(a, {0, -5, 0}, {10, 9.5, 10}, &c));
+    // touching the far side: a box of no width there, still no wrap
+    CHECK(kq::water_clamp_box(a, {80, 20, 0}, {90, 30, 10}, &c));
+    CHECK(c.min.x == 80 && c.max.x == 80 && game_walk_ok(a, c.box));
+    // far coordinates
+    CHECK(kq::water_clamp_box(a, {-1e9, -1e9, -1e9}, {1e9, 1e9, 1e9}, &c));
+    CHECK(c.min.x == -20 && c.max.z == 120 && game_walk_ok(a, c.box));
+    // a sweep of boxes near every edge, in a large area where floats round: whatever the clamp accepts, the game walks
+    // with a count that does not wrap
+    const kq::WaterArea big{{-10239, 300, 20479}, {20480, 2048, 20480}, 0.5f};
+    CHECK(kq::water_area_ok(big));
+    int accepted = 0, refused = 0;
+    for (int i = 0; i < 3; ++i)
+        for (double edge : {-big.origin[i] * 0.5, (big.size[i] - big.origin[i]) * 0.5})
+            for (double d = -0.75; d <= 0.75; d += 0.0625)
+                for (double w : {0.0, 0.0001, 0.3, 2.0}) {
+                    KilnVec3 lo{10, 300, -5000}, hi{11, 301, -4999};
+                    (&lo.x)[i] = edge + d;
+                    (&hi.x)[i] = edge + d + w;
+                    if (kq::water_clamp_box(big, lo, hi, &c)) {
+                        ++accepted;
+                        CHECK(game_walk_ok(big, c.box));
+                        CHECK(c.min.x <= c.max.x && c.min.y <= c.max.y && c.min.z <= c.max.z);
+                    } else {
+                        ++refused;
+                    }
+                }
+    CHECK(accepted > 0 && refused > 0);
+    // an area that cannot be one: off
+    CHECK(!kq::water_area_ok({{0, 0, 0}, {0, 10, 10}, 0.5f}));
+    CHECK(!kq::water_area_ok({{0, 0, 0}, {10, 10, 10}, 0.0f}));
+    CHECK(!kq::water_area_ok({{0, 0, 0}, {10, 10, 10}, NAN}));
+    CHECK(!kq::water_area_ok({{0, 0, 0}, {10, 10, 10}, -0.5f}));
+}
+
+void add_answers() {
+    CHECK(kq::water_add_status(0) == KILN_QUERY_WATER_WRITE_DONE);
+    CHECK(kq::water_add_status(2) == KILN_QUERY_WATER_WRITE_NO_MEMORY);
+    CHECK(kq::water_add_status(3) == KILN_QUERY_WATER_WRITE_NOT_LOADED);
+    // a code the game did not answer on any known build: a fault (writes go off), never a guess
+    CHECK(kq::water_add_status(1) == KILN_QUERY_WATER_WRITE_FAULT);
+    CHECK(kq::water_add_status(4) == KILN_QUERY_WATER_WRITE_FAULT);
+    CHECK(kq::water_add_status(255) == KILN_QUERY_WATER_WRITE_FAULT);
+    CHECK(kq::water_write_reason(KILN_QUERY_WATER_WRITE_DONE)[0] == 0);
+    CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_OUTSIDE)) == "Outside");
+    CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_NOT_LOADED)) == "NotLoaded");
+    CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_NO_MEMORY)) == "OutOfMemory");
+    CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_NOT_READY)) == "WorldNotReady");
+    CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_BUDGET)) == "BudgetExceeded");
+    CHECK(std::string(kq::water_write_reason(KILN_QUERY_WATER_WRITE_FAULT)) == "Faulted");
+}
+
 }  // namespace
 
 int main() {
     requests();
     levels();
     budget();
+    write_requests();
+    box_requests();
+    clamps();
+    add_answers();
     if (g_fail) {
         std::fprintf(stderr, "water_test: %d failed\n", g_fail);
         return 1;

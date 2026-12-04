@@ -46,11 +46,15 @@ bool world_ready(const Clock& c);  // tick thread
 // queries.cpp: the asking mod's frame-read budget (kiln.internal.gate); false: over its strict budget
 bool frame_charge(KilnOwner owner, uint32_t reads);
 
-// water.cpp (since 0.2.0-dev.32.14)
+// water.cpp (since 0.2.0-dev.32.14; the writes since 0.2.0-dev.32.18)
 void water_resolve();       // kiln_plugin_main: sigdb
 void water_ready();         // on_ready: the server update's hook
 void water_world_closed();  // any thread: the server world stops
 KilnResult KILN_CALL t_water(KilnOwner owner, const KilnQueryWaterRequest* request, KilnQueryWaterResult* out);
+// water.cpp: the water writes (since 0.2.0-dev.32.18)
+KilnResult KILN_CALL t_water_add(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
+KilnResult KILN_CALL t_water_remove(KilnOwner owner, const KilnQueryWaterWriteRequest* request, KilnQueryWaterWriteResult* out);
+KilnResult KILN_CALL t_water_clear_box(KilnOwner owner, const KilnQueryWaterBoxRequest* request, KilnQueryWaterWriteResult* out);
 
 // path.cpp
 void path_resolve();                       // kiln_plugin_main: sigdb
