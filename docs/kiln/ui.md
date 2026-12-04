@@ -1964,7 +1964,45 @@ slots live in `native/services/ui/draw_slots.h`, shared with the preview shim. `
 `kiln.craftmenu` (tabs, subcategories, which workshop the menu builds; implemented by kiln.content) are separate
 tables in the same header.
 
+Draw scopes (0.2.0-dev.32.17): `draw_scope_begin(owner)` / `draw_scope_end(scope)`, a size-guarded tail at byte 1112: whose
+drawing follows, so Dear ImGui's errors name that mod in kiln.log, and what it left open is ended
+([Dear ImGui errors](#dear-imgui-errors-since-020-dev3217)).
+
+## Dear ImGui errors (since 0.2.0-dev.32.17)
+
+A mistake in a mod's drawing, such as `UiDraw.SetCursor` (Dear ImGui's `SetCursorPos`) with no item after it, a `Begin` with no
+`End`, a colour pushed and never popped, or a broken rule inside Dear ImGui itself, never shows a box over the game and
+never stops it. Up to 0.2.0-dev.32.16 Dear ImGui showed players its red error tooltip ("MESSAGE FROM DEAR IMGUI") for
+the first kind, and the release build ignored the rest.
+
+- **kiln.log**: one warning the first time for each place in the code and each mod, naming the mod (its owner id, for a
+  Kiln mod `mod:<id>`) and the window: `ui: Dear ImGui error in mod:<id>'s drawing (window "<title>"): <what> [imgui.cpp:<line>]`,
+  or `ui: a Dear ImGui check failed in mod:<id>'s drawing (window "<title>"): IM_ASSERT(<expression>) [<file>:<line>]`. The
+  same mistake in later frames is not logged again. A line naming `Kiln` is Kiln's own drawing.
+- **Recovery**: Kiln ends what the mod's drawing left open when its callback returns or throws: its windows, child
+  windows, tables, tab bars, trees, groups and IDs, its disabled blocks, and the colours, spacings and font sizes it
+  pushed. Kiln's window around it, and a table or tab bar Kiln began around it, stay open. An `End` or `EndChild` with no
+  `Begin` of the mod's own does nothing (and is logged once), so it cannot end Kiln's window. The rest of the frame, and
+  other mods' windows, draw as usual.
+- **The mod authors' setting**: kiln.json `"ui": {"imguiErrors": "show"}` (or the environment variable
+  `KILN_IMGUI_ERRORS=show`) shows Dear ImGui's error tooltip in the game again, with a red frame around the window, as
+  before. `"break"` also breaks into an attached debugger (Visual Studio, WinDbg) at each newly logged error; without a
+  debugger nothing breaks. `"log"` is the default. Read at the game's start.
+
+Kiln.Ui names the mod for every callback it makes into a mod (`Ui.Window` and screen drawing, frame handlers, HUD lines,
+inventory panels and the others). Native plugins: each frame callback is its plugin's; a native host that runs other
+mods' drawing inside its own frame callback can name each of them with the draw scopes below. The code:
+`native/services/ui/imgui_errors.h`, `kiln_imconfig.h`; the host test `native/services/ui/tests/imgui_errors_test.sh`.
+
+C: `draw_scope_begin(owner)` and `draw_scope_end(scope)` (since 0.2.0-dev.32.17; a size-guarded tail at byte 1112: check
+`header.size >= offsetof(KilnUiApi, draw_scope_end) + sizeof(void*)`). Inside a frame callback, `draw_scope_begin` says
+the drawing that follows is `owner`'s and returns a token (0 outside a frame callback); `draw_scope_end(token)` ends that
+scope, and the scopes begun inside it that were not ended, innermost first, each with what its drawing left open. A
+token of an ended scope or of another frame does nothing; a scope never ended is dropped at the frame's end. Any caller.
+
 ## Cost and behaviour
+- A draw scope around each frame callback and each of Kiln.Ui's calls into a mod: a few stack sizes saved and compared
+  (no allocation in the steady state); a Dear ImGui error costs one kiln.log line the first time and a lookup after.
 - Nothing to draw (no HUD line, no open window, no toast, no frame handler, menu closed): the game's presents pass
   through untouched. No ImGui frame, no GPU work.
 - Something to draw: one ImGui frame and one command buffer (one render pass over the swapchain image) per present.

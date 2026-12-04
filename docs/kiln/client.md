@@ -190,6 +190,11 @@ https only); read by Kiln.Ui when kiln.json changes, shown in the launcher's Set
 `"ui": {"overlay": "off"}` (0.2.0-dev.29.18): Kiln's overlay drawing off, as `KILN_UI_OVERLAY=0` (which wins where it
 is set); `"auto"` by default; read by kiln.ui at start (top level only), shown in the launcher's Settings
 ([ui.md](ui.md#frame-generation-mods-and-drawing-off)).
+`"ui": {"imguiErrors": "show"}` (0.2.0-dev.32.17, for mod authors): Dear ImGui's own error tooltip over the game again for
+a mistake in a mod's drawing (a Begin with no End, a SetCursorPos with no item after it); `"break"` also breaks into an
+attached debugger at each new one. `"log"` (the default; also for a missing or unknown value): each such error is one
+kiln.log warning the first time, nothing on the screen. `KILN_IMGUI_ERRORS=log|show|break` wins where it is set. Read by
+kiln.ui at start ([ui.md](ui.md#dear-imgui-errors-since-020-dev3217)).
 `"ui": {"outlines": "game-first"}` (0.2.0-dev.30.3): mods' outlines on entities (`Ui.World.Outline`) against the game's
 own highlight (the building cursor's). `"game-first"` (the default; also for a missing or unknown value): the game's
 highlight wins. `"mods-first"`: mods' outlines win over the game's highlight (never over another tool's, such as Quick
