@@ -56,7 +56,8 @@ public sealed class CreativePauseTests
         Assert.True(q.Enqueue(Host, new(CreativeAsk.Backpack), true, at: 0));  // the host still is not
         Assert.Equal(presses.Length + 1 + 4, q.Count);
         var order = Drain(q);
-        Assert.Equal(presses.Append(new(CreativeAsk.Backpack)).Concat(Enumerable.Repeat(new CreativeRequest(CreativeAsk.State), 4)), order);
+        var enabledFirst = presses.Where(r => r.Kind == CreativeAsk.Creative).Concat(presses.Where(r => r.Kind != CreativeAsk.Creative));
+        Assert.Equal(enabledFirst.Append(new(CreativeAsk.Backpack)).Concat(Enumerable.Repeat(new CreativeRequest(CreativeAsk.State), 4)), order);
         // a remote player's found items twice within 2 s: still refused
         Assert.True(q.Enqueue(Remote, new(CreativeAsk.Found), false, at: 10_000));
         Assert.True(q.TryDequeue(out _));
@@ -70,6 +71,38 @@ public sealed class CreativePauseTests
         Assert.True(q.Enqueue(Host, new(CreativeAsk.Boost, Count: 1, Value: 20), true, at: 0));
         Assert.True(q.Enqueue(Host, new(CreativeAsk.Boost, Count: 0, Value: 20), true, at: 0));
         Assert.Equal([new CreativeRequest(CreativeAsk.Boost, Count: 1, Value: 20)], Drain(q));
+    }
+
+    [Fact]
+    public void ARepeatedEnableStillPrecedesThePowersThatNeedIt()
+    {
+        var q = new CreativeInbox();
+        CreativeRequest enable = new(CreativeAsk.Creative, Count: 1), power = Effect(10, false);
+        Assert.True(q.Enqueue(Host, enable, true, at: 0));
+        Assert.True(q.Enqueue(Host, power, true, at: 1));
+        Assert.True(q.Enqueue(Host, new(CreativeAsk.Creative, Count: 0), true, at: 2));
+        Assert.True(q.Enqueue(Host, enable, true, at: 3));
+        Assert.Equal([enable, power], Drain(q));
+    }
+
+    [Fact]
+    public void RemoteRateAndGlobalCapsStillApplyEvenWithTheHostsQueuePresent()
+    {
+        var q = new CreativeInbox();
+        Assert.True(q.Enqueue(Host, new(CreativeAsk.State), true, at: 0));
+        for (var i = 0; i < 64; i++)
+        {
+            Assert.True(q.Enqueue(Remote, new(CreativeAsk.State), false, at: 0));
+            if (i == 0) Assert.True(q.TryDequeue(out _)); // host
+            Assert.True(q.TryDequeue(out _));
+        }
+        Assert.False(q.Enqueue(Remote, new(CreativeAsk.State), false, at: 999));
+        Assert.True(q.Enqueue(Remote, new(CreativeAsk.State), false, at: 1000));
+        q.Clear();
+        for (uint p = 100; p < 132; p++)
+            for (var i = 0; i < 4; i++) Assert.True(q.Enqueue(new(p), new(CreativeAsk.State), false, at: 0));
+        Assert.False(q.Enqueue(new(132), new(CreativeAsk.State), false, at: 0));
+        Assert.True(q.Enqueue(Host, new(CreativeAsk.State), true, at: 0));
     }
 
     // ---- a hosted world, paused: the presses run when it steps again ----

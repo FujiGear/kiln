@@ -516,6 +516,36 @@ public sealed unsafe class CreativeBoostTests : IDisposable
     }
 
     [Fact]
+    public void ReturningTheSliderToTheLastStateReplacesAPickStillWaitingForTheTick()
+    {
+        var environment = typeof(UnlimitedFlightScenario).GetNestedType("Environment", BindingFlags.NonPublic)!;
+        using var env = (IDisposable)Activator.CreateInstance(environment, [new EntityId(7), uint.MaxValue, ClientState.Hosting])!;
+        Load(A1, true, "; strength=1, maxStrength=50");
+        var q = new CreativeInbox();
+        CreativeBoost.Send = r => q.Enqueue(new(7), r, true, at: _now) ? null : "refused";
+        Assert.Null(CreativeBoost.Set(20));
+        Assert.Null(CreativeBoost.Set(1));
+        _now += CreativeBoost.RetryMs;
+        CreativeBoost.Tick();
+        Assert.True(q.TryDequeue(out var pick));
+        Assert.Equal(CreativeBoost.Request(1, answer: true), pick.Req);
+        Assert.False(q.TryDequeue(out _));
+    }
+
+    [Fact]
+    public void AJoinedClientsMatchingPickKeepsItsExistingSendAndRetryBehavior()
+    {
+        var environment = typeof(UnlimitedFlightScenario).GetNestedType("Environment", BindingFlags.NonPublic)!;
+        using var env = (IDisposable)Activator.CreateInstance(environment, [new EntityId(7), uint.MaxValue, ClientState.Remote])!;
+        Load(A1, true, "; strength=1, maxStrength=50");
+        Assert.Null(CreativeBoost.Set(20));
+        Assert.Null(CreativeBoost.Set(1));
+        Assert.Equal([CreativeBoost.Request(20, answer: true)], _sent);
+        CreativeBoost.OnState(State(true, "; strength=20, maxStrength=50"));
+        Assert.Equal([CreativeBoost.Request(20, answer: true), CreativeBoost.Request(1, answer: false)], _sent);
+    }
+
+    [Fact]
     public void NothingIsAskedWithCreativeModeOff_OrOfAnOlderServer()
     {
         CreativeMap.Book.Pending.GetAwaiter().GetResult();

@@ -289,7 +289,7 @@ internal static partial class CreativeMenu
         var stopped = CreativeNet.HostWorldStopped;
         if (Interlocked.Exchange(ref _refreshRequested, 0) != 0) Refresh(catalog: true);
         if (!stopped && DateTime.UtcNow - _askedState > TimeSpan.FromSeconds(2)) Refresh(catalog: false);
-        if (stopped) KeepPending(Environment.TickCount64);
+        if (CreativeNet.Hosting(out _)) KeepPending(Environment.TickCount64);
         CreativeStateMsg? st;
         lock (Lock) st = _state;
         if (st is not { } s)
@@ -322,12 +322,19 @@ internal static partial class CreativeMenu
         ui.HintBar(_tab == 0 ? pad ? _itemHints : _keyHints : pad ? _pageHints : _keyPageHints);
     }
 
-    // While the world is stopped, what was just pressed (a power's switch, Turn on / off) keeps showing as asked: its time
-    // starts again with every frame, so it shows CreativeText.PendingMs past the resume, when the answer has come.
+    // Only requests actually waiting for the host's world tick stay pending. A slow tick may flicker the pause notice,
+    // and a menu may close for the whole pause: neither may expire a queued press or revive an already answered one.
     private static void KeepPending(long now)
     {
-        foreach (var name in PendingEffects.Keys.ToArray()) PendingEffects[name] = (PendingEffects[name].Want, now);
-        if (_pendingMode is { } m) _pendingMode = (m.Want, now);
+        var waiting = CreativeNet.PendingHost;
+        PendingEffects.Clear();
+        _pendingMode = null;
+        foreach (var req in waiting)
+        {
+            if (req.Kind == CreativeAsk.Effect && CreativeEffects.Find(req.Item) is { } effect)
+                PendingEffects[effect.Name] = (req.Count == 1, now);
+            else if (req.Kind == CreativeAsk.Creative) _pendingMode = (req.Count != 0, now);
+        }
     }
 
     // LB / RB: the page before or after; LT / RT on Items: the category before or after (with the game's tab sound).

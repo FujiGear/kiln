@@ -82,6 +82,12 @@ public sealed class CreativePauseNoticeTests
     [Theory]
     [InlineData("notice")]
     [InlineData("player-changed")]
+    [InlineData("stale-switch")]
+    [InlineData("enable-order")]
+    [InlineData("remote-permission")]
+    [InlineData("slow-tick")]
+    [InlineData("boost-revert")]
+    [InlineData("boost-resync")]
     public void AHostedWorldStoppedByThePauseMenu(string scenario) => CreativePauseTests.InIsolation(typeof(CreativePauseNoticeScenario), scenario);
 }
 
@@ -107,6 +113,89 @@ public static class CreativePauseNoticeScenario
             CreativeNet.MenuOpened(state);
             Assert.Single(k.FindLogs("creative menu opened: creative on"));
             Assert.Single(k.FindLogs("hosting, world stepping"));
+
+            if (scenario == "remote-permission")
+            {
+                var remote = k.Players.Join("UnprivilegedRemote");
+                Assert.True(CreativeTools.HasPermission(host.Entity));
+                Assert.False(CreativeTools.HasPermission(remote.Entity));
+                k.Run(() => CreativeServer.Handle(remote.Entity, CreativeMenu.CreativeModeRequest(true), local: false));
+                Assert.False(k.Run(() => Creative.IsOn(remote.Entity)));
+                Assert.Single(k.FindLogs("asked Creative on: refused: You may not use /creative."));
+                return;
+            }
+            if (scenario == "slow-tick")
+            {
+                // A connected co-op player does not pause the world. Even a save/stall over the heuristic's threshold
+                // must only affect the notice: no request runs on a UI frame, and none is duplicated on the next step.
+                k.Players.Join("Remote");
+                now += 2_000;
+                Assert.True(CreativeNet.HostWorldStopped);
+                Assert.True(CreativeMenu.Send(CreativeMenu.EffectRequest("mining", false)));
+                Assert.True(On("mining"));
+                k.Step();
+                Assert.False(CreativeNet.HostWorldStopped);
+                Assert.False(On("mining"));
+                k.Step(4);
+                Assert.Single(k.FindLogs("asked Effect mining off: ok"));
+                return;
+            }
+            if (scenario == "enable-order")
+            {
+                Assert.True(k.Run(() => Creative.Set(host.Entity, false)).Ok);
+                now += CreativeNet.StoppedMs + 1;
+                Assert.True(CreativeMenu.Send(CreativeMenu.CreativeModeRequest(true)));
+                Assert.True(CreativeMenu.Send(CreativeMenu.EffectRequest("mining", false)));
+                Assert.True(CreativeMenu.Send(CreativeMenu.CreativeModeRequest(false)));
+                Assert.True(CreativeMenu.Send(CreativeMenu.CreativeModeRequest(true)));
+                k.Step();
+                Assert.True(k.Run(() => Creative.IsOn(host.Entity)));
+                Assert.False(On("mining"));
+                Assert.Empty(k.FindLogs("asked Effect mining off: refused"));
+                return;
+            }
+            if (scenario is "boost-revert" or "boost-resync")
+            {
+                CreativeBoost.Clock = () => now;
+                Assert.Null(CreativeBoost.Set(20));
+                if (scenario == "boost-revert") Assert.Null(CreativeBoost.Set(1));
+                now += CreativeBoost.RetryMs + 1;
+                CreativeBoost.Tick(); // quiet resync coalesces with the pick, retaining its answer
+                k.Step(4);
+                var wanted = scenario == "boost-revert" ? 1 : 20;
+                Assert.Equal(wanted, CreativeBoost.Server!.Value.Strength);
+                Assert.Single(k.FindLogs("asked Boost"));
+                Assert.Single(k.FindLogs($"asked Boost x{wanted}: ok"));
+                return;
+            }
+            if (scenario == "stale-switch")
+            {
+                const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+                var switches = (Dictionary<string, (bool Want, long At)>)typeof(CreativeMenu).GetField("PendingEffects", flags)!.GetValue(null)!;
+                // An already applied press left a timestamp in the menu. A later pause must not revive it.
+                switches["mining"] = (false, 0);
+                typeof(CreativeMenu).GetMethod("KeepPending", flags)!.Invoke(null, [now]);
+                bool Shown() => CreativeText.Shown(true, switches.TryGetValue("mining", out var p) ? p : null, now);
+                void Frame() => typeof(CreativeMenu).GetMethod("KeepPending", flags)!.Invoke(null, [now]);
+                Assert.True(Shown());
+                Assert.True(CreativeMenu.Send(CreativeMenu.EffectRequest("mining", false)));
+                now += 20_000; // no intervening menu frames: the waiting press must still show
+                Frame();
+                Assert.False(Shown());
+                Assert.True(CreativeMenu.Send(CreativeMenu.EffectRequest("mining", !Shown())));
+                Frame();
+                Assert.True(Shown()); // pressed twice: a final explicit on, not two inverse operations
+                Assert.True(CreativeMenu.Send(CreativeMenu.CreativeModeRequest(false)));
+                Assert.True(CreativeMenu.Send(CreativeMenu.CreativeModeRequest(true)));
+                k.Step();
+                Frame();
+                Assert.True(On("mining"));
+                Assert.Empty(switches);
+                Assert.Null(typeof(CreativeMenu).GetField("_pendingMode", flags)!.GetValue(null));
+                Assert.Single(k.FindLogs("asked Effect mining on: ok"));
+                Assert.Single(k.FindLogs("asked Creative on: ok"));
+                return;
+            }
 
             // the pause menu stops the world: no step from here
             now += CreativeNet.StoppedMs + 1;

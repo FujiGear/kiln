@@ -239,7 +239,10 @@ internal static class CreativeBoost
         {
             RefreshBook();
             if (!_active || _server is not { } sv || _place is not null && !Book.Ready) return null;
-            if (sv.Strength == Math.Min(_want, sv.Cap))
+            // A host's slider moved away and back before the tick answered still has an older pick in flight. Send the
+            // final pick even when it matches the last state, so it replaces that waiting request instead of applying both.
+            // Joined clients retain their existing send/retry behavior.
+            if (sv.Strength == Math.Min(_want, sv.Cap) && (!answer || double.IsNaN(_sent) || _sent == _want || !CreativeNet.Hosting(out _)))
             {
                 _sent = double.NaN;
                 return null;

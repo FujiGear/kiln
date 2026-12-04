@@ -565,11 +565,15 @@ with no message (the switch flipped back) and no kiln.log line, and those presse
 - The hosting game's own requests are not capped like a remote player's. They wait one per control: a newer request of
   the same control (a power's switch, Turn on / off, the flight mode, the time, the cycle, the boost strength, Take, the
   state or catalogue poll) takes the older one's place at the end, so on resume each control's last press runs, in the
-  order of those last presses (at most 64 waiting). Only the last Take runs (the server takes one at a time); the menu
-  says so when a Take replaces a waiting one.
+  order of those last presses (at most 64 waiting), except that a final Turn on precedes powers, flight, boost and
+  Takes that need Creative enabled. A final Turn off runs after earlier work. Switches send explicit wanted states:
+  pressing one twice restores its original choice, rather than replaying two inverse operations. Only the last Take
+  runs (the server takes one at a time); the menu says so when a Take replaces a waiting one.
 - While the world is stopped (no creative tick for 300 ms, as Kiln.Skills' talent screens tell it) the menu says "The game
   is paused: this applies when you resume." under its head, makes no state polls, and keeps showing what was pressed (a
-  switch, Turn on / off) until the answer can come.
+  switch, Turn on / off) while its request is still queued, not by extending an old display timeout. A save or slow
+  tick longer than 300 ms can show the notice briefly, including in co-op; this only suppresses background polls and
+  never dispatches or duplicates work. Dedicated servers and joined clients do not use this pause notice.
 - A request that does not go is never silent: the menu's reply line says why ("Refused: ..."; the flight key, which
   works with the menu closed, shows a toast), and so does the glider boost slider.
 - The service tick is never run from the UI frame to make up for it: the requests change what the stopped world owns.

@@ -474,6 +474,9 @@ internal static class CreativeNet
     /// asks for then waits in the inbox and runs when the player resumes.</summary>
     internal static bool HostWorldStopped => Hosting(out _) && SinceTick > StoppedMs;
 
+    /// <summary>The hosting player's requests still waiting for a world tick (display only; never runs them on the UI thread).</summary>
+    internal static IReadOnlyList<CreativeRequest> PendingHost => Hosting(out var self) ? Inbox.HostRequests(self) : [];
+
     // ------------------------------------------------------------------------------------------------- kiln.log ------
 
     /// <summary>Where the menu's and the inbox's lines go (tests).</summary>
@@ -808,7 +811,7 @@ internal enum CreativeQueued : byte
 // per control: a newer request of the same control (the same power's switch, creative mode, flight, the time, the
 // cycle, the boost strength, a take, the state or catalogue poll) takes the older one's place at the end, so what the
 // player pressed while the world was stopped runs when it resumes, the last press of each control, in the order of
-// those last presses.
+// those last presses, except that a final enable precedes work that needs Creative on (a final disable stays last).
 internal sealed class CreativeInbox
 {
     internal readonly record struct Entry(EntityId Player, CreativeRequest Req, bool Local, NetPeer? Peer, long At = 0);
@@ -882,7 +885,12 @@ internal sealed class CreativeInbox
             break;
         }
         if (!merged && _host.Count >= MaxHost) return CreativeQueued.Full;
-        _host.Add(new(player, req, true, null, now));
+        // Enabling is a prerequisite, not an independent last-write-wins control. Moving a repeated enable behind a
+        // power/flight/boost/take would refuse that press on resume. A final disable still runs last, after earlier work.
+        var before = req.Kind == CreativeAsk.Creative && req.Count != 0
+            ? _host.FindIndex(e => e.Player == player && e.Req.Kind is CreativeAsk.Effect or CreativeAsk.Flight or CreativeAsk.Boost or CreativeAsk.Give or CreativeAsk.Backpack)
+            : -1;
+        _host.Insert(before < 0 ? _host.Count : before, new(player, req, true, null, now));
         return merged ? CreativeQueued.Merged : CreativeQueued.Queued;
     }
 
@@ -890,6 +898,11 @@ internal sealed class CreativeInbox
     /// switch the same power.</summary>
     internal static bool SameControl(CreativeRequest a, CreativeRequest b) =>
         a.Kind == b.Kind && (a.Kind != CreativeAsk.Effect || a.Item == b.Item);
+
+    internal IReadOnlyList<CreativeRequest> HostRequests(EntityId player)
+    {
+        lock (_queue) return _host.Where(e => e.Player == player).Select(e => e.Req).ToArray();
+    }
 
     public bool TryDequeue(out Entry entry)
     {
