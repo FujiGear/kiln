@@ -7,6 +7,11 @@
 //! - **Transfers**: an upload or download that breaks off is resumed where it stopped after a reconnect, at most
 //!   [`ATTEMPTS`] tries with growing pauses; a failed login is not tried again (a host may lock the account). The size
 //!   is checked after every transfer. One connection at a time, and an optional bandwidth cap.
+//! - **Hosts that limit connections** (G-Portal, 32.18: one passive port, data connections that time out after a few
+//!   hundred quick files): a transfer that fails for the network is tried up to [`PATIENT_ATTEMPTS`] times with longer
+//!   pauses (so is any operation once the host limited the session), and the FTP client leaves a gap between data
+//!   connections from the first one that failed ([`Transport::pace`]), doubled at each further failure up to
+//!   [`PACE_MAX`]. The caller keeps the gap for the server's next connection ([`super::quirks`]).
 
 use super::path::RPath;
 use crate::{Error, ErrorCode, Result};
@@ -67,10 +72,26 @@ pub trait Transport: Send {
     fn remove_dir(&mut self, p: &RPath) -> Result<()>;
     /// A new connection after a failure (the same login).
     fn reconnect(&mut self) -> Result<()>;
+    /// The gap kept between data connections (FTP: zero until the host let one fail). Kept across [`Self::reconnect`].
+    fn pace(&self) -> Duration {
+        Duration::ZERO
+    }
+    /// Starts with this gap (the server's last session's, see [`super::quirks`]).
+    fn set_pace(&mut self, _pace: Duration) {}
+}
+
+/// The gap after a data connection failed when the gap was `pace`: [`PACE_MIN`], then doubled, at most [`PACE_MAX`].
+pub fn slower(pace: Duration) -> Duration {
+    (pace * 2).clamp(PACE_MIN, PACE_MAX)
 }
 
 /// How many times an operation is tried when the connection fails.
 pub const ATTEMPTS: u32 = 3;
+/// How many times a transfer is tried when the connection fails (and any operation once the host limited the session).
+pub const PATIENT_ATTEMPTS: u32 = 6;
+/// The gap between data connections after the first one that failed, doubled at each further failure up to [`PACE_MAX`].
+pub const PACE_MIN: Duration = Duration::from_millis(500);
+pub const PACE_MAX: Duration = Duration::from_secs(4);
 
 /// The game folder's own file Kiln's install writes (Kiln's loader, next to enshrouded_server.exe).
 pub const PROXY: &str = "dinput8.dll";
@@ -120,6 +141,13 @@ pub struct Meter {
     pub cancel: Arc<AtomicBool>,
 }
 
+/// Which retry rules an operation gets: a transfer (a data connection on FTP) is patient.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Ctrl,
+    Data,
+}
+
 /// A file access with the rules above.
 pub struct Session {
     t: Box<dyn Transport>,
@@ -127,6 +155,8 @@ pub struct Session {
     /// Bytes per second (None: no cap).
     limit: Option<u64>,
     pauses: Vec<Duration>,
+    /// The pauses of a patient retry ([`PATIENT_ATTEMPTS`]).
+    patient: Vec<Duration>,
     pub meter: Meter,
     made: std::collections::BTreeSet<String>,
 }
@@ -138,6 +168,7 @@ impl Session {
             proxy: false,
             limit: (limit_kib > 0).then(|| limit_kib as u64 * 1024),
             pauses: vec![Duration::from_secs(1), Duration::from_secs(3), Duration::from_secs(8)],
+            patient: [2, 5, 10, 20, 40].map(Duration::from_secs).to_vec(),
             meter: Meter::default(),
             made: Default::default(),
         }
@@ -146,7 +177,28 @@ impl Session {
     /// Tests: no pauses between tries.
     pub fn without_pauses(mut self) -> Session {
         self.pauses = vec![Duration::ZERO];
+        self.patient = vec![Duration::ZERO];
         self
+    }
+
+    /// Tests against a local server: these pauses between tries, short and patient.
+    #[doc(hidden)]
+    pub fn with_pauses(mut self, short: Vec<Duration>, patient: Vec<Duration>) -> Session {
+        assert!(!short.is_empty() && !patient.is_empty());
+        self.pauses = short;
+        self.patient = patient;
+        self
+    }
+
+    /// The gap the connection keeps between data connections: zero until the host let one fail in this session (or
+    /// in the last one, see [`super::quirks`]).
+    pub fn pace(&self) -> Duration {
+        self.t.pace()
+    }
+
+    /// Starts with the gap the server's last session ended with.
+    pub fn set_pace(&mut self, pace: Duration) {
+        self.t.set_pace(pace.min(PACE_MAX));
     }
 
     /// The Kiln install may write the game folder's dinput8.dll while this is on.
@@ -171,15 +223,30 @@ impl Session {
     }
 
     /// Runs `f`, reconnecting and trying again after a connection failure.
-    fn retry<R>(&mut self, mut f: impl FnMut(&mut dyn Transport, u32) -> Result<R>) -> Result<R> {
+    fn retry<R>(&mut self, f: impl FnMut(&mut dyn Transport, u32) -> Result<R>) -> Result<R> {
+        self.retry_op(Op::Ctrl, f)
+    }
+
+    /// A transfer: patient.
+    fn retry_data<R>(&mut self, f: impl FnMut(&mut dyn Transport, u32) -> Result<R>) -> Result<R> {
+        self.retry_op(Op::Data, f)
+    }
+
+    fn retry_op<R>(&mut self, op: Op, mut f: impl FnMut(&mut dyn Transport, u32) -> Result<R>) -> Result<R> {
         let mut attempt = 0;
         loop {
             self.check_cancel()?;
             match f(self.t.as_mut(), attempt) {
                 Ok(r) => return Ok(r),
-                Err(e) if retryable(&e) && attempt + 1 < ATTEMPTS => {
-                    let pause = self.pauses[(attempt as usize).min(self.pauses.len() - 1)];
-                    std::thread::sleep(pause);
+                Err(e) if retryable(&e) && attempt + 1 < self.attempts(op) => {
+                    let pauses = if self.attempts(op) == PATIENT_ATTEMPTS { &self.patient } else { &self.pauses };
+                    let pause = pauses[(attempt as usize).min(pauses.len() - 1)];
+                    // in steps, so the player's cancel ends a long pause too
+                    let until = Instant::now() + pause;
+                    while Instant::now() < until {
+                        self.check_cancel()?;
+                        std::thread::sleep((until - Instant::now()).min(Duration::from_millis(250)));
+                    }
                     attempt += 1;
                     // a reconnect that fails for the network counts as this try; any other failure (login) ends here
                     match self.t.reconnect() {
@@ -193,8 +260,13 @@ impl Session {
         }
     }
 
+    /// Transfers are patient; so is everything else once the host limited this session.
+    fn attempts(&self, op: Op) -> u32 {
+        if op == Op::Data || !self.t.pace().is_zero() { PATIENT_ATTEMPTS } else { ATTEMPTS }
+    }
+
     pub fn list(&mut self, dir: &RPath) -> Result<Option<Vec<Entry>>> {
-        self.retry(|t, _| t.list(dir))
+        self.retry_data(|t, _| t.list(dir))
     }
 
     pub fn stat(&mut self, p: &RPath) -> Result<Option<Entry>> {
@@ -211,7 +283,7 @@ impl Session {
             return Err(Error::new(ErrorCode::Refused, format!("{p} on the server is larger than {max} bytes")));
         }
         let mut buf = Vec::new();
-        self.retry(|t, _| {
+        self.retry_data(|t, _| {
             buf.clear();
             t.get(p, 0, &mut buf)
         })?;
@@ -227,7 +299,7 @@ impl Session {
         let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).open(&part).map_err(crate::util::io_at(&part, "writing"))?;
         let limit = self.limit;
         let meter = self.meter.clone();
-        let got = self.retry(|t, attempt| {
+        let got = self.retry_data(|t, attempt| {
             let have = if attempt == 0 { 0 } else { f.seek(SeekFrom::End(0))? };
             let mut w = Throttled { inner: &mut f, limit, start: Instant::now(), moved: 0, meter: &meter };
             let n = t.get(p, have, &mut w)?;
@@ -263,12 +335,25 @@ impl Session {
         let mut f = std::fs::File::open(from).map_err(crate::util::io_at(from, "reading"))?;
         let limit = self.limit;
         let meter = self.meter.clone();
-        self.retry(|t, attempt| {
+        self.retry_data(|t, attempt| {
             // after a broken transfer, go on from what the server has (when it is not more than this file)
             let have = if attempt == 0 { 0 } else { t.stat(p)?.filter(|e| e.kind == Kind::File && e.size <= size).map(|e| e.size).unwrap_or(0) };
             f.seek(SeekFrom::Start(have))?;
-            let mut r = Throttled { inner: &mut f, limit, start: Instant::now(), moved: 0, meter: &meter };
-            t.put(p, have, &mut r)?;
+            let r = t.put(p, have, &mut Throttled { inner: &mut f, limit, start: Instant::now(), moved: 0, meter: &meter });
+            match r {
+                // a host that refuses to go on with a file (REST, APPE, or writing over one: no such right): the
+                // launcher's own staged copy is deleted and sent again whole
+                Err(e) if have > 0 && e.code == ErrorCode::Permission => {
+                    if may_delete(p) {
+                        let _ = t.remove_file(p);
+                    }
+                    f.seek(SeekFrom::Start(0))?;
+                    t.put(p, 0, &mut Throttled { inner: &mut f, limit, start: Instant::now(), moved: 0, meter: &meter })?;
+                }
+                r => {
+                    r?;
+                }
+            }
             Ok(())
         })?;
         match self.stat(p)? {
@@ -283,7 +368,7 @@ impl Session {
         if !may_write(p, self.proxy) {
             return Err(refused("writing", p));
         }
-        self.retry(|t, _| t.put(p, 0, &mut std::io::empty()).map(|_| ()))
+        self.retry_data(|t, _| t.put(p, 0, &mut std::io::empty()).map(|_| ()))
     }
 
     /// The folder and the ones above it, inside kiln/ and mods/ (a link on the way is refused).

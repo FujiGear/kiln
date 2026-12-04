@@ -2718,6 +2718,7 @@
         "noKeyring": "Ce système n'a pas de trousseau : le launcher le garde jusqu'à sa fermeture."
       },
       "failed": "Serveur injoignable",
+      "writeFailed": "La modification n'a pas été écrite",
       "refresh": "Relire",
       "edit": "Connexion",
       "hostTitle": "Ton hébergeur fait tourner ce serveur",

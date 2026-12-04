@@ -2718,6 +2718,7 @@
         "noKeyring": "Este sistema não tem chaveiro: o launcher guarda até fechar."
       },
       "failed": "Não foi possível alcançar o servidor",
+      "writeFailed": "A alteração não foi gravada",
       "refresh": "Ler de novo",
       "edit": "Conexão",
       "hostTitle": "A sua hospedagem roda este servidor",

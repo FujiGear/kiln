@@ -31,6 +31,7 @@ pub mod secret;
 pub mod mirror;
 pub mod plan;
 pub mod push;
+pub mod quirks;
 pub mod ops;
 pub mod kiln;
 #[cfg(test)]

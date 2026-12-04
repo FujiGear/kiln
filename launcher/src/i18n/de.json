@@ -2718,6 +2718,7 @@
         "noKeyring": "Dieses System hat keinen Schlüsselbund: Der Launcher behält es, bis er schließt."
       },
       "failed": "Der Server ist nicht erreichbar",
+      "writeFailed": "Die Änderung wurde nicht geschrieben",
       "refresh": "Neu lesen",
       "edit": "Verbindung",
       "hostTitle": "Dein Hoster betreibt diesen Server",
