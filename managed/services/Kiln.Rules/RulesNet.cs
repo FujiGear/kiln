@@ -251,7 +251,7 @@ internal static unsafe class RulesNet
         m.SkillCost is >= 0f and <= 1f ? m.SkillCost : 1f, Math.Max(0, m.SkillDiscount),
         PlayerRules.CleanViewDistance(m.PlayerCompassDistance), PlayerRules.CleanViewDistance(m.PlayerNameplateDistance),
         PlayerRules.CleanViewDistance(m.PlayerNearDistance), PlayerRules.CleanFallSpeed(m.FallSpeed),
-        m.ActiveAltarPlacement & PlayerRules.KnownActiveAltarPlacementRules, m.Landing);
+        m.ActiveAltarPlacement & PlayerRules.KnownActiveAltarPlacementRules, Landing: m.Landing);  // by name: the tool radii (server only, never sent) come before it
 
     public static bool Open => _channel is not null;
 
