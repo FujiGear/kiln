@@ -1613,7 +1613,7 @@
         "managed/services/Kiln.Rules/ProtectedTrips.cs:232-233",
         "managed/services/Kiln.Rules/ProtectedTrips.cs:287-312",
         "managed/services/Kiln.Rules/ProtectedTrips.cs:406-440",
-        "managed/services/Kiln.Rules/RulesCapabilities.cs:51-74"
+        "managed/services/Kiln.Rules/RulesCapabilities.cs:70-93"
       ],
       "note": "since 0.2.0-dev.32.17. The game writes are the input rows' (rules.no_glider, rules.fall_speed, combat.falls, world.teleport); this row only decides when they start and end. Off, with each missing input named, while any input is off; a joined client without kiln:rules v4's landing report fails a trip closed (Refused with the reason), never a blind wait."
     },
@@ -1846,7 +1846,7 @@
       "evidence": [
         "managed/services/Kiln.Rules/RulesSkillCost.cs:15",
         "managed/services/Kiln.Rules/RulesSkillCost.cs:99-115",
-        "managed/services/Kiln.Rules/RulesCapabilities.cs:44-71"
+        "managed/services/Kiln.Rules/RulesCapabilities.cs:138-165"
       ],
       "note": "The game write itself is kiln.skills' (its row and skills.shadow carry the hook detail)."
     },
@@ -1879,7 +1879,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Rules/RulesSkillCost.cs:16",
-        "managed/services/Kiln.Rules/RulesCapabilities.cs:44-71"
+        "managed/services/Kiln.Rules/RulesCapabilities.cs:138-165"
       ],
       "note": "On when kiln.skills' shadow level is 2 (a game client with the skill screen hook); the game-side hooks are kiln.skills'."
     },
@@ -2063,7 +2063,8 @@
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Rules/RulesCapabilities.cs:29-35",
+        "managed/services/Kiln.Rules/RulesCapabilities.cs:43-66",
+        "managed/services/Kiln.Rules/RulesCapabilities.cs:128-129",
         "native/services/rules/view_ranges.cpp:47-77"
       ],
       "note": "Available when the compass or the nameplate hook is in (client only: view_ranges.cpp rejects a dedicated server); reported on both sides, unavailable on the server with reason WrongSide (since 0.2.0-dev.32.18)."
