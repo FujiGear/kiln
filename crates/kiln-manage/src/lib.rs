@@ -126,6 +126,7 @@ pub mod profile;
 pub mod notices;
 pub mod quick;
 pub mod kept;
+pub mod replaced;
 pub mod settings_files;
 pub mod mod_settings;
 pub mod config_orphans;

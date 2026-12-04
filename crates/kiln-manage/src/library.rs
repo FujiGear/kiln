@@ -2829,17 +2829,69 @@ pub fn users(dirs: &DataDirs, r: &LibraryRef) -> Vec<String> {
 /// Every version of the library that no live or saved pre-beta profile and no known game's profile file lists: what "Clean up" may remove.
 /// An earlier version kept for a roll back ([`crate::kept`]) is not: it is removed on its own (the Library's kept list).
 pub fn unused(dirs: &DataDirs) -> Result<Vec<LibraryRef>> {
-    let usage = Usage::read(dirs);
+    let rule = Unused::read(dirs);
     let mut out = Vec::new();
     for e in list(dirs, None)? {
-        for v in e.versions.into_iter().filter(|v| v.kept.is_none()) {
+        for v in e.versions {
             let r = LibraryRef { kind: e.kind, id: e.id.clone(), version: v.version, hash: v.hash };
-            if usage.users(dirs, &r).is_empty() {
+            if rule.unused(dirs, &r) {
                 out.push(r);
             }
         }
     }
     Ok(out)
+}
+
+/// Clean up's rule ([`unused`]), read once for any number of versions: a version no roll back keeps ([`crate::kept`])
+/// and nothing lists ([`users`]). The one rule both Clean up and "Remove replaced versions" ([`remove_unused_of`]) go by.
+struct Unused {
+    usage: Usage,
+    kept: std::collections::HashMap<String, crate::kept::KeptInfo>,
+}
+
+impl Unused {
+    fn read(dirs: &DataDirs) -> Unused {
+        Unused { usage: Usage::read(dirs), kept: crate::kept::info(dirs) }
+    }
+
+    fn unused(&self, dirs: &DataDirs, r: &LibraryRef) -> bool {
+        !self.kept.contains_key(&crate::kept::info_key(r.kind, &r.id, &r.hash)) && self.usage.users(dirs, r).is_empty()
+    }
+}
+
+/// (0.2.0-dev.32.17) Removes those of `refs` Clean up would remove now ([`unused`]'s rule: [`Unused`]), as Clean up removes
+/// them ([`remove_many`]: one look at the running processes, the profiles and the games' profile files; never while a
+/// game, or a server that may read the version, runs): what "Remove replaced versions" does after an update
+/// ([`crate::replaced`]). A version something lists, one kept for a roll back and one no longer in the Library are left
+/// out (not in the report). Never fails: each version not removed is in `failed` with the reason.
+pub(crate) fn remove_unused_of(
+    dirs: &DataDirs,
+    refs: &[LibraryRef],
+    find: &mut dyn FnMut(&Path, &str) -> Result<Option<crate::proc::ProcessInfo>>,
+) -> RemoveReport {
+    let rule = Unused::read(dirs);
+    let refs: Vec<&LibraryRef> = refs.iter().filter(|r| checked_entry(dirs, r).is_ok_and(|f| f.is_dir()) && rule.unused(dirs, r)).collect();
+    let mut report = RemoveReport::default();
+    if refs.is_empty() {
+        return report;
+    }
+    let guard = match Guard::read(dirs, find) {
+        Ok(g) => g,
+        Err(error) => {
+            report.failed = refs.into_iter().map(|r| RemoveFailure { entry: r.clone(), error: error.clone() }).collect();
+            return report;
+        }
+    };
+    for r in refs {
+        let done = guard.refuse_while_running(dirs, r)
+            .and_then(|()| Guard::folder(dirs, r))
+            .and_then(|folder| guard.remove_checked(dirs, r, &folder, &Force::No));
+        match done {
+            Ok(_) => report.removed.push(r.clone()),
+            Err(error) => report.failed.push(RemoveFailure { entry: r.clone(), error }),
+        }
+    }
+    report
 }
 
 /// A folder whose game or server process may be reading the library: the installs the launcher knows (clients and
