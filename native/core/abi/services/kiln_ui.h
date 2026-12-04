@@ -19,7 +19,8 @@
  * widgets, for frame callbacks, then popups (0.2.0-dev.31.9): the game's popup panels, then window_state (0.2.0-dev.31.16,
  * issue 149): a window's place and whether the player drags or resizes it, for window docking, then claim_back
  * (0.2.0-dev.32.2): the Kiln shell handles Escape and a controller's B itself (its Back stack), then chat_lines (GitHub
- * issue 44 phase 2, internal to Kiln.Ui, refused from native plugins): rich lines in the game's chat.
+ * issue 44 phase 2, internal to Kiln.Ui, refused from native plugins): rich lines in the game's chat, then draw_scope_begin
+ * and draw_scope_end (0.2.0-dev.32.17): whose drawing follows, so Dear ImGui's errors name that mod, and what it left open.
  *
  * How (docs/re/client-render.md):
  *  - The game loads vulkan-1.dll at run time and presents with vkQueuePresentKHR on queue family 0 (no static Vulkan
@@ -1559,6 +1560,25 @@ typedef struct KilnUiApi {
      * sizeof(void*) and the pointer): Kiln.Ui's rich chat lines (KilnUiChatLines). Native plugins are refused
      * (KILN_ERR_UNAVAILABLE). INVALID_ARGUMENT: NULL, size too small, an unknown operation or a bad body. */
     KilnResult(KILN_CALL* chat_lines)(KilnUiChatLines* io);
+    /* Additive size-guarded tail (0.2.0-dev.32.17; check header.size >= offsetof(KilnUiApi, draw_scope_end) +
+     * sizeof(void*) and both pointers): a draw scope. A mistake in drawing (a Begin with no End, a SetCursorPos with no
+     * item after it, a colour pushed and never popped) or a failed check inside Dear ImGui is one kiln.log warning the
+     * first time for its place in the code and owner ("ui: Dear ImGui error in mod:<id>'s drawing (window ...)"), never a
+     * box over the game: the owner named is the innermost draw scope's. kiln.ui begins one around each frame callback
+     * with its subscriber's owner, and Kiln.Ui one around each of a mod's callbacks with the mod's owner; a native host
+     * that runs other mods' drawing in its frame callback begins one around each of theirs.
+     *  - draw_scope_begin(owner): the drawing that follows is `owner`'s; returns the scope's token, 0 outside a frame
+     *    callback.
+     *  - draw_scope_end(token): ends that scope and the scopes begun inside it and not ended, innermost first; each ends
+     *    what its drawing left open (the windows, child windows, tables, tab bars, trees, groups, IDs, disabled blocks,
+     *    colour, spacing and font-size pushes it began; fonts and looks stay the caller's) and logs each one once. Token 0,
+     *    of an ended scope or of another frame: nothing. A scope not ended is dropped at the frame's end.
+     * Inside a scope, end (and end_child) does nothing for a window begun outside it (logged once), so a mod's End too
+     * many cannot end Kiln's window. Frame callbacks only; any caller. The mod authors' setting kiln.json "ui":
+     * {"imguiErrors": "show"} (or KILN_IMGUI_ERRORS=show) also shows Dear ImGui's own error tooltip, "break" breaks into
+     * an attached debugger at each new one (docs/kiln/ui.md "Dear ImGui errors"). */
+    uint64_t(KILN_CALL* draw_scope_begin)(KilnOwner owner);
+    void(KILN_CALL* draw_scope_end)(uint64_t scope);
 } KilnUiApi;
 
 /* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name

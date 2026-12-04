@@ -21,18 +21,38 @@ inline int& font_depth() {  // v4 push_font (draw_slots_v4.inl)
     return depth;
 }
 
+// The slots' pushes still open on this thread (font sizes, fonts, colours, spacings): a draw scope's begin
+// (imgui_errors.h, ui.cpp) keeps them, its end pops what the drawing inside it left open.
+struct PushDepths {
+    int font_size = 0, font = 0, color = 0, var = 0;
+};
+inline PushDepths push_depths() { return {font_size_depth(), font_depth(), color_depth(), var_depth()}; }
+// Pops the pushes made since `to` was taken (none when fewer are open now). ImGui's stacks are never popped below `floor`
+// (their sizes at a draw scope's begin; nullptr: at the frame's begin): what ImGui's own recovery popped already (a
+// window's End pops what was pushed inside it) is only counted off.
+inline void unwind_pushes_to(const PushDepths& to, const ImGuiErrorRecoveryState* floor = nullptr) {
+    const ImGuiContext& g = *GImGui;
+    const ImGuiErrorRecoveryState& f = floor ? *floor : g.StackSizesInNewFrame;
+    for (int* depth : {&font_size_depth(), &font_depth()}) {
+        const int keep = depth == &font_size_depth() ? to.font_size : to.font;
+        while (*depth > keep && *depth > 0) {
+            if (g.FontStack.Size > f.SizeOfFontStack) ImGui::PopFont();
+            --*depth;
+        }
+    }
+    if (const int n = color_depth() - std::max(to.color, 0); n > 0) {
+        if (const int k = std::min(n, g.ColorStack.Size - f.SizeOfColorStack); k > 0) ImGui::PopStyleColor(k);
+        color_depth() -= n;
+    }
+    if (const int n = var_depth() - std::max(to.var, 0); n > 0) {
+        if (const int k = std::min(n, g.StyleVarStack.Size - f.SizeOfStyleVarStack); k > 0) ImGui::PopStyleVar(k);
+        var_depth() -= n;
+    }
+}
+
 // End of frame (ui.cpp, the preview): pushes a callback left open.
 inline void v3_frame_end() {
-    while (font_size_depth() > 0) {
-        ImGui::PopFont();
-        --font_size_depth();
-    }
-    while (font_depth() > 0) {
-        ImGui::PopFont();
-        --font_depth();
-    }
-    if (color_depth() > 0) ImGui::PopStyleColor(color_depth());
-    if (var_depth() > 0) ImGui::PopStyleVar(var_depth());
+    unwind_pushes_to(PushDepths{});
     color_depth() = var_depth() = 0;
 }
 

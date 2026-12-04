@@ -15,6 +15,7 @@
 #include <mutex>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include <unordered_map>
 
@@ -36,6 +37,9 @@
 #include "overlay_guard_runtime.h"
 #include "ini_file.h"
 #include "draw_slots.h"
+#include "imgui_errors.h"
+#include "imgui_errors_setting.h"
+#include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal): the id of the owner whose drawing erred
 #include "ui_text.h"
 #include "theme.h"
 #include "window_skin.h"
@@ -120,15 +124,52 @@ bool guarded_frame(KilnUiFrameFn fn, const KilnUiFrame* f, void* user) {
         return false;
     }
 }
-// What a frame callback left open (kiln.ui.widgets' panels and lists, child windows; widgets.h), ended after it, under the
-// same guard: after a faulted callback ImGui's state is whatever the fault left.
-bool guarded_unwind(const WidgetsMark* m) {
+// What a frame callback left open, ended after it under the same guard (after a faulted callback ImGui's state is whatever
+// the fault left): its draw scope's end (imgui_errors.h: the slots' pushes, kiln.ui.widgets' panels, lists and child
+// windows, then what ImGui's recovery ends), or without a scope kiln.ui.widgets' part only (widgets.h). A fault inside
+// drops the scope.
+bool guarded_end(uint64_t scope, const WidgetsMark* m) {
     __try {
-        widgets_unwind(*m);
+        if (scope) imerr::scope_end(scope);
+        else if (m) widgets_unwind(*m);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        imerr::scope_drop(scope);
         return false;
     }
+}
+
+// ---- Dear ImGui errors (imgui_errors.h, 0.2.0-dev.32.17): logged once per site and owner, never a box ----
+// kiln.json "ui": {"imguiErrors"} or KILN_IMGUI_ERRORS, read at start (kiln_plugin_main)
+imerr::Mode g_imgui_errors = imerr::Mode::Log;
+void imgui_error_line(const char* line) { logf(KILN_LOG_WARN, "%s", line); }
+// "mod:<id>" for a Kiln mod's owner, a native plugin's own id (kiln.internal.owners v2)
+bool imgui_error_owner(uint64_t owner, char* buf, size_t cap) {
+    static const auto* T = static_cast<const KilnOwnersInternalApi*>(
+        g_api->service(KilnStr{KILN_OWNERS_INTERNAL_SERVICE, sizeof(KILN_OWNERS_INTERNAL_SERVICE) - 1}, 2));
+    if (!owner || !T || T->header.size < offsetof(KilnOwnersInternalApi, owner_id) + sizeof(void*) || !T->owner_id) return false;
+    const KilnResult rc = T->owner_id(owner, buf, cap, nullptr);
+    return rc == KILN_OK || rc == KILN_ERR_BUFFER_TOO_SMALL;  // too long: cut, still the id's start
+}
+void imgui_error_break() {
+    if (IsDebuggerPresent()) __debugbreak();  // never without a debugger: a breakpoint nobody catches ends the game
+}
+// A draw scope's kiln.ui part: the slots' pushes and kiln.ui.widgets' mark at its begin, unwound at its end before
+// ImGui's recovery (pushes first: the innermost, then the panels, lists and child windows around them).
+struct ScopeExtra {
+    kui_draw::PushDepths pushes;
+    WidgetsMark mark;
+};
+static_assert(sizeof(ScopeExtra) <= sizeof(imerr::Extra) && std::is_trivially_copyable_v<ScopeExtra>, "imgui_errors.h Extra");
+void scope_save(uint64_t* extra) {
+    const ScopeExtra e{kui_draw::push_depths(), widgets_mark()};
+    std::memcpy(extra, static_cast<const void*>(&e), sizeof e);
+}
+void scope_unwind(const uint64_t* extra, const ImGuiErrorRecoveryState& at_begin) {
+    ScopeExtra e;
+    std::memcpy(static_cast<void*>(&e), extra, sizeof e);
+    kui_draw::unwind_pushes_to(e.pushes, &at_begin);
+    widgets_unwind(e.mark);
 }
 
 void apply_style(float scale) {
@@ -253,8 +294,12 @@ bool in_frame() { return t_in_frame; }
 
 bool imgui_create(HWND hwnd, float dpi) {
     if (g_imgui) return true;
+    // a failed check inside ImGui: one kiln.log line, never a box (imgui_errors.h); before ImGui's first check
+    imerr::install(g_imgui_errors, imerr::Sinks{&imgui_error_line, &imgui_error_owner, &imgui_error_break},
+                   imerr::ScopeHooks{&scope_save, &scope_unwind});
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
+    imerr::configure(*ImGui::GetCurrentContext());
     ImGuiIO& io = ImGui::GetIO();
     // imgui.ini from memory (g_ini read it on its thread since the plugin started); saved through g_ini (build_frame)
     io.IniFilename = nullptr;
@@ -348,9 +393,11 @@ bool build_frame(float width, float height, float dpi) {
         CallbackLifetime::Invocation invocation(s.get());
         auto* outer = t_callback;
         t_callback = s.get();
+        // the drawing is the subscriber's (Dear ImGui's errors name it) and what it left open is ended after it
         const WidgetsMark mark = widgets_mark();
+        const uint64_t scope = imerr::scope_begin(s->owner);
         const bool ran = guarded_frame(s->fn, &f, s->user);
-        const bool ok = guarded_unwind(&mark) && ran;  // unwound after a fault too
+        const bool ok = guarded_end(scope, &mark) && ran;  // ended after a fault too
         t_callback = outer;
         if (!ok) {
             s->active.store(false, std::memory_order_release);
@@ -363,6 +410,7 @@ bool build_frame(float width, float height, float dpi) {
     if (f.menu_open && subs.empty()) fallback_menu();
     kui_draw::v3_frame_end();  // font sizes, colours and spacings a callback left pushed
     style_frame_end();
+    imerr::scopes_clear();  // a scope begun and never ended (draw_scope_begin with no draw_scope_end)
     t_in_frame = false;
     ImGui::Render();
     g_text_input = io.WantTextInput;
@@ -685,8 +733,16 @@ bool KILN_CALL t_window_begin(KilnStr title, bool* open, uint32_t flags) {
     return shown;
 }
 void KILN_CALL t_window_end() {
-    if (in_frame()) widgets_window_ending();
+    if (!in_frame()) return;
+    if (!imerr::end_allowed(false)) return;  // a window begun outside this drawing: refused, logged once (imgui_errors.h)
+    widgets_window_ending();
     t_end();
+}
+// Whose drawing follows, and what it left open ended at its end (0.2.0-dev.32.17, imgui_errors.h): Kiln.Ui around each
+// mod's callback, a native host around each of its mods'. Frame callbacks only (0 / nothing elsewhere).
+uint64_t KILN_CALL t_draw_scope_begin(KilnOwner owner) { return in_frame() ? imerr::scope_begin(owner) : 0; }
+void KILN_CALL t_draw_scope_end(uint64_t scope) {
+    if (in_frame() && scope) guarded_end(scope, nullptr);  // under the fault guard: a managed caller cannot catch a fault
 }
 // The Kiln shell's Back stack (0.2.0-dev.32.2, back_key.h): Kiln.Ui's call only, renewed each frame.
 KilnResult KILN_CALL t_claim_back() {
@@ -773,10 +829,13 @@ static_assert(offsetof(KilnUiApi, popups) == 1080 && sizeof(KilnUiPopups) == 88 
               "kiln.ui appends popups after drop_target (0.2.0-dev.31.9, issue 117; UiNative.TablePopups)");
 static_assert(offsetof(KilnUiApi, claim_back) == 1096,
               "kiln.ui appends claim_back after window_state (0.2.0-dev.32.2; UiNative.TableBack)");
-static_assert(offsetof(KilnUiApi, chat_lines) == 1104 && sizeof(KilnUiApi) == 1112 && sizeof(KilnUiChatLines) == 40 &&
+static_assert(offsetof(KilnUiApi, chat_lines) == 1104 && sizeof(KilnUiChatLines) == 40 &&
                   offsetof(KilnUiChatLines, data_len) == 20 && offsetof(KilnUiChatLines, data) == 24 &&
                   offsetof(KilnUiChatLines, reason) == 32,
               "kiln.ui appends chat_lines after claim_back (issue #44 phase 2, internal; UiNative.TableChatLines)");
+static_assert(offsetof(KilnUiApi, draw_scope_begin) == 1112 && offsetof(KilnUiApi, draw_scope_end) == 1120 &&
+                  sizeof(KilnUiApi) == 1128,
+              "kiln.ui appends draw_scope_begin and draw_scope_end after chat_lines (0.2.0-dev.32.17; UiNativeDrawScope.Table)");
 static_assert(offsetof(KilnUiApi, window_state) == 1088 && sizeof(KilnUiWindowState) == 24 &&
                   offsetof(KilnUiWindowState, x) == 8 && offsetof(KilnUiWindowState, height) == 20,
               "kiln.ui appends window_state after popups (issue 149; UiNative.TableWindowState)");
@@ -861,6 +920,7 @@ const KilnUiApi kTable = {
     &t_window_state,  // a window's place, dragged or resized by the player: window docking (issue 149)
     &t_claim_back,  // the Kiln shell handles Escape and B itself (0.2.0-dev.32.2)
     &t_chat_lines,  // issue #44 phase 2 internal rich chat lines
+    &t_draw_scope_begin, &t_draw_scope_end,  // Dear ImGui errors name the mod and end what it left open (0.2.0-dev.32.17)
 };
 
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.
@@ -879,6 +939,24 @@ std::string api_path(int kind) {
     size_t n = 0;
     if (g_api->path(kind, b, sizeof b, &n) != KILN_OK) return {};
     return std::string(b, n);
+}
+
+// The mod authors' setting for Dear ImGui errors, once at start (imgui_errors_setting.h): KILN_IMGUI_ERRORS, else kiln.json
+// "ui": {"imguiErrors"}, else "log".
+imerr::Mode read_imgui_errors() {
+    char env[16]{};
+    const DWORD n = GetEnvironmentVariableA("KILN_IMGUI_ERRORS", env, sizeof env);
+    std::string text;
+    try {
+        const std::string dir = api_path(KILN_PATH_KILN);
+        if (!dir.empty()) {
+            std::ifstream in(std::filesystem::path(std::u8string(dir.begin(), dir.end())) / "kiln.json", std::ios::binary);
+            if (in) text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+    } catch (...) {
+        text.clear();
+    }
+    return imgui_errors_setting(text, n > 0 && n < sizeof env ? env : nullptr);
 }
 
 }  // namespace
@@ -914,6 +992,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         logf(KILN_LOG_INFO, "ui: disabled by KILN_UI_DISABLE=1");
         return KILN_ERR_UNAVAILABLE;
     }
+    g_imgui_errors = read_imgui_errors();
+    if (g_imgui_errors != imerr::Mode::Log)
+        logf(KILN_LOG_INFO, "ui: Dear ImGui errors \"%s\" (kiln.json ui.imguiErrors or KILN_IMGUI_ERRORS): each is logged once and "
+             "shown in the game%s", imerr::mode_name(g_imgui_errors),
+             g_imgui_errors == imerr::Mode::Break ? "; with a debugger attached, Kiln breaks at each new one" : "");
     overlay_guard_start();
     {
         // Kiln's own graphics tools: kiln.json "graphics" and what they step aside for (graphics.cpp)

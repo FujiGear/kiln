@@ -1267,6 +1267,7 @@ internal static unsafe class UiNative
         ImageExOverride = null;
         WindowStateOverride = null;
         ClaimBackOverride = null;
+        UiNativeDrawScope.ResetForTests();
 
         SetTextsOverride = null;
         GraphicsOverride = null;
