@@ -55,8 +55,13 @@ Status for displays: `ContentSync.Status` (client: state, fields, bytes), `Conte
     of every mod, after conflicts are resolved.
   - The result is a pack document with absolute values, keyed by id (`"0x2b0cf1d5": {"@name": "Material_T1_Wood_Logs",
     "maxStackSize": 1000}`).
-  - The state is rebuilt when the content generation (a pack reload) or the number of changed fields changes, and
-    every 10 s otherwise. A change of value only is therefore sent within 10 s, a new field within 1 s.
+  - The state is rebuilt when the content generation (a pack reload) or the number of changed fields changes. A change
+    of value only is rebuilt 10 s after the last build at the earliest, and only when kiln-content's export revision
+    (Kiln-internal, `kiln.internal.registry` v6, since 0.2.0-dev.32.17) moved: a store batch that changed a value, a
+    definition defined, redefined, orphaned or registered, or a new program the document names. A change of value only is
+    therefore sent within about 10 s, a new field within 1 s; a server whose content does not change builds nothing more
+    (until 0.2.0-dev.32.17 it built the whole state again every 10 s on the world's tick, which grew with the mods into a
+    short pause: host10s). With an older kiln-content.dll the state is rebuilt every 10 s as before.
   - The state id is the FNV-1a hash of the document. The document is deflated and sent to every client that does not
     have that id yet: at join, and after every change.
   - Random loot and drop tables are rolled on the server, so they are not sent. The client world has no loot
@@ -366,6 +371,7 @@ another machine or over the internet.
   (`SyncPrograms.cs`). item-blocks' 12 add about 40 KiB of JSON, under 8 KiB deflated.
 - Code that writes game memory without kiln.content (a native plugin poking ItemInfo) is invisible to the export.
 - Value-only changes reach clients within 10 s, not at once. The managed Content API could signal edits; see the
-  report.
+  report. A writer that changes a recipe's list header in game memory without kiln.content (it is read from memory at the
+  export) moves no revision: since 0.2.0-dev.32.17 it is sent with the next change kiln-content sees.
 - `matchServer` cannot put back a local change of a field the server's state also holds. The server's value wins
   there anyway.
