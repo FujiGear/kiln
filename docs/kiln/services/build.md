@@ -467,7 +467,8 @@ round-robin scheduling prevents one large job from permanently starving another.
 (since 0.2.0-dev.32.18):** when a slice is smaller than that budget, more slices of whole blocks follow in the same tick,
 and its rollback does the same. Before, a job did one slice a tick of at most one z plane, so a box whose plane is smaller
 than the budget ran far below it (a 16 x 16 column did 256 cells a tick of an 8192 budget). A leftover smaller than the next whole block waits for the next
-tick or goes to the next job; rollback water still goes one cell a visit. The budget keeps its bounds (1 to 4 Mi cells). Writes and rollback pause below the
+tick or goes to the next job, and a job that such a leftover could not serve goes first in the next tick, with the whole
+budget, so a job that always leaves a small leftover cannot starve the others; rollback water still goes one cell a visit. The budget keeps its bounds (1 to 4 Mi cells). Writes and rollback pause below the
 configured observed tick rate (`TickInfo.WallDeltaMs`); zero disables that pause. The threshold and budget are
 mechanisms chosen by the caller/server, not player permissions or Shaper limits. Streaming waits use the edit's
 `LoadTimeout`, starting with the first missing-tile request for each slice, not time spent queued. A tick-rate pause

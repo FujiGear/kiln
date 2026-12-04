@@ -326,15 +326,27 @@ public static partial class Build
         var budget = _jobSettings.CellsPerTick;
         var paused = _jobSettings.MinimumTicksPerSecond > 0 && tick.WallDeltaMs > 1000 / _jobSettings.MinimumTicksPerSecond;
         var visits = Jobs.Count;
+        BuildJob? starved = null;
         while (budget > 0 && visits-- > 0 && Jobs.Count > 0)
         {
             _jobCursor %= Jobs.Count;
             var job = Jobs[_jobCursor];
             // Only the first job a tick sees the whole budget; a block bigger than it may go in parts (CellSlabs).
-            budget -= job.Tick(budget, paused, split: budget >= _jobSettings.CellsPerTick);
+            var whole = budget >= _jobSettings.CellsPerTick;
+            var used = job.Tick(budget, paused, split: whole);
+            budget -= used;
             if (job.Completed.IsCompleted) Jobs.RemoveAt(_jobCursor);
-            else _jobCursor++;
+            else
+            {
+                // A leftover too small for this job's next whole block: it goes first next tick, with the whole budget.
+                // Otherwise a job that leaves such a leftover every tick (and so is first again every tick) starves it.
+                if (used == 0 && !whole) starved ??= job;
+                _jobCursor++;
+            }
         }
+        if (starved is null) return;
+        var at = Jobs.IndexOf(starved);
+        if (at >= 0) _jobCursor = at;
     }
 }
 

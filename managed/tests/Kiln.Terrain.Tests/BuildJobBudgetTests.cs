@@ -67,6 +67,28 @@ public sealed class BuildJobBudgetTests
     }
 
     [Fact]
+    public void A_job_a_leftover_could_not_serve_goes_first_the_next_tick_and_is_not_starved()
+    {
+        // The big job takes two rows of blocks (8192 cells) a tick and leaves 256, less than a block, every tick. Were the
+        // small job only ever given that leftover (nothing) with the big job first again every tick, it would wait for the
+        // whole big one (16 ticks).
+        using var kiln = Start(cellsPerTick: 8192 + 256);
+        var big = kiln.Run(() => Build.StartJob(new CellBox(64, 104, 64, 64, 32, 64), (_, _) => Voxel.Of(3),
+            new BuildOptions { Actor = new EntityId(93104) }));
+        var small = kiln.Run(() => Build.StartJob(new CellBox(200, 104, 200, 16, 16, 16), (_, _) => Voxel.Of(4),
+            new BuildOptions { Actor = new EntityId(93105) }));
+        for (var i = 0; i < 4 && !small.Completed.IsCompleted; i++) kiln.Step();
+        Assert.True(small.Completed.IsCompleted, $"the small job did {small.Progress.CellsProcessed} cells in 4 ticks beside the big one");
+        Assert.True(small.Completed.Result.Succeeded, small.Completed.Result.Reason);
+        Assert.False(big.Completed.IsCompleted);
+        Assert.True(big.Progress.CellsProcessed > 8192);  // the big one kept going too
+        kiln.StepUntil(() => big.Completed.IsCompleted, 40);
+        Assert.True(big.Completed.Result.Succeeded, big.Completed.Result.Reason);
+        Assert.All(kiln.Run(() => Build.Read(new CellBox(200, 104, 200, 16, 16, 16))), v => Assert.Equal(Voxel.Of(4), v));
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings()));
+    }
+
+    [Fact]
     public void A_cancel_rollback_uses_the_whole_budget_too()
     {
         using var kiln = Start(cellsPerTick: 3072);
