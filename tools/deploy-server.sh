@@ -160,7 +160,7 @@ if [[ -d $sfb ]]; then rsync -a --delete "$sfb/" "$k/plugins/shroudforge/"; fi
 ewb=$out/enshwick-runtime
 if [[ -s $ewb/enshwick.dll && -s $ewb/LICENSE ]]; then
   mkdir -p "$k/plugins/enshwick"
-  install -m 644 "$ewb/enshwick.dll" "$ewb/enshwick-version.txt" "$k/plugins/enshwick/"
+  install -m 644 "$ewb/enshwick.dll" "$ewb/enshwick.tag" "$k/plugins/enshwick/"
   install -m 644 "$ewb/LICENSE" "$k/plugins/enshwick/LICENSE.txt"
 fi
 

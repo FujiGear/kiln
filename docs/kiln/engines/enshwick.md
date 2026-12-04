@@ -80,6 +80,13 @@ Enshwick's log stays `<game>/logs/enshwick_<date>.log`. For a minute after the s
 `kiln/logs/kiln.log` as `[enshwick:log] ...`. `kiln/state/enshwick.json` holds the plugin's status, the loader path and
 version, the `release` answer and one line per mod folder (form, origin, action).
 
+The version of the loader Kiln ships is the first line of `kiln/plugins/enshwick/enshwick.tag` (the tag, then the
+commit, written by `build-runtime.sh`). Before 0.2.0-dev.32.18 this file was `enshwick-version.txt`. A G-Portal
+server's FTP refused that one file, most likely because of its name, so it was renamed. Kiln still reads the old name
+when there is no `enshwick.tag` (an older bundle or a hand upload). Kiln's updaters (the launcher, also for rented
+servers, and Kiln Admin) remove the old file, as they do any file a new version no longer has. A server unzipped by hand
+keeps it, which does no harm. Without either file the loader still runs; only its version is missing from the log.
+
 A `powrprof.dll` of another tool (SET, Shared XP, Creative Mode's server build, Ember) keeps running. Kiln never takes
 or moves that name. If the Enshwick stub is there but did not load (Proton without the override), Kiln logs that and
 runs Enshwick itself.
@@ -235,8 +242,8 @@ need a Kiln change for Enshwick.
 ## Tests
 
 - `c++ -std=c++20 -o logic_test native/plugins/enshwick/tests/logic_test.cpp && ./logic_test`: the decisions (folder
-  names, step aside, loader choice, profile sync plan, markers, log mirroring), release/timeout races and the actual
-  source-tree scanner/copier (links, failed copies, content changes).
+  names, step aside, loader choice, the loader's tag file, profile sync plan, markers, log mirroring), release/timeout
+  races and the actual source-tree scanner/copier (links, failed copies, content changes).
 - The same build produces `bin/enshwick-tests/enshwick-contract-test.exe`: run under Wine/Windows to check ABI
   canaries, initialization faults, receipts, marker spoofing, player additions, rollback, refresh and removal.
 - `KILN_OUT=<out> native/build.sh kiln-enshwick compathost`, then `KILN_OUT=<out> python3
