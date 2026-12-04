@@ -58,6 +58,13 @@ CleanupResult r = Spawn.CleanupTracked(tag: "admin");         // destroy them (a
   11)`, `a 2-byte Faction component is refused by the engine (code 7)`. kiln.abilities builds its impacts on it.
 - `TemplateInfo.NeverSaved`: the template itself carries DoNotSave (true for most enemies and many pickups); its
   entities vanish at the next restart. `Expires`: the template has a LifeTime.
+- `TemplateInfo.Family` (since 0.2.0-dev.32.18): the family the game itself files the template under, by the name the
+  running build gives it: `"Container"`, `"Plant"`, `"LootPickup"`, `"Npc"`, `"None"` and so on. `Kind` is Kiln's
+  guess from the template's name; `Family` is the game's own record, read from the template (its place comes from the
+  build's sigdb, `spawn/template.family`) and named by kiln.types (the game's family enum), so no value or name is
+  built into Kiln. Compare it as text and expect a game update to add names. It is `""` (never null) when it cannot be
+  read: the build's sigdb does not place it, kiln.types is not running or does not name the value, or two names share
+  the value. `Spawn.Templates.Where(t => t.Family == "Container")` lists every container template the game has.
 - `Spawn.EntityCount`: entities in the server world now.
 
 ## The contract (dev.27)
@@ -183,6 +190,13 @@ the world is mid-step), and kiln.log says to post the call (since 0.2.0-dev.29; 
 Inside a kiln.types system-hook callback they go through as in 0.2.0-dev.28, with one warning per call kind in kiln.log.
 EMF's `hook_program` callbacks keep EMF's own rule: EMF's `spawn` and `destroy` refuse outside a world callback.
 Native plugins look it up in `on_ready`: `api->service({"kiln.spawn", 10}, 1)`.
+
+`KilnTemplateInfo` (the record of `template_find` / `template_get` / `template_at`) grew from 224 to 232 bytes in
+0.2.0-dev.32.18: `family` (the game's family value) and `reserved` (0). `family` is valid only with
+`KILN_TEMPLATE_FLAG_FAMILY` in `flags` (independent of `KILN_TEMPLATE_FLAG_KNOWN`); name it through kiln.types
+(`type_by_name("keen::ecs::TemplateFamily")`, then `type_enum`). A caller built before passes
+`KILN_TEMPLATE_INFO_V1_SIZE` (224) and is answered as before: nothing past its 224 bytes is written and the family flag
+is left out. A smaller `size` is `KILN_ERR_INVALID_ARGUMENT`.
 
 ## Failure modes
 

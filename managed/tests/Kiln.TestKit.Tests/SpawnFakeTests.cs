@@ -153,7 +153,7 @@ public sealed class SpawnFakeTests
     [Fact]
     public void TheTableMirrorsTheHeaderAsTheServicesReadIt()
     {
-        Assert.Equal((120, 224, 352, 96, 16), (Unsafe.SizeOf<SpawnAbi.Request>(), Unsafe.SizeOf<SpawnAbi.TemplateInfo>(), Unsafe.SizeOf<SpawnAbi.Tracked>(),
+        Assert.Equal((120, 232, 352, 96, 16), (Unsafe.SizeOf<SpawnAbi.Request>(), Unsafe.SizeOf<SpawnAbi.TemplateInfo>(), Unsafe.SizeOf<SpawnAbi.Tracked>(),
             Unsafe.SizeOf<SpawnAbi.Snapshot>(), Unsafe.SizeOf<SpawnAbi.Cleanup>()));
         Assert.Equal(17 * 8, Unsafe.SizeOf<SpawnAbi.Table>());
         var spawn = typeof(Spawn);
@@ -165,6 +165,47 @@ public sealed class SpawnFakeTests
         Assert.Equal(Unsafe.SizeOf<SpawnAbi.Table>(), Mirror.Size(spawn, "Table"));
         var link = typeof(WorldData).Assembly.GetType("Kiln.SpawnLink", true)!;
         Assert.Equal(Unsafe.SizeOf<SpawnAbi.Snapshot>(), Mirror.Size(link, "Snapshot"));
-        Assert.Equal(Unsafe.SizeOf<SpawnAbi.TemplateInfo>(), Mirror.Size(link, "TemplateInfo"));
+        // Kiln.Saves reads the record as callers built before 0.2.0-dev.32.18 do (KILN_TEMPLATE_INFO_V1_SIZE), which
+        // kiln.spawn and the kit still answer
+        Assert.Equal(SpawnAbi.TemplateInfoV1Size, Mirror.Size(link, "TemplateInfo"));
+    }
+
+    // TemplateInfo.Family (since 0.2.0-dev.32.18): kiln.spawn hands over the game's family value with
+    // KILN_TEMPLATE_FLAG_FAMILY, and Kiln.Spawn names it by the family enum's values (kiln.types; here the test's list, so
+    // the kit's Kiln.Game data does not matter). Fails on 0.2.0-dev.32.17 code: TemplateInfo.Family, the record's family
+    // field and Spawn.FamilyValuesOverride do not exist there.
+    [Fact]
+    public void A_template_carries_the_family_the_game_files_it_under_by_the_games_name()
+    {
+        Spawn.FamilyValuesOverride = [("None", 0), ("Prop", 1), ("Container", 4), ("Twin", 9), ("Twin_Other", 9)];
+        try
+        {
+            using var kiln = new KilnHarness();
+            kiln.Step();
+            var fake = kiln.SpawnFake!;
+            var chest = kiln.Run(() => fake.AddTemplate("Prop_Family_Chest", TemplateKind.Prop, "", Guid.Empty, family: 4).Id);
+            var rock = kiln.Run(() => fake.AddTemplate("Prop_Family_Rock", TemplateKind.Prop, "", Guid.Empty, family: 0).Id);
+            var twin = kiln.Run(() => fake.AddTemplate("Prop_Family_Twin", TemplateKind.Prop, "", Guid.Empty, family: 9).Id);
+            var odd = kiln.Run(() => fake.AddTemplate("Prop_Family_Odd", TemplateKind.Prop, "", Guid.Empty, family: 77).Id);
+            var unread = kiln.Run(() => fake.AddTemplate("Prop_Family_Unread", TemplateKind.Prop, "", Guid.Empty).Id);
+
+            Assert.Equal("Container", kiln.Run(() => Spawn.Template(chest))!.Family);
+            Assert.Equal("Container", kiln.Run(() => Spawn.Lookup("Prop_Family_Chest"))!.Family);
+            var all = kiln.Run(() => Spawn.Templates);
+            Assert.Equal("Container", all.Single(t => t.Id == chest).Family);
+            Assert.Equal("None", all.Single(t => t.Id == rock).Family);    // the game's own name for no family
+            Assert.Equal("", all.Single(t => t.Id == twin).Family);        // two names share the value: neither
+            Assert.Equal("", all.Single(t => t.Id == odd).Family);         // a value the enum does not name
+            Assert.Equal("", all.Single(t => t.Id == unread).Family);      // the build's sigdb does not place it
+            Assert.Equal([chest], all.Where(t => t.Family == "Container").Select(t => t.Id));
+
+            Spawn.FamilyValuesOverride = [];                               // kiln.types names none of them
+            Assert.Equal("", kiln.Run(() => Spawn.Template(chest))!.Family);
+            Assert.Equal("", (kiln.Run(() => Spawn.Template(chest))! with { Family = null! }).Family);  // never null
+        }
+        finally
+        {
+            Spawn.FamilyValuesOverride = null;
+        }
     }
 }
