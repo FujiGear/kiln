@@ -71,27 +71,41 @@ KilnResult KILN_CALL field(const KilnType* type, uint32_t i, KilnTypeField* out)
 kb::PropScaleView check(const KilnTypesApi* T) { return kb::prop_scale_view(T, 56, 0, 24, 40); }
 
 void request_factor() {
+    // the absolute uniform scale a request asks for; 0 = the template's own scale, untouched
     KilnBuildProp p{};
-    float s = 0;
+    float s = 9.f;
     p.size = static_cast<uint32_t>(offsetof(KilnBuildProp, scale));  // a v1 request: no scale member
     p.scale = 7.f;                                                      // (not read)
-    CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 1.f);
+    p.reserved = 5;                                                     // (not read either)
+    CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 0.f);
     p.size = sizeof p;
-    p.scale = 0.f;  // a zeroed record: the template's own size
+    p.reserved = 0;
+    p.scale = 0.f;  // a zeroed record: the template's own scale
+    s = 9.f;
+    CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 0.f);
+    p.scale = 1.f;  // absolute: one is a scale like any other (a template's own may be 1.4)
     CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 1.f);
     p.scale = 2.5f;
     CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 2.5f);
     p.scale = 1e-3f;
     CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 1e-3f);
-    for (float bad : {-1.f, -0.f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
-                      -std::numeric_limits<float>::infinity()}) {
+    p.scale = kb::kMaxPropScale;  // the safety cap itself is allowed
+    CHECK(kb::prop_scale_arg(&p, &s) == KILN_OK && s == 100.f);
+    for (float bad : {-1.f, -0.f, 100.5f, 1e9f, std::numeric_limits<float>::quiet_NaN(),
+                      std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()}) {
         p.scale = bad;
         s = 9.f;
-        // -0 compares equal to 0: the template's own size, like 0
+        // -0 compares equal to 0: the template's own scale, like 0
         const KilnResult want = bad == 0.f ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
         CHECK(kb::prop_scale_arg(&p, &s) == want);
-        CHECK(want == KILN_OK ? s == 1.f : true);
+        CHECK(want == KILN_OK ? s == 0.f : true);
     }
+    p.scale = 2.f;
+    p.reserved = 1;  // reserved must be 0
+    CHECK(kb::prop_scale_arg(&p, &s) == KILN_ERR_INVALID_ARGUMENT);
+    p.scale = 0.f;
+    CHECK(kb::prop_scale_arg(&p, &s) == KILN_ERR_INVALID_ARGUMENT);
+    p.reserved = 0;
     CHECK(sizeof(KilnBuildProp) == 112 && offsetof(KilnBuildProp, scale) == 104);
 }
 

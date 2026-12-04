@@ -141,7 +141,7 @@ internal static unsafe class FakeBuildTable
     {
         lock (Lock)
         {
-            Cells.Clear(); Props.Clear();
+            Cells.Clear(); Props.Clear(); TemplateScales.Clear();
             FailAfterFirstCell = FailWrites = HidePropInfo = false;
             _loaded = true;
             _commits = 0;
@@ -178,6 +178,9 @@ internal static unsafe class FakeBuildTable
     public static EntityId LastPlaced => new(_nextProp);
     public static uint LastPlaceSize;
     public static float LastPlaceScale;
+    /// <summary>Templates with a scale of their own (a ScaleComponent's uniformScale), the scale a prop placed without
+    /// one gets. Cleared by <see cref="Reset"/>.</summary>
+    public static readonly Dictionary<Guid, float> TemplateScales = new();
     /// <summary>A placed prop's scale (KilnBuildPropInfo.scale), as prop_info reports it.</summary>
     public static System.Numerics.Vector3 ScaleOf(EntityId id)
     {
@@ -204,10 +207,12 @@ internal static unsafe class FakeBuildTable
             *(uint*)q = 216; *(uint*)(q + 4) = *id;
             new ReadOnlySpan<byte>(p + 8, 16).CopyTo(new Span<byte>(q + 8, 16));
             new ReadOnlySpan<byte>(p + 40, 40).CopyTo(new Span<byte>(q + 24, 40));
-            // since 0.2.0-dev.32.17: KilnBuildProp.scale at +104 (size 112); 0 or a v1 request (size 104) = 1
+            // since 0.2.0-dev.32.17: KilnBuildProp.scale at +104 (size 112), the absolute uniform scale; 0 or a v1 request
+            // (size 104) = the template's own (its ScaleComponent's, TemplateScales; 1 without one)
             LastPlaceSize = *(uint*)p;
             LastPlaceScale = LastPlaceSize >= 108 ? *(float*)(p + 104) : 0;
-            var s = LastPlaceScale == 0 ? 1 : LastPlaceScale;
+            var own = TemplateScales.TryGetValue(new Guid(new ReadOnlySpan<byte>(p + 8, 16)), out var t) ? t : 1f;
+            var s = LastPlaceScale == 0 ? own : LastPlaceScale;
             *(float*)(q + 64) = *(float*)(q + 68) = *(float*)(q + 72) = s;
             *(uint*)(q + 76) = *(uint*)(p + 80) == uint.MaxValue ? 0 : *(uint*)(p + 80);
         }
