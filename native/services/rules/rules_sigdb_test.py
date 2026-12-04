@@ -898,7 +898,7 @@ def check_cursor_failures(side, image, doc, symbols, baseline):
                               (ambiguous(image, doc, symbols, name), "ambiguous")]:
             _, _, features = Resolver(changed(image, edits), doc).run()
             hit = {name} | {n for n, r in symbols.items()
-                            if r.get("ok") and any(at <= r["rva"] < at + len(data) for at, data in edits)}
+                            if r.get("ok") and "rva" in r and any(at <= r["rva"] < at + len(data) for at, data in edits)}
             needs = {n for n, f in doc["features"].items() if n != feature and hit & set(f.get("symbols", []))}
             check(not features[feature] and all(features[n] == ok for n, ok in baseline.items()
                                                 if n != feature and n not in needs),
