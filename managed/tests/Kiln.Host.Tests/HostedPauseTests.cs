@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // A game hosting its world: one kiln.log line when the hosted server world stops stepping (the pause menu of a world hosted
 // offline) and one when it steps again (since 0.2.0-dev.32.17; Ugano27's report could not tell the two apart).
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Kiln.Host;
 using Xunit;
 using Assert = Xunit.Assert;
@@ -37,6 +41,50 @@ public sealed class HostedPauseTests
         Assert.Equal(4, lines.Count);
         Assert.StartsWith(Paused + "3 ", lines[2], StringComparison.Ordinal);
         Assert.Equal("lifecycle: hosted world resumed at step 4 after 6.5 s", lines[3]);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nuint HostedWorld(uint kind) => kind == KilnAbi.WorldServer ? (nuint)1 : 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nuint RemoteWorld(uint kind) => kind == KilnAbi.WorldClient ? (nuint)1 : 0;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public unsafe void The_real_UI_hook_observes_only_a_hosted_world_without_driving_services(bool hosting)
+    {
+        var lines = new List<string>();
+        var p = new HostedPause();
+        p.Stepped(123, Environment.TickCount64 - HostedPause.PausedMs - 100, lines.Add);
+        var api = new KilnApi { World = hosting ? &HostedWorld : &RemoteWorld };
+        // Exercise UiTick's actual early-return path. Leaving the mod/service fields uninitialized also proves it does
+        // not run their tick while either world exists. No native host, files, sleeping or live world is needed.
+        var host = (HostRuntime)RuntimeHelpers.GetUninitializedObject(typeof(HostRuntime));
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(HostRuntime).GetField("_api", fields)!.SetValue(host, Pointer.Box(&api, typeof(KilnApi*)));
+        typeof(HostRuntime).GetField("_hostedPause", fields)!.SetValue(host, p);
+        typeof(HostRuntime).GetField("_infoLine", fields)!.SetValue(host, (Action<string>)lines.Add);
+        host.UiTick(1);
+        host.UiTick(2);
+        Assert.Equal(hosting, p.Paused);
+        if (hosting) Assert.Single(lines);
+        else Assert.Empty(lines);
+    }
+
+    [Fact]
+    public void Concurrent_frames_and_steps_never_log_an_unpaired_transition()
+    {
+        for (var i = 0; i < 10_000; i++)
+        {
+            var p = new HostedPause();
+            var lines = new ConcurrentQueue<string>();
+            p.Stepped(1, 10_000, lines.Enqueue);
+            Parallel.Invoke(() => p.Frame(20_000, lines.Enqueue), () => p.Stepped(2, 20_001, lines.Enqueue));
+            var pair = lines.ToArray();
+            Assert.True(pair.Length == 0 || pair.Length == 2 && pair[0].StartsWith(Paused, StringComparison.Ordinal) &&
+                pair[1].StartsWith("lifecycle: hosted world resumed", StringComparison.Ordinal), string.Join(" | ", pair));
+        }
     }
 
     [Fact]
