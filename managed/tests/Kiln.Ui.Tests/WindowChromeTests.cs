@@ -545,6 +545,50 @@ public sealed unsafe class WindowChromeTests : IDisposable
     }
 
     [Fact]
+    public void The_widgets_scale_is_a_framed_windows_own_where_it_is_not_the_games()
+    {
+        // kiln.ui's rule (window_skin.h unit_in_window, 0.2.0-dev.32.17): a page sizes its panels and rows from Ui.Scale, and
+        // kiln.ui.widgets draws them at the framed window's scale; no kiln.ui.theme here: the game's scale is 1
+        Assert.Equal(1f, UiWindowChrome.WidgetScale);  // outside any framed window: the game's
+        _scale = 1.5f;  // "Match the game's UI scale" off at Windows 150 %: the window's look at the display's DPI
+        Assert.True(UiWindowChrome.Begin("Creative###creative", "Creative", 0, titleRow: true, closeButton: true, 1, out _));
+        Assert.Equal(1.5f, UiWindowChrome.WidgetScale);
+        _scale = 2;  // a framed window begun inside it: its own, then the outer one's again
+        _beginResult = 0;  // not visible: its end still comes (as ImGui's)
+        Assert.False(UiWindowChrome.Begin("Inner###inner", "Inner", 0, titleRow: true, closeButton: true, 1, out _));
+        Assert.Equal(2f, UiWindowChrome.WidgetScale);
+        UiWindowChrome.End();
+        Assert.Equal(1.5f, UiWindowChrome.WidgetScale);
+        UiWindowChrome.End();
+        Assert.Equal(1f, UiWindowChrome.WidgetScale);
+        UiWindowChrome.End();  // an end without a begin ends nothing
+        Assert.Equal(1f, UiWindowChrome.WidgetScale);
+        // the game's scale within 0.1 % (the switch on, the default): the game's, bit for bit
+        _scale = 1.0005f;
+        UiWindowChrome.Begin("Creative###creative", "Creative", 0, titleRow: true, closeButton: true, 1, out _);
+        Assert.Equal(1f, UiWindowChrome.WidgetScale);
+        UiWindowChrome.End();
+        // a window a frame left open (a begin without its end) does not reach the next frame
+        _scale = 1.5f;
+        UiWindowChrome.Begin("Creative###creative", "Creative", 0, titleRow: true, closeButton: true, 1, out _);
+        UiWindowChrome.MatchOverride = true;
+        UiWindowChrome.Frame();
+        Assert.Equal(1f, UiWindowChrome.WidgetScale);
+    }
+
+    [Theory]
+    [InlineData(1f, 0f, 1f)]            // no framed window: the game's
+    [InlineData(1.3333334f, 1.3333334f, 1.3333334f)]  // the switch on: the game's
+    [InlineData(1.3333334f, 1.3338f, 1.3333334f)]     // within 0.1 %: the game's, bit for bit
+    [InlineData(1f, 1.5f, 1.5f)]        // the switch off at Windows 150 %, 1080p: the window's
+    [InlineData(2f, 1.5f, 1.5f)]        // ... at 4K (the game's 2): the window's
+    [InlineData(1f, float.NaN, 1f)]
+    [InlineData(1f, -1f, 1f)]
+    [InlineData(0f, 1.5f, 0f)]          // no game scale: left as it is (the caller's fallback)
+    public void The_widgets_unit_in_a_window_is_kiln_uis_rule(float game, float window, float expected) =>
+        Assert.Equal(expected, UiWindowChrome.UnitInWindow(game, window));
+
+    [Fact]
     public void A_toast_is_a_title_and_a_body_and_a_server_notice_one_message()
     {
         Assert.Equal(("Altar pinned", "Cinderwatch is marked on your compass."), UiToastsLook.Split("Altar pinned\nCinderwatch is marked on your compass."));

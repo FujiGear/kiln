@@ -217,6 +217,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # sound cooldowns (theme_tokens.h, ui_scale.h, nine_slice.h, game_art.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/theme_test.cpp" -o "$out/theme_test"
 "$out/theme_test"
+# the display's scale and a live Windows display-scale change: the rule, simulated WM_DPICHANGED / WM_DISPLAYCHANGE /
+# monitor moves, the window thread's notes taken at the render thread's frame start (display_scale.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here/display_scale_test.cpp" -o "$out/display_scale_test"
+"$out/display_scale_test"
 # kiln.ui.chrome's pure rules: the window frame's geometry, the scale switch, the notices' timing, stagger, places,
 # stacking, sizes and word wrap, the HUD anchors (window_skin.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/window_skin_test.cpp" -o "$out/window_skin_test"

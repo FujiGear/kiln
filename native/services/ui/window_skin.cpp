@@ -718,6 +718,15 @@ const KilnUiChromeApi kTable = {
 
 const KilnUiChromeApi* chrome_table() { return &kTable; }
 
+float chrome_window_scale() {
+    if (!in_frame() || !ImGui::GetCurrentContext() || g_open.empty() || g_open_frame != ImGui::GetFrameCount()) return 0;
+    const ImVector<ImGuiWindowStackData>& stack = GImGui->CurrentWindowStack;
+    for (auto o = g_open.rbegin(); o != g_open.rend(); ++o)
+        for (const ImGuiWindowStackData& s : stack)
+            if (s.Window == o->win) return o->scale;
+    return 0;
+}
+
 // The player's GAME look (style.cpp's g_game): kiln.ui.theme's tokens as ImGui's style at the scale the player chose (the
 // game's UI scale, or the display's DPI rule). Its palette (look_info's roles, Kiln's pages) stays the game's own colours,
 // which the tokens come from. Plain ImGui text in it takes the controls' size (CONTROL, 21 units per em, as the design's
@@ -726,7 +735,7 @@ const KilnUiChromeApi* chrome_table() { return &kTable; }
 void skin_game_look(ImGuiStyle& st, float dpi_scale) {
     const KilnUiTokens t = theme_tokens_now();
     const bool match = g_match.load(std::memory_order_relaxed);
-    const float s = skin::look_scale(match, dpi_scale, theme_unit_pixels());
+    const float s = skin::look_scale(match, dpi_scale, theme_game_unit_pixels());
     // the game's regular face (else the overlay's default) sets how tall an em is for ImGui (font_metrics.h), as push_look
     ImFont* font = style_font(KILN_UI_FONT_GAME);
     ImGuiIO& io = ImGui::GetIO();
@@ -739,7 +748,7 @@ void skin_game_look(ImGuiStyle& st, float dpi_scale) {
 bool skin_look_stale(float dpi_scale) {
     if (!g_built.done) return true;
     const bool match = g_match.load(std::memory_order_relaxed);
-    const float s = skin::look_scale(match, dpi_scale, theme_unit_pixels());
+    const float s = skin::look_scale(match, dpi_scale, theme_game_unit_pixels());
     return match != g_built.match || std::fabs(s - g_built.scale) > 1e-4f || theme_tokens_now().revision != g_built.revision;
 }
 

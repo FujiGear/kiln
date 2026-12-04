@@ -24,7 +24,13 @@ const KilnUiThemeApi* theme_table();
 // "not set" are Xbox. Any thread.
 void theme_set_pad_family(uint32_t family);
 KilnUiTokens theme_tokens_now();            // the tokens in effect (render thread inside a frame: with the overrides)
-float theme_unit_pixels();                  // pixels per UI unit of the game-look UI now (render thread)
+// Pixels per UI unit of the game-look UI now (render thread): kiln.ui.theme's scale (theme_game_unit_pixels), or inside a
+// game-look window that does not follow the game's UI scale ("Match the game's UI scale" off), the window's own scale
+// (window_skin.h unit_in_window; since 0.2.0-dev.32.17). What the widgets, Kiln's type styles and push_look draw at.
+float theme_unit_pixels();
+// kiln.ui.theme's scale (KilnUiScale.scale for the overlay's size): the game's pixels per unit times Kiln's Size. Render
+// thread. The game look is built at it (window_skin.cpp skin_game_look).
+float theme_game_unit_pixels();
 // Dear ImGui's style from tokens at `scale` pixels per UI unit (push_look's; the harness draws with it too). `em`: the
 // font's height in ems (font_metrics.h; ImGui sizes by height, the design by the em), 1 when unknown.
 void theme_make_style(const KilnUiTokens& t, float scale, float em, ImGuiStyle& st);
