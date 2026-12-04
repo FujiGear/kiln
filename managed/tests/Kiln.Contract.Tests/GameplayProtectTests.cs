@@ -223,6 +223,17 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
     }
 
     [Fact]
+    public void Without_kiln_gameplay_protect_the_host_check_and_denies_any_answer_nothing()
+    {
+        Swap(typeof(ProtectNative), "_t", Box<ProtectNative.Table>(null));
+        Backend.Tables.Remove("kiln.gameplay.protect");
+        Assert.True(ProtectNative.T == null);
+        Assert.False(Gameplay.HostDenied(new EntityId(2), Chest, GameplayActions.Station, out var obj, out var zone));
+        Assert.Equal((0u, 0u), (obj, zone));
+        Assert.Equal(GameplayActions.None, Gameplay.ProtectionDenies(GameplayActions.Station));
+    }
+
+    [Fact]
     public void ProtectObject_refuses_players_nothing_and_actions_an_object_cannot_deny()
     {
         Assert.Throws<ArgumentException>(() => Gameplay.ProtectObject(new ProtectedObject { Entity = new EntityId(3) }));
