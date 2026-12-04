@@ -359,6 +359,17 @@ every row. Since 0.2.0-dev.32.17 also `bootId` and `bootStarted`, the same value
 record with equal `bootId` belong to one run. The launcher's Build & features panel reads it
 ([above](#launcher-display-since-020-dev3215)); `tools/docs-site/status-tables.py` makes the docs' status tables from it.
 
+At a normal exit (exit code 0; since 0.2.0-dev.32.18) the file keeps every row as it was when the exit began, before
+any `on_unload` handler ran. After the game has returned, Kiln's services take their hooks out and report their rows
+off first, so that nothing in the process sees a row available whose hooks are gone. That teardown is not written over
+the run's rows: after a server stop the file still says what worked while it ran (in 0.2.0-dev.32.17 a dedicated
+server's last file listed `build.paid_terrain` and `tools.material_lookup` as `symbol-missing`, "hooks stopped", and
+`build.filtered_terrain` as `policy`, although all three worked the whole run). A row that goes away during the exit
+stays in the file; a name first reported during the exit (in a plugin's `on_unload`) is added as reported. The
+registry itself is not frozen: `Capabilities.Is`, `count`/`at`/`find` answer what is true now until the process ends.
+Session rows that went `pending` when the world stopped (before the exit) stay `pending` in the file, as before. A
+crash or a killed process leaves the file as its last write before that.
+
 ## Limits
 - **A managed service's own rows exist only after that service was first used**, usually after the manifests were
   checked. A manifest that requires such a `<service>.<thing>` name is refused as "no capability of this name is
@@ -369,7 +380,10 @@ record with equal `bootId` belong to one run. The launcher's Build & features pa
 
 ## Tested
 - Host, no game: `test-caps.sh` (with one pattern broken on the test exe, that feature reads
-  `symbol root: root.find[0]: 0 matches` and the others stay available).
+  `symbol root: root.find[0]: 0 matches` and the others stay available). Since 0.2.0-dev.32.18 also the file at the
+  exit: rows reported off or removed after `exit_begins` keep their earlier row in the file while the registry shows
+  the change, a new name is added, a second call keeps the first rows; and `test-unload-sequence.sh`: the exit keeps
+  the rows before Kiln's first service handler and before kiln.tasks cancels, never on a non-zero exit.
 - Lab (dedicated server under Wine), `test-caps-lab.sh --with-mods`: the file validates against the schema, a broken
   pattern of `gameplay/CraftRecipe` makes `gameplay.craft` unavailable with the symbol named, and a mod requiring it
   is refused with `needs feature gameplay.craft, unavailable: symbol gameplay/CraftRecipe: … [symbol-missing]` in
