@@ -316,7 +316,7 @@ actions do not wait a step for it. [decisions.md](decisions.md#equipment).
 Kiln's services hold only the client actions they check, and only while something needs the check, each through one
 lease of Kiln.Players (kiln.playerstate `client_action_interest`): a production station's buttons for base protection
 (Kiln.Blocks, since 0.2.0-dev.32.17, [stations.md](stations.md#base-protection-of-a-stations-buttons-since-020-dev3217)),
-and item moves, discards, container and Flame Altar actions while an object, a zone or a handler judges them
-(Kiln.Gameplay, since 0.2.0-dev.32.18, [gameplay.md](gameplay.md#held-for-one-step-since-020-dev3218)). Such an action
-runs one step late, as above; a `PlayerClientActionEvent` handler sees it first, and it is canceled when the handler or
-the check canceled it.
+and item moves, item menu actions, container and Flame Altar actions while an object or zone denies them or a handler
+listens for their events (Kiln.Gameplay, since 0.2.0-dev.32.18,
+[gameplay.md](gameplay.md#held-for-one-step-since-020-dev3218)). Such an action runs one step late, as above; a
+`PlayerClientActionEvent` handler sees it first, and it is canceled when the handler or the check canceled it.

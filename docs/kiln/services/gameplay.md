@@ -192,21 +192,30 @@ What else is covered (kiln.gameplay.protect, a review of the transfer handler S 
 
 ### Held for one step (since 0.2.0-dev.32.18)
 
-While an object, a zone or a handler judges them, item moves (with a Destroy), the item menu's Trash, sorts, area
-deposit switches, storage upgrades and Flame Altar actions are held client actions: Kiln.Players holds each new one for
-one step, as for `PlayerClientActionEvent` ([player-state.md](player-state.md#what-cancel-does)), and Kiln.Gameplay
-judges the held copy in the next Pre with the same checks: objects, then zones, then handlers; every container a move
-names; a Destroy's protection before its `ItemTossEvent`. The game runs an allowed action one step late (about 17 ms)
-and a refused one never. Each action is judged and posted once. An action nothing judges (no object or zone denies it,
-no handler listens) is not held and runs in the step it arrives, as before. Kiln.Players holds only these actions for
-this (its own lease, as for a station's buttons), so no other client action waits.
+Kiln.Gameplay judges these client actions from a copy Kiln.Players holds for one step, as for
+`PlayerClientActionEvent` ([player-state.md](player-state.md#what-cancel-does)). Holding goes by kind of action, for
+every player on the server:
+
+- item moves (a Destroy included): while any object or zone denies `Transfer`, or a `ContainerTransferEvent` or
+  `ItemTossEvent` handler listens;
+- sorts, area deposit switches and storage upgrades: while any object or zone denies `Transfer`, or a
+  `ContainerActionEvent` handler listens;
+- Flame Altar actions: while any object or zone denies `Altar`, or an `AltarActionEvent` handler listens;
+- every action of the item menu (its Trash among them): while an `ItemTossEvent` handler listens.
+
+The held copy is judged in the next Pre with the same checks as before: objects, then zones, then handlers; every
+container a move names; a Destroy's protection before its `ItemTossEvent`. The game runs an allowed action one step late
+(about 17 ms) and a refused one never. Each action is judged and posted once. A kind nothing judges is not held and runs
+in the step it arrives, as before. Kiln.Players holds only these kinds for this (its own lease, as for a station's
+buttons), so other client actions do not wait: a held action can run after one the player sent just after it.
 
 Capability `gameplay.held_inputs` (Kiln.Gameplay, at its start and every service tick): unavailable with the reason
 when Kiln.Players is not running or cannot hold one of these actions alone on this build, when this build's
-reflection and sigdb disagree on where one of them lies in `PlayerInput` (kiln.log names it), or with a
-kiln-gameplay.dll older than 0.2.0-dev.32.18. Native plugins: `kiln.gameplay.protect` `held_input` and `held_decide`
-(check `header.size`), and `KilnGameplayProtectStatus.held_inputs`. What a vanilla client shows for a move the server
-refused a step later is a manual test.
+reflection and sigdb disagree on where one of them lies in `PlayerInput` (kiln.log names it), when a held action could
+not be judged (it ran as the game sent it; kiln.log names it), or with a kiln-gameplay.dll older than
+0.2.0-dev.32.18. Native plugins: `kiln.gameplay.protect` `held_input` and `held_decide` (check `header.size`), and
+`KilnGameplayProtectStatus.held_inputs`. What a vanilla client shows for a move the server refused a step later is a
+manual test.
 
 ## Protected objects (since mod API 0.2.30)
 
