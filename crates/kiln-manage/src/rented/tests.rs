@@ -526,6 +526,34 @@ fn a_refused_move_into_place_falls_back_to_an_upload_under_the_final_name() {
 }
 
 #[test]
+fn a_direct_install_that_fails_after_the_loader_went_up_takes_the_loader_back_too() {
+    let (f, t, layout, dirs) = ew_host();
+    let v1 = bundle_ew(&dirs, t.path(), "a");
+    // a host that refused a temporary name once: every later file goes up under its own name, dinput8.dll too
+    f.fail(Fail { op: "put", path: format!("/{EW}"), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    install(&f, &layout, &dirs, &v1).unwrap();
+    assert!(super::quirks::Quirks::load(&layout).direct_upload);
+    let old_loader = f.read("dinput8.dll").unwrap();
+    // the update's receipt, the last file, never gets through: dinput8.dll (in the game folder, beside no folder the
+    // launcher may write) is already up and must be taken back, the old one put back
+    let v2 = bundle_ew(&dirs, t.path(), "b");
+    f.fail(Fail { op: "put", path: "=kiln/.install.json".into(), times: super::transport::PATIENT_ATTEMPTS, code: ErrorCode::Timeout, after: None, skip: 0 });
+    let before = f.tree();
+    let e = install(&f, &layout, &dirs, &v2).unwrap_err();
+    assert!(e.message.ends_with("Nothing on the server changed: every step was put back."), "{}", e.message);
+    assert_eq!(f.read("dinput8.dll").as_deref(), Some(&old_loader[..]), "{:?}", f.tree());
+    assert_eq!(f.read("kiln/kiln-core.dll").unwrap(), b"core a");
+    let files = |v: Vec<String>| v.into_iter().filter(|p| !p.ends_with('/')).collect::<Vec<_>>();
+    assert_eq!(files(f.tree()), files(before));
+    assert!(!layout.journal().exists(), "nothing left for the next connection to put back");
+    // and the next install is not held by an earlier change that could not be put back
+    install(&f, &layout, &dirs, &v2).unwrap();
+    assert_eq!(f.read("kiln/kiln-core.dll").unwrap(), b"core b");
+    assert_ne!(f.read("dinput8.dll").unwrap(), old_loader);
+    no_temp_names(&f);
+}
+
+#[test]
 fn data_connections_that_time_out_are_tried_again_patiently_and_a_last_failure_names_the_file() {
     let (f, t, layout, dirs) = ew_host();
     let v1 = bundle_ew(&dirs, t.path(), "a");
@@ -605,4 +633,12 @@ fn staged_paths_in_errors_read_as_the_game_folder_path() {
     assert_eq!(n.message, "The server refused kiln/mods/night-owl/sub/a.dll (STOR: the server answered 550 permission denied). Upload it by hand, or ask your host why it refuses this file.");
     let e = crate::Error::new(ErrorCode::Io, "x").with_detail(serde_json::json!({ "remote": "kiln/.kiln-up-ab12/kiln/x.dll" }));
     assert_eq!(push::named("kiln/x.dll", e, "-").message, "kiln/x.dll: x");
+    // what the page acts on stays in the detail: the password to ask (a reconnect's login refused), the key to trust
+    let e = crate::Error::new(ErrorCode::AuthFailed, "Login incorrect.").with_detail(serde_json::json!({ "needSecret": true }));
+    let e = push::with_remote(e, "kiln/.kiln-up-ab12/kiln/x.dll");
+    let n = push::named("kiln/x.dll", e, "-");
+    assert_eq!((n.code, n.detail.as_ref().and_then(|d| d["needSecret"].as_bool())), (ErrorCode::AuthFailed, Some(true)), "{n:?}");
+    let e = crate::Error::new(ErrorCode::ConsentRequired, "trust?").with_detail(serde_json::json!({ "trust": { "fingerprint": "SHA256:x" } }));
+    let n = push::named("kiln/x.dll", push::with_remote(e, "kiln/x.dll"), "-");
+    assert_eq!(n.detail.as_ref().and_then(|d| d["trust"]["fingerprint"].as_str()), Some("SHA256:x"), "{n:?}");
 }

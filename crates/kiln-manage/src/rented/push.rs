@@ -98,7 +98,7 @@ pub fn upload_tree(s: &mut Session, from: &Path, to: &RPath, progress: &mut dyn 
     }
     if md.is_file() {
         progress.report(None, &format!("uploading {to}"));
-        s.upload(from, to).map_err(|e| e.with_detail(serde_json::json!({ "remote": to.as_str() })))?;
+        s.upload(from, to).map_err(|e| with_remote(e, to.as_str()))?;
         return Ok(1);
     }
     s.mkdir_all(to)?;
@@ -152,14 +152,42 @@ fn undo(s: &mut Session, step: &Step) -> Result<()> {
     }
 }
 
+/// Where a unit uploaded under its own name is parked when the change is put back: beside it, or for the game folder's
+/// own file (`dinput8.dll`: the launcher may neither write nor delete a `.kiln-rm-` name beside it) in `kiln/`.
+fn park_of(p: &RPath, r: &str) -> Result<RPath> {
+    if p.depth() >= 2 {
+        return beside(p, "rm", r);
+    }
+    let name: String = p.name().chars().take(120).collect();
+    RPath::new("kiln")?.child(&format!(".kiln-rm-{r}-{name}"))
+}
+
 /// Uploads `from` (a file or folder) to `p` under its own name, journaled first so a failure later puts it back.
 pub(crate) fn store_direct(s: &mut Session, layout: &Layout, j: &mut Journal, from: &Path, p: &RPath, r: &str, progress: &mut dyn Progress) -> Result<u32> {
     if s.stat(p)?.is_some() {
         return Err(Error::new(ErrorCode::Conflict, format!("{p} appeared on the server meanwhile")));
     }
-    j.done.push(Step::Stored { path: p.as_str().into(), park: beside(p, "rm", r)?.as_str().into() });
+    j.done.push(Step::Stored { path: p.as_str().into(), park: park_of(p, r)?.as_str().into() });
     save(layout, j)?;
     upload_tree(s, from, p, progress)
+}
+
+/// `detail` with `key` set (an object keeps its other fields: the page reads `needSecret`, `trust`, ...).
+fn detail_with(detail: Option<serde_json::Value>, key: &str, v: serde_json::Value) -> serde_json::Value {
+    match detail {
+        Some(serde_json::Value::Object(mut m)) => {
+            m.insert(key.into(), v);
+            serde_json::Value::Object(m)
+        }
+        Some(other) => serde_json::json!({ key: v, "detail": other }),
+        None => serde_json::json!({ key: v }),
+    }
+}
+
+/// `e` with the remote path whose upload failed (`remote`, read by [`named`]); the rest of its detail stays.
+pub(crate) fn with_remote(mut e: Error, remote: &str) -> Error {
+    e.detail = Some(detail_with(e.detail.take(), "remote", remote.into()));
+    e
 }
 
 /// Whether the host refused a write under a temporary name (the unit then goes up under its own name).
@@ -176,9 +204,14 @@ pub(crate) fn named(what: &str, e: Error, by_hand: &str) -> Error {
         ErrorCode::Network | ErrorCode::Timeout | ErrorCode::Busy => format!(
             "The server stopped answering while {file} went up ({}), after several tries with pauses. Some hosts limit how many \
              files go up a minute: try again in a few minutes, or {}.", e.message, lower_first(by_hand)),
-        _ => return Error::new(e.code, format!("{file}: {}", e.message)),
+        // a login the reconnect needs, a key to trust, ...: the page acts on the detail, which stays
+        _ => {
+            let message = format!("{file}: {}", e.message);
+            return Error { message, ..e };
+        }
     };
-    Error::new(e.code, msg).with_detail(serde_json::json!({ "file": file }))
+    let detail = detail_with(e.detail, "file", file.into());
+    Error::new(e.code, msg).with_detail(detail)
 }
 
 /// A failure while uploading under temporary names: nothing the server reads had changed (said when the staged copies
@@ -193,14 +226,7 @@ pub(crate) fn staging_failed(e: Error, back: bool) -> Error {
 
 /// The error's detail with `putBack` (whether every step was put back) added.
 pub(crate) fn put_back_detail(detail: Option<serde_json::Value>, back: bool) -> serde_json::Value {
-    match detail {
-        Some(serde_json::Value::Object(mut m)) => {
-            m.insert("putBack".into(), back.into());
-            serde_json::Value::Object(m)
-        }
-        Some(other) => serde_json::json!({ "putBack": back, "detail": other }),
-        None => serde_json::json!({ "putBack": back }),
-    }
+    detail_with(detail, "putBack", back.into())
 }
 
 fn lower_first(s: &str) -> String {
