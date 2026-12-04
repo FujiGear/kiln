@@ -106,6 +106,13 @@ enum {
                                                      marked written, so it replicates). An open glider stays open until it
                                                      ends as in the game. Server world and the client's prediction world */
     KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL = 0x200000u, /* removal inhibitors waived for eligible targets in active altar areas */
+    /* since 0.2.0-dev.32.16 */
+    KILN_RULES_GLIDE_STRENGTH = 0x800000u,        /* GLIDE_BOOST's values are a boost strength's (Kiln.Rules sets it for a Creative
+                                                     player's glider boost strength over x1, values already multiplied):
+                                                     glide_max_speed and glide_climb are held at 1750 m/s and the three
+                                                     accelerations at 5000 m/s^2 instead of 120 m/s and 100 m/s^2. Without
+                                                     it every caller keeps the earlier bounds. Server world and the
+                                                     client's prediction world (kiln:rules carries it with the values) */
 };
 
 /* KilnRulesPlayer.active_altar_placement: ordinary object and hammer placement within a single active altar. */

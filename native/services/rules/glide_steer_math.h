@@ -27,8 +27,9 @@
 //    most at kDiveFactor x MaxSpeed (Coast 0: the game's drag);
 //  - while sprint is held the climb rate stays at most at max(Climb, the game's own climb rate);
 //  - Lift is not used; Kiln never makes the glider slower than the game's step does.
-// MaxSpeed above kSpeedLimit (a Creative boost strength over 1, since 0.2.0-dev.32.16) is held at kBoostSpeedLimit and
-// dives no faster than itself (dive_limit); at or below kSpeedLimit the step is exactly as before.
+// MaxSpeed above kSpeedLimit (a Creative boost strength over 1 with KILN_RULES_GLIDE_STRENGTH, since 0.2.0-dev.32.16;
+// rules.cpp holds every other caller's to kSpeedLimit) is held at kBoostSpeedLimit and dives no faster than itself
+// (dive_limit); at or below kSpeedLimit the step is exactly as before.
 #pragma once
 
 #include <cstdint>

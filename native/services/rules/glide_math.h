@@ -21,8 +21,9 @@
 //  - once the path is no faster than the game's own glide (letting go, or a climb that ran out of speed), the game's
 //    glide stands again: releasing everything settles into a normal glide.
 // Since 0.2.0-dev.32.16 a Creative player's boost strength (Kiln.Rules: x1 to x50) multiplies the boost's values before
-// they get here, so max_speed may pass kSpeedLimit, up to kBoostSpeedLimit. A boost no faster than kSpeedLimit (every
-// boost at strength 1) steps exactly as before: dive_limit keeps the old formula there.
+// they get here, so max_speed may pass kSpeedLimit, up to kBoostSpeedLimit: only with KILN_RULES_GLIDE_STRENGTH, since
+// rules.cpp's store holds every other caller's to kSpeedLimit as before. A boost no faster than kSpeedLimit (every boost
+// at strength 1) steps exactly as before: dive_limit keeps the old formula there.
 #pragma once
 
 #include <algorithm>

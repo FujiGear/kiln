@@ -118,10 +118,14 @@ std::atomic<uint32_t> g_fall_slots{0};
 std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
 
 constexpr float kMaxGlideSink = 10.0f;
-// since 0.2.0-dev.32.16 the boost's values may be up to 50 times the earlier bounds (100 m/s², 120 m/s): a Creative
-// player's boost strength multiplies them (Kiln.Rules); the speeds stop at kiln_glide::kBoostSpeedLimit
-constexpr float kMaxGlideAccel = 5000.0f;
-constexpr float kMaxGlideSpeed = kiln_glide::kBoostSpeedLimit;
+constexpr float kMaxGlideAccel = 100.0f;
+constexpr float kMaxGlideSpeed = 120.0f;
+// since 0.2.0-dev.32.16, only with KILN_RULES_GLIDE_STRENGTH (Kiln.Rules: a Creative player's boost strength over x1,
+// the values already multiplied): accelerations up to 50 x 100 m/s², speeds up to 1750 m/s (x50 Creative's 35 m/s
+// boost). Every other caller keeps the bounds above.
+constexpr float kMaxBoostAccel = 50.0f * kMaxGlideAccel;
+constexpr float kMaxBoostSpeed = kiln_glide::kBoostSpeedLimit;
+static_assert(kMaxGlideSpeed == kiln_glide::kSpeedLimit, "the strength-1 bound is glide_math's path limit");
 constexpr float kMaxKilnSpeed = 150.0f;
 
 bool is_default(const KilnRulesPlayer& r) {
@@ -158,13 +162,16 @@ void store(Slot& s, const KilnRulesPlayer* r) {
     d.build_refund = clean(d.build_refund, 1.0f);
     d.dig_damage = clean(d.dig_damage, 1.0f);
     d.shroud_floor = std::min(clean(d.shroud_floor, 0.0f), 1.0f);
-    // the glider's values are bounded here too, whoever calls: a hook never makes a speed the game cannot handle
+    // the glider's values are bounded here too, whoever calls: a hook never makes a speed the game cannot handle. A
+    // boost strength's (GLIDE_STRENGTH) bounds are 50 times the earlier ones; without the flag nothing changed.
+    const bool strong = (d.flags & KILN_RULES_GLIDE_STRENGTH) != 0;
+    const float max_accel = strong ? kMaxBoostAccel : kMaxGlideAccel, max_speed = strong ? kMaxBoostSpeed : kMaxGlideSpeed;
     d.glide_sink = std::min(clean(d.glide_sink, 1.0f), kMaxGlideSink);
-    d.glide_thrust = std::min(clean(d.glide_thrust, 0.0f), kMaxGlideAccel);
-    d.glide_max_speed = std::min(clean(d.glide_max_speed, 0.0f), kMaxGlideSpeed);
-    d.glide_lift = std::min(clean(d.glide_lift, 0.0f), kMaxGlideAccel);
-    d.glide_coast = std::min(clean(d.glide_coast, 0.0f), kMaxGlideAccel);
-    d.glide_climb = std::min(clean(d.glide_climb, 0.0f), kMaxGlideSpeed);
+    d.glide_thrust = std::min(clean(d.glide_thrust, 0.0f), max_accel);
+    d.glide_max_speed = std::min(clean(d.glide_max_speed, 0.0f), max_speed);
+    d.glide_lift = std::min(clean(d.glide_lift, 0.0f), max_accel);
+    d.glide_coast = std::min(clean(d.glide_coast, 0.0f), max_accel);
+    d.glide_climb = std::min(clean(d.glide_climb, 0.0f), max_speed);
     d.glide_steer_limit = std::min(clean(d.glide_steer_limit, 0.0f), kiln_glide::kMaxSteerLimit);
     d.player_compass_distance = clean(d.player_compass_distance, 0.0f);
     d.player_nameplate_distance = clean(d.player_nameplate_distance, 0.0f);
@@ -474,12 +481,13 @@ bool glide_pre(uint8_t* it, GlidePre* g) {
 }
 
 // The guard on every velocity a glider hook writes: finite, and no faster than kMaxKilnSpeed, the boost's own cap
-// (`boost`: glide_max_speed with GLIDE_BOOST, above kMaxKilnSpeed only with a boost strength over 1) or the game's own
-// speed in this step, whichever is fastest (a dive keeps its speed, Kiln only never adds to it). A result that fails
-// is scaled down; one that cannot be (non-finite) is dropped and the game's velocity stands.
+// (`boost`: glide_max_speed with GLIDE_BOOST; above kMaxKilnSpeed only with GLIDE_STRENGTH, since store holds it to
+// 120 m/s otherwise) or the game's own speed in this step, whichever is fastest (a dive keeps its speed, Kiln only never
+// adds to it). A result that fails is scaled down; one that cannot be (non-finite) is dropped and the game's velocity
+// stands.
 bool safe_velocity(float* v, const float* game, float boost = 0.0f) {
     if (!finite3(v)) return false;
-    const float cap = std::max({kMaxKilnSpeed, std::isfinite(boost) ? std::min(boost, kMaxGlideSpeed) : 0.0f,
+    const float cap = std::max({kMaxKilnSpeed, std::isfinite(boost) ? std::min(boost, kMaxBoostSpeed) : 0.0f,
                                 finite3(game) ? length3(game) : 0.0f});
     const float n = length3(v);
     if (!std::isfinite(n)) return false;

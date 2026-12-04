@@ -101,22 +101,41 @@ int main() {
     input.glide_climb = 10000;
     store(g_local, &input);
     load(g_local, &out);
-    // since 0.2.0-dev.32.16: x50 the earlier bounds (120 m/s, 100 m/s²), the top of a Creative player's boost strength
-    check(out.glide_sink == 1 && out.glide_thrust == 0 && out.glide_max_speed == 1750 && out.glide_lift == 5000 &&
-              out.glide_coast == 5000 && out.glide_climb == 1750,
-          "native input rejects non-finite and bounds glide values (x50 the strength-1 bounds)");
-    {  // a boost at the top strength (x50 Creative's 15/35/0/8/15) and today's boost pass unchanged
-        KilnRulesPlayer top = input;
+    // every caller without GLIDE_STRENGTH (a native mod, a rule set at strength 1, an older Kiln.Rules): the bounds of
+    // 0.2.0-dev.32.15 and before, 120 m/s and 100 m/s²
+    check(out.glide_sink == 1 && out.glide_thrust == 0 && out.glide_max_speed == 120 && out.glide_lift == 100 &&
+              out.glide_coast == 100 && out.glide_climb == 120,
+          "native input rejects non-finite and bounds glide values (120 m/s, 100 m/s² without GLIDE_STRENGTH)");
+    {
+        // since 0.2.0-dev.32.16: GLIDE_STRENGTH (Kiln.Rules, a Creative boost strength over x1) raises the bounds x50
+        check((KILN_RULES_GLIDE_STRENGTH & (KILN_RULES_GLIDE_BOOST | KILN_RULES_GLIDE_STEER | KILN_RULES_GLIDE_UNLIMITED |
+                                            KILN_RULES_NO_GLIDER | KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL | 0x400000u)) == 0,
+              "GLIDE_STRENGTH is a bit of its own (0x400000 is MINE_ANY's in 32.16)");
+        KilnRulesPlayer strong = input;
+        strong.flags |= KILN_RULES_GLIDE_STRENGTH;
+        store(g_local, &strong);
+        load(g_local, &out);
+        check((out.flags & KILN_RULES_GLIDE_STRENGTH) && out.glide_sink == 1 && out.glide_thrust == 0 &&
+                  out.glide_max_speed == 1750 && out.glide_lift == 5000 && out.glide_coast == 5000 && out.glide_climb == 1750,
+              "GLIDE_STRENGTH: non-finite still rejected, the bounds x50 (1750 m/s, 5000 m/s²)");
+        // the top strength's boost (x50 Creative's 15/35/0/8/15) passes with the flag ...
+        KilnRulesPlayer top = strong;
         top.glide_sink = 0, top.glide_thrust = 750, top.glide_max_speed = 1750, top.glide_lift = 0, top.glide_coast = 400,
         top.glide_climb = 750;
         store(g_local, &top);
         load(g_local, &out);
         const bool kept_top = out.glide_thrust == 750 && out.glide_max_speed == 1750 && out.glide_coast == 400 && out.glide_climb == 750;
+        // ... and the same values without it are held to the earlier bounds
+        top.flags = KILN_RULES_GLIDE_BOOST;
+        store(g_local, &top);
+        load(g_local, &out);
+        const bool held_top = out.glide_thrust == 100 && out.glide_max_speed == 120 && out.glide_coast == 100 && out.glide_climb == 120;
+        check(kept_top && held_top, "the top strength's boost: as given with GLIDE_STRENGTH, held to 120 m/s and 100 m/s² without");
         top.glide_thrust = 15, top.glide_max_speed = 35, top.glide_coast = 8, top.glide_climb = 15;
         store(g_local, &top);
         load(g_local, &out);
-        check(kept_top && out.glide_thrust == 15 && out.glide_max_speed == 35 && out.glide_coast == 8 && out.glide_climb == 15,
-              "the top strength's boost and today's boost are stored as given");
+        check(out.glide_thrust == 15 && out.glide_max_speed == 35 && out.glide_coast == 8 && out.glide_climb == 15,
+              "today's boost is stored as given");
     }
     input.glide_steer_limit = 120;
     store(g_local, &input);
