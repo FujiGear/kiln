@@ -175,7 +175,11 @@ public sealed unsafe class GameplayHeldInputsTests : FakeTableTest
     [Fact]
     public void An_older_table_or_none_registers_nothing_and_the_row_says_why()
     {
-        _table->Header.Size = (uint)(sizeof(ProtectNative.Table) - 2 * sizeof(nint));  // ends at denies_any (0.2.0-dev.32.17)
+        // a table that ends at denies_any (0.2.0-dev.32.17); read first at full size, as GameplayProtectTests does
+        // (Services.Get refuses a table smaller than the struct)
+        var t = ProtectNative.T;
+        Assert.True(t == _table);
+        t->Header.Size = (uint)(sizeof(ProtectNative.Table) - 2 * sizeof(nint));
         ProtectHolds.Start();
         Assert.Empty(ProtectHolds.Filters);
         Assert.Empty(ClientActionFilters.All);
