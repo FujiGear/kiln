@@ -688,8 +688,9 @@ descriptors' flags `+0x180` read from all 7 exes, **[refl]** `sigdb/types/*/`). 
   `[rax+0x28]`, `+0x2c`, `+0x30`) in the creation step. A template with a ScaleComponent therefore overwrites a spawned
   transform's scale with its own uniformScale unless the entity's ScaleComponent says the same. Its order against
   `static_collider` in that step is the scheduler's and was not read. **[dis] [data]**
-- **What kiln.build does (props.cpp, prop_scale.h).** A prop placed at a scale gets it in the spawned CurrentTransform
-  (x, y and z: one factor), and, when the new entity has a ScaleComponent, that component's uniformScale set to the same
+- **What kiln.build does (props.cpp, prop_scale.h).** A prop placed at a scale (an absolute value; 0 leaves the
+  template's own scale untouched: CurrentTransform at 1 and the template's ScaleComponent as it is, as before 32.17)
+  gets it in the spawned CurrentTransform (x, y and z: one factor), and, when the new entity has a ScaleComponent, that component's uniformScale set to the same
   factor right after the create (no program has run on it yet). So `scale_init` keeps it and `static_collider` builds the
   collider at it, in whichever order the two run. The layouts come from the build's reflection, by name, checked at kiln.build's start: keen::WorldTransform
   56 bytes, `position` +0 (24), `orientation` +24 (16), `scale` +40 (keen::float3, float32 x, y, z at 0, 4, 8), and

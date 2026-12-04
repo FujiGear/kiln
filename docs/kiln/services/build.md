@@ -209,21 +209,27 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `StructuresAvailable`, `Structures`, `await PlaceStructure(id, options)`, `await RaiseStructureEvent(name, options)`, `ForgetStructure(id)` | data-pack structures (since 0.2.0-dev.32.16, [below](#structures-in-data-packs-since-020-dev3216)) |
 
 `BuildOptions`: `Flags` (`RespectZones`, `InBases`, `AllowAltars`, `Unloaded`, `DryRun`, `Transient`, `GameSave`), `Actor`,
-`Journal` (default true), `LoadTimeout`, `Label`, `Transaction` (since 0.2.0-dev.32.16), `Scale` (props only, default 1;
-since 0.2.0-dev.32.17).
+`Journal` (default true), `LoadTimeout`, `Label`, `Transaction` (since 0.2.0-dev.32.16), `Scale` (props only, null by default: the template's own
+scale; since 0.2.0-dev.32.17).
 
 ### Prop scale (since 0.2.0-dev.32.17)
-`BuildOptions.Scale` places a prop at a size: one factor for all three axes (`2f` = twice the size), 1 by default (the
-template's own size). It must be finite and above 0 (`ArgumentOutOfRangeException` otherwise, nothing placed); a factor
-other than 1 needs `Build.PropScaleAvailable` (row `build.prop_scale`, else `KilnUnavailableException` naming it).
+`BuildOptions.Scale` places a prop at an absolute scale: one factor for all three axes, the value `PlacedProp.Scale`
+reads back, so a copy or an undo passes what it read. **Null (the default) leaves the template's own scale untouched**;
+some templates have their own (1.4, say), so `1f` is not "the template's size", it is scale 1. A value must be finite
+and above 0, else `ArgumentOutOfRangeException` and nothing is placed. Kiln sets no upper limit: what a huge scale does
+(a collision the size of a base, a prop the game draws badly) is the calling mod's to judge. A value needs
+`Build.PropScaleAvailable` (row `build.prop_scale`, else `KilnUnavailableException` naming it). Null needs neither.
 - **Why one factor.** The game builds a prop's collision once, when the prop is made, from one factor of its scale, and
   its own sizing sets all three axes from one number. Kiln sets both (the transform and, when the prop has one, its
-  `ScaleComponent`), so the prop looks and collides at the size you asked for. `PlacedProp.Scale` reads it back.
-- **Undo and redo.** The journal keeps each prop's scale: undoing a removal, or redoing an undone placement, puts the
-  prop back at its scale with `Complete = true`. Only a scale a placement cannot set is lost, and named in `Reason`:
-  one that is not uniform (`World.SetTransformScale` can set one), or any while `build.prop_scale` is off.
-- **After a restart.** The game's save keeps no scale: a scaled prop loads at its template's size. Kiln keeps the scale
-  beside the save for the mod that placed it, as `World.SetTransformScale` does ([world.md](world.md#transform-scale):
+  `ScaleComponent`), so the prop is drawn at the scale you asked for, and should collide at it (not yet confirmed in a
+  running game). `PlacedProp.Scale` reads it back.
+- **Undo and redo.** Undoing a removal, or redoing an undone placement, puts a prop back at the scale Kiln gave it
+  (`BuildOptions.Scale`, `World.SetTransformScale`, or a kept scale set again after a restart), with `Complete = true`.
+  Any other prop comes back at its template's own scale, untouched: that needs no `build.prop_scale` and keeps nothing
+  beside the save. Only a scale a placement cannot set is lost, and named in `Reason`: one that is not uniform
+  (`World.SetTransformScale` can set one), or a Kiln-set scale while `build.prop_scale` is off.
+- **After a restart.** The game's save keeps no scale: a scaled prop loads at its template's own. Kiln keeps a value
+  beside the save for the mod that placed it (with no mod context, as Kiln's own `/build`, for this session only), as `World.SetTransformScale` does ([world.md](world.md#transform-scale):
   same record, same matching by template and position, same limits), and sets it again once the world has loaded,
   while that mod is loaded and lists `CurrentTransform` under `"writes"` in its kiln.mod.json (add it by hand: Kiln.Sdk
   adds it only for `World.SetTransformScale` calls). **After a restart the prop is drawn at its scale, but it collides
@@ -276,8 +282,9 @@ other owners do not clear it. Concurrent undo/redo for the same owner refuses wi
 Placed props are tracked by entity identity **and** their recorded template/transform/item state: a moved or changed
 prop is left alone (a prop whose state could not be read when it was placed goes by identity alone). Restored props get new entity ids, which subsequent undo/redo tracks; a missing old identity is
 never replaced by a nearest-position/template guess. Props placed then removed within a group cancel each other.
-Since 0.2.0-dev.32.17 a removed prop is put back at its scale ([Prop scale](#prop-scale-since-020-dev3217)). A scale a
-placement cannot set (not uniform, or while `build.prop_scale` is off) is put back at the template's size; the result
+Since 0.2.0-dev.32.17 a removed prop is put back at the scale Kiln gave it, any other at its template's own, untouched
+([Prop scale](#prop-scale-since-020-dev3217)). A scale a placement cannot set (not uniform, or a Kiln-set scale while
+`build.prop_scale` is off) is put back at the template's own; the result
 then has `Complete = false` and a `Reason` naming the lost scale, rather than dropping the prop or hiding the loss.
 
 ### Sliced jobs (since 0.2.0-dev.32.16)
@@ -668,8 +675,9 @@ Admin edits by hand may touch bases (`InBases` is set: the admin asked for it by
 ## C table (`kiln_build.h`)
 `status`, `grid`, `ready` (asks for missing tiles), `read`, `write` (`KilnBuildWrite`: box, cells, optional mask,
 flags, actor), `shape_box`, `shape` (`KilnBuildShape`: op, shape, centre, half, level, strength, passes, material),
-`prop_place` (`KilnBuildProp`; since 0.2.0-dev.32.17 its appended `scale`, one uniform factor, 0 = 1, needs the row
-`build.prop_scale`; the older 104-byte record still places at the template's size), `prop_remove`, `props_in_box`, `prop_info`, `bases`, `item_material`, `item_template`,
+`prop_place` (`KilnBuildProp`; since 0.2.0-dev.32.17 its appended `scale`, the absolute uniform scale, 0 =
+the template's own, untouched; a value needs the row `build.prop_scale`; `reserved` must be 0; the older 104-byte
+record places at the template's own), `prop_remove`, `props_in_box`, `prop_info`, `bases`, `item_material`, `item_template`,
 `keep`, `release`, `terrain_budget_reserve`, `terrain_budget_charge`, and from task threads `grid_for_session`
 ([below](#voxels-from-tasks-since-020-dev303)). Results in `KilnBuildResult` (`R_CHANGED`, `R_VERIFIED`, `R_KEPT`, `R_ZONE`, `R_BASE`,
 `R_NOT_LOADED`, `R_DRY_RUN`). Tick thread except `status`. Lab-only debug channel: create `kiln/data/kiln.build/debug`
@@ -789,7 +797,7 @@ the base 780 m away, visible at once after the teleport, gone after undo). 4 and
 - Hosted worlds on a game client: the definitions resolve offline on client build 26404966 (one region file per world
   GUID); not run in a hosted world yet.
 - Building blocks are written as cells; the game's own blueprint path (item shape + inventory) is not called.
-- A prop placed at a scale collides at its template's size after a restart (the game's save keeps no scale; Kiln sets
+- A prop placed at a scale collides at its template's own size after a restart (the game's save keeps no scale; Kiln sets
   the drawn scale again, [Prop scale](#prop-scale-since-020-dev3217)). Props are not moved in place.
 - At most 4096 cells per axis and 4 M cells per call; schematics up to 4 M cells.
 - Large areas evict other voxel tiles from the server's cache (the game reloads what it needs near players).
