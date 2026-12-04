@@ -73,27 +73,52 @@ public sealed class KilnPackPathTests
             using var zip = ZipFile.OpenRead(expected);
             Assert.Contains(zip.Entries, e => e.FullName.Replace('\\', '/') == "pack-stub/PackStub.dll");
             Assert.Contains(expected, output);  // the build's last line names where it went
+
+            // kiln pack queries this evaluated property, then appends <id>-<version>.zip (kiln-cli/src/build.rs).
+            var (propCode, propOutput) = StubMsBuild.RunIn(Path.Combine(root, "elsewhere"), Path.Combine(mod, "stub.proj"),
+                "-getProperty:KilnPackageOutputPath");
+            Assert.True(propCode == 0, propOutput);
+            Assert.Equal(expected, Path.GetFullPath(Path.Combine(propOutput.Trim(), "pack-stub-1.2.3.zip")));
         });
     }
 
     [Fact]
-    public void A_relative_KilnPackageOutputPath_is_relative_to_the_project_folder()
+    public void An_absolute_OutDir_keeps_the_default_zip_next_to_that_output_folder()
     {
         InRoot(root =>
         {
-            var (code, output, mod, _, zips) = Pack(root, "-p:KilnPackageOutputPath=dist");  // no trailing slash
+            var outDir = Path.Combine(root, "mod", "bin", "Release", "net10.0") + Path.DirectorySeparatorChar;
+            var (code, output, mod, _, zips) = Pack(root, $"-p:OutDir={outDir}");
+            Assert.True(code == 0, output);
+            Assert.Equal([Path.GetFullPath(Path.Combine(mod, "bin", "Release", "pack-stub-1.2.3.zip"))], zips);
+        });
+    }
+
+    [Theory]
+    [InlineData("dist")]
+    [InlineData("dist/")]
+    [InlineData(@"dist\")]
+    [InlineData(@"dist\nested\..\")]
+    public void A_relative_KilnPackageOutputPath_is_relative_to_the_project_folder(string path)
+    {
+        InRoot(root =>
+        {
+            var (code, output, mod, _, zips) = Pack(root, $"-p:KilnPackageOutputPath={path}");
             Assert.True(code == 0, output);
             Assert.Equal([Path.GetFullPath(Path.Combine(mod, "dist", "pack-stub-1.2.3.zip"))], zips);
         });
     }
 
-    [Fact]
-    public void An_absolute_KilnPackageOutputPath_is_used_as_given()
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    [InlineData(@"\")]
+    public void An_absolute_KilnPackageOutputPath_is_used_as_given(string suffix)
     {
         InRoot(root =>
         {
-            var target = Path.Combine(root, "packages");
-            var (code, output, _, _, zips) = Pack(root, $"-p:KilnPackageOutputPath={target}");
+            var target = Path.Combine(root, "packages with spaces");
+            var (code, output, _, _, zips) = Pack(root, $"-p:KilnPackageOutputPath={target}{suffix}");
             Assert.True(code == 0, output);
             Assert.Equal([Path.GetFullPath(Path.Combine(target, "pack-stub-1.2.3.zip"))], zips);
         });
