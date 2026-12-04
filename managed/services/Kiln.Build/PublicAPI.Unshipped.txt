@@ -4,3 +4,4 @@ Kiln.BuildOptions.CellsPerTick.get -> int?
 Kiln.BuildOptions.CellsPerTick.init -> void
 Kiln.BuildOptions.MillisecondsPerTick.get -> double?
 Kiln.BuildOptions.MillisecondsPerTick.init -> void
+static Kiln.BuildSurface.FromCells(Kiln.CellBox box, System.ReadOnlySpan<Kiln.Voxel> cellsWithShell, Kiln.BuildSurfaceMask! mask, int faceBudget = 50000) -> Kiln.BuildSurface!
