@@ -105,6 +105,7 @@ enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact
 
 ## GameInput `0.2.28` — Reads and changes the local player's game actions where the game has resolved its own input (rebinding, controllers, menus and focus included).
 - `static Available { get; } -> bool` — A client with a local player, and the game's input sites resolved here (capability `client.game_input`).
+- `static HeldItem { get; } -> ItemId?` `upcoming` — The item the local player held at the last sample, or null.
 - `static IsHeld(GameAction action) -> bool` — Whether `action` was held at the last sample.
 - `static OnSample(GameInputHandler handler) -> IDisposable` — Calls `handler` for each local input sample until the returned handle is disposed.
 - `static Repeat(GameAction action, TimeSpan interval, Func<bool>? whileHeld = null) -> IDisposable` — Presses and releases `action` every `interval` (at least 50 ms) while `whileHeld` is true (default: while the action...
@@ -115,6 +116,7 @@ enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact
 
 ## GameInputSample `0.2.28` — One input sample of the local player, in the game's input writer, after the game resolved it.
 - `BowFullyDrawn { get; } -> bool` — A bow draw has reached its effective charge duration (ActionSpeed included).
+- `HeldItem { get; } -> ItemId?` `upcoming` — The item the local player holds, or null when nothing is held.
 - `HeldKind { get; } -> ActionKind?` — The `ActionKind` of the held item (Melee, Bow, Tool), or null.
 - `IsHeld(GameAction action) -> bool` — The action as the game sampled it (before handlers).
 - `Player { get; } -> EntityId` — The local player.

@@ -68,6 +68,7 @@ Commands.Register(Commands.Literal("give").Describe("gives items")
 | `Bool()` | on/off, true/false, yes/no, 1/0 | bool |
 | `Word()`, `String()`, `Greedy()` | one word / word or "quoted text" / the rest as typed | string |
 | `Enum<T>()`, `Choice(...)` | a name, any case | T / string |
+| `Suggest((prefix, source) => names)` (since 0.2.0-dev.32.17) | one word, as `Word()`; any word parses, the names are only offered | string |
 | `Player()`, `Players()` | name (exact, else unique prefix), entity id, `@s`, `@p`, `@r`; `Players` also `@a` and filtered selectors | `Player` / `IReadOnlyList<Player>` (a `ChatPlayer` parameter works too) |
 | `Entity()`, `Entities()` | entity id, `@s`, `@p`, `@r`, `@e[...]` (one match for `Entity`); `Entities` also comma lists of ids and player names | `EntityId` / `IReadOnlyList<EntityId>` (`EntityId[]` parameters work too) |
 | `Position()` | `x y z`, `~` / `~5` relative to the source player | `WorldPosition` |
@@ -114,6 +115,24 @@ reported with the usage: `65 is out of range (whole number 1..64) (<count>). Usa
   use (`/zone create <name> <at> [radius]`), the argument types and (for admins/console) the permission node.
 - `Commands.Complete(source, "/heal Al")` → `CommandCompletion(Start, Suggestions)`: command names, subcommands, player
   names, enum values, `@s @p @r @a @e[`, `~`, item names (2+ characters), `on/off`, placeholders like `<amount>`.
+- Live names (since 0.2.0-dev.32.17): `Arg.Suggest((prefix, source) => ...)` asks your mod at each completion, so lists
+  that change while the game runs complete without registering the command again (materials that load late, a player's
+  saved schematics, tools). `Choice` stays the fixed list that also refuses other words; `Suggest` never refuses a word.
+  ```csharp
+  Commands.Register(Commands.Literal("/set")
+      .Then(Commands.Argument("material", Arg.Suggest((prefix, source) =>
+              _materials.Where(m => m.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))))
+          .Executes(c => Fill(c.Source, c.Get<string>("material")))));
+  ```
+  The callback runs on the server's tick, where completion runs (chat Tab completion, and the Commands page's Use, which
+  fills the chat line), as your mod, and is not called after your mod unloads. `source.Player` says who is typing, so each
+  player can get their own names. Kiln reads everything you return, with no time or name-count limit: a slow or infinite
+  callback or enumerable holds up the server tick like any other mod code. An exception means no suggestions for that
+  keystroke (the first one is logged). Your order is kept and not filtered by the prefix; only names that cannot round-trip
+  as one word are left out (null or empty names, whitespace, quotes, backslashes, control characters or invalid Unicode).
+  Existing consumers keep their own limits: `Commands.Complete` returns distinct names up to its `max`; chat's wire format
+  carries at most 20 names of at most 128 UTF-8 bytes each. Chat requests are limited to 10 a second per peer to prevent
+  remote players flooding the server; this is not a limit on calls to `Commands.Complete`.
 - `Commands.Describe(source)` / `CommandInfo.ToJson(source)`: name, aliases, description, node, level, owner, usage
   lines and the argument tree (types, ranges, options) for a dashboard.
 

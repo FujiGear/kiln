@@ -96,7 +96,7 @@ Not in the manifest:
 | `KilnWrites` | dev.27+: false stops the build adding `World.Write`/`Update` types to `"writes"` |
 | `KilnBakeWorldTables` | dev.29+: true bakes C# world-table blocks (material pools) into the mod for its first start |
 | `KilnGameTypes` | false: no layout stamp `kiln.gametypes.json` |
-| `KilnIncludeModFolders`, `KilnPackageOutputPath` | false: copy no data folder automatically; where `KilnPack` writes the zip |
+| `KilnIncludeModFolders`, `KilnPackageOutputPath` | false: copy no data folder automatically; where `KilnPack` writes the zip (default next to the output folder; relative = under the project folder, from any shell folder since dev.32.17) |
 
 Items: `KilnDependency` (`Version`, `Optional`), `KilnLoadBefore`, `KilnLoadAfter`, `KilnIncompatible` (`Version`).
 

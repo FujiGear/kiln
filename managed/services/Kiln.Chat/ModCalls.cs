@@ -48,6 +48,19 @@ internal static class ModCalls
     /// <paramref name="asKiln"/> clears it (Kiln's shared commands).</summary>
     public static bool Invoke(ModContext? mod, Action action, string what, bool asKiln = false)
     {
+        if (Try(mod, action, out var e, asKiln)) return true;
+        if (e is null) return false;  // the mod is unloading: not called
+        if (mod is not null) mod.Log.Error(e, $"{what} threw");
+        else Backend.Current.Log(0, LogLevel.Error, $"kiln.chat: {what} threw: {e}");
+        return false;
+    }
+
+    /// <summary>Runs <paramref name="action"/> as code of <paramref name="mod"/>, as <see cref="Invoke"/> does, and hands
+    /// an exception back in <paramref name="error"/> instead of logging it (the caller decides how often to log). False
+    /// with a null <paramref name="error"/>: the mod is unloading and nothing ran.</summary>
+    public static bool Try(ModContext? mod, Action action, out Exception? error, bool asKiln = false)
+    {
+        error = null;
         if (mod is not null && !mod.Alive) return false;
         var previousContext = SynchronizationContext.Current;
         var previousMod = ModContext.CurrentMod;
@@ -64,8 +77,7 @@ internal static class ModCalls
         }
         catch (Exception e)
         {
-            if (mod is not null) mod.Log.Error(e, $"{what} threw");
-            else Backend.Current.Log(0, LogLevel.Error, $"kiln.chat: {what} threw: {e}");
+            error = e;
             return false;
         }
         finally

@@ -59,10 +59,12 @@ already includes the player's skills and any `ActionSpeed` multiplier (Kiln.Comb
 ```csharp
 if (GameInput.WasPressed(GameAction.Dodge)) Log.Info("dodge went down at the last sample");
 bool aiming = GameInput.IsHeld(GameAction.SecondaryAttack);
+bool wandInHand = GameInput.HeldItem == myWand;  // ItemId? of the item in hand, null when nothing is held
 ```
 
-Reads work from any thread and never throw: false where game input is unavailable, and false when the last sample is
-older than 250 ms (a loading screen, the main menu).
+Reads work from any thread and never throw: false (or a null `HeldItem`) where game input is unavailable, and when the
+last sample is older than 250 ms (a loading screen, the main menu). `HeldItem` (since 0.2.0-dev.32.17) is the game's own
+held item on your PC, any item, without asking the server; `Items.Get(id)` gives its name.
 
 ## Good to know
 

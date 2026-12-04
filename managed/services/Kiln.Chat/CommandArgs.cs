@@ -81,6 +81,36 @@ public static class Arg
     public static ArgumentType Choice(params string[] options) =>
         options is { Length: > 0 } ? new ChoiceArg(options) : throw new ArgumentException("a choice needs options");
 
+    /// <summary>One word, as <see cref="Word"/>, with suggestions that <paramref name="suggest"/> makes while the player
+    /// types: a fresh list at each keystroke, for names that change while the game runs (materials that load late, mod
+    /// materials included, saved schematics, a player's own tools). Suggestions never limit what may be typed: any one word
+    /// parses (for a fixed list that only accepts its own options, use <see cref="Choice"/>). Value: the word as typed
+    /// (<see cref="string"/>). Since 0.2.0-dev.32.17.</summary>
+    /// <param name="suggest">(prefix, source) → names. <c>prefix</c> is the word typed so far (empty right after a
+    /// space) and <c>source</c> who is typing (<see cref="CommandSource.Player"/> for a player), so the list can differ
+    /// per player. Return the names that fit the prefix, best first: Kiln keeps your order and does not filter by the
+    /// prefix, so close matches may be offered too.</param>
+    /// <returns>The argument type, for <see cref="Commands.Argument"/>.</returns>
+    /// <remarks>
+    /// <para>When: once per completion request, on the thread that completes commands (the server's tick thread, as
+    /// <see cref="Commands.Complete"/>). Chat completion and the Commands page (its Use button fills the chat line, which
+    /// then completes) both end there. Chat requests are limited to 10 a second per peer to prevent remote flooding;
+    /// direct calls to <see cref="Commands.Complete"/> have no rate limit. It runs as code of the mod that made the argument
+    /// and is not called after that mod unloads.</para>
+    /// <para>Kiln reads everything the callback returns, with no time or name-count limit. A slow or infinite callback
+    /// or enumerable holds up the server tick like any other mod code. A call that throws gives no suggestions for that
+    /// request; the first exception is logged, later ones are not.</para>
+    /// <para>Left out: null or empty names and names that cannot round-trip as one word (whitespace, quotes, backslashes,
+    /// control characters or invalid Unicode). The existing completion consumers keep their own limits: chat carries at
+    /// most 20 suggestions of at most 128 UTF-8 bytes each.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="suggest"/> is null.</exception>
+    public static ArgumentType Suggest(Func<string, CommandSource, IEnumerable<string>> suggest)
+    {
+        ArgumentNullException.ThrowIfNull(suggest);
+        return new SuggestArg(suggest, ModCalls.Caller ?? ModContext.OwnerOf(suggest));
+    }
+
     /// <summary>One online player: name (exact, else a unique prefix, any case), entity id, <c>@s</c> (the player
     /// running the command), <c>@p</c> (the nearest player), <c>@r</c> (a random player), or any player selector that
     /// matches one (<c>@a[name=Al*,limit=1]</c>; see <see cref="EntitySelector"/>). Value: <see cref="Player"/>.</summary>
@@ -367,6 +397,82 @@ internal sealed class ChoiceArg(string[] options) : ArgumentType
         var o = base.ToJson();
         o["options"] = new JsonArray([.. options.Select(n => (JsonNode)n)]);
         return o;
+    }
+}
+
+/// <summary>Arg.Suggest: one word, as Word(), with a mod's live suggestions (since 0.2.0-dev.32.17). Reads the mod's
+/// whole list as that mod, logs the first exception per argument, and leaves out names that cannot round-trip as one word.
+/// The chat wire's separate limits live in ChatCompletionRules and ChatCompletionReply.Decode, not in this argument.</summary>
+internal sealed class SuggestArg(Func<string, CommandSource, IEnumerable<string>> suggest, ModContext? owner) : ArgumentType
+{
+    private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
+    private int _threwLogged;
+
+    public override string Name => "word";
+    public override Type ValueType => typeof(string);
+    public override string Describe() => "one word (Tab suggests)";
+
+    internal override JsonObject ToJson()
+    {
+        var o = base.ToJson();
+        o["greedy"] = false;
+        o["quotable"] = false;
+        o["suggested"] = true;  // live suggestions while typing; any word parses (no "options": they change)
+        return o;
+    }
+
+    internal override bool TryParse(ArgReader r, out object? value, out string error)
+    {
+        var s = r.Token();  // as Word(): a quoted token with a space is refused, anything else is the word
+        if (s.Any(char.IsWhiteSpace))
+        {
+            value = null;
+            error = $"'{s}' must be one word";
+            return false;
+        }
+        value = s;
+        error = "";
+        return true;
+    }
+
+    internal override IEnumerable<string> Suggest(string prefix, CommandSource source)
+    {
+        // Field initializers run before HostAccess.Bind remembers the mod's assembly. Resolve that owner once it is known.
+        owner ??= ModContext.OwnerOf(suggest);
+        var names = new List<string>();
+        var ran = ModCalls.Try(owner, () =>
+        {
+            var options = suggest(prefix, source);
+            if (options is null) return;
+            foreach (var name in options)
+                if (Usable(name)) names.Add(name);
+        }, out var error);
+        if (!ran)
+        {
+            if (error is not null && Interlocked.Exchange(ref _threwLogged, 1) == 0)
+                Log(LogLevel.Error, $"command suggestions {What()} threw (no suggestions for that request; later failures of this " +
+                    $"argument are not logged): {error}");
+            return [];
+        }
+        return names;
+    }
+
+    /// <summary>A name that round-trips as one word: valid Unicode, not empty, no whitespace, quote, backslash or control
+    /// character. No byte limit here; ChatCompletionRules applies the chat wire's 128-byte limit at that boundary.</summary>
+    internal static bool Usable(string? name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c is '"' or '\'' or '\\'))
+            return false;
+        try { StrictUtf8.GetByteCount(name); return true; }
+        catch (System.Text.EncoderFallbackException) { return false; }
+    }
+
+    private string What() => $"{suggest.Method.DeclaringType?.Name}.{suggest.Method.Name}";
+
+    private void Log(LogLevel level, string text)
+    {
+        if (owner is not null) owner.Log.Write(level, text);
+        else Backend.Current.Log(0, level, "kiln.chat: " + text);
     }
 }
 

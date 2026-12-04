@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MIT
+// KilnPack's zip folder (0.2.0-dev.32.17, Kiln Shaper's M8 report): KilnPackageOutputPath's default was made from the relative
+// OutDir while the project was evaluated, so it resolved against the shell's folder: `dotnet build -t:KilnPack /abs/Mod.csproj`
+// from anywhere but the project folder wrote <shell folder>/bin/Release/<id>-<version>.zip. The zip now goes next to the
+// project's own output folder, and a relative KilnPackageOutputPath is relative to the project folder, wherever the build runs
+// from. Kiln.Mod.targets runs on a stub project (its Build and KilnManifest stand in for the compiler and the manifest task).
+using System.IO.Compression;
+using Xunit;
+
+namespace Kiln.SdkTests;
+
+public sealed class KilnPackPathTests
+{
+    private static string Targets => Path.Combine(AppContext.BaseDirectory, "Kiln.Mod.targets");
+
+    /// <summary>A mod project in <c>&lt;root&gt;/mod</c> with a built output folder (relative OutDir, as Microsoft.NET.Sdk sets
+    /// it), packed from <c>&lt;root&gt;/elsewhere</c> by its absolute path. Returns every zip under the root afterwards.</summary>
+    private static (int Code, string Output, string Mod, string Elsewhere, string[] Zips) Pack(string root, params string[] args)
+    {
+        var mod = Path.Combine(root, "mod");
+        var elsewhere = Path.Combine(root, "elsewhere");
+        Directory.CreateDirectory(Path.Combine(mod, "bin", "Release", "net10.0"));
+        Directory.CreateDirectory(elsewhere);
+        File.WriteAllText(Path.Combine(mod, "bin", "Release", "net10.0", "PackStub.dll"), "stub");
+        File.WriteAllText(Path.Combine(mod, "stub.proj"), $"""
+            <Project>
+              <PropertyGroup>
+                <AssemblyName>PackStub</AssemblyName>
+                <KilnRepoMode>true</KilnRepoMode>
+                <KilnRepoRoot>{root}/</KilnRepoRoot>
+                <OutDir>bin/Release/net10.0/</OutDir>
+                <IntermediateOutputPath>obj/Release/net10.0/</IntermediateOutputPath>
+                <KilnModApiVersion>0.2</KilnModApiVersion>
+                <KilnWrites>false</KilnWrites>
+                <KilnPrograms>false</KilnPrograms>
+              </PropertyGroup>
+              <Import Project="{Targets}" />
+              <Target Name="Build" />
+              <Target Name="KilnManifest">
+                <PropertyGroup>
+                  <KilnResolvedModId>pack-stub</KilnResolvedModId>
+                  <KilnResolvedModVersion>1.2.3</KilnResolvedModVersion>
+                </PropertyGroup>
+              </Target>
+            </Project>
+            """);
+        var (code, text) = StubMsBuild.RunIn(elsewhere, Path.Combine(mod, "stub.proj"), ["-t:KilnPack", .. args]);
+        return (code, text, mod, elsewhere, Directory.GetFiles(root, "*.zip", SearchOption.AllDirectories).Select(Path.GetFullPath).ToArray());
+    }
+
+    private static void InRoot(Action<string> body)
+    {
+        var root = Directory.CreateTempSubdirectory("kiln-pack-path-").FullName;
+        try
+        {
+            body(root);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void The_zip_goes_next_to_the_projects_output_folder_whatever_folder_the_build_runs_from()
+    {
+        InRoot(root =>
+        {
+            var (code, output, mod, _, zips) = Pack(root);
+            Assert.True(code == 0, output);
+            var expected = Path.GetFullPath(Path.Combine(mod, "bin", "Release", "pack-stub-1.2.3.zip"));
+            Assert.Equal([expected], zips);  // nothing under the shell's folder
+            using var zip = ZipFile.OpenRead(expected);
+            Assert.Contains(zip.Entries, e => e.FullName.Replace('\\', '/') == "pack-stub/PackStub.dll");
+            Assert.Contains(expected, output);  // the build's last line names where it went
+
+            // kiln pack queries this evaluated property, then appends <id>-<version>.zip (kiln-cli/src/build.rs).
+            var (propCode, propOutput) = StubMsBuild.RunIn(Path.Combine(root, "elsewhere"), Path.Combine(mod, "stub.proj"),
+                "-getProperty:KilnPackageOutputPath");
+            Assert.True(propCode == 0, propOutput);
+            Assert.Equal(expected, Path.GetFullPath(Path.Combine(propOutput.Trim(), "pack-stub-1.2.3.zip")));
+        });
+    }
+
+    [Fact]
+    public void An_absolute_OutDir_keeps_the_default_zip_next_to_that_output_folder()
+    {
+        InRoot(root =>
+        {
+            var outDir = Path.Combine(root, "mod", "bin", "Release", "net10.0") + Path.DirectorySeparatorChar;
+            var (code, output, mod, _, zips) = Pack(root, $"-p:OutDir={outDir}");
+            Assert.True(code == 0, output);
+            Assert.Equal([Path.GetFullPath(Path.Combine(mod, "bin", "Release", "pack-stub-1.2.3.zip"))], zips);
+        });
+    }
+
+    [Theory]
+    [InlineData("dist")]
+    [InlineData("dist/")]
+    [InlineData(@"dist\")]
+    [InlineData(@"dist\nested\..\")]
+    public void A_relative_KilnPackageOutputPath_is_relative_to_the_project_folder(string path)
+    {
+        InRoot(root =>
+        {
+            var (code, output, mod, _, zips) = Pack(root, $"-p:KilnPackageOutputPath={path}");
+            Assert.True(code == 0, output);
+            Assert.Equal([Path.GetFullPath(Path.Combine(mod, "dist", "pack-stub-1.2.3.zip"))], zips);
+        });
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    [InlineData(@"\")]
+    public void An_absolute_KilnPackageOutputPath_is_used_as_given(string suffix)
+    {
+        InRoot(root =>
+        {
+            var target = Path.Combine(root, "packages with spaces");
+            var (code, output, _, _, zips) = Pack(root, $"-p:KilnPackageOutputPath={target}{suffix}");
+            Assert.True(code == 0, output);
+            Assert.Equal([Path.GetFullPath(Path.Combine(target, "pack-stub-1.2.3.zip"))], zips);
+        });
+    }
+}
