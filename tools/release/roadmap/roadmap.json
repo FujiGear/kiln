@@ -5489,6 +5489,13 @@
           "area": "core",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "Clicks land on Kiln's cursor",
+          "text": "Clicks in Kiln's menus land where Kiln's cursor is, also with Windows' high-DPI override on, after the cursor slipped onto a second monitor, or when the game lost focus. The Windows arrow no longer shows next to Kiln's cursor, and the cursor is larger on 4K screens.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
