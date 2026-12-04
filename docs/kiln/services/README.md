@@ -149,6 +149,12 @@ These describe seams between Kiln's own parts. No mod or plugin can use them.
   service: mid handlers take its `safetyhook::Context&`, and hooks on system DLL exports (outside the game exe) use it
   directly.
   Missing pieces: return `KILN_ERR_UNAVAILABLE` (or publish a table whose functions return it). Never crash.
+- Sides (since 0.2.0-dev.32.17): a Kiln service that serves only one side says so in Kiln's own code, and the core
+  reports it `wrong-side` there instead of `service-missing`. A DLL in `kiln/services/` exports
+  `kiln_service_manifest()` (`{"format":1,"sides":["client"],"services":[...]}`, the tables it publishes) and answers
+  `KILN_ERR_UNAVAILABLE` on the other side; an in-core service registers with `KILN_SERVICE_ON(..., kClientSide)` or
+  `kServerSide` instead of `KILN_SERVICE` (both sides). `native/core/tests/test-caps.sh` checks each manifest against the
+  tables its DLL registers. Kiln-internal, not part of the plugin ABI ([caps.md](caps.md#client-only-services-on-a-dedicated-server-since-020-dev3217)).
 - The server world and its singletons: `api->server_world()` (0 before the first server-world step) and
   `api->singleton(world, "ServerPlayers")` (exact registered name; tick thread). Use these instead of hooking
   RegisterSingleton yourself (core feature `singletons`, layout from docs/re/players.md).

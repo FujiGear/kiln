@@ -4,6 +4,7 @@ import verified from "../unit/fixtures/partial-mode/verified.json" with { type: 
 import unverified from "../unit/fixtures/partial-mode/unverified.json" with { type: "json" };
 import holds from "../unit/fixtures/partial-mode/holds.json" with { type: "json" };
 import missing from "../unit/fixtures/partial-mode/missing.json" with { type: "json" };
+import dedicated from "../unit/fixtures/partial-mode/dedicated.json" with { type: "json" };
 
 async function open(page: Page, target: "client" | "server", fixture: unknown) {
   await page.goto(`/#${target === "client" ? "/" : "/servers/lab/overview"}`);
@@ -13,6 +14,7 @@ async function open(page: Page, target: "client" | "server", fixture: unknown) {
     (window as unknown as { __kilnMock: { setBuildFeatures: (f: unknown, target: string) => void } }).__kilnMock.setBuildFeatures(fixture, target);
   }, { fixture, target });
   const panel = page.getByRole("region", { name: "Build & features", exact: true });
+  await expect(panel).toHaveCount(1);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   return panel;
 }
@@ -56,7 +58,8 @@ for (const target of ["client", "server"] as const) {
     const panel = await open(page, target, { ...holds, stale: true,
       build: { sha256: "b".repeat(64), short: "fixture", known: false, from: "game", policy: "ask" } });
     await expect(panel).toContainText("Unverified");
-    await expect(panel).toContainText("Feature status is not available. Start with Kiln to see this run’s features.");
+    await expect(panel).toContainText(target === "server" ? "Feature status is not available. Kiln has not reported this run’s features."
+      : "Feature status is not available. Start with Kiln to see this run’s features.");
     await expect(panel.locator("summary")).toHaveCount(0);
   });
 
@@ -83,9 +86,182 @@ for (const target of ["client", "server"] as const) {
   });
 }
 
+for (const target of ["client", "server"] as const) {
+  test(`${target}: a modern report without a boot id stays unknown`, async ({ page }) => {
+    const bootStarted = "2026-12-03T15:59:55.250Z";
+    const panel = await open(page, target, { ...holds,
+      boot: { ...holds.boot, bootStarted }, capabilities: { ...holds.capabilities, bootStarted } });
+    await expect(panel).toContainText("Kiln has not reported this run’s features.");
+    await expect(panel.locator("summary")).toHaveCount(0);
+    await expect(panel).not.toContainText("0 features off");
+  });
+}
+
 test("a remote server has no local report: no always-unknown panel", async ({ page }) => {
   await page.goto("/#/servers/frostwood/overview");
   await page.locator(".k-splash").waitFor({ state: "detached" });
   await expect(page.locator(".k-sstats")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("region", { name: "Build & features", exact: true })).toHaveCount(0);
+});
+
+async function setFixture(page: Page, fixture: unknown) {
+  await page.evaluate((fixture) => {
+    (window as unknown as { __kilnMock: { setBuildFeatures: (f: unknown, target: string) => void } }).__kilnMock.setBuildFeatures(fixture, "server");
+  }, fixture);
+}
+
+async function restartFlow(page: Page, startedAt: number, state: "running" | "done", kind: "restart" | "backup" = "restart") {
+  await page.evaluate(async ({ startedAt, state, kind }) => {
+    const path = "/src/pages/servers/serverActions.ts";
+    const { useServerFlows } = await import(/* @vite-ignore */ path);
+    useServerFlows.getState().put({ serverId: "lab", seq: 1, kind, title: "Restarting Lab server", state, startedAt,
+      steps: [{ key: "restart", label: "Restart", phase: "stopping", state: state === "done" ? "done" : "running", progress: null, lines: [] }] });
+  }, { startedAt, state, kind });
+}
+
+test("server: real gaps first, then waiting, then collapsed normal client features", async ({ page }) => {
+  const panel = await open(page, "server", dedicated);
+  await expect(panel).toContainText("3 features off");
+  await expect(panel).toContainText("1 waiting for the session");
+  const normal = panel.locator("details").filter({ has: page.locator("summary", { hasText: "Client features (normal on a dedicated server)" }) });
+  await expect(normal.locator("summary")).toContainText("6 features");
+  await expect(normal).not.toHaveAttribute("open", "");
+  await expect(normal.getByRole("list")).not.toBeVisible();
+  const off = panel.locator("details").filter({ has: page.locator("summary", { hasText: "3 features off" }) });
+  await off.locator("summary").click();
+  await expect(off.getByRole("listitem")).toHaveCount(3);
+  await expect(off).toContainText("kiln.ui.entitycheck");
+  await expect(off).toContainText("ui.real_gap");
+  await expect(off).not.toContainText("client.crosshair");
+  await normal.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(normal.getByRole("listitem")).toHaveCount(6);
+  await expect(normal).toContainText("kiln.assets overrides textures in the game client only");
+});
+
+test("server: normal client features alone keep the verified headline", async ({ page }) => {
+  const fixture = { ...dedicated, capabilities: { ...dedicated.capabilities,
+    capabilities: dedicated.capabilities.capabilities.filter((r) => ["client.crosshair", "assets.textures", "kiln.ui"].includes(r.name)) } };
+  const panel = await open(page, "server", fixture);
+  await expect(panel).toContainText("0 features off");
+  await expect(panel).not.toContainText("Verified with holds");
+  await expect(panel.getByText("Verified", { exact: true })).toBeVisible();
+  await expect(panel.locator("summary")).toContainText("Client features");
+});
+
+test("client: missing client services still count as gaps, not normal server features", async ({ page }) => {
+  const panel = await open(page, "client", { ...dedicated, boot: { ...dedicated.boot, side: "client" },
+    capabilities: { ...dedicated.capabilities, side: "client" } });
+  await expect(panel).toContainText("6 features off");
+  const off = panel.locator("summary").filter({ hasText: "6 features off" });
+  await off.click();
+  await expect(panel.locator("details[open]").getByRole("listitem")).toHaveCount(6);
+  await expect(panel.locator("details[open]")).toContainText("kiln.ui.values");
+});
+
+test("client: a wrong-side server row is separate and does not hold a verified client", async ({ page }) => {
+  const panel = await open(page, "client", { ...verified, capabilities: { ...verified.capabilities, capabilities: [
+    { name: "replication.loopback", state: "unavailable", reason: "wrong-side", reasonText: "the loopback harness runs on lab servers", source: "host" },
+  ] } });
+  await expect(panel).toContainText("0 features off");
+  await expect(panel).not.toContainText("Verified with holds");
+  await expect(panel.locator("summary")).toContainText("Server features (normal on a game client)");
+});
+
+test("server: restart never shows the previous run, and starting/steady own one panel", async ({ page }) => {
+  const panel = await open(page, "server", dedicated);
+  await expect(panel).toContainText("3 features off");
+  const startedAt = Date.now();
+  await restartFlow(page, startedAt, "running");
+  await expect(page.locator(".k-sov-start")).toBeVisible();
+  await expect(panel).toHaveCount(1);
+  await expect(panel).toContainText("Kiln has not reported this run’s features.");
+  await expect(panel).not.toContainText("3 features off");
+  // A backend event has not caught up when the flow completes: the previous report must still stay out.
+  await restartFlow(page, startedAt, "done");
+  await expect(page.locator(".k-sstats")).toBeVisible();
+  await expect(panel).toHaveCount(1);
+  await expect(panel).toContainText("Kiln has not reported this run’s features.");
+  // Replacing the completed flow with an unrelated action must not resurrect the cached old report.
+  await restartFlow(page, startedAt, "done", "backup");
+  await expect(panel).toContainText("Kiln has not reported this run’s features.");
+  // Wine can reuse a PID. The new boot/start and snapshot times, not a changed PID, identify the new report.
+  const boot = { ...dedicated.boot, started: new Date(startedAt + 1000).toISOString(), written: new Date(startedAt + 2000).toISOString() };
+  const current = { ...dedicated, boot, capabilities: { ...dedicated.capabilities, written: new Date(startedAt + 3000).toISOString() } };
+  await setFixture(page, { ...current, serverState: "starting", capabilities: dedicated.capabilities });
+  await expect(panel).toHaveCount(1);
+  await expect(panel).toContainText("Kiln has not reported this run’s features.");
+  await setFixture(page, { ...current, serverState: "starting" });
+  await expect(panel).toContainText("3 features off");
+  await setFixture(page, current);
+  await expect(page.locator(".k-sstats")).toBeVisible();
+  await expect(panel).toHaveCount(1);
+  await expect(panel).toContainText("3 features off");
+});
+
+// Kiln 0.2.0-dev.32.17: boot.json's bootStarted is the boot's start to the millisecond and both files carry the boot's id,
+// so a start in the same second as the restart click is shown, and the previous run's report of that second is not.
+test("server: a start in the same second as the restart resolves by its millisecond boot start", async ({ page }) => {
+  const panel = await open(page, "server", dedicated);
+  await expect(panel).toContainText("3 features off");
+  const startedAt = Date.now();
+  await restartFlow(page, startedAt, "done");
+  await expect(panel).toContainText("Kiln has not reported this run’s features.");
+  const second = new Date(Math.floor(startedAt / 1000) * 1000).toISOString();
+  const bootId = "5f0c2e9a41b7d3e86a1f4c0b9d2e7a35";
+  const boot = { ...dedicated.boot, started: second, written: second, bootId };
+  const capabilities = { ...dedicated.capabilities, written: second, bootId };
+  await setFixture(page, { ...dedicated, boot: { ...boot, bootStarted: new Date(startedAt - 1).toISOString() }, capabilities });
+  await expect(panel).toContainText("Kiln has not reported this run’s features.");
+  await setFixture(page, { ...dedicated, boot: { ...boot, bootStarted: new Date(startedAt + 1).toISOString() }, capabilities });
+  // a report with the boot id has the side data: its service-missing client services are gaps, wrong-side rows are not
+  await expect(panel).toContainText("6 features off");
+  await expect(panel).toHaveCount(1);
+});
+
+// The owner's two blocks (2026-12-03, Kiln 32.15): with Kilnwarden on the server, "Open web panel" and the panel were
+// siblings with the same React key (the server id). Every later render of the running Overview left the old panel in the
+// page, frozen at its old counts, and added a new one under it. Status updates are what re-render the page.
+test("server with the web panel mod: one panel, with the latest report, as the page updates", async ({ page }) => {
+  await page.goto("/#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.waitForFunction(() => !!(window as unknown as { __kilnMock?: unknown }).__kilnMock);
+  await page.evaluate(() => (window as unknown as { __kilnMock: { webPanelMods: { set: (l: unknown[]) => void } } })
+    .__kilnMock.webPanelMods.set([{ id: "kilnwarden", enabled: true }]));
+  await page.evaluate(() => { location.hash = "#/servers/lab/overview"; });
+  await expect(page.getByRole("button", { name: "Open web panel" })).toBeVisible({ timeout: 30_000 });
+  const panel = page.getByRole("region", { name: "Build & features", exact: true });
+  for (const n of [1, 2, 3, 4]) {
+    const rows = Array.from({ length: n }, (_, i) => ({ name: `test.gap_${i}`, state: "unavailable", reason: "symbol-missing", reasonText: "gap", source: "sigdb" }));
+    await setFixture(page, { ...holds, capabilities: { ...holds.capabilities, capabilities: rows } });
+    await expect(panel.locator("summary")).toContainText(`${n} feature${n === 1 ? "" : "s"} off`);
+    await expect(panel).toHaveCount(1);
+  }
+});
+
+test.describe("Windows panel goldens (new baselines only)", () => {
+  test.skip(process.platform !== "win32", "captured by the Windows runner");
+  test("server grouped, collapsed and expanded", async ({ page }) => {
+    const panel = await open(page, "server", dedicated);
+    await expect(panel).toContainText("3 features off");
+    await page.evaluate(() => document.fonts.ready);
+    await expect(panel).toHaveScreenshot("server-grouped-collapsed.png", { animations: "disabled" });
+    for (const summary of await panel.locator("summary").all()) await summary.click();
+    await expect(panel).toHaveScreenshot("server-grouped-expanded.png", { animations: "disabled" });
+  });
+  test("server starting without a current report", async ({ page }) => {
+    const panel = await open(page, "server", { ...dedicated, stale: true, serverState: "starting" });
+    await expect(panel).toContainText("Kiln has not reported this run’s features.");
+    await page.evaluate(() => document.fonts.ready);
+    await expect(panel).toHaveScreenshot("server-waiting.png", { animations: "disabled" });
+  });
+  test("Play without wrong-side rows", async ({ page }) => {
+    const panel = await open(page, "client", holds);
+    await panel.locator("summary").click();
+    await page.evaluate(() => document.fonts.ready);
+    // the panel has no background of its own, and on Play the fire (Stage.tsx's WebGL canvas) moves behind it: 3-7
+    // pixels differed in 2 of 8 runs on win1. Hidden here only, so the golden compares the panel.
+    await page.addStyleTag({ content: ".k-stage-gl { visibility: hidden !important; }" });
+    await expect(panel).toHaveScreenshot("play-holds.png", { animations: "disabled" });
+  });
 });

@@ -17,3 +17,15 @@ sed -n '/^\/\/ boot-json:begin$/,/^\/\/ boot-json:end$/p' "$src" >"$out/boot_jso
 "${CXX:-c++}" -std=c++20 -O1 -Wall -Wextra -Werror -I "$out" -I "$here/../../third_party" "$here/boot_json_test.cpp" \
     -o "$out/boot_json_test"
 "$out/boot_json_test"
+# Exercise the production generator with controlled entropy providers. Only random_device is substituted; its failed
+# constructor is the path that must not synthesize an id from clocks or a recycled PID.
+python3 -I - "$src" "$out/boot_id_random.inc" <<'PY'
+import pathlib, sys
+code = pathlib.Path(sys.argv[1]).read_text()
+start = code.index("std::string new_boot_id() {")
+end = code.index("\n}\n", start) + 3
+pathlib.Path(sys.argv[2]).write_text(code[start:end].replace("std::random_device", "TestRandom"))
+PY
+"${CXX:-c++}" -std=c++20 -O1 -Wall -Wextra -Werror -I "$out" -I "$here/../../third_party" \
+    "$here/boot_id_random_test.cpp" -o "$out/boot_id_random_test"
+"$out/boot_id_random_test"

@@ -1045,6 +1045,10 @@ export interface BootJson {
   started?: string;
   written: string;
   bootMs?: number;
+  /** Since 0.2.0-dev.32.17: this boot's random id (32 lowercase hex), the same in capabilities.json. */
+  bootId?: string;
+  /** Since 0.2.0-dev.32.17: when Kiln's boot began, to the millisecond (RFC 3339 UTC). */
+  bootStarted?: string;
   side: RunSide;
   exe?: { name?: string; sha256?: string; verified?: boolean };
   policy?: BuildPolicy;
@@ -1122,6 +1126,9 @@ export interface CapabilitiesJson {
   kiln: string;
   pid: number;
   written: string;
+  /** Since 0.2.0-dev.32.17: the boot's id and start, as in boot.json (the pair is proven by the id). */
+  bootId?: string;
+  bootStarted?: string;
   side: "server" | "client";
   exe: { sha256?: string | null; verified?: boolean | null };
   hooks: boolean;

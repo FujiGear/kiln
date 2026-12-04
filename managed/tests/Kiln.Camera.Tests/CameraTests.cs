@@ -266,6 +266,44 @@ public sealed class CameraTests
         Assert.False(Is("camera.server"));
     }
 
+    // Since 0.2.0-dev.32.17: on a dedicated server kiln.camera reports every camera.local_* row wrong-side, and then the
+    // aggregate is wrong-side too (it was service-missing, so the launcher counted it as a feature that is off). One part
+    // that is off for another reason keeps the aggregate service-missing. The kit's camera fake has no side, so the test
+    // reports the parts itself (Kiln's own owner, in the kit's process-wide registry) and takes them back at the end.
+    [Fact]
+    public void The_local_aggregate_is_wrong_side_when_every_local_part_is()
+    {
+        using var kiln = Started(out _);
+        kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local));
+        string[] parts = ["camera.local_pose", "camera.local_fov", "camera.local_profile", "camera.local_shake"];
+        void Side(string row) => kiln.Run(() => Capabilities.Report(row, CapabilityState.Unavailable, CapabilityReason.WrongSide,
+            "the local camera of a game client"));
+        try
+        {
+            foreach (var row in parts[..3]) Side(row);
+            kiln.Capabilities.Override(parts[3], false, "switched off by the test");
+            kiln.Step(25);
+            var local = kiln.Run(() => Capabilities.Get("camera.local"));
+            Assert.Equal(CapabilityState.Unavailable, local.State);
+            Assert.Equal(CapabilityReason.ServiceMissing, local.Reason);
+            Assert.Equal("no camera.local_* row is on", local.ReasonText);
+            kiln.Capabilities.ClearOverride(parts[3]);
+            Side(parts[3]);
+            kiln.Step(25);
+            local = kiln.Run(() => Capabilities.Get("camera.local"));
+            Assert.Equal(CapabilityReason.WrongSide, local.Reason);
+            Assert.Equal("no camera.local_* row is on: the local camera of a game client", local.ReasonText);
+            Assert.True(kiln.Run(() => Capabilities.Is("camera.server")));  // the server's requests are not the client's
+        }
+        finally
+        {
+            // an available report hides behind every other: the fake's rows stand again for the next tests
+            foreach (var row in parts) kiln.Run(() => Capabilities.Report(row, CapabilityState.Available));
+            kiln.Step(25);
+        }
+        Assert.True(kiln.Run(() => Capabilities.Is("camera.local")), kiln.Run(() => Capabilities.Why("camera.local")));
+    }
+
     [Fact]
     public void A_mode_lock_is_not_a_local_request_and_the_reserved_policy_is_refused()
     {

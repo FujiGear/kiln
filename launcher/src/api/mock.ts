@@ -791,7 +791,8 @@ function bootFor(gameId: string): BootJson | null {
   return b;
 }
 
-type BuildFeaturesFixture = { boot: BootJson; capabilities: CapabilitiesJson | null; stale?: boolean; build?: BuildCheck };
+type BuildFeaturesFixture = { boot: BootJson; capabilities: CapabilitiesJson | null; stale?: boolean; build?: BuildCheck;
+  serverState?: ServerStatus["state"]; serverPid?: number | null };
 let buildFeaturesFixture: BuildFeaturesFixture | null = null;
 const fixtureBuild = (f: BuildFeaturesFixture): BuildCheck => f.build ?? { sha256: f.boot.exe?.sha256 ?? "", short: "fixture",
   known: f.boot.exe?.verified === true, from: "game", policy: "ask" };
@@ -2952,7 +2953,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
       const rec = mockServers.get(server.id)!;
       f.boot.side = "server";
       if (f.capabilities) f.capabilities.side = "server";
-      setServerStatus(rec, { ...rec.status, boot: f.stale ? null : f.boot, capabilities: f.stale ? null : f.capabilities, build: fixtureBuild(f) });
+      setServerStatus(rec, { ...rec.status, state: f.serverState ?? "running", pid: f.serverPid === undefined ? f.boot.pid : f.serverPid,
+        boot: f.stale ? null : f.boot, capabilities: f.stale ? null : f.capabilities, build: fixtureBuild(f) });
     }
   },
   /** Rented servers (0.2.0-dev.31.33): forget a server's password (memory only, after a restart), change its key,

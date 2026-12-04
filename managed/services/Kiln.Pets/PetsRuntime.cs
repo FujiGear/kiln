@@ -342,8 +342,13 @@ internal static partial class PetsRuntime
         else ServiceCaps.Report(Pets.Caps.HudServer, CapabilityState.Unavailable, server ? CapabilityReason.ServiceMissing : CapabilityReason.WrongSide,
             server ? "needs Kiln.Network (kiln.net) for the channel kiln:pets" : "owners' views are sent by the server");
         if (net && Render.Available) ServiceCaps.Report(Pets.Caps.HudClient, CapabilityState.Available);
-        else ServiceCaps.Report(Pets.Caps.HudClient, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
-            net ? "needs the renderer (kiln.render) for the bar" : "needs Kiln.Network (kiln.net) for the channel kiln:pets");
+        else
+        {
+            // no renderer: wrong-side where kiln.render's row says it is the game client's (a dedicated server)
+            var (reason, why) = net ? ServiceCaps.MissingService("kiln.render", "needs the renderer (kiln.render) for the bar")
+                : (CapabilityReason.ServiceMissing, "needs Kiln.Network (kiln.net) for the channel kiln:pets");
+            ServiceCaps.Report(Pets.Caps.HudClient, CapabilityState.Unavailable, reason, why);
+        }
         if (net) ServiceCaps.Report(Pets.Caps.Commands, CapabilityState.Available);
         else ServiceCaps.Report(Pets.Caps.Commands, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "needs Kiln.Network (kiln.net) for the channel kiln:pets");
     }

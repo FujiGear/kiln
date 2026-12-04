@@ -51,9 +51,17 @@ internal static unsafe class CameraCaps
         // A server world can exist on both sides (a client hosts one). Camera.Set needs camera.server_mode for a mode lock
         // and camera.remote for visual parts, the host's own player included (its local rows decide the parts after that).
         var server = here && (Capabilities.Is(ServerMode) || Capabilities.Is(Remote));
-        ServiceCaps.Static(Local, local, CapabilityReason.ServiceMissing, here ? "no camera.local_* row is on" : missing, Service);
+        // On a dedicated server kiln.camera reports every camera.local_* row wrong-side (the local camera is a game client's):
+        // so is their aggregate, rather than a gap (since 0.2.0-dev.32.17).
+        var (localReason, localWhy) = here && LocalParts.All(OtherSide)
+            ? (CapabilityReason.WrongSide, $"no camera.local_* row is on: {Capabilities.Get(LocalPose).ReasonText}")
+            : (CapabilityReason.ServiceMissing, here ? "no camera.local_* row is on" : missing);
+        ServiceCaps.Static(Local, local, localReason, localWhy, Service);
         ServiceCaps.Static(Server, server, CapabilityReason.ServiceMissing, here ? "neither camera.server_mode nor camera.remote is on" : missing, Service);
     }
+
+    private static bool OtherSide(string row) =>
+        Capabilities.Get(row) is { State: CapabilityState.Unavailable, Reason: CapabilityReason.WrongSide };
 
     /// <summary>Throws <see cref="KilnUnavailableException"/> naming <paramref name="capability"/> unless it is available.</summary>
     public static void Require(string capability)

@@ -93,6 +93,30 @@ need(g2 < s < w and s < at("svc::init_all()") and
      re.search(r"if \(resolved\) \{\s*gate_holds\(holds, sigdb::set_holds\(holds\)\);[^\n]*\s*sigdb::set_qualifications\(qualifications\);", body)
      is not None, "and handed to sigdb whenever definitions resolved, before the report and the services")
 PY
+# Since 0.2.0-dev.32.17: one boot identity in both files. boot() makes the id and the millisecond start first thing and
+# hands them to kiln.caps before anything can write capabilities.json or boot.json; boot.json writes the same two.
+python3 -I - "$here/../src/boot.cpp" <<'PY'
+import re, sys
+code = open(sys.argv[1]).read()
+def need(ok, what):
+    if not ok:
+        sys.exit("FAIL boot.cpp: " + what)
+    print("PASS boot.cpp: " + what)
+body = code[code.find("\nvoid boot() {"):]
+at = lambda s: body.find(s)
+sb = at("caps::set_boot(f.boot_id, f.boot_started);")
+need(0 <= at("f.boot_id = new_boot_id();") < sb and at("f.boot_started = started_utc;") < sb and body.count("caps::set_boot(") == 1,
+     "boot() makes the id and the millisecond start (progress.json's) and hands both to kiln.caps once")
+firsts = [at(s) for s in ("write_boot_json(", "caps::core_rows(", "caps::boot_complete(", "init_image()")]
+need(all(x < 0 or sb < x for x in firsts), "before the image is read, and before any write of boot.json or capabilities.json")
+w = code[code.find("void write_boot_json(const BootFacts& f) {"):]
+need('if (!f.boot_id.empty()) doc["bootId"] = f.boot_id;' in w and '{"bootStarted", f.boot_started},' in w,
+     "boot.json writes the same bootId and bootStarted, omitting the id if entropy failed")
+PY
+# Since 0.2.0-dev.32.17: a service DLL's kiln_service_manifest() lists every table its register_service calls publish (the
+# rows the core turns wrong-side on a side the DLL does not serve), nothing else, and names its sides.
+python3 -I "$here/service_manifests_test.py" --self-test
+python3 -I "$here/service_manifests_test.py" "$here/../../services"
 # KilnApi.feature("qualified/<name>/<value>"): a capability the gate holds under <name> answers false for each value too
 python3 -I - "$here/../src/api.cpp" <<'PY'
 import re, sys

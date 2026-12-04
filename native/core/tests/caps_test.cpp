@@ -173,6 +173,8 @@ KILN_SERVICE(fakecrosshair, "kiln.client.crosshair", 1, &kFakeTable, &init_yes);
 KILN_SERVICE(fakegameinput, "kiln.client.game_input", 1, &kFakeTable, &init_yes);
 KILN_SERVICE(fakeskillinput, "kiln.client.skill_input", 1, &kFakeTable, &init_yes);
 KILN_SERVICE(fakebuildcursor, "kiln.client.build_cursor", 1, &kFakeTable, &init_yes);
+// a client-only in-core service (KILN_SERVICE_ON, since 0.2.0-dev.32.17) whose init says no, as kiln.ui.values on a server
+KILN_SERVICE_ON(fakeui, "kiln.fakeui", 1, &kFakeTable, &init_no, ::kiln::svc::kClientSide);
 
 namespace {
 namespace caps = kiln::caps;
@@ -1144,6 +1146,29 @@ void core_rows(const std::filesystem::path& dir) {
     CHECK(no.state == U && no.reason == KILN_CAP_REASON_SERVICE_MISSING && no.text.find("init") != std::string::npos &&
               no.text.find("kiln.log") != std::string::npos,
           "services: one whose init said no is service-missing and points at kiln.log (%s)", no.text.c_str());
+    // Since 0.2.0-dev.32.17: a service's own side data. One that serves the game client only and did not start on a
+    // dedicated server is no gap there (wrong-side); in the game client its "no" still is one.
+    {
+        const uint32_t side = test_image.side;
+        test_image.side = KILN_SIDE_SERVER;
+        caps::core_rows(true, true, "");
+        const Got ui = get("kiln.fakeui");
+        CHECK(ui.state == U && ui.reason == KILN_CAP_REASON_WRONG_SIDE && ui.source == "core" &&
+                  ui.text == "service kiln.fakeui v1 serves the game client only: not started on a dedicated server",
+              "services: a client-only one that did not start on a dedicated server is wrong-side (%s)", ui.text.c_str());
+        CHECK(is("kiln.fakeno", U, KILN_CAP_REASON_SERVICE_MISSING) && is("kiln.fakeok", A, 0),
+              "services: on a server the others keep their rows (a both-sides service that said no is a gap)");
+        test_image.side = KILN_SIDE_CLIENT;
+        caps::core_rows(true, true, "");
+        CHECK(is("kiln.fakeui", U, KILN_CAP_REASON_SERVICE_MISSING) &&
+                  get("kiln.fakeui").text.find("did not start (its init said no)") != std::string::npos,
+              "services: in the game client a client-only service that said no is service-missing");
+        test_image.side = KILN_SIDE_SERVER;
+        caps::core_rows(false, false, "idle for the test");
+        CHECK(is("kiln.fakeui", U, KILN_CAP_REASON_POLICY), "services: in safe idle a client-only one says policy, as before");
+        test_image.side = side;
+        caps::core_rows(true, true, "");
+    }
 
     // services a DLL published, and service DLLs that did not make it
     const KilnOwner pub = owner("service:kiln-items.dll");
@@ -1176,6 +1201,70 @@ void core_rows(const std::filesystem::path& dir) {
     caps::service_published(p2, "p2.svc", 1);
     kill(p2);
     CHECK(get("p2.svc").rc == KILN_ERR_NOT_FOUND, "published: the row goes with its publisher (the net)");
+    // Since 0.2.0-dev.32.17: a service DLL's manifest (kiln_service_manifest). A client-only DLL that answered unavailable
+    // on a dedicated server: its row and the rows of the tables it publishes are wrong-side, not service-missing.
+    {
+        const uint32_t side = test_image.side;
+        test_image.side = KILN_SIDE_SERVER;
+        const std::string ui = R"({"format":1,"sides":["client"],"services":["kiln.ui","kiln.render","kiln.fakeok","kiln.ui.theme"]})";
+        CHECK(caps::service_dll_other_side("kiln-ui.dll", ui), "manifest: a client-only DLL on a server is reported other-side");
+        CHECK(is("kiln.ui", U, KILN_CAP_REASON_WRONG_SIDE) && get("kiln.ui").source == "core" &&
+                  get("kiln.ui").text == "kiln-ui.dll serves the game client only (its manifest): not started on a dedicated server" &&
+                  is("kiln.render", U, KILN_CAP_REASON_WRONG_SIDE) &&
+                  get("kiln.render").text == "kiln.render comes from kiln-ui.dll, which serves the game client only: not here on a dedicated server" &&
+                  is("kiln.ui.theme", U, KILN_CAP_REASON_WRONG_SIDE),
+              "manifest: the DLL's row and each table it publishes are wrong-side (%s / %s)", get("kiln.ui").text.c_str(),
+              get("kiln.render").text.c_str());
+        CHECK(is("kiln.fakeok", A, 0) && get("kiln.fakeok").text == "v3", "manifest: an in-core service of a listed name keeps its row");
+        caps::service_internal_refused("kiln-ui.dll", "stamp mismatch");
+        CHECK(is("kiln.ui.internal", U, KILN_CAP_REASON_SERVICE_OLDER),
+              "manifest: the separate stamp-mismatch gap is not hidden by client-only metadata");
+        for (const uint32_t reason : {KILN_CAP_REASON_SYMBOL_MISSING, KILN_CAP_REASON_POLICY, KILN_CAP_REASON_FAULTED}) {
+            caps::op([&](std::vector<caps::Event>& ev) {
+                caps::set_core_locked("t.real_gap", caps::kFeature, U, reason, "real failure", "sigdb", 0, ev);
+                return 0;
+            });
+            caps::service_dll_other_side("kiln-claims.dll",
+                R"({"format":1,"sides":["client"],"services":["t.real_gap"]})");
+            CHECK(is("t.real_gap", U, reason) && get("t.real_gap").text == "real failure",
+                  "manifest: real symbol, policy and fault rows keep their reason (%u)", reason);
+        }
+        // a table someone else publishes later is there; when its publisher goes, the wrong-side row shows again
+        const KilnOwner other = owner("service:kiln-other.dll");
+        caps::service_published(other, "kiln.render", 7);
+        CHECK(is("kiln.render", A, 0) && get("kiln.render").text == "v7", "manifest: a later publisher of a listed table wins");
+        revoke(other);
+        CHECK(is("kiln.render", U, KILN_CAP_REASON_WRONG_SIDE), "manifest: once that publisher is gone, the row is wrong-side again");
+        // a managed lookup's report (Services.Missed: "is not here") never hides the core's wrong-side row
+        rep(owner("host"), "kiln.ui.theme", U, KILN_CAP_REASON_SERVICE_MISSING, "kiln.ui.theme is not here (Kiln.Api needs v1)");
+        CHECK(is("kiln.ui.theme", U, KILN_CAP_REASON_WRONG_SIDE) && get("kiln.ui.theme").source == "core",
+              "manifest: a host's service-missing report of the same name does not hide the core's wrong-side row");
+        bool none = true;
+        for (const char* bad : {"", "{", "[]", R"({"sides":["client"]})", R"({"format":2,"sides":["client"]})",
+                                R"({"format":"1","sides":["client"]})", R"({"format":1})", R"({"format":1,"sides":[]})",
+                                R"({"format":1,"sides":["moon"]})", R"({"format":1,"sides":["client","client"]})",
+                                R"({"format":1,"sides":"client"})", R"({"format":1,"sides":["client"],"services":"kiln.x"})",
+                                R"({"format":1,"sides":["client"],"services":["bad name"]})",
+                                R"({"format":1,"sides":["client"],"services":[3]})"})
+            none = none && !caps::service_dll_other_side("kiln-bad.dll", bad);
+        CHECK(none && get("kiln.bad").rc == KILN_ERR_NOT_FOUND,
+              "manifest: no manifest, or one that is not format 1 with known sides and capability names: no row from it");
+        CHECK(!caps::service_dll_other_side("kiln-both.dll", R"({"format":1,"sides":["server","client"]})") &&
+                  !caps::service_dll_other_side("kiln-srv.dll", R"({"format":1,"sides":["server"],"services":["kiln.srv"]})") &&
+                  get("kiln.both").rc == KILN_ERR_NOT_FOUND && get("kiln.srv").rc == KILN_ERR_NOT_FOUND,
+              "manifest: one that names this side leaves the row to service_dll (off by its config: a gap)");
+        CHECK(caps::service_dll_other_side("kiln-quiet.dll", R"({"format":1,"sides":["client"]})") &&
+                  is("kiln.quiet", U, KILN_CAP_REASON_WRONG_SIDE),
+              "manifest: \"services\" may be left out (the DLL's own row only)");
+        test_image.side = KILN_SIDE_CLIENT;
+        CHECK(!caps::service_dll_other_side("kiln-ui2.dll", ui) && get("kiln.ui2").rc == KILN_ERR_NOT_FOUND,
+              "manifest: in the game client a client DLL that answered unavailable is not other-side");
+        CHECK(caps::service_dll_other_side("kiln-srvonly.dll", R"({"format":1,"sides":["server"]})") &&
+                  is("kiln.srvonly", U, KILN_CAP_REASON_WRONG_SIDE) &&
+                  get("kiln.srvonly").text == "kiln-srvonly.dll serves dedicated servers only (its manifest): not started in the game client",
+              "manifest: the reverse, a server-only DLL in the game client (%s)", get("kiln.srvonly").text.c_str());
+        test_image.side = side;
+    }
     CHECK(caps::dll_row_name("kiln-items.dll") == "kiln.items" && caps::dll_row_name("MyService.DLL") == "kiln.myservice" &&
               caps::dll_row_name("kiln-a b.dll") == "kiln.a_b" && caps::dll_row_name("kiln-.dll").empty(),
           "service DLL: row names from file names");
@@ -1248,6 +1337,19 @@ void json_file() {
     CHECK(row("z.future")["reason"] == "other-11" && row("z.future")["state"] == "unavailable" &&
               row("z.future")["reasonText"].get<std::string>().find("bad ") == 0,
           "json: a code with no name is other-<n>; a bad UTF-8 byte does not stop the file");
+    // Since 0.2.0-dev.32.17: the boot the report belongs to, as boot.json says it. boot.cpp names it before anything is
+    // written; without it (a host test, an older core) the fields are left out, never empty.
+    CHECK(!doc.contains("bootId") && !doc.contains("bootStarted"), "json: no boot named, no bootId or bootStarted");
+    caps::set_boot("0123456789abcdef0123456789abcdef", "2026-11-11T22:39:58.250Z");
+    doc = json::parse(caps::render(kMustEnd));
+    CHECK(doc["bootId"] == "0123456789abcdef0123456789abcdef" && doc["bootStarted"] == "2026-11-11T22:39:58.250Z" &&
+              doc["written"] == "2026-11-11T22:40:00Z" && doc["pid"] == 4242 && doc["capabilities"].is_array(),
+          "json: bootId and bootStarted are boot.json's, beside the other fields");
+    caps::set_boot("", "2026-11-11T22:39:58.250Z");
+    doc = json::parse(caps::render(kMustEnd));
+    CHECK(!doc.contains("bootId") && doc["bootStarted"] == "2026-11-11T22:39:58.250Z",
+          "json: failed entropy omits bootId, but retains boot.json's millisecond start");
+    caps::set_boot("", "");
     caps::core_rows(true, true, "");
     doc = json::parse(caps::render(kMustEnd));
     CHECK(doc["hooks"] == true && doc["safeIdle"].is_null() && doc["exe"]["verified"] == true,

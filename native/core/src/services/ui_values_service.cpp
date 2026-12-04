@@ -896,7 +896,8 @@ bool init() {
 }  // namespace
 }  // namespace kiln::uivalues
 
-KILN_SERVICE(ui_values, KILN_UI_VALUES_SERVICE, KILN_UI_VALUES_VERSION, kiln::uivalues::table(), &kiln::uivalues::init);
+KILN_SERVICE_ON(ui_values, KILN_UI_VALUES_SERVICE, KILN_UI_VALUES_VERSION, kiln::uivalues::table(),
+                &kiln::uivalues::init, ::kiln::svc::kClientSide);
 
 namespace {
 // kiln.ui.inventory shares kiln.ui.values' registry, environment and slot frames: available where that one is.
@@ -908,40 +909,46 @@ bool hudline_init() {
     return kiln::tick::subscribe_world(0, &kiln::uivalues::hudline_world_event, nullptr, &h) == KILN_OK;
 }
 }  // namespace
-KILN_SERVICE(ui_inventory, KILN_UI_INVENTORY_SERVICE, KILN_UI_INVENTORY_VERSION, kiln::uivalues::inventory_table(),
-             &inventory_init);
+KILN_SERVICE_ON(ui_inventory, KILN_UI_INVENTORY_SERVICE, KILN_UI_INVENTORY_VERSION, kiln::uivalues::inventory_table(),
+                &inventory_init, ::kiln::svc::kClientSide);
 
 // Independent v1 table; no append to any shared service ABI.
-KILN_SERVICE(ui_item_detail, KILN_UI_ITEM_DETAIL_SERVICE, KILN_UI_ITEM_DETAIL_VERSION,
-             kiln::uivalues::item_detail_table(), &inventory_init);
+KILN_SERVICE_ON(ui_item_detail, KILN_UI_ITEM_DETAIL_SERVICE, KILN_UI_ITEM_DETAIL_VERSION,
+                kiln::uivalues::item_detail_table(), &inventory_init, ::kiln::svc::kClientSide);
 
-KILN_SERVICE(ui_slots, KILN_UI_SLOTS_SERVICE, KILN_UI_SLOTS_VERSION, kiln::uivalues::slots_table(), &inventory_init);
+KILN_SERVICE_ON(ui_slots, KILN_UI_SLOTS_SERVICE, KILN_UI_SLOTS_VERSION, kiln::uivalues::slots_table(), &inventory_init,
+                ::kiln::svc::kClientSide);
 
-KILN_SERVICE(ui_tints, KILN_UI_TINTS_SERVICE, KILN_UI_TINTS_VERSION, kiln::uivalues::tints_table(), &inventory_init);
+KILN_SERVICE_ON(ui_tints, KILN_UI_TINTS_SERVICE, KILN_UI_TINTS_VERSION, kiln::uivalues::tints_table(), &inventory_init,
+                ::kiln::svc::kClientSide);
 
-KILN_SERVICE(ui_chest, KILN_UI_CHEST_SERVICE, KILN_UI_CHEST_VERSION, kiln::uivalues::chest_table(), &inventory_init);
+KILN_SERVICE_ON(ui_chest, KILN_UI_CHEST_SERVICE, KILN_UI_CHEST_VERSION, kiln::uivalues::chest_table(), &inventory_init,
+                ::kiln::svc::kClientSide);
 
 // kiln.map v1 (GitHub issue 154): the world map's view; shares kiln.ui.values' environment and installers.
-KILN_SERVICE(map, KILN_MAP_SERVICE, KILN_MAP_VERSION, kiln::uivalues::map_table(), &inventory_init);
+KILN_SERVICE_ON(map, KILN_MAP_SERVICE, KILN_MAP_VERSION, kiln::uivalues::map_table(), &inventory_init,
+                ::kiln::svc::kClientSide);
 
 // kiln.ui.confirm v1 (0.2.0-dev.32.2, EMBER #14c): a mod's question in the game's confirmation dialog; first status or
 // request schedules its hooks for the next post-frame UI tick (never patches on a calling worker).
-KILN_SERVICE(ui_confirm, KILN_UI_CONFIRM_SERVICE, KILN_UI_CONFIRM_VERSION, kiln::uivalues::confirm_table(),
-             &inventory_init);
+KILN_SERVICE_ON(ui_confirm, KILN_UI_CONFIRM_SERVICE, KILN_UI_CONFIRM_VERSION, kiln::uivalues::confirm_table(),
+                &inventory_init, ::kiln::svc::kClientSide);
 
 // kiln.ui.entityscreens v1 (0.2.0-dev.32.2, EMBER #14d): an NPC's or a station's crafting screen for the local player;
 // first status or request schedules its hook for the next post-frame UI tick (never patches on a calling worker).
-KILN_SERVICE(ui_entity_screens, KILN_UI_ENTITY_SCREENS_SERVICE, KILN_UI_ENTITY_SCREENS_VERSION,
-             kiln::uivalues::entity_screens_table(), &inventory_init);
+KILN_SERVICE_ON(ui_entity_screens, KILN_UI_ENTITY_SCREENS_SERVICE, KILN_UI_ENTITY_SCREENS_VERSION,
+                kiln::uivalues::entity_screens_table(), &inventory_init, ::kiln::svc::kClientSide);
 
 // Kiln.Blocks' notices in the game's HUD (0.2.0-dev.31.35): draw hooks go in at its first prepare.
-KILN_SERVICE(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln::uivalues::hudline_table(), &hudline_init);
+KILN_SERVICE_ON(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln::uivalues::hudline_table(),
+                &hudline_init, ::kiln::svc::kClientSide);
 
 // Kiln.Ui's GameHints in the game's key-hint bar and the game compass's layout (0.2.0-dev.32.13): hooks go in at its first
 // prepare (Kiln.Ui calls it on the UI tick).
-KILN_SERVICE(ui_gamehud, KILN_UI_GAMEHUD_SERVICE, KILN_UI_GAMEHUD_VERSION, kiln::uivalues::gamehud_table(), &inventory_init);
+KILN_SERVICE_ON(ui_gamehud, KILN_UI_GAMEHUD_SERVICE, KILN_UI_GAMEHUD_VERSION, kiln::uivalues::gamehud_table(),
+                &inventory_init, ::kiln::svc::kClientSide);
 
 // Mods' rows on the game's own screens (0.2.0-dev.32.15, EMBER #14b): hooks go in at the first prepare (Kiln.Ui calls it
 // on the UI tick); each screen is sigdb data (ui.screen_rows.<keen::HudScreenType name>).
-KILN_SERVICE(ui_screenrows, KILN_UI_SCREENROWS_SERVICE, KILN_UI_SCREENROWS_VERSION, kiln::uivalues::screenrows_table(),
-             &inventory_init);
+KILN_SERVICE_ON(ui_screenrows, KILN_UI_SCREENROWS_SERVICE, KILN_UI_SCREENROWS_VERSION,
+                kiln::uivalues::screenrows_table(), &inventory_init, ::kiln::svc::kClientSide);

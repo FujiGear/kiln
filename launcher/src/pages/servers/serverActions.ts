@@ -100,6 +100,8 @@ let seq = 0;
 
 interface FlowStore {
   flows: Record<ServerId, Flow | undefined>;
+  /** Latest requested run per server, retained when a flow is dismissed/replaced or Overview remounts. */
+  bootAfter: Record<ServerId, number | undefined>;
   /** the spec each server's last flow ran, for Try again */
   specs: Record<ServerId, FlowSpec<any> | undefined>;
   put: (f: Flow) => void;
@@ -109,8 +111,16 @@ interface FlowStore {
 
 export const useServerFlows = create<FlowStore>((set, get) => ({
   flows: {},
+  bootAfter: {},
   specs: {},
-  put: (f) => set({ flows: { ...get().flows, [f.serverId]: f } }),
+  put: (f) => {
+    const before = get();
+    const start = f.kind === "start" || f.kind === "restart" ? f.startedAt
+      : f.steps.find((step) => step.phase === "starting")?.startedAt;
+    set({ flows: { ...before.flows, [f.serverId]: f },
+      bootAfter: start === undefined ? before.bootAfter
+        : { ...before.bootAfter, [f.serverId]: Math.max(before.bootAfter[f.serverId] ?? 0, start) } });
+  },
   dismiss: (id) => {
     const f = get().flows[id];
     if (!f || f.state === "running") return;

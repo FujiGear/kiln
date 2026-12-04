@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Compare manifest JSON with the actual names passed to register_service, without loading a DLL.
+
+Only constant string expressions are accepted. Unknown registration syntax fails the check rather than being skipped.
+This checks all possible registration branches, not whether a table starts on a particular game build.
+"""
+import json
+import pathlib
+import re
+import sys
+import unittest
+
+STRING = r'"(?:\\.|[^"\\])*"'
+TOKEN = re.compile(STRING + r'|[A-Za-z_]\w*')
+# Keep strings intact when removing comments (JSON and table names can contain comment characters).
+COMMENTS = re.compile(STRING + r'|//[^\n]*|/\*.*?\*/', re.S)
+REQUIRED = {"audio", "npcspeech", "screen", "steamguard", "ui", "vfx"}
+
+
+def uncomment(text):
+    return COMMENTS.sub(lambda m: m[0] if m[0].startswith('"') else ' ', text)
+
+
+def string_value(expr, macros):
+    value, end = '', 0
+    for token in TOKEN.finditer(expr):
+        if expr[end:token.start()].strip():
+            raise ValueError(f"not a constant string: {expr}")
+        word = token[0]
+        if word.startswith('"'):
+            value += json.loads(word)
+        elif word in macros:
+            value += macros[word]
+        else:
+            raise ValueError(f"unknown string macro: {word}")
+        end = token.end()
+    if expr[end:].strip() or not end:
+        raise ValueError(f"not a constant string: {expr}")
+    return value
+
+
+def check_sources(sources, macros):
+    texts = [uncomment(s) for s in sources]
+    manifests = []
+    published = set()
+    for text in texts:
+        for match in re.finditer(r'kiln_service_manifest\(void\)\s*\{(.*?)\n\}', text, re.S):
+            body = re.fullmatch(r'\s*return\s+(.*?);\s*', match[1], re.S)
+            if not body:
+                raise ValueError('manifest must return a constant string, with no work')
+            manifests.append(json.loads(string_value(body[1], macros)))
+        calls = re.findall(r'\bregister_service\s*\(', text)
+        names = re.findall(r'\bregister_service\s*\(\s*[^,]+,\s*KilnStr\s*\{([^,{}]+),', text)
+        if len(calls) != len(names):
+            raise ValueError('unrecognized register_service call (cannot check its name)')
+        published.update(string_value(name, macros) for name in names)
+    if len(manifests) != 1:
+        raise ValueError(f'expected one manifest, got {len(manifests)}')
+    manifest = manifests[0]
+    if not isinstance(manifest, dict) or type(manifest.get('format')) is not int or manifest['format'] != 1:
+        raise ValueError('manifest format is not 1')
+    sides = manifest.get('sides')
+    if not isinstance(sides, list) or not sides or any(s not in ('client', 'server') for s in sides) or len(set(sides)) != len(sides):
+        raise ValueError('manifest has invalid sides')
+    listed = manifest.get('services', [])
+    if not isinstance(listed, list) or any(not isinstance(s, str) or not re.fullmatch(r'[A-Za-z0-9._/-]{1,96}', s) for s in listed):
+        raise ValueError('manifest has invalid service names')
+    if len(set(listed)) != len(listed) or set(listed) != published:
+        raise ValueError(f'manifest {sorted(listed)} vs register_service {sorted(published)}')
+    return len(published)
+
+
+class CheckerTests(unittest.TestCase):
+    @staticmethod
+    def source(manifest_name='"kiln.ui"', registration='KILN_UI_SERVICE'):
+        doc = '{"format":1,"sides":["client"],"services":[' + manifest_name + ']}'
+        return ('const char* kiln_service_manifest(void) {\nreturn ' + json.dumps(doc) + ';\n}\n'
+                'void start() { api->register_service(owner, KilnStr{' + registration + ', 7}, &table); }')
+
+    def test_literal_and_macro_names_are_compared_by_value(self):
+        self.assertEqual(check_sources([self.source()], {'KILN_UI_SERVICE': 'kiln.ui'}), 1)
+
+    def test_concatenated_strings_use_the_whole_expression(self):
+        self.assertEqual(string_value('"kiln." "ui"', {}), 'kiln.ui')
+        with self.assertRaises(ValueError):
+            string_value('"kiln.ui" + dynamic_suffix', {})
+
+    def test_boolean_format_is_not_an_integer_format(self):
+        with self.assertRaisesRegex(ValueError, 'format is not 1'):
+            check_sources([self.source().replace('format\\\":1', 'format\\\":true')], {'KILN_UI_SERVICE': 'kiln.ui'})
+
+    def test_unlisted_literal_registration_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'vs register_service'):
+            check_sources([self.source() + '\napi->register_service(owner, KilnStr{"kiln.server_useful", 18}, &other);'], {'KILN_UI_SERVICE': 'kiln.ui'})
+
+    def test_unregistered_literal_in_manifest_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'vs register_service'):
+            check_sources([self.source('"kiln.ui","kiln.extra"')], {'KILN_UI_SERVICE': 'kiln.ui'})
+
+    def test_changed_macro_value_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'vs register_service'):
+            check_sources([self.source()], {'KILN_UI_SERVICE': 'kiln.changed'})
+
+    def test_unknown_registration_syntax_is_not_silently_skipped(self):
+        with self.assertRaisesRegex(ValueError, 'unrecognized'):
+            check_sources([self.source() + '\napi->register_service(owner, dynamic_name, &table);'], {'KILN_UI_SERVICE': 'kiln.ui'})
+
+    def test_malformed_manifest_is_rejected(self):
+        with self.assertRaises(ValueError):
+            check_sources([self.source().replace('services', 'notServices')], {'KILN_UI_SERVICE': 'kiln.ui'})
+
+    def test_comment_does_not_count_as_a_registration(self):
+        self.assertEqual(check_sources([self.source() + '\n// register_service(owner, something, table)'], {'KILN_UI_SERVICE': 'kiln.ui'}), 1)
+
+    def test_work_in_manifest_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'no work'):
+            check_sources([self.source().replace('return ', 'initialize(); return ')], {'KILN_UI_SERVICE': 'kiln.ui'})
+
+
+def check_tree(services):
+    macros = {}
+    for header in (services.parent / 'core/abi/services').glob('*.h'):
+        for name, value in re.findall(r'^#define\s+(KILN_\w+_SERVICE)\s+([^\n]+)', uncomment(header.read_text()), re.M):
+            macros[name] = string_value(value, macros)
+    seen = set()
+    for directory in sorted(services.iterdir()):
+        if not directory.is_dir():
+            continue
+        sources = [p.read_text() for p in sorted(directory.glob('*.cpp'))]
+        if not any('kiln_service_manifest(void)' in s for s in sources):
+            continue  # third-party and both-side DLLs need not export a manifest
+        count = check_sources(sources, macros)
+        seen.add(directory.name)
+        print(f'PASS manifest: {directory.name} lists {count} actual table name(s)')
+    if not REQUIRED <= seen:
+        raise ValueError(f'missing client manifests: {sorted(REQUIRED - seen)}')
+    print(f'PASS service manifests: {len(seen)} DLL(s), exact string names match register_service')
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['--self-test']:
+        unittest.main(argv=[sys.argv[0]])
+    else:
+        try:
+            check_tree(pathlib.Path(sys.argv[1]))
+        except (ValueError, OSError) as error:
+            sys.exit(f'FAIL service manifests: {error}')

@@ -144,6 +144,7 @@ bool g_gates_built = false;  // under g_mutex: gate rows exist even before core_
 std::atomic<bool> g_hooks{false};  // read by refresh_tick() before it takes the lock
 bool g_verified = false;
 std::string g_safe_idle;
+std::string g_boot_id, g_boot_started;  // set_boot(): boot.json's bootId and bootStarted, repeated in the file
 std::vector<std::string> g_feature_names;
 // Mod fragments' rows (fragment_rows): a fragment's id -> the names its last load reported, as the core's feature rows.
 std::map<std::string, std::vector<std::string>, std::less<>> g_fragment_rows;
@@ -738,6 +739,47 @@ std::string dll_row_name(const std::filesystem::path& file) {
     return name.size() > KILN_CAP_NAME_MAX ? name.substr(0, KILN_CAP_NAME_MAX) : name;
 }
 
+// ---- sides (since 0.2.0-dev.32.17) ----
+// A service's own side data (svc::Service::sides; a service DLL's manifest below): a service that does not serve this
+// side is wrong-side here, not service-missing.
+uint32_t side_bit(uint32_t side) { return side < 32 ? 1u << side : 0; }
+
+std::string serves_text(uint32_t sides) {
+    if ((sides & svc::kBothSides) == svc::kClientSide) return "serves the game client only";
+    if ((sides & svc::kBothSides) == svc::kServerSide) return "serves dedicated servers only";
+    return "serves neither side";
+}
+
+std::string on_side_text(uint32_t side) { return side == KILN_SIDE_SERVER ? "on a dedicated server" : "in the game client"; }
+
+// A kiln/services DLL's kiln_service_manifest() text (api.cpp reads it under a guard; Kiln's own service DLLs export
+// it): {"format": 1, "sides": [...], "services": [...]}. "sides": a non-empty list of "server", "client" (no repeats):
+// the sides its kiln_plugin_main serves. "services": the tables it publishes (capability names), maybe none. False when
+// the text is not such a manifest; nothing of it is used then.
+bool parse_manifest(std::string_view text, uint32_t* sides, std::vector<std::string>* services) {
+    const auto doc = nlohmann::json::parse(text.begin(), text.end(), nullptr, false);
+    if (!doc.is_object() || !doc.contains("format") || !doc["format"].is_number_unsigned() || doc["format"] != 1 ||
+        !doc.contains("sides") || !doc["sides"].is_array() || doc["sides"].empty())
+        return false;
+    uint32_t got = 0;
+    for (const auto& v : doc["sides"]) {
+        const uint32_t bit = !v.is_string() ? 0 : v == "server" ? svc::kServerSide : v == "client" ? svc::kClientSide : 0;
+        if (!bit || (got & bit)) return false;
+        got |= bit;
+    }
+    std::vector<std::string> names;
+    if (doc.contains("services")) {
+        if (!doc["services"].is_array()) return false;
+        for (const auto& v : doc["services"]) {
+            if (!v.is_string() || !name_ok(v.get<std::string>())) return false;
+            names.push_back(v.get<std::string>());
+        }
+    }
+    *sides = got;
+    *services = std::move(names);
+    return true;
+}
+
 // ---- the table ----
 struct ThreadRow {  // at()/find(): the strings of the last row this thread read (trivial: no TLS destructor)
     char name[KILN_CAP_NAME_MAX];
@@ -939,7 +981,7 @@ std::string render(std::chrono::milliseconds wait) {
     std::vector<std::pair<std::string, Shown>> rows;
     uint64_t gen = 0;
     bool hooks = false, verified = false;
-    std::string safe_idle;
+    std::string safe_idle, boot_id, boot_started;
     {
         std::unique_lock lock(g_mutex, std::defer_lock);
         if (!lock.try_lock_for(wait)) return {};
@@ -949,6 +991,8 @@ std::string render(std::chrono::milliseconds wait) {
         hooks = g_hooks;
         verified = g_verified;
         safe_idle = g_safe_idle;
+        boot_id = g_boot_id;
+        boot_started = g_boot_started;
     }
     json list = json::array();
     for (const auto& [name, s] : rows) {
@@ -965,13 +1009,16 @@ std::string render(std::chrono::milliseconds wait) {
         {"kiln", std::string(kVersion)},
         {"pid", static_cast<uint64_t>(GetCurrentProcessId())},
         {"written", utc_now()},
-        {"side", side_name(image().side)},
-        {"exe", {{"sha256", image().sha256}, {"verified", verified}}},
-        {"hooks", hooks},
-        {"safeIdle", hooks ? json(nullptr) : json(safe_idle)},
-        {"generation", gen},
-        {"capabilities", std::move(list)},
     };
+    // the boot this report belongs to, as boot.json says it (since 0.2.0-dev.32.17): a reader pairs the two by the id
+    if (!boot_id.empty()) doc["bootId"] = boot_id;
+    if (!boot_started.empty()) doc["bootStarted"] = boot_started;
+    doc["side"] = side_name(image().side);
+    doc["exe"] = {{"sha256", image().sha256}, {"verified", verified}};
+    doc["hooks"] = hooks;
+    doc["safeIdle"] = hooks ? json(nullptr) : json(safe_idle);
+    doc["generation"] = gen;
+    doc["capabilities"] = std::move(list);
     // texts come from plugins and file names: never let a bad UTF-8 byte stop the file
     return doc.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
 }
@@ -1067,13 +1114,15 @@ void core_rows(bool hooks, bool verified, const std::string& safe_idle) {
         std::string name;
         uint32_t version;
         bool available;
+        uint32_t sides;
     };
     std::vector<Svc> services;
     svc::each([](const svc::Service& s, void* user) {
-        static_cast<std::vector<Svc>*>(user)->push_back({s.name, s.version, s.available});
+        static_cast<std::vector<Svc>*>(user)->push_back({s.name, s.version, s.available, s.sides});
     }, &services);
     // Internal means unsupported for mod authors, not hidden from KilnApi.service or the capability registry.
-    services.push_back({compat::kOriginalCodeService, compat::kOriginalCodeVersion, true});
+    services.push_back({compat::kOriginalCodeService, compat::kOriginalCodeVersion, true, svc::kBothSides});
+    const uint32_t here = side_bit(image().side);
     std::vector<std::filesystem::path> idle_dlls;  // safe idle: what kiln/services would have loaded
     if (!hooks) {
         std::error_code ec;
@@ -1105,6 +1154,12 @@ void core_rows(bool hooks, bool verified, const std::string& safe_idle) {
             const std::string v = "v" + std::to_string(s.version);
             if (served_in_safe_idle(s.name) || (hooks && s.available))
                 set_core_locked(s.name, kService, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, v, "core", 0, ev);
+            else if (hooks && !(s.sides & here))
+                // its own side data (KILN_SERVICE_ON, since 0.2.0-dev.32.17): not this side's service, so not a gap here
+                set_core_locked(s.name, kService, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE,
+                                "service " + s.name + " " + v + " " + serves_text(s.sides) + ": not started " +
+                                    on_side_text(image().side),
+                                "core", 0, ev);
             else if (hooks)
                 set_core_locked(s.name, kService, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                                 "service " + s.name + " " + v + " did not start (its init said no); kiln.log says why",
@@ -1348,6 +1403,53 @@ void service_dll(const std::filesystem::path& file, std::string_view status, con
         });
     } catch (...) {
     }
+}
+
+// load_one: a service DLL's kiln_plugin_main answered unavailable, and the DLL exports a manifest (parse_manifest). When
+// the manifest leaves this side out (a client-only DLL on a dedicated server), its row and the rows of the tables it
+// publishes are wrong-side here, not service-missing; true then (since 0.2.0-dev.32.17). False: no manifest, or one that
+// names this side; service_dll's row stands.
+bool service_dll_other_side(const std::filesystem::path& file, std::string_view manifest) {
+    try {
+        uint32_t sides = 0;
+        std::vector<std::string> services;
+        const uint32_t side = image().side;
+        if (!parse_manifest(manifest, &sides, &services) || (sides & side_bit(side))) return false;
+        const std::string name = dll_row_name(file);
+        if (name.empty()) return false;
+        const std::string dll = u8(file.filename());
+        std::vector<std::pair<std::string, std::string>> rows = {
+            {name, dll + " " + serves_text(sides) + " (its manifest): not started " + on_side_text(side)}};
+        for (const std::string& s : services)
+            if (s != name && !in_core_service(s) &&
+                std::none_of(rows.begin(), rows.end(), [&](const auto& r) { return r.first == s; }))
+                rows.push_back({s, s + " comes from " + dll + ", which " + serves_text(sides) + ": not here " +
+                                       on_side_text(side)});
+        op([&](std::vector<Event>& ev) {
+            for (const auto& [row, text] : rows) {
+                Report r;
+                r.kind = kDll;
+                r.state = KILN_CAP_UNAVAILABLE;
+                r.reason = KILN_CAP_REASON_WRONG_SIDE;
+                r.text = cut(text, KILN_CAP_TEXT_MAX);
+                r.source = "core";
+                g_dll_failed[row] = r;
+                set_core_locked(row, kDll, r.state, r.reason, r.text, r.source, 0, ev);
+            }
+            return 0;
+        });
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+// boot.cpp, first of all: this boot's id and start to the millisecond (boot.json "bootId", "bootStarted"), which every
+// capabilities.json of the process repeats, so a reader can tell that the two files belong to one boot.
+void set_boot(const std::string& id, const std::string& started) {
+    std::lock_guard lock(g_mutex);
+    g_boot_id = id;
+    g_boot_started = started;
 }
 
 // load_one: a kiln/services DLL of another build loads without Kiln-internal tables; row "<its row>.internal" says so.

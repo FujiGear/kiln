@@ -5,6 +5,12 @@
     "unverified": "Niezweryfikowana",
     "holds": "Zweryfikowana z ograniczeniami",
     "unknown": "Stan wersji nieznany",
+    "clientFeatures": "Funkcje klienta (to normalne na serwerze dedykowanym)",
+    "serverFeatures": "Funkcje serwera (to normalne w kliencie gry)",
+    "otherSideCount": {
+      "one": "{count} funkcja",
+      "other": "Liczba funkcji: {count}"
+    },
     "pending": "Oczekujące na sesję: {count}",
     "missing": "Stan funkcji jest niedostępny. Uruchom z Kiln, aby zobaczyć funkcje tego uruchomienia.",
     "missingRun": "Stan funkcji jest niedostępny. Kiln nie zgłosił funkcji tego uruchomienia.",

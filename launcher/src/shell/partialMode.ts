@@ -1,11 +1,14 @@
 // Read-only view of a current boot and its capabilities (since 0.2.0-dev.32.15).
-import type { BootJson, BuildCheck, CapabilitiesJson, CapabilityRow } from "../api/commands";
+import type { BootJson, BuildCheck, CapabilitiesJson, CapabilityRow, ServerStatus } from "../api/commands";
 
 export interface PartialMode {
   state: "verified" | "unverified" | "holds" | "unknown";
   /** null means unknown, not zero. Pending/session rows are counted separately. */
   off: CapabilityRow[] | null;
   pending: number;
+  /** Expected on the opposite executable side, not gaps on this side. */
+  otherSide: CapabilityRow[];
+  side?: "client" | "server";
   safeIdle: string | null;
   /** A current Kiln boot was given: a missing count means this run did not report, not "start with Kiln". */
   live: boolean;
@@ -19,6 +22,48 @@ export function featureDisplayName(name: string): string {
   }).join(" / ");
 }
 
+// Kiln 0.2.0-dev.32.17 and later report a client-only service, and every row composed from one, as wrong-side on a
+// dedicated server: the core reads each service's sides from Kiln's own service data (the in-core declarations and the
+// service DLLs' manifests). Their reports carry a bootId, and only the reason counts for them.
+// Older Kiln (a report without bootId) reported those services as service-missing. For its reports only, these exact
+// IDs count as the other side: the client-only services older Kiln reports service-missing on a dedicated server
+// (seen in every server report of 0.2.0-dev.31.15 to 32.13; 32.14 to 32.16 look them up the same way, and add
+// kiln.ui.screenrows in 32.15), and rows whose text is "needs <one of them>". kiln-ui.dll's other tables (kiln.ui.tick,
+// .input, .widgets, .chrome, .blocks) were never reported there; the service-older texts of the managed wrappers never
+// reach a server report (they only lower a sigdb row a server does not have). Deliberately NOT a kiln.ui.* prefix:
+// kiln.ui.entitycheck serves the server's permission checks. Rows older Kiln composed in other words (camera.local,
+// ui.text_styles, ...) stay off there: no text guessing.
+const legacyClientServices = new Set([
+  "kiln.ui", "kiln.ui.theme", "kiln.ui.values", "kiln.ui.inventory", "kiln.ui.item_detail", "kiln.ui.slots", "kiln.ui.tints",
+  "kiln.ui.chest", "kiln.ui.confirm", "kiln.ui.entityscreens", "kiln.ui.hudline", "kiln.ui.gamehud", "kiln.ui.screenrows",
+  "kiln.ui.snapshot", "kiln.map", "kiln.render", "kiln.preview", "kiln.vfx", "kiln.audio", "kiln.screen", "kiln.npcspeech",
+  "kiln.steamguard",
+]);
+
+function expectedOnOtherSide(row: CapabilityRow, caps: CapabilitiesJson): boolean {
+  // Unknown states/reasons fail closed, even when the name looks like a client feature.
+  if (row.state !== "unavailable") return false;
+  if (row.reason === "wrong-side") return true;
+  if (caps.side !== "server" || caps.bootId || row.reason !== "service-missing") return false;
+  if (legacyClientServices.has(row.name)) return true;
+  // ServiceCaps.NeedsText: "needs <ID>" or "needs <ID>: <reasonText>". No prefix/name guesses.
+  const needs = /^needs ([A-Za-z0-9._/-]+)(?:: .*|)$/.exec(row.reasonText);
+  return !!needs && legacyClientServices.has(needs[1]);
+}
+
+/** The report belongs to the boot record's run. Since 0.2.0-dev.32.17 both files carry the boot's random id, which
+ * proves it (a report from the same second of another run has another id). Older Kiln: the report must not be older
+ * than the boot record, at the second resolution both files have. */
+function samePair(boot: BootJson, caps: CapabilitiesJson): boolean {
+  if (boot.bootId != null || caps.bootId != null)
+    return /^[0-9a-f]{32}$/.test(boot.bootId ?? "") && boot.bootId === caps.bootId;
+  // A modern boot whose entropy sources failed still writes bootStarted. It cannot prove a pair by seconds:
+  // only genuinely old reports (neither identity field) may use the legacy rule.
+  if (boot.bootStarted != null || caps.bootStarted != null) return false;
+  const bootTime = Date.parse(boot.written ?? ""), capsTime = Date.parse(caps.written ?? "");
+  return Number.isFinite(bootTime) && Number.isFinite(capsTime) && capsTime >= bootTime;
+}
+
 /** Callers discard stale boots. Play also supplies its current exe check: an update must not inherit the last
  * build's status. Never infer zero holds from a missing, unpaired or future-format capability report. */
 export function partialMode(boot: BootJson | null | undefined, caps: CapabilitiesJson | null | undefined,
@@ -27,14 +72,43 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
   const identified = boot?.format === 1 && /^[a-f0-9]{64}$/i.test(boot.exe?.sha256 ?? "");
   const verified = current?.known ?? (identified ? boot?.exe?.verified : undefined);
   const state = verified === true ? "verified" : verified === false ? "unverified" : "unknown";
-  const empty: PartialMode = { state, off: null, pending: 0, safeIdle: sameBuild ? boot?.safeIdle ?? null : null, live: !!boot };
-  const bootTime = Date.parse(boot?.written ?? ""), capsTime = Date.parse(caps?.written ?? "");
+  const empty: PartialMode = { state, off: null, pending: 0, otherSide: [], side: boot?.side,
+    safeIdle: sameBuild ? boot?.safeIdle ?? null : null, live: !!boot };
   if (!sameBuild || !boot || boot.format !== 1 || !caps || caps.format !== 1 || caps.generation < 1 || caps.pid < 1
     || caps.pid !== boot.pid || caps.side !== boot.side || caps.kiln !== boot.kiln
     || !/^[a-f0-9]{64}$/i.test(boot.exe?.sha256 ?? "")
     || caps.exe.sha256?.toLowerCase() !== boot.exe?.sha256?.toLowerCase() || caps.exe.verified !== boot.exe?.verified
-    || !Number.isFinite(bootTime) || !Number.isFinite(capsTime) || capsTime < bootTime) return empty;
-  const off = caps.capabilities.filter((r) => r.state !== "available" && r.state !== "pending");
+    || !samePair(boot, caps)) return empty;
+  const otherSide = caps.capabilities.filter((r) => expectedOnOtherSide(r, caps));
+  const off = caps.capabilities.filter((r) => r.state !== "available" && r.state !== "pending" && !expectedOnOtherSide(r, caps));
   return { state: state === "verified" && off.length ? "holds" : state,
-    off, pending: caps.capabilities.filter((r) => r.state === "pending").length, safeIdle: caps.safeIdle ?? boot.safeIdle ?? null, live: true };
+    off, otherSide, side: caps.side, pending: caps.capabilities.filter((r) => r.state === "pending").length,
+    safeIdle: caps.safeIdle ?? boot.safeIdle ?? null, live: true };
+}
+
+/** One selection for both starting and steady Overview. The backend rejects stale disk files using the
+ * process start/mtime (including Wine PIDs); a new launcher flow also invalidates its cached old status.
+ * Keep that flow's boundary after it completes, until the status query has caught up. */
+export function serverPartialMode(status: Pick<ServerStatus, "state" | "pid" | "boot" | "capabilities"> &
+  { build?: Pick<BuildCheck, "sha256" | "known"> | null },
+  run: { startedAfter?: number; onWindows?: boolean; awaitingRun?: boolean } = {}): PartialMode {
+  const live = status.state === "starting" || status.state === "running" || status.state === "stopping";
+  let boot = live && status.boot?.side === "server" ? status.boot : null;
+  if (boot && run.onWindows && boot.pid !== status.pid) boot = null;
+  if (boot && run.startedAfter !== undefined) {
+    // Since 0.2.0-dev.32.17 bootStarted is when Kiln's boot began, to the millisecond: inside the new process, so after
+    // the flow's start, and a start in the same second as the click resolves.
+    const bootStarted = Date.parse(boot.bootStarted ?? "");
+    if (Number.isFinite(bootStarted)) {
+      if (bootStarted < run.startedAfter) boot = null;
+    } else {
+      // Older Kiln: boot.started is second-resolution. If that second overlaps the boundary, bootMs + written can
+      // prove a later start. Ambiguous legacy reports stay unknown, never reuse the previous run.
+      const started = Date.parse(boot.started ?? "");
+      const written = Date.parse(boot.written);
+      const measuredStart = boot.bootMs != null ? written - boot.bootMs : NaN;
+      if (!(started >= run.startedAfter || (started + 1000 > run.startedAfter && measuredStart >= run.startedAfter))) boot = null;
+    }
+  }
+  return { ...partialMode(boot, boot ? status.capabilities : null, status.build), live: live || !!run.awaitingRun };
 }

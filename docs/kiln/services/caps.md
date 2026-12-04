@@ -18,12 +18,73 @@ a reason text and a source. The core fills it; services, plugins and Kiln's mana
 ## Launcher display (since 0.2.0-dev.32.15)
 
 The launcher's Play page and dedicated server overview show the current build's verification state and runtime
-capabilities from `boot.json` and `capabilities.json`. The off count includes every unavailable row (including service,
-configuration and wrong-side rows); pending session rows are counted separately. A verified build with off rows is
-labelled **Verified with holds**. This is a summary of runtime availability, not a change to its build record.
+capabilities from `boot.json` and `capabilities.json`.
+
+**Which run.** Since 0.2.0-dev.32.17 both files carry the boot's random id (`bootId`, 32 hex digits, new at every boot)
+and its start to the millisecond (`bootStarted`). The launcher and kiln-manage pair a report with its boot record by the
+id: matching valid ids are the same run; malformed, different or one-sided ids never pair. A server overview after Start or Restart takes a
+boot record whose `bootStarted` is at or after the click, so a start in the same second as the click resolves. This
+clock comparison is local only: remote and rented servers do not supply this panel's reports. If both system random
+sources fail, Kiln logs a warning and omits `bootId` in both files rather than using clock or PID bytes; readers then
+leave the feature count unknown, since matching seconds cannot prove the run. The millisecond start is still
+written in both files. Only genuinely old reports, with neither field, use write-time pairing. Older Kiln
+has neither field: its report must not be older than the boot record, and its boot must have started after the click at
+the second resolution its `started` has (`bootMs` and `written` can prove a start in the click's own second); an
+ambiguous run shows an unknown count, never the previous run's.
+
+**Other side, not off.** The off count excludes expected other-side rows: `state: unavailable` with reason `wrong-side`,
+on either side. Since 0.2.0-dev.32.17 Kiln reports a client-only service, and the rows Kiln composes from one, as
+`wrong-side` on a dedicated server ([below](#client-only-services-on-a-dedicated-server-since-020-dev3217)), so a report
+with `bootId` is classified by its reasons alone. For an older report (no `bootId`) on a dedicated server the launcher
+also counts `service-missing` for the client-only services older Kiln reported there (`kiln.ui`, `kiln.ui.theme`,
+`kiln.ui.values`, `kiln.ui.inventory`, `kiln.ui.item_detail`, `kiln.ui.slots`, `kiln.ui.tints`, `kiln.ui.chest`,
+`kiln.ui.confirm`, `kiln.ui.entityscreens`, `kiln.ui.hudline`, `kiln.ui.gamehud`, `kiln.ui.screenrows`,
+`kiln.ui.snapshot`, `kiln.map`, `kiln.render`, `kiln.preview`, `kiln.vfx`, `kiln.audio`, `kiln.screen`,
+`kiln.npcspeech`, `kiln.steamguard`) and a row whose text is exactly `needs <one of them>` or `needs <one of them>: ...`
+(the `ServiceCaps.NeedsText` grammar) as the other side. There is no English substring or `ui.*` prefix guess:
+`kiln.ui.entitycheck` is a server permission service, for example, and its failure still counts. Rows older Kiln
+composed in other words (`camera.local`, `ui.text_styles`, for two) still count as off in its reports. Fault, policy,
+`service-older`, unknown reasons/states and real symbol gaps stay off. The normal other-side rows are preserved in a
+collapsed client/server-features group, after the real gaps and the separate pending session count. A verified build
+with real off rows is labelled **Verified with holds**. Play keeps missing client services as gaps.
+This is a summary of runtime availability, not a change to its build record.
 Expand the count for readable feature names, exact IDs and the runtime's `reasonText`. Unknown future row states count
 as off. Empty reasons show a translated fallback with the reason code. Missing or unpaired snapshots mean an unknown
-count, never zero. Readers are bounded to 4 MiB and reject duplicate names. No core behaviour or schema changed.
+count, never zero. Readers are bounded to 4 MiB and reject duplicate names.
+
+## Client-only services on a dedicated server (since 0.2.0-dev.32.17)
+
+A service says which sides it serves in Kiln's own code, and the core reports it from that, not from a list:
+- An in-core service is registered with `KILN_SERVICE_ON(id, name, version, table, init, sides)`
+  (`native/core/src/services/service.h`; `KILN_SERVICE` serves both sides). The client's UI services
+  (`kiln.ui.values`, `kiln.ui.inventory`, `kiln.ui.item_detail`, `kiln.ui.slots`, `kiln.ui.tints`, `kiln.ui.chest`,
+  `kiln.map`, `kiln.ui.confirm`, `kiln.ui.entityscreens`, `kiln.ui.hudline`, `kiln.ui.gamehud`, `kiln.ui.screenrows`,
+  `kiln.ui.snapshot`) are `kClientSide`. On the other side the row reads `wrong-side`, "service kiln.map v3 serves the
+  game client only: not started on a dedicated server" (their init still runs and still says no there).
+- A service DLL in `kiln/services/` may export `const char* kiln_service_manifest(void)`: JSON
+  `{"format":1,"sides":["client"],"services":["kiln.ui", ...]}` (`sides`: a non-empty set of `server`, `client`;
+  `services`: the tables it publishes, optional). When such a DLL's `kiln_plugin_main` answers unavailable on a side its
+  manifest does not list, the DLL's row is `wrong-side` instead of `service-missing` ("kiln-ui.dll serves the game client
+  only (its manifest): not started on a dedicated server"), and so is each listed service no one else publishes ("kiln.render
+  comes from kiln-ui.dll, which serves the game client only: not here on a dedicated server"). A later publisher of one
+  takes its row back. A malformed manifest, one that lists this side, or a DLL that failed for another reason
+  (an error, a fault, a stamp mismatch) keeps today's rows. Kiln's own client-only DLLs export one: kiln-ui (with
+  kiln.ui.tick, .input, .widgets, .chrome, .blocks, .theme, kiln.render, kiln.preview), kiln-vfx, kiln-audio,
+  kiln-screen, kiln-npcspeech and kiln-steamguard; `test-caps.sh` checks each manifest against the tables the DLL
+  can register, comparing the actual string names (including literals and expanded service-name macros), not just
+  the macro identifiers. Unrecognized registration syntax fails that check. The export is Kiln-internal, not part of
+  the native plugin ABI. Its full signature is `extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void)`.
+  It returns a NUL-terminated static UTF-8 string: no initialization, registration, allocation or ownership transfer.
+  The core calls it only after `kiln_plugin_main` returned unavailable, outside DllMain; it copies at most 4 KiB under
+  fault guards. It never loads an extra DLL to read the manifest. An absent export (including a third-party DLL), a
+  fault or a string without a terminator within that bound leaves the normal failure report unchanged.
+- Kiln's managed rows composed from such a service follow it: `ServiceCaps.Cause` and `Static` carry the reason of the
+  first row they need that is off ("needs kiln.vfx: ..."), so `vfx.budget` and `blocks.vfx_registration` read
+  `wrong-side`; `camera.local` is `wrong-side` when every `camera.local_*` row is; `pets.hud.client`, `ui.text_styles`,
+  `ui.world_outline.through_walls`, `ui.render_texture`, `ui.world_image`, `ui.world_faces` and `ui.character_preview`
+  are `wrong-side` ("needs kiln.render: ...") where the service they need is.
+- Real gaps stay as they were: a service missing for another reason, a symbol that did not resolve, a policy, a fault.
+  In safe idle the rows say `policy`. Reporting only: nothing starts or stops because of the side data.
 
 ## C#
 ```csharp
@@ -115,7 +176,9 @@ confirmed is listed in each release's notes under "Not yet tried in a real game"
   world stop is seen" (the tick or world-destroy hook is not there), `wrong-side` for the client kinds in a dedicated
   server, `policy` in safe idle. They follow a hook that faults later, as the `tick*` rows do. kiln.world names the row
   in its wrap capability texts and at each stop.
-- Every service DLL that did not load, as `kiln.<stem>`, with `service-missing` or `faulted`.
+- Every service DLL that did not load, as `kiln.<stem>`, with `service-missing` or `faulted`; `wrong-side` for a DLL
+  whose manifest says it serves the other side, and for an in-core service registered for the other side (since
+  0.2.0-dev.32.17, [above](#client-only-services-on-a-dedicated-server-since-020-dev3217)).
 - `hooks.read_original`, `hooks.code_state` (since 0.2.0-dev.29.19): kiln.hooks' `read_original` and `code_state`
   ([hooks.md](hooks.md#original-code-read_original-code_state-since-020-dev2919)), on both sides. Available when
   kiln.hooks runs and the core reads the exe file's code (sigdb's verified file view). Unavailable: `policy` in safe
@@ -290,7 +353,9 @@ the mods load (in `kiln_plugin_main` or `on_ready`), not only once a world is th
 Written by the core alone: when boot completes (also in safe idle), then at most once a second after a change, and
 once more at a normal exit. A failed write is retried each second. It holds the format, Kiln's version, the side, the
 exe's SHA-256 and whether its build is verified, whether hooks are on, the safe-idle sentence, the generation and
-every row. Nothing in the launcher reads it yet; `tools/docs-site/status-tables.py` makes the docs' status tables from it.
+every row. Since 0.2.0-dev.32.17 also `bootId` and `bootStarted`, the same values as in `boot.json`: a report and a boot
+record with equal `bootId` belong to one run. The launcher's Build & features panel reads it
+([above](#launcher-display-since-020-dev3215)); `tools/docs-site/status-tables.py` makes the docs' status tables from it.
 
 ## Limits
 - **A managed service's own rows exist only after that service was first used**, usually after the manifests were

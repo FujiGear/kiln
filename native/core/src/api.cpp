@@ -48,6 +48,7 @@ void feature_off(std::string_view name);
 void service_published(KilnOwner owner, std::string_view name, uint32_t version);
 void service_dll(const std::filesystem::path& file, std::string_view status, const std::string& error);
 void service_internal_refused(const std::filesystem::path& file, const std::string& text);
+bool service_dll_other_side(const std::filesystem::path& file, std::string_view manifest);
 bool flush();  // a last write of capabilities.json when something is dirty; waits about 2 s at most
 }  // namespace kiln::caps
 
@@ -532,6 +533,24 @@ std::string dll_build_stamp(HMODULE h) {
 }
 // ---- service stamp (end)
 
+// A service DLL's kiln_service_manifest() text (since 0.2.0-dev.32.17; empty without the export): the sides it serves and
+// the tables it publishes, as JSON (caps.cpp parse_manifest). Kiln's own service DLLs export it, so that a client-only
+// DLL's rows on a dedicated server say wrong-side; it changes nothing else. Called and copied under the fault guard, at
+// most 4 KiB.
+std::string dll_manifest(HMODULE h) {
+    StampCall call{reinterpret_cast<const char*(KILN_CALL*)(void)>(GetProcAddress(h, "kiln_service_manifest")), nullptr};
+    unsigned long code = 0;
+    if (!call.fn || !guard::task(&call_stamp, &call, &code) || !call.text) return {};
+    std::string text;
+    for (size_t i = 0; i < 4096; ++i) {
+        char c = 0;
+        if (!guard::copy(&c, reinterpret_cast<uintptr_t>(call.text + i), 1)) return {};
+        if (!c) return text;
+        text += c;
+    }
+    return {};  // no end within the bound: not a manifest
+}
+
 void load_one(const std::filesystem::path& file, const char* kind) {
     const std::string name = to_utf8(file.filename().wstring());
     const std::wstring key = lower_path(file);
@@ -601,8 +620,12 @@ void load_one(const std::filesystem::path& file, const char* kind) {
             KLOG_I("%s %s: not used here (off on this game build or side, or by its config); skipped", kind, name.c_str());
         else
             KLOG_W("%s %s: kiln_plugin_main returned %d; revoked", kind, name.c_str(), rc);
-        record(kind, file, rc == KILN_ERR_UNAVAILABLE ? "skipped" : "failed",
-               "kiln_plugin_main returned " + std::to_string(rc) + (rc == KILN_ERR_UNAVAILABLE ? " (unavailable)" : ""), &info);
+        // a service DLL whose manifest leaves this side out: its rows say wrong-side (caps.cpp), not service-missing
+        const bool other_side = rc == KILN_ERR_UNAVAILABLE && std::string_view(kind) == "service" &&
+                                caps::service_dll_other_side(file, dll_manifest(h));
+        if (!other_side)
+            record(kind, file, rc == KILN_ERR_UNAVAILABLE ? "skipped" : "failed",
+                   "kiln_plugin_main returned " + std::to_string(rc) + (rc == KILN_ERR_UNAVAILABLE ? " (unavailable)" : ""), &info);
         reg::owner_revoke(owner);
         caps::owner_gone(owner);
         return;

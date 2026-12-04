@@ -5,6 +5,12 @@
     "unverified": "Unverified",
     "holds": "Verified with holds",
     "unknown": "Build status unknown",
+    "clientFeatures": "Client features (normal on a dedicated server)",
+    "serverFeatures": "Server features (normal on a game client)",
+    "otherSideCount": {
+      "one": "{count} feature",
+      "other": "{count} features"
+    },
     "pending": "{count} waiting for the session",
     "missing": "Feature status is not available. Start with Kiln to see this run’s features.",
     "missingRun": "Feature status is not available. Kiln has not reported this run’s features.",

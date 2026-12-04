@@ -3,8 +3,11 @@
   "kiln": "0.2.0-dev",
   "abi": 1,
   "pid": 412,
+  "started": "2026-11-04T12:01:01Z",
   "written": "2026-11-04T12:01:02Z",
   "bootMs": 96.4,
+  "bootId": "5f0c2e9a41b7d3e86a1f4c0b9d2e7a35",
+  "bootStarted": "2026-11-04T12:01:01.906Z",
   "side": "client",
   "exe": {
     "name": "enshrouded.exe",

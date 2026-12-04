@@ -16,11 +16,19 @@
 
 namespace kiln::svc {
 
+// The sides a service serves (since 0.2.0-dev.32.17): bit 1 << KILN_SIDE_* per side. Its own side data, declared where the
+// service registers (KILN_SERVICE_ON) next to its init's side check; kiln.caps reads it: a service that did not start on
+// a side it does not serve is reported wrong-side there, not service-missing (docs/kiln/services/caps.md).
+inline constexpr uint32_t kServerSide = 1u << KILN_SIDE_SERVER;
+inline constexpr uint32_t kClientSide = 1u << KILN_SIDE_CLIENT;
+inline constexpr uint32_t kBothSides = kServerSide | kClientSide;
+
 struct Service {
     const char* name;
     uint32_t version;
     const void* table;          // starts with KilnServiceHeader
     bool (*init)();             // may be null
+    uint32_t sides = kBothSides;  // the sides it serves (above)
     bool available = false;     // set by init_all
 };
 
@@ -30,6 +38,11 @@ struct Registrar {
 
 #define KILN_SERVICE(id, name, version, table, init) \
     static ::kiln::svc::Service kiln_service_##id{name, version, table, init}; \
+    static ::kiln::svc::Registrar kiln_service_registrar_##id{&kiln_service_##id}
+// A service that serves only `sides` (::kiln::svc::kClientSide: a game client's UI, map or HUD). Its init still runs on
+// every side and keeps its own side check; the declaration says what its row means where it did not start.
+#define KILN_SERVICE_ON(id, name, version, table, init, sides) \
+    static ::kiln::svc::Service kiln_service_##id{name, version, table, init, sides}; \
     static ::kiln::svc::Registrar kiln_service_registrar_##id{&kiln_service_##id}
 
 void init_all();                                                   // boot

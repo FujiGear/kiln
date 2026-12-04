@@ -3,6 +3,8 @@
   "kiln": "0.2.0-dev",
   "pid": 4242,
   "written": "2026-11-12T03:30:00Z",
+  "bootId": "9a3d5e0b7c1f2468ace0b1d3f5e7a9c2",
+  "bootStarted": "2026-11-12T03:29:57.402Z",
   "side": "server",
   "exe": {
     "sha256": "f0d824be7fcd",

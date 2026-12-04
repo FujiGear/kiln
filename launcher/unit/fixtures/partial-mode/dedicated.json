@@ -1,0 +1,112 @@
+{
+  "boot": {
+    "format": 1,
+    "kiln": "0.2.0-dev.32.14",
+    "pid": 412,
+    "written": "2026-12-03T16:00:00Z",
+    "side": "server",
+    "exe": {
+      "name": "enshrouded.exe",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "verified": true
+    },
+    "hooks": true,
+    "profile": {
+      "mode": "legacy"
+    },
+    "chain": [],
+    "started": "2026-12-03T15:59:55Z"
+  },
+  "capabilities": {
+    "format": 1,
+    "kiln": "0.2.0-dev.32.14",
+    "pid": 412,
+    "written": "2026-12-03T16:00:01Z",
+    "side": "server",
+    "exe": {
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "verified": true
+    },
+    "hooks": true,
+    "generation": 1,
+    "capabilities": [
+      {
+        "name": "items.fuel",
+        "state": "available",
+        "reason": "none",
+        "reasonText": "",
+        "source": "sigdb"
+      },
+      {
+        "name": "terrain.carve",
+        "state": "unavailable",
+        "reason": "policy",
+        "reasonText": "This build has no terrain qualification.",
+        "source": "sigdb"
+      },
+      {
+        "name": "items.moves",
+        "state": "pending",
+        "reason": "session",
+        "reasonText": "Waiting for a world.",
+        "source": "host"
+      },
+      {
+        "name": "client.crosshair",
+        "state": "unavailable",
+        "reason": "wrong-side",
+        "reasonText": "the crosshair belongs to a game client",
+        "source": "core"
+      },
+      {
+        "name": "assets.textures",
+        "state": "unavailable",
+        "reason": "wrong-side",
+        "reasonText": "kiln.assets overrides textures in the game client only",
+        "source": "managed"
+      },
+      {
+        "name": "kiln.ui",
+        "state": "unavailable",
+        "reason": "service-missing",
+        "reasonText": "kiln-ui.dll skipped: kiln_plugin_main returned 3 (unavailable); kiln.log says why",
+        "source": "core"
+      },
+      {
+        "name": "kiln.ui.values",
+        "state": "unavailable",
+        "reason": "service-missing",
+        "reasonText": "service kiln.ui.values v1 did not start (its init said no); kiln.log says why",
+        "source": "core"
+      },
+      {
+        "name": "ui.values.detail",
+        "state": "unavailable",
+        "reason": "service-missing",
+        "reasonText": "needs kiln.ui.values: service kiln.ui.values v1 did not start (its init said no); kiln.log says why",
+        "source": "host"
+      },
+      {
+        "name": "ui.confirm",
+        "state": "unavailable",
+        "reason": "wrong-side",
+        "reasonText": "kiln.ui.confirm is not here: a dedicated server, or a kiln-core older than 0.2.0-dev.32.2",
+        "source": "host"
+      },
+      {
+        "name": "kiln.ui.entitycheck",
+        "state": "unavailable",
+        "reason": "service-missing",
+        "reasonText": "service kiln.ui.entitycheck v1 did not start (its init said no); kiln.log says why",
+        "source": "core"
+      },
+      {
+        "name": "ui.real_gap",
+        "state": "unavailable",
+        "reason": "symbol-missing",
+        "reasonText": "symbol ui/RealGap: ui/RealGap.find[0]: 0 matches",
+        "source": "sigdb"
+      }
+    ]
+  }
+}

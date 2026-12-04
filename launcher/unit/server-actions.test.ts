@@ -51,7 +51,7 @@ const status = (state: ServerStatus["state"]): ServerStatus => ({ id: "lab", sta
 
 beforeEach(() => {
   useTasks.setState({ tasks: {}, order: [] });
-  useServerFlows.setState({ flows: {}, specs: {} });
+  useServerFlows.setState({ flows: {}, specs: {}, bootAfter: {} });
 });
 
 test("an update of a running server runs stop, install, start again, keeping each step's lines", async () => {
@@ -191,4 +191,22 @@ test("a page counts as showing a flow only when it does: Overview's panel leaves
   b();
   expect(isShown("lab", running)).toBe(false);
   a();
+});
+
+test("the feature report boundary survives dismiss, replacement and other server flows", () => {
+  const store = useServerFlows.getState();
+  const flow: Flow = { seq: 10, kind: "restart", serverId: "feature-boundary", title: "Restart", steps: [], state: "done", startedAt: 1000 };
+  store.put(flow);
+  expect(useServerFlows.getState().bootAfter[flow.serverId]).toBe(1000);
+  store.dismiss(flow.serverId);
+  expect(useServerFlows.getState().bootAfter[flow.serverId]).toBe(1000);
+  store.put({ ...flow, kind: "backup", startedAt: 2000 });
+  store.put({ ...flow, serverId: "other", startedAt: 3000 });
+  expect(useServerFlows.getState().bootAfter[flow.serverId]).toBe(1000);
+  store.put({ ...flow, kind: "deploy", steps: [
+    { key: "start", label: "Start", state: "running", progress: null, lines: [], phase: "starting", startedAt: 4000 },
+  ] });
+  expect(useServerFlows.getState().bootAfter[flow.serverId]).toBe(4000);
+  store.put(flow); // a late update from an older flow cannot move the boundary backwards
+  expect(useServerFlows.getState().bootAfter[flow.serverId]).toBe(4000);
 });
