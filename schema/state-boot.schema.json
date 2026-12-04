@@ -46,7 +46,7 @@
     "bootId": {
       "type": "string",
       "pattern": "^[0-9a-f]{32}$",
-      "description": "Since 0.2.0-dev.32.17: this boot's random id (128 bits as lower-case hex), new at every start. state/capabilities.json carries the same bootId, so a reader can tell that the two files belong to one boot without comparing their second-resolution times. Absent from older cores."
+      "description": "Since 0.2.0-dev.32.17: this boot's random id (128 bits as lower-case hex), new at every start. state/capabilities.json carries the same bootId, so a reader can tell that the two files belong to one boot without comparing their second-resolution times. Absent from older cores, or if both system random sources failed (logged; readers use legacy write-time pairing)."
     },
     "bootStarted": {
       "type": "string",

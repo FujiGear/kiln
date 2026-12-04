@@ -1011,10 +1011,8 @@ std::string render(std::chrono::milliseconds wait) {
         {"written", utc_now()},
     };
     // the boot this report belongs to, as boot.json says it (since 0.2.0-dev.32.17): a reader pairs the two by the id
-    if (!boot_id.empty()) {
-        doc["bootId"] = boot_id;
-        doc["bootStarted"] = boot_started;
-    }
+    if (!boot_id.empty()) doc["bootId"] = boot_id;
+    if (!boot_started.empty()) doc["bootStarted"] = boot_started;
     doc["side"] = side_name(image().side);
     doc["exe"] = {{"sha256", image().sha256}, {"verified", verified}};
     doc["hooks"] = hooks;

@@ -1332,6 +1332,10 @@ void json_file() {
     CHECK(doc["bootId"] == "0123456789abcdef0123456789abcdef" && doc["bootStarted"] == "2026-11-11T22:39:58.250Z" &&
               doc["written"] == "2026-11-11T22:40:00Z" && doc["pid"] == 4242 && doc["capabilities"].is_array(),
           "json: bootId and bootStarted are boot.json's, beside the other fields");
+    caps::set_boot("", "2026-11-11T22:39:58.250Z");
+    doc = json::parse(caps::render(kMustEnd));
+    CHECK(!doc.contains("bootId") && doc["bootStarted"] == "2026-11-11T22:39:58.250Z",
+          "json: failed entropy omits bootId, but retains boot.json's millisecond start");
     caps::set_boot("", "");
     caps::core_rows(true, true, "");
     doc = json::parse(caps::render(kMustEnd));

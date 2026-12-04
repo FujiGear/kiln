@@ -110,7 +110,8 @@ need(0 <= at("f.boot_id = new_boot_id();") < sb and at("f.boot_started = started
 firsts = [at(s) for s in ("write_boot_json(", "caps::core_rows(", "caps::boot_complete(", "init_image()")]
 need(all(x < 0 or sb < x for x in firsts), "before the image is read, and before any write of boot.json or capabilities.json")
 w = code[code.find("void write_boot_json(const BootFacts& f) {"):]
-need('{"bootId", f.boot_id},' in w and '{"bootStarted", f.boot_started},' in w, "boot.json writes the same bootId and bootStarted")
+need('if (!f.boot_id.empty()) doc["bootId"] = f.boot_id;' in w and '{"bootStarted", f.boot_started},' in w,
+     "boot.json writes the same bootId and bootStarted, omitting the id if entropy failed")
 PY
 # Since 0.2.0-dev.32.17: a service DLL's kiln_service_manifest() lists every table its register_service calls publish (the
 # rows the core turns wrong-side on a side the DLL does not serve), nothing else, and names its sides.

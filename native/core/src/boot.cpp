@@ -331,8 +331,8 @@ inline std::string boot_id_text(const unsigned char* bytes, size_t n) {
 }
 // boot-json:end
 
-// 16 random bytes for boot.json "bootId": the system's generator, else std::random_device (MSVC's may throw), else the
-// performance counter, the clock and the process id, so a boot always has one (different from the last boot's).
+// 16 random bytes for boot.json "bootId": the system's generator, else std::random_device (MSVC's may throw). If both
+// fail, omit the id in both files and let readers use the conservative legacy rule; clocks and PIDs are not entropy.
 std::string new_boot_id() {
     unsigned char bytes[16]{};
     if (BCryptGenRandom(nullptr, bytes, sizeof bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
@@ -346,16 +346,7 @@ std::string new_boot_id() {
             got = true;
         } catch (...) {
         }
-        if (!got) {
-            LARGE_INTEGER qpc{};
-            QueryPerformanceCounter(&qpc);
-            FILETIME ft{};
-            GetSystemTimeAsFileTime(&ft);
-            const uint64_t a = static_cast<uint64_t>(qpc.QuadPart), b = (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-            const uint64_t c = b ^ (static_cast<uint64_t>(GetCurrentProcessId()) << 40);
-            std::memcpy(bytes, &a, 8);
-            std::memcpy(bytes + 8, &c, 8);
-        }
+        if (!got) return {};
     }
     return boot_id_text(bytes, sizeof bytes);
 }
@@ -406,7 +397,6 @@ void write_boot_json(const BootFacts& f) {
         {"started", f.started},
         {"written", utc_now()},
         {"bootMs", static_cast<double>(static_cast<int64_t>((now_ms() - f.started_ms) * 10)) / 10.0},
-        {"bootId", f.boot_id},
         {"bootStarted", f.boot_started},
         {"side", side_name(image().side)},
         {"exe", {{"name", u8(paths().exe.filename())}, {"sha256", image().sha256}, {"verified", f.verified}}},
@@ -442,6 +432,7 @@ void write_boot_json(const BootFacts& f) {
         {"errors", f.errors},
         {"newBuildBackup", f.new_build_backup},
     };
+    if (!f.boot_id.empty()) doc["bootId"] = f.boot_id;
     // other loaders Kiln waited for before it hooked (foreign_scan.h)
     json waits = json::array();
     for (const auto& w : foreign::waits())
@@ -906,6 +897,7 @@ void boot() {
     caps::set_boot(f.boot_id, f.boot_started);
     const std::string kiln_build = std::string(kVersion) + KILN_BUILD;
     log::start();
+    if (f.boot_id.empty()) KLOG_W("boot: system random sources failed; reports have no bootId (legacy run pairing)");
     KLOG_I("Kiln %.*s%s starting (pid %lu)", static_cast<int>(kVersion.size()), kVersion.data(), KILN_BUILD, GetCurrentProcessId());
     staged_boot();  // before kiln.json, the profile and every mod: kiln/mods/<folder> is the new version from here on
     load_config();
