@@ -38,11 +38,12 @@ public sealed class BuildTransaction : IDisposable
         _mod = ModContext.CurrentMod;
         _entry = new(BuildEditKind.Transaction, Journal.OwnerOf(options)) { Label = options.Label ?? "transaction" };
         Options = new BuildOptions { Actor = options.Actor, Flags = options.Flags, Label = options.Label,
-            LoadTimeout = options.LoadTimeout, Transaction = this };
+            LoadTimeout = options.LoadTimeout, KeepFilledContainers = options.KeepFilledContainers, Transaction = this };
         if (!jobOwned && _mod is not null) _mod.Retiring += Retire;
         JournalStates.Opened(this);
     }
-    /// <summary>Options carrying this transaction and the original actor, flags, label and timeout.</summary>
+    /// <summary>Options carrying this transaction and the original actor, flags, label, timeout and
+    /// <see cref="BuildOptions.KeepFilledContainers"/> (since 0.2.0-dev.32.18).</summary>
     public BuildOptions Options { get; }
     /// <summary>The journal owner.</summary>
     public string Owner => _entry.Owner;
