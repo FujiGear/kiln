@@ -427,7 +427,7 @@ public sealed class TasksTests : TaskTest
             "KilnTaskContext.TickHop.Awaiter", "KilnTaskContext.TickHop.GetAwaiter",
             "KilnTaskContext.TickHop.Awaiter.GetResult", "KilnTaskContext.TickHop.Awaiter.IsCompleted",
             "KilnTaskContext.TickHop.Awaiter.OnCompleted", "KilnTaskContext.TickHop.Awaiter.UnsafeOnCompleted",
-            "KilnTasks.Run",
+            "KilnTasks.HopBudget", "KilnTasks.Run",
         ];
         Assert.Equal(expected.OrderBy(m => m, StringComparer.Ordinal), actual);
 
