@@ -344,6 +344,74 @@ public sealed class BuildPropJournalTests
         Assert.Contains(slots, s => s.Item == Ruby);
     }
 
+    // ---- review (prop-journal review) ----
+
+    // kiln.items completes its tasks with their continuations run asynchronously, and Kiln's own /build undo runs with no
+    // synchronization context (as KilnHarness.Run does). Before the review an await of a give then went on on the thread
+    // pool: the socketed gem's give, the can's water and the read of what the chest held right after were made off the
+    // tick thread, where kiln.items refuses them (the gem lost, the water lost, redo always leaving the chest alone).
+    [Fact]
+    public async Task Kilns_own_undo_gives_everything_back_on_the_tick_thread_when_kiln_items_answers_asynchronously()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        items.AnswerAsync = true;
+        const string owner = "player:95037";
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        items.PutGear(x, 2, Sword, 34, ItemRarity.Epic, Upgraded with { Gem = Ruby, GemLevel = 5 });
+        items.PutGear(x, 5, Can, 0, ItemRarity.Common, new JournalGear(0, 0, ItemId.None, false, 0, 0, false, ItemId.None, 0), fuel: 300);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95037))));
+
+        var undo = await kiln.Run(() => Build.Undo(owner, TimeSpan.FromSeconds(2)));
+        Assert.Equal(0, items.OffTick);
+        Assert.Equal(1, undo!.PropsRestored);
+        Assert.Contains("beside it, not in the slot", undo.Reason);   // the gem's note, and nothing that fell short
+        Assert.DoesNotContain("could not", undo.Reason);
+        var y = FakeBuildTable.LastPlaced;
+        var slots = items.Of(y).Slots;
+        Assert.Equal((Wood, 20), (slots[0].Item, slots[0].Count));
+        Assert.Contains(slots, s => s.Item == Ruby);
+        Assert.Equal(300, items.Fuels[slots[5].Entity]);
+
+        var redo = await kiln.Run(() => Build.Redo(owner, TimeSpan.FromSeconds(2)));  // what it held was read: removed again
+        Assert.Equal(0, items.OffTick);
+        Assert.True(redo!.Complete, redo.Reason);
+        Assert.Equal(1, redo.PropsRemoved);
+    }
+
+    // The calling mod unloads while its undo waits for the put-back chest's inventory: its scheduler drops the undo's
+    // continuation. Before the review the restore ran on that scheduler too (the items were never given back), the entry
+    // stayed an undo entry (props and items could come back twice) and the owner stayed locked ("already running").
+    [Fact]
+    public async Task A_mod_that_unloads_while_its_undo_waits_leaves_the_items_given_back_and_the_entry_reversed_once()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        items.RealTicks = true;
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("prop-journal-unload")); kiln.Step(2);
+        const string owner = "player:95040";
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95040))));
+        items.ReadyAfter = 3;                                          // the chest put back sets up its inventory ticks later
+
+        var pending = kiln.As(mod, () => Build.Undo(owner));
+        Assert.False(pending.IsCompleted);
+        var y = FakeBuildTable.LastPlaced;
+        Assert.Empty(Build.History(owner));                            // in history already: only the gives are left
+        Assert.Single(Build.RedoHistory(owner));
+
+        kiln.Unload(mod, checkCollected: false);
+        kiln.StepUntil(() => items.Of(y).Slots[0].Count == 20, 20);    // given back all the same
+
+        var redo = await kiln.Run(() => Build.Redo(owner));            // not locked out; what the chest holds was never
+        Assert.Equal(0, redo!.PropsRemoved);                           // recorded, so it is left alone
+        Assert.Contains("could not be checked", redo.Reason);
+        Assert.Equal(20, kiln.Run(() => items.Of(y).Slots[0].Count));
+        Assert.Empty(Build.History(owner));                            // nothing to put back a second time
+    }
+
     [Fact]
     public async Task Undo_and_redo_events_list_the_props_they_put_back_and_removed_by_the_id_each_had()
     {

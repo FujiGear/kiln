@@ -362,9 +362,13 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
                 states.PutBack(p.Entity, id);
-                // and its items, once the game has set up its inventory (since 0.2.0-dev.32.18; JournalItems.cs)
+                // and its items, once the game has set up its inventory (since 0.2.0-dev.32.18; JournalItems.cs). What it
+                // holds is not known until its restore ends (StepItems): until then the inverse leaves it alone.
                 if (entry.RemovedItems.TryGetValue(p.Entity, out var items))
+                {
+                    Inverse.PlacedItems[id] = null;
                     _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, DateTime.UtcNow + ItemsTimeout)));
+                }
                 if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
             states.After();
@@ -570,9 +574,10 @@ public static partial class Build
         if (!Journal.Busy.Add(e.Owner)) throw new InvalidOperationException("an undo or redo is already running for this owner");
         var revision = Journal.Revision(e.Owner);
         var session = Lifecycle.ServerSession;
-        var mod = e.Water.Count > 0 ? ModContext.CurrentMod : null;
+        var mod = e.Water.Count > 0 || e.RemovedItems.Count > 0 ? ModContext.CurrentMod : null;
         // A retiring mod's scheduler drops queued continuations. Do not leave a player owner locked forever if
-        // that happens while this reversal is waiting for water.
+        // that happens while this reversal is waiting for water or for a container's items (since 0.2.0-dev.32.18; the
+        // reversal is in history by then, see below, so a later undo never runs it a second time).
         Action retiring = () => Journal.Busy.Remove(e.Owner);
         if (mod is not null) mod.Retiring += retiring;
         try
@@ -585,6 +590,7 @@ public static partial class Build
             if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
             var reversal = new JournalReversal(e, redo) { ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20) };
             var waitStart = DateTime.UtcNow;
+            var recorded = false;
             var waterSteps = 0;
             while (!reversal.Done)
             {
@@ -595,6 +601,11 @@ public static partial class Build
                 {
                     if (reversal.WaitingForItems)
                     {
+                        // Everything but the gives is done: history records the reversal now (the inverse leaves each
+                        // container whose items are not known yet alone), so that nothing (the calling mod unloading
+                        // while the gives run, which drops this method's continuation) leaves the entry to be reversed,
+                        // and its props and items put back, a second time. Since 0.2.0-dev.32.18.
+                        if (!recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); recorded = true; }
                         // A restore ends itself (its container's inventory not ready by ItemsTimeout, else a tick or two
                         // for the gives); this bound only stops a give whose answer never comes.
                         if (DateTime.UtcNow - waitStart >= (timeout ?? TimeSpan.FromSeconds(20)) * 2)
@@ -616,7 +627,7 @@ public static partial class Build
                     { waterSteps = 0; await Kiln.Water.World.NextTick(); }
                 }
             }
-            Journal.Reversed(e, reversal.Inverse, redo, revision);
+            if (!recorded) Journal.Reversed(e, reversal.Inverse, redo, revision);
             var result = reversal.Result;
             var kind = redo ? BuildEditKind.Redo : BuildEditKind.Undo;
             // The props this reversal put back (their new ids) and the ones it removed (by the id each had then: one an

@@ -31,9 +31,22 @@ internal sealed class FakeJournalItems : IJournalItems
     public bool Unreadable;
     /// <summary>Gives of this item are refused with this reason.</summary>
     public (ItemId Item, string Why)? Refuse;
+    /// <summary>Answers complete as kiln.items completes them: continuations run asynchronously (with no synchronization
+    /// context, on the thread pool).</summary>
+    public bool AnswerAsync;
+    /// <summary>NextTick waits for the harness's next step (kiln.build's own service tick), as in the game.</summary>
+    public bool RealTicks;
+    /// <summary>Calls made off the tick thread, where kiln.items refuses to read or give.</summary>
+    public int OffTick;
     public int Ticks;
+    private readonly object _lock = new();
     private readonly List<Action> _due = new();
     private uint _nextItem = 700000;
+
+    private void Called()
+    {
+        if (!Game.IsTickThread) Interlocked.Increment(ref OffTick);
+    }
 
     public Inv Of(EntityId container)
     {
@@ -56,7 +69,13 @@ internal sealed class FakeJournalItems : IJournalItems
 
     public InventoryContents? Read(EntityId entity)
     {
+        Called();
         if (Unreadable) throw new KilnUnavailableException("kiln.items", "switched off by the test");
+        lock (_lock) return ReadLocked(entity);
+    }
+
+    private InventoryContents? ReadLocked(EntityId entity)
+    {
         if (Build.Prop(entity) is not { } prop) return null;  // gone: its inventory with it
         if (!Inventories.TryGetValue(entity, out var inv))
         {
@@ -81,9 +100,18 @@ internal sealed class FakeJournalItems : IJournalItems
 
     public Task<JournalGive> Give(EntityId container, JournalStack stack, SlotId slot)
     {
-        Gives.Add((container, stack, slot));
-        var done = new TaskCompletionSource<JournalGive>();
-        _due.Add(() => done.SetResult(Apply(container, stack, slot)));
+        Called();
+        var done = new TaskCompletionSource<JournalGive>(AnswerAsync ? TaskCreationOptions.RunContinuationsAsynchronously : TaskCreationOptions.None);
+        lock (_lock)
+        {
+            Gives.Add((container, stack, slot));
+            _due.Add(() =>
+            {
+                JournalGive r;
+                lock (_lock) r = Apply(container, stack, slot);
+                done.SetResult(r);
+            });
+        }
         return done.Task;
     }
 
@@ -101,16 +129,24 @@ internal sealed class FakeJournalItems : IJournalItems
 
     public Task<string?> SetFuel(EntityId itemEntity, int units)
     {
-        Fuels[itemEntity] = units;
-        return Task.FromResult<string?>(null);
+        Called();
+        lock (_lock) Fuels[itemEntity] = units;
+        if (!AnswerAsync) return Task.FromResult<string?>(null);
+        var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lock) _due.Add(() => done.SetResult(null));
+        return done.Task;
     }
 
     public Task NextTick()
     {
-        Ticks++;
-        var due = _due.ToList();
-        _due.Clear();
+        List<Action> due;
+        lock (_lock)
+        {
+            Ticks++;
+            due = _due.ToList();
+            _due.Clear();
+        }
         foreach (var a in due) a();
-        return Task.CompletedTask;
+        return RealTicks ? Build.NextServiceTick() : Task.CompletedTask;
     }
 }

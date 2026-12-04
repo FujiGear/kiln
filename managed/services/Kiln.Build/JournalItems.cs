@@ -13,6 +13,12 @@
 // Not kept: the item entities themselves (gear comes back as new items with the same values, so data another service or
 // mod kept on the old item entity, such as Kiln.Saves' instance data, does not follow); a gem in a gem slot comes back
 // beside its gear, not in the slot; the prop's own water (a barrel's).
+//
+// Threads: a restore runs on the tick thread from start to end, whoever called the undo. kiln.items completes its tasks
+// with their continuations run asynchronously, so an await of one would go on on the thread pool when no mod's scheduler
+// is current (Kiln's own /build undo, a job's rollback), where items can be neither read nor given; every answer is
+// therefore waited for a tick at a time (OnTicks). A restore does not run on the calling mod's scheduler either: a mod
+// that unloads while its undo waits for an inventory does not stop its items being given back (Restore).
 namespace Kiln;
 
 /// <summary>What an item with an item entity was, as a give can make it again (ItemSockets.GearState's part).</summary>
@@ -108,8 +114,26 @@ internal static class JournalItems
     }
 
     /// <summary>Gives <paramref name="items"/> back into <paramref name="container"/> (a prop undo or redo just put back as
-    /// <paramref name="name"/>), once the game has set up its inventory; waits for that until <paramref name="until"/>.</summary>
-    internal static async Task<Outcome> Restore(EntityId container, string name, JournalInventory items, DateTime until)
+    /// <paramref name="name"/>), once the game has set up its inventory; waits for that until <paramref name="until"/>.
+    /// Tick thread. Runs with no synchronization context, so its awaits come back on the ticks of kiln.build itself, not on
+    /// the calling mod's scheduler (which drops them when that mod unloads).</summary>
+    internal static Task<Outcome> Restore(EntityId container, string name, JournalInventory items, DateTime until)
+    {
+        var sync = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try { return RestoreCore(container, name, items, until); }
+        finally { SynchronizationContext.SetSynchronizationContext(sync); }
+    }
+
+    /// <summary>The answer of <paramref name="task"/> (a give, a water write), waited for a tick at a time so that what
+    /// follows runs on the tick thread (see the file's head).</summary>
+    internal static async Task<T> OnTicks<T>(IJournalItems io, Task<T> task)
+    {
+        while (!task.IsCompleted) await io.NextTick();
+        return await task;  // completed: goes on here, on the tick thread
+    }
+
+    private static async Task<Outcome> RestoreCore(EntityId container, string name, JournalInventory items, DateTime until)
     {
         var io = IO;
         var why = new List<string>();
@@ -141,7 +165,7 @@ internal static class JournalItems
         var after = new List<Task>();
         foreach (var (s, task) in gives)
         {
-            var r = await Settle(task);
+            var r = await Settle(io, task);
             if (r.Given < s.Count) why.Add($"{s.Count - r.Given} x {s.Name} could not be put back into {name} ({r.Why ?? "no room"})");
             else if (r.Why is { } note) why.Add($"{s.Name} was put back into {name} {note}");
             if (r.Given == 0) continue;
@@ -175,9 +199,9 @@ internal static class JournalItems
         }
     }
 
-    private static async Task<JournalGive> Settle(Task<JournalGive> task)
+    private static async Task<JournalGive> Settle(IJournalItems io, Task<JournalGive> task)
     {
-        try { return await task; }
+        try { return await OnTicks(io, task); }
         catch (Exception e) when (e is OperationCanceledException or NotSupportedException or InvalidOperationException)
         {
             return new JournalGive(0, EntityId.None, e.Message);
@@ -187,14 +211,14 @@ internal static class JournalItems
     private static async Task Water(IJournalItems io, EntityId item, int units, string what, List<string> why)
     {
         string? failed;
-        try { failed = await io.SetFuel(item, units); }
+        try { failed = await OnTicks(io, io.SetFuel(item, units)); }
         catch (Exception e) when (e is OperationCanceledException or NotSupportedException or InvalidOperationException) { failed = e.Message; }
         if (failed is not null) why.Add($"the water in {what} could not be put back ({failed})");
     }
 
     private static async Task Gem(IJournalItems io, EntityId container, JournalStack gem, string gear, string name, List<string> why)
     {
-        var r = await Settle(Give(io, container, gem, default));
+        var r = await Settle(io, Give(io, container, gem, default));
         why.Add(r.Given > 0
             ? $"the gem in the gem slot of {gear} was put back into {name} beside it, not in the slot"
             : $"the gem in the gem slot of {gear} could not be put back into {name} ({r.Why ?? "no room"})");
@@ -229,17 +253,17 @@ internal sealed class GameJournalItems : IJournalItems
     {
         var at = slot.IsNone ? (SlotId?)null : slot;
         const GiveOptions options = GiveOptions.NoMerge | GiveOptions.AllOrNothing;
-        if (!s.Entity) return Map(await AsKiln(() => Items.Give(container, s.Item, s.Count, null, options, at)), null);
+        if (!s.Entity) return Map(await Answer(AsKiln(() => Items.Give(container, s.Item, s.Count, null, options, at))), null);
         if (s.Gear is { } g && ItemSockets.HasV7)
         {
             var state = new ItemSockets.GearState(true, true, false, s.Item, container, slot, g.Socket, ItemId.None, 0, g.Level,
                 g.HasDurability, g.Durability, g.DurabilityMax, g.Dye, 0, g.Unlocked);
-            var like = await AsKiln(() => ItemSockets.GiveLike(container, state, s.Rarity, slot));
+            var like = await Answer(AsKiln(() => ItemSockets.GiveLike(container, state, s.Rarity, slot)));
             if (like.Status is not (ItemsStatus.Unavailable or ItemsStatus.Invalid)) return Map(like, null);
         }
         // no item entity values (unreadable) or no way to make them again here: its level and rarity
         var gear = new Gear(s.Level is >= 1 and <= 255 ? s.Level : null, s.Rarity);
-        var plain = Map(await AsKiln(() => Items.Give(container, s.Item, 1, gear, options, at)), null);
+        var plain = Map(await Answer(AsKiln(() => Items.Give(container, s.Item, 1, gear, options, at))), null);
         return s.Gear is null || plain.Given == 0 ? plain
             : plain with { Why = "at its level and rarity only: this server cannot make its upgrades, dye, wear and gem slot again" };
     }
@@ -247,11 +271,15 @@ internal sealed class GameJournalItems : IJournalItems
     public async Task<string?> SetFuel(EntityId itemEntity, int units)
     {
         if (!Items.Fuel.Available) return "water in items is not available here";
-        var r = await AsKiln(() => Items.Fuel.Set(itemEntity, units));
+        var r = await Answer(AsKiln(() => Items.Fuel.Set(itemEntity, units)));
         return r.Ok ? null : r.Message.Length > 0 ? r.Message : r.Status.ToString();
     }
 
     public Task NextTick() => Build.NextServiceTick();
+
+    // kiln.items' answer, back on the tick thread (JournalItems.OnTicks): the plain give after a refused GiveLike, and the
+    // restore that awaits this give, must not go on on the thread pool.
+    private Task<T> Answer<T>(Task<T> task) => JournalItems.OnTicks(this, task);
 
     private static JournalGive Map(ItemsResult r, string? note) =>
         new(r.Status is ItemsStatus.Done or ItemsStatus.Partial ? r.Done : 0,
