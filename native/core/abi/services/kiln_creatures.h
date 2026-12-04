@@ -213,6 +213,12 @@ typedef struct KilnCreaturesStatus {
     uint64_t commands_sent;
     uint64_t marks_written;    /* components marked for replication by the marks program */
     uint64_t copy_reads;       /* behaviour updates that read a private Enemy01BehaviorState copy (diagnostic) */
+    /* ---- since 0.2.0-dev.32.17 (an older service does not write them: zero them before the call) ----
+       The two numbers of the game's creature formulas that are in its code, not its data, read from the running exe
+       (sigdb creatures.stats, server.d/creature-stats.json); both 0 when that feature is off or a value read as not
+       finite or not above 0 (the feature's row says why). */
+    float health_growth_per_level;    /* MaxHealth's growth term per level: (1 + level x this)^4 (0.01 on the pinned builds) */
+    float attribute_points_per_level; /* a player's expected attribute points per level in an attack's damage (3 there) */
 } KilnCreaturesStatus;
 
 /* rules_drain: a unit of work for the tick side */

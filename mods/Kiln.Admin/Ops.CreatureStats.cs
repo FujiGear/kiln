@@ -13,9 +13,11 @@
 //  - MaxHealth (27054986 0x9476b0, 27094742 0x947c40, 26430253 0x9363b0): see CreatureStatsMath.MaxHealth.
 //  - the damage of an attack's damage distribution (27054986 0x92f9f0, 27094742 0x92ff80, 26430253 0x91e710, called by
 //    the impact's configuration with the attacker's Level and DamageMod): see CreatureStatsMath.Hit.
-// Two numbers are written in the game's code, not its data: the 0.01 per level of MaxHealth's growth term and the 3 of
-// the player's expected attribute points per level in Hit. They are the game's on all 7 builds Kiln supports (the code is
-// the same); a build that changes the code would change them (docs/re/creatures.md lists the addresses to re-check).
+// Two numbers are in the game's code, not its data: MaxHealth's growth per level and the player's expected attribute points
+// per level in Hit. kiln.creatures reads both from the running exe, at the addresses sigdb captures on each build
+// (creatures.stats: creatures/HealthGrowthPerLevel, creatures/AttributePointsPerLevel; sigdb/symbols/server.d/
+// creature-stats.json), and hands them over as Creatures.FormulaValues. Kiln keeps no copy: on a build where they do not
+// resolve or read, creature_stats is off with the capability's reason.
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 
@@ -56,6 +58,26 @@ internal readonly record struct CreatureScaling(bool ScaleHealth, bool ScaleDama
         new(v[0] != 0, v[1] != 0, (float)v[2], (float)v[3], (uint)v[4], (float)v[5]);
 }
 
+/// <summary>The two numbers of the game's creature formulas that are in its code, as kiln.creatures read them from the
+/// running exe (sigdb creatures.stats).</summary>
+/// <param name="HealthGrowthPerLevel">MaxHealth's growth per level (creatures/HealthGrowthPerLevel).</param>
+/// <param name="AttributePointsPerLevel">A player's expected attribute points per level in an attack's damage
+/// (creatures/AttributePointsPerLevel).</param>
+internal readonly record struct CreatureFormula(float HealthGrowthPerLevel, float AttributePointsPerLevel)
+{
+    /// <summary>The capability that says whether kiln.creatures read them on this build, and why not.</summary>
+    public const string Capability = "creatures.stats";
+
+    /// <summary>From what kiln.creatures read (<c>Creatures.FormulaValues</c>); null when it read nothing (no fallback).</summary>
+    public static CreatureFormula? Of((float HealthGrowthPerLevel, float AttributePointsPerLevel)? read) =>
+        read is { } v && v.HealthGrowthPerLevel > 0 && v.AttributePointsPerLevel > 0 && float.IsFinite(v.HealthGrowthPerLevel) &&
+        float.IsFinite(v.AttributePointsPerLevel) ? new CreatureFormula(v.HealthGrowthPerLevel, v.AttributePointsPerLevel) : null;
+
+    /// <summary>creature_stats' refusal on a build where the values were not read, with the capability's sentence.</summary>
+    public static string Held(string why) =>
+        $"creature_stats is off on this game build: the game's creature formula values were not read from it ({why})";
+}
+
 /// <summary>The game's formulas, in float32 and in the order the game's code multiplies (so the result is the game's to
 /// the point).</summary>
 internal static class CreatureStatsMath
@@ -81,13 +103,14 @@ internal static class CreatureStatsMath
 
     /// <summary>A creature's maximum health (Health_Max_Base) at <paramref name="level"/>: the expected damage of a player's
     /// weapon at that level, int(seed x creep x level + seed), times the expected crit (1 + baseCritChance x critBonus),
-    /// (1 + 0.01 x level) to the 4th, the epic weapon bonus, the world's health factor, the hits to kill
-    /// (htkStartPve + (htkEndPve - htkStartPve) x level / playerLevelMax) and the template's factor; whole, at least 1.</summary>
-    public static int MaxHealth(CreatureBalance b, uint level, float factor, float worldHealthFactor)
+    /// (1 + growth x level) to the 4th (growth: the game's <see cref="CreatureFormula.HealthGrowthPerLevel"/>), the epic
+    /// weapon bonus, the world's health factor, the hits to kill (htkStartPve + (htkEndPve - htkStartPve) x level /
+    /// playerLevelMax) and the template's factor; whole, at least 1.</summary>
+    public static int MaxHealth(CreatureBalance b, uint level, float factor, float worldHealthFactor, CreatureFormula f)
     {
         float lv = level;
         var power = (uint)Trunc((float)b.GenericWeaponSeed * b.PowerCreepWeapon * lv + b.GenericWeaponSeed);
-        var growth = lv * 0.01f + 1f;  // the game's code: a constant of MaxHealth, not data (see the file's head)
+        var growth = lv * f.HealthGrowthPerLevel + 1f;  // read from the game's code by kiln.creatures (see the file's head)
         var x = b.BaseCritChance * b.CritBonus + 1f;
         x *= power;
         x *= growth;
@@ -104,14 +127,15 @@ internal static class CreatureStatsMath
 
     /// <summary>The damage of an attack whose damage distribution's shares add up to 1, by an attacker at
     /// <paramref name="level"/> with <paramref name="damageMod"/>: a player's expected health at that level (playerBaseHealth
-    /// + playerHealthPerAP x 3 x level x flameLevelMax / playerLevelMax) over the hits to kill a player (htkStartEvp -
+    /// + playerHealthPerAP x points x level x flameLevelMax / playerLevelMax; points: the game's
+    /// <see cref="CreatureFormula.AttributePointsPerLevel"/>) over the hits to kill a player (htkStartEvp -
     /// (htkStartEvp - htkEndEvp) x level / playerLevelMax), times expectedBaseDamageFactor and DamageMod. Each attack does
     /// its distribution's share of it, before the target's armour, resistances, block and crits.</summary>
-    public static uint Hit(CreatureBalance b, uint level, float damageMod)
+    public static uint Hit(CreatureBalance b, uint level, float damageMod, CreatureFormula f)
     {
         float lv = level;
         float health = b.PlayerHealthPerAP;
-        health *= lv * 3f;  // the game's code: a constant of the formula, not data (see the file's head)
+        health *= lv * f.AttributePointsPerLevel;  // read from the game's code by kiln.creatures (see the file's head)
         health *= b.FlameLevelMax;
         health /= b.PlayerLevelMax;
         health += b.PlayerBaseHealth;
@@ -147,7 +171,7 @@ internal static partial class Ops
     /// <summary>The answer of <c>creature_stats</c> for the values read (pure; the unit tests call it).</summary>
     internal static JsonObject CreatureStatsJson(CreatureStatsRequest r, string templateName, Guid template, string displayName,
         bool boss, uint levelMax, CreatureBalance balance, CreatureScaling? scaling, (float Base, float Adder)? damageMod,
-        float worldHealthFactor, float worldDamageFactor)
+        float worldHealthFactor, float worldDamageFactor, CreatureFormula formula)
     {
         // the Level attribute's formula keeps a creature at most at its Level_Max (and at least 1)
         var level = levelMax > 0 ? Math.Min(r.Level, levelMax) : r.Level;
@@ -169,11 +193,11 @@ internal static partial class Ops
         var players = CreatureStatsMath.Players(r.Players, s);
         o["players"] = players;
         o["scaled"] = true;
-        o["health"] = CreatureStatsMath.MaxHealth(balance, level, CreatureStatsMath.HealthFactor(s, players), worldHealthFactor);
+        o["health"] = CreatureStatsMath.MaxHealth(balance, level, CreatureStatsMath.HealthFactor(s, players), worldHealthFactor, formula);
         if (damageMod is { } d)
         {
             var mod = d.Base * CreatureStatsMath.DamageMultiplier(s, players, worldDamageFactor) + d.Adder;
-            o["damage"] = CreatureStatsMath.Hit(balance, level, mod);
+            o["damage"] = CreatureStatsMath.Hit(balance, level, mod, formula);
             o["damageFactor"] = Math.Round(mod, 4);
         }
         else
@@ -196,6 +220,9 @@ internal static partial class Ops
             var r = CreatureStatsRequest.Parse(req);
             var t = Creatures.Template(r.Template) ?? throw new AdminError($"no creature template '{r.Template}'");
             if (!Content.GameDataAvailable) throw new AdminError("creature_stats needs kiln.gamedata (the game's data), which this server does not have");
+            // the two numbers of the game's code the formulas need, as kiln.creatures read them from this build; none of Kiln's
+            var formula = CreatureFormula.Of(Creatures.FormulaValues)
+                ?? throw new AdminError(CreatureFormula.Held(Capabilities.Why(CreatureFormula.Capability)));
             return GameDataGuard(() =>
             {
                 var entry = Content.Templates.Get(t.Id) ?? throw new AdminError($"kiln.gamedata has no template {t.Name}");
@@ -227,7 +254,7 @@ internal static partial class Ops
                 var health = Convert.ToSingle(Settings.Get(healthName), System.Globalization.CultureInfo.InvariantCulture);
                 var damage = Convert.ToSingle(Settings.Get(damageName), System.Globalization.CultureInfo.InvariantCulture);
                 return CreatureStatsJson(r, t.Name, t.Id, t.DisplayName, t.IsBoss, (uint)Math.Max(0, t.LevelMax), balance, scaling, damageMod,
-                    health, damage);
+                    health, damage, formula);
             });
         });
     }

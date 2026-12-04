@@ -45,6 +45,24 @@ public static unsafe partial class Creatures
         }
     }
 
+    /// <summary>creatures.stats (since 0.2.0-dev.32.17; Kiln's own, for Kiln.Admin's creature_stats): the two numbers of the
+    /// game's creature formulas that are in its code, not its data (MaxHealth's growth per level, an attack's attribute
+    /// points per level), which kiln.creatures reads from the running exe at the addresses sigdb captured on this build.
+    /// Null when kiln.creatures is not here or did not read them on this build (the creatures.stats row says why): there
+    /// is no number of Kiln's to use instead. Any thread.</summary>
+    [AnyThread]
+    internal static (float HealthGrowthPerLevel, float AttributePointsPerLevel)? FormulaValues
+    {
+        get
+        {
+            var t = CreaturesNative.T;
+            if (t == null) return null;
+            var s = new CreaturesNative.Status { Size = (uint)sizeof(CreaturesNative.Status) };
+            if (t->GetStatus(&s) != CreaturesNative.Ok) return null;
+            return s.HealthGrowthPerLevel > 0 && s.AttributePointsPerLevel > 0 ? (s.HealthGrowthPerLevel, s.AttributePointsPerLevel) : null;
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ catalog ----
 
     private static IReadOnlyList<CreatureTemplate>? _templates;

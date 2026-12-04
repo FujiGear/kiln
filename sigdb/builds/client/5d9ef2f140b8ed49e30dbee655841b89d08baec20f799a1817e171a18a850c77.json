@@ -62,9 +62,9 @@
     }
   },
   "declared": {
-    "symbols": 1897,
+    "symbols": 1901,
     "constants": 1981,
-    "features": 422
+    "features": 423
   },
   "features": {
     "abilities.attributes": true,
@@ -169,6 +169,7 @@
     "creatures.reflection": true,
     "creatures.rules": true,
     "creatures.slots": true,
+    "creatures.stats": true,
     "creatures.table": true,
     "emf.attributes": true,
     "emf.net_client": true,
@@ -718,6 +719,7 @@
     "creatures/ActionExec": "0x35f870",
     "creatures/ArsenalFind": "0x123be60",
     "creatures/AttackAvailable": "0x367770",
+    "creatures/AttributePointsPerLevel": "0x13d107c",
     "creatures/BeginAttack": "0x369340",
     "creatures/BehaviorUpdate": "0x375d80",
     "creatures/ComponentMapFind": "0x9b1db0",
@@ -728,6 +730,7 @@
     "creatures/EntityMapFind": "0x9b4dc0",
     "creatures/FindAttackBySequence": "0x361860",
     "creatures/HandleCondition": "0x36cdc0",
+    "creatures/HealthGrowthPerLevel": "0x13d111c",
     "creatures/ReadyProgram": "0x26a9c0",
     "creatures/SelectAttack": "0x366fb0",
     "creatures/SetCurrentAttack": "0x36b480",
@@ -4991,6 +4994,21 @@
       },
       "features": {
         "crafting.sources": "static"
+      }
+    },
+    "creature-stats": {
+      "level": "static",
+      "date": "2026-12-04",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@creatures/AttackDamage.points": "static",
+        "@creatures/MaxHealth.growth": "static",
+        "creatures/AttributePointsPerLevel": "static",
+        "creatures/HealthGrowthPerLevel": "static"
+      },
+      "constants": {},
+      "features": {
+        "creatures.stats": "static"
       }
     },
     "creatures": {

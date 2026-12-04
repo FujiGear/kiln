@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- Creature and NPC blocks lower onto this service's own registries (Npc/NpcCompiler.cs in Kiln.Blocks). -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
+    <!-- Kiln.Admin's creature_stats reads the formula values kiln.creatures read from the game (Creatures.FormulaValues, since 0.2.0-dev.32.17) -->
+    <InternalsVisibleTo Include="Kiln.Admin" />
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
     <!-- Kiln.Pets' body setup and orders on a fake table: they write as the pet's defining mod -->

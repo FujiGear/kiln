@@ -181,6 +181,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
 
 void KILN_CALL on_ready(void*) {
     g_spawn = static_cast<const KilnSpawnApi*>(g_api->service(kstr(KILN_SPAWN_SERVICE), 1));
+    stats_init();  // creatures.stats: the formula values of the game's code (stats.cpp)
     catalog_init(g_spawn);
     program_register(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
     brains_init(g_api);
@@ -216,6 +217,7 @@ KilnResult KILN_CALL t_status(KilnCreaturesStatus* out) {
     s.commands_sent = program_commands_sent();
     s.marks_written = program_marks_written();
     s.copy_reads = AS.copy_reads.load();
+    stats_read(&s.health_growth_per_level, &s.attribute_points_per_level);
     const uint32_t keep = out->size;
     std::memcpy(out, &s, std::min<size_t>(keep, sizeof s));
     out->size = keep;

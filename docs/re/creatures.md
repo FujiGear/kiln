@@ -1457,7 +1457,8 @@ line's action) and the hosted world's own event path. A client look settles it.
 
 Static reading (capstone) of the three server exes in sfi/out/binaries for Kiln.Admin's `creature_stats`
 (mods/Kiln.Admin/Ops.CreatureStats.cs); nothing was run for it. The functions are the same instructions on all three
-(only jump-table and call addresses move); the clients were not mapped. All arithmetic is float32 in this order, and
+(only jump-table and call addresses move); the four clients have them too (the two probes of creatures.stats below match
+there). All arithmetic is float32 in this order, and
 "int" is `cvttss2si` (truncation; out of range gives `0x8000000000000000`).
 
 **enemy_scaling** (27054986 `0x131a20`; §1.5's program #37) for a creature with `EnemyScaling`:
@@ -1481,8 +1482,10 @@ health = (1 + baseCritChance x critBonus) x power x (L x 0.01 + 1)^4 x epicWeapo
          x (L / playerLevelMax x (htkEndPve - htkStartPve) + htkStartPve) x factor
 MaxHealth = max(1, int(health))
 ```
-worldHealthFactor is the world setting `enemyHealthFactor` (`bossHealthFactor` for a boss). The `0.01` is a constant of
-the code, not data. With the balancing table below and the Vukah's healthScaleFactor 1.2 this gives 119, 417, 511 and
+worldHealthFactor is the world setting `enemyHealthFactor` (`bossHealthFactor` for a boss). The `0.01` is in the code, not
+the data: an f32 in `.rdata` that `movss xmm2, [rip+...]` loads (27054986 `0x94772f`) and the four growth terms multiply
+L by. sigdb `creatures/HealthGrowthPerLevel` captures its address from that load (probe `@creatures/MaxHealth.growth`,
+sigdb/symbols/server.d/creature-stats.json), and kiln.creatures reads the float there (since 0.2.0-dev.32.17). With the balancing table below and the Vukah's healthScaleFactor 1.2 this gives 119, 417, 511 and
 1031 at levels 1, 10, 12 and 20, the numbers seen in labs (§1.5, §11).
 
 **A hit's damage** (27054986 `0x92f9f0`, 27094742 `0x92ff80`, 26430253 `0x91e710`), called by the damage distribution's
@@ -1493,7 +1496,9 @@ playerHealth = playerHealthPerAP x (L x 3) x flameLevelMax / playerLevelMax + pl
 hitsToKill   = htkStartEvp - (htkStartEvp - htkEndEvp) x (L / playerLevelMax)
 hit          = int(|playerHealth / hitsToKill x expectedBaseDamageFactor x DamageMod|)
 ```
-The `3` (a player's attribute points per level) is a constant of the code. The function switches on a byte first and
+The `3` (a player's attribute points per level) is in the code too: an f32 in `.rdata` that `mulss xmm0, [rip+...]` multiplies
+L by (27054986 `0x92fa2f`); sigdb `creatures/AttributePointsPerLevel` captures its address (probe
+`@creatures/AttackDamage.points`) and kiln.creatures reads it. The function switches on a byte first and
 gives 0 for the values 7 and 12; that byte looks like the attacker's faction (Player, FarmAnimal) but is not confirmed,
 so `creature_stats` does not apply it. Not settled: how the attack's own `FloatImpactConfig` (17.5 for the Vukah swing,
 §3.2) enters, and the defender's side (armour, susceptibilities, block, crit; docs/re/combat.md).
@@ -1504,5 +1509,8 @@ htkStartPve `+0x2c`, htkEndPve `+0x30`, playerBaseHealth `+0x38`, playerHealthPe
 htkEndEvp `+0x70`, epicWeaponBonus `+0x7c`, expectedBaseDamageFactor `+0xc8`. Values seen on these builds: seed 10,
 creep 0.15, critBonus 0.8, baseCritChance 0.1, epic 1.6, htkStartPve 5, htkEndPve 10, playerLevelMax 100,
 playerBaseHealth 100, playerHealthPerAP 50, flameLevelMax 20, htkStartEvp 5, htkEndEvp 3, expectedBaseDamageFactor 2.5.
-`creature_stats` reads them from kiln.gamedata by these names at run time, never from these numbers. A build whose code
-changes would need the addresses above re-read (the two code constants included).
+`creature_stats` reads them from kiln.gamedata by these names at run time, never from these numbers, and the two values of
+the code from kiln.creatures (sigdb creatures.stats: the f32 at each captured address, on all 7 builds 0.01 and 3). On a
+build where a probe does not match or a value does not read as a finite number above 0, creatures.stats is off with the
+reason and so is `creature_stats`; there is no copy in Kiln to fall back to. A build whose code changes needs the probes
+ported like any sigdb name (native/services/creatures/tests/creature_stats_sigdb_test.py checks them).

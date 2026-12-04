@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.creatures' formula values (since 0.2.0-dev.32.17; for Kiln.Admin's creature_stats): the two numbers of the game's creature formulas that are in its code, not its data, read from the running exe. Both are f32 values in the exe's read-only data that the code loads with a rip-relative movss/mulss; a pattern holds the instruction and the code around it that gives the number its meaning, and captures the value's address (rel32). kiln.creatures reads the f32 there when it starts and refuses a value that is not finite and above 0. MaxHealth (server 27054986 0x9476b0, 27094742 0x947c40, 26430253 0x9363b0) loads creatures/HealthGrowthPerLevel (0.01 on every pinned build) and multiplies the level by it and adds 1 (the growth term it takes to the 4th power). The damage of an attack's distribution (27054986 0x92f9f0, 27094742 0x92ff80, 26430253 0x91e710) loads creatures/AttributePointsPerLevel (3 on every pinned build) and multiplies the attacker's level by it, then playerHealthPerAP by the product (a player's expected attribute points at that level). docs/re/creatures.md 'Level, players and the absolute numbers'. Every pattern matches once on server 26430253, 27054986, 27094742 and client 26430625, 27054636, 27063612, 27093864; the client uses this file unchanged. native/services/creatures/tests/creature_stats_sigdb_test.py checks it.",
+  "symbols": {
+    "@creatures/MaxHealth.growth": {
+      "comment": "MaxHealth's growth term: movss xmm2, [creatures/HealthGrowthPerLevel]; the crit term from the balancing table (?? = its field displacements); then the level (r10) converted, times xmm2, plus xmm5 (1.0): (1 + level x growth)",
+      "find": [
+        { "pattern": "F3 0F 10 15 {creatures/HealthGrowthPerLevel:rel32} 0F 57 C0 F3 41 0F 10 58 ?? 0F 57 C9 F3 41 0F 59 58 ?? 41 8B 48 ?? F3 49 0F 2A CA 41 8B C3 F3 48 0F 2A C0 41 8B 40 ?? F3 0F 59 CA F3 0F 58 DD F3 0F 58 CD" }
+      ]
+    },
+    "@creatures/AttackDamage.points": {
+      "comment": "the attack damage formula's player health term: playerHealthPerAP (rax) and the level (edx) converted, the level times [creatures/AttributePointsPerLevel] (mulss xmm0), and playerHealthPerAP times that (mulss xmm3, xmm0); ?? = the balancing table's field displacements",
+      "find": [
+        { "pattern": "41 8B 40 ?? 0F 57 C0 41 8B 48 ?? 0F 57 DB 0F 57 C9 0F 57 ED 0F 57 D2 F3 48 0F 2A D8 8B C2 F3 48 0F 2A C0 41 8B 40 ?? F3 48 0F 2A C9 F3 0F 59 05 {creatures/AttributePointsPerLevel:rel32} F3 0F 59 D8" }
+      ]
+    }
+  },
+  "features": {
+    "creatures.stats": {
+      "symbols": [
+        "@creatures/MaxHealth.growth",
+        "creatures/HealthGrowthPerLevel",
+        "@creatures/AttackDamage.points",
+        "creatures/AttributePointsPerLevel"
+      ]
+    }
+  }
+}

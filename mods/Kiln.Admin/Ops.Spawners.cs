@@ -185,7 +185,9 @@ internal static class CreatureOrders
     }
 
     /// <summary>The damage factor (the variant's <c>DamageFactor</c>, the game's DamageMod_Multiplier): any factor above 0
-    /// that a float32 holds (the game's attribute is a float32; 0 or less means nothing). 1 is kept as null.</summary>
+    /// that a float32 holds (the game's attribute is a float32; 0 or less means nothing). 1 is kept as null. Kiln.Admin
+    /// takes it; kiln.creatures (the native creature service) still refuses a multiplier above 1000, so a larger factor
+    /// does not take effect until 0.2.0-dev.32.18 removes that cap.</summary>
     public static double? Damage(JsonObject o) => One(Factor(o, "damage", float.MaxValue));
 
     private static double? Factor(JsonObject o, string key, double max)
