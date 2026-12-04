@@ -188,6 +188,7 @@ internal static unsafe class FakeBuildTable
             FailAfterFirstCell = FailWrites = HidePropInfo = false;
             _loaded = true;
             _commits = 0;
+            _blockCommits = 0; _writeBoxes.Clear();
         }
     }
 
@@ -200,6 +201,23 @@ internal static unsafe class FakeBuildTable
 
     /// <summary>Calls of write_cells that changed a cell.</summary>
     public static int Commits { get { lock (Lock) return _commits; } }
+
+    /// <summary>The commit block edge the fake grid reports (KilnBuildGrid.block), as the native writer's.</summary>
+    public const int Block = 8;
+
+    /// <summary>Blocks committed: per write_cells call, the <see cref="Block"/>-aligned blocks holding a changed cell, as
+    /// the native writer commits only those (native/services/build/voxel.cpp). A block written by two calls counts twice.</summary>
+    public static long BlockCommits { get { lock (Lock) return _blockCommits; } }
+
+    /// <summary>The box of each write_cells call since <see cref="Reset"/>, in call order.</summary>
+    public static CellBox[] WriteBoxes { get { lock (Lock) return _writeBoxes.ToArray(); } }
+
+    /// <summary>Forgets the counted block commits and write boxes (the world stays).</summary>
+    public static void ResetCounts() { lock (Lock) { _blockCommits = 0; _writeBoxes.Clear(); _commits = 0; } }
+
+    private static long _blockCommits;
+    private static readonly List<CellBox> _writeBoxes = new();
+    private static int Down(int v) => (int)Math.Floor(v / (double)Block);
 
     public static Voxel Get(CellPos at) { lock (Lock) return new Voxel(At(at.X, at.Y, at.Z)); }
 
@@ -238,6 +256,7 @@ internal static unsafe class FakeBuildTable
         *(uint*)(p + 4) = 6; *(double*)(p + 8) = .5;
         *(int*)(p + 52) = 20480; *(int*)(p + 60) = 20480;
         *(uint*)(p + 64) = 256;
+        *(uint*)(p + 80) = Block; // KilnBuildGrid.block: the writer's commit block, as the native grid reports it
         return Ok;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -314,7 +333,9 @@ internal static unsafe class FakeBuildTable
                 return Unavailable;
             }
             var box = new CellBox(w->Origin[0], w->Origin[1], w->Origin[2], (int)w->Dims[0], (int)w->Dims[1], (int)w->Dims[2]);
+            _writeBoxes.Add(box);
             ulong changed = 0;
+            var blocks = new HashSet<(int, int, int)>();
             for (var z = 0; z < box.SizeZ; z++)
             for (var y = 0; y < box.SizeY; y++)
             for (var x = 0; x < box.SizeX; x++)
@@ -325,9 +346,11 @@ internal static unsafe class FakeBuildTable
                 if (At(at.Item1, at.Item2, at.Item3) == w->Cells[i]) continue;
                 Cells[at] = w->Cells[i];
                 changed++;
+                blocks.Add((Down(at.Item1), Down(at.Item2), Down(at.Item3)));
                 if (FailAfterFirstCell)
-                { FailAfterFirstCell = false; r->Flags = 0; r->CellsChanged = changed; return 7; }
+                { FailAfterFirstCell = false; r->Flags = 0; r->CellsChanged = changed; _blockCommits += blocks.Count; return 7; }
             }
+            _blockCommits += blocks.Count;
             if (changed > 0) _commits++;
             r->Flags = changed > 0 ? RChanged | RVerified : RVerified;
             r->CellsChanged = changed;
