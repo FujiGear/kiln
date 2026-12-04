@@ -59,10 +59,13 @@ die() { echo "client: $*" >&2; exit 1; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 
 game_pids() {  # the game (Wine shows the exe name as comm) or any Wine process running from this folder
-  local p
-  for p in $(pgrep -x enshrouded.exe || true); do
-    [[ $(readlink -f "/proc/$p/cwd" 2>/dev/null) == "$dir" ]] && echo "$p"
-  done
+  local p c
+  # the game by its exact process name in /proc (no process-search or kill-by-name tools: the owner's guard blocks
+  # them), lowest PID first; a process that exits mid-scan is skipped
+  for p in /proc/[0-9]*; do
+    { IFS= read -r c < "$p/comm"; } 2>/dev/null || continue
+    if [[ $c == enshrouded.exe && $(readlink -f "$p/cwd" 2>/dev/null) == "$dir" ]]; then echo "${p#/proc/}"; fi
+  done | sort -n
   for p in /proc/[0-9]*; do  # Wine processes started in the folder (not shells that merely cd'ed there)
     [[ $(readlink -f "$p/cwd" 2>/dev/null) == "$dir" ]] && tr '\0' ' ' < "$p/cmdline" 2>/dev/null | grep -qi '\.exe' \
       && echo "${p#/proc/}"

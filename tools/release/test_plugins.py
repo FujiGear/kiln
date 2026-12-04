@@ -164,12 +164,15 @@ def deploy_fixture(root):
     labbot-test mod among the mods) and a server folder: what a --no-build deploy reads. Nothing is built or run but the
     script (the server's exe is a fixture file)."""
     repo, out, server = root / "repo", root / "out", root / "server"
+    # This server is inert fixture data. Swap the real process-liveness scan in the copied script for one that finds
+    # nothing, so the test neither inspects host processes nor depends on a game that happens to be running.
+    script, swapped = re.subn(
+        rb'\nserver_pid\(\) \{\n.*?\n\}\n', b'\nserver_pid() { :; }\n',
+        (ROOT / "tools/deploy-server.sh").read_bytes(), count=1, flags=re.S)
+    if swapped != 1:
+        raise AssertionError("tools/deploy-server.sh has no server_pid() to swap out; update deploy_fixture")
     files = {
-        # This server is inert fixture data. Leave the real process-liveness check out of the copied script so the
-        # test neither inspects host processes nor depends on a game that happens to be running.
-        repo / "tools/deploy-server.sh": re.sub(
-            rb'\nif pgrep -x enshrouded_serv.*?\nfi\n', b'\n',
-            (ROOT / "tools/deploy-server.sh").read_bytes(), count=1, flags=re.S),
+        repo / "tools/deploy-server.sh": script,
         repo / "native/core/compat-rules.json": b"{}\n",
         repo / "runtime/locales/en.json": b"{}\n",
         repo / "sigdb/symbols/server.json": b"{}\n",
