@@ -11,7 +11,9 @@ public enum PropRemoveRefusal
 {
     /// <summary>The prop was removed.</summary>
     None = 0,
-    /// <summary>No prop has that entity id: it is gone already, or the entity is not a prop.</summary>
+    /// <summary>No entity has that id (it is gone already). An entity that exists but is not a prop kiln.build removes (a
+    /// creature, a villager) is not a refusal: <see cref="Build.TryRemoveProp"/> throws, as <see cref="Build.RemoveProp"/>
+    /// does.</summary>
     NotFound = 1,
     /// <summary>A <see cref="BuildEditingEvent"/> handler canceled the removal.</summary>
     Canceled = 2,
@@ -44,7 +46,7 @@ public sealed record PropRemoveResult(EntityId Entity, PropRemoveRefusal Refusal
     public string? Reason => Refusal switch
     {
         PropRemoveRefusal.None => null,
-        PropRemoveRefusal.NotFound => $"no prop has the entity id {Entity.Value} (gone already, or not a prop)",
+        PropRemoveRefusal.NotFound => $"no prop has the entity id {Entity.Value} (gone already)",
         PropRemoveRefusal.Canceled => "a BuildEditingEvent handler canceled the removal",
         PropRemoveRefusal.HoldsItems =>
             $"{DisplayName} holds items ({FilledSlots} {(FilledSlots == 1 ? "slot" : "slots")}), so it was left where it is (BuildOptions.KeepFilledContainers)",
@@ -73,7 +75,10 @@ public static partial class Build
     /// <see cref="RemoveProp"/>.</param>
     /// <returns>What happened; never null.</returns>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
-    /// <exception cref="ArgumentException">The options name a transaction they cannot join (as for <see cref="RemoveProp"/>).</exception>
+    /// <exception cref="ArgumentException">The options name a transaction they cannot join, or the entity is a creature or a
+    /// villager, which kiln.build never removes (as for <see cref="RemoveProp"/>).</exception>
+    /// <exception cref="BuildException">kiln.build could not remove it (the world is not running, or a zone or base refused
+    /// it), as for <see cref="RemoveProp"/>.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static PropRemoveResult TryRemoveProp(EntityId entity, BuildOptions? options = null)

@@ -6258,7 +6258,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnOrigin, flags) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnOrigin, reserved) == 28);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnSpawnOrigin, r#mod) == 32);
-    assert!(core::mem::size_of::<crate::services::kiln_spawn::KilnTemplateInfo>() == 224);
+    assert!(core::mem::size_of::<crate::services::kiln_spawn::KilnTemplateInfo>() == 232);
     assert!(core::mem::align_of::<crate::services::kiln_spawn::KilnTemplateInfo>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, kind) == 4);
@@ -6267,6 +6267,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, display) == 152);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, source) == 216);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, flags) == 220);
+    assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, family) == 224);
+    assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTemplateInfo, reserved) == 228);
     assert!(core::mem::size_of::<crate::services::kiln_spawn::KilnTrackedEntity>() == 352);
     assert!(core::mem::align_of::<crate::services::kiln_spawn::KilnTrackedEntity>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_spawn::KilnTrackedEntity, size) == 0);

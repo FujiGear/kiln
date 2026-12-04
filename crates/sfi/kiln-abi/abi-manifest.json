@@ -8993,14 +8993,16 @@
           "align": 4,
           "fields": {
             "display": 152,
+            "family": 224,
             "flags": 220,
             "guid": 8,
             "kind": 4,
             "name": 24,
+            "reserved": 228,
             "size": 0,
             "source": 216
           },
-          "size": 224
+          "size": 232
         },
         "KilnTrackedEntity": {
           "align": 8,
@@ -9021,7 +9023,7 @@
           "size": 352
         }
       },
-      "sha256": "171392fd1ebedf276bc462505408674a8b4938e5de1ef431068eca47a16469ae"
+      "sha256": "825fd249fef5c1d16a10f4c55ec07c0f374ac3630977578d4e13130f7771087a"
     },
     "native/core/abi/services/kiln_station_menus.h": {
       "function_macros": [],
@@ -13601,7 +13603,7 @@
   },
   "outputs": {
     "src/bindings.rs": "3fe0fba7a8a906f56219d758365fff33d232e60dfd6a0b3e516fcad68feaaa59",
-    "src/layout.rs": "4d1c72b0c115d9e632ea9416c16b164a894e245eba3a02d1cb00f48f30c1c872",
+    "src/layout.rs": "6564b0187a90fa6eb40b0298ece6f1593a9ccbe8b2763cbb6f440f20461016cb",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "a06289a6762a788439d26ef4beb86f3918103f0db1492a41f3e1441dfef246b2",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -13687,7 +13689,7 @@
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
     "src/services/kiln_skills_canvas.rs": "f8b8f9b8c336e37e3a118dd2840c037490c38e1464722b923feaadc9088c5db3",
     "src/services/kiln_skills_client.rs": "77c319c395ef94591f37bfb76a007a25a5b8a3f8f971a9613fb01bf133de21ed",
-    "src/services/kiln_spawn.rs": "d56698a9050177b57c854b109d32e0c359a12a8fd72f5161bd327aa36837a0a9",
+    "src/services/kiln_spawn.rs": "576e6b63473928ac13e991e1af6b75e7f336aa4e5e71bfaa20468623548bd2c9",
     "src/services/kiln_station_menus.rs": "f9755639d612efc6c34785105f36e6798337387dfe8a642b78ca413a1e70cac8",
     "src/services/kiln_stations.rs": "2839a3dca326cfa4bd0ee591532d8f09b8dc3bdfe3452d242e9ed748e820b3c3",
     "src/services/kiln_stations_client.rs": "de710dc230986c0b606b9594a313660301616c2e4dfde3fdbcd80fbfd6c4eb4b",
