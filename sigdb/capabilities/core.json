@@ -2901,6 +2901,69 @@
       "confidence": "checked",
       "note": "The measured client builds and every field value measured there are sigdb data since ae803e85 (the feature's \"qualification\", sigdb::qualified): a build not listed keeps the row off whatever its proof level."
     },
+    "ui.entity_screens.altar_pages": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.entityscreens",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "ui.entity_screens.altar",
+          "ui.entity_screens",
+          "ui.entity_screens.view",
+          "kiln.types"
+        ],
+        "constants": [
+          "ui/entity_altar.pages_from",
+          "ui/entity_altar.pages_span"
+        ],
+        "enums": [
+          "keen::HudScreenType.AltarUpgrade",
+          "keen::HudScreenType.FlameUpgrade",
+          "keen::HudScreenType.AltarDeactivate",
+          "keen::HudScreenType.AltarReskill",
+          "keen::HudScreenType.AltarItemPickup"
+        ]
+      },
+      "writes": [
+        {
+          "what": "ui.entity_screens' open path for one of a Flame Altar's pages after the server's yes (the HUD setter with that page's HudScreenType, kiln.types by name); a page kind goes on only with the altar's kind and when its screen lies inside the altar UI's own range of its pages (ui/EntityAltarPages: (uint8)(screen + pages_from) <= pages_span), a read that steers",
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:639",
+          "via": [
+            "ui/EntityScreenMerge",
+            "ui/EntityScreenSetter"
+          ],
+          "constants": [
+            "ui/entity_screens.workshop",
+            "ui/entity_screens.target"
+          ],
+          "enums": [
+            "keen::HudScreenType.AltarUpgrade",
+            "keen::HudScreenType.FlameUpgrade",
+            "keen::HudScreenType.AltarDeactivate",
+            "keen::HudScreenType.AltarReskill",
+            "keen::HudScreenType.AltarItemPickup"
+          ]
+        }
+      ],
+      "api": [
+        "Ui.OpenEntityScreen"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-entity-screens.json:450",
+        "sigdb/symbols/client.d/ui-entity-screens.json:978",
+        "native/core/src/services/ui_native_entity_screens.cpp:111-118",
+        "native/core/src/services/ui_native_entity_screens.cpp:152-156",
+        "native/core/src/services/ui_native_entity_screens.cpp:274-278",
+        "native/core/src/services/ui_native_entity_screens.cpp:463-470",
+        "native/core/src/services/ui_native_entity_screens.cpp:920-944",
+        "native/services/ui/tests/ui_entity_screens_v2_sigdb_test.py:1"
+      ],
+      "confidence": "checked",
+      "note": "0.2.0-dev.32.17 (Jace's #14d v2 follow-up): the altar's subpages (HudScreenType 13..17 on every measured build, by name) as their own kinds. The measured client builds 26430625, 27054636, 27063612 and 27093864 and the range's values there are sigdb data (the feature's qualification, sigdb::qualified): a build not listed keeps the pages off; the altar itself stays on. Client only."
+    },
     "ui.entity_screens.chest": {
       "kind": "sigdb-feature",
       "sides": [

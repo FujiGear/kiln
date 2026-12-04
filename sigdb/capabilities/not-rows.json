@@ -59,6 +59,7 @@
     "kiln.creature_control.managed": "an owner label",
     "kiln.creatures.holds": "an owner label",
     "kiln.players.typed-hold": "an owner label",
+    "kiln.players.named-hold": "an owner label (OwnerCreate) for the named client-action hold (ClientActionFilters)",
     "kiln.systems": "an owner label",
     "kiln.tools.carve": "an owner label",
     "kiln.tools.payment": "an owner label",
