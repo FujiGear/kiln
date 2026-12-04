@@ -21,13 +21,15 @@ read-only information, not a switch or permission to run an unverified build.
 
 For local servers, `server_status.build` checks the executable now against the installed build records, even when
 stopped. `server_status.capabilities` reads `kiln/state/capabilities.json` only when `boot.json` belongs to the running
-server and the two reports agree on process, executable, side, core version and write time. A missing file or a stale
+server and the two reports agree on process, executable, side, core version and run (since 0.2.0-dev.32.17 the boot id
+both files carry; with an older Kiln, the write time). A missing file or a stale
 report means an unknown count, never zero off. After an update an old boot cannot certify the new executable. A local
 start/restart also discards the cached previous run: until a new boot and its paired snapshot arrive, the panel says
 Kiln has not reported this run's features. Windows checks the server PID; Linux does not compare a Linux PID with a
-Wine PID (the backend checks process start and file time). Kiln writes `boot.json`'s `started` and `written` to the
-second: a run that starts within the same second as the launcher's Start or Restart, and whose `bootMs` cannot prove
-it started after it, stays unknown for that run rather than risk showing the previous one.
+Wine PID (the backend checks process start and file time). Since 0.2.0-dev.32.17 `boot.json` has `bootStarted`, the
+boot's start to the millisecond, so a run that starts within the same second as the launcher's Start or Restart is
+shown. An older Kiln writes `started` and `written` to the second only: a run of it that starts within that second, and
+whose `bootMs` cannot prove it started after it, stays unknown for that run rather than risk showing the previous one.
 Remote SSH and rented hosts do not currently supply this snapshot or executable check, so their overview leaves the
 panel out (it could only say "unknown") and never reuses a local server's report. See [capabilities](../services/caps.md#launcher-display-since-020-dev3215)
 for the count's meaning and the source schemas.
