@@ -299,7 +299,7 @@ a rejoin only if the player's link tree comes back the same; that is not proven 
       "seen": 3011,           // the save whose fresh read placed it (the key of its witness)
       "state": "live",        // live (on its item at the save), waiting, aside
       "why": "<reason>", "missed": 0, "since": 3011, "gone": true,
-      "alt": [ [2147483649, 10], [3010, 11] ],   // a player's: its slot at the other states the client may come back as (-1 not there, -2 not known; a state with no witness: its list was not read)
+      "alt": [ [2147483649, 10], [3010, 11] ],   // a player's: its slot at the other states the client may come back as (-1 not there, -3 not known, -2 the same from a Kiln before 0.2.0-dev.32.18; a state with no witness: its list was not read)
       "keys": { "<key>": <the value as JSON> } } ] } ] }
 ```
 A witness is the holder's whole list of item entities at that save (also those without data). Each mod's bundle carries
@@ -318,7 +318,7 @@ Every record needs its **witness**, the holder's list at the save that placed it
 any save could read its holder, for example an item a player got and left with before the next autosave) is set aside:
 without it nobody knows whether a look-alike stood beside it. A player's other states may lack a list (see "Players"
 below): a state whose list a save could not read, but in which it read the item, lets the record attach by rule 2 only;
-one that read neither sets it aside.
+one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.18 gets one check first, see "Players").
 
 1. **The holder is as it was saved, and as the loader made it.** Three things must hold, or rule 1 does not apply:
    - *between the save and the load:* the holder's list now equals the record's witness, every slot and every field;
@@ -421,36 +421,41 @@ aside.
 does not know. Where that save read the item in the inventory (the item reads worked, the inventory's list did not), the
 record keeps the item's slot in it with no witness: that file holds the item, so if the character came back with it the
 one item of its kind is this one, and the record attaches by rule 2 (never by its slot, and twins are set aside). Where
-the save read neither (`-2`), a look-alike may stand where the item was: set aside. Since 0.2.0-dev.32.18; before, every
-record with such a state was set aside.
+the save read neither (`-3`), a look-alike may stand where the item was: set aside. Since 0.2.0-dev.32.18; before, every
+record with such a state was set aside, and the state was written as `-2`.
 
 **A save after the player entity is gone is no state** (since 0.2.0-dev.32.18). Nothing is sent to a client whose player
 entity was destroyed. kiln.players' list is a step old, so a save in the step of the teardown still finds the player
-listed: Kiln now asks whether the entity still has an inventory, and adds no state when it has none. A hosted world
-(single player, or a game client hosting) quit from its pause menu does not step any more: its leave save and its
-shutdown save run in the same step, after the player entity went (PepegaJedi's kiln.prev.log, 2026-12-04: saves #225
-"player left" and #227 "shutdown" both at step 149740, `players: left` only after the world stopped). Before
-0.2.0-dev.32.18 that shutdown save added a state nobody read to every record of the character, and the next join set them
-all aside ("one of the states the character may come back as was not read"): mod data on a hosted world's items was lost
-at every quit. A dedicated server could do the same when a save fell between a crash leave and kiln.players' next scan.
+listed: Kiln now asks whether the entity still has an inventory, and adds no state when it has none. A world hosted
+offline (single player) quit from its pause menu does not step any more: its leave save and its shutdown save run in the
+same step, after the player entity went (a player's log, 2026-12-04: saves #225 "player left" and #227 "shutdown" both
+at step 149740, `players: left` only after the world stopped). Before 0.2.0-dev.32.18 that shutdown save added a state
+nobody read to every record of the character, and the next join set them all aside ("one of the states the character may
+come back as was not read"): mod data on a single-player character's items was lost at every quit. A dedicated server
+could do the same when a save fell between a crash leave and kiln.players' next scan.
 
-**Records set aside that way before 0.2.0-dev.32.18** come back by themselves: at the character's next join, a player's
-record whose only reason was that text is checked once more by rule 2. It attaches when its item is the one item of the
-inventory with its item id and stable fingerprint, no other record of the character (waiting or set aside) has that
-fingerprint, no state Kiln read showed a look-alike of it (all of them count, since the state nobody read may be the
-file), the record was not of an item gone at the save, and the item carries no data of this session yet
-(`InstanceDataRestoredEvent`, `Exact` or `Moved`). Otherwise it stays aside without a new event, with a reason that tells
-the check was made, and is not checked again: after that join the inventory can have changed in ways its old states
-cannot tell. The trade-off: those states are from before the quit, so if the item was destroyed since and the character
-now holds exactly one look-alike without data, that one gets the value. A mod or an admin can still `Claim` or
-`Discard` what stays aside.
+**Records of such a state from before 0.2.0-dev.32.18** come back by themselves when that is certain. Two kinds get one
+check by rule 2 at the character's next join: a player's record set aside with exactly that reason, and a player's record
+saved by that Kiln with a state it did not read (`-2`) and matched for the first time (the data of the last session
+before the update). It attaches when its item is the one item of the inventory with its item id and stable fingerprint,
+no other record of the character wants it (for a record set aside: no other record of that fingerprint at all, waiting
+or set aside; for one matched for the first time: none waiting, as in rule 2, so an old record set aside never costs a
+newer one its item), no state Kiln read showed a look-alike of it (all of them count, since the state nobody read may be
+the file), the record was not of an item gone at the save, and the item carries no data of this session yet
+(`InstanceDataRestoredEvent`, `Exact` or `Moved`). Otherwise a record set aside stays aside without a new event, and one
+matched for the first time is set aside (`InstanceDataLostEvent`, `Ambiguous`), each with a reason that tells the check
+was made; neither is checked again: after that join the inventory can have changed in ways its old states cannot tell.
+The trade-off, for a record set aside: its states are from before the quit that set it aside, so if the item was
+destroyed or put away since and the character now holds exactly one look-alike without data, that one gets the value. A
+mod or an admin can still `Claim` or `Discard` what stays aside.
 
 When the inventory is as the loader made it and the loaded generation is the newest, the look-alike doubt looks only at
 the states the client's file can be (those equal to the inventory now, and states read too early to settle); a
 look-alike that left the inventory before the leave no longer sets the record aside. A leave from the menu is read once,
 one step before the game writes the file, so two identical items still in the inventory at such a leave are set aside,
-never swapped (a dedicated server's shutdown save is read last and is not affected; a hosted world's comes after the
-player entity went, so two identical items at its quit are set aside too, while an item without a look-alike comes back).
+never swapped (a dedicated server's shutdown save is read last and is not affected; a single-player world's comes after
+the player entity went, so two identical items at its quit are set aside too, while an item without a look-alike comes
+back).
 What this rests on: the client's file is one of the newest 5 states (a connection dead for longer is timed out by the
 server), and the client's file changes only when the server sends the character back, which it does at its world saves.
 - **A mod that is not loaded:** its records are kept as JSON, unread, matched and moved with their item like any other,
