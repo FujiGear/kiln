@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host checks of rule publication, ABI compatibility, Shroud floors, client ray guards and the flight, NoClip, creative,
-# glider-steering, NoGlider and fall-speed, build-cursor and local-viewer HUD distance hooks, tool tuning, and the altar count's stages.
+# glider-steering, NoGlider and fall-speed, build-cursor and local-viewer HUD distance hooks, the landing read (0.2.0-dev.32.17), tool tuning, and the altar count's stages.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../build}/rules-guards
@@ -29,6 +29,9 @@ cxx=${CXX:-$(command -v clang++ || command -v g++)}
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" \
     -o "$out/falls_hook_test" "$here/falls_hook_test.cpp"
 "$out/falls_hook_test"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" \
+    -o "$out/landing_hook_test" "$here/landing_hook_test.cpp"
+"$out/landing_hook_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" \
     -o "$out/cursor_hook_test" "$here/cursor_hook_test.cpp"
 "$out/cursor_hook_test"

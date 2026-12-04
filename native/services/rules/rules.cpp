@@ -73,6 +73,8 @@ static_assert(sizeof(KilnRulesPlayer) == 92 && offsetof(KilnRulesPlayer, player_
               offsetof(KilnRulesPlayer, dig_radius) == 76 && offsetof(KilnRulesPlayer, decay_radius) == 88);
 static_assert(sizeof(KilnRulesStatus) == 280 && offsetof(KilnRulesStatus, detail) == 64 &&
               offsetof(KilnRulesStatus, zone_forced) == 224 && offsetof(KilnRulesStatus, tools_scaled) == 256);
+static_assert(sizeof(KilnRulesLanding) == 32 && offsetof(KilnRulesLanding, fall_speed) == 28);  // since 0.2.0-dev.32.17
+static_assert(offsetof(KilnRulesApi, landing) == offsetof(KilnRulesApi, set_by) + sizeof(void*), "landing appends after set_by");
 
 namespace {
 
@@ -1485,6 +1487,7 @@ void fill_status(KilnRulesStatus* out) {
 const KilnRulesApi kTable = {
     {sizeof(KilnRulesApi), KILN_RULES_VERSION}, &t_set, &t_clear, &t_get, &t_set_local, &t_status,
     &kiln_rules_creative::map_reveal, &kiln_rules_creative::creative_status, &kiln_rules_noclip::state, &t_set_by,
+    &kiln_rules_landing::read,
 };
 
 // ============================================================================================= boot ============
@@ -1643,6 +1646,11 @@ void install() {
         g_hooks |= kiln_rules_view_ranges::install(g_api, g_owner, view_off);  // rejects dedicated servers itself
         if (!view_off.empty()) note(view_off.c_str());
     }
+    {  // since 0.2.0-dev.32.17: the landing read's sigdb half (on_ready adds the reflection's)
+        std::string landing_off;
+        kiln_rules_landing::install(g_api, landing_off);
+        if (!landing_off.empty()) note(landing_off.c_str());
+    }
     {
         std::lock_guard lock(g_detail_mu);
         g_detail = off.empty() ? "every hook installed" : "off on this build: " + off;
@@ -1738,6 +1746,14 @@ void KILN_CALL on_ready(void*) {
         (hooks & KILN_RULES_HOOK_CURSOR) != 0, (hooks & KILN_RULES_HOOK_CURSOR_REPORTED) != 0);
     LOGI("active altar placement %s, removal %s", g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT ? "on" : "OFF",
          g_hooks & KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL ? "on" : "OFF");
+    {  // since 0.2.0-dev.32.17: the landing read, where the build's reflection agrees with sigdb
+        std::string landing_off;
+        g_hooks |= kiln_rules_landing::resolve(types, landing_off);
+        if (!landing_off.empty()) {
+            std::lock_guard lock(g_detail_mu);
+            g_detail = g_detail == "every hook installed" ? "off on this build: " + landing_off : g_detail + ", " + landing_off;
+        }
+    }
     const auto& i = kiln_rules_bits::g_input;
     if (!types)
         LOGW("kiln.types is not loaded: no glider boost or flight input bits and no build-cursor waivers (the game's own "
@@ -1803,5 +1819,6 @@ bool any_altar_rules() { return g_altar_slots.load(std::memory_order_relaxed) !=
 bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out) { return cursor_rules_of(cursor_ctx, out); }
 bool program_rules(void* program_ctx, KilnRulesPlayer* out) { return glide_rules(program_ctx, out); }
 bool actor_gliding(void* actor) { return fn.actor_state && fn.actor_state(actor, kHangGliding); }
+uint32_t local_entity() { return local_player(); }
 #endif
 }  // namespace kiln_rules_bridge

@@ -330,6 +330,30 @@
         { "scope": { "symbol": "rules/ResolveActorCollider", "size": 640 }, "pattern": "48 8D 8E {rules/resolve.dynloco:d32} 8B 1D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0" }
       ]
     },
+    "@rules/ResolveActorCollider.ready": {
+      "comment": "since 0.2.0-dev.32.17 (ProtectedTeleport, GitHub #183): the same step's second test, MovementCollider.isWorldColliderReady (+collider.ready; r15 is the MovementCollider data the scope's pattern loads from the +resolve.collider record): not 0 runs the sweep, 0 holds the position at LastTransform's (the voxels round the entity are not loaded). The byte the game itself writes in movement_collider and reads here; kiln.rules reads it, never writes it (server 0x95927, client 0x283c37)",
+      "find": [
+        { "scope": { "symbol": "rules/ResolveActorCollider", "size": 256 }, "pattern": "48 8B 46 38 48 85 C0 74 0D 80 B8 ?? ?? ?? ?? 00 0F 85 ?? ?? ?? ?? 41 80 7F {rules/collider.ready:d8} 00 0F 29 B4 24 ?? ?? ?? ?? 0F 29 BC 24 ?? ?? ?? ?? 75 ??" }
+      ]
+    },
+    "rules/ComponentUsage": {
+      "comment": "since 0.2.0-dev.32.17 (ProtectedTeleport, GitHub #183): a probe, nothing hooked or called. The scheduler's per-program pass that sets each component type's usage byte (descriptor +usage.byte) from one program entry (rdx): r11d = the entry's flags (+0x20) & 1, the client-world program bit (sigdb/programs flags 0x1); then ebp 4, r14d 1, edi 2, the client values @rules/ComponentUsage.bits picks with cmovne. Pinned literal: what a landing read on a game relies on, that the client world's TeleportCount is the server's (server 0x68ff50, client 0x9f3db0)",
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 41 57 44 8B 5A 20 45 33 FF 41 83 E3 01 4C 8B D2 48 8B F1 45 8B CF BD 04 00 00 00 41 BE 01 00 00 00 4C 39 79 10 0F 86 ?? ?? ?? ?? 41 8B DF BF 02 00 00 00" }
+      ]
+    },
+    "@rules/ComponentUsage.bits": {
+      "comment": "since 0.2.0-dev.32.17: the same pass's bits, every list offset and value literal. A type the program reads (read +0x30, read_opt +0x80, with +0x5e0 of the entry: its access record at +0x30) gets 1 from a client-world program, else 8; a template read (+0xd0, +0x120) 4, else 0x20; a write (write +0x2e0, write_opt +0x330) 2, else 0x10. So TeleportCount, read by the client world's render_transform_with_teleport and written by the server's teleport program, has bits 1 and 0x10 (rules_sigdb_test check_landing reads both from each build's sigdb/programs record) (server 0x68ffa0, client 0x9f3e00)",
+      "find": [
+        { "scope": { "symbol": "rules/ComponentUsage", "size": 320 }, "pattern": "4C 8B 46 08 49 8B D1 48 C1 EA 06 49 8B C9 83 E1 3F 4C 03 C3 49 8B 44 D2 30 48 D3 E8 41 84 C6 75 20 49 8B 84 D2 80 00 00 00 48 D3 E8 41 84 C6 75 10 49 8B 84 D2 E0 05 00 00 48 D3 E8 41 84 C6 74 13 45 85 DB B8 08 00 00 00 41 0F 45 C6 41 08 80 {rules/usage.byte:d32} 49 8B 84 D2 D0 00 00 00 48 D3 E8 41 84 C6 75 10 49 8B 84 D2 20 01 00 00 48 D3 E8 41 84 C6 74 12 45 85 DB B8 20 00 00 00 0F 45 C5 41 08 80 {rules/usage.byte:d32} 49 8B C1 41 0F B6 C9 48 C1 E8 06 49 8B 94 C2 E0 02 00 00 48 D3 EA 41 84 D6 75 17 49 8B C1 48 C1 E8 06 49 8B 94 C2 30 03 00 00 48 D3 EA 41 84 D6 74 12 45 85 DB B8 10 00 00 00 0F 45 C7 41 08 80 {rules/usage.byte:d32}" }
+      ]
+    },
+    "@rules/ComponentUsage.replicated": {
+      "comment": "since 0.2.0-dev.32.17: a probe. After that pass has run over every program, the registry gets the replication bit (+usage.replicated, world/registry.replicated) of each type whose usage has 0x10 and 1: written by a server program and read by a client one. A tracked write of such a type queues the entity for the client channel, so the client world's copy follows the server's (docs/re/network.md 'Channel sets'). The tests' literal bytes are the rule (server 0x68fea1, client 0x9f3d01)",
+      "find": [
+        { "pattern": "4C 8B 47 08 4D 03 C1 41 0F B6 80 {rules/usage.byte:d32} A8 10 74 ?? A8 01 74 ?? 48 8B CB 48 8B C3 48 C1 E8 06 83 E1 3F 48 8D 14 C7 48 8B 82 {rules/usage.replicated:d32} 48 0F AB C8 48 89 82 {rules/usage.replicated:d32}" }
+      ]
+    },
     "rules/BuffConsumed": {
       "comment": "creative kept consumables: ApplyBuffEvent's consume in actor_apply_buff (food, drinks, potions, bandages: the used item goes before the buff), InventoryRemoveItems(out, tx, actor, used item, slot, 1); the return address of that call (server 0x76189, client 0x263049)",
       "find": [
@@ -374,6 +398,9 @@
     "rules/resolve.dynloco": { "min_votes": 1 },
     "rules/collider.enabled": { "min_votes": 1 },
     "rules/collider.results_set": { "min_votes": 2 },
+    "rules/collider.ready": { "min_votes": 1 },
+    "rules/usage.byte": { "min_votes": 2 },
+    "rules/usage.replicated": { "min_votes": 1 },
     "rules/glider.yaw_speed": { "min_votes": 1 },
     "rules/glider.pitch_speed": { "min_votes": 2 },
     "rules/glider.roll_speed": { "min_votes": 1 },
@@ -482,6 +509,12 @@
     },
     "rules.consume_buff": {
       "symbols": ["rules/BuffConsumed", "items/InventoryRemoveItems"]
+    },
+    "rules.landing": {
+      "comment": "since 0.2.0-dev.32.17: the landing read of ProtectedTeleport (kiln.rules landing(): a player's MovementCollider.isWorldColliderReady and TeleportCount in the server world; on a game the local player's readiness in its prediction world and its teleport count in the client world, the copy the server replicates by the game's usage rule, pinned by rules/ComponentUsage). A read only: nothing hooked, nothing written",
+      "symbols": ["rules/ResolveActorCollider", "@rules/ResolveActorCollider.ready", "GetComponent", "rules/ComponentUsage",
+                  "@rules/ComponentUsage.bits", "@rules/ComponentUsage.replicated"],
+      "constants": ["rules/collider.ready", "rules/usage.byte", "rules/usage.replicated"]
     },
     "rules.dig": {
       "symbols": ["rules/TerrainDamage", "gameplay/TerraformImpact", "@gameplay/TerraformImpact.args"],

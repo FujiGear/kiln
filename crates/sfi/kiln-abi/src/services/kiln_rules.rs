@@ -38,6 +38,7 @@ pub const KILN_RULES_HOOK_FLIGHT: i32 = 4096;
 pub const KILN_RULES_HOOK_FLY: i32 = 1;
 pub const KILN_RULES_HOOK_GLIDE: i32 = 64;
 pub const KILN_RULES_HOOK_GLIDE_STEER: i32 = 8192;
+pub const KILN_RULES_HOOK_LANDING: i32 = 268435456;
 pub const KILN_RULES_HOOK_MAP: i32 = 128;
 pub const KILN_RULES_HOOK_MINE_ANY: i32 = 134217728;
 pub const KILN_RULES_HOOK_NOCLIP: i32 = 16384;
@@ -61,6 +62,9 @@ pub const KILN_RULES_IGNORE_TERRAIN_MATERIAL: i32 = 262144;
 pub const KILN_RULES_IGNORE_TOO_FAR: i32 = 32768;
 pub const KILN_RULES_IGNORE_WATER: i32 = 524288;
 pub const KILN_RULES_KEEP_CONSUMABLES: i32 = 1024;
+pub const KILN_RULES_LANDING_READY: i32 = 2;
+pub const KILN_RULES_LANDING_READY_KNOWN: i32 = 1;
+pub const KILN_RULES_LANDING_TELEPORTS_KNOWN: i32 = 4;
 pub const KILN_RULES_MAP_DEFAULT: i32 = 0;
 pub const KILN_RULES_MAP_RADIUS: i32 = 1;
 pub const KILN_RULES_MAP_WHOLE: i32 = 2;
@@ -152,6 +156,19 @@ pub struct KilnRulesNoClip {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRulesLanding {
+    pub size: u32,
+    pub flags: u32,
+    pub entity: u32,
+    pub world_kind: u32,
+    pub teleports: u32,
+    pub hooks: u32,
+    pub rules_flags: u32,
+    pub fall_speed: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRulesApi {
     pub header: KilnServiceHeader,
     pub set: Option<unsafe extern "C" fn(KilnEntity, *const KilnRulesPlayer) -> KilnResult>,
@@ -163,4 +180,5 @@ pub struct KilnRulesApi {
     pub creative: Option<unsafe extern "C" fn(*mut KilnRulesCreative) -> KilnResult>,
     pub noclip: Option<unsafe extern "C" fn(KilnEntity, *mut KilnRulesNoClip) -> KilnResult>,
     pub set_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnRulesPlayer) -> KilnResult>,
+    pub landing: Option<unsafe extern "C" fn(KilnEntity, *mut KilnRulesLanding) -> KilnResult>,
 }

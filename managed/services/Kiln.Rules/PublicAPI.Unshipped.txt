@@ -1,1 +1,92 @@
 #nullable enable
+Kiln.ProtectedTeleport
+Kiln.ProtectedTeleportOptions
+Kiln.ProtectedTeleportOptions.<Clone>$() -> Kiln.ProtectedTeleportOptions!
+Kiln.ProtectedTeleportOptions.Checkpoint.get -> bool
+Kiln.ProtectedTeleportOptions.Checkpoint.init -> void
+Kiln.ProtectedTeleportOptions.Equals(Kiln.ProtectedTeleportOptions? other) -> bool
+Kiln.ProtectedTeleportOptions.FindGround.get -> bool
+Kiln.ProtectedTeleportOptions.FindGround.init -> void
+Kiln.ProtectedTeleportOptions.ProtectedTeleportOptions() -> void
+Kiln.ProtectedTeleportOptions.Recovery.get -> Kiln.ProtectedTeleportRecovery
+Kiln.ProtectedTeleportOptions.Recovery.init -> void
+Kiln.ProtectedTeleportOptions.Settle.get -> System.TimeSpan
+Kiln.ProtectedTeleportOptions.Settle.init -> void
+Kiln.ProtectedTeleportOptions.Timeout.get -> System.TimeSpan
+Kiln.ProtectedTeleportOptions.Timeout.init -> void
+Kiln.ProtectedTeleportOptions.YawDegrees.get -> double?
+Kiln.ProtectedTeleportOptions.YawDegrees.init -> void
+Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportOutcome.Canceled = 8 -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportOutcome.Died = 5 -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportOutcome.Interrupted = 7 -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportOutcome.Landed = 0 -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportOutcome.NotMoved = 3 -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportOutcome.PlayerLeft = 6 -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportOutcome.Recovered = 1 -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportOutcome.Refused = 2 -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportOutcome.TimedOut = 4 -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportOutcome.WorldStopped = 9 -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportRecovery
+Kiln.ProtectedTeleportRecovery.None = 1 -> Kiln.ProtectedTeleportRecovery
+Kiln.ProtectedTeleportRecovery.ReturnToStart = 0 -> Kiln.ProtectedTeleportRecovery
+Kiln.ProtectedTeleportResult
+Kiln.ProtectedTeleportResult.<Clone>$() -> Kiln.ProtectedTeleportResult!
+Kiln.ProtectedTeleportResult.ClientConfirmed.get -> bool
+Kiln.ProtectedTeleportResult.ClientConfirmed.init -> void
+Kiln.ProtectedTeleportResult.Deconstruct(out Kiln.ProtectedTeleportOutcome Outcome, out Kiln.EntityId Player, out Kiln.WorldPosition Position, out Kiln.WorldPosition Target, out string! Reason, out System.TimeSpan Elapsed, out bool ClientConfirmed) -> void
+Kiln.ProtectedTeleportResult.DisplayName.get -> string!
+Kiln.ProtectedTeleportResult.Elapsed.get -> System.TimeSpan
+Kiln.ProtectedTeleportResult.Elapsed.init -> void
+Kiln.ProtectedTeleportResult.Equals(Kiln.ProtectedTeleportResult? other) -> bool
+Kiln.ProtectedTeleportResult.Ok.get -> bool
+Kiln.ProtectedTeleportResult.Outcome.get -> Kiln.ProtectedTeleportOutcome
+Kiln.ProtectedTeleportResult.Outcome.init -> void
+Kiln.ProtectedTeleportResult.Player.get -> Kiln.EntityId
+Kiln.ProtectedTeleportResult.Player.init -> void
+Kiln.ProtectedTeleportResult.Position.get -> Kiln.WorldPosition
+Kiln.ProtectedTeleportResult.Position.init -> void
+Kiln.ProtectedTeleportResult.ProtectedTeleportResult(Kiln.ProtectedTeleportOutcome Outcome, Kiln.EntityId Player, Kiln.WorldPosition Position, Kiln.WorldPosition Target, string! Reason, System.TimeSpan Elapsed, bool ClientConfirmed) -> void
+Kiln.ProtectedTeleportResult.Reason.get -> string!
+Kiln.ProtectedTeleportResult.Reason.init -> void
+Kiln.ProtectedTeleportResult.Target.get -> Kiln.WorldPosition
+Kiln.ProtectedTeleportResult.Target.init -> void
+Kiln.ProtectedTrip
+Kiln.ProtectedTrip.Cancel() -> bool
+Kiln.ProtectedTrip.Completion.get -> System.Threading.Tasks.Task<Kiln.ProtectedTeleportResult!>!
+Kiln.ProtectedTrip.DisplayName.get -> string!
+Kiln.ProtectedTrip.Id.get -> uint
+Kiln.ProtectedTrip.Owner.get -> string!
+Kiln.ProtectedTrip.Phase.get -> Kiln.ProtectedTripPhase
+Kiln.ProtectedTrip.Player.get -> Kiln.EntityId
+Kiln.ProtectedTrip.Recovering.get -> bool
+Kiln.ProtectedTrip.Start.get -> Kiln.WorldPosition
+Kiln.ProtectedTrip.Target.get -> Kiln.WorldPosition
+Kiln.ProtectedTripPhase
+Kiln.ProtectedTripPhase.Ended = 5 -> Kiln.ProtectedTripPhase
+Kiln.ProtectedTripPhase.Landing = 3 -> Kiln.ProtectedTripPhase
+Kiln.ProtectedTripPhase.Moving = 1 -> Kiln.ProtectedTripPhase
+Kiln.ProtectedTripPhase.Protecting = 0 -> Kiln.ProtectedTripPhase
+Kiln.ProtectedTripPhase.Settling = 4 -> Kiln.ProtectedTripPhase
+Kiln.ProtectedTripPhase.Streaming = 2 -> Kiln.ProtectedTripPhase
+const Kiln.ProtectedTeleport.Capability = "rules.protected_teleport" -> string!
+override Kiln.ProtectedTeleportOptions.Equals(object? obj) -> bool
+override Kiln.ProtectedTeleportOptions.GetHashCode() -> int
+override Kiln.ProtectedTeleportOptions.ToString() -> string!
+override Kiln.ProtectedTeleportResult.Equals(object? obj) -> bool
+override Kiln.ProtectedTeleportResult.GetHashCode() -> int
+override Kiln.ProtectedTeleportResult.ToString() -> string!
+override Kiln.ProtectedTrip.ToString() -> string!
+static Kiln.ProtectedTeleport.Available.get -> bool
+static Kiln.ProtectedTeleport.Of(Kiln.EntityId player) -> Kiln.ProtectedTrip?
+static Kiln.ProtectedTeleport.To(Kiln.EntityId player, Kiln.WorldPosition target, Kiln.ProtectedTeleportOptions? options = null) -> Kiln.ProtectedTrip!
+static Kiln.ProtectedTeleportOptions.operator !=(Kiln.ProtectedTeleportOptions? left, Kiln.ProtectedTeleportOptions? right) -> bool
+static Kiln.ProtectedTeleportOptions.operator ==(Kiln.ProtectedTeleportOptions? left, Kiln.ProtectedTeleportOptions? right) -> bool
+static Kiln.ProtectedTeleportResult.operator !=(Kiln.ProtectedTeleportResult? left, Kiln.ProtectedTeleportResult? right) -> bool
+static Kiln.ProtectedTeleportResult.operator ==(Kiln.ProtectedTeleportResult? left, Kiln.ProtectedTeleportResult? right) -> bool
+static readonly Kiln.ProtectedTeleport.ConfirmTimeout -> System.TimeSpan
+static readonly Kiln.ProtectedTeleport.MaxDuration -> System.TimeSpan
+static readonly Kiln.ProtectedTeleport.MaxSettle -> System.TimeSpan
+static readonly Kiln.ProtectedTeleport.MaxTimeout -> System.TimeSpan
+static readonly Kiln.ProtectedTeleport.MinTimeout -> System.TimeSpan
+static readonly Kiln.ProtectedTeleportOptions.Default -> Kiln.ProtectedTeleportOptions!

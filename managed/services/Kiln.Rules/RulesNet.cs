@@ -13,6 +13,10 @@
 // 0.2.0-dev.32.12 appends the fall speed to message 0 (an older server's message ends before it: the game's fall, 1) and
 // the fall-speed hook's bit to message 2 (an older server ignores it; an older game never sets it).
 // dev.32.14 appends the active-altar placement flags to message 0.
+// 0.2.0-dev.32.17 (ProtectedTeleport) appends the protected teleport's id to message 0 (0: none; the altar flags are then
+// written too, to keep the place), adds the landing read's bit to message 2 (this game reports its landing) and message 3,
+// LandingReport, to the server: what the player's own game reads of its protection and its ground while a protected
+// teleport runs. An older server drops message 3 unread and ignores the bit; an older game never sends either.
 namespace Kiln;
 
 internal static unsafe class RulesNet
@@ -31,10 +35,18 @@ internal static unsafe class RulesNet
     /// <see cref="RulesNative.HookGlideSteer"/>, since dev.27 <see cref="RulesNative.HookNoClip"/> and since dev.32.12
     /// <see cref="RulesNative.HookFallSpeed"/>).</summary>
     internal readonly record struct ClientHooks(uint Hooks);
-    internal const uint PredictedHooks = RulesNative.HookGlideSteer | RulesNative.HookNoClip | RulesNative.HookFallSpeed;
+    internal const uint PredictedHooks = RulesNative.HookGlideSteer | RulesNative.HookNoClip | RulesNative.HookFallSpeed |
+        RulesNative.HookLanding;  // since 0.2.0-dev.32.17: not predicted, but this game reports its landing (message 3)
     private static readonly HashSet<NetPeer> SteerPeers = new();
     private static readonly HashSet<NetPeer> NoClipPeers = new();  // since dev.27: games that confirmed the collision hook
     private static readonly HashSet<NetPeer> FallPeers = new();  // since dev.32.12: games that confirmed the fall-speed hook
+    internal const ushort MsgLandingReport = 3;
+    private static readonly HashSet<NetPeer> LandingPeers = new();  // since dev.32.17: games that report their landing
+    private static readonly Dictionary<NetPeer, LandingReport> Reports = new();  // each such game's last report
+    private static LandingReport? _hostReport;  // a hosting game's own player: read in this process, no message
+    private static LandingReport? _landingSent;
+    private static uint _landingTeleports;
+    private static uint _readySteps;
     private static uint? _hooksSent;
     private static uint _clientHooks;  // this game's hooks as ClientFlight last read them (client tick)
 
@@ -53,10 +65,40 @@ internal static unsafe class RulesNet
         lock (Lock) return peer is { State: NetPeerState.Ready } && FallPeers.Contains(peer);
     }
 
+    /// <summary>The player's game reports its landing (message 3; since 0.2.0-dev.32.17).</summary>
+    internal static bool LandingReady(NetPeer? peer)
+    {
+        lock (Lock) return peer is { State: NetPeerState.Ready } && LandingPeers.Contains(peer);
+    }
+
+    /// <summary>The last landing report of the player's game (a remote one), or null.</summary>
+    internal static LandingReport? ReportOf(NetPeer? peer)
+    {
+        lock (Lock) return peer is { State: NetPeerState.Ready } && LandingPeers.Contains(peer) && Reports.TryGetValue(peer, out var r) ? r : null;
+    }
+
+    /// <summary>The hosting game's report for its own player (read in this process), or null.</summary>
+    internal static LandingReport? HostReport
+    {
+        get { lock (Lock) return _hostReport; }
+    }
+
+    internal static void LandingReportOf(NetPeer peer, LandingReport report)
+    {
+        lock (Lock)
+            if (peer.State == NetPeerState.Ready && LandingPeers.Contains(peer)) Reports[peer] = report;
+    }
+
     internal static void ClientHooksOf(NetPeer peer, uint hooks)
     {
         lock (Lock)
         {
+            if ((hooks & RulesNative.HookLanding) != 0 && peer.State == NetPeerState.Ready) LandingPeers.Add(peer);
+            else
+            {
+                LandingPeers.Remove(peer);
+                Reports.Remove(peer);
+            }
             if ((hooks & RulesNative.HookGlideSteer) != 0 && peer.State == NetPeerState.Ready) SteerPeers.Add(peer);
             else SteerPeers.Remove(peer);
             if ((hooks & RulesNative.HookNoClip) != 0 && peer.State == NetPeerState.Ready) NoClipPeers.Add(peer);
@@ -69,6 +111,66 @@ internal static unsafe class RulesNet
 
     internal static void WriteClientHooks(ClientHooks m, NetWriter w) => w.UInt32(m.Hooks);
     internal static ClientHooks ReadClientHooks(ref NetReader r) => new(r.UInt32());
+
+    /// <summary>Message 3 (since 0.2.0-dev.32.17): what the player's game read of its own landing for protected teleport
+    /// <paramref name="Trip"/> (the id message 0 carries). The rest is the game's KilnRulesLanding for its local player
+    /// (readiness from its prediction world, the teleport count from its client world, the server's count replicated);
+    /// <paramref name="ReadySteps"/> counts its client steps in a row with the ground ready since its
+    /// teleport count last changed (held at <see cref="ReportedReadySteps"/>).</summary>
+    internal readonly record struct LandingReport(uint Trip, uint Flags, uint Teleports, uint Hooks, uint RulesFlags,
+        float FallSpeed, uint ReadySteps)
+    {
+        public LandingRead Read => new(Flags, Teleports, Hooks, RulesFlags, FallSpeed);
+    }
+
+    /// <summary>The most ready steps a report counts: half a second of client steps.</summary>
+    internal const uint ReportedReadySteps = 30;
+
+    internal static void WriteLandingReport(LandingReport m, NetWriter w) =>
+        w.UInt32(m.Trip).UInt32(m.Flags).UInt32(m.Teleports).UInt32(m.Hooks).UInt32(m.RulesFlags).Single(m.FallSpeed).UInt32(m.ReadySteps);
+
+    internal static LandingReport ReadLandingReport(ref NetReader r) =>
+        new(r.UInt32(), r.UInt32(), r.UInt32(), r.UInt32(), r.UInt32(), r.Single(), r.UInt32());
+
+    // The next report of this game for trip `trip` from its landing read `l` (null: unreadable now): ready steps count
+    // while the ground stays ready and the teleport count stays the same.
+    internal static LandingReport NextReport(uint trip, RulesNative.Landing? l, ref uint lastTeleports, ref uint readySteps)
+    {
+        if (l is not { } x) return new LandingReport(trip, 0, 0, 0, 0, 1f, readySteps = 0);
+        var ready = (x.Flags & (RulesNative.LandingReadyKnown | RulesNative.LandingReady)) ==
+                    (RulesNative.LandingReadyKnown | RulesNative.LandingReady);
+        var moved = (x.Flags & RulesNative.LandingTeleportsKnown) != 0 && x.Teleports != lastTeleports;
+        lastTeleports = x.Teleports;
+        readySteps = !ready ? 0 : moved ? 1 : Math.Min(readySteps + 1, ReportedReadySteps);
+        return new LandingReport(trip, x.Flags, x.Teleports, x.Hooks, x.RulesFlags, x.FallSpeed, readySteps);
+    }
+
+    // Client tick: while the server's rules carry a protected teleport, this game reads its own landing and reports it
+    // when it changes (a hosting game keeps it here for its own player).
+    private static void ClientLanding(in TickInfo _)
+    {
+        try
+        {
+            uint trip;
+            lock (Lock) trip = _local.Landing;
+            var hosting = Client.IsHosting;
+            if (trip == 0)
+            {
+                _readySteps = 0;
+                _landingSent = null;
+                if (hosting) lock (Lock) _hostReport = null;
+                return;
+            }
+            var report = NextReport(trip, RulesNative.LandingOf(0, out var l) ? l : null, ref _landingTeleports, ref _readySteps);
+            if (hosting)
+            {
+                lock (Lock) _hostReport = report;
+                return;
+            }
+            if (_landingSent != report && _channel?.SendToServer(report) == true) _landingSent = report;
+        }
+        catch (Exception) { } // no client world or channel yet; retry next client tick
+    }
 
     private static void ClientPredicts(in TickInfo _)
     {
@@ -116,7 +218,7 @@ internal static unsafe class RulesNet
         float GlideSink, float GlideThrust, float GlideMaxSpeed, float GlideLift, float GlideCoast, float GlideClimb,
         float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0,
         float? PlayerCompassDistance = null, float? PlayerNameplateDistance = null, float? PlayerNearDistance = null,
-        float FallSpeed = 1f, ActiveAltarPlacementRules ActiveAltarPlacement = ActiveAltarPlacementRules.None);
+        float FallSpeed = 1f, ActiveAltarPlacementRules ActiveAltarPlacement = ActiveAltarPlacementRules.None, uint Landing = 0);
 
     internal static void WriteRules(RulesMsg m, NetWriter w)
     {
@@ -125,7 +227,8 @@ internal static unsafe class RulesNet
             .Single(m.GlideCoast).Single(m.GlideClimb).Single(m.GlideSteerLimit).Single(m.SkillCost).Int32(m.SkillDiscount)
             .Single(m.PlayerCompassDistance ?? 0).Single(m.PlayerNameplateDistance ?? 0).Single(m.PlayerNearDistance ?? 0)
             .Single(m.FallSpeed);
-        if (m.ActiveAltarPlacement != ActiveAltarPlacementRules.None) w.UInt32((uint)m.ActiveAltarPlacement);
+        if (m.ActiveAltarPlacement != ActiveAltarPlacementRules.None || m.Landing != 0) w.UInt32((uint)m.ActiveAltarPlacement);
+        if (m.Landing != 0) w.UInt32(m.Landing);  // since 0.2.0-dev.32.17
     }
 
     // kiln.net may pad a frame by up to 3 zero bytes: a field is read only when all 4 of its bytes are there
@@ -133,13 +236,14 @@ internal static unsafe class RulesNet
         r.Single(), r.Single(), r.Single(), r.Single(), r.Single(), r.Remaining >= 4 ? r.Single() : 0f,
         r.Remaining >= 4 ? r.Single() : 1f, r.Remaining >= 4 ? r.Int32() : 0,
         ReadDistance(ref r), ReadDistance(ref r), ReadDistance(ref r), r.Remaining >= 4 ? r.Single() : 1f,
-        r.Remaining >= 4 ? (ActiveAltarPlacementRules)r.UInt32() : ActiveAltarPlacementRules.None);
+        r.Remaining >= 4 ? (ActiveAltarPlacementRules)r.UInt32() : ActiveAltarPlacementRules.None, r.Remaining >= 4 ? r.UInt32() : 0u);
 
     private static float? ReadDistance(ref NetReader r) => r.Remaining >= 4 ? PlayerRules.CleanViewDistance(r.Single()) : null;
 
     internal static RulesMsg MessageOf(RulesNativePart p) => new(p.Flags, p.BuildCost, p.BuildRefund, p.DigDamage, p.ShroudFloor,
         p.GlideSink, p.GlideThrust, p.GlideMaxSpeed, p.GlideLift, p.GlideCoast, p.GlideClimb, p.GlideSteerLimit, p.SkillCost,
-        p.SkillDiscount, p.PlayerCompassDistance, p.PlayerNameplateDistance, p.PlayerNearDistance, p.FallSpeed, p.ActiveAltarPlacement);
+        p.SkillDiscount, p.PlayerCompassDistance, p.PlayerNameplateDistance, p.PlayerNearDistance, p.FallSpeed, p.ActiveAltarPlacement,
+        p.Landing);
 
     internal static RulesNativePart PartOf(RulesMsg m) => new(m.Flags, Clean(m.BuildCost), Clean(m.BuildRefund), Clean(m.DigDamage),
         Clean(m.ShroudFloor, 0f), Clean(m.GlideSink), Clean(m.GlideThrust, 0f), Clean(m.GlideMaxSpeed, 0f), Clean(m.GlideLift, 0f),
@@ -147,7 +251,7 @@ internal static unsafe class RulesNet
         m.SkillCost is >= 0f and <= 1f ? m.SkillCost : 1f, Math.Max(0, m.SkillDiscount),
         PlayerRules.CleanViewDistance(m.PlayerCompassDistance), PlayerRules.CleanViewDistance(m.PlayerNameplateDistance),
         PlayerRules.CleanViewDistance(m.PlayerNearDistance), PlayerRules.CleanFallSpeed(m.FallSpeed),
-        m.ActiveAltarPlacement & PlayerRules.KnownActiveAltarPlacementRules);
+        m.ActiveAltarPlacement & PlayerRules.KnownActiveAltarPlacementRules, m.Landing);
 
     public static bool Open => _channel is not null;
 
@@ -174,19 +278,31 @@ internal static unsafe class RulesNet
                         static (m, c) => FlightCapabilityOf(c.Sender, m.Enabled), NetDirection.ToServer)
                     .Register<ClientHooks>(MsgClientHooks, static (m, w) => WriteClientHooks(m, w),
                         static (ref NetReader r) => ReadClientHooks(ref r),
-                        static (m, c) => ClientHooksOf(c.Sender, m.Hooks), NetDirection.ToServer);
+                        static (m, c) => ClientHooksOf(c.Sender, m.Hooks), NetDirection.ToServer)
+                    .Register<LandingReport>(MsgLandingReport, static (m, w) => WriteLandingReport(m, w),
+                        static (ref NetReader r) => ReadLandingReport(ref r),
+                        static (m, c) => LandingReportOf(c.Sender, m), NetDirection.ToServer);
                 Network.Disconnected += _ =>
                 {
                     _flightSent = null;
                     _hooksSent = null;
+                    _landingSent = null;
                     SetLocal(RulesNativePart.Default);
                     RulesSkillCost.Client(1f, 0);
                 };
-                Network.ServerReady += _ => { _flightSent = null; _hooksSent = null; };
+                Network.ServerReady += _ => { _flightSent = null; _hooksSent = null; _landingSent = null; };
                 Events.On<NetPeerLeftEvent>(e => { FlightCapabilityOf(e.Peer, false); ClientHooksOf(e.Peer, 0); });
-                Events.On<ServerStoppingEvent>(_ => { lock (Lock) { FlightPeers.Clear(); SteerPeers.Clear(); NoClipPeers.Clear(); FallPeers.Clear(); } });
+                Events.On<ServerStoppingEvent>(_ =>
+                {
+                    lock (Lock)
+                    {
+                        FlightPeers.Clear(); SteerPeers.Clear(); NoClipPeers.Clear(); FallPeers.Clear(); LandingPeers.Clear(); Reports.Clear();
+                        _hostReport = null;
+                    }
+                });
                 Client.Tick += ClientFlight;
                 Client.Tick += ClientPredicts;
+                Client.Tick += ClientLanding;
             }
             catch (Exception e)
             {

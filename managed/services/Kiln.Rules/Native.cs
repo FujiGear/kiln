@@ -33,6 +33,10 @@ internal static unsafe class RulesNative
     public const uint HookActiveAltarPlacement = 0x1000000, HookActiveAltarRemoval = 0x2000000; // kiln-game-value: not a game value: Kiln's own C ABI status bits (kiln_rules.h)
     public const uint HookToolRadius = 0x4000000, HookMineAny = 0x8000000;  // since 0.2.0-dev.32.16. kiln-game-value: not a game value: Kiln's own C ABI status bits (kiln_rules.h)
 
+    // since 0.2.0-dev.32.17: the landing read is on (not a hook), and KilnRulesLanding.flags
+    public const uint HookLanding = 0x10000000; // kiln-game-value: not a game value: Kiln's own C ABI status bit (kiln_rules.h)
+    public const uint LandingReadyKnown = 0x1, LandingReady = 0x2, LandingTeleportsKnown = 0x4; // kiln-game-value: not a game value: Kiln's own C ABI flags (kiln_rules.h)
+
     // map_reveal modes
     public const uint MapDefault = 0, MapRadius = 1, MapWhole = 2;
 
@@ -143,6 +147,42 @@ internal static unsafe class RulesNative
         public delegate* unmanaged[Cdecl]<uint, NoClipState*, int> GetNoClip;
     }
 
+    /// <summary>KilnRulesLanding: what landing() read for one character (since 0.2.0-dev.32.17).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Landing
+    {
+        public uint Size;
+        public uint Flags;
+        public uint Entity;
+        public uint WorldKind;
+        public uint Teleports;
+        public uint Hooks;
+        public uint RulesFlags;
+        public float FallSpeed;
+    }
+
+    /// <summary>The table with the functions added in 0.2.0-dev.32 (set_by, not used here) and 0.2.0-dev.32.17 (an older
+    /// kiln.rules has no such table).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LandingTable
+    {
+        public NoClipTable V3;
+        public nint SetBy;
+        public delegate* unmanaged[Cdecl]<uint, Landing*, int> GetLanding;
+    }
+
+    private static LandingTable* _l;
+    public static LandingTable* L => _l != null ? _l : (_l = Services.Get<LandingTable>(Service, Version));
+
+    /// <summary>landing() for <paramref name="entity"/> (on a game's client thread 0 is the local player); false without
+    /// the read or when it refused (wrong thread, no such character, off on this build).</summary>
+    public static bool LandingOf(uint entity, out Landing landing)
+    {
+        landing = new Landing { Size = (uint)sizeof(Landing) };
+        if (L == null) return false;
+        fixed (Landing* p = &landing) return L->GetLanding(entity, p) == 0;
+    }
+
     private static NoClipTable* _n;
     public static NoClipTable* N => _n != null ? _n : (_n = Services.Get<NoClipTable>(Service, Version));
 
@@ -203,7 +243,7 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     float GlideCoast = 0f, float GlideClimb = 0f, float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0,
     float? PlayerCompassDistance = null, float? PlayerNameplateDistance = null, float? PlayerNearDistance = null,
     float FallSpeed = 1f, ActiveAltarPlacementRules ActiveAltarPlacement = ActiveAltarPlacementRules.None,
-    float DigRadius = 1f, float RakeRadius = 1f, float OvergrowthRadius = 1f, float DecayRadius = 1f)
+    float DigRadius = 1f, float RakeRadius = 1f, float OvergrowthRadius = 1f, float DecayRadius = 1f, uint Landing = 0)
 {
     public static readonly RulesNativePart Default = new(0, 1f, 1f, 1f);
     public bool IsDefault => this == Default;
@@ -254,5 +294,6 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
         $"flags 0x{Flags:x}, build cost x{BuildCost}, refund x{BuildRefund}, dig x{DigDamage}, Shroud floor {ShroudFloor}, " +
         $"glide sink x{GlideSink}, thrust {GlideThrust}, max speed {GlideMaxSpeed}, lift {GlideLift}, coast {GlideCoast}, climb {GlideClimb}, " +
         $"steer limit {GlideSteerLimit}, fall speed x{FallSpeed}, dig radius x{DigRadius}, rake radius x{RakeRadius}, " +
-        $"overgrowth radius x{OvergrowthRadius}, decay radius x{DecayRadius}";
+        $"overgrowth radius x{OvergrowthRadius}, decay radius x{DecayRadius}" +
+        (Landing != 0 ? $", protected teleport {Landing}" : "");
 }

@@ -568,7 +568,8 @@ internal static unsafe class RulesRuntime
 
     private static void SyncClient(PlayerState s)
     {
-        var part = Held(s) with { SkillDiscount = RulesSkillCost.Discount(s.Entity) };
+        // since 0.2.0-dev.32.17: the id of the player's protected teleport, which their game reports its landing for
+        var part = Held(s) with { SkillDiscount = RulesSkillCost.Discount(s.Entity), Landing = ProtectedTrips.IdOf(s.Entity) };
         if (!CanPredictFlight(s.Entity)) part = part.WithoutFlight;
         if ((part.Flags & RulesNative.NoClip) != 0 && !CanPredictNoClip(s.Entity)) part = part.WithoutNoClip;
         if ((part.Flags & RulesNative.GlideSteer) != 0 && !CanPredictSteer(s.Entity)) part = part.WithoutSteer;

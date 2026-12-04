@@ -241,7 +241,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_routines.h `KilnRoutinesApi.hold_flags` @104 `0.2.30` — The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER; KILN_ROUTINES_HOLD_GET_UP...
 
 ## services/kiln_rules.h — service `kiln.rules`
-### KilnRulesApi — 80 bytes
+### KilnRulesApi — 88 bytes
 - kiln_rules.h `KilnRulesApi.set` @8 `0.2.0` — Server world: the rules of player entity 'entity' (a player 1..1023, or up to 16 other player characters...
 - kiln_rules.h `KilnRulesApi.clear` @16 `0.2.0` — Clears every player's rules (a server world closing does this too).
 - kiln_rules.h `KilnRulesApi.get` @24 `0.2.0` — The rules last set for 'entity' (defaults when none).
@@ -251,6 +251,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_rules.h `KilnRulesApi.creative` @56 `0.2.0`
 - kiln_rules.h `KilnRulesApi.noclip` @64 `0.2.2` — since 0.2.0-dev.27 (check header.size): what the NoClip hook did for 'entity' (a player or one of the...
 - kiln_rules.h `KilnRulesApi.set_by` @72 `0.2.33` — since 0.2.0-dev.32 (check header.size): 'set' with the caller's owner (the Gate, lane G8): each rule it...
+- kiln_rules.h `KilnRulesApi.landing` @80 `upcoming` — since 0.2.0-dev.32.17 (check header.size): collision readiness, the teleport count and the protection in...
 
 ## services/kiln_saves.h — service `kiln.saves`
 ### KilnSavesApi — 72 bytes

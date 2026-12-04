@@ -8,6 +8,8 @@ Requires Capstone. No executable is launched or modified; failure cases change a
 """
 import argparse
 import copy
+import hashlib
+import json
 from pathlib import Path
 import sys
 
@@ -591,6 +593,80 @@ def check_noclip(side, image, doc, symbols, constants):
     only_noclip_off([(off + 57, b"\xeb\x00")], "an exit that falls out of the function instead of returning")
 
 
+def check_landing(side, path, image, doc, symbols, constants, baseline):
+    # ProtectedTeleport's readiness read (landing.cpp, since 0.2.0-dev.32.17): the byte the collision step tests second,
+    # MovementCollider.isWorldColliderReady. Not 0 runs the sweep; 0 copies the last position back over the current one,
+    # so a player whose voxels are not loaded stays where it was. kiln.rules only reads it.
+    check(baseline.get("rules.landing") is True, side + " rules.landing resolves")
+    check(constants["rules/collider.ready"]["ok"] and constants["rules/collider.ready"]["value"] == 4,
+          side + " collision step: isWorldColliderReady at MovementCollider +4")
+    step = symbols["rules/ResolveActorCollider"]["rva"]
+    spec = doc["symbols"]["@rules/ResolveActorCollider.ready"]["find"][0]
+    at, _ = matches(image, symbols, spec)
+    md = Cs(CS_ARCH_X86, CS_MODE_64)
+    code = list(md.disasm(image.img[step:at + 0x60], step))
+    text = [f"{i.mnemonic} {i.op_str}" for i in code]
+    test = text.index("cmp byte ptr [r15 + 4], 0")
+    load = text.index("mov r15, qword ptr [rdi]")
+    check(load < text.index("cmp byte ptr [r15 + 5], 0") < test and
+          not any(i.op_str.startswith(("r15,", "r15d,")) for i in code[load + 1:test]),
+          side + " the ready byte is read from the same MovementCollider data as isEnabled (r15 not written in between)")
+    branch = next(i for i in code[test + 1:test + 4] if i.mnemonic == "jne")
+    check(all(i.mnemonic == "movaps" for i in code[test + 1:code.index(branch)]) and int(branch.op_str, 16) > branch.address,
+          side + " the ready test's flags reach a forward jne (only register saves in between)")
+    held = code[code.index(branch) + 1:code.index(branch) + 4]
+    check(f"{held[0].mnemonic} {held[0].op_str}" == "mov rdx, qword ptr [rsi + 0x30]" and
+          f"{held[1].mnemonic} {held[1].op_str}" == "lea rcx, [rsi + 0x60]",
+          side + " not ready: the step copies the iterator's last position (+0x30) towards the current one (+0x60)")
+
+    def only_landing_off(edits, why):
+        _, _, features = Resolver(changed(image, edits), doc).run()
+        check(not features["rules.landing"] and all(features[n] == ok for n, ok in baseline.items() if n != "rules.landing"),
+              side + " " + why + " turns only rules.landing off")
+
+    size = parse(spec["pattern"])[2]
+    duplicate = step + spec["scope"]["size"] - size
+    only_landing_off([(at, b"\x90")], "a missing @rules/ResolveActorCollider.ready")
+    only_landing_off([(duplicate, image.img[at:at + size])], "an ambiguous @rules/ResolveActorCollider.ready")
+
+    # The teleport count a game reads is the client world's (landing.cpp "Worlds"): the game's usage rule, pinned by
+    # rules/ComponentUsage and its two probes, gives a type the registry's replication bit when a server program writes
+    # it (usage 0x10) and a client-world program reads it (usage 1); a tracked write of such a type queues the entity for
+    # the client channel. This build's program record (sigdb/programs, read from the same exe) says which programs do.
+    for name in ("rules/ComponentUsage", "@rules/ComponentUsage.bits", "@rules/ComponentUsage.replicated"):
+        check(symbols[name]["ok"], side + " " + name + " resolves")
+    check(constants["rules/usage.byte"]["ok"] and constants["rules/usage.byte"]["value"] == 0xB0,
+          side + " the usage byte is the descriptor's +0xb0 (kiln.repl's kDescUsage) in all four places")
+    mask = constants.get("world/registry.replicated", {})
+    check(constants["rules/usage.replicated"]["ok"] and mask.get("ok") and
+          constants["rules/usage.replicated"]["value"] == mask["value"],
+          side + " the bit the rule sets is the registry's replication mask (world/registry.replicated)")
+    sha = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    record = json.loads((ROOT / "sigdb" / "programs" / side / (sha + ".json")).read_text())
+    reads = ("read", "read_opt", "with", "other_read")
+    writes = ("write", "write_opt", "other_write", "other_write_unser")
+    usage, who = 0, []
+    for program in record["programs"]:
+        lists, client = program.get("lists", {}), program.get("flags", 0) & 1
+        named = lambda keys: any(t.split("::")[-1] == "TeleportCount" for k in keys for t in lists.get(k, []))  # noqa: E731
+        bits = (1 if client else 8) * named(reads) | (2 if client else 0x10) * named(writes)
+        if bits:
+            usage |= bits
+            who.append(f"{program['name']} 0x{bits:x}")
+    check(usage & 1 and usage & 0x10, side + f" TeleportCount on {sha[:8]}: usage 0x{usage:x} ({', '.join(who)}): "
+          "the replication bit, so the client world's copy follows the server's")
+
+    rule = doc["symbols"]["@rules/ComponentUsage.replicated"]["find"][0]
+    at, _ = matches(image, symbols, rule)
+    test = image.img.index(b"\xa8\x10", at)
+    check(test - at == 0xF, side + " the replication rule tests usage 0x10 first")
+    only_landing_off([(test + 1, b"\x20")], "a replication rule that no longer asks for a server program's write")
+    bits = doc["symbols"]["@rules/ComponentUsage.bits"]["find"][0]
+    at, _ = matches(image, symbols, bits)
+    read = image.img.index(b"\xb8\x08\x00\x00\x00", at)
+    only_landing_off([(read + 1, b"\x01")], "a usage pass that no longer tells a server program's read")
+
+
 # Building Tools 0.34.0 (github.com/AleksanderWojtal-CC/Enshrouded-BuildingTools, src/main.cpp SIG_CURSOR_FLAGS and
 # SIG_MISSING_CALL) finds rules/CursorFlags by its first 42 bytes, once, 4 s after it loads, then redirects the game's
 # calls to it (four on the client, two on the server); its MissingCall signature is the material check's call and the store after it (entry + 0xe2 ..
@@ -845,7 +921,7 @@ def run(side, path):
     rules = {name: ok for name, ok in features.items() if name.startswith("rules.")}
     required = {"rules." + name for name in ("fly", "zone", "cursor", "cursor_occupied", "cursor_reported", "shroud", "glide",
                                              "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip",
-                                             "no_glider", "fall_speed", "tool_radius", "mine_any")}
+                                             "no_glider", "fall_speed", "tool_radius", "mine_any", "landing")}
     if side == "client":
         required |= {"rules.healthbar_guard", "rules.camera_check", "rules.player_compass", "rules.player_nameplate",
                      "rules.player_near", "rules.player_near_extra"}
@@ -860,6 +936,7 @@ def run(side, path):
     check_character_flight(side, image, tree.doc, symbols)
     check_flight_rows(side, image, symbols, constants)
     check_noclip(side, image, tree.doc, symbols, constants)
+    check_landing(side, path, image, tree.doc, symbols, constants, features)
     check_boundaries(side, image, tree.doc, symbols)
     check_cursor(side, image, tree.doc, symbols)
     check_cursor_reported(side, image, tree.doc, symbols, constants)

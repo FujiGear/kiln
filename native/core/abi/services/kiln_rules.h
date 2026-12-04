@@ -221,6 +221,9 @@ enum {
                                                     rake_radius, overgrowth_radius, decay_radius) */
     KILN_RULES_HOOK_MINE_ANY = 0x8000000u,       /* the terrain damage function asked again with softer hardness (MINE_ANY);
                                                     only ever set with HOOK_DIG */
+    /* since 0.2.0-dev.32.17: not a hook. landing() reads collision readiness on this build and side (feature
+     * rules.landing, and the build's reflection agrees on MovementCollider and TeleportCount); set from on_ready */
+    KILN_RULES_HOOK_LANDING = 0x10000000u,
 };
 
 /* map_reveal modes (client) */
@@ -279,6 +282,30 @@ typedef struct KilnRulesNoClip {
     uint64_t faults;  /* hook bodies that faulted (the game's collision step ran as usual) */
 } KilnRulesNoClip;
 
+/* since 0.2.0-dev.32.17: KilnRulesLanding.flags */
+enum {
+    KILN_RULES_LANDING_READY_KNOWN = 0x1u,     /* the readiness byte was read */
+    KILN_RULES_LANDING_READY = 0x2u,           /* MovementCollider.isWorldColliderReady: the voxels round the character are
+                                                  loaded and the game's collision step runs for it (0: the step holds it at
+                                                  its last position) */
+    KILN_RULES_LANDING_TELEPORTS_KNOWN = 0x4u, /* `teleports` was read */
+};
+
+/* since 0.2.0-dev.32.17: what landing() read for one character (Kiln.Rules' ProtectedTeleport waits on it). Read only:
+ * kiln.rules writes nothing of the game's here. */
+typedef struct KilnRulesLanding {
+    uint32_t size;        /* in: sizeof(KilnRulesLanding) */
+    uint32_t flags;       /* KILN_RULES_LANDING_* */
+    uint32_t entity;      /* the entity read (on a game's client thread: the local player) */
+    uint32_t world_kind;  /* KILN_WORLD_* of the world the readiness is read from */
+    uint32_t teleports;   /* TeleportCount.counter: the game adds one for each teleport it carries out (wraps). On a
+                             game's client thread the client world's copy, which the server replicates */
+    uint32_t hooks;       /* KILN_RULES_HOOK_NO_GLIDER / KILN_RULES_HOOK_FALL_SPEED placed in the game's code now (not
+                             merely available: both go in late, when a rule set first carries the rule) */
+    uint32_t rules_flags; /* the KILN_RULES_* flags the hooks apply to this character now */
+    float fall_speed;     /* the fall_speed the hooks apply to this character now (1 = the game's) */
+} KilnRulesLanding;
+
 typedef struct KilnRulesApi {
     KilnServiceHeader header; /* { sizeof(KilnRulesApi), KILN_RULES_VERSION } */
 
@@ -304,6 +331,16 @@ typedef struct KilnRulesApi {
      * told to the Gate's playerState under that owner (owned, journaled, in Conflicts; DESIGN 2.3). `set` itself is told
      * under kiln.rules' own owner. Same arguments and answers as `set`. */
     KilnResult(KILN_CALL* set_by)(KilnOwner owner, KilnEntity entity, const KilnRulesPlayer* rules);
+    /* since 0.2.0-dev.32.17 (check header.size): collision readiness, the teleport count and the protection in effect for
+     * one character, read from the game (KilnRulesLanding; out->size set first). On the server world's thread: player
+     * entity `entity` of the server world. On the client's world thread (a game): the local player (entity 0 or the
+     * local player's id; KILN_ERR_NOT_FOUND for another), its readiness in the prediction world and its teleport count
+     * in the client world (the server's count, replicated: TELEPORTS_KNOWN clear when that world or its copy is not
+     * there). KILN_ERR_WRONG_THREAD elsewhere;
+     * KILN_ERR_UNAVAILABLE when the read is off on this build or side (KILN_RULES_HOOK_LANDING clear, the status detail
+     * says why) or that world or the local player is not there now; KILN_ERR_NOT_FOUND when the entity has no
+     * MovementCollider there. The flags say which fields were read. */
+    KilnResult(KILN_CALL* landing)(KilnEntity entity, KilnRulesLanding* out);
 } KilnRulesApi;
 
 #ifdef __cplusplus

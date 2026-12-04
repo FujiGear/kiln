@@ -26,6 +26,14 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   one per player, radius 1-256 m; past them a refusal (`TooMany`, `OwnerLimit`, `PlayerTaken`, `PlayerSlot`,
   `NoParts`, `NoWorld`), not an exception. Guard `World.KeepAreaAvailable` (`world.keep_area`); `World.KeepAreaParts`.
   Page `docs/kiln/services/world.md` (Keeping a far area).
+- Protected teleport (dev.32.17+, Kiln.Rules, server, tick thread): `ProtectedTeleport.To(player, target, options?)` →
+  `ProtectedTrip` (`Phase`, `Recovering`, `Cancel()`, `await Completion` → `ProtectedTeleportResult`: `Ok`, `Outcome`,
+  `Reason`). Protects first (one rule set of your mod for that player: FallSpeed 0, NoGlider, NoFallDamage), moves with
+  `Teleport.To`, holds the player until the game's own collision flag says the ground is loaded on the server and in the
+  player's game, then lands them without fall damage. Not loaded within `Timeout` (30 s; 5 s-2 min) = back to the start
+  (`Recovery`). Ends on landing, death, leaving, another teleport, mod unload, world stop; 5 min cap. Refused with a
+  reason (never a blind wait) for a game without Kiln 0.2.0-dev.32.17, a busy player, or rules that deny a part. Guard
+  `ProtectedTeleport.Available` (`rules.protected_teleport`). Page `docs/kiln/services/rules.md` (Protected teleport).
 - Time: `Time.State`, `Time.Set("19:45")`, `Time.ResetWeather()`. Set the time only after the world runs
   (`ServerStartedEvent`), or the save load overwrites it. dev.27+ weather: `await Time.SetWeather("rain",
   TimeSpan.FromMinutes(10))` → `WeatherResult` (by name, on every layer that has it, or `layer:`; no duration holds it
