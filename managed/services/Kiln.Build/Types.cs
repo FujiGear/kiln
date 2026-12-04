@@ -121,6 +121,11 @@ public sealed record VoxelGrid(double CellSize, WorldPosition Origin, int CellsX
 
     /// <summary>The grid's extent along z in metres: <see cref="CellsZ"/> times <see cref="CellSize"/>.</summary>
     public double SizeZ => CellsZ * CellSize;
+
+    /// <summary>The engine's commit block in cells per edge, as the native grid reports it: the game's voxel writer reads,
+    /// changes and commits whole blocks of this edge, so <see cref="BuildPatchSet"/> bins its cells into them. 0 when the
+    /// grid reports none. Since 0.2.0-dev.32.18.</summary>
+    public int BlockEdge { get; init; }
 }
 
 /// <summary>How a Kiln edit may act. Kiln's edits never pass the game's building programs, so kiln.gameplay's
@@ -199,7 +204,7 @@ public sealed class BuildOptions
     /// collision is the template's size. Since 0.2.0-dev.32.17.</summary>
     public float? Scale { get; init; }
 
-    /// <summary>Jobs only (<see cref="Build.StartJob"/>): this job's own pace, in cells a tick. Null (the default): the job
+    /// <summary>Jobs only (<see cref="Build.StartJob"/>, <see cref="Build.StartPatchJob"/>): this job's own pace, in cells a tick. Null (the default): the job
     /// shares the server's budget (<see cref="BuildJobSettings.CellsPerTick"/>) with the other jobs, as before. A value
     /// gives this job that many cells every tick for itself, rollback included: it takes nothing from the shared budget
     /// and waits for no other job, and no other job (another mod's either) changes pace because of it. Any value from 1
@@ -211,7 +216,7 @@ public sealed class BuildOptions
     /// server's pace. Since 0.2.0-dev.32.18.</summary>
     public int? CellsPerTick { get; init; }
 
-    /// <summary>Jobs only (<see cref="Build.StartJob"/>): this job's own time a tick, in milliseconds, kernel calls
+    /// <summary>Jobs only (<see cref="Build.StartJob"/>, <see cref="Build.StartPatchJob"/>): this job's own time a tick, in milliseconds, kernel calls
     /// included. Null (the default): no time bound. A value gives the job its own pace (like <see cref="CellsPerTick"/>,
     /// beside the shared budget): each tick it takes slices until this much time has gone, then waits for the next tick.
     /// The time is checked between slices, so the last slice of a tick can go over it; to keep that overrun small, slices

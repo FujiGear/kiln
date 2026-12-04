@@ -27,6 +27,9 @@ pub const KILN_BUILD_BREAK_R_MAY_HAVE_CHANGED: i32 = 1;
 pub const KILN_BUILD_BREAK_R_VERIFIED: i32 = 2;
 pub const KILN_BUILD_BREAK_TERRAIN: i32 = 8;
 pub const KILN_BUILD_BREAK_WORLD: i32 = 4;
+pub const KILN_BUILD_CELL_EXPECT: i32 = 2;
+pub const KILN_BUILD_CELL_LEAVE: i32 = 0;
+pub const KILN_BUILD_CELL_WRITE: i32 = 1;
 pub const KILN_BUILD_FIND_PLAYER_TERRAIN: i32 = 1;
 pub const KILN_BUILD_FIND_TERRAIN: i32 = 2;
 pub const KILN_BUILD_F_ALLOW_ALTARS: i32 = 4;
@@ -275,6 +278,38 @@ pub struct KilnBuildBreakResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnBuildBlockWrite {
+    pub size: u32,
+    pub flags: u32,
+    pub edge: u32,
+    pub count: u32,
+    pub origins: *const i32,
+    pub cells: *const KilnVoxel,
+    pub modes: *const u8,
+    pub expected: *const KilnVoxel,
+    pub before: *mut KilnVoxel,
+    pub after: *mut KilnVoxel,
+    pub actor: KilnEntity,
+    pub reserved: u32,
+    pub origin_mod: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnBuildBlockResult {
+    pub size: u32,
+    pub flags: u32,
+    pub done: u32,
+    pub blocks_written: u32,
+    pub cells_changed: u64,
+    pub cells_kept: u64,
+    pub zone: u32,
+    pub at: u32,
+    pub milliseconds: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnBuildApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnBuildStatus) -> KilnResult>,
@@ -305,4 +340,5 @@ pub struct KilnBuildApi {
     pub prop_remove_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
     pub break_box_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildBreak, *mut KilnBuildBreakResult) -> KilnResult>,
     pub zone_query: Option<unsafe extern "C" fn(*mut KilnBuildZoneQuery) -> KilnResult>,
+    pub write_blocks: Option<unsafe extern "C" fn(KilnOwner, *const KilnBuildBlockWrite, *mut KilnBuildBlockResult) -> KilnResult>,
 }

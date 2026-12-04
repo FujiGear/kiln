@@ -39,3 +39,40 @@ static Kiln.Build.TryRemoveProp(Kiln.EntityId entity, Kiln.BuildOptions? options
 static Kiln.BuildSurface.FromCells(Kiln.CellBox box, System.ReadOnlySpan<Kiln.Voxel> cellsWithShell, Kiln.BuildSurfaceMask! mask, int faceBudget = 50000) -> Kiln.BuildSurface!
 static Kiln.PropRemoveResult.operator !=(Kiln.PropRemoveResult? left, Kiln.PropRemoveResult? right) -> bool
 static Kiln.PropRemoveResult.operator ==(Kiln.PropRemoveResult? left, Kiln.PropRemoveResult? right) -> bool
+Kiln.BuildPatchProgress
+Kiln.BuildPatchProgress.BlocksApplied.get -> int
+Kiln.BuildPatchProgress.BlocksLeft.get -> int
+Kiln.BuildPatchProgress.CellsChanged.get -> long
+Kiln.BuildPatchProgress.CellsKept.get -> long
+Kiln.BuildPatchProgress.DisplayName.get -> string!
+Kiln.BuildPatchProgress.Done.get -> bool
+Kiln.BuildPatchProgress.Reason.get -> string!
+Kiln.BuildPatchProgress.Refusal.get -> Kiln.BuildRefusal
+Kiln.BuildPatchProgress.Refused.get -> bool
+Kiln.BuildPatchProgress.Verified.get -> bool
+Kiln.BuildPatchProgress.Waiting.get -> bool
+Kiln.BuildPatchSet
+Kiln.BuildPatchSet.Add(Kiln.CellBox box, System.ReadOnlySpan<Kiln.Voxel> after, System.ReadOnlySpan<Kiln.Voxel> expected = default(System.ReadOnlySpan<Kiln.Voxel>), System.ReadOnlySpan<bool> mask = default(System.ReadOnlySpan<bool>)) -> void
+Kiln.BuildPatchSet.Add(Kiln.CellPos cell, Kiln.Voxel after, Kiln.Voxel? expected = null) -> void
+Kiln.BuildPatchSet.BlockEdge.get -> int
+Kiln.BuildPatchSet.Blocks.get -> int
+Kiln.BuildPatchSet.Bounds.get -> Kiln.CellBox
+Kiln.BuildPatchSet.BuildPatchSet(Kiln.VoxelGrid! grid) -> void
+Kiln.BuildPatchSet.Cells.get -> long
+Kiln.BuildPatchSet.DisplayName.get -> string!
+Kiln.BuildPatchSet.Progress.get -> Kiln.BuildPatchProgress!
+Kiln.BuildSnapshot
+Kiln.BuildSnapshot.At(Kiln.CellPos cell) -> Kiln.Voxel
+Kiln.BuildSnapshot.Box.get -> Kiln.CellBox
+Kiln.BuildSnapshot.Cells.get -> System.ReadOnlySpan<Kiln.Voxel>
+Kiln.BuildSnapshot.CopyTo(System.Span<Kiln.Voxel> destination) -> void
+Kiln.BuildSnapshot.DisplayName.get -> string!
+Kiln.BuildSnapshot.Expected(Kiln.CellBox box) -> Kiln.Voxel[]!
+Kiln.BuildSnapshot.Grid.get -> Kiln.VoxelGrid!
+Kiln.VoxelGrid.BlockEdge.get -> int
+Kiln.VoxelGrid.BlockEdge.init -> void
+static Kiln.Build.ApplyPatches(Kiln.BuildPatchSet! set, int maxBlocks, Kiln.BuildOptions? options = null) -> Kiln.BuildPatchProgress!
+static Kiln.Build.PatchesAvailable.get -> bool
+static Kiln.Build.ReadInto(Kiln.CellBox box, System.Span<Kiln.Voxel> cells) -> bool
+static Kiln.Build.Snapshot(Kiln.CellBox box) -> Kiln.BuildSnapshot!
+static Kiln.Build.StartPatchJob(Kiln.BuildPatchSet! set, Kiln.BuildOptions? options = null) -> Kiln.BuildJob!

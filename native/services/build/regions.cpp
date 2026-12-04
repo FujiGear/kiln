@@ -1050,6 +1050,22 @@ void regions_keep(const int32_t origin[3], const uint32_t dims[3]) {
     if (g_chunks.size() != before) g_dirty = g_boxes_stale = true;
 }
 
+// write_blocks (since 0.2.0-dev.32.18): the chunks of every committed block, under one lock and one dirty mark, instead
+// of a regions_keep per block.
+void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uint32_t edge) {
+    if (!F.persist || origins.empty() || edge == 0) return;
+    std::lock_guard lock(g_mu);
+    load_locked();
+    const size_t before = g_chunks.size();
+    auto chunk = [](int64_t c) { return static_cast<int32_t>(c >= 0 ? c / kChunk : -((-c + kChunk - 1) / kChunk)); };
+    for (const auto& o : origins)
+        for (int32_t z = chunk(o[2]); z <= chunk(static_cast<int64_t>(o[2]) + edge - 1); ++z)
+            for (int32_t y = chunk(o[1]); y <= chunk(static_cast<int64_t>(o[1]) + edge - 1); ++y)
+                for (int32_t x = chunk(o[0]); x <= chunk(static_cast<int64_t>(o[0]) + edge - 1); ++x)
+                    g_chunks.insert({x, y, z});
+    if (g_chunks.size() != before) g_dirty = g_boxes_stale = true;
+}
+
 size_t regions_release(const int32_t origin[3], const uint32_t dims[3]) {
     std::lock_guard lock(g_mu);
     load_locked();

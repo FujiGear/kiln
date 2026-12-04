@@ -234,6 +234,16 @@ KilnResult KILN_CALL t_prop_remove(KilnEntity e) { return remove_for(0, e, "kiln
 KilnResult KILN_CALL t_break_box(const KilnBuildBreak* q, KilnBuildBreakResult* r) {
     return break_for(0, q, r, "kiln.build break_box (a caller without an owner)");
 }
+// since 0.2.0-dev.32.18: prepared whole blocks (write_blocks.cpp); noted once a call, as one write is
+KilnResult KILN_CALL t_write_blocks(KilnOwner owner, const KilnBuildBlockWrite* w, KilnBuildBlockResult* r) {
+    const KilnResult rc =
+        guarded("write_blocks", [&] { return vox_write_blocks(w, r, KILN_GAMEPLAY_DENY_BUILD | KILN_GAMEPLAY_DENY_TERRAFORM); });
+    if (rc == KILN_OK && w && r && r->done > 0)
+        noted(owner, g_ws_terrain, {{"writeBlocks", r->done}},
+              {{"cellsChanged", r->cells_changed}, {"blocksWritten", r->blocks_written}},
+              owner ? "Build.ApplyPatches" : "kiln.build write_blocks (a caller without an owner)");
+    return rc;
+}
 KilnResult KILN_CALL t_write_by(KilnOwner owner, const KilnBuildWrite* w, KilnBuildResult* r) {
     return owner ? write_for(owner, w, r, "Build.Write") : KILN_ERR_INVALID_ARGUMENT;
 }
@@ -526,6 +536,7 @@ const KilnBuildApi kTable = {
     &t_prop_remove_by,
     &t_break_box_by,
     &t_zone_query,
+    &t_write_blocks,
 };
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {

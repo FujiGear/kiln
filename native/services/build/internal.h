@@ -113,6 +113,8 @@ bool vox_ready_box(const VoxelWorld& v, const int32_t origin[3], const uint32_t 
 KilnResult vox_read(const int32_t origin[3], const uint32_t dims[3], KilnVoxel* out, size_t capacity);
 // Writes `cells` (dims, x fastest; mask optional). Fills *result.
 KilnResult vox_write(const KilnBuildWrite* w, KilnBuildResult* result, uint32_t zone_action);
+// Prepared whole blocks (write_blocks.cpp, since 0.2.0-dev.32.18; kiln_build.h "Prepared block writes"). Fills *result.
+KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* result, uint32_t zone_action);
 bool box_ok(const int32_t origin[3], const uint32_t dims[3], uint64_t* count);
 
 // world <-> cell helpers
@@ -124,6 +126,9 @@ inline double cell_lo(const VoxelWorld& v, int axis, int32_t c) { return v.origi
 // checks shared by voxel and prop edits (policy.cpp)
 uint32_t zone_denies_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t action);  // 0 = allowed
 bool touches_base(KilnVec3 lo, KilnVec3 hi, KilnEntity* altar);
+// The first of `boxes` ({lo, hi} metres) that touches a player base, reading the base list once (write_blocks);
+// boxes.size() when none does. An unreadable base list refuses as touches_base does: 0 (detail set).
+size_t first_touching_base(const std::vector<std::array<KilnVec3, 2>>& boxes, KilnEntity* altar);
 KilnResult bases_list(KilnBuildBase* out, size_t capacity, size_t* count);
 KilnResult zone_query(KilnBuildZoneQuery* q);  // the game's placement-zone checks (build.placement)
 
@@ -151,6 +156,7 @@ bool regions_save_running(); // a confirmed load of the current world, never a c
 bool regions_lifecycle_safe(); // installed world-stop observer AND a functioning core destroy hook
 void regions_ready();    // on_ready
 void regions_keep(const int32_t origin[3], const uint32_t dims[3]);      // tick: chunks of a committed write
+void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uint32_t edge);  // write_blocks: once a call
 size_t regions_release(const int32_t origin[3], const uint32_t dims[3]);  // chunks inside the box, forgotten
 void regions_flush();    // Pre: write regions.json when it changed
 void regions_status(uint64_t* chunks, uint64_t* saves, uint64_t* boxes);
@@ -165,8 +171,13 @@ KilnResult transient_note_before(const int32_t wo[3], const uint32_t wd[3], cons
 // A kept write (any write without the flag) of the box, BEFORE it commits: the journaled cells it sets leave the journal,
 // on disk first. KILN_OK when done (or nothing journaled is touched); otherwise the write must not commit (detail set).
 KilnResult transient_kept_before(const int32_t wo[3], const uint32_t wd[3], const uint8_t* addressed);
-// That kept write's commit faulted: these block origins (dirty, not committed) get their journal records back.
-void transient_kept_failed(const std::vector<std::array<int32_t, 3>>& uncommitted);
+// A commit fault restores the previous journal states of the blocks the caller identifies as uncommitted.
+void transient_write_failed(const std::vector<std::array<int32_t, 3>>& uncommitted);
+// The same two for whole blocks (write_blocks, since 0.2.0-dev.32.18): each array holds kBlock^3 cells per block,
+// block after block, x fastest. All block changes are staged together before the journal writes them.
+KilnResult transient_note_before_blocks(const std::vector<std::array<int32_t, 3>>& blocks, const KilnVoxel* old,
+                                        const KilnVoxel* cur, const uint8_t* addressed);
+KilnResult transient_kept_before_blocks(const std::vector<std::array<int32_t, 3>>& blocks, const uint8_t* addressed);
 void transient_world_closed();  // unbind even without a server tick between hosted sessions
 void transient_pre(uint64_t step);  // Pre: bind to the world, put back an earlier session's cells, compact
 void transient_before_save();       // the game builds its save-region list: compact the journal

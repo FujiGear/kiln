@@ -8,6 +8,7 @@
 //          an empty mask means the block left the journal)
 #include "transient_journal.h"
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 
@@ -245,45 +246,63 @@ bool Journal::append_states(const std::vector<Key>& keys, const std::map<Key, En
     return true;
 }
 
-bool Journal::note_transient(const int32_t wo[3], const uint32_t wd[3], const Cell* old, const Cell* cur,
-                             const uint8_t* addressed, std::string* why) {
-    if (world_.empty()) {
-        *why = "the world's identity is not known";
-        return false;
+namespace {
+
+// A regular write is one aligned box. Prepared writes supply disjoint blocks with dense cells per block.
+template <class Visit>
+void visit_write_blocks(const int32_t wo[3], const uint32_t wd[3], const std::vector<Key>* blocks, Visit&& visit) {
+    if (blocks) {
+        for (size_t i = 0; i < blocks->size(); ++i)
+            visit((*blocks)[i], i * kCells, kBlock, kBlock);
+        return;
     }
     const uint32_t bx = wd[0] / kBlock, by = wd[1] / kBlock, bz = wd[2] / kBlock;
-    std::map<Key, Entry> next;
-    std::vector<Key> keys;
-    size_t fresh = 0;
     for (uint32_t gz = 0; gz < bz; ++gz)
         for (uint32_t gy = 0; gy < by; ++gy)
             for (uint32_t gx = 0; gx < bx; ++gx) {
                 const Key k{wo[0] + static_cast<int32_t>(gx * kBlock), wo[1] + static_cast<int32_t>(gy * kBlock),
                             wo[2] + static_cast<int32_t>(gz * kBlock)};
-                auto it = j_.find(k);
-                Entry e = it == j_.end() ? Entry{} : it->second;
-                bool changed = false;
-                for (uint32_t z = 0; z < kBlock; ++z)
-                    for (uint32_t y = 0; y < kBlock; ++y)
-                        for (uint32_t x = 0; x < kBlock; ++x) {
-                            const size_t at = ((static_cast<size_t>(gz) * kBlock + z) * wd[1] + gy * kBlock + y) * wd[0] +
-                                              gx * kBlock + x;
-                            if (!addressed[at]) continue;
-                            const uint32_t i = index_of(x, y, z);
-                            const bool known = e.mask.get(i);
-                            if (!known && old[at] == cur[at]) continue;  // nothing changed, nothing to put back
-                            if (!known) e.before[i] = old[at];
-                            e.after[i] = cur[at];
-                            e.mask.set(i);
-                            e.pending.clear(i), e.restored.clear(i);
-                            if (e.after[i] == e.before[i]) e.mask.clear(i);  // written back to what it was
-                            changed = true;
-                        }
-                if (!changed) continue;
-                if (it == j_.end() && e.mask.any()) ++fresh;
-                next[k] = e;
-                keys.push_back(k);
+                const size_t at = ((static_cast<size_t>(gz) * kBlock * wd[1] + gy * kBlock) * wd[0] + gx * kBlock);
+                visit(k, at, wd[0], wd[1]);
             }
+}
+
+}  // namespace
+
+bool Journal::note_transient(const int32_t wo[3], const uint32_t wd[3], const Cell* old, const Cell* cur,
+                             const uint8_t* addressed, std::string* why, const std::vector<Key>* blocks,
+                             std::vector<std::pair<Key, Entry>>* undo) {
+    if (world_.empty()) {
+        *why = "the world's identity is not known";
+        return false;
+    }
+    std::map<Key, Entry> next;
+    std::vector<Key> keys;
+    size_t fresh = 0;
+    visit_write_blocks(wo, wd, blocks, [&](const Key& k, size_t base, uint32_t sx, uint32_t sy) {
+        auto it = j_.find(k);
+        Entry e = it == j_.end() ? Entry{} : it->second;
+        bool changed = false;
+        for (uint32_t z = 0; z < kBlock; ++z)
+            for (uint32_t y = 0; y < kBlock; ++y)
+                for (uint32_t x = 0; x < kBlock; ++x) {
+                    const size_t at = base + (static_cast<size_t>(z) * sy + y) * sx + x;
+                    if (!addressed[at]) continue;
+                    const uint32_t i = index_of(x, y, z);
+                    const bool known = e.mask.get(i);
+                    if (!known && old[at] == cur[at]) continue;
+                    if (!known) e.before[i] = old[at];
+                    e.after[i] = cur[at];
+                    e.mask.set(i);
+                    e.pending.clear(i), e.restored.clear(i);
+                    if (e.after[i] == e.before[i]) e.mask.clear(i);
+                    changed = true;
+                }
+        if (!changed) return;
+        if (it == j_.end() && e.mask.any()) ++fresh;
+        next[k] = e;
+        keys.push_back(k);
+    });
     if (keys.empty()) return true;
     if (j_.size() + fresh > kMaxBlocks) {
         *why = "the transient journal is full (" + std::to_string(kMaxBlocks) + " blocks) until a restart puts them back";
@@ -293,53 +312,55 @@ bool Journal::note_transient(const int32_t wo[3], const uint32_t wd[3], const Ce
         *why = "the transient journal cannot be written (see the error above)";
         return false;
     }
+    if (undo) {
+        undo->reserve(keys.size());
+        for (const Key& k : keys) {
+            const auto it = j_.find(k);
+            undo->emplace_back(k, it == j_.end() ? Entry{} : it->second);
+        }
+    }
     if (!append_states(keys, next)) {
         *why = "the transient journal could not be written (is the disk full?)";
         return false;
     }
-    for (const Key& k : keys) {
-        if (next[k].mask.any()) j_[k] = next[k];
-        else j_.erase(k);
-    }
+    for (const Key& k : keys)
+        if (!next.at(k).mask.any()) { j_.erase(k); next.erase(k); }
+    j_.merge(next);
+    for (const auto& [k, e] : next) j_.at(k) = e;  // existing keys stay in next after merge
     count_pending();
     return true;
 }
 
 bool Journal::note_kept_before(const int32_t wo[3], const uint32_t wd[3], const uint8_t* addressed,
-                               std::vector<std::pair<Key, Entry>>* undo, std::string* why) {
+                               std::vector<std::pair<Key, Entry>>* undo, std::string* why, const std::vector<Key>* blocks) {
     undo->clear();
     if (j_.empty()) return true;
-    const uint32_t bx = wd[0] / kBlock, by = wd[1] / kBlock, bz = wd[2] / kBlock;
     std::map<Key, Entry> next;
     std::vector<Key> keys;
-    for (uint32_t gz = 0; gz < bz; ++gz)
-        for (uint32_t gy = 0; gy < by; ++gy)
-            for (uint32_t gx = 0; gx < bx; ++gx) {
-                const Key k{wo[0] + static_cast<int32_t>(gx * kBlock), wo[1] + static_cast<int32_t>(gy * kBlock),
-                            wo[2] + static_cast<int32_t>(gz * kBlock)};
-                auto it = j_.find(k);
-                if (it == j_.end()) continue;  // the ordinary kept write: nothing journaled here
-                Entry e = it->second;
-                bool changed = false;
-                for (uint32_t z = 0; z < kBlock; ++z)
-                    for (uint32_t y = 0; y < kBlock; ++y)
-                        for (uint32_t x = 0; x < kBlock; ++x) {
-                            const size_t at = ((static_cast<size_t>(gz) * kBlock + z) * wd[1] + gy * kBlock + y) * wd[0] +
-                                              gx * kBlock + x;
-                            const uint32_t i = index_of(x, y, z);
-                            if (!addressed[at] || !e.mask.get(i)) continue;
-                            e.mask.clear(i), e.pending.clear(i), e.restored.clear(i);
-                            changed = true;
-                        }
-                if (!changed) continue;
-                next[k] = e;
-                keys.push_back(k);
-            }
+    visit_write_blocks(wo, wd, blocks, [&](const Key& k, size_t base, uint32_t sx, uint32_t sy) {
+        auto it = j_.find(k);
+        if (it == j_.end()) return;
+        Entry e = it->second;
+        bool changed = false;
+        for (uint32_t z = 0; z < kBlock; ++z)
+            for (uint32_t y = 0; y < kBlock; ++y)
+                for (uint32_t x = 0; x < kBlock; ++x) {
+                    const size_t at = base + (static_cast<size_t>(z) * sy + y) * sx + x;
+                    const uint32_t i = index_of(x, y, z);
+                    if (!addressed[at] || !e.mask.get(i)) continue;
+                    e.mask.clear(i), e.pending.clear(i), e.restored.clear(i);
+                    changed = true;
+                }
+        if (!changed) return;
+        next[k] = e;
+        keys.push_back(k);
+    });
     if (keys.empty()) return true;
     if (!durable_ && !compact()) {
         *why = "the transient journal cannot be written (see the error above), and this edit sets journaled cells";
         return false;
     }
+    undo->reserve(keys.size());
     if (!append_states(keys, next)) {
         *why = "the transient journal could not be written (is the disk full?), and this edit sets journaled cells";
         return false;
@@ -353,14 +374,14 @@ bool Journal::note_kept_before(const int32_t wo[3], const uint32_t wd[3], const 
     return true;
 }
 
-void Journal::undo_kept(const std::vector<std::pair<Key, Entry>>& undo, const std::vector<Key>& keys) {
+void Journal::undo_write(const std::vector<std::pair<Key, Entry>>& undo, std::vector<Key> keys) {
+    std::sort(keys.begin(), keys.end());
     std::vector<Key> back;
     std::map<Key, Entry> from;
     for (const auto& [k, e] : undo) {
-        bool want = false;
-        for (const Key& w : keys) want |= w == k;
-        if (!want) continue;
-        j_[k] = e;
+        if (!std::binary_search(keys.begin(), keys.end(), k)) continue;
+        if (e.mask.any()) j_[k] = e;
+        else j_.erase(k);
         from[k] = e;
         back.push_back(k);
     }
@@ -369,7 +390,7 @@ void Journal::undo_kept(const std::vector<std::pair<Key, Entry>>& undo, const st
         // memory has the records again and the next compaction writes them; until then those cells (still transient,
         // since their commit never happened) have no record on disk, and appends stay off until that compaction
         dirty_ = true;
-        log_(2, "transient edits: a faulted kept write's blocks could not be put back on record; the next compaction writes them");
+        log_(2, "transient edits: a faulted write's blocks could not be put back on record; the next compaction writes them");
     }
     count_pending();
 }

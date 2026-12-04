@@ -606,6 +606,63 @@ are retried, so first-tick capability reporting cannot freeze Build off before a
 No real-client visual/replication test or dedicated-server job timing measurement has been run for
 this addition.
 
+### Prepared block writes (since 0.2.0-dev.32.18)
+For big edits a mod computes off the tick (a paste, a generated shape): prepare the cells on a worker, then let the game's
+writer touch only the blocks they fall in, each once. `Build.PatchesAvailable` / `build.patches` guard it.
+
+- `Build.Snapshot(box)` reads a box on the tick into an immutable `BuildSnapshot` that any thread may read (`Box`, `Grid`,
+  `Cells`, `At(cell)`, `CopyTo(span)`, `Expected(subBox)`). `Build.ReadInto(box, span)` reads into the caller's buffer and
+  allocates nothing (false when a tile is not loaded; it is asked for).
+- `new BuildPatchSet(Build.Grid)` collects cells on any thread (each `Add` takes the set's lock): `Add(cell, after,
+  expected?)` or `Add(box, after, expected, mask)`. It bins them into the engine's commit blocks (`VoxelGrid.BlockEdge`,
+  8 cells, from the native grid). A cell with an expected value is a compare-and-write: it is written only while the
+  world still holds that value when its block commits. A mismatched cell is left alone and counted in `CellsKept`
+  if it also differs from the requested value. Adding a cell again replaces it; a cell whose expected value equals its new value is dropped.
+  `Blocks`, `Cells`, `Bounds`, `Progress` and `DisplayName` read on any thread. The first apply seals the set.
+- `Build.ApplyPatches(set, maxBlocks, options)` (tick) applies the next blocks, at most `maxBlocks`, in **one native call**
+  (`write_blocks`): per block read, set, commit once when a cell changed, read back. Call it again until
+  `BuildPatchProgress.Done`. `maxBlocks` is the mod's pace; Kiln puts no ceiling on it. Each call is one edit: one
+  `BuildEditingEvent`/`BuildEditEvent` (kind `Write`) over the box of its blocks' cells and one history entry. Pass a
+  transaction's `Options` to join it, so the whole set undoes as one. Bases and zones are checked on every block's changed
+  cells before anything commits: a refusal (`Refusal`, `Reason`) writes nothing of the call and the set stays where it
+  was. The call stops at the first block that needs tiles (`Waiting`) and applies the blocks before it. A missing
+  first block detected before editing posts no events. The caller retries on a later tick. `Unloaded` bypasses
+  streaming for blocks without expected cells. `Transient` and `GameSave` follow `Write`'s save rules.
+  A writer fault throws `BuildException` after journaling the finished blocks and any changes that could be read
+  from the faulted block. Edit callbacks can prepare or apply other sets. Reapplying the active set throws.
+- `Build.StartPatchJob(set, options)` queues a `BuildJob` (same options rules as `StartJob`, so
+  `LoadTimeout = Timeout.InfiniteTimeSpan` waits for tiles without an end) that walks only the set's
+  blocks on the shared job budget or its own pace (`CellsPerTick`, `MillisecondsPerTick`), whole blocks a slice (one
+  block when the budget is below one). `BuildJob.Hold` keeps its edit open for later calls. One history entry on
+  success, rollback on cancel/refusal/fault. `Progress.TotalCells` is the set's cells. `NotUndoable` counts the blocks
+  the job records, not its bounds. A set goes to calls or to one job, not both.
+
+```csharp
+var grid = Build.Grid!;
+var snap = Build.Snapshot(box);                       // tick
+var set = await Task.Run(() =>                        // worker
+{
+    var s = new BuildPatchSet(grid);
+    s.Add(box, Compute(snap), snap.Expected(box));    // only cells nobody changed since the snapshot
+    return s;
+});
+var tx = Build.BeginTransaction(new BuildOptions { Label = "paste" });
+BuildPatchProgress p;
+do { p = Build.ApplyPatches(set, 64, tx.Options); await NextTick(); } while (!p.Done && !p.Refused);
+tx.Commit();                                          // one undo entry for the whole set
+```
+
+| Capability | Kind | Says |
+|---|---|---|
+| `build.patches` | managed (Kiln.Build), static, first use | kiln.build has `write_blocks` (table of 240 bytes, 0.2.0-dev.32.18); otherwise kiln.build's reason, or `ServiceOlder` for an older kiln.build. `Build.PatchesAvailable` also reads `build.read` and `build.write` when asked (they can be decided after the first service tick) |
+
+Host tests: `managed/tests/Kiln.Terrain.Tests/BuildPatchTests.cs` (a fake `write_blocks` in `FakeBuildTable.cs`: binning,
+worker fills, pacing, compare-and-write keeps, transactions, refusals, tile waits, writer faults, jobs, cancel and refusal
+rollback, the capability row, `ReadInto` allocating nothing, snapshots on a worker, and the journal's block-patch compose
+index against the old full scan). Native: `native/services/build/tests/block_writer_win_test.cpp` (`vox_write_blocks`),
+`regions_test.cpp`, `block_policy_test.cpp`. Not yet measured in the game: a 1M-cell paste by `ApplyPatches` against
+`StartJob` (milliseconds a tick, ticks to finish), and real-client replication of the blocks.
+
 ### Events
 | Event | When | Thread | Cancel | Fields |
 |---|---|---|---|---|
@@ -994,7 +1051,10 @@ flags, actor), `shape_box`, `shape` (`KilnBuildShape`: op, shape, centre, half, 
 the template's own, untouched; a value needs the row `build.prop_scale`; `reserved` must be 0; the older 104-byte
 record places at the template's own), `prop_remove`, `props_in_box`, `prop_info`, `bases`, `item_material`, `item_template`,
 `keep`, `release`, `terrain_budget_reserve`, `terrain_budget_charge`, `zone_query` (since 0.2.0-dev.32.17:
-`KilnBuildZoneQuery`, the game's placement-zone checks of a box, [above](#placement-checks-since-020-dev3217)), and from
+`KilnBuildZoneQuery`, the game's placement-zone checks of a box, [above](#placement-checks-since-020-dev3217)),
+`write_blocks` (since 0.2.0-dev.32.18, at offset 232: `KilnBuildBlockWrite`, whole commit blocks a caller prepared, in
+one call, each cell `LEAVE`, `WRITE` or `EXPECT`; results in `KilnBuildBlockResult` with `done`, `at`, `cells_kept`;
+[above](#prepared-block-writes-since-020-dev3218)), and from
 task threads `grid_for_session`
 ([below](#voxels-from-tasks-since-020-dev303)). Results in `KilnBuildResult` (`R_CHANGED`, `R_VERIFIED`, `R_KEPT`, `R_ZONE`, `R_BASE`,
 `R_NOT_LOADED`, `R_DRY_RUN`). Tick thread except `status`. Lab-only debug channel: create `kiln/data/kiln.build/debug`

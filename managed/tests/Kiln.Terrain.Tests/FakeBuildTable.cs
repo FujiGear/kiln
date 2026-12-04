@@ -28,7 +28,7 @@ internal static unsafe class FakeBuildTable
         public delegate* unmanaged[Cdecl]<WriteArgs*, ResultArgs*, int> WriteCells;
         // shape_box, shape, prop_place, prop_remove, props_in_box, prop_info, bases, item_material, item_template, keep,
         // release: never reached by these tests
-        public fixed ulong Rest[23]; // allocate the optional rows through zone_query (232 bytes), normally advertise the original 136-byte prefix
+        public fixed ulong Rest[24]; // allocate the optional rows through write_blocks (240 bytes), normally advertise the original 136-byte prefix
     }
 
     // KilnBuildWrite (72 bytes)
@@ -140,6 +140,146 @@ internal static unsafe class FakeBuildTable
         Use(); _table->Size = enabled ? 232u : 136u;
         *((nint*)((byte*)_table + 224)) = (nint)(delegate* unmanaged[Cdecl]<byte*, int>)&ZoneQueryFn;
     }
+    /// <summary>Advertises the table through write_blocks (since 0.2.0-dev.32.18, 240 bytes; the block and zone rows with it)
+    /// or back the original prefix. The patch knobs go back to their defaults.</summary>
+    public static void PatchRows(bool enabled)
+    {
+        BlockRows(enabled); ZoneRows(enabled);
+        lock (Lock)
+        {
+            PatchNotLoadedAt = -1; PatchRefusal = 0; PatchRefusalZone = 0; PatchFaultAt = -1;
+            PatchCalls = 0; PatchBlocks = 0; LastPatchOwner = 0; LastPatchFlags = 0; LastPatchCount = 0;
+        }
+        _table->Size = enabled ? 240u : 136u;
+        *((nint*)((byte*)_table + 232)) = (nint)(delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int>)&WriteBlocksFn;
+    }
+    public static void ClearPatchSlot() => *((nint*)((byte*)_table + 232)) = 0;
+
+    /// <summary>write_blocks: the block (index in the call) whose tiles are not loaded, -1 none (also not loaded while
+    /// <see cref="Loaded"/> is false).</summary>
+    public static int PatchNotLoadedAt = -1;
+    /// <summary>write_blocks refuses the call at its first changed block with these KILN_BUILD_R_* bits (ZONE 1&lt;&lt;2, BASE
+    /// 1&lt;&lt;3) and this zone or altar; 0: no refusal.</summary>
+    public static uint PatchRefusal, PatchRefusalZone;
+    /// <summary>write_blocks: the writer faults at the n-th changed block of a call (0 = the first), after setting that
+    /// block's first changed cell; -1 none.</summary>
+    public static int PatchFaultAt = -1;
+    /// <summary>write_blocks calls, the blocks they were given, and the last call's owner, flags and block count.</summary>
+    public static int PatchCalls;
+    public static long PatchBlocks;
+    public static ulong LastPatchOwner;
+    public static uint LastPatchFlags, LastPatchCount;
+
+    // write_blocks (kiln_build.h "Prepared block writes"): per block in order, read, set (EXPECT cells only while the world
+    // holds the expected value), commit when a cell changed, read back; zone/base refusals before any commit. Bases and
+    // zones themselves are not modelled: PatchRefusal stands in for them.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int WriteBlocksFn(ulong owner, byte* w, byte* r)
+    {
+        const int InvalidArgument = 1, Revoked = 6, Internal = 7;
+        const uint RChangedBit = 1u << 0, RVerifiedBit = 1u << 1, RNotLoaded = 1u << 4, RKept = 1u << 6;
+        const uint FDryRun = 1u << 4, FTransient = 1u << 5, FGameSave = 1u << 6, FUnloaded = 1u << 3;
+        lock (Lock)
+        {
+            if (*(uint*)w < 88 || *(uint*)r < 48) return InvalidArgument;
+            new Span<byte>(r + 4, 44).Clear();
+            *(uint*)(r + 36) = uint.MaxValue;  // at
+            uint flags = *(uint*)(w + 4), edge = *(uint*)(w + 8), count = *(uint*)(w + 12);
+            var origins = *(int**)(w + 16);
+            var cells = *(ushort**)(w + 24);
+            var modes = *(byte**)(w + 32);
+            var expected = *(ushort**)(w + 40);
+            var before = *(ushort**)(w + 48);
+            var after = *(ushort**)(w + 56);
+            PatchCalls++; PatchBlocks += count; LastPatchOwner = owner; LastPatchFlags = flags; LastPatchCount = count;
+            if (edge != Block || *(uint*)(w + 68) != 0 || (flags & FDryRun) != 0 || (flags & FTransient) != 0 && (flags & (FUnloaded | FGameSave)) != 0)
+                return InvalidArgument;
+            if (count == 0) { *(uint*)(r + 36) = 0; return Ok; }
+            if (origins == null || cells == null) return InvalidArgument;
+            const int per = Block * Block * Block;
+            var seen = new HashSet<(int, int, int)>();
+            for (var i = 0; i < count; i++)
+            {
+                int ox = origins[3 * i], oy = origins[3 * i + 1], oz = origins[3 * i + 2];
+                if (ox % Block != 0 || oy % Block != 0 || oz % Block != 0 || !seen.Add((ox, oy, oz))) return InvalidArgument;
+            }
+            var expects = modes == null && expected != null;
+            if (modes != null)
+                for (var k = 0L; k < (long)count * per; k++)
+                {
+                    if (modes[k] > 2) return InvalidArgument;
+                    expects |= modes[k] == 2;
+                }
+            if (expects && expected == null) return InvalidArgument;
+            var unloaded = (flags & FUnloaded) != 0;
+            var old = new ushort[count * per];
+            var cur = new ushort[count * per];
+            var changed = new int[count];
+            var kept = new int[count];
+            var ready = (int)count;
+            for (var i = 0; i < count; i++)
+            {
+                var compare = expects && (modes == null || new ReadOnlySpan<byte>(modes + i * per, per).Contains((byte)2));
+                if ((!unloaded || compare) && (!_loaded || i == PatchNotLoadedAt))
+                {
+                    ready = i; *(uint*)(r + 4) |= RNotLoaded; break;
+                }
+                int ox = origins[3 * i], oy = origins[3 * i + 1], oz = origins[3 * i + 2];
+                for (var k = 0; k < per; k++)
+                {
+                    var at = i * per + k;
+                    old[at] = cur[at] = At(ox + k % Block, oy + k / Block % Block, oz + k / (Block * Block));
+                    if (before != null) before[at] = old[at];
+                    var mode = modes != null ? modes[at] : expected != null ? (byte)2 : (byte)1;
+                    if (mode == 0) continue;
+                    if (mode == 2 && old[at] != expected[at]) { if (old[at] != cells[at]) kept[i]++; continue; }
+                    if (old[at] == cells[at]) continue;
+                    cur[at] = cells[at];
+                    changed[i]++;
+                }
+            }
+            var dirty = Enumerable.Range(0, ready).Where(i => changed[i] > 0).ToList();
+            if (PatchRefusal != 0 && dirty.Count > 0)
+            {
+                *(uint*)(r + 4) = PatchRefusal; *(uint*)(r + 32) = PatchRefusalZone; *(uint*)(r + 36) = (uint)dirty[0];
+                return Revoked;
+            }
+            var faulted = -1;
+            uint written = 0;
+            for (var j = 0; j < dirty.Count; j++)
+            {
+                var i = dirty[j];
+                int ox = origins[3 * i], oy = origins[3 * i + 1], oz = origins[3 * i + 2];
+                for (var k = 0; k < per; k++)
+                {
+                    var at = i * per + k;
+                    if (cur[at] == old[at]) continue;
+                    Cells[(ox + k % Block, oy + k / Block % Block, oz + k / (Block * Block))] = cur[at];
+                    if (j == PatchFaultAt) break;  // the fault: this block's first changed cell went in, the rest did not
+                }
+                if (j == PatchFaultAt) { faulted = i; break; }
+                written++;
+                _blockCommits++;
+            }
+            var done = faulted >= 0 ? faulted : ready;
+            if (written > 0) { *(uint*)(r + 4) |= RChangedBit; if ((flags & (FTransient | FGameSave)) == 0) *(uint*)(r + 4) |= RKept; _commits++; }
+            for (var i = 0; i < done; i++)
+                for (var k = 0; k < per; k++)
+                {
+                    var at = i * per + k;
+                    if (after != null) after[at] = At(origins[3 * i] + k % Block, origins[3 * i + 1] + k / Block % Block, origins[3 * i + 2] + k / (Block * Block));
+                }
+            *(uint*)(r + 4) |= RVerifiedBit;
+            *(uint*)(r + 8) = (uint)done;
+            *(uint*)(r + 12) = written;
+            ulong c = 0, kk = 0;
+            for (var i = 0; i < done; i++) { c += (ulong)changed[i]; kk += (ulong)kept[i]; }
+            *(ulong*)(r + 16) = c; *(ulong*)(r + 24) = kk;
+            *(uint*)(r + 36) = faulted >= 0 ? (uint)faulted : (uint)done;
+            return faulted >= 0 ? Internal : Ok;
+        }
+    }
+
     /// <summary>What zone_query answers (KILN_BUILD_ZONE_* bits) and returns.</summary>
     public static uint ZoneAnswer;
     public static int ZoneCode;
@@ -188,6 +328,7 @@ internal static unsafe class FakeBuildTable
         {
             Cells.Clear(); Props.Clear(); TemplateScales.Clear(); WaterBases = []; BaseReadsAvailable = true;
             FailAfterFirstCell = FailWrites = HidePropInfo = false;
+            PatchNotLoadedAt = -1; PatchRefusal = 0; PatchRefusalZone = 0; PatchFaultAt = -1;
             _loaded = true;
             _commits = 0;
             _blockCommits = 0; _writeBoxes.Clear();

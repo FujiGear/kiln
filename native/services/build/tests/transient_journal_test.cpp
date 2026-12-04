@@ -22,6 +22,7 @@ void check(bool ok, const char* name) {
 struct MemStore final : Store {
     std::map<std::string, std::string> files;
     bool fail_write = false, fail_replace = false, fail_append = false, tear_append = false;
+    int appends = 0;
     bool read(const std::string& n, std::string* out) override {
         auto it = files.find(n);
         if (it == files.end()) return false;
@@ -42,6 +43,7 @@ struct MemStore final : Store {
         return true;
     }
     bool append(const std::string& n, const std::string& b) override {
+        ++appends;
         auto it = files.find(n);
         if (it == files.end() || fail_append) return false;
         if (tear_append) {
@@ -325,10 +327,36 @@ void test_faulted_kept_commit_restores_records() {
     for (uint32_t i = 0; i < 16 * 64; ++i) both.addressed[i] = 1;
     std::vector<std::pair<Key, Entry>> undo;
     check(kept(j, both, &undo) && undo.size() == 2 && j.entries().empty(), "a kept write over both takes them out (on disk first)");
-    j.undo_kept(undo, {Key{8, 0, 0}});  // its commit faulted after block 0: block 8 still holds its transient cells
+    j.undo_write(undo, {Key{8, 0, 0}});  // its commit faulted after block 0: block 8 still holds its transient cells
     uint32_t cells = 0;
     check(!journaled(s, {0, 0, 0}) && journaled(s, {8, 0, 0}, &cells) && cells == 6,
           "the uncommitted block's records come back on disk; the committed block's stay out");
+}
+
+void test_prepared_transient_batch_stages_once_and_restores_unwritten_blocks() {
+    MemStore s;
+    Journal j(s, logger());
+    j.bind(W);
+    const Key first{0, 0, 0}, previous{8, 0, 0}, fresh{16, 0, 0};
+    check(transient(j, Write(8, 0, 0, 1, 20)), "the second block already has a transient record");
+    const std::vector<Key> blocks{first, previous, fresh};
+    std::vector<Cell> old(3 * kCells, 1), cur(3 * kCells, 30);
+    old[kCells] = 20;
+    std::vector<uint8_t> addressed(3 * kCells, 0);
+    addressed[0] = addressed[kCells] = addressed[2 * kCells] = 1;
+    std::vector<std::pair<Key, Entry>> undo;
+    std::string why;
+    const int before = s.appends;
+    check(j.note_transient(nullptr, nullptr, old.data(), cur.data(), addressed.data(), &why, &blocks, &undo) &&
+              s.appends == before + 1 && j.entries().size() == 3,
+          "a prepared batch is recorded in one append before any commit");
+    j.undo_write(undo, {previous, fresh});
+    Journal reload(s, logger());
+    reload.bind(W);
+    check(reload.entries().count(first) && reload.entries().count(previous) &&
+              reload.entries().at(first).after[0] == 30 && reload.entries().at(previous).after[0] == 20 &&
+              !reload.entries().count(fresh),
+          "unwritten blocks recover their original records, including the absence of a record");
 }
 
 void test_bad_snapshot_aside() {
@@ -384,6 +412,7 @@ int main() {
     test_kept_write_of_the_transient_value_survives_a_crash();
     test_ordinary_kept_writes_pay_nothing();
     test_faulted_kept_commit_restores_records();
+    test_prepared_transient_batch_stages_once_and_restores_unwritten_blocks();
     test_bad_snapshot_aside();
     test_a_world_without_identity_unbinds();
     std::printf("transient journal: %d passed, %d failed\n", g_pass, g_fail);

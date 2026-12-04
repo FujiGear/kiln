@@ -71,7 +71,7 @@ public sealed record BuildJobResult(bool Succeeded, bool Canceled, bool Rollback
 
 /// <summary>A sliced cell edit. Read Progress and await Completed; Cancel rolls back the written part, with later changes
 /// winning. Only the server tick drives work; no background thread touches the world. Since 0.2.0-dev.32.16.</summary>
-public sealed class BuildJob
+public sealed partial class BuildJob
 {
     private readonly CellBox _box;
     private Func<CellPos, Voxel, Voxel>? _edit;
@@ -258,6 +258,7 @@ public sealed class BuildJob
     }
     private int WriteSlice(int budget, bool split)
     {
+        if (_patches is not null) return PatchSlice(budget, split);  // a patch job walks only its set's blocks (PatchJobs.cs)
         _slabs ??= new(_box, Build.BlockEdge);
         if (_slabs.Finished) { Finish(true, true); return 0; }
         if (!_slabs.TryNext(budget, split, out var box)) return 0;  // the rest of this tick's budget holds no whole block
@@ -308,7 +309,7 @@ public sealed class BuildJob
         _loadingSince ??= now;
         return now - _loadingSince.Value >= _transaction.Options.LoadTimeout;
     }
-    private void Set(BuildJobState state, string reason) => Progress = new(_box.Count, _offset, _changed, state, reason)
+    private void Set(BuildJobState state, string reason) => Progress = new(Total, _offset, _changed, state, reason)
         { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable };
     private void BeginRollback(string reason)
     {
