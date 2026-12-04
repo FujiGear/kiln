@@ -40,10 +40,29 @@ internal static unsafe class RulesCaps
             foreach (var id in ToolTuningOff(hooks))
                 ServiceCaps.LowerOff(id, CapabilityReason.Faulted,
                     "kiln.rules did not install the hook: this build's impact layout or kiln.types' names did not read as expected (the status detail says which)");
-        ServiceCaps.Report("rules.view_ranges", ViewRangesAvailable(hooks) ? CapabilityState.Available : CapabilityState.Unavailable,
-            ViewRangesAvailable(hooks) ? CapabilityReason.None : RulesNative.T == null ? CapabilityReason.ServiceOlder : CapabilityReason.SymbolMissing,
-            ViewRangesDetail(hooks));
+        var (viewState, viewReason, viewDetail) = ViewRangesRow(hooks, RulesNative.T != null, OnDedicatedServer());
+        ServiceCaps.Report("rules.view_ranges", viewState, viewReason, viewDetail);
         ReportProtectedTeleport(hooks);
+    }
+
+    /// <summary>The row rules.view_ranges. The view-range hooks are the local viewer's HUD, so a dedicated server never has
+    /// them (view_ranges.cpp installs nothing there): wrong-side, not a symbol this game build lacks (since
+    /// 0.2.0-dev.32.18). A server's rules still reach its players' Kiln clients.</summary>
+    internal static (CapabilityState State, CapabilityReason Reason, string Detail) ViewRangesRow(uint hooks, bool table, bool dedicatedServer)
+    {
+        if (dedicatedServer)
+            return (CapabilityState.Unavailable, CapabilityReason.WrongSide,
+                "player view distances are a game client's display hooks; a dedicated server sends the rules to its players' Kiln clients");
+        if (ViewRangesAvailable(hooks)) return (CapabilityState.Available, CapabilityReason.None, ViewRangesDetail(hooks));
+        return (CapabilityState.Unavailable, table ? CapabilityReason.SymbolMissing : CapabilityReason.ServiceOlder, ViewRangesDetail(hooks));
+    }
+
+    // Only a kiln.client that says so makes this a dedicated server: without kiln.client the side is not known, and the
+    // row keeps what the hooks say.
+    private static bool OnDedicatedServer()
+    {
+        try { return Client.Available && Client.IsDedicatedServer; }
+        catch (Exception e) when (e is FileNotFoundException or TypeLoadException or InvalidOperationException) { return false; }
     }
 
     // ProtectedTeleport (since 0.2.0-dev.32.17): kiln.rules' landing read and its NoGlider and FallSpeed hooks, Kiln.Combat's

@@ -27,6 +27,8 @@ internal sealed class InstanceGame : IInstanceWorld
     public IReadOnlyList<InstanceItem> ReadHolder(EntityId holder, out bool initialized) =>
         ItemInstances.ReadHolder(holder, out initialized).Where(i => i.Location.IsPlaced && i.Location.Holder == holder).Select(i => Map(i)).ToList();
 
+    public bool HasInventory(EntityId holder) => ItemInstances.HasInventory(holder);
+
     public IDisposable Follow(ItemInstanceRef item) => ItemInstances.Follow(item);
 
     public event Action<ItemInstanceRef, InstancePlace, InstancePlace>? Moved

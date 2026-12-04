@@ -188,6 +188,24 @@ void protect_world_reset();
 KilnResult protect_register(KilnOwner owner);
 KilnResult hammer_register(KilnOwner owner);  // hammer.cpp: kiln.gameplay.hammer (since 0.2.0-dev.32.16)
 
+// ---- held client actions (protect.cpp; kiln_gameplay_protect.h "Held client actions", since 0.2.0-dev.32.18) ----
+// held_input / held_decide's indices: the client actions judged from Kiln.Players' held copy.
+enum HeldInput : uint32_t { kHeldTransfer, kHeldSort, kHeldDeposit, kHeldUpgrade, kHeldAltar, kHeldItem, kHeldCount };
+struct ByteRange {
+    int64_t from, to;  // PlayerInput offsets, [from, to)
+};
+// The Pre scan of player e found version `version` of `input` pending: true when held_decide judged it already (*cancel
+// = that verdict: the scan marks a refusal consumed and posts nothing). judge_record keeps a verdict (held: held_decide's).
+bool scan_skip_held(KilnEntity e, uint32_t input, uint32_t version, bool* cancel);
+void judge_record(KilnEntity e, uint32_t input, uint32_t version, bool cancel, bool held);
+// discards (intercept.cpp): the layout resolved (sigdb gameplay.discard); and a DISCARD subscriber listens
+bool discard_on();
+bool discard_wanted();
+ByteRange discard_reads(bool transfer);  // the PlayerInput bytes a transfer's (or an item action's) discard reads
+// A held transfer (transfer true) or item action, at its PlayerInput offsets: its DISCARD event when it is a Destroy
+// (Trash). True: canceled. Nothing is written to the game.
+bool discard_held(KilnEntity player, bool transfer, const uint8_t* pi);
+
 // ---- pending events (intercept.cpp) ----
 void intercept_pre();     // walk the pending buffers
 void teleport_pre();

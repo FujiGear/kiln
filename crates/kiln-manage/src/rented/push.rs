@@ -9,10 +9,15 @@
 //!
 //! A launcher that stopped in the middle (closed, crashed, power) finds the journal at the next connection
 //! ([`recover`]): a swap that did not finish is put back, a cleanup is finished.
+//!
+//! A host that refuses a temporary name (STOR of the `.kiln-up-` copy, or the RNTO into place; 32.18, G-Portal) gets
+//! that unit uploaded under its own name in the swap instead ([`Step::Stored`]: put back by moving it to a `.kiln-rm-`
+//! name and deleting that), and the server's [`Quirks`] remember it: its later changes upload every unit that way.
 
 use super::mirror::Layout;
 use super::path::RPath;
 use super::plan::{Change, Plan};
+use super::quirks::Quirks;
 use super::transport::{Kind, Session};
 use crate::task::Progress;
 use crate::{Error, ErrorCode, Result};
@@ -36,6 +41,9 @@ pub enum Step {
     Touched { path: String },
     /// `.disabled` deleted.
     Deleted { path: String },
+    /// A file or folder uploaded under its own name (the host refused the temporary one); `park` is the `.kiln-rm-`
+    /// name it is moved to, and deleted under, when the change is put back.
+    Stored { path: String, park: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,7 +84,7 @@ pub(crate) fn token() -> Result<String> {
 }
 
 /// `<parent>/.kiln-<tag>-<r>-<name>`
-fn beside(p: &RPath, tag: &str, r: &str) -> Result<RPath> {
+pub(crate) fn beside(p: &RPath, tag: &str, r: &str) -> Result<RPath> {
     let parent = p.parent().ok_or_else(|| Error::invalid("no parent"))?;
     let name: String = p.name().chars().take(120).collect();
     parent.join(&format!(".kiln-{tag}-{r}-{name}"))
@@ -90,7 +98,7 @@ pub fn upload_tree(s: &mut Session, from: &Path, to: &RPath, progress: &mut dyn 
     }
     if md.is_file() {
         progress.report(None, &format!("uploading {to}"));
-        s.upload(from, to)?;
+        s.upload(from, to).map_err(|e| with_remote(e, to.as_str()))?;
         return Ok(1);
     }
     s.mkdir_all(to)?;
@@ -128,7 +136,117 @@ fn undo(s: &mut Session, step: &Step) -> Result<()> {
             let p = RPath::new(path)?;
             if s.stat(&p)?.is_none() { s.touch(&p) } else { Ok(()) }
         }
+        Step::Stored { path, park } => {
+            let (p, k) = (RPath::new(path)?, RPath::new(park)?);
+            if s.stat(&p)?.is_some() {
+                match s.rename(&p, &k) {
+                    Ok(()) => {}
+                    // a host that refuses the parked name too: the new copy stays (no receipt names it; the next plan
+                    // sees it as the server's file) rather than lock the server out of every later change
+                    Err(e) if e.code == ErrorCode::Permission => return Ok(()),
+                    Err(e) => return Err(e),
+                }
+            }
+            if s.stat(&k)?.is_some() { s.remove_tree(&k) } else { Ok(()) }
+        }
     }
+}
+
+/// Where a unit uploaded under its own name is parked when the change is put back: beside it, or for the game folder's
+/// own file (`dinput8.dll`: the launcher may neither write nor delete a `.kiln-rm-` name beside it) in `kiln/`.
+fn park_of(p: &RPath, r: &str) -> Result<RPath> {
+    if p.depth() >= 2 {
+        return beside(p, "rm", r);
+    }
+    let name: String = p.name().chars().take(120).collect();
+    RPath::new("kiln")?.child(&format!(".kiln-rm-{r}-{name}"))
+}
+
+/// Uploads `from` (a file or folder) to `p` under its own name, journaled first so a failure later puts it back.
+pub(crate) fn store_direct(s: &mut Session, layout: &Layout, j: &mut Journal, from: &Path, p: &RPath, r: &str, progress: &mut dyn Progress) -> Result<u32> {
+    if s.stat(p)?.is_some() {
+        return Err(Error::new(ErrorCode::Conflict, format!("{p} appeared on the server meanwhile")));
+    }
+    j.done.push(Step::Stored { path: p.as_str().into(), park: park_of(p, r)?.as_str().into() });
+    save(layout, j)?;
+    upload_tree(s, from, p, progress)
+}
+
+/// `detail` with `key` set (an object keeps its other fields: the page reads `needSecret`, `trust`, ...).
+fn detail_with(detail: Option<serde_json::Value>, key: &str, v: serde_json::Value) -> serde_json::Value {
+    match detail {
+        Some(serde_json::Value::Object(mut m)) => {
+            m.insert(key.into(), v);
+            serde_json::Value::Object(m)
+        }
+        Some(other) => serde_json::json!({ key: v, "detail": other }),
+        None => serde_json::json!({ key: v }),
+    }
+}
+
+/// `e` with the remote path whose upload failed (`remote`, read by [`named`]); the rest of its detail stays.
+pub(crate) fn with_remote(mut e: Error, remote: &str) -> Error {
+    e.detail = Some(detail_with(e.detail.take(), "remote", remote.into()));
+    e
+}
+
+/// Whether the host refused a write under a temporary name (the unit then goes up under its own name).
+pub(crate) fn refused(e: &Error) -> bool {
+    e.code == ErrorCode::Permission
+}
+
+/// A failed upload of `what` (a game-folder path) in plain words: which file, which FTP/SFTP step, and what the player
+/// can do (`by_hand`: "upload the server pack by hand", ...).
+pub(crate) fn named(what: &str, e: Error, by_hand: &str) -> Error {
+    let file = e.detail.as_ref().and_then(|d| d.get("remote")).and_then(|v| v.as_str()).map(unstaged).unwrap_or_else(|| what.to_string());
+    let msg = match e.code {
+        ErrorCode::Permission => format!("The server refused {file} ({}). {by_hand}, or ask your host why it refuses this file.", e.message),
+        ErrorCode::Network | ErrorCode::Timeout | ErrorCode::Busy => format!(
+            "The server stopped answering while {file} went up ({}), after several tries with pauses. Some hosts limit how many \
+             files go up a minute: try again in a few minutes, or {}.", e.message, lower_first(by_hand)),
+        // a login the reconnect needs, a key to trust, ...: the page acts on the detail, which stays
+        _ => {
+            let message = format!("{file}: {}", e.message);
+            return Error { message, ..e };
+        }
+    };
+    let detail = detail_with(e.detail, "file", file.into());
+    Error::new(e.code, msg).with_detail(detail)
+}
+
+/// A failure while uploading under temporary names: nothing the server reads had changed (said when the staged copies
+/// are gone again too).
+pub(crate) fn staging_failed(e: Error, back: bool) -> Error {
+    if !back {
+        return e;
+    }
+    let msg = format!("{} Nothing on the server changed.", e.message);
+    Error { message: msg, ..e }
+}
+
+/// The error's detail with `putBack` (whether every step was put back) added.
+pub(crate) fn put_back_detail(detail: Option<serde_json::Value>, back: bool) -> serde_json::Value {
+    detail_with(detail, "putBack", back.into())
+}
+
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// A remote path without the launcher's staging folders: `kiln/.kiln-up-ab12/kiln/x.dll` -> `kiln/x.dll`,
+/// `kiln/mods/.kiln-up-ab12-night-owl/a.dll` -> `kiln/mods/night-owl/a.dll`.
+fn unstaged(p: &str) -> String {
+    let segs: Vec<&str> = p.split('/').collect();
+    if let Some(i) = segs.iter().position(|s| s.starts_with(".kiln-up-")) {
+        let rest = &segs[i][".kiln-up-".len()..];
+        // `<r>` alone: a staging folder holding game-folder paths; `<r>-<name>`: a unit staged beside its place
+        return match rest.split_once('-') {
+            None => segs[i + 1..].join("/"),
+            Some((_, name)) => segs[..i].iter().copied().chain([name]).chain(segs[i + 1..].iter().copied()).collect::<Vec<_>>().join("/"),
+        };
+    }
+    p.to_string()
 }
 
 /// Puts the swap back (every done step, in reverse), then deletes what was staged. Ok(false) when a step could not be
@@ -220,6 +338,31 @@ pub struct Pushed {
 
 /// Writes `plan` from `work` (the mirror after the change). The host must still have what the plan was made from.
 pub fn push(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, progress: &mut dyn Progress) -> Result<Pushed> {
+    let before = Quirks::load(layout);
+    let mut q = before.clone();
+    q.apply(s);
+    let r = push_with(s, layout, plan, work, &mut q, progress);
+    q.keep(layout, s, &before);
+    r
+}
+
+const MOD_BY_HAND: &str = "Upload the mod's folder by hand in your host's file manager";
+
+/// Where a unit's upload comes from: its folder in `work`, or for the engine receipt a copy that names no path of this
+/// PC (kept in `tmp` until the push ends).
+fn source(p: &RPath, work: &Path, layout: &Layout, tmp: &mut Option<std::path::PathBuf>) -> Result<std::path::PathBuf> {
+    if p.as_str() != super::mirror::ENGINE_RECEIPT {
+        return Ok(p.on(work));
+    }
+    let src = p.on(work);
+    let neutral = super::mirror::receipt_to_host(&std::fs::read(&src).map_err(crate::util::io_at(&src, "reading"))?, work)?;
+    let t = layout.root.join("engine-receipt.up.json");
+    crate::util::write_atomic(&t, &neutral)?;
+    *tmp = Some(t.clone());
+    Ok(t)
+}
+
+fn push_with(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, q: &mut Quirks, progress: &mut dyn Progress) -> Result<Pushed> {
     recover(s, layout, progress)?;
     let now = super::mirror::fingerprint(s, &plan.places())?;
     if now != plan.base {
@@ -228,30 +371,50 @@ pub fn push(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, progress
     let r = token()?;
     let mut j = Journal { format: 1, plan: plan.id.clone(), phase: Phase::Stage, staged: Vec::new(), done: Vec::new(), parked: Vec::new(), proxy: false };
     save(layout, &j)?;
+    let mut tmp: Option<std::path::PathBuf> = None;
+    let out = push_steps(s, layout, plan, work, q, &r, &mut j, &mut tmp, progress);
+    if let Some(t) = tmp {
+        let _ = std::fs::remove_file(t);
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_steps(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, q: &mut Quirks, r: &str, j: &mut Journal, tmp: &mut Option<std::path::PathBuf>,
+              progress: &mut dyn Progress) -> Result<Pushed> {
     let mut uploaded = 0;
+    // units that go up under their own names in the swap (the host refused a temporary name)
+    let mut direct: std::collections::BTreeSet<String> = Default::default();
     // 1. stage
     let staged = (|| -> Result<Vec<(RPath, RPath)>> {
         let mut out = Vec::new();
         for c in &plan.changes {
             if let Change::Add { path, .. } | Change::Replace { path, .. } = c {
                 let p = RPath::new(path)?;
-                let up = beside(&p, "up", &r)?;
-                j.staged.push(up.as_str().to_string());
-                save(layout, &j)?;
                 s.mkdir_all(&p.parent().unwrap_or_default())?;
-                if p.as_str() == super::mirror::ENGINE_RECEIPT {
-                    // the host gets no path of this PC
-                    let src = p.on(work);
-                    let neutral = super::mirror::receipt_to_host(&std::fs::read(&src).map_err(crate::util::io_at(&src, "reading"))?, work)?;
-                    let tmp = layout.root.join("engine-receipt.up.json");
-                    crate::util::write_atomic(&tmp, &neutral)?;
-                    let r = upload_tree(s, &tmp, &up, progress);
-                    let _ = std::fs::remove_file(&tmp);
-                    uploaded += r?;
-                } else {
-                    uploaded += upload_tree(s, &p.on(work), &up, progress)?;
+                if q.direct_upload {
+                    direct.insert(path.clone());
+                    continue;
                 }
-                out.push((p, up));
+                let up = beside(&p, "up", r)?;
+                j.staged.push(up.as_str().to_string());
+                save(layout, j)?;
+                let src = source(&p, work, layout, tmp)?;
+                match upload_tree(s, &src, &up, progress) {
+                    Ok(n) => {
+                        uploaded += n;
+                        out.push((p, up));
+                    }
+                    Err(e) if refused(&e) => {
+                        progress.report(None, &format!("the server refused the temporary name of {path} ({}): it goes up under its own name", e.message));
+                        q.refused_temp(path);
+                        // whatever of it went up is deleted with the cleanup
+                        j.parked.push(up.as_str().into());
+                        save(layout, j)?;
+                        direct.insert(path.clone());
+                    }
+                    Err(e) => return Err(named(path, e, MOD_BY_HAND)),
+                }
             }
         }
         Ok(out)
@@ -259,69 +422,81 @@ pub fn push(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, progress
     let staged = match staged {
         Ok(v) => v,
         Err(e) => {
-            roll_back(s, layout, &mut j, progress)?;
-            return Err(e);
+            let back = roll_back(s, layout, j, progress)?;
+            return Err(staging_failed(e, back));
         }
     };
     // 2. swap
     j.phase = Phase::Swap;
-    save(layout, &j)?;
+    save(layout, j)?;
     let swapped = (|| -> Result<()> {
-        let renamed = |s: &mut Session, j: &mut Journal, from: &RPath, to: &RPath| journaled_rename(s, layout, j, from, to);
         for c in &plan.changes {
             progress.report(None, &format!("{c:?}"));
             match c {
                 Change::Remove { path, .. } => {
                     let p = RPath::new(path)?;
-                    let rm = beside(&p, "rm", &r)?;
-                    renamed(s, &mut j, &p, &rm)?;
+                    let rm = beside(&p, "rm", r)?;
+                    journaled_rename(s, layout, j, &p, &rm)?;
                     j.parked.push(rm.as_str().into());
                 }
                 Change::Move { from, to } => {
                     let (f, t) = (RPath::new(from)?, RPath::new(to)?);
                     s.mkdir_all(&t.parent().unwrap_or_default())?;
-                    renamed(s, &mut j, &f, &t)?;
+                    journaled_rename(s, layout, j, &f, &t)?;
                 }
                 Change::SwitchOff { path } => {
                     let flag = RPath::new(path)?.join(".disabled")?;
                     j.done.push(Step::Touched { path: flag.as_str().into() });
-                    save(layout, &j)?;
+                    save(layout, j)?;
                     s.touch(&flag)?;
                 }
                 Change::SwitchOn { path } => {
                     let flag = RPath::new(path)?.join(".disabled")?;
                     j.done.push(Step::Deleted { path: flag.as_str().into() });
-                    save(layout, &j)?;
+                    save(layout, j)?;
                     s.remove_file(&flag)?;
                 }
-                Change::Replace { path, .. } => {
+                Change::Replace { path, .. } | Change::Add { path, .. } => {
                     let p = RPath::new(path)?;
-                    let up = &staged.iter().find(|(x, _)| *x == p).expect("staged").1;
-                    let old = beside(&p, "old", &r)?;
-                    renamed(s, &mut j, &p, &old)?;
-                    j.parked.push(old.as_str().into());
-                    renamed(s, &mut j, up, &p)?;
-                }
-                Change::Add { path, .. } => {
-                    let p = RPath::new(path)?;
-                    let up = &staged.iter().find(|(x, _)| *x == p).expect("staged").1;
-                    if s.stat(&p)?.is_some() {
+                    if matches!(c, Change::Replace { .. }) {
+                        let old = beside(&p, "old", r)?;
+                        journaled_rename(s, layout, j, &p, &old)?;
+                        j.parked.push(old.as_str().into());
+                    } else if s.stat(&p)?.is_some() {
                         return Err(Error::new(ErrorCode::Conflict, format!("{p} appeared on the server meanwhile")));
                     }
-                    renamed(s, &mut j, up, &p)?;
+                    let put = if direct.contains(path) {
+                        true
+                    } else {
+                        let up = &staged.iter().find(|(x, _)| *x == p).expect("staged").1;
+                        match journaled_rename(s, layout, j, up, &p) {
+                            Ok(()) => false,
+                            Err(e) if refused(&e) => {
+                                progress.report(None, &format!("the server refused to move {path} into place ({}): it goes up under its own name", e.message));
+                                q.refused_temp(path);
+                                j.parked.push(up.as_str().into());
+                                true
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    };
+                    if put {
+                        let src = source(&p, work, layout, tmp)?;
+                        uploaded += store_direct(s, layout, j, &src, &p, r, progress).map_err(|e| named(path, e, MOD_BY_HAND))?;
+                    }
                 }
             }
-            save(layout, &j)?;
+            save(layout, j)?;
         }
         Ok(())
     })();
     if let Err(e) = swapped {
-        let back = roll_back(s, layout, &mut j, progress)?;
+        let back = roll_back(s, layout, j, progress)?;
         let how = if back { "Nothing on the server changed: every step was put back." } else { "Some steps could not be put back yet; the next connection tries again." };
-        return Err(Error::new(e.code, format!("{} {how}", e.message)).with_detail(serde_json::json!({ "putBack": back })));
+        return Err(Error::new(e.code, format!("{} {how}", e.message)).with_detail(put_back_detail(e.detail, back)));
     }
     // 3. clean up
-    let leftovers = clean(s, layout, &mut j, progress)?;
+    let leftovers = clean(s, layout, j, progress)?;
     Ok(Pushed { uploaded, leftovers })
 }
 

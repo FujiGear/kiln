@@ -868,6 +868,49 @@ fn other_mods_logs_in_the_game_folder_are_optional_bounded_and_redacted() {
     assert!(!r.files.iter().any(|(n, _)| n.ends_with("BuildingTools.ini")), "a mod's settings stay out");
 }
 
+/// ewabsgm's ATE wheel reports (2026-12-04): Advanced Terrain Edit's Q + wheel reads the wheel with its own Windows mouse
+/// hook, which Kiln never sees; whether that hook was on and saw the game in front is only in ATE's own log, in a folder of
+/// its own next to the game (AdvancedTerrainEdit/AdvancedTerrainEdit.log, and its crash log). Both are in the zip now when
+/// present: optional, a bounded tail, redacted, a player's file to leave out, never through a linked folder; its
+/// settings and blueprints stay out.
+#[test]
+fn advanced_terrain_edits_own_logs_are_in_the_report() {
+    let f = Fx::healthy("ate-logs");
+    let absent = build(&f.input());
+    assert!(!absent.files.iter().any(|(n, _)| n.contains("AdvancedTerrainEdit")), "nothing without the folder");
+    assert!(absent.errors.is_empty(), "{:?}", absent.errors);
+
+    let old = "[1] old line\n";
+    f.w("AdvancedTerrainEdit/AdvancedTerrainEdit.log", old.repeat(SMALL_LOG_MAX as usize / old.len() + 1)
+        + "Selection: mouse hook on\nBlueprint: key hook saw Q down (game in front 0, placing 1) Z:\\var\\home\\frostling\\x\n");
+    f.w("AdvancedTerrainEdit/AdvancedTerrainEdit_crash.log", "access violation at enshrouded.exe+0x10\n");
+    f.w("AdvancedTerrainEdit/settings.json", r#"{"debug": false, "secret": 1}"#);
+    f.w("AdvancedTerrainEdit/Blueprints/house.ateb", "blueprint");
+    let r = build(&f.input());
+    let log = file(&r, "game/AdvancedTerrainEdit/AdvancedTerrainEdit.log").expect("ATE's log is collected");
+    assert!(log.starts_with("... (older lines left out") && log.len() as u64 <= SMALL_LOG_MAX + 200, "{} bytes", log.len());
+    assert!(log.contains("game in front 0") && log.contains(r"<home>\x") && !log.contains("frostling"), "{log}");
+    assert!(file(&r, "game/AdvancedTerrainEdit/AdvancedTerrainEdit_crash.log").is_some_and(|c| c.contains("access violation")));
+    assert!(!r.files.iter().any(|(n, _)| (n.ends_with("settings.json") && n.contains("AdvancedTerrainEdit")) || n.contains("Blueprints")),
+        "its settings and blueprints stay out: {:?}", r.files.iter().map(|(n, _)| n).collect::<Vec<_>>());
+    assert_eq!(file_kind("game/AdvancedTerrainEdit/AdvancedTerrainEdit.log"), (FileGroup::Mods, "mod-log"));
+    assert!(excludable("game/AdvancedTerrainEdit/AdvancedTerrainEdit.log"), "another mod's file: the player may leave it out");
+}
+
+/// The zip is posted in public: an AdvancedTerrainEdit folder that is a link (or a junction) to another place is not read.
+#[test]
+fn a_linked_advanced_terrain_edit_folder_is_not_followed() {
+    let f = Fx::healthy("ate-linked");
+    let outside = f.root.join("elsewhere/private");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("AdvancedTerrainEdit.log"), "not ATE's log\n").unwrap();
+    #[cfg(unix)] std::os::unix::fs::symlink(&outside, f.game.join("AdvancedTerrainEdit")).unwrap();
+    #[cfg(windows)] crate::util::test_junction(&f.game.join("AdvancedTerrainEdit"), &outside);
+    let r = build(&f.input());
+    assert!(!r.files.iter().any(|(n, b)| n.contains("AdvancedTerrainEdit") || String::from_utf8_lossy(b).contains("not ATE's log")),
+        "{:?}", r.files.iter().map(|(n, _)| n).collect::<Vec<_>>());
+}
+
 /// inbox 86: XHL-Core loaded a mod the profile had off, and the report had nothing of XHL-Core's own. Its log,
 /// XHL-Native-Plugin-Host.log, written next to the DLL it runs as (the game's dinput8.dll, or Kiln's copy in
 /// kiln/chain/<id>/), is in the zip now when it is there: bounded and redacted as Kiln's logs, never through a link.

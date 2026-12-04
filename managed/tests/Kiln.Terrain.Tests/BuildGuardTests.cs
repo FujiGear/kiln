@@ -143,6 +143,26 @@ public sealed class BuildGuardTests
         kiln.StepUntil(() => plain.IsCompleted, 20);
         Assert.Equal((BuildRefusal.None, 1024L), ((await plain).Refusal, (await plain).CellsChanged));
     }
+
+    // 32.18: Build.Load adds its timeout to the clock. A wait no date can hold (TimeSpan.MaxValue: "until the tiles are
+    // there", which Kiln.Map's FindGroundAsync and Kiln.Admin's world_ground hand on from their caller) threw
+    // ArgumentOutOfRangeException; it waits without an end now. A wait that has already run out still answers false.
+    [Fact]
+    public async Task A_load_may_wait_longer_than_a_date_can_hold()
+    {
+        using var kiln = Start();
+        Assert.True(await kiln.Run(() => Build.Load(Box, TimeSpan.MaxValue)));
+        FakeBuildTable.Loaded = false;
+        var pending = kiln.Run(() => Build.Load(Box, TimeSpan.MaxValue));
+        kiln.Step(3);
+        Assert.False(pending.IsCompleted);
+        FakeBuildTable.Loaded = true;
+        kiln.StepUntil(() => pending.IsCompleted, 20);
+        Assert.True(await pending);
+        FakeBuildTable.Loaded = false;
+        Assert.False(await kiln.Run(() => Build.Load(Box, TimeSpan.MinValue)));
+        Assert.False(await kiln.Run(() => Build.Load(Box, TimeSpan.FromSeconds(-1))));
+    }
 }
 
 /// <summary>The fake kiln.build table is one per process: its tests do not run beside each other.</summary>

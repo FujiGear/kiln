@@ -74,6 +74,11 @@ required-features = ["rented"]
 name = "rented_live"
 required-features = ["rented"]
 
+# against a small FTP server inside the test (127.0.0.1): hosts that refuse names or limit data connections
+[[test]]
+name = "rented_ftp"
+required-features = ["rented"]
+
 [[test]]
 name = "sfi_scan"
 required-features = ["sfi-scan"]

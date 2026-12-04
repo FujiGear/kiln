@@ -25,7 +25,8 @@ public sealed class BuildPropJournalTests
         return kiln;
     }
 
-    // actors 95001-95099: Build's history lives for the process, so no other test of this suite may use them
+    // actors 95020-95099 (BuildHistoryPaceTests has 95001-95013): Build's history lives for the process, so no other
+    // test of this suite may use them
     private static BuildOptions Options(uint actor) => new() { Actor = new EntityId(actor) };
 
     private static async Task<(UndoResult? Result, BuildEditEvent Event)> Reverse(KilnHarness kiln, string owner, bool redo)
@@ -52,9 +53,9 @@ public sealed class BuildPropJournalTests
     public async Task Undo_puts_a_removed_prop_back_at_the_scale_it_had_and_redo_and_undo_again_keep_it()
     {
         using var kiln = Start();
-        const string owner = "player:95010";
+        const string owner = "player:95050";
         var prop = Scattered(kiln, Guid.NewGuid(), 0.83f);                  // its template has no scale of its own (1)
-        Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(95010))));
+        Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(95050))));
         var undo = await kiln.Run(() => Build.Undo(owner));
         Assert.Equal(1, undo!.PropsRestored);
         Assert.True(undo.Complete, undo.Reason);
@@ -75,8 +76,8 @@ public sealed class BuildPropJournalTests
         var template = Guid.NewGuid();
         FakeBuildTable.TemplateScales[template] = 1.4f;
         var prop = Scattered(kiln, template, 1.07f);
-        Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(95011))));
-        var undo = await kiln.Run(() => Build.Undo("player:95011"));
+        Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(95051))));
+        var undo = await kiln.Run(() => Build.Undo("player:95051"));
         Assert.True(undo!.Complete, undo.Reason);
         Assert.Equal(new Vector3(1.07f), FakeBuildTable.ScaleOf(FakeBuildTable.LastPlaced));
     }
@@ -87,8 +88,8 @@ public sealed class BuildPropJournalTests
         using var kiln = Start();
         kiln.Capabilities.Override("build.prop_scale", false, "switched off by the test");
         var prop = Scattered(kiln, Guid.NewGuid(), 0.71f);
-        Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(95012))));
-        var undo = await kiln.Run(() => Build.Undo("player:95012"));
+        Assert.True(kiln.Run(() => Build.RemoveProp(prop, Options(95052))));
+        var undo = await kiln.Run(() => Build.Undo("player:95052"));
         Assert.Equal(1, undo!.PropsRestored);
         Assert.False(undo.Complete);
         Assert.Contains("0.71", undo.Reason);
@@ -433,11 +434,77 @@ public sealed class BuildPropJournalTests
         kiln.Unload(mod, checkCollected: false);
         kiln.StepUntil(() => items.Of(y).Slots[0].Count == 20, 20);    // given back all the same
 
-        var redo = await kiln.Run(() => Build.Redo(owner));            // not locked out; what the chest holds was never
-        Assert.Equal(0, redo!.PropsRemoved);                           // recorded, so it is left alone
+        // Not held up: undos and redos queue (since 0.2.0-dev.32.18), and the unloaded mod's undo gave up its turn, so this
+        // redo runs in the call (no step would ever start it otherwise, and the await would never end).
+        var call = kiln.Run(() => Build.Redo(owner));
+        Assert.True(call.IsCompleted);
+        var redo = await call;                                         // what the chest holds was never recorded, so it
+        Assert.Equal(0, redo!.PropsRemoved);                           // is left alone
         Assert.Contains("could not be checked", redo.Reason);
         Assert.Equal(20, kiln.Run(() => items.Of(y).Slots[0].Count));
         Assert.Empty(Build.History(owner));                            // nothing to put back a second time
+    }
+
+    // Undos and redos queue in call order (since 0.2.0-dev.32.18): an undo whose mod unloads while its chest's items are
+    // given back gives its turn to the call queued behind it, as one waiting on water does. That call goes on and takes
+    // the owner's next entry, not the chest's again (the chest's undo is in history before its gives, or the chest would
+    // come back twice), and the gives still end. Without the turn given up, the queued undo, and every one after it, would
+    // wait for good.
+    [Fact]
+    public async Task An_undo_queued_behind_one_whose_mod_unloads_while_its_items_are_given_back_goes_on_with_the_next_entry()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        items.RealTicks = true;
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("prop-journal-queue")); kiln.Step(2);
+        const string owner = "player:95042";
+        var rockTemplate = Guid.NewGuid();
+        var rock = kiln.Run(() => Build.PlaceProp(rockTemplate, At, options: new BuildOptions { Journal = false }));
+        Assert.True(kiln.Run(() => Build.RemoveProp(rock, Options(95042))));            // the older entry: a rock
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95042))));               // the newest: a chest
+        items.ReadyAfter = 3;                                                              // set up ticks after it is back
+
+        var first = kiln.As(mod, () => Build.Undo(owner));                                // the chest, waiting for its gives
+        var chest = FakeBuildTable.LastPlaced;
+        var second = kiln.Run(() => Build.Undo(owner));                                   // queued behind it
+        Assert.False(first.IsCompleted);
+        Assert.False(second.IsCompleted);
+
+        kiln.Unload(mod, checkCollected: false);
+        kiln.StepUntil(() => second.IsCompleted, 20);
+        var undo = await second;
+        Assert.Equal(1, undo!.PropsRestored);
+        Assert.True(undo.Complete, undo.Reason);
+        Assert.Equal(rockTemplate, kiln.Run(() => Build.Prop(FakeBuildTable.LastPlaced))!.Template);  // not a second chest
+        Assert.Empty(Build.History(owner));
+        Assert.Equal(2, Build.RedoHistory(owner).Count);
+        kiln.StepUntil(() => items.Of(chest).Slots[0].Count == 20, 20);                   // the chest's items, all the same
+    }
+
+    // A timeout with no end (TimeSpan.MaxValue, "until it is done", as Build.Load takes it since 0.2.0-dev.32.18): the
+    // chest's inventory deadline (now + timeout) threw ArgumentOutOfRangeException right after the chest was put back, so
+    // the undo failed with the chest back, still an undo entry and its items not given; and the items wait's bound (twice
+    // the timeout) threw OverflowException. The chest's inventory here is set up a tick after it is back, so the undo waits.
+    [Fact]
+    public async Task An_undo_whose_timeout_has_no_end_gives_a_containers_items_back()
+    {
+        using var kiln = Start();
+        var (items, template) = Containers();
+        items.RealTicks = true;
+        const string owner = "player:95043";
+        var x = Chest(kiln, items, template);
+        items.Put(x, 0, Wood, 20);
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95043))));
+
+        var undo = kiln.Run(() => Build.Undo(owner, TimeSpan.MaxValue));
+        kiln.StepUntil(() => undo.IsCompleted, 20);
+        var result = await undo;
+        Assert.True(result!.Complete, result.Reason);
+        var slot = kiln.Run(() => items.Of(FakeBuildTable.LastPlaced).Slots[0]);
+        Assert.Equal((Wood, 20), (slot.Item, slot.Count));
+        Assert.Single(Build.RedoHistory(owner));
     }
 
     // Item safety: a player who takes items from the chest while the undo gives them back keeps those, and the chest holds
@@ -473,9 +540,9 @@ public sealed class BuildPropJournalTests
     public async Task Undo_and_redo_events_list_the_props_they_put_back_and_removed_by_the_id_each_had()
     {
         using var kiln = Start();
-        const string owner = "player:95001";
-        var x = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: Options(95001)));   // entry 1 places x
-        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95001))));                         // entry 2 removes it
+        const string owner = "player:95053";
+        var x = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: Options(95053)));   // entry 1 places x
+        Assert.True(kiln.Run(() => Build.RemoveProp(x, Options(95053))));                         // entry 2 removes it
 
         var (undo2, putBack) = await Reverse(kiln, owner, redo: false);   // x comes back as y
         Assert.Equal(1, undo2!.PropsRestored);
@@ -508,9 +575,9 @@ public sealed class BuildPropJournalTests
     public async Task An_undo_lists_no_prop_it_did_not_remove()
     {
         using var kiln = Start();
-        var gone = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: Options(95002)));
+        var gone = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: Options(95054)));
         Assert.True(kiln.Run(() => Build.RemoveProp(gone, new BuildOptions { Journal = false })));  // already gone
-        var (undo, e) = await Reverse(kiln, "player:95002", redo: false);
+        var (undo, e) = await Reverse(kiln, "player:95054", redo: false);
         Assert.Equal(0, undo!.PropsRemoved);
         Assert.Empty(e.PropsRemoved);  // before 0.2.0-dev.32.18: [gone]
         Assert.Empty(e.PropsPlaced);

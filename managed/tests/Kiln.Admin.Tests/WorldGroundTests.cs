@@ -41,6 +41,24 @@ public sealed class WorldGroundTests
         Assert.Throws<AdminError>(() => Request(json));
     }
 
+    // 32.18: the search runs until timeoutMs, so over KAP/1 the answer waits that long too, on top of the 30 s every op
+    // gets (before, a timeoutMs over 30 s was answered "timeout" at 30 s and the result dropped).
+    [Fact]
+    public void Over_kap_the_answer_waits_for_the_requests_own_timeout()
+    {
+        static JsonObject Args(string json) => (JsonObject)JsonNode.Parse(json)!;
+        Assert.Equal(30_000 + 60_000, TcpAdmin.BudgetMs("world_ground", Args("""{"x":1,"z":2,"timeoutMs":60000}""")));
+        Assert.Equal(30_000 + 1, TcpAdmin.BudgetMs("world_ground", Args("""{"x":1,"z":2,"timeoutMs":0.5}""")));
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("world_ground", Args("""{"x":1,"z":2}""")));  // its 10 s default fits
+        // what the op refuses adds nothing
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("world_ground", Args("""{"x":1,"z":2,"timeoutMs":"60000"}""")));
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("world_ground", Args("""{"x":1,"z":2,"timeoutMs":-5}""")));
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("world_ground", Args("""{"x":1,"z":2,"timeoutMs":1e300}""")));
+        // other ops keep their own budgets
+        Assert.Equal(30_000, TcpAdmin.BudgetMs("teleport", Args("""{"timeoutMs":60000}""")));
+        Assert.Equal(180_000, TcpAdmin.BudgetMs("mod_test", Args("""{"id":"m"}""")));
+    }
+
     [Fact]
     public void Found_ground_answers_its_height_and_material()
     {

@@ -18,6 +18,10 @@ KilnResult watch(KilnEntity,bool) { return KILN_ERR_UNAVAILABLE; }
 KilnResult inject(const KilnGameplayInject*) { return KILN_ERR_UNAVAILABLE; }
 bool program_active() { return false; }
 void discard_status(uint64_t* a,uint64_t* b) { *a=*b=0; }
+bool discard_on() { return false; }
+bool discard_wanted() { return false; }
+ByteRange discard_reads(bool) { return ByteRange{0,0}; }
+bool discard_held(KilnEntity,bool,const uint8_t*) { return false; }
 
 bool seh_call(WalkFn,void*,unsigned long*) { return false; }
 bool seh_build_target(uintptr_t) { return true; }

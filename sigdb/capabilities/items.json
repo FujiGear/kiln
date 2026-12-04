@@ -719,7 +719,7 @@
           "literals": [
             "native/services/gameplay/gameplay.cpp:490 record.size must be 6, buffer.used 0x10, stride >= 0x18"
           ],
-          "at": "native/services/gameplay/intercept.cpp:180-215"
+          "at": "native/services/gameplay/intercept.cpp:181-216"
         }
       ],
       "api": [
@@ -728,7 +728,7 @@
       "evidence": [
         "native/services/gameplay/gameplay.cpp:486-494",
         "native/services/gameplay/intercept.cpp:1-6",
-        "native/services/gameplay/intercept.cpp:180-215"
+        "native/services/gameplay/intercept.cpp:181-216"
       ],
       "confidence": "guess",
       "note": "the file says the events are 'readable and still changeable'; which change path runs was not walked"
@@ -749,19 +749,19 @@
           "world.storage"
         ],
         "literals": [
-          "native/services/gameplay/protect.cpp:208 ComfortProvider.category at +4 (a bed's comfort category)",
-          "native/services/gameplay/protect.cpp:216 InventorySetup.inventoryFlags at +80 (player and NPC inventories are no containers)"
+          "native/services/gameplay/protect.cpp:216 ComfortProvider.category at +4 (a bed's comfort category)",
+          "native/services/gameplay/protect.cpp:224 InventorySetup.inventoryFlags at +80 (player and NPC inventories are no containers)"
         ]
       },
       "api": [
         "Gameplay"
       ],
       "evidence": [
-        "native/services/gameplay/protect.cpp:197-220",
+        "native/services/gameplay/protect.cpp:205-228",
         "native/services/gameplay/protect_core.h:46-57",
-        "native/services/gameplay/protect.cpp:277-289",
-        "native/services/gameplay/protect.cpp:561-574",
-        "native/services/gameplay/protect.cpp:616"
+        "native/services/gameplay/protect.cpp:285-297",
+        "native/services/gameplay/protect.cpp:827-840",
+        "native/services/gameplay/protect.cpp:882"
       ],
       "confidence": "checked",
       "note": "classify(facts(e)): which components an entity has, plus two compiled-in fields, name its kind (altar, NPC, creature, station, bed, portal, door, switch, container). The kind is reported in events and kind_of, and zone checks filter by it, so it feeds the cancels of kiln.gameplay.protect (class 4), which lists this feature as an input."

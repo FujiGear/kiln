@@ -975,7 +975,7 @@ mapfile -t assets < <(find "$KILN_OUT/dotnet/obj" -name project.assets.json -not
 nuget_args=()
 for a in "${assets[@]}"; do nuget_args+=(--nuget-assets "$a"); done
 # Enshwick's loader (component enshwick, MIT): its licence and crates come from the pinned checkout it was built from
-ew_version=$stage/enshwick/kiln/plugins/enshwick/enshwick-version.txt
+ew_version=$stage/enshwick/kiln/plugins/enshwick/enshwick.tag
 [[ -s $ew_version ]] || die "Enshwick loader has no provenance for THIRD-PARTY-NOTICES: $ew_version"
 mapfile -t ew_pin < "$ew_version"
 [[ ${#ew_pin[@]} == 2 && ${ew_pin[0]} =~ ^[A-Za-z0-9._-]+$ && ${ew_pin[1]} =~ ^[0-9a-f]{40}$ ]] \

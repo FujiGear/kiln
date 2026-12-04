@@ -387,7 +387,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 if (entry.RemovedItems.TryGetValue(p.Entity, out var items))
                 {
                     Inverse.PlacedItems[id] = null;
-                    _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, DateTime.UtcNow + ItemsTimeout)));
+                    _restores.Add((id, JournalItems.Restore(id, p.DisplayName, items, Build.Until(DateTime.UtcNow, ItemsTimeout))));
                 }
                 if (lost is not null) Incomplete($"a removed prop ({p.DisplayName}) was put back at its template's own scale: {lost}");
             }
@@ -653,14 +653,15 @@ public static partial class Build
                     {
                         // Everything but the gives is done: history records the reversal now (the inverse leaves each
                         // container whose items are not known yet alone), so that nothing (the calling mod unloading
-                        // while the gives run, which drops this method's continuation) leaves the entry to be reversed,
-                        // and its props and items put back, a second time. Since 0.2.0-dev.32.18.
+                        // while the gives run, which drops this method's continuation and gives up its turn: ItemsTick)
+                        // leaves the entry to be reversed, and its props and items put back, a second time by the run
+                        // that gets the turn. Since 0.2.0-dev.32.18.
                         if (!recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); recorded = true; }
                         // A restore ends itself (its container's inventory not ready by ItemsTimeout, else a tick or two
                         // for the gives); this bound only stops a give whose answer never comes.
-                        if (DateTime.UtcNow - waitStart >= limit * 2)
+                        if (DateTime.UtcNow - waitStart >= Twice(limit))
                             reversal.GiveUpItems("the items of a container put back were not all given back in time");
-                        else await JournalItems.IO.NextTick();
+                        else await ItemsTick(run);
                         continue;
                     }
                     if (reversal.WaitingForWater)
@@ -706,6 +707,11 @@ public static partial class Build
         }
     }
 
+    // Twice a timeout, held inside TimeSpan's range (its limit, not Kiln's): TimeSpan.MaxValue ("until it is done", as
+    // Build.Load takes it) stays a wait without an end; doubled, it threw OverflowException.
+    private static TimeSpan Twice(TimeSpan t) =>
+        t.Ticks > long.MaxValue / 2 ? TimeSpan.MaxValue : t.Ticks < long.MinValue / 2 ? TimeSpan.MinValue : TimeSpan.FromTicks(t.Ticks * 2);
+
     private static bool Ended(HistoryRun run, long session) =>
         run.Queue.Ended || session != Lifecycle.ServerSession || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle;
 
@@ -714,14 +720,29 @@ public static partial class Build
     // ever comes back it queues for the turn again rather than interleave with the run that has it.
     private static async Task WaterTick(HistoryRun run)
     {
-        run.WaterWait = run.Mod is not null;
+        run.ModWait = run.Mod is not null;
         var previous = ModContext.CurrentMod;
         ModContext.CurrentMod = run.Mod;
         Task tick;
         try { tick = Kiln.Water.World.NextTick(); }
         finally { ModContext.CurrentMod = previous; }
         await tick;
-        run.WaterWait = false;
+        run.ModWait = false;
+        // (an ended queue: the caller's next check fails the run)
+        if (!run.Queue.Ended && !run.Queue.Holds(run) && !run.Queue.TryEnter(run)) await new HistoryWait(run);
+    }
+
+    // The wait for the gives of a container put back (since 0.2.0-dev.32.18; JournalItems.cs): JournalItems.IO's next
+    // tick, awaited in the caller's context, so the starting mod's scheduler drops the continuation when that mod unloads.
+    // As for water, the run then gives up its turn (HistoryRun.Retired), and never holds the queue for good: its entry is
+    // in history before this wait (ReverseEntry), so the run that gets the turn never reverses it a second time, and the
+    // restores go on on Kiln's own ticks (JournalItems.Restore). A continuation that does come back (no mod scheduler
+    // under it) queues for the turn again before it goes on.
+    private static async Task ItemsTick(HistoryRun run)
+    {
+        run.ModWait = run.Mod is not null;
+        await JournalItems.IO.NextTick();
+        run.ModWait = false;
         // (an ended queue: the caller's next check fails the run)
         if (!run.Queue.Ended && !run.Queue.Holds(run) && !run.Queue.TryEnter(run)) await new HistoryWait(run);
     }
@@ -761,13 +782,14 @@ internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod)
     internal readonly HistoryQueue Queue = queue;
     // The mod that started it, while loaded: its steps run as that mod (null: as Kiln).
     internal ModContext? Mod = mod;
-    internal bool WaterWait;
+    // It waits on that mod's scheduler (WaterTick) or in its context (ItemsTick), which drop the continuation when it unloads.
+    internal bool ModWait;
     internal Action? Resume;  // parked while it waits for its turn
     internal void Retired()
     {
         Mod = null;
-        // That mod's scheduler drops the water wait's continuation: give the turn to the next run.
-        if (WaterWait) Queue.Release(this);
+        // That mod's scheduler drops the water or items wait's continuation: give the turn to the next run.
+        if (ModWait) Queue.Release(this);
     }
 }
 

@@ -3,6 +3,9 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub use super::kiln_gameplay::*;
+pub const KILN_GAMEPLAY_HELD_OFF: i32 = 0;
+pub const KILN_GAMEPLAY_HELD_READY: i32 = 1;
+pub const KILN_GAMEPLAY_HELD_UNREADABLE: i32 = 2;
 pub const KILN_GAMEPLAY_OBJECT_ALLOW_ADMINS: i32 = 1;
 pub const KILN_GAMEPLAY_PROTECT_MAX_OBJECTS: u32 = 4096;
 pub const KILN_GAMEPLAY_PROTECT_SERVICE: &[u8] = b"kiln.gameplay.protect\0";
@@ -33,7 +36,7 @@ pub struct KilnGameplayProtectStatus {
     pub objects: u8,
     pub objects_client: u8,
     pub ranked_zones: u8,
-    pub reserved: [u8; 1],
+    pub held_inputs: u8,
     pub object_count: u32,
     pub object_active: u32,
     pub transfers_seen: u64,
@@ -44,6 +47,19 @@ pub struct KilnGameplayProtectStatus {
     pub altar_canceled: u64,
     pub object_denied: u64,
     pub reason: [core::ffi::c_char; 256],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnGameplayHeldInput {
+    pub size: u32,
+    pub index: u32,
+    pub state: u32,
+    pub wanted: u32,
+    pub bytes: u32,
+    pub reserved: u32,
+    pub action: [core::ffi::c_char; 48],
+    pub reason: [core::ffi::c_char; 128],
 }
 
 #[repr(C)]
@@ -60,4 +76,6 @@ pub struct KilnGameplayProtectApi {
     pub status: Option<unsafe extern "C" fn(*mut KilnGameplayProtectStatus) -> KilnResult>,
     pub host_denies: Option<unsafe extern "C" fn(KilnEntity, KilnEntity, u32, *mut u32, *mut u32) -> bool>,
     pub denies_any: Option<unsafe extern "C" fn(u32) -> u32>,
+    pub held_input: Option<unsafe extern "C" fn(u32, *mut KilnGameplayHeldInput) -> KilnResult>,
+    pub held_decide: Option<unsafe extern "C" fn(KilnEntity, u32, u32, *const core::ffi::c_void, u32, *mut u32) -> KilnResult>,
 }

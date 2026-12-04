@@ -311,3 +311,12 @@ For `changeEquipmentAction` and `swapEquipmentSetAction`, while a `PlayerEquippi
 starts with this event's vote, and the input is canceled when either canceled (answered to the game once). A typed
 listener alone holds only those two inputs (kiln.playerstate `client_action_interest`), so the player's other client
 actions do not wait a step for it. [decisions.md](decisions.md#equipment).
+
+## Kiln's own checks on client actions (since 0.2.0-dev.32.17)
+Kiln's services hold only the client actions they check, and only while something needs the check, each through one
+lease of Kiln.Players (kiln.playerstate `client_action_interest`): a production station's buttons for base protection
+(Kiln.Blocks, since 0.2.0-dev.32.17, [stations.md](stations.md#base-protection-of-a-stations-buttons-since-020-dev3217)),
+and item moves, item menu actions, container and Flame Altar actions while an object or zone denies them or a handler
+listens for their events (Kiln.Gameplay, since 0.2.0-dev.32.18,
+[gameplay.md](gameplay.md#held-for-one-step-since-020-dev3218)). Such an action runs one step late, as above; a
+`PlayerClientActionEvent` handler sees it first, and it is canceled when the handler or the check canceled it.

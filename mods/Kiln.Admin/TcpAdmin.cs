@@ -624,7 +624,7 @@ internal sealed class TcpAdmin : IDisposable
                         return;
                     }
                     var now = Environment.TickCount64;
-                    c.Inflight[id] = new Flight(op, now + BudgetMs(op), now);
+                    c.Inflight[id] = new Flight(op, now + BudgetMs(op, args), now);
                 }
                 _queue.Enqueue(new Request(c, id, op, args));
                 return;
@@ -703,6 +703,16 @@ internal sealed class TcpAdmin : IDisposable
         _ when op.StartsWith("mod_", StringComparison.Ordinal) => 45_000,
         _ => 30_000,
     };
+
+    /// <summary>One request's answer budget: its op's, and on top of it the wait a <c>world_ground</c> request names
+    /// (<c>timeoutMs</c>, the caller's choice, since 0.2.0-dev.32.18), so KAP never answers <c>timeout</c> while the
+    /// search still has time it was given. A <c>timeoutMs</c> the op refuses (not a number above 0, or more than a
+    /// TimeSpan holds) adds nothing.</summary>
+    internal static long BudgetMs(string op, JsonObject args) =>
+        op == "world_ground" && args["timeoutMs"] is JsonValue v && v.TryGetValue(out double ms) && ms > 0 &&
+        ms <= TimeSpan.MaxValue.TotalMilliseconds
+            ? BudgetMs(op) + (long)Math.Ceiling(ms)
+            : BudgetMs(op);
 
     // ---------------------------------------------------------------------------------------------- housekeeping
 
@@ -851,7 +861,7 @@ internal sealed class TcpAdmin : IDisposable
                     Send(c, new JsonObject
                     {
                         ["t"] = "res", ["id"] = id, ["ok"] = false, ["op"] = fl.Op, ["ms"] = (int)(now - fl.Started),
-                        ["error"] = $"no answer within {BudgetMs(fl.Op) / 1000} s", ["code"] = "timeout",
+                        ["error"] = $"no answer within {(fl.Deadline - fl.Started) / 1000} s", ["code"] = "timeout",
                     });
         }
         if (anyLog) PumpLog(all);

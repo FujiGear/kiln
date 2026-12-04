@@ -418,6 +418,23 @@ internal static unsafe class ItemInstances
         }
     }
 
+    /// <summary>Whether the holder entity has an inventory setup now. False once the entity is gone: a player's entity is
+    /// destroyed at its leave's teardown, one step before its item entities. Also false for an entity that never had an
+    /// inventory. It does not say whether the inventory is initialized (<see cref="ReadHolder"/> says that). Tick thread.</summary>
+    internal static bool HasInventory(EntityId holder)
+    {
+        Services.RequireTickThread("ItemInstances.HasInventory");
+        Require();
+        if (holder.IsNone) return false;
+        uint n = 0;
+        byte init = 0;
+        // capacity 0: the native read walks the holder's tree and copies nothing; NotFound means no inventory setup
+        var rc = Items.V4->ReadHolder(holder.Value, null, 0, (uint)sizeof(ItemsNative.Instance), &n, &init);
+        if (rc == ItemsNative.NotFound) return false;
+        Check(rc == ItemsNative.BufferTooSmall ? ItemsNative.Ok : rc, "ItemInstances.HasInventory");
+        return true;
+    }
+
     /// <summary>Counted: the item is followed until every handle is disposed or it is gone. Tick thread.</summary>
     internal static IDisposable Follow(ItemInstanceRef item) => ItemTracker.Follow(item);
 
