@@ -141,7 +141,7 @@ Host tests: `managed/tests/Kiln.Terrain.Tests/SurfaceTests.cs` (fixed cells, exa
 thinning, compact paging, invalid data and tile waits). Actual tile streaming and rendered previews remain unverified
 in a running game.
 
-## Water (since 0.2.0-dev.32.18)
+## Water (since 0.2.0-dev.32.17)
 
 `Water.Available` guards `build.water`. `Water.Pour(at, cells, radius, options)` and
 `Water.Draw(at, cells, radius, options)` call the game's water add/remove operations; amounts are full voxel cells
@@ -187,20 +187,23 @@ The game saves each box's water with its terrain; kiln.build hands the game's wa
 bounds (sigdb `build/WaterSaveRecord`, on all 7 builds), as the load reads them back. On a build where that name does
 not resolve (a kiln.log warning at start) the load drops that water as corrupt and only the terrain comes back.
 
-**Base water (`fixBaseWaterSave`, on by default, since 0.2.0-dev.32.18).** The game keeps a record's bounds in whole
+**Base water (`fixBaseWaterSave`, on by default, since 0.2.0-dev.32.17).** The game keeps a record's bounds in whole
 half metres, rounded, but saves its water from the unrounded bounds. So without a fix the water of a base whose edge
 lies on a half cell (a Flame Altar's zone centre sits a quarter metre off the grid) comes back half a metre further
 along each such axis (+X, +Z) at every load, and water next to a wall on that side runs into the wall and is lost: a
 lab basin of 6 x 6 columns kept about 70% at each restart, the same basin in a base whose edges lie on whole cells all
 of it (docs/re/build.md §12). With the fix the same hook hands the water save of every other record (every base) the
 record's bounds as the save file keeps them, the ones its load reads back, so the water comes back in the columns it
-was saved from. The saved file is the game's own format: the load is always the game's own code, Kiln changes only
+was saved from, from the first save after the update on: a save written before it shifts once more at its load, and
+the half-cell column a base edge cuts on its low side is outside the saved bounds (as it is outside the loaded ones),
+so water there may still be lost. The saved file is the game's own format: the load is always the game's own code, Kiln changes only
 the bounds the save is handed. A server admin turns the fix off with `{"fixBaseWaterSave": false}` in
 `kiln/config/build.json` (the config folder: `kiln/config`, or the active profile's configDir), read at start: restart
 the server after a change. kiln.log says at start `save regions: base water save fix on` (or `off by
 kiln/config/build.json`), and once, at the first save that changes a base's bounds, `save regions: a base's water is
 saved with its bounds as the load reads them back`. Kiln's own boxes keep their chunk bounds either way. The fix runs
-with Kiln's save regions (`build.persist`) wherever the world is saved: on a dedicated server (checked in a lab), and
+with Kiln's save regions on (`build.persist`; when they are off, or `build/SaveRegions` does not resolve, kiln.log says
+at start that the water save fixes are off) wherever the world is saved: on a dedicated server (checked in a lab), and
 in the game of a player who hosts (the same hook on the 4 client builds; not checked in a lab).
 
 Water patches join `BuildTransaction` through `WaterOptions.Transaction` (retain its actor). Await water edits
@@ -215,9 +218,10 @@ unload), or a job's rollback stops part way and keeps its history, a later undo 
 The game's Remove lowers a column's surface and its Add stacks on it, whatever cell they aim at, so a reversal takes
 removals from the top of each column down and additions from the bottom up. Undo reverses water **before** voxels;
 redo restores voxels **before** water. Reversal changes only the available recorded volume and preserves conflicts;
-`UndoResult.WaterRestored` and `WaterMissing` are in full-cell volumes. A cell or more of missing water in all makes
-`Complete` false with “some water had flowed or drained away since”; less is within the sampling's precision (a full
-basin's sampled top cell can read 248 of 256 units) and still counts as complete, `WaterMissing` saying how much. Recorded reversal credit is capped to the operation's actual reported
+`UndoResult.WaterRestored` and `WaterMissing` are in full-cell volumes. Missing water of at least 1% of what the edit
+recorded, or of a cell, makes `Complete` false with “some water had flowed or drained away since”, and so does nothing
+restored of recorded water (a small pour that flowed away). Less is within the sampling's precision (a full basin's
+sampled top cell can read 248 of 256 units) and still counts as complete, `WaterMissing` saying how much. Recorded reversal credit is capped to the operation's actual reported
 volume: water flowing into an after-sample must not make undo remove more than the edit poured. Redo contains only the part undo actually restored. History is
 session-only and water undo is best effort, not an exact rewind of a flowing simulation.
 

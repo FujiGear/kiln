@@ -373,7 +373,7 @@ or without a key, the default applies.
 | `chat.json` | `unknownCommands`: what a command no mod knows gets | [services/chat.md](services/chat.md) |
 | `characters.json` | `importProgress`, `storage`: whether the server takes the progress and storage a character brings | [services/character-data.md](services/character-data.md) |
 | `combat.json` | `meleeSampling: false` turns melee hit sampling off (read at start) | [services/combat.md](services/combat.md) |
-| `build.json` | `fixBaseWaterSave` (default `true`): water in bases comes back where it was after a restart; `false` leaves the game's own save, which moves it half a metre at each restart (read at start, since 0.2.0-dev.32.18) | [services/build.md](services/build.md#water-since-020-dev3218) |
+| `build.json` | `fixBaseWaterSave` (default `true`): with Kiln's save regions on (`build.persist`), base water saved from then on comes back where it was after a restart (water a base edge cuts in half may still be lost); `false` leaves the game's own save, which moves it half a metre at each restart (read at start, since 0.2.0-dev.32.17) | [services/build.md](services/build.md#water-since-020-dev3217) |
 
 ```json
 { "fixBaseWaterSave": false }

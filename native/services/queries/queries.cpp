@@ -369,7 +369,7 @@ const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &
 static_assert(sizeof(KilnQueriesApi) == 104 && offsetof(KilnQueriesApi, water) == 72 && offsetof(KilnQueriesApi, water_add) == 80 &&
                   offsetof(KilnQueriesApi, water_clear_box) == 96,
               "kiln.queries v1 is 104 bytes (ray_voxels_by, entities_by appended in 0.2.0-dev.32; water in 0.2.0-dev.32.14; "
-              "water_add, water_remove, water_clear_box in 0.2.0-dev.32.18)");
+              "water_add, water_remove, water_clear_box in 0.2.0-dev.32.17)");
 
 // ---- start -------------------------------------------------------------------------------------------------------------
 

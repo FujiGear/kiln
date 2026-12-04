@@ -2,7 +2,7 @@
 namespace Kiln;
 
 /// <summary>Simulated water, not voxel materials. Water flows after every edit. Server tick only, between updates.
-/// Since 0.2.0-dev.32.18.</summary>
+/// Since 0.2.0-dev.32.17.</summary>
 [ServerOnly]
 public static class Water
 {
@@ -65,11 +65,11 @@ public static class Water
     /// <summary>Calls the game's Add with a full-cell volume and radius in metres. Water can leave the affected box.
     /// Radius is above 0 through MaxRadius; one under half a cell acts as half a cell (the target column), the smallest
     /// the game reaches. Amounts are rounded to 1/256 cell. The sampled affected box is at most 128 cells tall.
-    /// Since 0.2.0-dev.32.18.</summary>
+    /// Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static Task<WaterResult> Pour(WorldPosition at, double cells, double radius = .5, WaterOptions? options = null) => Point(at, cells, radius, options, false);
     /// <summary>Calls the game's Remove with a full-cell volume and radius in metres. Same safety bounds as Pour.
-    /// Since 0.2.0-dev.32.18.</summary>
+    /// Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static Task<WaterResult> Draw(WorldPosition at, double cells, double radius = .5, WaterOptions? options = null) => Point(at, cells, radius, options, true);
     private static async Task<WaterResult> Point(WorldPosition at, double cells, double radius, WaterOptions? options, bool draw)
@@ -93,20 +93,20 @@ public static class Water
     }
 
     /// <summary>Pours the box's empty-cell volume minus existing sampled water, column by column at the lowest empty cell.
-    /// Water then settles; this is not a fixed water shape. Since 0.2.0-dev.32.18.</summary>
+    /// Water then settles; this is not a fixed water shape. Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static async Task<WaterResult> Fill(CellBox box, WaterOptions? options = null)
     {
         Ensure(); CheckBox(box); return await Run(box, Options(options), Mode.Fill, default, 0, 0);
     }
-    /// <summary>Clears water inside the box with the game's altar operation, sliced by column. Since 0.2.0-dev.32.18.</summary>
+    /// <summary>Clears water inside the box with the game's altar operation, sliced by column. Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static async Task<WaterResult> Clear(CellBox box, WaterOptions? options = null)
     {
         Ensure(); CheckBox(box); return await Run(box, Options(options), Mode.Clear, default, 0, 0);
     }
     /// <summary>Samples one XZ column over [yMin, yMax), at most 128 cells. No writes or waits.
-    /// Since 0.2.0-dev.32.18.</summary>
+    /// Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static WaterColumn Column(int x, int z, int yMin, int yMax)
     {
@@ -119,7 +119,7 @@ public static class Water
         return new(units is not null, why, box, units is null ? Array.Empty<ushort>() : Array.AsReadOnly(units));
     }
     /// <summary>Reads the current WaterWorldResource and its reflected enum by name; Unknown if unavailable or unfamiliar.
-    /// No material ids or game enum numbers are compiled in. Since 0.2.0-dev.32.18.</summary>
+    /// No material ids or game enum numbers are compiled in. Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly]
     public static WaterBehaviour BehaviourOf(byte material)
     {

@@ -376,7 +376,7 @@
         "native/services/queries/seh.cpp:33-42"
       ],
       "confidence": "checked",
-      "note": "The update hook only notes the GameServer and its thread before calling the game's update unchanged. The answer is the game's in-water test (queries/WaterInside, a read) called on the tick thread only when it is the update's thread, between updates; otherwise OtherThread. This row only reads; the game's water writes are queries.water_write (since 0.2.0-dev.32.18), under the same gate. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed both sites."
+      "note": "The update hook only notes the GameServer and its thread before calling the game's update unchanged. The answer is the game's in-water test (queries/WaterInside, a read) called on the tick thread only when it is the update's thread, between updates; otherwise OtherThread. This row only reads; the game's water writes are queries.water_write (since 0.2.0-dev.32.17), under the same gate. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed both sites."
     },
     "queries.water_write": {
       "kind": "sigdb-feature",

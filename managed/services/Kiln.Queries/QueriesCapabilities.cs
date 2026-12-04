@@ -26,7 +26,7 @@ internal static unsafe class QueriesCaps
     /// <see cref="Queries.WaterArea"/>; since 0.2.0-dev.32.14). kiln.queries turns it off for the process when the test faults.</summary>
     public const string Water = "queries.water";
     /// <summary>sigdb: the game's water writes on the server (<see cref="WaterWrites"/>, Kiln's own, for Kiln.Build; since
-    /// 0.2.0-dev.32.18). kiln.queries turns it off for the process when a write faults.</summary>
+    /// 0.2.0-dev.32.17). kiln.queries turns it off for the process when a write faults.</summary>
     public const string WaterWrite = "queries.water_write";
     /// <summary><see cref="Kiln.Doors"/> and <see cref="VoxelSightOptions.SeeDoors"/>: the game's doors through kiln.world,
     /// their state found by name in kiln.types. Needs no kiln.queries table.</summary>

@@ -19,7 +19,7 @@
     <!-- the brain's perception shares the ray's number rules (RayNumbers) -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
-    <!-- the game's water writes (WaterWrites, since 0.2.0-dev.32.18) are Kiln.Build's: its water edits apply the base and
+    <!-- the game's water writes (WaterWrites, since 0.2.0-dev.32.17) are Kiln.Build's: its water edits apply the base and
          zone rules these calls do not -->
     <InternalsVisibleTo Include="Kiln.Build" />
     <InternalsVisibleTo Include="Kiln.Terrain.Tests" />

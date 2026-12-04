@@ -28,12 +28,12 @@ public sealed record UndoResult(long Id, string Label, long CellsRestored, long 
     /// <summary>Why <see cref="Complete"/> is false, in words (cells left alone, a prop that changed since, a prop put
     /// back without its scale); empty when complete. Never null. Since 0.2.0-dev.32.16.</summary>
     public string Reason { get; init; } = "";
-    /// <summary>Full-cell volume restored (added or removed) by this reversal. Since 0.2.0-dev.32.18.</summary>
+    /// <summary>Full-cell volume restored (added or removed) by this reversal. Since 0.2.0-dev.32.17.</summary>
     public double WaterRestored { get; init; }
     /// <summary>Recorded full-cell volume that could not be restored after flow, drainage or a refusal. A shortfall under
     /// 1% of the water the edit recorded and under one cell is within the water sampling's precision and still counts
     /// as <see cref="UndoResult.Complete"/>; any larger one, or nothing restored of recorded water, does not.
-    /// Since 0.2.0-dev.32.18.</summary>
+    /// Since 0.2.0-dev.32.17.</summary>
     public double WaterMissing { get; init; }
 }
 

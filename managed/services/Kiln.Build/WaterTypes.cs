@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
-/// <summary>How a voxel material treats simulated water. Since 0.2.0-dev.32.18.</summary>
+/// <summary>How a voxel material treats simulated water. Since 0.2.0-dev.32.17.</summary>
 public enum WaterBehaviour
 {
     /// <summary>The resource or its reflected enum could not be read.</summary>
@@ -16,7 +16,7 @@ public enum WaterBehaviour
     Boil,
 }
 
-/// <summary>Settings for a simulated-water edit. Since 0.2.0-dev.32.18.</summary>
+/// <summary>Settings for a simulated-water edit. Since 0.2.0-dev.32.17.</summary>
 public sealed record WaterOptions
 {
     /// <summary>Player for protection checks and history ownership; none means the calling mod.</summary>
@@ -44,7 +44,7 @@ public sealed record WaterOptions
 }
 
 /// <summary>Outcome of a water edit; counts include successful work before a partial refusal.
-/// Since 0.2.0-dev.32.18.</summary>
+/// Since 0.2.0-dev.32.17.</summary>
 /// <param name="Ok">Every requested column or game call succeeded.</param>
 /// <param name="Reason">Plain refusal reason; empty on success, never null.</param>
 /// <param name="CellsAdded">Full-cell volume added.</param>
@@ -60,7 +60,7 @@ public sealed record WaterResult(bool Ok, string Reason, double CellsAdded, doub
 }
 
 /// <summary>A sampled water column; array entries cover consecutive cells from Box.Y, quantized to 1/256 cell.
-/// Sampling is approximately 2 cm precision, not an exact layer decoder. Since 0.2.0-dev.32.18.</summary>
+/// Sampling is approximately 2 cm precision, not an exact layer decoder. Since 0.2.0-dev.32.17.</summary>
 /// <param name="Ok">Every cell was sampled.</param>
 /// <param name="Reason">Plain refusal reason; empty on success, never null.</param>
 /// <param name="Box">One XZ column and its half-open height range.</param>

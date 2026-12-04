@@ -277,15 +277,15 @@ on and off. Kiln does not offer that, because what its code shows does not make 
 - switching on fails without a reason given ("outside the simulated area, or it was busy"), and whether poured water is
   saved is not shown.
 
-Since 0.2.0-dev.32.18 Kiln writes water another way: through the game's own Add, Remove and ClearBox
-([Water writes](#water-writes-since-020-dev3218)).
+Since 0.2.0-dev.32.17 Kiln writes water another way: through the game's own Add, Remove and ClearBox
+([Water writes](#water-writes-since-020-dev3217)).
 
 **Checked** on a lab server (0.2.0-dev.32.14): the reads ran on the tick thread there (no `OtherThread`), dry points
 answered dry, and one step answered 4,096 in-water tests (about 0.2 µs each) and refused the rest with
 `BudgetExceeded`. **Not checked:** a wet answer, the depth and the surface (the lab world had no water near its spawn),
 and a hosted game, where the game's update may run on another thread ([evidence](../../re/world.md#water-kilnqueries-since-020-dev3214)).
 
-## Water writes (since 0.2.0-dev.32.18)
+## Water writes (since 0.2.0-dev.32.17)
 
 Place and remove the server's water with the game's own water functions, the ones the game uses itself: **Add** (the
 Watering Can's pour, a broken barrel's spill), **Remove** (the can's and the pump's fill at open water) and **ClearBox**
@@ -343,7 +343,7 @@ compiled into Kiln. Add and Remove ask the game's own area test first. A box is 
 gets it, because the game clamps each side of a box only once, and a box wholly past the area would have it walk about
 4 billion columns. Every game call is guarded against faults. Resolved on servers 26430253, 27054986 and 27094742 and on
 clients 26430625, 27054636, 27063612 and 27093864 (a hosted game; the client uses the same file)
-([evidence](../../re/world.md#water-writes-kilnqueries-since-020-dev3218)).
+([evidence](../../re/world.md#water-writes-kilnqueries-since-020-dev3217)).
 
 **Checked in a lab** (dedicated server 27054986, through Kiln.Build): Add, Remove and ClearBox read back through
 `water` as reported (a large Add on a dry floor stacks in one column and loses some as the pile falls: 20 cells at
@@ -367,7 +367,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
 | `queries.doors` | `Doors.State` and `SeeDoors` (since 0.2.0-dev.32.12): needs `kiln.world`, `world.entities`, `world.find`, and `ServerToggleState.state` in `kiln.types`; not the ray |
 | `queries.water` | the water questions (since 0.2.0-dev.32.14): the game's in-water test and the server's update resolved on this build (a sigdb feature); off for the process if a read faults |
-| `queries.water_write` | the water writes (since 0.2.0-dev.32.18): the game's Add, Remove, ClearBox, area test and the server's update resolved on this build (a sigdb feature); off for the process after a fault or an answer Kiln does not know |
+| `queries.water_write` | the water writes (since 0.2.0-dev.32.17): the game's Add, Remove, ClearBox, area test and the server's update resolved on this build (a sigdb feature); off for the process after a fault or an answer Kiln does not know |
 
 All four rows above are on for servers and worlds you host since 0.2.0-dev.29.
 Guided check `01-queries.voxel-ray-hosted` has not confirmed them in a real game; no preview setting is needed
@@ -388,6 +388,6 @@ ray capability is unavailable; use `ray => FakeVoxelAnswer.Clear` when a test ne
 Since 0.2.0-dev.32.14 also `water(owner, &req, &result)` (`KilnQueryWaterRequest`, `KilnQueryWaterResult`), appended
 after `entities_by`: use it only when `header.size` covers it. `KILN_ERR_WRONG_THREAD` with the reason `InsideProgram`
 inside a program; refusals are `KILN_OK` with `ok = 0` and the reasons above.
-Since 0.2.0-dev.32.18 also `water_add`, `water_remove` (`KilnQueryWaterWriteRequest`) and `water_clear_box`
+Since 0.2.0-dev.32.17 also `water_add`, `water_remove` (`KilnQueryWaterWriteRequest`) and `water_clear_box`
 (`KilnQueryWaterBoxRequest`), each with a `KilnQueryWaterWriteResult`, appended after `water`: use them only when
-`header.size` covers them (104 bytes) ([Water writes](#water-writes-since-020-dev3218)).
+`header.size` covers them (104 bytes) ([Water writes](#water-writes-since-020-dev3217)).

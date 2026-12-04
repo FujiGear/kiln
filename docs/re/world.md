@@ -817,7 +817,7 @@ answer, the depth search and the surface were not seen in a game. Not shown by h
 dispenser that can be removed (his register call keeps a switched-off dispenser until the world unloads); see
 [queries.md](../kiln/services/queries.md#water-since-020-dev3214) for why Kiln has no dispensers.
 
-### Water writes (kiln.queries, since 0.2.0-dev.32.18)
+### Water writes (kiln.queries, since 0.2.0-dev.32.17)
 
 kiln.queries' `water_add`, `water_remove` and `water_clear_box` (`native/services/queries/water.cpp`,
 `sigdb/symbols/server.d/water-write.json`) call the game's own writes on the WaterSimulationServer. **[dec]** Ghidra on

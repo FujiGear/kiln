@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln.Queries.WaterWrites (since 0.2.0-dev.32.18): the game's own water writes (Add, Remove, ClearBox), Kiln's own and
+// Kiln.Queries.WaterWrites (since 0.2.0-dev.32.17): the game's own water writes (Add, Remove, ClearBox), Kiln's own and
 // internal: Kiln.Build's water edits call them after their base and zone rules, as these calls apply none and skip the
 // game's protected-area check. Wrapper for kiln.queries' water_add, water_remove and water_clear_box
 // (native/core/abi/services/kiln_queries.h "water writes"; docs/kiln/services/queries.md "Water writes").
@@ -189,7 +189,7 @@ internal static unsafe partial class QueriesNative
         public Vec3 Min, Max;
     }
 
-    // since 0.2.0-dev.32.18: the water writes, appended after water; used only when the header covers them
+    // since 0.2.0-dev.32.17: the water writes, appended after water; used only when the header covers them
     [StructLayout(LayoutKind.Sequential)]
     public struct TableWaterWrites
     {

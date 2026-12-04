@@ -45,7 +45,7 @@ template <class T> static void poke(uintptr_t base, size_t off, T v) { std::memc
 static const GridLayout kLayout{0x1bf8, 0x1c00, 0x3870, 0x70, 0x10, 0x14, 0x18};
 static const uintptr_t kGrid = 0x100000, kRealms = 0x200000, kRayGrid = 0x400000;
 
-// the water's cell size, a float in the exe's read-only data (sigdb queries/WaterCellSize; since 0.2.0-dev.32.18)
+// the water's cell size, a float in the exe's read-only data (sigdb queries/WaterCellSize; since 0.2.0-dev.32.17)
 static const uintptr_t kCell = 0xb00000;
 static float cell_value = 0.5f;
 static bool cell_present = true;
@@ -310,7 +310,7 @@ static int water_update_calls = 0, water_calls = 0;
 static double water_surface = 0;
 static bool water_fault = false, water_reenter = false;
 static uintptr_t water_resource_seen = 0;
-// water writes (since 0.2.0-dev.32.18): their symbols and constants only when a test sets them; the game's Add, Remove,
+// water writes (since 0.2.0-dev.32.17): their symbols and constants only when a test sets them; the game's Add, Remove,
 // ClearBox and InArea faked over a flat area
 static std::map<std::string, uintptr_t> write_symbols;
 static std::map<std::string, int64_t> write_constants;
@@ -326,7 +326,7 @@ static uint8_t last_sphere = 0;
 static KilnCapsApi service_caps{};
 static KilnApi service_api{};
 
-// what a water write (or InArea) was given (since 0.2.0-dev.32.18)
+// what a water write (or InArea) was given (since 0.2.0-dev.32.17)
 static void write_seen(void* resource, const int64_t* position) {
     CHECK(reinterpret_cast<uintptr_t>(resource) == 0x900000);
     if (position) {
@@ -356,7 +356,7 @@ bool seh_water(uintptr_t fn, void* resource, const int64_t* position, uint8_t* i
     *inside = static_cast<double>(position[1]) / 4294967296.0 < water_surface;
     return true;
 }
-// the game's water writes (since 0.2.0-dev.32.18): each records what it was given
+// the game's water writes (since 0.2.0-dev.32.17): each records what it was given
 bool seh_water_add(uintptr_t fn, void* resource, const int64_t* position, uint32_t units, float radius, uint8_t sphere, void* result,
                    unsigned long* code) {
     CHECK(fn == 0x610000 && (reinterpret_cast<uintptr_t>(result) & 15) == 0);
@@ -764,7 +764,7 @@ static void test_path_params() {
           sizeof(KilnQueriesApi) == 104);
     // appended in 0.2.0-dev.32.14: water
     CHECK(offsetof(KilnQueriesApi, water) == 72 && sizeof(KilnQueryWaterRequest) == 40 && sizeof(KilnQueryWaterResult) == 48);
-    // appended in 0.2.0-dev.32.18: the water writes
+    // appended in 0.2.0-dev.32.17: the water writes
     CHECK(offsetof(KilnQueriesApi, water_add) == 80 && offsetof(KilnQueriesApi, water_remove) == 88 && offsetof(KilnQueriesApi, water_clear_box) == 96);
     CHECK(sizeof(KilnQueryWaterWriteRequest) == 48 && sizeof(KilnQueryWaterBoxRequest) == 56 && sizeof(KilnQueryWaterWriteResult) == 80);
     // appended in 0.2.0-dev.32 (the Gate): the owner-taking ray and entity queries after path_retire
@@ -1132,7 +1132,7 @@ static void test_water() {
     water_sim = -1;
 }
 
-// ---- water writes (since 0.2.0-dev.32.18) -----------------------------------------------------------------------------
+// ---- water writes (since 0.2.0-dev.32.17) -----------------------------------------------------------------------------
 
 static const uintptr_t kSim = 0xa00000;
 

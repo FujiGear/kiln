@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""kiln.queries water writes (sigdb queries.water_write, since 0.2.0-dev.32.18) on explicit, read-only executable copies.
+"""kiln.queries water writes (sigdb queries.water_write, since 0.2.0-dev.32.17) on explicit, read-only executable copies.
 
     python3 -I native/services/queries/tests/water_write_sigdb_test.py --exe <enshrouded_server.exe> --exe <enshrouded.exe> ...
 

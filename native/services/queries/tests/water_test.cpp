@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.queries water's logic on the host (water_core.h): the request's checks, the level search over a fake water
 // surface (Town Portals 2.0.4's 0.25 m steps and four halvings), a fault mid-search, and the per-step test budget.
-// Water writes (since 0.2.0-dev.32.18): the requests' checks (the radius cap, the units, the box), the box clamped to
+// Water writes (since 0.2.0-dev.32.17): the requests' checks (the radius cap, the units, the box), the box clamped to
 // the simulation's area checked against the game's own clamp (ClearBox, decompiled), and Add's answers mapped.
 #include <cmath>
 #include <cstdio>
@@ -112,7 +112,7 @@ void budget() {
     CHECK(!b.admit(2, 12, 101));                 // never fits
 }
 
-// ---- water writes (since 0.2.0-dev.32.18) ----------------------------------------------------------------------------
+// ---- water writes (since 0.2.0-dev.32.17) ----------------------------------------------------------------------------
 
 KilnQueryWaterWriteRequest wreq(double radius, uint32_t units, uint32_t flags = 0) {
     KilnQueryWaterWriteRequest r{};

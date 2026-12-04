@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.queries v1 (kiln-queries.dll): read-only questions about the server world, and (since 0.2.0-dev.32.18) the
+ * kiln.queries v1 (kiln-queries.dll): read-only questions about the server world, and (since 0.2.0-dev.32.17) the
  * game's own water writes for Kiln.Build ("water writes" below).
  *   ray_voxels   the first voxel surface (terrain or building voxels) on a segment. Not a physics ray: it does not see
  *                entity colliders, props or creatures.
@@ -33,7 +33,7 @@
  *          cast the ray or submit the request in a tick handler and hand the result in.
  * Capabilities: "kiln.queries" (this table), "queries.voxel_ray" (ray_voxels; a sigdb feature), "queries.water" (water;
  * a sigdb feature, since 0.2.0-dev.32.14), "queries.water_write" (water_add, water_remove, water_clear_box; a sigdb
- * feature, since 0.2.0-dev.32.18: the only members that change the world).
+ * feature, since 0.2.0-dev.32.17: the only members that change the world).
  */
 #ifndef KILN_QUERIES_H
 #define KILN_QUERIES_H
@@ -172,7 +172,7 @@ typedef struct KilnQueryPathUpdate { /* 88 bytes */
  * The server's water simulation, read only: whether a point is under the water's surface, and how far the water
  * reaches above it. The question is the game's own in-water test (Town Portals 2.0.4 by GreeneyeDS, MIT, found it and
  * its level search), asked at `at` and, with max_rise above 0, up from there in 0.25 m steps to at.y + max_rise, the
- * last step halved four times (about 2 cm). The water writes are below (since 0.2.0-dev.32.18). */
+ * last step halved four times (about 2 cm). The water writes are below (since 0.2.0-dev.32.17). */
 #define KILN_QUERY_WATER_MAX_RISE 16.0        /* metres */
 #define KILN_QUERY_WATER_PROBES_PER_STEP 4096u /* in-water tests per server step, every caller together */
 
@@ -195,7 +195,7 @@ typedef struct KilnQueryWaterResult { /* 48 bytes */
     uint32_t reserved;
 } KilnQueryWaterResult;
 
-/* ---- water writes (since 0.2.0-dev.32.18) ------------------------------------------------------------------------
+/* ---- water writes (since 0.2.0-dev.32.17) ------------------------------------------------------------------------
  * The game's own three water writes on the server's simulation: Add (the watering can's pour, a destroyed barrel's
  * spill), Remove (the can's and the pump's fill at open water) and ClearBox (the flame altar's "Remove water"). Kiln's
  * own: Kiln.Build's water edits call them after their base and zone rules; these calls apply no such rule and skip
@@ -245,7 +245,7 @@ typedef struct KilnQueryWaterWriteResult { /* 80 bytes */
 } KilnQueryWaterWriteResult;
 
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 104 (80 before 0.2.0-dev.32.18, 72 before 0.2.0-dev.32.14,
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 104 (80 before 0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14,
                                  56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -277,7 +277,7 @@ typedef struct KilnQueriesApi {
      * wrap stage or a system hook (the world is mid-step). KILN_ERR_UNAVAILABLE: "queries.water" is off (not on this
      * build, or the game's test faulted: off for the process). */
     KilnResult(KILN_CALL* water)(KilnOwner owner, const KilnQueryWaterRequest* request, KilnQueryWaterResult* out);
-    /* ---- since 0.2.0-dev.32.18. Check header.size before calling them. ----
+    /* ---- since 0.2.0-dev.32.17. Check header.size before calling them. ----
      * Water writes (above): tick thread, under the same gate as water (the tick thread must be the thread the game
      * updates its water on, between two updates). KILN_OK: status says what happened (ok = 1 only for DONE); the
      * refusals NOT_READY, BUDGET and OUTSIDE make no game call. KILN_ERR_INVALID_ARGUMENT: a request or result NULL or

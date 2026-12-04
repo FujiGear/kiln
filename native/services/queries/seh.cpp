@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder frame worldState (kiln.queries: per-frame reads of live state, the Gate's frame views; the game's water writes, since 0.2.0-dev.32.18)
+// gate: binder frame worldState (kiln.queries: per-frame reads of live state, the Gate's frame views; the game's water writes, since 0.2.0-dev.32.17)
 // No frame here holds a C++ object with a destructor, as __try requires.
 #include <windows.h>
 

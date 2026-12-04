@@ -30,7 +30,7 @@ public enum BuildEditKind
     Transaction,
     /// <summary>A reverted edit reapplied. Since 0.2.0-dev.32.16.</summary>
     Redo,
-    /// <summary>A simulated-water edit. Since 0.2.0-dev.32.18.</summary>
+    /// <summary>A simulated-water edit. Since 0.2.0-dev.32.17.</summary>
     Water,
 }
 

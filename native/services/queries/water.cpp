@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder worldState (kiln.queries water: the game's in-water test (a read, since 0.2.0-dev.32.14) and its Add, Remove and ClearBox (the water writes, since 0.2.0-dev.32.18), all called between the server's updates on their own thread)
+// gate: binder worldState (kiln.queries water: the game's in-water test (a read, since 0.2.0-dev.32.14) and its Add, Remove and ClearBox (the water writes, since 0.2.0-dev.32.17), all called between the server's updates on their own thread)
 // kiln.queries water (services/kiln_queries.h "water", since 0.2.0-dev.32.14): whether a point is under the server's
 // water and how far the water reaches above it. The sites are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT;
 // src/portal_water.cpp; sigdb/symbols/server.d/queries-water.json): the GameServer's update, which reads the
@@ -8,7 +8,7 @@
 // this: the update is hooked only to learn the server and its thread (an observer: arguments, result and flow are the
 // game's), and a question is answered on the tick thread only when that is the update's thread, between two updates.
 // Otherwise the answer is "OtherThread": nothing here reads water while the game may be changing it.
-// Water writes (kiln_queries.h "water writes", since 0.2.0-dev.32.18; sigdb/symbols/server.d/water-write.json): the
+// Water writes (kiln_queries.h "water writes", since 0.2.0-dev.32.17; sigdb/symbols/server.d/water-write.json): the
 // game's own Add, Remove and ClearBox on the same resource, under the same gate (the update's thread, between two
 // updates; else KILN_ERR_WRONG_THREAD), for Kiln.Build's water edits. The radius is capped (the game's fill queue grows
 // with its cube), a box is clamped to the simulation's area first (ClearBox clamps each side once only), the calls per

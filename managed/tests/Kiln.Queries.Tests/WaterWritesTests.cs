@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln.Queries.WaterWrites (since 0.2.0-dev.32.18; internal, for Kiln.Build's water edits): the mirror is the header's
+// Kiln.Queries.WaterWrites (since 0.2.0-dev.32.17; internal, for Kiln.Build's water edits): the mirror is the header's
 // records, the numbers are checked before kiln.queries is asked, every native answer maps to one status, and the calls
 // reach the table with what was asked (a fake table here: the test kit's kiln.queries has no water members, so through
 // it every write is Off).

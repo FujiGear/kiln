@@ -93,7 +93,7 @@ private:
     uint32_t used_ = 0;
 };
 
-// ---- water writes (since 0.2.0-dev.32.18) ----------------------------------------------------------------------------
+// ---- water writes (since 0.2.0-dev.32.17) ----------------------------------------------------------------------------
 
 // The scratch water_add hands the game's Add for its Result (the error byte first, the units added at sigdb's
 // queries/water.add_added): larger than what Add writes on every known build.
