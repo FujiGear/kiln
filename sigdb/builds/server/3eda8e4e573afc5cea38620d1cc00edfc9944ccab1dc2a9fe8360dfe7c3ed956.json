@@ -45,9 +45,9 @@
     }
   },
   "declared": {
-    "symbols": 1089,
-    "constants": 1134,
-    "features": 266
+    "symbols": 1099,
+    "constants": 1139,
+    "features": 267
   },
   "features": {
     "abilities.attributes": true,
@@ -208,6 +208,7 @@
     "queries.path": true,
     "queries.voxel_ray": true,
     "queries.water": true,
+    "queries.water_write": true,
     "quests.changes": true,
     "quests.client_input": true,
     "quests.dialogue": true,
@@ -374,6 +375,7 @@
     "build/VoxelReadBatch": "0x8413e0",
     "build/VoxelTileReady": "0x84b5b0",
     "build/VoxelWrite": "0x84a4b0",
+    "build/WaterSaveRecord": "0x8f6e90",
     "build/voxel.base_size": "0xbfb3d4",
     "characters/Capture": "0x731de0",
     "characters/JoinApply": "0x7b37d0",
@@ -712,7 +714,13 @@
     "queries/ResetPathQueryResults": "0x5ffb30",
     "queries/VoxelCellRead": "0x664b90",
     "queries/VoxelRay": "0x6b0b70",
+    "queries/WaterAdd": "0x9084c0",
+    "queries/WaterAreaTest": "0x8c8990",
+    "queries/WaterCellSize": "0xbe8b94",
+    "queries/WaterClearBox": "0x8f1fb0",
+    "queries/WaterInArea": "0x8c8cf0",
     "queries/WaterInside": "0x8c8ed0",
+    "queries/WaterRemove": "0x8ef9d0",
     "queries/WaterServerUpdate": "0x7c35a0",
     "quests/BlockStore": "0x9b27c0",
     "quests/ChangeListAppend": "0x9b1970",
@@ -1641,7 +1649,12 @@
     "queries/ray_grid.shift": "0x10",
     "queries/ray_grid.vertical_count": "0x18",
     "queries/realm.stride": "0x3870",
+    "queries/water.add_added": "0x8",
+    "queries/water.origin": "0x84",
+    "queries/water.origin_z": "0x8c",
     "queries/water.server_sim": "0x1a8",
+    "queries/water.size": "0x60",
+    "queries/water.size_z": "0x68",
     "quests/blob.count": "0x4",
     "quests/block.bits": "0x8",
     "quests/block.cap": "0x10",
@@ -2301,6 +2314,7 @@
         "build/VoxelReadBatch": "static",
         "build/VoxelTileReady": "static",
         "build/VoxelWrite": "static",
+        "build/WaterSaveRecord": "static",
         "build/voxel.base_size": "static"
       },
       "constants": {
@@ -5365,6 +5379,32 @@
       },
       "features": {
         "ui.entity_check": "static"
+      }
+    },
+    "water-write": {
+      "level": "static",
+      "date": "2026-12-04",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@queries/WaterAdd.result": "static",
+        "@queries/WaterAreaTest.fields": "static",
+        "@queries/WaterInArea.fields": "static",
+        "queries/WaterAdd": "static",
+        "queries/WaterAreaTest": "static",
+        "queries/WaterCellSize": "static",
+        "queries/WaterClearBox": "static",
+        "queries/WaterInArea": "static",
+        "queries/WaterRemove": "static"
+      },
+      "constants": {
+        "queries/water.add_added": "static",
+        "queries/water.origin": "static",
+        "queries/water.origin_z": "static",
+        "queries/water.size": "static",
+        "queries/water.size_z": "static"
+      },
+      "features": {
+        "queries.water_write": "static"
       }
     },
     "world": {
