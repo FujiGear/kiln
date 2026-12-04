@@ -5496,6 +5496,17 @@
           "area": "core",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "Water for building mods",
+          "text": "Mods can place and remove water with the game's own water, so it flows and settles as the game's does, with undo and redo. Water a mod places is saved with your world inside bases and Kiln's save areas.",
+          "area": "api"
+        },
+        {
+          "title": "Base water comes back where it was",
+          "text": "In a base whose edge sits half a block off the grid, saved water came back half a block over at each restart and a pool lost some every time. From the first save after updating it comes back where it was. A server admin can turn the fix off.",
+          "area": "core",
+          "kind": "fix"
         }
       ]
     },
