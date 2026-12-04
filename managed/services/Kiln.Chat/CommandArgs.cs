@@ -437,6 +437,8 @@ internal sealed class SuggestArg(Func<string, CommandSource, IEnumerable<string>
 
     internal override IEnumerable<string> Suggest(string prefix, CommandSource source)
     {
+        // Field initializers run before HostAccess.Bind remembers the mod's assembly. Resolve that owner once it is known.
+        owner ??= ModContext.OwnerOf(suggest);
         var names = new List<string>();
         var ran = ModCalls.Try(owner, () =>
         {

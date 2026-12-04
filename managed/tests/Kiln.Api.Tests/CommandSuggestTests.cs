@@ -114,8 +114,10 @@ public sealed class CommandSuggestTests : KilnTest
         Assert.Equal(1, calls);
     }
 
-    [Fact]
-    public void A_callback_created_outside_mod_context_keeps_its_loaded_generation_as_owner()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_callback_created_outside_mod_context_keeps_its_loaded_generation_as_owner(bool boundBeforeFactory)
     {
         var previous = ModContext.CurrentMod;
         var oldMod = NewMod("shaper");
@@ -125,10 +127,10 @@ public sealed class CommandSuggestTests : KilnTest
         try
         {
             ModContext.CurrentMod = null;  // e.g. a mod constructs its argument on its worker thread
-            var old = Load(oldLoad, oldMod);
+            var old = Load(oldLoad, oldMod, boundBeforeFactory);
             Assert.Equal(["shaper"], old.Suggest("", CommandSource.Console));
             oldMod.Retire();
-            var next = Load(nextLoad, nextMod);
+            var next = Load(nextLoad, nextMod, boundBeforeFactory);
             Assert.Empty(old.Suggest("", CommandSource.Console));  // reload must not revive the old delegate
             Assert.Equal(["shaper"], next.Suggest("", CommandSource.Console));
             nextMod.Retire();
@@ -141,13 +143,16 @@ public sealed class CommandSuggestTests : KilnTest
             nextLoad.Unload();
         }
 
-        static ArgumentType Load(AssemblyLoadContext load, ModContext mod)
+        static ArgumentType Load(AssemblyLoadContext load, ModContext mod, bool boundBeforeFactory)
         {
             var assembly = load.LoadFromAssemblyPath(typeof(SuggestOwnerWork).Assembly.Location);
-            ModContext.Remember(assembly, mod);
+            if (boundBeforeFactory) ModContext.Remember(assembly, mod);
             var callback = (Func<string, CommandSource, IEnumerable<string>>)assembly
                 .GetType(typeof(SuggestOwnerWork).FullName!)!.GetMethod(nameof(SuggestOwnerWork.Create))!.Invoke(null, null)!;
-            return Arg.Suggest(callback);
+            var type = Arg.Suggest(callback);
+            // Mods constructs the instance (field initializers included) before HostAccess.Bind remembers its assembly.
+            if (!boundBeforeFactory) ModContext.Remember(assembly, mod);
+            return type;
         }
     }
 
