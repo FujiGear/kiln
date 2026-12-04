@@ -397,7 +397,8 @@ public sealed class KnowledgeCategoryTests : IDisposable
         var before = System.Threading.Timer.ActiveCount;
         for (var i = 0; i < 64; i++)
             Assert.Equal(KnowledgeCategoryState.Ready, Knowledge.WhenCategorized().GetAwaiter().GetResult().State);
-        Assert.InRange(System.Threading.Timer.ActiveCount - before, 0, 1);
+        // Timer.ActiveCount is process-wide: another test's timer that ends meanwhile makes the difference negative, never a leak
+        Assert.True(System.Threading.Timer.ActiveCount - before <= 1, "a completed wait left its timeout timer running");
     }
 
     [Fact]
