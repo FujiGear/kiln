@@ -144,7 +144,7 @@ public sealed class BuildPropScaleTests
             var undo = await kiln.Run(() => Build.Undo(owner));
             Assert.Equal(1, undo!.PropsRestored);
             Assert.True(undo.Complete, undo.Reason);
-            Assert.Null(undo.Reason);
+            Assert.Equal("", undo.Reason);  // never null
             Assert.Equal(0f, FakeBuildTable.LastPlaceScale);  // the put-back left the scale to the template
             Assert.Equal(new Vector3(1.4f), FakeBuildTable.ScaleOf(FakeBuildTable.LastPlaced));
             var redo = await kiln.Run(() => Build.Redo(owner));
