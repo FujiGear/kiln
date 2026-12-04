@@ -1179,7 +1179,11 @@ reads the list's capacity and never pushes past it (a list with less room than t
 bar and turns the override off), so the game's push never calls its grow path. It puts the screen's own selection back on 0 when it is elsewhere and
 returns a u64 of Kiln's instead of the screen's, so the game's navigation moves the mod's entries and the screen keeps
 its crafting menu. Anything else returns the game's answer as it is. Nothing is restored by hand: the provider rebuilds
-the bar every frame. A fault of the push or a write turns the feature off for the session.
+the bar every frame. A fault of the push or a write turns the feature off for the session. At the merge point Kiln reads
+the session's screen twice: first as the game left the play data, then after the open path's own work. A close seen
+the first time (the HUD or the target changed: the player's back, another interaction, the game's own close) ends the
+session before the open path could ask for one of its switches. Its switches not asked yet are dropped (0.2.0-dev.32.17,
+kiln#181; before, a switch asked there put its screen back over the player's back).
 
 **Not seen in a game:** the entries' look, the game's input moving Kiln's selection, the screen's content the frame the
 session takes over a tab other than the crafting menu, and the NPC screen's hints.

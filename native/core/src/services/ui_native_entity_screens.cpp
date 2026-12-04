@@ -470,6 +470,7 @@ bool client_view(uint32_t target, uint32_t local, uint32_t* why) {
 void merge(uintptr_t play) {
     uint64_t head = 0;
     uint32_t head_target = 0, head_kind = 0;
+    uint64_t head_switch = 0;  // an unasked navigation switch must not hide a source disappearing in this update
     bool head_opens = false;  // a v2 head with the server's yes, not asked yet: the client view is checked
     {
         std::lock_guard lk(g->mu);
@@ -478,6 +479,7 @@ void merge(uintptr_t play) {
         head = h.id;
         head_target = h.target;
         head_kind = h.kind;
+        head_switch = h.asked ? 0 : h.nav;
         head_opens = v2(h.kind) && h.server == 2 && !h.asked;
     }
     ClientNow c{};
@@ -491,6 +493,7 @@ void merge(uintptr_t play) {
     if (!game_read(play + l.hud, &hud) || !game_read(play + l.target, &target) ||
         !game_read(play + l.workshop, &workshop))
         return;
+    if (head_switch && !entity_nav_source_ready(play, head_switch)) return;  // let the game's later target maintenance run first
     Seen2 seen;
     if (v2(head_kind) && !read_seen2(play, head_target, entity, &seen)) return;
     uint32_t view = KILN_UI_ENTITY_SCREEN_WHY_NONE;
@@ -615,6 +618,22 @@ void merge(uintptr_t play) {
     if (h.nav) entity_nav_asked(h.nav, want, h.kind);  // v3: the session follows its screen (lock order: this, then nav)
 }
 
+// v3: navigation session `session` ended CLOSED (its screen closed): its switches the game was not asked for yet end
+// NOT_OPENED and are never asked (lock not held). One the game was asked for already is answered by its look.
+void drop_switches(uint64_t session) {
+    std::lock_guard lk(g->mu);
+    for (auto it = g->queue.begin(); it != g->queue.end();) {
+        if (it->nav != session || it->asked) {
+            ++it;
+            continue;
+        }
+        end_locked(*it, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_REPLACED,
+                   "the navigation session's screen closed before the switch could open (the player's back, death, a "
+                   "teleport, another interaction)");
+        it = g->queue.erase(it);
+    }
+}
+
 void KILN_CALL on_merge(KilnRegisters* r, void*) {
     if (t_in_merge) return;  // a nested update on this thread (inside Kiln's call): the outer one asks
     struct InMerge {
@@ -624,8 +643,12 @@ void KILN_CALL on_merge(KilnRegisters* r, void*) {
     } in_merge;
     if (!g_on.load(std::memory_order_acquire)) return;
     try {
+        // v3 (kiln#181, bisdat's review of 32.16): a navigation session's close, as the game left the play data, comes
+        // before anything is asked here: the session ends CLOSED and its queued switches are dropped, so a switch never
+        // puts a screen back over the player's back (or another close); then the session's screen as this update shows it
+        if (const uint64_t closed = entity_nav_update(r->rsi, true)) drop_switches(closed);
         merge(r->rsi);
-        entity_nav_update(r->rsi);  // v3: a navigation session's screen, as this update shows it
+        if (const uint64_t closed = entity_nav_update(r->rsi, false)) drop_switches(closed);
     } catch (...) {
         // The production guards catch SEH; a C++ exception from a guard wrapper is contained the same way, the flag
         // restored, before the game's update goes on.
@@ -1013,6 +1036,9 @@ KilnResult request_for(KilnOwner owner, KilnEntity target, uint32_t screen, Kiln
         if (g->queue.size() >= KILN_UI_ENTITY_SCREENS_WAITING) return KILN_ERR_BUFFER_TOO_SMALL;
         // under the lock: an owner retired after this check has its request removed by entity_screens_owner_retired
         if (!env().owner_alive(owner)) return KILN_ERR_REVOKED;
+        // v3: a switch only of a session still open, under this lock (the nav lock after it): a close the game's update
+        // sees meanwhile ends the session before (refused here) or after (its CLOSED drops the switch), never asked
+        if (nav && !entity_nav_owns(owner, nav)) return KILN_ERR_NOT_FOUND;
         Request q;
         q.id = ++g->next_id;
         q.owner = owner;

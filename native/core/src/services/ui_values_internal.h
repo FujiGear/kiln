@@ -283,7 +283,13 @@ KilnResult KILN_CALL entity_nav_set(KilnOwner owner, uint64_t session, const Kil
 KilnResult KILN_CALL entity_nav_switch(KilnOwner owner, uint64_t session, KilnEntity target, uint32_t screen,
                                        KilnUiEntityScreenDoneFn done, void* user, uint64_t* id);
 KilnResult KILN_CALL entity_nav_end(KilnOwner owner, uint64_t session);
-void entity_nav_update(uintptr_t play);  // the player-UI update's merge point (after the open path's own work)
+// The player-UI update's merge point, before the open path's own work (`before`: a shown session's close only) and after
+// it. Answers the session that ended CLOSED in it (0: none): the open path drops that session's switches not asked yet.
+uint64_t entity_nav_update(uintptr_t play, bool before);
+// A shown source whose crafting component disappeared must first get the game's target maintenance (after the merge),
+// not be replaced by a queued switch in that same update. No session or not shown yet: nothing to wait for.
+bool entity_nav_source_ready(uintptr_t play, uint64_t session);
+bool entity_nav_owns(KilnOwner owner, uint64_t session);  // the owner's session is open (open path lock held)
 void entity_nav_asked(uint64_t session, uint32_t target, uint32_t kind);  // a session's switch was asked (open path lock held)
 void entity_nav_boot();  // init: the row off where it cannot be (a server is not; a client build not measured)
 void entity_nav_owner_retired(KilnOwner owner);  // its session ends without a call
