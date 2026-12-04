@@ -27,6 +27,7 @@ pub async fn found_add(app: AppHandle, game_id: String, profile_id: String, path
     let a = app.clone();
     Ok(spawn_task(&app, "found_add", title, move |p| {
         let r = found::add(&dirs()?, &g, &profile_id, &path, p)?;
+        super::library::log_replaced("found_add", &r);
         if r.applied {
             super::profile::emit_status_later(a, game_id);
         }

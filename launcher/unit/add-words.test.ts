@@ -9,7 +9,7 @@ const store = new Map<string, string>();
   setItem: (k: string, v: string) => void store.set(k, v),
   removeItem: (k: string) => void store.delete(k),
 };
-const { addTitle, deckAddTitle, splitAdded } = await import("../src/shell/addWords");
+const { addTitle, deckAddTitle, goneBefore, removedLine, splitAdded } = await import("../src/shell/addWords");
 
 const mod = (id: string, name: string, version: string): AddedMod => ({ kind: "kiln", id, version, hash: `h-${id}-${version}`, name });
 const pm = (m: AddedMod, enabled = true): ProfileMod => ({ id: m.id, version: m.version, hash: m.hash, enabled });
@@ -61,4 +61,19 @@ test("a change that switched another mod off is no add of its own", () => {
   const off = mod("other-copy", "Other copy", "1.0.0");
   const r: R = { added: [owl13], changes: [{ kind: "kiln", before: pm(owl12), after: pm(owl13) }, { kind: "kiln", before: pm(off), after: pm(off, false) }] };
   expect(addTitle(r)).toBe("Updated Night Owl: 1.2.0 → 1.3.0");
+});
+
+// (0.2.0-dev.32.17) "Remove replaced versions" (kiln_manage::replaced): the toast says the old versions left the Library,
+// and Undo knows which updates stay updated (their old version is gone).
+test("the toast names the old versions an add removed from the Library, and Undo the updates that stay", () => {
+  const r = { ...add([owl13, pm(owl12)], [lamp2, pm(lamp1)], [fog, null]), removedFromLibrary: [owl12] };
+  expect(removedLine(r)).toBe("Removed the old version from your Library.");
+  expect(removedLine({ removedFromLibrary: [owl12, lamp1] })).toBe("Removed 2 old versions from your Library.");
+  expect(removedLine({})).toBe("");
+  expect(removedLine({ removedFromLibrary: [] })).toBe("");
+  expect(goneBefore(r).map((c) => c.after.id)).toEqual(["night-owl"]);
+  // an older backend sends no list: nothing is gone
+  expect(goneBefore(add([owl13, pm(owl12)]))).toEqual([]);
+  // the same id and version in another build (hash) is not the one removed
+  expect(goneBefore({ ...add([owl13, { ...pm(owl12), hash: "other" }]), removedFromLibrary: [owl12] })).toEqual([]);
 });

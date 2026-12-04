@@ -95,6 +95,18 @@ fn log_import(task: &str, r: &library::ImportReport) {
     }
 }
 
+/// (0.2.0-dev.32.17) launcher.log's lines for what "Remove replaced versions" did after an add (kiln_manage::replaced):
+/// each earlier version removed from the Library, and each one that stays with the reason.
+pub(crate) fn log_replaced(task: &str, r: &AddReport) {
+    for m in &r.removed_from_library {
+        launcher_log("library", &format!("{task}: removed the replaced version {} ({}/{} {}) from the Library", m.name, m.kind.as_str(), m.id, m.version));
+    }
+    for n in &r.not_removed {
+        let m = &n.entry;
+        launcher_log("library", &format!("{task}: the replaced version {} ({}/{} {}) stays in the Library: {}", m.name, m.kind.as_str(), m.id, m.version, n.reason));
+    }
+}
+
 /// The simple flow (kiln_manage::quick::add): imports `paths`, adds what they hold to the game's active profile
 /// (making "My mods" for a first-time player) and writes the game's profile.json again, as one task. Modpack zips are
 /// not imported: the result lists them for the consent flow. Refused at once (no task) when Kiln is not in the game.
@@ -116,6 +128,7 @@ pub async fn library_add(app: AppHandle, game_id: String, paths: Vec<String>) ->
     Ok(spawn_task(&app, "library_add", title, move |p| {
         let r = kiln_manage::quick::add(&dirs()?, &g, &paths, p)?;
         log_import("library_add", &r.import);
+        log_replaced("library_add", &r);
         if r.applied {
             super::profile::emit_status_later(a, game_id);
         }
@@ -130,6 +143,7 @@ pub async fn library_add(app: AppHandle, game_id: String, paths: Vec<String>) ->
 pub async fn library_add_to_profile(app: AppHandle, game_id: String, profile_id: String, entries: Vec<LibraryRef>) -> Result<AddReport, Error> {
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
     let r = blocking(move || kiln_manage::quick::add_to_profile(&dirs()?, &g, &profile_id, &entries, &mut kiln_manage::task::NoProgress)).await?;
+    log_replaced("library_add_to_profile", &r);
     if r.applied {
         super::profile::emit_status_later(app, game_id);
     }
