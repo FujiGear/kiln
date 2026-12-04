@@ -196,6 +196,29 @@ public sealed class BuildOptions
     /// collision is the template's size. Since 0.2.0-dev.32.17.</summary>
     public float? Scale { get; init; }
 
+    /// <summary>Jobs only (<see cref="Build.StartJob"/>): this job's own pace, in cells a tick. Null (the default): the job
+    /// shares the server's budget (<see cref="BuildJobSettings.CellsPerTick"/>) with the other jobs, as before. A value
+    /// gives this job that many cells every tick for itself, rollback included: it takes nothing from the shared budget
+    /// and waits for no other job, and no other job (another mod's either) changes pace because of it. Any value from 1
+    /// up; Kiln sets no upper limit (a pace that stalls the server is the mod's to judge). One slice is still one native
+    /// write of at most 4,194,304 cells, so a bigger pace runs several slices a tick. With
+    /// <see cref="MillisecondsPerTick"/> as well, the job stops at whichever comes first. Below 1:
+    /// <see cref="ArgumentOutOfRangeException"/>. Other calls ignore it. The tick-rate pause
+    /// (<see cref="BuildJobSettings.MinimumTicksPerSecond"/>) still applies. Undo and redo of the job's entry go at the
+    /// server's pace. Since 0.2.0-dev.32.18.</summary>
+    public int? CellsPerTick { get; init; }
+
+    /// <summary>Jobs only (<see cref="Build.StartJob"/>): this job's own time a tick, in milliseconds, kernel calls
+    /// included. Null (the default): no time bound. A value gives the job its own pace (like <see cref="CellsPerTick"/>,
+    /// beside the shared budget): each tick it takes slices until this much time has gone, then waits for the next tick.
+    /// The time is checked between slices, so the last slice of a tick can go over it; to keep that overrun small, slices
+    /// of a job with a time pace are at most the server's <see cref="BuildJobSettings.CellsPerTick"/> cells (or one engine
+    /// block, if that is more). That only sets how often the time is checked: the job runs as many slices a tick as its
+    /// time allows, and with no <see cref="CellsPerTick"/> time is the only bound. Must be finite and above 0, else
+    /// <see cref="ArgumentOutOfRangeException"/>; Kiln sets no upper limit. Other calls ignore it.
+    /// Since 0.2.0-dev.32.18.</summary>
+    public double? MillisecondsPerTick { get; init; }
+
     /// <summary>The options a call uses when it is given none: no flags, no actor, journaled, the default load timeout and
     /// no label.</summary>
     public static BuildOptions Default { get; } = new();

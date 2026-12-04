@@ -1,1 +1,6 @@
 #nullable enable
+Kiln.BuildJob.Hold() -> System.IDisposable!
+Kiln.BuildOptions.CellsPerTick.get -> int?
+Kiln.BuildOptions.CellsPerTick.init -> void
+Kiln.BuildOptions.MillisecondsPerTick.get -> double?
+Kiln.BuildOptions.MillisecondsPerTick.init -> void
