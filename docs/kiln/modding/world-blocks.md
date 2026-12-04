@@ -527,7 +527,7 @@ players just see no ghost. A dedicated server draws none and reports `wrong-side
 
 Every player needs the mod (`clients: mod`), and as every shape a scaled one from C# is there from the next start (`Status`: `Pending`,
 then `Registered`). Not yet tried in a game: how a scaled shape feels to place and snap, and its ghost past 1,024 cells
-([worldtables.md](../services/worldtables.md#scaled-game-shapes-0020-dev3216)).
+([worldtables.md](../services/worldtables.md#scaled-game-shapes-020-dev3216)).
 
 ### Custom pools for new shapes (dev.29)
 
