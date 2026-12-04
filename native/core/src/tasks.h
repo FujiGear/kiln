@@ -325,6 +325,10 @@ public:
     // step budget, checked between callbacks; the rest wait for the next step, never dropped. Returns the hops
     // dispatched. The server world: 2 ms per owner and 4 ms per step; the client world: 1 ms and 2 ms (the game's
     // main thread also builds the UI and draws faster than the client world steps). The worlds never share a budget.
+    // Since 0.2.0-dev.32.18 an owner with its own budget in that world (host_hop_budget) runs its hops and time
+    // whole whenever its turn comes, outside the step budget: its time is not counted against the step, and a spent
+    // step budget does not skip its turn. The step budget stays the default owners'; one that finds it spent waits and
+    // goes first next step, as before.
     std::size_t run_tick_hops(uint32_t world);
     std::size_t pending_tick_hops(uint32_t world) const;
     std::size_t run_tick_hops() { return run_tick_hops(KILN_WORLD_SERVER); }
@@ -334,6 +338,11 @@ public:
     // either kind) ends the menu session: its pending hops are dispatched cancelled on the starting thread.
     std::size_t menu_frame();
     std::size_t pending_tick_hops() const { return pending_tick_hops(KILN_WORLD_SERVER); }
+    // The host table's hop_budget (since 0.2.0-dev.32.18): `owner`'s own hop budget in `world` (KILN_WORLD_SERVER,
+    // KILN_WORLD_CLIENT or KILN_TASKS_WORLD_MENU), at most `hops` hops and `owner_ns` a step, no upper bound (the mod's
+    // pace); hops 0 clears it (the default again). INVALID_ARGUMENT for owner 0, another world kind, or hops with no
+    // time. Any thread; the next run_tick_hops of that world uses it. host_seal_owner clears an owner's budgets.
+    KilnResult host_hop_budget(KilnOwner owner, uint32_t world, uint32_t hops, uint64_t owner_ns);
 
     static constexpr std::size_t kHopsPerOwner = 64;
     static constexpr uint64_t kHopOwnerNs = 2ull * 1000 * 1000, kHopStepNs = 4ull * 1000 * 1000;
@@ -377,6 +386,13 @@ private:
         uint32_t session = 0;
     };
     HopQueue hops_[kHopLines];  // per hop_line
+    // Owners' own hop budgets (host_hop_budget, since 0.2.0-dev.32.18), per hop_line, under lease_mutex_. Kept across
+    // sessions (an owner sets it once); an owner without an entry has the default and shares the step budget.
+    struct HopBudget {
+        uint64_t hops = 0;
+        uint64_t owner_ns = 0;
+    };
+    std::unordered_map<KilnOwner, HopBudget> budgets_[kHopLines];
     KilnResult push_hop(KilnLease lease, uint32_t world, uint32_t session, bool check_session);
     // `count_apply`: the dispatch is accounted in the window's apply stats here (the tick's
     // run_tick_hops accounts its whole round itself, so it passes false).

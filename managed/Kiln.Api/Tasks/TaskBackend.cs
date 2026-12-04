@@ -183,6 +183,12 @@ internal abstract class TaskBackend
     public virtual TaskRefusal ResumeAfterStep(ulong lease, ulong registration, WorldKind world, ulong session) =>
         world == WorldKind.Server ? ResumeAfterStep(lease, registration, session) : TaskRefusal.NoWorld;
 
+    /// <summary>The table's <c>hop_budget</c> in each hop world (since 0.2.0-dev.32.18): <paramref name="owner"/>'s own hop
+    /// budget (null: Kiln's defaults again). Any thread; the next step of each world uses it; the owner's seal ends it.
+    /// False when the pool refused it (tasks off). The default is for a backend that runs every queued hop each step
+    /// (TestKit's pool): there is no budget to change.</summary>
+    public virtual bool SetHopBudget(ulong owner, KilnHopBudget? budget) => true;
+
     /// <summary>The table's <c>finish</c>: from inside the lease's running segment (not armed), exactly once.</summary>
     public abstract void Finish(ulong lease, LeaseOutcome outcome);
 

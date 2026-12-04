@@ -191,6 +191,14 @@ session is never queued into the next one:
   menu hop under its drive lock with no thread marked as the mods' tick (`Game.IsTickThread` false; tick-only APIs
   refuse with a "menu hop" message). A dedicated server never opens a menu session;
 - the rest wait for the next step of their world (or the next menu frame), never dropped; no two of them share a budget;
+- **a mod's own hop budget** (since 0.2.0-dev.32.18): `Context.Tasks.HopBudget = new KilnHopBudget { ... }` sets the
+  mod's hops a step (all worlds) and its milliseconds per server step, client step and menu frame, with no upper limit
+  (null: the defaults above again). Kiln.Host passes it to the table's appended `hop_budget` once per world (hops 0
+  clears it; all three or none). The core keeps it per owner and world: that owner's turn runs its whole budget whenever
+  it comes, and its time is left out of the step budget (4 ms, 2 ms, 2 ms), which stays the budget of the owners on the
+  default. A default owner that finds the step budget spent gets no turn that step and goes first in the next, as
+  before; with no budget set the rounds are unchanged. The owner's seal (its unload) ends its budgets, and
+  `KilnTasks.HopBudget` refuses once the unload began, so none outlives its mod;
 - at a world's `KILN_WORLD_STOPPING` its pending hops are dispatched cancelled on the destroying thread (the server
   world's thread, or the main thread for the client world); the other world's are untouched;
 - a hop asked for a world kind with no live world and no binding is refused at once (`KilnUnavailableException` in

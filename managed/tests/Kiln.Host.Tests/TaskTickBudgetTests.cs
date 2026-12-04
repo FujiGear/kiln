@@ -73,6 +73,58 @@ public sealed class TaskTickBudgetTests : HostTaskTest
         Quiesce();
     }
 
+    // Since 0.2.0-dev.32.18 a mod sets its own hop budget (KilnTasks.HopBudget): the core's hop_budget in all three
+    // worlds, any size, cleared by null and ended by the mod's unload; the other mods keep the default. Fails on the
+    // code before it: there was no HopBudget (nor hop_budget), and a mod's hops stopped at 64 a step.
+    [Fact]
+    public void A_mods_own_hop_budget_reaches_the_core_and_the_other_mods_keep_the_default()
+    {
+        var mod = NewMod("alpha");
+        var other = NewMod("beta");
+        Assert.Null(mod.Tasks.HopBudget);  // Kiln's default until set
+        var budget = new KilnHopBudget { HopsPerStep = 200, ServerMilliseconds = 10, ClientMilliseconds = 0.25, MenuMilliseconds = 1e9 };
+        mod.Tasks.HopBudget = budget;
+        Assert.Same(budget, mod.Tasks.HopBudget);
+        Assert.Equal((200u, 10_000_000ul), Native.HopBudgetOf(mod.Owner, 0));
+        Assert.Equal((200u, 250_000ul), Native.HopBudgetOf(mod.Owner, 2));
+        Assert.Equal((200u, 1_000_000_000_000_000ul), Native.HopBudgetOf(mod.Owner, 3));  // no upper limit
+        Assert.Null(Native.HopBudgetOf(other.Owner, 0));
+        var applied = new List<(string Mod, int N)>();
+        var a = Posts(mod, 250, applied);
+        var b = Posts(other, 70, applied);
+        Assert.True(Until(() => Native.PendingHops == 320));
+        Assert.Equal(264, Native.Step());  // alpha its 200, beta still its 64
+        Assert.Equal(200, applied.Count(x => x.Mod == "alpha"));
+        Assert.Equal(64, applied.Count(x => x.Mod == "beta"));
+        Assert.Equal(56, Native.Step());
+        Ended(a);
+        Ended(b);
+        // a budget no step can use is refused and changes nothing
+        Assert.Throws<ArgumentOutOfRangeException>(() => mod.Tasks.HopBudget = new KilnHopBudget { HopsPerStep = 0 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => mod.Tasks.HopBudget = new KilnHopBudget { ServerMilliseconds = double.NaN });
+        Assert.Throws<ArgumentOutOfRangeException>(() => mod.Tasks.HopBudget = new KilnHopBudget { MenuMilliseconds = 0 });
+        Assert.Same(budget, mod.Tasks.HopBudget);
+        // null: the default again, in every world
+        mod.Tasks.HopBudget = null;
+        Assert.Null(mod.Tasks.HopBudget);
+        Assert.All(new uint[] { 0, 2, 3 }, w => Assert.Null(Native.HopBudgetOf(mod.Owner, w)));
+        var c = Posts(mod, 100, applied);
+        Assert.True(Until(() => Native.PendingHops == 100));
+        Assert.Equal(64, Native.Step());
+        Assert.Equal(36, Native.Step());
+        Ended(c);
+        // the unload ends it with the mod's tasks, and no budget is set after it
+        mod.Tasks.HopBudget = budget;
+        Assert.All(new uint[] { 0, 2, 3 }, w => Assert.NotNull(Native.HopBudgetOf(mod.Owner, w)));
+        mod.BeginUnload();
+        Assert.All(new uint[] { 0, 2, 3 }, w => Assert.Null(Native.HopBudgetOf(mod.Owner, w)));
+        Assert.Null(mod.Tasks.HopBudget);
+        var calls = Native.HopBudgetCalls;
+        Assert.Throws<InvalidOperationException>(() => mod.Tasks.HopBudget = budget);
+        Assert.Equal(calls, Native.HopBudgetCalls);
+        Quiesce();
+    }
+
     [Fact]
     public void Hops_pending_when_the_world_stops_are_cancelled_and_none_is_carried_into_the_next_world()
     {
