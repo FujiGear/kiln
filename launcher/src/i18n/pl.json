@@ -741,6 +741,8 @@
       },
       "creature": {
         "placeholder": "Szukaj stworów po nazwie",
+        "browse": "Przeglądaj",
+        "browseTitle": "Przeglądaj wszystkie stwory i wybierz jednego",
         "noCatalog": "Ten serwer nie podaje listy swoich stworów (starszy Kiln.Admin albo twoja rola nie może czytać katalogu): wpisz nazwę szablonu albo id wariantu.",
         "level": "poziom {level}",
         "levels": "poziom {min}–{max}",

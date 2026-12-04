@@ -65,6 +65,9 @@ export interface EntityPickerProps<T = unknown> {
   id?: string;
   "aria-label"?: string;
   className?: string;
+  /** controls of the caller's after the box's own, in its row (the creature picker's "Browse" where the host has a
+   *  browser: ./CreaturePicker.tsx); in the list and in the plain id box alike */
+  actions?: ReactNode;
   /** starts open / with this text / on this row / as the plain id box (tests, a form that opens on its picker) */
   defaultOpen?: boolean;
   defaultText?: string;
@@ -244,6 +247,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
             <IconButton size="s" className="ka-pick-mode" label={t("admin.pick.listToggle")} icon={<ListIcon aria-hidden />} disabled={p.disabled}
               onClick={() => { setRaw(false); setText(null); }} />
           )}
+          {p.actions}
         </div>
         {p.unavailable ? <div className="k-hint">{p.unavailableHint ?? t("admin.pick.noCatalog")}</div> : null}
       </div>
@@ -360,6 +364,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
           <IconButton size="s" className="ka-pick-mode" label={t("admin.pick.rawToggle")} icon={<Hash aria-hidden />} disabled={p.disabled}
             onMouseDown={(e) => e.preventDefault()} onClick={() => { setRaw(true); done(); }} />
         )}
+        {p.actions}
         {drawn ? (host ? createPortal(drawn, host) : drawn) : null}
       </div>
       {p.value && text === null && (selSub || selected?.tags?.length || unknown) ? (

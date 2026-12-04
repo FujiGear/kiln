@@ -735,6 +735,8 @@
       },
       "creature": {
         "placeholder": "按名称搜索生物",
+        "browse": "浏览",
+        "browseTitle": "浏览所有生物并选择一个",
         "noCatalog": "此服务器不提供生物列表（Kiln.Admin 版本较旧，或你的角色无权读取目录）：请输入模板名称或变体 ID。",
         "level": "等级 {level}",
         "levels": "等级 {min}–{max}",

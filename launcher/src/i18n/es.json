@@ -737,6 +737,8 @@
       },
       "creature": {
         "placeholder": "Buscar criaturas por nombre",
+        "browse": "Explorar",
+        "browseTitle": "Explorar todas las criaturas y elegir una",
         "noCatalog": "Este servidor no lista sus criaturas (un Kiln.Admin antiguo, o tu rol no puede leer el catálogo): escribe un nombre de plantilla o un id de variante.",
         "level": "nivel {level}",
         "levels": "nivel {min}–{max}",

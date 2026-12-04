@@ -737,6 +737,8 @@
       },
       "creature": {
         "placeholder": "Kreaturen nach Namen suchen",
+        "browse": "Durchsuchen",
+        "browseTitle": "Alle Kreaturen durchsuchen und eine auswählen",
         "noCatalog": "Dieser Server listet seine Kreaturen nicht auf (ein älteres Kiln.Admin, oder deine Rolle darf den Katalog nicht lesen): Gib einen Vorlagennamen oder eine Varianten-ID ein.",
         "level": "Stufe {level}",
         "levels": "Stufe {min}–{max}",

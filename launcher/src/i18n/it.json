@@ -737,6 +737,8 @@
       },
       "creature": {
         "placeholder": "Cerca creature per nome",
+        "browse": "Sfoglia",
+        "browseTitle": "Sfoglia tutte le creature e scegline una",
         "noCatalog": "Questo server non elenca le sue creature (un Kiln.Admin più vecchio, o il tuo ruolo non può leggere il catalogo): scrivi un nome di template o un id di variante.",
         "level": "livello {level}",
         "levels": "livello {min}–{max}",

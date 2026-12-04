@@ -6,9 +6,14 @@
 // groups_set take) or by template GUID (`by="guid"`: the Spawn page's `spawn` op).
 // Without the catalog (an older Kiln.Admin, a role whose session does not list the op) and without a list of the
 // page's own, it is the text box it replaced, with a hint (EntityPicker `unavailable`).
-import { useMemo } from "react";
-import { useAdminQuery, useHasOp } from "../../api/admin";
+// A host with a creature browser of its own (AdminHost.creatureBrowse, since 0.2.0-dev.32.17: Kilnwarden's) gets a
+// "Browse" button in the picker's row; the answer goes in through the picker's own onChange, and its level, health and
+// damage through `onStrength` where the form has them (a spawner, Summon now, a raid group's line).
+import { LayoutGrid } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { adminHost, useAdminQuery, useHasOp, type AdminCreatureBrowseResult } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
+import { Button, toastError } from "../ui";
 import { EntityPicker } from "./EntityPicker";
 import { CreatureIcon } from "./icons";
 import type { PickOption, PickTag } from "./logic";
@@ -55,10 +60,43 @@ export function creatureOptions(rows: readonly CreatureRow[], by: "name" | "guid
   return out.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
+/** A creature's level and its health and damage factors as a form keeps them: null is the game's own value; a key
+ *  left out stays as it is. */
+export interface CreatureStrength {
+  level?: number | null;
+  health?: number | null;
+  damage?: number | null;
+}
+
+/** What a host browser's answer (AdminHost.creatureBrowse) puts into a picker: the id it stores (`by`: the template
+ *  name or variant id, or the GUID; where the answer has the other one only, looked up in `rows`; null: neither, and the
+ *  creature stays), its row where the list has it, and the strength the answer sets where the form has one
+ *  (`hasStrength`; else null). A value that is not a finite number or null is no value (left out): the only check
+ *  here, the form checks the rest when it saves, as it checks a typed value. */
+export function browseAnswer(a: AdminCreatureBrowseResult, by: "name" | "guid", rows: readonly CreatureRow[], hasStrength: boolean): { id: string | null; row?: CreatureRow; strength: CreatureStrength | null } {
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const key = (r: CreatureRow, k: "name" | "guid") => (r[k] ?? "").toLowerCase();
+  const find = (k: "name" | "guid", v: string) => (v ? rows.find((r) => key(r, k) === v.toLowerCase()) : undefined);
+  const template = text(a.template), guid = text(a.guid);
+  const id = by === "guid" ? guid || find("name", template)?.guid || null : template || find("guid", guid)?.name || null;
+  let strength: CreatureStrength | null = null;
+  if (hasStrength) {
+    strength = {};
+    for (const k of ["level", "health", "damage"] as const) {
+      const v: unknown = a[k];
+      if (v === null || (typeof v === "number" && Number.isFinite(v))) strength[k] = v;
+    }
+  }
+  return { id, row: id ? find(by, id) : undefined, strength };
+}
+
 export interface CreaturePickerProps {
   /** a template name or variant id (`by="name"`), or a template GUID (`by="guid"`); "": none */
   value: string;
   onChange: (id: string, row?: CreatureRow) => void;
+  /** the form's level, health and damage, where it has them: a host browser's answer sets them through this (and its
+   *  browser is told the form has them). Absent: the answer's are ignored */
+  onStrength?: (v: CreatureStrength) => void;
   by?: "name" | "guid";
   /** creatures the page knows besides the server's catalog (a local catalog, the types the server has seen) */
   extra?: readonly CreatureRow[];
@@ -72,15 +110,55 @@ export interface CreaturePickerProps {
  *  and a mod's creature with their own edge. */
 const icon = (o: PickOption<CreatureRow>) => <CreatureIcon creature={o.data} modded={o.data?.runtime} />;
 
+/** "Browse": the host's creature browser (AdminHost.creatureBrowse) for one picker. Asks with the picker's value when
+ *  clicked; the answer goes to the picker's newest props (the catalog may have come in while the browser was open). */
+function BrowseButton({ browse, by, value, rows, onChange, onStrength, disabled }: {
+  browse: NonNullable<ReturnType<typeof adminHost>["creatureBrowse"]>;
+  by: "name" | "guid";
+  value: string;
+  rows: readonly CreatureRow[];
+  onChange: (id: string, row?: CreatureRow) => void;
+  onStrength?: (v: CreatureStrength) => void;
+  disabled?: boolean;
+}) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const now = useRef({ by, rows, onChange, onStrength });
+  now.current = { by, rows, onChange, onStrength };
+  const open = async () => {
+    setBusy(true);
+    try {
+      const current = value.trim();
+      const a = await browse({ ...(current ? { current } : {}), byGuid: by === "guid", hasStrength: !!onStrength });
+      if (!a) return;
+      const p = now.current;
+      const r = browseAnswer(a, p.by, p.rows, !!p.onStrength);
+      if (r.id !== null) p.onChange(r.id, r.row);
+      if (r.strength && Object.keys(r.strength).length) p.onStrength?.(r.strength);
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button size="s" className="ka-browsebtn" disabled={disabled || busy} aria-busy={busy || undefined} title={t("admin.pick.creature.browseTitle")} onClick={() => void open()}>
+      <LayoutGrid aria-hidden />{t("admin.pick.creature.browse")}
+    </Button>
+  );
+}
+
 /** The picker over rows somebody else fetched. `has`: the server serves creature_catalog to this session. */
-export function CreaturePickerView({ rows, has, loading, by = "name", value, onChange, placeholder, ...rest }: Omit<CreaturePickerProps, "extra"> & { rows: readonly CreatureRow[]; has: boolean; loading?: boolean }) {
+export function CreaturePickerView({ rows, has, loading, by = "name", value, onChange, onStrength, placeholder, ...rest }: Omit<CreaturePickerProps, "extra"> & { rows: readonly CreatureRow[]; has: boolean; loading?: boolean }) {
   const t = useT();
   const options = useMemo(() => creatureOptions(rows, by), [rows, by, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const browse = adminHost().creatureBrowse;
   return (
     <EntityPicker<CreatureRow>
       {...rest}
       value={value}
       onChange={(id, o) => onChange(id, o?.data)}
+      actions={browse ? <BrowseButton browse={browse} by={by} value={value} rows={rows} onChange={onChange} onStrength={onStrength} disabled={rest.disabled} /> : undefined}
       options={options}
       loading={loading}
       renderIcon={icon}

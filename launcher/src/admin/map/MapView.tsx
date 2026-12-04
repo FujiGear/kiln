@@ -28,6 +28,7 @@ import { boxFromRadius, boxText, okSize, type BoxSize, type Plan } from "./zoneb
 import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOverlay, type AltarGroup, type AltarShape, type AltarsResult, type MapBox } from "./altars";
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import { SIZE_SCALE, loadReadability, saveReadability, type MapFont, type MapReadability, type MapSize } from "./readability";
+import { hostSpotEntries } from "./hostSpot";
 import "./map.css";
 
 /** The map art's base URL (read when used: the host may set it after this module loaded). */
@@ -150,6 +151,10 @@ const teleportedText = (who: string, d: Dest) =>
 
 interface MenuItem {
   t: ReactNode;
+  /** drawn before the text (a host's entry: AdminHost.mapSpotItems) */
+  icon?: ReactNode;
+  /** a host's entry's id (its button's data-host-item) */
+  host?: string;
   tag?: string;
   fn?: () => void;
   /** the menu stays open (the entry opens a form or asks for a second click) */
@@ -452,17 +457,22 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       const pos = mt.pos;
       const to = { ...pos, name: `${Math.round(pos.x)}, ${Math.round(pos.z)}` };
       const spotSub = (y: number | null | undefined) => (y != null ? t("admin.map.spotSubGround", { x: Math.round(pos.x), z: Math.round(pos.z), h: Math.round(y) }) : t("admin.map.posXZ", { x: Math.round(pos.x), z: Math.round(pos.z) }));
-      setMenu({ title: t("admin.map.thisSpot"), spot: true, sub: spotSub(pos.y), point, items: [
+      // the host's own entries (AdminHost.mapSpotItems; not while the map is a spot chooser), asked again with the
+      // ground's height once it is in: after the map's own entries for the spot, before its first line across
+      const hostItems = (y: number | null | undefined): MenuItem[] => (pick ? [] : hostSpotEntries(adminHost().mapSpotItems, { ...pos, y }).map((e) => ({ t: e.label, icon: e.icon, host: e.id, fn: e.run })));
+      const spotItems = (y: number | null | undefined): MenuItem[] => [
         ...pickItems(pos),
         { t: t("admin.map.saveWaypointHere"), keep: true, fn: () => waypointForm(pos, "", point) },
         ...(canPlace ? [{ t: t("kwDeck.map.savePlaceHere"), keep: true, fn: () => placeForm(pos, point) }] : []),
         ...(hasZones ? [{ t: t("admin.map.protectHereMenu"), keep: true, fn: () => zoneForm(pos, point) }] : []),
         ...teleportItems(pos, { kind: "here" }),
+        ...hostItems(y),
         { sep: true, t: "" },
         ...originItems(to),
         { t: t("admin.map.copyCoords"), fn: () => navigator.clipboard?.writeText(`X ${pos.x} Z ${pos.z}${pos.y != null ? ` H ${Math.round(pos.y)}` : ""}`).then(() => toastOk(t("admin.map.coordsCopied"))) },
-      ] });
-      Height.exact(pos.x, pos.z).then((h) => { if (h != null) setMenu((m) => (m && m.spot && m.point === point ? { ...m, sub: spotSub(h) } : m)); });
+      ];
+      setMenu({ title: t("admin.map.thisSpot"), spot: true, sub: spotSub(pos.y), point, items: spotItems(pos.y) });
+      Height.exact(pos.x, pos.z).then((h) => { if (h != null) setMenu((m) => (m && m.spot && m.point === point ? { ...m, sub: spotSub(h), items: spotItems(h) } : m)); });
     } else if (mt.kind === "marker") {
       const pos = mt.pos;
       const items: MenuItem[] = [...pickItems(pos), ...originItems({ ...pos, name: mt.name }), { sep: true, t: "" }, { t: t("admin.map.saveWaypointHere"), keep: true, fn: () => waypointForm(pos, mt.name.slice(0, 40), point) },
@@ -712,8 +722,8 @@ function MenuBox({ menu, close }: { menu: MenuState; close: () => void }) {
     <div ref={ref} className="ka-map-menu" style={pos} onContextMenu={(e) => e.preventDefault()} role="menu">
       <div className="ka-map-mh"><b>{menu.title}</b>{menu.sub ? <small>{menu.sub}</small> : null}</div>
       {menu.items.map((it, i) => it.sep ? <hr key={i} /> : (
-        <button key={i} role="menuitem" disabled={it.disabled} onClick={() => { if (!it.keep) close(); it.fn?.(); }}>
-          {it.t}{it.tag ? <span className="tag">{it.tag}</span> : null}
+        <button key={i} role="menuitem" disabled={it.disabled} data-host-item={it.host} onClick={() => { if (!it.keep) close(); it.fn?.(); }}>
+          {it.icon ? <span className="ka-map-mi-icon" aria-hidden>{it.icon}</span> : null}{it.t}{it.tag ? <span className="tag">{it.tag}</span> : null}
         </button>
       ))}
       {menu.form}
