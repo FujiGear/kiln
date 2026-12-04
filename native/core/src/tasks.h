@@ -146,11 +146,17 @@ public:
     KilnResult snapshot_leases(KilnLeaseSnapshot* rows, uint32_t capacity, uint32_t* count) const;
     void edge(uint64_t session, uint64_t edge);
     void end_session(uint64_t session);
-    void edge(uint32_t world, uint64_t session, uint64_t edge);  // per world (Model::edge)
+    // A world's Post edge, on its tick thread: never waits for a lock another thread may hold for long (0.2.0-dev.32.17,
+    // a 2.1 s watchdog sweep froze both worlds' Post). The edge goes to Model::post_edge (applied now when the model is
+    // free, else by the model's next holder) and the workers are woken without waiting for the pool mutex (when it is
+    // held, the wake is owed: the next wake of any kind, the next edge or the maintenance thread's next turn gives it).
+    void edge(uint32_t world, uint64_t session, uint64_t edge);
     void end_session(uint32_t world, uint64_t session);
 
     // A watchdog sweep against the platform clock: one report per task over its age, with owner and name, delivered
-    // to `fn` outside every lock. Gated on the model's real state, so a cancelled or finished task never reports.
+    // to `fn` outside every lock. Gated on the model's real state, so a cancelled or finished task never reports. The
+    // pool mutex is held only to copy and to mark (never with the model's mutex or the stats' writer flag), so a slow
+    // sweep never holds up a tick thread's Post edge (0.2.0-dev.32.17).
     void run_watchdog(WatchFn fn, void* user);
     // The maintenance thread sweeps every watchdog_interval_ns and hands each new report to `fn` (outside every lock,
     // on the maintenance thread). nullptr stops it.

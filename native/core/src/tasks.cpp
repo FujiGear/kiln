@@ -89,6 +89,10 @@ struct Pool::Core : std::enable_shared_from_this<Pool::Core> {
     mutable std::mutex mutex;  // wake generation, metadata, roster, retirement
     std::condition_variable work_cv, exit_cv, maintenance_cv;
     uint64_t generation = 0;
+    // A wake the tick could not give without waiting (wake_nowait found the mutex held): the next wake of any kind gives
+    // it (it bumps `generation`), at the latest the next Post edge or the maintenance thread's next turn. Taken with an
+    // exchange under the mutex, so the waker that takes it also orders the tick's published edge before the workers.
+    std::atomic<bool> wake_owed{false};
     bool stopping = false;
     // The process exit parked the pool (park): no worker takes another item, the maintenance thread does nothing.
     // Written under `mutex` (every waiter's predicate reads it there), never cleared; atomic for drain_owner's read.
@@ -155,6 +159,9 @@ struct Pool::Core : std::enable_shared_from_this<Pool::Core> {
     void maintenance_loop();
     void sweep_watchdog(WatchFn fn, void* user);
     void wake_all();
+    // The tick's wake (Post edges): never waits for the mutex. Free: as wake_all; held (a sweep, a submit, a worker): the
+    // wake is owed (wake_owed) and a free worker's next dequeue still finds the edge's work (the model applies it first).
+    void wake_nowait();
     void leave_busy(bool had_item);
     void release_meta(KilnHandle task);
     std::shared_ptr<Meta> find_meta(KilnHandle task);
@@ -501,16 +508,18 @@ void Pool::Core::maintenance_loop() {
                     slot_note(PoolNote::Kind::SlotRecovered, slot);
                 }
             }
-            if (!notes.empty()) {
-                const std::size_t ready = model.counts().ready;  // pool -> model lock order
-                for (PoolNote& n : notes) n.queued = ready;
-            }
             note = note_fn;
             note_to = note_user;
+        }
+        if (!notes.empty()) {
+            const std::size_t ready = model.counts().ready;  // after the pool mutex: the maintenance thread never holds both
+            for (PoolNote& n : notes) n.queued = ready;
         }
         if (note)
             for (const PoolNote& n : notes) note(n, note_to);  // outside every lock: the sink logs
         if (sweep) sweep_watchdog(sweep, sweep_user);  // outside every lock: the sink logs
+        // a Post edge that found the pool mutex held (most often by this thread) left its wake owed: given here at the latest
+        if (wake_owed.load(std::memory_order_acquire)) wake_all();
     }
 }
 
@@ -518,7 +527,20 @@ void Pool::Core::wake_all() {
     {
         std::lock_guard lock(mutex);
         ++generation;
+        wake_owed.exchange(false, std::memory_order_acq_rel);  // this wake gives an owed one too
     }
+    work_cv.notify_all();
+}
+
+void Pool::Core::wake_nowait() {
+    std::unique_lock lock(mutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        wake_owed.store(true, std::memory_order_release);
+        return;
+    }
+    ++generation;
+    wake_owed.exchange(false, std::memory_order_acq_rel);
+    lock.unlock();
     work_cv.notify_all();
 }
 
@@ -752,8 +774,9 @@ void Pool::edge(uint64_t session, uint64_t edge) { this->edge(KILN_WORLD_SERVER,
 void Pool::end_session(uint64_t session) { end_session(KILN_WORLD_SERVER, session); }
 
 void Pool::edge(uint32_t world, uint64_t session, uint64_t edge) {
-    core_->model.edge(world, session, edge);
-    core_->wake_all();
+    // the tick thread's: it never waits for the model or the pool mutex (0.2.0-dev.32.17; tasks.h Pool::edge)
+    core_->model.post_edge(world, session, edge);
+    core_->wake_nowait();
 }
 
 void Pool::end_session(uint32_t world, uint64_t session) {
@@ -818,33 +841,78 @@ tasks_stats::WindowSnapshot Pool::collect_tasks_window(uint32_t world, uint64_t 
 void Pool::run_watchdog(WatchFn fn, void* user) { core_->sweep_watchdog(fn, user); }
 
 void Pool::Core::sweep_watchdog(WatchFn fn, void* user) {
-    std::vector<Watch> reports;
+    // Three short steps, so a sweep never holds the pool mutex while it waits for anything else (0.2.0-dev.32.17: a 2.1 s
+    // sweep held it while it took the model's mutex and the stats' writer flag, and both worlds' Post edges waited on it):
+    //  1. under the pool mutex alone: copy each task that may be due (its metadata, the clock it is judged by);
+    //  2. under no pool lock: ask the model for each one's state (and a resident one's cancellation);
+    //  3. under the pool mutex again: mark what is reported; a task whose segment or metadata changed meanwhile waits for
+    //     the next sweep.
+    // The stats, the owner names and the sink come after, outside every lock. A task is still reported at most once per
+    // kind, and only when the model's state says so (a cancelled or finished task never reports).
+    struct Due {
+        std::shared_ptr<Meta> meta;  // its name never changes after submit: read outside the lock
+        KilnHandle task;
+        uint64_t running_since;  // the segment it was judged by (step 3 reports only the same one)
+        bool running, queued, ask_cancel;
+        State state;
+        bool cancel;
+    };
+    std::vector<Due> due;
+    uint64_t now = 0;
     {
         std::lock_guard lock(mutex);
-        const uint64_t now = platform.now_ns();
+        now = platform.now_ns();
+        const auto over = [&](uint64_t since, uint64_t limit) { return since <= now && now - since >= limit; };
         for (const auto& [task, m] : meta) {
-            // by handle, not the owner-scoped public status: a body that outlives its retired owner is still named
-            const State s = model.diag_state(task);  // pool -> model lock order; the model never calls back
-            // A resident task runs until it is cancelled: its running clock starts when a sweep first sees the cancel
-            // asked (same lock order), or with a segment that starts later.
-            if (s == State::Running && m->resident && !m->cancel_seen && model.cancel_requested(task)) {
-                m->cancel_seen = true;
-                m->cancel_seen_ns = now;
-            }
-            const bool watched = !m->resident || m->cancel_seen;
             const uint64_t since = m->resident ? std::max(m->running_since, m->cancel_seen_ns) : m->running_since;
-            if (s == State::Running && m->running && watched && !m->reported_running &&
-                now - since >= config.running_watchdog_ns) {
-                m->reported_running = true;
-                stats.note_too_long(m->stats_slot, true);
-                reports.push_back({Watch::Kind::RunningTooLong, m->owner, task, m->name, now - since, {}, m->resident});
-            } else if (s == State::Queued && !m->reported_queued && now - m->queued_since >= config.queued_watchdog_ns) {
-                m->reported_queued = true;
-                stats.note_too_long(m->stats_slot, false);
-                reports.push_back({Watch::Kind::QueuedTooLong, m->owner, task, m->name, now - m->queued_since, {}, false});
+            // A resident task runs until it is cancelled: its running clock starts when a sweep first sees the cancel
+            // asked (step 3), or with a segment that starts later.
+            const bool ask_cancel = m->resident && !m->cancel_seen;
+            const bool running = m->running && !m->reported_running && (!m->resident || m->cancel_seen) &&
+                                 over(since, config.running_watchdog_ns);
+            const bool queued = !m->running && !m->reported_queued && over(m->queued_since, config.queued_watchdog_ns);
+            if (running || queued || ask_cancel)
+                due.push_back({m, task, m->running_since, running, queued, ask_cancel, State::None, false});
+        }
+    }
+    if (due.empty()) return;
+    for (Due& d : due) {
+        // by handle, not the owner-scoped public status: a body that outlives its retired owner is still named
+        d.state = model.diag_state(d.task);
+        if (d.ask_cancel && d.state == State::Running) d.cancel = model.cancel_requested(d.task);
+    }
+    std::vector<Watch> reports;
+    std::vector<std::pair<int, bool>> too_long;  // the stats' owner slot of each report, and whether it ran
+    {
+        std::lock_guard lock(mutex);
+        for (const Due& d : due) {
+            const auto it = meta.find(d.task);
+            if (it == meta.end() || it->second != d.meta) continue;  // released meanwhile
+            Meta& m = *d.meta;
+            if (d.ask_cancel && d.cancel && !m.cancel_seen) {
+                m.cancel_seen = true;
+                m.cancel_seen_ns = now;  // its age counts from here: nothing to report in this sweep
+                continue;
+            }
+            if (d.running && d.state == State::Running && m.running && m.running_since == d.running_since &&
+                !m.reported_running) {
+                const uint64_t since = m.resident ? std::max(m.running_since, m.cancel_seen_ns) : m.running_since;
+                m.reported_running = true;
+                reports.push_back({Watch::Kind::RunningTooLong, m.owner, d.task, {}, now - since, {}, m.resident});
+                too_long.emplace_back(m.stats_slot, true);
+            } else if (d.queued && d.state == State::Queued && !m.running && !m.reported_queued) {
+                m.reported_queued = true;
+                reports.push_back({Watch::Kind::QueuedTooLong, m.owner, d.task, {}, now - m.queued_since, {}, false});
+                too_long.emplace_back(m.stats_slot, false);
             }
         }
-        for (Watch& r : reports) r.owner_name = model.owner_name(r.owner);
+    }
+    for (std::size_t i = 0; i < reports.size(); ++i) {
+        Watch& r = reports[i];
+        stats.note_too_long(too_long[i].first, too_long[i].second);  // its writer flag: waited for under no lock
+        for (const Due& d : due)
+            if (d.task == r.task) r.name = d.meta->name;
+        r.owner_name = model.owner_name(r.owner);
     }
     for (const Watch& r : reports) fn(r, user);  // outside every lock
 }

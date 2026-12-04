@@ -452,6 +452,206 @@ KILN_TASKS_TEST(submit_in_plain_never_starts_after_its_session) {
                        : "never started after its session ended");
     }
 }
+
+// ---- 0.2.0-dev.32.17 (player report: both worlds' Post froze for 2.1 s while the watchdog's first report was made) ----
+// A tick thread's Post edge never waits for a lock another thread holds for long. The "tick" posts from a thread of its
+// own and must be back within the bound while the other thread still holds what it holds.
+
+constexpr int kEdgeBoundMs = 1000;  // generous for sanitizers; the holder below holds until the test lets go
+
+// Runs one Post edge on a thread of its own: true when it returned within kEdgeBoundMs (the thread is joined either way,
+// after `release` lets the holder go, so a blocked edge cannot outlive the test).
+template <class Release>
+bool edge_returns_promptly(Service& s, uint32_t session, uint64_t step, Release release) {
+    std::atomic<bool> returned{false};
+    std::thread tick([&] {
+        s.post_edge(session, step);
+        returned.store(true);
+    });
+    const bool prompt = until([&] { return returned.load(); }, kEdgeBoundMs);
+    release();
+    tick.join();
+    return prompt;
+}
+
+// A platform whose clock read stalls once on the maintenance thread (its watchdog sweep reads the clock under the pool
+// mutex): a sweep slowed down while it holds the pool's lock, as cold pages on a slow drive did in the report.
+class StallPlatform : public HostPlatform {
+public:
+    uint64_t now_ns() override {
+        if (stall_maintenance.load() && description(current_thread_id()) == "kiln-task-maint" &&
+            stall_maintenance.exchange(false)) {
+            stalled.store(true);
+            gate.wait();
+        }
+        return HostPlatform::now_ns();
+    }
+    std::atomic<bool> stall_maintenance{false}, stalled{false};
+    Gate gate;
+};
+
+KILN_TASKS_TEST(edge_never_waits_for_a_stalled_sweep) {
+    StallPlatform p;
+    Env env;
+    PoolConfig c = config();
+    c.watchdog_interval_ns = 1000 * 1000;  // 1 ms
+    Pool pool(c, &p);
+    Service s(pool, env);
+    s.session_started(1);
+    check(s.post_edge(1, 1), "edge 1");
+    const KilnTaskInfo i = after_step("after the stalled sweep");
+    Job j;
+    KilnHandle h = 0;
+    check(s.submit(1, &i, &body, &done, &j, &h, nullptr) == KILN_OK, "AFTER_STEP accepted (waits for edge 2)");
+    p.stall_maintenance.store(true);
+    pool.set_watch_sink(+[](const Watch&, void*) {}, nullptr);
+    check(until([&] { return p.stalled.load(); }), "the maintenance thread's sweep stalls holding the pool mutex");
+    std::size_t waiting = 99;
+    const bool prompt = edge_returns_promptly(s, 1, 2, [&] {
+        waiting = pool.counts().waiting;  // the model is free: the edge was applied there
+        p.gate.open();
+    });
+    check(prompt, "the Post edge returned while the sweep held the pool mutex (it never waits for it)");
+    check(waiting == 0, "the edge released the AFTER_STEP task at once (the model's mutex was free)");
+    check(until([&] { return j.done_calls.load() == 1; }) && j.done_state.load() == KILN_TASK_COMPLETED,
+          "after the sweep the owed wake runs the released task, with no later edge");
+    pool.set_watch_sink(nullptr, nullptr);
+}
+
+KILN_TASKS_TEST(edge_never_waits_for_the_stats_writer) {
+    HostPlatform p;
+    Env env;
+    PoolConfig c = config();
+    c.running_watchdog_ns = 1000;
+    Pool pool(c, &p);
+    Service s(pool, env);
+    s.session_started(1);
+    check(s.post_edge(1, 1), "edge 1");
+    Job stuck;
+    stuck.block = true;
+    KilnTaskInfo plain = after_step("runs long");
+    plain.flags = 0;
+    KilnHandle hs = 0;
+    check(s.submit(1, &plain, &body, &done, &stuck, &hs, nullptr) == KILN_OK && until([&] { return stuck.body_runs.load() == 1; }),
+          "owner 1's task runs (stats slot 0)");
+    const KilnTaskInfo i = after_step("owner 2 after the edge");
+    Job k;
+    KilnHandle hk = 0;
+    check(s.submit(2, &i, &body, &done, &k, &hk, nullptr) == KILN_OK, "owner 2's AFTER_STEP task waits for edge 2");
+    p.advance(5000);  // owner 1's task is over its running age: the sweep reports it
+    check(pool.stats_store().try_hold_writer_for_test(0), "owner 1's stats writer flag held (a wedged writer)");
+    std::vector<Watch> reports;
+    std::thread sweeper([&] {
+        pool.run_watchdog(+[](const Watch& w, void* user) { static_cast<std::vector<Watch>*>(user)->push_back(w); }, &reports);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));  // the sweep reaches the held flag and waits there
+    bool ran_meanwhile = false;
+    const bool prompt = edge_returns_promptly(s, 1, 2, [&] {
+        ran_meanwhile = until([&] { return k.done_calls.load() == 1; }, kEdgeBoundMs);
+        pool.stats_store().release_writer_for_test(0);
+    });
+    sweeper.join();
+    check(prompt, "the Post edge returned while the sweep waited for the stats writer flag");
+    check(ran_meanwhile, "the edge's task ran while the sweep still waited (the sweep held no pool lock)");
+    check(reports.size() == 1 && reports[0].kind == Watch::Kind::RunningTooLong && reports[0].task == hs &&
+              reports[0].name == "runs long" && reports[0].owner_name == "mod.1",
+          "the sweep still reports the long task once, with its name and owner, after the flag came free");
+    stuck.release.open();
+    check(until([&] { return stuck.done_calls.load() == 1; }), "the long task ends");
+}
+
+KILN_TASKS_TEST(edge_never_waits_for_a_held_model) {
+    HostPlatform p;
+    Env env;
+    Pool pool(config(), &p);
+    Service s(pool, env);
+    s.session_started(1);
+    check(s.post_edge(1, 1), "edge 1");
+    const KilnTaskInfo i = after_step("released while the model was held");
+    Job j;
+    KilnHandle h = 0;
+    check(s.submit(1, &i, &body, &done, &j, &h, nullptr) == KILN_OK, "AFTER_STEP accepted (waits for edge 2)");
+    // a submit that stops inside the model's publication: it holds the model mutex and the pool mutex together
+    std::atomic<bool> hold{true}, held{false};
+    Gate let_go;
+    pool.set_model_test_hook([&](Model::Point at) {
+        if (at != Model::Point::SubmitPublishing || !hold.exchange(false)) return;
+        held.store(true);
+        let_go.wait();
+    });
+    KilnTaskInfo plain = i;
+    plain.flags = 0;
+    Job other;
+    std::thread submitter([&] {
+        KilnHandle ho = 0;
+        check(s.submit(2, &plain, &body, &done, &other, &ho, nullptr) == KILN_OK, "the held submit is accepted after all");
+    });
+    check(until([&] { return held.load(); }), "a submit holds the model and pool mutexes");
+    const bool prompt = edge_returns_promptly(s, 1, 2, [&] { let_go.open(); });
+    submitter.join();
+    pool.set_model_test_hook(nullptr);
+    check(prompt, "the Post edge returned while another thread held the model and pool mutexes");
+    check(until([&] { return j.done_calls.load() == 1; }) && j.done_state.load() == KILN_TASK_COMPLETED,
+          "the published edge was applied by the model's next holder and its task ran");
+    check(until([&] { return other.done_calls.load() == 1; }), "the held submit's task ran too");
+    check(s.post_edge(1, 3) && pool.counts().waiting == 0, "later edges go on as before");
+}
+
+// Edges published while the model is held keep their order: two edges of one session keep the later; a STOPPING (through
+// the model) applies a published edge before it ends the session, so a task that edge released runs instead of being
+// cancelled.
+KILN_TASKS_TEST(published_edges_keep_their_order) {
+    Model m;
+    check(m.open_owner(1, "a") == KILN_OK, "owner");
+    std::vector<KilnHandle> waits;
+    for (uint64_t captured : {1ull, 2ull, 3ull}) {
+        SubmitArgs a;
+        a.name = "waits";
+        a.after_step = true;
+        a.world = KILN_WORLD_SERVER;
+        a.session = 7;
+        a.edge = captured;
+        a.payload.body = a.payload.done = 1;
+        KilnHandle h = 0;
+        Refusal why = Refusal::None;
+        check(m.submit(1, a, &h, &why) == KILN_OK, "AFTER_STEP accepted");
+        waits.push_back(h);
+    }
+    check(m.counts().waiting == 3, "three wait for edges of session 7");
+    // hold the model's mutex from another thread (a submit stopped inside its publication)
+    std::atomic<bool> hold{true}, held{false};
+    Gate let_go;
+    m.set_test_hook([&](Model::Point at) {
+        if (at != Model::Point::SubmitPublishing || !hold.exchange(false)) return;
+        held.store(true);
+        let_go.wait();
+    });
+    std::thread holder([&] {
+        SubmitArgs a;
+        a.name = "holder";
+        a.payload.body = a.payload.done = 1;
+        KilnHandle h = 0;
+        Refusal why = Refusal::None;
+        m.submit(1, a, &h, &why);
+    });
+    check(until([&] { return held.load(); }), "the model's mutex is held");
+    check(!m.post_edge(KILN_WORLD_SERVER, 7, 3) && !m.post_edge(KILN_WORLD_SERVER, 7, 2),
+          "edges 3 and 2 of session 7 are published, not applied (the mutex is held)");
+    check(m.post_edge(KILN_WORLD_SERVER, 6, 99), "an older session's edge changes nothing");
+    let_go.open();
+    holder.join();
+    m.set_test_hook(nullptr);
+    m.end_session(KILN_WORLD_SERVER, 7);  // through the mutex: the published edge 3 first, then the end
+    uint32_t ready = 0, cancelled = 0;
+    for (KilnHandle h : waits) {
+        State st = State::None;
+        m.status(1, h, &st);
+        ready += st == State::Queued;
+        cancelled += st == State::Cancelled;
+    }
+    check(ready == 2 && cancelled == 1,
+          "edge 3 (the later of the two) released the tasks captured at 1 and 2 before the end cancelled the one at 3");
+}
 }  // namespace
 
 int main(int argc, char** argv) { return kiln::tasks::test::run(argc, argv, "tasks edges"); }

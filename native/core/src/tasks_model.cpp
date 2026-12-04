@@ -4,6 +4,7 @@
 #include "tasks_model.h"
 
 #include <algorithm>
+#include <thread>
 
 namespace kiln::tasks {
 
@@ -82,9 +83,14 @@ struct Owner {
     uint32_t outstanding = 0;  // accepted tasks whose done has not returned
 };
 
+// Every holder of the model mutex applies the edges a tick thread published (post_edge) before anything else, so no member
+// reads the model without them. A const member does too: the Model itself is never a const object.
 class Model::Lock {
 public:
-    explicit Lock(const Model& m) : m_(m), lock_(m.mutex_) { m_.locked_.store(true); }
+    explicit Lock(const Model& m) : m_(m), lock_(m.mutex_) {
+        m_.locked_.store(true);
+        if (m_.any_posted_.load(std::memory_order_acquire)) const_cast<Model&>(m_).apply_posted_locked();
+    }
     ~Lock() { m_.locked_.store(false); }
 
 private:
@@ -656,7 +662,56 @@ void Model::edge(uint64_t session, uint64_t edge) { this->edge(KILN_WORLD_SERVER
 
 void Model::edge(uint32_t world, uint64_t session, uint64_t edge) {
     if (!session_world(world)) return;
-    Lock lock(*this);
+    Lock lock(*this);  // applies an edge a tick thread published first: edges stay in order
+    edge_locked(world, session, edge);
+}
+
+bool Model::post_edge(uint32_t world, uint64_t session, uint64_t edge) {
+    if (!session_world(world)) return true;
+    const std::size_t w = world_line(world);
+    Posted& p = posted_[w];
+    bool newer_session = false;
+    while (p.busy.test_and_set(std::memory_order_acquire)) std::this_thread::yield();  // held for three fields only
+    if (p.set && session < p.session) {
+        p.busy.clear(std::memory_order_release);
+        return true;  // the published newer session's edge ends this one: edge() would change nothing either
+    }
+    if (p.set && session > p.session) {
+        newer_session = true;  // the older edge must be applied first (below, under the mutex)
+    } else if (!p.set || edge > p.edge) {
+        p.set = true;
+        p.session = session;
+        p.edge = edge;
+    }
+    p.busy.clear(std::memory_order_release);
+    if (newer_session) {
+        Lock lock(*this);  // applies the published older edge first
+        edge_locked(world, session, edge);
+        return true;
+    }
+    any_posted_.store(true, std::memory_order_release);
+    std::unique_lock<std::mutex> held(mutex_, std::try_to_lock);
+    if (!held.owns_lock()) return false;  // its holder (or the next one) applies it
+    locked_.store(true);
+    apply_posted_locked();
+    locked_.store(false);
+    return true;
+}
+
+void Model::apply_posted_locked() {
+    if (!any_posted_.exchange(false, std::memory_order_acq_rel)) return;
+    for (std::size_t w = 0; w < kWorldLines; ++w) {
+        Posted& p = posted_[w];
+        while (p.busy.test_and_set(std::memory_order_acquire)) std::this_thread::yield();
+        const bool set = p.set;
+        const uint64_t session = p.session, edge = p.edge;
+        p.set = false;
+        p.busy.clear(std::memory_order_release);
+        if (set) edge_locked(w == world_line(KILN_WORLD_CLIENT) ? KILN_WORLD_CLIENT : KILN_WORLD_SERVER, session, edge);
+    }
+}
+
+void Model::edge_locked(uint32_t world, uint64_t session, uint64_t edge) {
     Line& line = lines_[world_line(world)];
     if (session <= line.ended || session < line.session) return;  // an ended or older session's edge releases nothing
     if (session > line.session) {  // a newer session: every older one of this world is over, even without its end
