@@ -13,7 +13,7 @@
 // updates; else KILN_ERR_WRONG_THREAD), for Kiln.Build's water edits. The radius is capped (the game's fill queue grows
 // with its cube), a box is clamped to the simulation's area first (ClearBox clamps each side once only), the calls per
 // step are counted, and a fault or an answer Kiln does not know turns the writes off for the process
-// (docs/re/water.md; docs/kiln/services/queries.md "Water writes").
+// (docs/re/world.md "Water writes"; docs/kiln/services/queries.md "Water writes").
 #include <windows.h>
 
 #include <atomic>

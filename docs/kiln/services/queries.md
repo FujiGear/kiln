@@ -265,7 +265,7 @@ between updates. A fault in a read turns `queries.water` off for the process. Th
 (`sigdb/symbols/server.d/queries-water.json`: `queries/WaterServerUpdate`, `queries/WaterInside`,
 `queries/water.server_sim`); the depth search follows its `LevelAt`.
 
-**No water writes.** Town Portals also pours water: it registers a water dispenser in the simulation and switches it
+**No dispensers.** Town Portals also pours water: it registers a water dispenser in the simulation and switches it
 on and off. Kiln does not offer that, because what its code shows does not make it safe as a general mechanism:
 
 - nothing removes a dispenser: the simulation keeps a registered one (switched off) until the world unloads, so a
@@ -277,12 +277,76 @@ on and off. Kiln does not offer that, because what its code shows does not make 
 - switching on fails without a reason given ("outside the simulated area, or it was busy"), and whether poured water is
   saved is not shown.
 
-Kiln does no reverse engineering of its own for this; a write API waits for those answers.
+Since 0.2.0-dev.32.18 Kiln writes water another way: through the game's own Add, Remove and ClearBox
+([Water writes](#water-writes-since-020-dev3218)).
 
 **Checked** on a lab server (0.2.0-dev.32.14): the reads ran on the tick thread there (no `OtherThread`), dry points
 answered dry, and one step answered 4,096 in-water tests (about 0.2 µs each) and refused the rest with
 `BudgetExceeded`. **Not checked:** a wet answer, the depth and the surface (the lab world had no water near its spawn),
 and a hosted game, where the game's update may run on another thread ([evidence](../../re/world.md#water-kilnqueries-since-020-dev3214)).
+
+## Water writes (since 0.2.0-dev.32.18)
+
+Place and remove the server's water with the game's own water functions, the ones the game uses itself: **Add** (the
+Watering Can's pour, a broken barrel's spill), **Remove** (the can's and the pump's fill at open water) and **ClearBox**
+(the Flame Altar's "Remove water"). Mods reach them through Kiln.Build's water edits ([build.md](build.md)), which add
+the base and zone rules, the wait for chunks that are not loaded, and undo. Kiln.Queries has no public water write;
+native plugins can call the table:
+
+| Entry | Does |
+|---|---|
+| `water_add(owner, &req, &result)` | pours `units` of water at `at` (metres), spread over `radius` metres; `KILN_QUERY_WATER_F_SPHERE` in `flags` spreads it as a sphere. `result.units` is what the game added |
+| `water_remove(owner, &req, &result)` | takes up to `units` of water from within `radius` metres of `at`. `result.units` is what the game removed |
+| `water_clear_box(owner, &box, &result)` | removes the water inside the box `min`..`max` (metres). `result.min` and `result.max` are the box as cleared: clamped to the simulated area |
+
+**Units.** 256 units fill one 0.5 m cell (0.125 m³): `KILN_QUERY_WATER_UNITS_PER_CELL`. The Watering Can pours half a
+cell a pass.
+
+**Limits** (Kiln's, for safety only):
+
+- `radius` above 0 and at most 8 m (`KILN_QUERY_WATER_MAX_RADIUS`): the game's fill queue grows with the radius cubed;
+- `units` 1 to 262,144, that is 1,024 cells (`KILN_QUERY_WATER_MAX_UNITS`);
+- a box at most 128 m along X and along Z (`KILN_QUERY_WATER_MAX_BOX`), any height;
+- 256 write calls a server step, shared by every caller (`KILN_QUERY_WATER_WRITES_PER_STEP`).
+
+Numbers outside them, a NaN, or a box whose `min` is above its `max` are `KILN_ERR_INVALID_ARGUMENT`.
+
+**When.** As the reads: on the tick thread, between two of the game's updates. Off the tick thread,
+`KILN_ERR_WRONG_THREAD`; inside a world program or the game's update, `KILN_ERR_WRONG_THREAD` with the reason
+`InsideProgram`; when the game updates its water on another thread than the tick thread, `KILN_ERR_WRONG_THREAD` with
+`OtherThread`. With `queries.water_write` off, `KILN_ERR_UNAVAILABLE`.
+
+**Answers.** Otherwise `KILN_OK`, with `status` and `reason`:
+
+| `status` | `reason` | Means |
+|---|---|---|
+| `KILN_QUERY_WATER_WRITE_DONE` (0) | empty | the game took the call; `units` says how much (an Add can add 0) |
+| `..._OUTSIDE` (1) | `Outside` | the point is outside the simulated area (the game's own test), or the box does not meet it |
+| `..._NOT_LOADED` (2) | `NotLoaded` | Add: the water there is not active; the game has asked for it, so try again a step later |
+| `..._NO_MEMORY` (3) | `OutOfMemory` | Add: the game's water ran out of room |
+| `..._NOT_READY` (4) | `WorldNotReady` | no server world, or the game has not updated its water yet in this world |
+| `..._BUDGET` (5) | `BudgetExceeded` | the step's 256 calls are used up; ask next step |
+| `..._FAULT` (6) | `Faulted` | the game's call faulted or answered what Kiln does not know. The water may have changed in part, and `queries.water_write` is off for the process (`kiln.log` says why) |
+
+Remove answers `DONE` with 0 units both where there is no water and where the water is not active (the game then asks
+for it): when `Queries.WaterAt` says water is there, a 0 means "try again a step later".
+
+**What the water does then** is the game's: it flows and levels out, drains into soil and sand, boils away on lava, and
+stays in stone and building blocks. Outside bases, lakes keep their level, so water taken from a lake comes back. The
+game saves water only inside its save records (bases, and the regions Kiln.Build adds); anywhere else the world's own
+water is back after a restart. The server sends changed water to the players itself.
+
+**How.** The observer of the server's update that the reads use gives the thread and the simulation. The sites are in
+`sigdb/symbols/server.d/water-write.json`: `queries/WaterAdd`, `WaterRemove`, `WaterClearBox`, `WaterInArea`, its area
+test and the cell's size, with the simulation's origin and size captured from the code that reads them, so no offset is
+compiled into Kiln. Add and Remove ask the game's own area test first. A box is clamped to the area before ClearBox
+gets it, because the game clamps each side of a box only once, and a box wholly past the area would have it walk about
+4 billion columns. Every game call is guarded against faults. Resolved on servers 26430253, 27054986 and 27094742 and on
+clients 26430625, 27054636, 27063612 and 27093864 (a hosted game; the client uses the same file)
+([evidence](../../re/world.md#water-writes-kilnqueries-since-020-dev3218)).
+
+**Not checked** in a game yet: every write (static analysis of the game and host tests only), and how soon players see
+the change.
 
 ## What the hit does not say
 
@@ -299,6 +363,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
 | `queries.doors` | `Doors.State` and `SeeDoors` (since 0.2.0-dev.32.12): needs `kiln.world`, `world.entities`, `world.find`, and `ServerToggleState.state` in `kiln.types`; not the ray |
 | `queries.water` | the water questions (since 0.2.0-dev.32.14): the game's in-water test and the server's update resolved on this build (a sigdb feature); off for the process if a read faults |
+| `queries.water_write` | the water writes (since 0.2.0-dev.32.18): the game's Add, Remove, ClearBox, area test and the server's update resolved on this build (a sigdb feature); off for the process after a fault or an answer Kiln does not know |
 
 All four rows above are on for servers and worlds you host since 0.2.0-dev.29.
 Guided check `01-queries.voxel-ray-hosted` has not confirmed them in a real game; no preview setting is needed
@@ -319,3 +384,6 @@ ray capability is unavailable; use `ray => FakeVoxelAnswer.Clear` when a test ne
 Since 0.2.0-dev.32.14 also `water(owner, &req, &result)` (`KilnQueryWaterRequest`, `KilnQueryWaterResult`), appended
 after `entities_by`: use it only when `header.size` covers it. `KILN_ERR_WRONG_THREAD` with the reason `InsideProgram`
 inside a program; refusals are `KILN_OK` with `ok = 0` and the reasons above.
+Since 0.2.0-dev.32.18 also `water_add`, `water_remove` (`KilnQueryWaterWriteRequest`) and `water_clear_box`
+(`KilnQueryWaterBoxRequest`), each with a `KilnQueryWaterWriteResult`, appended after `water`: use them only when
+`header.size` covers them (104 bytes) ([Water writes](#water-writes-since-020-dev3218)).

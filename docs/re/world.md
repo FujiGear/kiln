@@ -815,4 +815,54 @@ refused the next 104 with `BudgetExceeded` (4096 tests in 0.9 ms, about 0.2 µs 
 within 480 m of the spawn or of the far point between 60 m below and 10 m above them (about 144,000 points), so a wet
 answer, the depth search and the surface were not seen in a game. Not shown by his code: the water's flow, and a
 dispenser that can be removed (his register call keeps a switched-off dispenser until the world unloads); see
-[queries.md](../kiln/services/queries.md#water-since-020-dev3214) for why Kiln has no water writes.
+[queries.md](../kiln/services/queries.md#water-since-020-dev3214) for why Kiln has no dispensers.
+
+### Water writes (kiln.queries, since 0.2.0-dev.32.18)
+
+kiln.queries' `water_add`, `water_remove` and `water_clear_box` (`native/services/queries/water.cpp`,
+`sigdb/symbols/server.d/water-write.json`) call the game's own writes on the WaterSimulationServer. **[dec]** Ghidra on
+server 27054986, the calls between them checked on four builds; **[dis]** every pattern and capture on all seven.
+
+- **The handle.** Each takes the server's handle to the simulation: the value at `queries/water.server_sim` in the
+  GameServer (the reads' constant); the simulation is `*handle`.
+- **Add** `Result* (Result* out, Handle*, const i64 position[3], u32 units, f32 radius, u8 asSphere)` (the radius is
+  the fifth argument, on the stack): the Watering Can's pour and a broken barrel's spill. It asks InArea first, then
+  AddCore, whose `Result` is copied to the caller's: `u8 error` at +0, `i32 added` at `queries/water.add_added` (+8).
+  Error 0 done (also outside the area, with 0 added), 2 out of memory, 3 the chunk is not active (AddCore asks for it,
+  RequestChunk at priority 4) or the simulation is not running. AddCore queues the cells within the radius, about
+  r³ × 16 bytes: Kiln caps the radius at 8 m. Kiln reads any other error as a fault (fail closed).
+- **Remove** `u32 (Handle*, const i64 position[3], u32 units, f32 radius)`: the can's and the pump's fill at open water.
+  The units removed; 0 also when the chunk is not active (it asks for it then too), so 0 does not tell "dry" from
+  "not loaded".
+- **ClearBox** `void (Handle*, const f32 box[8])`, box = `{min xyz, 0, max xyz, 0}` in world metres, read with `movaps`
+  (16-byte aligned): the Flame Altar's "Remove water". It removes the layers inside the box, also of chunks that are
+  not active (from the stored chunk data). It clamps the min up to the area's start and the max down to its end, once
+  each, then walks the columns with an unsigned count: a box wholly past one side wraps that count to about 4 billion.
+  Kiln clamps the box to the area itself and refuses one that does not meet it, also when the game's own float sums
+  would still see it inverted (a sliver at an edge).
+- **InArea** `u8 (Handle*, const i64 position[3])` and its area test: inside when `0 <= world + origin * cell <
+  size * cell` on each axis. The origin (i32 cells) is at `queries/water.origin` (+0x84, x and y read as one `movsd`)
+  and `queries/water.origin_z` (+0x8c), the size (u32 cells) at `queries/water.size` (+0x60) and `queries/water.size_z`
+  (+0x68), the cell's size in metres is a float the code loads (`queries/WaterCellSize`, 0.5 on every build). All are
+  captured from the instructions that read them.
+- **Units.** 256 units fill one 0.5 m cell; a Watering Can pass pours 128 (FINDINGS: `waterChargeAmount` 64 item units
+  = one cell). Positions are metres as 32.32 fixed point, as for `queries/WaterInside`.
+- **What the game does after** (not Kiln's): the water is simulated at 10 Hz, flows, drains into 25 soil and sand ids,
+  boils on 6 (lava, mud, goo, tar, fog); stone, rock and building blocks hold it. Outside bases a lake keeps its level.
+  The game saves water only inside save records (bases, and boxes Kiln.Build adds); the server sends each changed
+  chunk to every peer after a water step, and clients only show it.
+
+| Build | Add | Remove | ClearBox | InArea | area test | cell size |
+|---|---|---|---|---|---|---|
+| server 26430253 | `0x8f7b50` | `0x8dfb40` | `0x8e1fb0` | `0x8ba2b0` | `0x8b9f50` | `0xbd6b94` |
+| server 27054986 | `0x907f30` | `0x8ef440` | `0x8f1a20` | `0x8c8760` | `0x8c8400` | `0xbe8b94` |
+| server 27094742 | `0x9084c0` | `0x8ef9d0` | `0x8f1fb0` | `0x8c8cf0` | `0x8c8990` | `0xbe8b94` |
+| client 26430625 | `0x11711e0` | `0x1159e30` | `0x115c2a0` | `0x1134640` | `0x11342e0` | `0x13d0c94` |
+| client 27054636 | `0x119f010` | `0x1187180` | `0x1189760` | `0x1160540` | `0x11601e0` | `0x13ffc94` |
+| client 27063612 | `0x119faf0` | `0x1187c60` | `0x118a240` | `0x1161020` | `0x1160cc0` | `0x1400c94` |
+| client 27093864 | `0x119f070` | `0x11871e0` | `0x11897c0` | `0x11605a0` | `0x1160240` | `0x13ffc94` |
+
+The offsets are the same on all seven (`origin` 0x84, `origin_z` 0x8c, `size` 0x60, `size_z` 0x68, `add_added` 8).
+`native/services/queries/tests/water_write_sigdb_test.py` checks this table on explicit exe copies, and that breaking
+one pattern turns off only the feature that needs it. **Not seen in a game yet:** any write; whether players see the
+change at once; a hosted game.

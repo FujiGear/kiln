@@ -12,8 +12,21 @@ pub const KILN_QUERY_PATH_NO_GAME_RESULT: u32 = 4294967295;
 pub const KILN_QUERY_RAY_MAX_LENGTH: f64 = 256.0;
 pub const KILN_QUERY_SHAPE_BOX: u32 = 1;
 pub const KILN_QUERY_SHAPE_SPHERE: u32 = 0;
+pub const KILN_QUERY_WATER_F_SPHERE: u32 = 1;
+pub const KILN_QUERY_WATER_MAX_BOX: f64 = 128.0;
+pub const KILN_QUERY_WATER_MAX_RADIUS: f64 = 8.0;
 pub const KILN_QUERY_WATER_MAX_RISE: f64 = 16.0;
+pub const KILN_QUERY_WATER_MAX_UNITS: u32 = 262144;
 pub const KILN_QUERY_WATER_PROBES_PER_STEP: u32 = 4096;
+pub const KILN_QUERY_WATER_UNITS_PER_CELL: u32 = 256;
+pub const KILN_QUERY_WATER_WRITES_PER_STEP: u32 = 256;
+pub const KILN_QUERY_WATER_WRITE_BUDGET: u32 = 5;
+pub const KILN_QUERY_WATER_WRITE_DONE: u32 = 0;
+pub const KILN_QUERY_WATER_WRITE_FAULT: u32 = 6;
+pub const KILN_QUERY_WATER_WRITE_NOT_LOADED: u32 = 2;
+pub const KILN_QUERY_WATER_WRITE_NOT_READY: u32 = 4;
+pub const KILN_QUERY_WATER_WRITE_NO_MEMORY: u32 = 3;
+pub const KILN_QUERY_WATER_WRITE_OUTSIDE: u32 = 1;
 pub const KQS_CANCELLED: i32 = 4;
 pub const KQS_COMPLETED: i32 = 3;
 pub const KQS_CREATED: i32 = 0;
@@ -164,6 +177,38 @@ pub struct KilnQueryWaterResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnQueryWaterWriteRequest {
+    pub size: u32,
+    pub flags: u32,
+    pub at: KilnVec3,
+    pub radius: f64,
+    pub units: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryWaterBoxRequest {
+    pub size: u32,
+    pub reserved: u32,
+    pub min: KilnVec3,
+    pub max: KilnVec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryWaterWriteResult {
+    pub size: u32,
+    pub ok: u32,
+    pub status: u32,
+    pub units: u32,
+    pub reason: KilnStr,
+    pub min: KilnVec3,
+    pub max: KilnVec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnQueriesApi {
     pub header: KilnServiceHeader,
     pub ray_voxels: Option<unsafe extern "C" fn(*const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
@@ -175,4 +220,7 @@ pub struct KilnQueriesApi {
     pub ray_voxels_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
     pub entities_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryEntityRequest, *mut KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
     pub water: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterRequest, *mut KilnQueryWaterResult) -> KilnResult>,
+    pub water_add: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterWriteRequest, *mut KilnQueryWaterWriteResult) -> KilnResult>,
+    pub water_remove: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterWriteRequest, *mut KilnQueryWaterWriteResult) -> KilnResult>,
+    pub water_clear_box: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterBoxRequest, *mut KilnQueryWaterWriteResult) -> KilnResult>,
 }
