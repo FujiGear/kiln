@@ -177,7 +177,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.write` @40 — Writes cells through the engine's writer; *result reports what changed and whether it read back equal.
 - kiln_build.h `KilnBuildApi.shape_box` @48 — The cell box a shape edit touches (for journals: read it before calling shape).
 - kiln_build.h `KilnBuildApi.shape` @56 — Runs a shape edit (read box, compute, write).
-- kiln_build.h `KilnBuildApi.prop_place` @64
+- kiln_build.h `KilnBuildApi.prop_place` @64 — Places a prop.
 - kiln_build.h `KilnBuildApi.prop_remove` @72 — Destroys a prop (any non-player entity that is not a creature or villager).
 - kiln_build.h `KilnBuildApi.props_in_box` @80 — Entities whose position lies in [min, max] (metres), filtered (KILN_BUILD_PROPS_*), nearest to the box...
 - kiln_build.h `KilnBuildApi.prop_info` @88

@@ -125,6 +125,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static Prop(EntityId entity) -> PlacedProp?` — The prop's template, transform and UsedItem; null when it does not exist.
 - `static Props(CellBox box, PropFilter filter = PropFilter.Placed) -> IReadOnlyList<PlacedProp>` — Props inside a cell box (positions within its world-space bounds).
 - `static Props(WorldPosition min, WorldPosition max, PropFilter filter = PropFilter.Placed) -> IReadOnlyList<PlacedProp>` — Props whose position lies in the box between `min` and `max`, nearest to its centre first.
+- `static PropScaleAvailable { get; } -> bool` `upcoming` — Whether props can be placed at a scale (`BuildOptions.Scale`; capability `build.prop_scale`): kiln.build checked its...
 - `static RaiseStructureEvent(string name, PlaceStructureOptions? options = null) -> Task<IReadOnlyList<StructureResult>>` `0.2.44` — Raises the structure event `name` (ignoring case): places every data-pack structure whose rule says...
 - `static Read(CellBox box) -> Voxel[]` — Reads the cells of a box (x fastest).
 - `static ReadAsync(CellBox box, TimeSpan? timeout = null) -> Task<Voxel[]>` — Loads the tiles, then reads.
@@ -243,6 +244,7 @@ enum: Waiting, Running, Paused, RollingBack, Completed
 - `Journal { get; init; } -> bool` — Record the edit in the session journal so `Build.Undo` can revert it.
 - `Label { get; init; } -> string?` — Shown in the journal and events ("paste outpost", "/build dig").
 - `LoadTimeout { get; init; } -> TimeSpan` — How long an async edit waits for the voxel tiles to stream in.
+- `Scale { get; init; } -> float?` `upcoming` — Props only (`Build.PlaceProp`): the prop's absolute scale, one uniform factor, the value `PlacedProp.Scale` reads...
 - `Transaction { get; init; } -> BuildTransaction?` `0.2.44` — Explicit journal group; null keeps one entry per call.
 
 ## BuildRefusal — Why an edit changed nothing.
