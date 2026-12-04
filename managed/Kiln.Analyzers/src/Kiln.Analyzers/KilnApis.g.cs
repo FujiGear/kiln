@@ -139,6 +139,7 @@ internal static partial class KilnApis
         "M:Kiln.Build.Dig(Kiln.BuildShape,Kiln.BuildOptions)", // Build.Dig(BuildShape, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
         "M:Kiln.Build.FindWall(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.FindWallFlags)", // Build.FindWall(WorldPosition, WorldPosition, FindWallFlags): Services.RequireTickThread
         "M:Kiln.Build.Flatten(Kiln.BuildShape,System.Double,System.Byte,Kiln.BuildOptions)", // Build.Flatten(BuildShape, double, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
+        "M:Kiln.Build.ForgetStructure(System.String)", // Build.ForgetStructure(string): via BuildStructures.Require(string)
         "M:Kiln.Build.IsLoaded(Kiln.CellBox)", // Build.IsLoaded(CellBox): via Build.Require(string)
         "M:Kiln.Build.Keep(Kiln.CellBox)", // Build.Keep(CellBox): via Build.Require(string)
         "M:Kiln.Build.Load(Kiln.CellBox,System.Nullable{System.TimeSpan})", // Build.Load(CellBox, TimeSpan?): via Build.IsLoaded(CellBox)
@@ -147,9 +148,11 @@ internal static partial class KilnApis
         "M:Kiln.Build.PlaceOnce(System.String,System.Func{System.Threading.Tasks.Task{System.Boolean}})", // Build.PlaceOnce(string, Func<Task<bool>>): via Build.PlaceOnceCore(string, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>>)
         "M:Kiln.Build.PlaceProp(System.Guid,Kiln.WorldPosition,System.Nullable{System.Numerics.Quaternion},System.UInt32,Kiln.BuildOptions)", // Build.PlaceProp(Guid, WorldPosition, Quaternion?, uint, BuildOptions?): via Build.PlacePropCore(Guid, string?, WorldPosition, Quaternion, uint, BuildOptions, JournalEntry?)
         "M:Kiln.Build.PlaceProp(System.String,Kiln.WorldPosition,System.Nullable{System.Numerics.Quaternion},System.UInt32,Kiln.BuildOptions)", // Build.PlaceProp(string, WorldPosition, Quaternion?, uint, BuildOptions?): via Build.PlacePropCore(Guid, string?, WorldPosition, Quaternion, uint, BuildOptions, JournalEntry?)
+        "M:Kiln.Build.PlaceStructure(System.String,Kiln.PlaceStructureOptions)", // Build.PlaceStructure(string, PlaceStructureOptions?): via BuildStructures.Require(string)
         "M:Kiln.Build.Prop(Kiln.EntityId)", // Build.Prop(EntityId): via Build.Require(string)
         "M:Kiln.Build.Props(Kiln.CellBox,Kiln.PropFilter)", // Build.Props(CellBox, PropFilter): via Build.Props(WorldPosition, WorldPosition, PropFilter)
         "M:Kiln.Build.Props(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.PropFilter)", // Build.Props(WorldPosition, WorldPosition, PropFilter): via Build.Require(string)
+        "M:Kiln.Build.RaiseStructureEvent(System.String,Kiln.PlaceStructureOptions)", // Build.RaiseStructureEvent(string, PlaceStructureOptions?): via BuildStructures.Require(string)
         "M:Kiln.Build.Read(Kiln.CellBox)", // Build.Read(CellBox): via Build.TryRead(CellBox, out Voxel[])
         "M:Kiln.Build.ReadAsync(Kiln.CellBox,System.Nullable{System.TimeSpan})", // Build.ReadAsync(CellBox, TimeSpan?): via Build.Load(CellBox, TimeSpan?)
         "M:Kiln.Build.ReadCell(Kiln.CellPos)", // Build.ReadCell(CellPos): via Build.Read(CellBox)
@@ -160,6 +163,8 @@ internal static partial class KilnApis
         "M:Kiln.Build.ShapeBox(Kiln.ShapeOp,Kiln.BuildShape,System.Double)", // Build.ShapeBox(ShapeOp, BuildShape, double): via Build.Require(string)
         "M:Kiln.Build.Smooth(Kiln.BuildShape,System.Single,System.Int32,Kiln.BuildOptions)", // Build.Smooth(BuildShape, float, int, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
         "M:Kiln.Build.StartJob(Kiln.CellBox,System.Func{Kiln.CellPos,Kiln.Voxel,Kiln.Voxel},Kiln.BuildOptions)", // Build.StartJob(CellBox, Func<CellPos, Voxel, Voxel>, BuildOptions?): via Build.Ensure(string)
+        "M:Kiln.Build.Surface(Kiln.CellBox,Kiln.BuildSurfaceMask,System.Int32)", // Build.Surface(CellBox, BuildSurfaceMask, int): Services.RequireTickThread
+        "M:Kiln.Build.SurfaceAsync(Kiln.CellBox,Kiln.BuildSurfaceMask,System.Int32,System.Nullable{System.TimeSpan})", // Build.SurfaceAsync(CellBox, BuildSurfaceMask, int, TimeSpan?): Services.RequireTickThread
         "M:Kiln.Build.TryRead(Kiln.CellBox,Kiln.Voxel[]@)", // Build.TryRead(CellBox, out Voxel[]): via Build.Require(string)
         "M:Kiln.Build.Undo(System.String,System.Nullable{System.TimeSpan})", // Build.Undo(string?, TimeSpan?): via Build.Ensure(string)
         "M:Kiln.Build.UndoEntry(System.Int64,System.Nullable{System.TimeSpan})", // Build.UndoEntry(long, TimeSpan?): via Build.Ensure(string)
@@ -169,6 +174,7 @@ internal static partial class KilnApis
         "M:Kiln.Build.get_BaseLimits", // Build.BaseLimits.get: Services.RequireTickThread
         "M:Kiln.Build.get_Bases", // Build.Bases.get: via Build.Require(string)
         "M:Kiln.Build.get_Grid", // Build.Grid.get: via Build.Require(string)
+        "M:Kiln.Build.get_Structures", // Build.Structures.get: via BuildStructures.Require(string)
         "M:Kiln.BuildJob.Cancel", // BuildJob.Cancel(): Services.RequireTickThread
         "M:Kiln.BuildTransaction.Commit", // BuildTransaction.Commit(): Services.RequireTickThread
         "M:Kiln.BuildTransaction.Dispose", // BuildTransaction.Dispose(): via BuildTransaction.Commit()
@@ -1068,7 +1074,10 @@ internal static partial class KilnApis
         "P:Kiln.Blocks.Available=kiln.assets,kiln.gamedata", // via Kiln.Assets.Available; via Kiln.Content.GameDataAvailable
         "P:Kiln.Build.Available=kiln.build", // T != null: Services.Get("kiln.build")
         "P:Kiln.Build.JobsAvailable=build.jobs,kiln.build", // [CapabilityGuard("build.jobs")]; via Kiln.Build.Available
+        "P:Kiln.Build.StructuresAvailable=build.structures", // [CapabilityGuard("build.structures")]
+        "P:Kiln.Build.SurfaceAvailable=build.read,build.surface,kiln.build", // [CapabilityGuard("build.surface")]; Is("build.read"); via Kiln.Build.Available
         "P:Kiln.Build.TransactionsAvailable=build.transactions,kiln.build", // [CapabilityGuard("build.transactions")]; via Kiln.Build.Available
+        "P:Kiln.BuildCursor.Available=client.build_cursor", // [CapabilityGuard("client.build_cursor")]
         "P:Kiln.BuildingInput.Available=client.building_input,kiln.client", // BuildingInputNative.Members != null: Services.Get("kiln.client"); Is("client.building_input")
         "P:Kiln.Chat.Available=kiln.chat", // T != null: Services.Get("kiln.chat")
         "P:Kiln.Client.Available=kiln.client", // T != null: Services.Get("kiln.client")
@@ -1079,6 +1088,7 @@ internal static partial class KilnApis
         "P:Kiln.ClientTime.Available=time.client", // [CapabilityGuard("time.client")]
         "P:Kiln.Combat.Available=kiln.combat", // CombatNative.T != null: Services.Get("kiln.combat")
         "P:Kiln.Combat.HitsAvailable=kiln.combat", // CombatNative.T != null: Services.Get("kiln.combat")
+        "P:Kiln.Commands.DoubledPrefixAvailable=chat.double_prefix", // [CapabilityGuard("chat.double_prefix")]
         "P:Kiln.Content.Available=kiln.content", // T != null: Services.Get("kiln.content")
         "P:Kiln.Content.GameDataAvailable=kiln.gamedata", // GD != null: Services.Get("kiln.gamedata")
         "P:Kiln.Content.StackGuard=kiln.content", // returns false first when the table of kiln.content is null
@@ -1093,6 +1103,7 @@ internal static partial class KilnApis
         "P:Kiln.GameSystems.Available=kiln.types", // t != null: Services.Get("kiln.types")
         "P:Kiln.GameTypes.Available=kiln.types", // table != null: Services.Get("kiln.types")
         "P:Kiln.Gameplay.Available=kiln.gameplay", // GameplayNative.T != null: Services.Get("kiln.gameplay")
+        "P:Kiln.HammerMaterials.Available=gameplay.hammer_material,kiln.gameplay.hammer", // [CapabilityGuard("gameplay.hammer_material")]; HammerNative.T != null: Services.Get("kiln.gameplay.hammer")
         "P:Kiln.Hooks.Available=kiln.hooks", // HooksNative.T != null: Services.Get("kiln.hooks")
         "P:Kiln.ItemCosts.StacksAvailable=items.costs.exact", // StacksOn(): Is("items.costs.exact")
         "P:Kiln.ItemCosts.WearAvailable=items.costs.wear", // WearOn(): Is("items.costs.wear")

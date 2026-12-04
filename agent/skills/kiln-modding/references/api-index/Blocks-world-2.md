@@ -1,5 +1,35 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## Place `0.2.32` — A named place of the game's world (`Places`): its name as players see it, its kind, and the space the game counts as being there (the range in which a player...
+- `Category { get; } -> string` — What it is, as the admin map's categories name it: "area" (a region), "village", "camp", "farm", "mine", "cave"...
+- `Contains(WorldPosition position) -> bool` — The position is in the space the game counts as this place: within a sphere's radius of its middle, or inside its...
+- `DebugName { get; } -> string` — The game's name of the template ("8kMapLabel_deepforest_Town_04_Peasap"; "BigDungeon" for a big dungeon's box)...
+- `DisplayName { get; } -> string` — The name players see, never null or empty (as every Kiln type's `DisplayName`, docs/kiln/modding/display-names.md)...
+- `DisplayNameIn(string? language) -> string` — The name in `language` ("de-de"; null or "" for the game's text language), as `Place.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `Place.DisplayName` comes from.
+- `Kind { get; } -> PlaceKind` — Region, dungeon or point of interest.
+- `NameTag { get; } -> uint` — The game's loca tag of its name (FNV-1a of the name's GUID), 0 when it has none.
+- `Position { get; } -> WorldPosition` — Where the game places its map marker (the space it covers is around it, see `Place.Contains`).
+- `Radius { get; } -> double` — How far the place reaches from its middle, in metres: a sphere's radius, a box's longest half size.
+
+## PlaceChangedEvent `0.2.32` — A player walked into another place: the most specific place their position is in (`Places.At`) is now `PlaceChangedEvent.To` (null: none), and was...
+- `From { get; } -> Place?` — The place they were in (null: none).
+- `Player { get; } -> EntityId` — The player's entity.
+- `Position { get; } -> WorldPosition` — Where the player stood when Kiln saw it.
+- `To { get; } -> Place?` — The place they are in now (null: none).
+
+## PlaceKind `0.2.32` — What kind of place a `Place` is.
+enum: Region, Dungeon, PointOfInterest
+
+## PlacementBlock — Where and how a player can place something.
+- `Consumed { get; init; } -> bool?` — Placing it takes the item from the stack.
+- `Fog { get; init; } -> bool?` — It can be placed below the Shroud's line.
+- `InBase { get; init; } -> bool?` — Only inside a base, as the game's furniture.
+- `On { get; init; } -> Surface?` — The surfaces it can be placed on: floor, wall, ceiling, or several.
+- `Size { get; init; } -> Vector3?` — Metres, width, height and depth: the box that has to be free to place it, standing on its floor.
+- `Snap { get; init; } -> bool?` — The cursor starts out snapping to the voxel grid.
+- `Water { get; init; } -> bool?` — It can stand in water.
+
 ## Places `0.2.32` — The game's named places: which one a position is in (`Places.At`), every one around it (`Places.AllAt`), the nearest (`Places.Nearest`), and `PlaceChangedEvent` when...
 - `static All { get; } -> IReadOnlyList<Place>` — Every place of the world (about 700 on this build).
 - `static AllAt(WorldPosition position) -> IReadOnlyList<Place>` — Every place `position` is in, the most specific first (the smallest space).
