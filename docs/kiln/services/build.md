@@ -632,7 +632,8 @@ writer touch only the blocks they fall in, each once. `Build.PatchesAvailable` /
   after recording the done blocks (and what changed of the faulted one) in the history entry.
 - `Build.StartPatchJob(set, options)` queues a `BuildJob` (same options rules as `StartJob`, so
   `LoadTimeout = Timeout.InfiniteTimeSpan` waits for tiles without an end) that walks only the set's
-  blocks on the shared job budget, whole blocks a slice (one block when the budget is below one). One history entry on
+  blocks on the shared job budget or its own pace (`CellsPerTick`, `MillisecondsPerTick`), whole blocks a slice (one
+  block when the budget is below one). `BuildJob.Hold` keeps its edit open for later calls. One history entry on
   success, rollback on cancel/refusal/fault. `Progress.TotalCells` is the set's cells. `NotUndoable` counts the blocks
   the job records, not its bounds. A set goes to calls or to one job, not both.
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Patch jobs (since 0.2.0-dev.32.18): a BuildJob that walks only the blocks of a BuildPatchSet, through Build.ApplyPatchStep
-// (Patches.cs), on the jobs' shared budget. Everything else (pausing, cancel, rollback, the one history entry) is the job's.
+// (Patches.cs), on the jobs' shared budget or its own pace. Everything else (pausing, cancel, rollback, holds, the one
+// history entry) is the job's.
 namespace Kiln;
 
 public sealed partial class BuildJob
@@ -23,7 +24,9 @@ public sealed partial class BuildJob
     private long Total => _patches?.Cells ?? _box.Count;
 
     // A slice of a patch job: the next blocks of the set, as many whole blocks as the budget holds (a block is never split:
-    // when the whole budget of the tick holds less than one, the first visit takes one).
+    // when the whole budget of the tick holds less than one, the first visit takes one). The budget is Tick's: the shared
+    // one, or the job's own pace (a slice of SliceBudget's size). Every successful end goes through Finish(true, true), so
+    // holds keep the edit open and the next visit asks again.
     private int PatchSlice(int budget, bool split)
     {
         var set = _patches!;
@@ -67,9 +70,14 @@ public static partial class Build
     /// are left as they are (<see cref="BuildPatchSet.Progress"/> counts them). The job owns the set: no
     /// <see cref="ApplyPatches"/> call or second job may apply it. No transaction, Journal=false, DryRun or Unloaded options,
     /// and no negative <see cref="BuildOptions.LoadTimeout"/> other than <see cref="Timeout.InfiniteTimeSpan"/> (no deadline
-    /// for its tiles), as for <see cref="StartJob"/>. Since 0.2.0-dev.32.18.</summary>
+    /// for its tiles), as for <see cref="StartJob"/>. As a <see cref="StartJob"/> job, it can have its own pace
+    /// (<see cref="BuildOptions.CellsPerTick"/>, <see cref="BuildOptions.MillisecondsPerTick"/>; a pace below one block
+    /// still writes one whole block a tick), and <see cref="BuildJob.Hold"/> keeps its edit open for the caller's later
+    /// calls. Since 0.2.0-dev.32.18.</summary>
     /// <exception cref="ArgumentException">Options a job cannot take, or a set made for another block edge than this world's
     /// grid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An own pace below 1 cell, or a time pace that is not finite and above
+    /// 0.</exception>
     /// <exception cref="InvalidOperationException">The set is already being applied, or the server is stopping or runs no
     /// world.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="PatchesAvailable"/> is false.</exception>
@@ -88,7 +96,7 @@ public static partial class Build
             throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout (or Timeout.InfiniteTimeSpan) " +
                                         "and no dry run", nameof(options));
         CheckEdge(set);
-        // TODO(kb-jobs): Build.CheckJobPace(o);  -- the job pace check of StartJob, once kb-jobs lands it
+        CheckJobPace(o);  // StartJob's: an own pace below 1 cell or with a time not above 0 would never run
         set.ClaimJob();
         EnsurePump();
         var job = new BuildJob(set, o);

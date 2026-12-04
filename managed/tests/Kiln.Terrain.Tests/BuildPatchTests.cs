@@ -421,6 +421,56 @@ public sealed class BuildPatchTests : IDisposable
         finally { ResetJobs(kiln); }
     }
 
+    // A patch job takes StartJob's own pace (kb-jobs: BuildOptions.CellsPerTick / MillisecondsPerTick) and BuildJob.Hold.
+    // Before the kb-jobs merge StartPatchJob did not call Build.CheckJobPace (a TODO): CellsPerTick = 0 started a job that
+    // never ran (its own pace gave Tick a budget of 0), so the first Assert.Throws fails on that code. A refused start leaves
+    // the set unclaimed. With a pace of one block, the job writes one block a tick beside the large shared budget; a hold
+    // keeps its edit open after the last block, a write on a later tick joins it, and it ends (Finish(true, true)) with one
+    // history entry once the hold is released.
+    [Fact]
+    public void A_patch_job_takes_its_own_pace_and_a_hold_keeps_its_edit_open()
+    {
+        using var kiln = Start(cellsPerTick: 8 * Per);
+        try
+        {
+            const string owner = "player:96007";
+            var set = new BuildPatchSet(Grid(kiln));
+            CellPos[] cells = [new(64, 104, 64), new(80, 104, 64), new(96, 104, 64)];
+            foreach (var c in cells) set.Add(c, Voxel.Of(8));
+            kiln.Run(() =>
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => Build.StartPatchJob(set, new BuildOptions { CellsPerTick = 0 }));
+                Assert.Throws<ArgumentOutOfRangeException>(() => Build.StartPatchJob(set, new BuildOptions { MillisecondsPerTick = 0 }));
+            });
+            var job = kiln.Run(() => Build.StartPatchJob(set, new BuildOptions { Actor = new EntityId(96007), CellsPerTick = Per }));
+            var hold = kiln.Run(job.Hold);
+            var perTick = new List<int>();
+            for (var i = 0; i < 3; i++)
+            {
+                var before = FakeBuildTable.PatchBlocks;
+                kiln.Step();
+                perTick.Add(FakeBuildTable.PatchBlocks - before);
+            }
+            Assert.Equal([1, 1, 1], perTick);  // one block a tick, its own pace, not the shared 8
+            Assert.All(cells, c => Assert.Equal(Voxel.Of(8), FakeBuildTable.Get(c)));
+            kiln.Step();
+            Assert.False(job.Completed.IsCompleted);
+            Assert.Equal(BuildJobState.Waiting, job.Progress.State);
+            Assert.Contains("1 hold", job.Progress.Reason);
+            kiln.Run(() => Build.Write(new CellBox(64, 104, 96, 1, 1, 1), [Voxel.Of(8)], job.Options));
+            kiln.Step();
+            Assert.Empty(Build.History(owner));
+            hold.Dispose();
+            kiln.StepUntil(() => job.Completed.IsCompleted, 5);
+            Assert.True(job.Completed.Result.Succeeded, job.Completed.Result.Reason);
+            Assert.Equal(job.Completed.Result.JournalId, Assert.Single(Build.History(owner)).Id);
+            Undo(kiln, owner);
+            Assert.All(cells, c => Assert.Equal(Air, FakeBuildTable.Get(c)));
+            Assert.Equal(Air, FakeBuildTable.Get(new CellPos(64, 104, 96)));
+        }
+        finally { ResetJobs(kiln); }
+    }
+
     [Fact]
     public void Patches_are_off_on_a_kiln_build_without_write_blocks()
     {
