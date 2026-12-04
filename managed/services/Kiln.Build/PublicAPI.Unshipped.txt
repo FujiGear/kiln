@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.BuildEditKind.State = 15 -> Kiln.BuildEditKind

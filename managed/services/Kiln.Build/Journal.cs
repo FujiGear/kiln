@@ -43,7 +43,7 @@ public sealed record BuildHistoryDepth
     public string DisplayName => $"{Entries} edits, {Cells} cells";
 }
 
-internal sealed class JournalEntry(BuildEditKind kind, string owner)
+internal sealed partial class JournalEntry(BuildEditKind kind, string owner)
 {
     public long Id;
     public string Owner { get; } = owner;
@@ -55,7 +55,7 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
     public readonly Dictionary<EntityId, PlacedProp> PlacedState = new();
     public readonly List<PlacedProp> Removed = new();
     public IReadOnlyList<EntityId> RemovedIds => Removed.Select(r => r.Entity).ToList();
-    public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0;
+    public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || States.Count > 0;
     public long CellCount => Cells.Sum(c => (long)c.Before.Length);
 
     // Compose overlapping patches: the first before and final after win. Older overlap becomes a no-op. This prevents
@@ -88,8 +88,8 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
 
     public void AddRemoved(PlacedProp p)
     {
-        if (Placed.Remove(p.Entity)) PlacedState.Remove(p.Entity);
-        else Removed.Add(p);
+        // Placed then removed in one entry: neither is recorded, nor state patches on it (JournalStates.cs).
+        if (!ForgetPlaced(p.Entity)) Removed.Add(p);
     }
 
     public void Append(JournalEntry other)
@@ -100,6 +100,7 @@ internal sealed class JournalEntry(BuildEditKind kind, string owner)
             Placed.Add(id);
             if (other.PlacedState.TryGetValue(id, out var p)) PlacedState[id] = p;
         }
+        States.AddRange(other.States);
         foreach (var p in other.Removed) AddRemoved(p);
     }
 }

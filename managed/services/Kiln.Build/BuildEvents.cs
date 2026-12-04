@@ -30,6 +30,9 @@ public enum BuildEditKind
     Transaction,
     /// <summary>A reverted edit reapplied. Since 0.2.0-dev.32.16.</summary>
     Redo,
+    /// <summary>Per-entity state another Kiln service keeps, recorded on its own (a loot chest's policy:
+    /// <c>LootChests.SetPolicy</c>/<c>ClearPolicy</c> with no transaction). Since 0.2.0-dev.32.17.</summary>
+    State = 15,
 }
 
 /// <summary>Posted before a Kiln edit (managed API, schematics, commands) changes the world. Cancel it to stop the

@@ -1,1 +1,3 @@
 #nullable enable
+static Kiln.LootChests.ClearPolicy(Kiln.EntityId chest, Kiln.BuildOptions? options = null) -> Kiln.LootChestResult!
+static Kiln.LootChests.SetPolicy(Kiln.EntityId chest, Kiln.LootChestPolicy! policy, Kiln.BuildOptions? options = null) -> Kiln.LootChestResult!
