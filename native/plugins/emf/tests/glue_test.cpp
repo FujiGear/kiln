@@ -1003,7 +1003,8 @@ static void test_v40(KilnApi &api) {
     CHECK(unsupported_calls - before == counted);
 }
 
-// v43-v46 (EMF 0.6.13 and 0.6.14): seven functions Kiln does not carry yet, by the rules of v28-v40's. v45 added no
+// v43-v46 (EMF 0.6.13 and 0.6.14): seven functions, each answering by the rules of v28-v40's here, where no service
+// behind them is present (v43 player_permissions is carried on kiln.players since 0.2.0-dev.32.17). v45 added no
 // function (EmfBlockInfo.world, EMF_BREAK_WORLD); v46 also gave EmfMoveOrder hold_seconds (pad2's place) and the flag
 // EMF_MOVE_HOLD, which change nothing in the answer.
 static int v46_callbacks = 0;
@@ -1018,7 +1019,8 @@ static void test_v46() {
     auto move_cb = [](EmfWorld *, uint32_t, uint32_t, void *) { ++v46_callbacks; };
     const std::string not_yet = "not available on Kiln yet";
 
-    // v43: false and *perms = 0, as for an entity that is no player
+    // v43 is carried since 0.2.0-dev.32.17 (tests/permissions_test.cpp); without kiln.players (none here) it answers
+    // false and *perms = 0 and reports itself, as below
     uint32_t perms = 0x3F;
     CHECK(!t.player_permissions(w, 7, &perms) && perms == 0);
     CHECK(!t.player_permissions(w, 7, nullptr));

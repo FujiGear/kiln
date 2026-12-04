@@ -11,7 +11,7 @@
 // whose mod.json says "emf": 41 or 42 load. enemy_move is carried since 0.2.0-dev.31.13 (api_orders.cpp: stuck_seconds
 // read when the order's size covers it; EMF_MOVE_PEACEFUL_ALL refused with its `why`); path_find is not carried yet
 // (below): no path result is ever handed to a mod.
-// v43-v46 permissions and villager moves remain unavailable. The v44/v45/v47 block family is filled by
+// v43 permissions use kiln.players' snapshot (below); v46 villager moves remain unavailable. The v44/v45/v47 block family is filled by
 // api_terrain.cpp through kiln.build; spawn_facing by api_spawn.cpp through kiln.spawn. The v33 markers and v47's
 // marker bar are api_markers.cpp's (kiln.markers, since 0.2.0-dev.31.13).
 // v48 (0.6.20) added no function: EmfPathQuery.as_entity (plan as a given creature) and EmfPathResult's used values
@@ -25,7 +25,7 @@
 // fill_view), the six v33 marker functions (api_markers.cpp, fill_markers) and the six v39/v40 order functions
 // (api_orders.cpp, fill_orders). fog_at, map_markers and the canvases answer "not yet" from api_view.cpp.
 //
-// Not carried yet (25 functions; v35's fog_at, map_markers and canvases among them, in api_view.cpp): each answers as
+// Not carried yet (24 functions; v35's fog_at, map_markers and canvases among them, in api_view.cpp): each answers as
 // EMF's own core answers where a feature is off on a game build, so a mod meets a state it already has to handle: the
 // documented failure value, out buffers cleared, `why` filled where the request has one, a request whose `size` is too
 // small refused as EMF refuses it, and no callback ever called.
@@ -204,10 +204,43 @@ bool api_door_lock(EmfWorld*, uint32_t, uint32_t) {
 // v39 enemy orders and v40 move orders: api_orders.cpp (fill_orders, since 0.2.0-dev.31.13).
 
 // ---------------------------------------------------------------------------------------------- v43 -------------
-bool api_player_permissions(EmfWorld*, uint32_t, uint32_t* perms) {
-    KEMF_NOT_YET("player_permissions");
+// kiln.players owns the reads. Its snapshot is from the last server Pre (at most one step old; EMF reads at the call).
+// EMF_PERM_KICK_BAN is "the game's admin": the BasicPlayerInfos admin bit that EMF and the game's own IsAdmin read,
+// which kiln.players reports as is_admin. When that bit is known it decides KICK_BAN in both directions (a host's
+// admins, and an admin the game no longer treats as one); otherwise the record's CanKickBan. The other five rights
+// are the record's user-group bits. EMF's separate chat-admin list is never consulted. A known zero mask succeeds.
+bool api_player_permissions(EmfWorld* w, uint32_t player, uint32_t* perms) {
     if (perms) *perms = 0;
-    return false;  // "false (*perms = 0) for an entity that is no player here, or on a client world"
+    if (!perms || !w || !player || !g_api || !g_api->world || !g_api->on_world_thread ||
+        reinterpret_cast<uintptr_t>(w) != g_api->world(KILN_WORLD_SERVER) ||
+        !g_api->on_world_thread(KILN_WORLD_SERVER)) return false;
+    note_call("player_permissions");
+    Mod* m = caller_mod(_ReturnAddress());
+    if (!S.players || S.players->header.size < offsetof(KilnPlayersApi, get) + sizeof(S.players->get) || !S.players->get) {
+        unsupported(m, "player_permissions", "kiln.players permissions are not available");
+        return false;
+    }
+    KilnPlayer p{};
+    p.size = sizeof p;
+    const KilnResult rc = S.players->get(player, &p);
+    if (rc != KILN_OK) {
+        if (rc != KILN_ERR_NOT_FOUND) unsupported(m, "player_permissions", "kiln.players could not read permissions");
+        return false;
+    }
+    if (p.state != KILN_PLAYER_IN_GAME) return false;
+    if (!(p.flags & KILN_PLAYER_HAS_PERMISSIONS)) {
+        unsupported(m, "player_permissions", "this player's permissions are not known");
+        return false;
+    }
+    const bool admin =
+        (p.flags & KILN_PLAYER_HAS_ADMIN) ? p.is_admin != 0 : (p.permissions & KILN_PLAYER_CAN_KICK_BAN) != 0;
+    if (admin) *perms |= EMF_PERM_KICK_BAN;
+    if (p.permissions & KILN_PLAYER_CAN_ACCESS_INVENTORIES) *perms |= EMF_PERM_ACCESS_INVENTORIES;
+    if (p.permissions & KILN_PLAYER_CAN_EDIT_BASE) *perms |= EMF_PERM_EDIT_BASE;
+    if (p.permissions & KILN_PLAYER_CAN_EDIT_WORLD) *perms |= EMF_PERM_EDIT_WORLD;
+    if (p.permissions & KILN_PLAYER_CAN_EXTEND_BASE) *perms |= EMF_PERM_EXTEND_BASE;
+    if (p.permissions & KILN_PLAYER_CAN_RECEIVE_EXP) *perms |= EMF_PERM_RECEIVE_EXP;
+    return true;
 }
 
 // ---------------------------------------------------------------------------------------------- v46 -------------

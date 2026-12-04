@@ -108,7 +108,9 @@ stayed off on Kiln's 1088-byte table ("this mod was built for EMF API v46; the c
 off)"). kiln-emf serves that prefix, so that check lets them start (not yet run on Kiln), and a `mod.json`
 that says `"emf": 43` to `46` loads. The
 block queries and queued sphere/column breaking now translate onto `kiln.build` (since 0.2.0-dev.30.6).
-`player_permissions` and villager moves still give their documented unavailable answers. Night Raids can query
+Villager moves still give their documented unavailable answers. `player_permissions` (Lua `world:permissions`) reads
+`kiln.players` since 0.2.0-dev.32.17: Villager Jobs' "who may give jobs" check gets the game's admin bit, one server
+step old at most ([parity](emf-parity.md#v43-to-v46-emf-0613-to-0614)). Night Raids can query
 building walls and player-placed terrain through the adapter; its real gameplay needs the check below.
 
 EMF 0.6.19 (API v47) appends `find_wall_ex` and `spawn_facing` (1160 bytes). The whole table is served so the SDK's

@@ -32,6 +32,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -o "$out/glue_test"
 "$out/glue_test" "$out"
 "$out/glue_test" "$out" no-render
+# v43 permissions through kiln.players: the production adapter, no game reads.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
+    -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
+    "$here/permissions_test.cpp" "$here/../src/api_v40.cpp" -o "$out/permissions_test"
+"$out/permissions_test"
 # v49 (EMF 0.6.22): v47/v48/v49 path no-action refusals against the production api_v40.cpp (also built natively: emf-path-test).
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
     -I"$here/host" -I"$here/../include" -I"$here/../src" -I"$here/../../../core/abi" -I"$here/../../../services/players" \
