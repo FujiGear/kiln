@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Mirror of native/core/abi/services/kiln_queries.h (kiln.queries v1; the water member in Water.cs).
+// Mirror of native/core/abi/services/kiln_queries.h (kiln.queries v1; the water member in Water.cs, the water writes in
+// WaterWrites.cs).
 using System.Runtime.InteropServices;
 
 namespace Kiln;
