@@ -18,6 +18,9 @@ public sealed class WaterTests
         internal string Denial = "";
         internal Func<CellBox, string>? DenyBox;
         internal int Waits, Keeps, UnloadedWrites, ExtraWaterOnAdd;
+        // The game's Add reports what it was asked for; the cells read back this much less (kw-lab: a filled basin's top
+        // cell read 248 of 256 units after the game reported every cell added).
+        internal int ShortOnAdd;
         internal WaterStatus RetryStatus = WaterStatus.ChunkNotLoaded;
         internal Action? WaterWriting;
         internal bool ReadBackFails;
@@ -46,7 +49,7 @@ public sealed class WaterTests
             if (UnloadedWrites-- > 0) return (RetryStatus, 0);
             WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
-            var left = units + ExtraWaterOnAdd; ExtraWaterOnAdd = 0; // another flow joins before the after-sample
+            var left = units + ExtraWaterOnAdd - ShortOnAdd; ExtraWaterOnAdd = 0; ShortOnAdd = 0; // another flow joins before the after-sample
             while (left > 0)
             {
                 var n = Math.Min(256 - Wet.GetValueOrDefault(p), left);
@@ -473,6 +476,29 @@ public sealed class WaterTests
         Assert.True(undo!.Complete, undo.Reason); Assert.Equal(4, undo.WaterRestored); Assert.Equal(1024, Units());
         redo = await kiln.Run(() => Build.Redo("player:94030"));
         Assert.True(redo!.Complete, redo.Reason); Assert.Equal(4, redo.WaterRestored); Assert.Equal(0, Units());
+    }
+
+    [Theory]
+    [InlineData(250, true)]
+    [InlineData(256, true)]
+    [InlineData(257, false)]
+    [InlineData(300, false)]
+    public async Task An_undo_short_by_at_most_one_cell_is_complete_and_more_is_not(int shortUnits, bool complete)
+    {
+        // kw-lab: undoing a full basin's Fill always came out 0.98 cells short (Complete=false): the game reported every
+        // cell added while the sampled top cell read 248 of 256. A shortfall of up to one cell per undo or redo is within
+        // the sampling's precision and counts as complete; WaterMissing still says how much, and more is a real shortfall.
+        using var kiln = Start(out var f);
+        var box = Box with { SizeY = 4 };
+        f.ShortOnAdd = shortUnits;
+        var fill = await kiln.Run(() => Water.Fill(box, new() { Actor = new(94032) }));
+        Assert.Equal(4, fill.CellsAdded);
+        var undo = await kiln.Run(() => Build.Undo("player:94032"));
+        Assert.Equal(shortUnits / 256.0, undo!.WaterMissing, 6);
+        Assert.Equal(complete, undo.Complete);
+        if (complete) Assert.Equal("", undo.Reason);
+        else Assert.Contains("water", undo.Reason);
+        Assert.Equal(0, Enumerable.Range(0, 4).Sum(i => f.Wet.GetValueOrDefault(new(box.X, box.Y + i, box.Z))));
     }
 
     [Fact]
