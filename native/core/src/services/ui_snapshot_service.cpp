@@ -156,5 +156,5 @@ bool init() {
 }  // namespace
 }  // namespace kiln::uisnapshot
 
-KILN_SERVICE(ui_snapshot, KILN_UI_SNAPSHOT_SERVICE, KILN_UI_SNAPSHOT_VERSION, kiln::uisnapshot::table(),
-             &kiln::uisnapshot::init);
+KILN_SERVICE_ON(ui_snapshot, KILN_UI_SNAPSHOT_SERVICE, KILN_UI_SNAPSHOT_VERSION, kiln::uisnapshot::table(),
+                &kiln::uisnapshot::init, ::kiln::svc::kClientSide);

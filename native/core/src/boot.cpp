@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <random>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -17,6 +18,7 @@
 #include <string_view>
 
 #include "api.h"
+#include <bcrypt.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include "boot_with_chain.h"
@@ -62,6 +64,7 @@ void boot_complete();
 void holds_changed();
 void features_changed(const std::vector<std::string>& names);
 void fragment_rows(std::string_view id);
+void set_boot(const std::string& id, const std::string& started);
 }  // namespace kiln::caps
 
 // kiln.boot, Mod.OnBoot's definition phase (services/boot_service.cpp, abi/services/kiln_boot.h).
@@ -228,6 +231,8 @@ void warn_unverified_build(uint32_t side, const std::string& sha256) {
 struct BootFacts {
     double started_ms = 0;
     std::string started;  // RFC 3339 UTC
+    std::string boot_id;       // this boot's random id (boot_id_text), the same in capabilities.json (since 0.2.0-dev.32.17)
+    std::string boot_started;  // `started` to the millisecond (progress.json's "started"), the same in capabilities.json
     bool image_ok = false;
     bool verified = false;
     bool unverified_allowed = false;
@@ -311,7 +316,49 @@ inline std::string unload_setting_text(const nlohmann::json& v) {
     if (v.is_object()) return "an object";
     return v.dump();  // number, boolean or null: no recursion, a few bytes
 }
+
+// boot.json "bootId" (since 0.2.0-dev.32.17): a boot's random bytes as lower-case hex, two digits a byte. capabilities.json
+// repeats it, so the launcher pairs the two files of one boot without comparing their second-resolution times.
+inline std::string boot_id_text(const unsigned char* bytes, size_t n) {
+    static const char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(n * 2);
+    for (size_t i = 0; i < n; ++i) {
+        out += kHex[bytes[i] >> 4];
+        out += kHex[bytes[i] & 0x0F];
+    }
+    return out;
+}
 // boot-json:end
+
+// 16 random bytes for boot.json "bootId": the system's generator, else std::random_device (MSVC's may throw), else the
+// performance counter, the clock and the process id, so a boot always has one (different from the last boot's).
+std::string new_boot_id() {
+    unsigned char bytes[16]{};
+    if (BCryptGenRandom(nullptr, bytes, sizeof bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
+        bool got = false;
+        try {
+            std::random_device random;
+            for (size_t i = 0; i < sizeof bytes; i += 4) {
+                const uint32_t v = random();
+                std::memcpy(bytes + i, &v, 4);
+            }
+            got = true;
+        } catch (...) {
+        }
+        if (!got) {
+            LARGE_INTEGER qpc{};
+            QueryPerformanceCounter(&qpc);
+            FILETIME ft{};
+            GetSystemTimeAsFileTime(&ft);
+            const uint64_t a = static_cast<uint64_t>(qpc.QuadPart), b = (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+            const uint64_t c = b ^ (static_cast<uint64_t>(GetCurrentProcessId()) << 40);
+            std::memcpy(bytes, &a, 8);
+            std::memcpy(bytes + 8, &c, 8);
+        }
+    }
+    return boot_id_text(bytes, sizeof bytes);
+}
 
 void write_boot_json(const BootFacts& f) {
     using nlohmann::json;
@@ -359,6 +406,8 @@ void write_boot_json(const BootFacts& f) {
         {"started", f.started},
         {"written", utc_now()},
         {"bootMs", static_cast<double>(static_cast<int64_t>((now_ms() - f.started_ms) * 10)) / 10.0},
+        {"bootId", f.boot_id},
+        {"bootStarted", f.boot_started},
         {"side", side_name(image().side)},
         {"exe", {{"name", u8(paths().exe.filename())}, {"sha256", image().sha256}, {"verified", f.verified}}},
         {"policy", build_policy_name(config().policy)},
@@ -851,6 +900,10 @@ void boot() {
     f.started_ms = now_ms();
     f.started = utc_now();
     const std::string started_utc = progress_state::utc_now_ms();
+    // this boot's identity, before anything can write boot.json or capabilities.json (since 0.2.0-dev.32.17)
+    f.boot_id = new_boot_id();
+    f.boot_started = started_utc;
+    caps::set_boot(f.boot_id, f.boot_started);
     const std::string kiln_build = std::string(kVersion) + KILN_BUILD;
     log::start();
     KLOG_I("Kiln %.*s%s starting (pid %lu)", static_cast<int>(kVersion.size()), kVersion.data(), KILN_BUILD, GetCurrentProcessId());

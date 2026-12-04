@@ -1122,6 +1122,14 @@ void KILN_CALL on_ready(void*) {
 }  // namespace
 }  // namespace kau
 
+// kiln-core reads this when kiln_plugin_main answers unavailable (since 0.2.0-dev.32.17; api.cpp dll_manifest, caps.cpp
+// parse_manifest): the sides this DLL serves and every table it publishes, so that on a side it does not serve their rows
+// say wrong-side instead of service-missing. Keep "services" in step with the register_service calls below
+// (native/core/tests/test-caps.sh checks it).
+extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
+    return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_AUDIO_SERVICE "\"]}";
+}
+
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     using namespace kau;
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;

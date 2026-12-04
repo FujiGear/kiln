@@ -69,11 +69,24 @@ void unload_setting() {
     const json deep_object = json::parse(objects);
     check(unload_setting_text(deep_object) == "an object", "an object nested a million levels: by its kind, no recursion");
 }
+
+// boot.json "bootId" (since 0.2.0-dev.32.17): 16 random bytes as 32 lower-case hex digits, which capabilities.json repeats
+// and the launcher compares as text.
+void boot_id() {
+    using kiln_test::boot_id_text;
+    const unsigned char bytes[16] = {0x00, 0x01, 0x09, 0x0a, 0x0f, 0x10, 0x7f, 0x80, 0x9c, 0xa5, 0xbe, 0xc3, 0xd0, 0xe1, 0xf0, 0xff};
+    const std::string id = boot_id_text(bytes, sizeof bytes);
+    check(id == "0001090a0f107f809ca5bec3d0e1f0ff", "16 bytes: 32 lower-case hex digits, two a byte, in order");
+    check(boot_id_text(bytes, 0).empty(), "no bytes: empty");
+    const json doc = {{"format", 1}, {"bootId", id}, {"bootStarted", "2026-12-03T16:00:00.250Z"}};
+    check(json::parse(kiln_test::boot_json_text(doc)) == doc, "bootId and bootStarted are written as strings, unchanged");
+}
 }  // namespace
 
 int main() {
     boot_json();
     unload_setting();
+    boot_id();
     std::printf("%s: %d check(s) failed\n", g_failed ? "FAIL" : "ok", g_failed);
     return g_failed;
 }

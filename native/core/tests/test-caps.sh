@@ -93,6 +93,52 @@ need(g2 < s < w and s < at("svc::init_all()") and
      re.search(r"if \(resolved\) \{\s*gate_holds\(holds, sigdb::set_holds\(holds\)\);[^\n]*\s*sigdb::set_qualifications\(qualifications\);", body)
      is not None, "and handed to sigdb whenever definitions resolved, before the report and the services")
 PY
+# Since 0.2.0-dev.32.17: one boot identity in both files. boot() makes the id and the millisecond start first thing and
+# hands them to kiln.caps before anything can write capabilities.json or boot.json; boot.json writes the same two.
+python3 -I - "$here/../src/boot.cpp" <<'PY'
+import re, sys
+code = open(sys.argv[1]).read()
+def need(ok, what):
+    if not ok:
+        sys.exit("FAIL boot.cpp: " + what)
+    print("PASS boot.cpp: " + what)
+body = code[code.find("\nvoid boot() {"):]
+at = lambda s: body.find(s)
+sb = at("caps::set_boot(f.boot_id, f.boot_started);")
+need(0 <= at("f.boot_id = new_boot_id();") < sb and at("f.boot_started = started_utc;") < sb and body.count("caps::set_boot(") == 1,
+     "boot() makes the id and the millisecond start (progress.json's) and hands both to kiln.caps once")
+firsts = [at(s) for s in ("write_boot_json(", "caps::core_rows(", "caps::boot_complete(", "init_image()")]
+need(all(x < 0 or sb < x for x in firsts), "before the image is read, and before any write of boot.json or capabilities.json")
+w = code[code.find("void write_boot_json(const BootFacts& f) {"):]
+need('{"bootId", f.boot_id},' in w and '{"bootStarted", f.boot_started},' in w, "boot.json writes the same bootId and bootStarted")
+PY
+# Since 0.2.0-dev.32.17: a service DLL's kiln_service_manifest() lists every table its register_service calls publish (the
+# rows the core turns wrong-side on a side the DLL does not serve), nothing else, and names its sides.
+python3 -I - "$here/../../services" <<'PY'
+import glob, os, re, sys
+fails, seen = [], 0
+for d in sorted(glob.glob(os.path.join(sys.argv[1], "*"))):
+    src = {f: open(f, encoding="utf-8", errors="replace").read() for f in glob.glob(os.path.join(d, "*.cpp"))}
+    man = [(f, t) for f, t in src.items() if "kiln_service_manifest(void)" in t]
+    if not man:
+        continue
+    seen += 1
+    f, t = man[0]
+    body = t[t.find("kiln_service_manifest(void)"):]
+    body = body[:body.find("\n}\n")]
+    listed = set(re.findall(r"\b(KILN_[A-Z0-9_]+_SERVICE)\b", body))
+    published = set()
+    for text in src.values():
+        published |= set(re.findall(r"register_service\([^;]*?\b(KILN_[A-Z0-9_]+_SERVICE)\b", text, re.S))
+    name = os.path.basename(d)
+    if len(man) != 1: fails.append(f"{name}: {len(man)} manifests")
+    if listed != published: fails.append(f"{name}: manifest {sorted(listed)} vs register_service {sorted(published)}")
+    if not re.search(r'\\"sides\\":\[\\"(client|server)\\"(,\\"(client|server)\\")?\]', body): fails.append(f"{name}: no sides")
+    print(f"PASS manifest: {name} lists {len(listed)} table(s)" if not fails else f"... {name}")
+if fails or not seen:
+    sys.exit("FAIL service manifests: " + ("; ".join(fails) or "none found"))
+print(f"PASS service manifests: {seen} DLL(s), each in step with its register_service calls")
+PY
 # KilnApi.feature("qualified/<name>/<value>"): a capability the gate holds under <name> answers false for each value too
 python3 -I - "$here/../src/api.cpp" <<'PY'
 import re, sys

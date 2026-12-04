@@ -94,6 +94,7 @@ constexpr std::string_view kVersion = "0.2.0-dev";
 struct BootFacts {
     double started_ms = 0;
     std::string started;
+    std::string boot_id, boot_started;  // boot.json "bootId", "bootStarted" (0.2.0-dev.32.17)
     bool image_ok = false, verified = false, hooks = false, unverified_allowed = false;
     std::string safe_idle;
     std::vector<std::string> errors;
@@ -143,6 +144,7 @@ const char* side_by_name() { return "client"; }
 std::vector<std::string> start_plan() { return {}; }
 void check_entry_patch(BootFacts&) {}
 void write_boot_json(const BootFacts&) {}
+std::string new_boot_id() { return "0123456789abcdef0123456789abcdef"; }
 void apply_side(uint32_t) {}
 const char* side_name(uint32_t) { return "client"; }
 // build packs (packs.h): chosen once before the record is read; none here
@@ -255,6 +257,7 @@ void failed(std::string_view) { calls.push_back("progress failed"); }
 namespace caps {
 void core_rows(bool, bool, const std::string&) {}
 void boot_complete() {}
+void set_boot(const std::string&, const std::string&) {}
 }  // namespace caps
 namespace gates {
 void configure(uint32_t, bool, const std::vector<std::string>&) { calls.push_back("gates"); maybe_throw("gates"); }
