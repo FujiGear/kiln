@@ -296,9 +296,10 @@ void imgui_destroy() {
 }
 
 bool build_frame(float width, float height, float dpi) {
+    ImGui::GetIO().DisplaySize = ImVec2(width, height);  // this frame's swapchain: the space input_replay maps onto
     input_capture_changed();
     input_replay();
-    ImGui_ImplWin32_NewFrame();
+    input_new_frame(width, height);  // ImGui_ImplWin32_NewFrame, then the swapchain's size and Kiln's pointer
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(width, height);
     dpi *= user_scale();  // the player's scale (kiln.json ui.scale, set_look) on top of the display's

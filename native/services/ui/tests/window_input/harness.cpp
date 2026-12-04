@@ -1566,6 +1566,175 @@ std::string imgui_positions() {
     return s;
 }
 void imgui_events_taken() { ImGui::GetCurrentContext()->InputEventsQueue.resize(0); }
+// Where each press of `button` lands: the last position queued before it (" (x, y)" each press, " (nowhere)" for Dear
+// ImGui's no-position, " (unmoved)" when this batch queued none: the pointer Dear ImGui already had).
+std::string imgui_press_positions(int button = 0) {
+    std::string s;
+    bool have = false;
+    float x = 0, y = 0;
+    for (const ImGuiInputEvent& e : ImGui::GetCurrentContext()->InputEventsQueue) {
+        if (e.Type == ImGuiInputEventType_MousePos) {
+            have = true;
+            x = e.MousePos.PosX;
+            y = e.MousePos.PosY;
+        } else if (e.Type == ImGuiInputEventType_MouseButton && e.MouseButton.Button == button && e.MouseButton.Down) {
+            char b[48];
+            if (!have) std::snprintf(b, sizeof b, " (unmoved)");
+            else if (x <= -FLT_MAX || y <= -FLT_MAX) std::snprintf(b, sizeof b, " (nowhere)");
+            else std::snprintf(b, sizeof b, " (%.0f, %.0f)", x, y);
+            s += b;
+        }
+    }
+    return s;
+}
+bool imgui_focus_lost_queued() {
+    for (const ImGuiInputEvent& e : ImGui::GetCurrentContext()->InputEventsQueue)
+        if (e.Type == ImGuiInputEventType_Focus && !e.AppFocused.Focused) return true;
+    return false;
+}
+bool under_wine() { return GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr; }
+
+// Since 0.2.0-dev.32.17 (Ugano27: a click in a Kiln menu did not land where Kiln's cursor was drawn; pointer_space.h):
+// Kiln's pointer is the one Dear ImGui draws and hit-tests, whatever the button message's own position, the window's DPI
+// scaling, a leave or a focus loss in the click's batch; a press that reached the window as a raw record only counts once.
+// Capture is on; Kiln's pointer is at (150, 100) (raw motion) when this starts.
+void replay_pointer_cases() {
+    // a press carries its button only: Kiln's pointer moved by raw motion (no WM_MOUSEMOVE for 250 ms) while the system
+    // cursor stayed (the game recentred it before the screen opened): the press lands where Kiln draws the cursor
+    Sleep(300);
+    send(WM_INPUT, RIM_INPUT, raw_mouse(0, 30, 0));
+    send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(960, 540));
+    send(WM_LBUTTONUP, 0, MAKELPARAM(960, 540));
+    kui::input_replay();
+    std::string at = imgui_press_positions();
+    check(at == " (180, 100)", "a press lands at Kiln's pointer (180, 100), not at its message's own place (960, 540):%s", at.c_str());
+    imgui_events_taken();
+
+    // the system cursor leaves the window (a second monitor, the game's own TrackMouseEvent) in the click's batch:
+    // Dear ImGui would have no position for the press
+    send(WM_MOUSEMOVE, 0, MAKELPARAM(300, 300));
+    send(WM_MOUSELEAVE, 0, 0);
+    send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(300, 300));
+    send(WM_LBUTTONUP, 0, MAKELPARAM(300, 300));
+    kui::input_replay();
+    at = imgui_press_positions();
+    check(at == " (300, 300)", "a leave in the click's batch: the press still lands at Kiln's pointer (300, 300):%s", at.c_str());
+    imgui_events_taken();
+
+    // a focus loss in the click's batch: Dear ImGui clears the mouse at the end of the frame with the loss, a press of
+    // that frame with it; the press waits a frame and lands at Kiln's pointer, given back to Dear ImGui first
+    send(WM_MOUSEMOVE, 0, MAKELPARAM(400, 300));
+    kui::input_replay();
+    imgui_events_taken();
+    send(WM_KILLFOCUS, 0, 0);
+    send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(400, 300));
+    send(WM_LBUTTONUP, 0, MAKELPARAM(400, 300));
+    kui::input_replay();
+    const int with_loss = imgui_presses(0);
+    const bool loss = imgui_focus_lost_queued();
+    imgui_events_taken();
+    kui::input_replay();
+    at = imgui_press_positions();
+    check(loss && with_loss == 0 && at == " (400, 300)",
+          "a press after a focus loss in one batch: not in the loss's frame (%d presses there), the next one at Kiln's pointer:%s",
+          with_loss, at.c_str());
+    imgui_events_taken();
+    send(WM_SETFOCUS, 0, 0);
+    kui::input_replay();
+    imgui_events_taken();
+
+    // a press that reached the window as its raw record only (the system cursor was outside the game window): one
+    // press, once its message has had kRawWaitMs to come, where Kiln's pointer is
+    Sleep(100);  // message times apart from the sent messages above
+    post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_LEFT_BUTTON_DOWN));
+    post_pump(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_LEFT_BUTTON_UP));
+    kui::input_replay();
+    const int waiting = imgui_presses(0);
+    Sleep(150);
+    kui::input_replay();
+    const int raw_only = imgui_presses(0);
+    at = imgui_press_positions();
+    check(waiting == 0 && raw_only == 1 && at == " (unmoved)",
+          "a raw-only press: 1 press after its wait (%d at once, %d after), at Kiln's pointer:%s", waiting, raw_only, at.c_str());
+    imgui_events_taken();
+
+    // a press with both its raw record and its message, in either order: one press
+    for (const bool raw_first : {true, false}) {
+        Sleep(100);
+        const LPARAM down = raw_mouse(RI_MOUSE_LEFT_BUTTON_DOWN), up = raw_mouse(RI_MOUSE_LEFT_BUTTON_UP);
+        if (raw_first) post_pump(WM_INPUT, RIM_INPUT, down);
+        post_pump(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(400, 300));
+        if (!raw_first) post_pump(WM_INPUT, RIM_INPUT, down);
+        if (raw_first) post_pump(WM_INPUT, RIM_INPUT, up);
+        post_pump(WM_LBUTTONUP, 0, MAKELPARAM(400, 300));
+        if (!raw_first) post_pump(WM_INPUT, RIM_INPUT, up);
+        kui::input_replay();
+        Sleep(150);
+        kui::input_replay();
+        check(imgui_presses(0) == 1, "a press with its raw record %s its message: 1 press (%d)", raw_first ? "before" : "after",
+              imgui_presses(0));
+        imgui_events_taken();
+    }
+
+    // Windows scales the window (a "System" DPI override at 150 %): a 2560x1440 client area for a 3840x2160 picture
+    ImGui::GetIO().DisplaySize = ImVec2(3840, 2160);
+    send(WM_SIZE, SIZE_RESTORED, MAKELPARAM(2560, 1440));
+    send(WM_MOUSEMOVE, 0, MAKELPARAM(1417, 548));
+    send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(1417, 548));
+    send(WM_LBUTTONUP, 0, MAKELPARAM(1417, 548));
+    kui::input_replay();
+    at = imgui_press_positions();
+    check(at == " (2126, 822)", "150 %%: a click at (1417, 548) of a 2560x1440 client area lands at (2126, 822) of the picture:%s",
+          at.c_str());
+    imgui_events_taken();
+    // the same picture, unscaled (100 %, or the game's own DPI awareness): positions as they are; a minimised window's
+    // WM_SIZE (0x0) changes nothing
+    send(WM_SIZE, SIZE_RESTORED, MAKELPARAM(3840, 2160));
+    send(WM_SIZE, SIZE_MINIMIZED, 0);
+    send(WM_MOUSEMOVE, 0, MAKELPARAM(1417, 548));
+    send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(1417, 548));
+    send(WM_LBUTTONUP, 0, MAKELPARAM(1417, 548));
+    kui::input_replay();
+    at = imgui_press_positions();
+    check(at == " (1417, 548)", "100 %%: a click at (1417, 548) lands there:%s", at.c_str());
+    imgui_events_taken();
+    ImGui::GetIO().DisplaySize = ImVec2(1920, 1080);
+    send(WM_SIZE, SIZE_RESTORED, MAKELPARAM(1920, 1080));
+
+    // pointer-api begin (input_new_frame, since 0.2.0-dev.32.17)
+    // the Win32 backend's own position (the system cursor: its fallback when no WM_MOUSEMOVE tracks the window) after the
+    // replay: dropped while Kiln has the mouse and its own pointer
+    kui::input_new_frame(1920, 1080, [] { ImGui::GetIO().AddMousePosEvent(960, 540); });
+    at = imgui_positions();
+    check(at.empty(), "while Kiln has the mouse and a pointer, the backend's system-cursor position is dropped:%s", at.c_str());
+    imgui_events_taken();
+    // pointer-api end
+}
+
+// The system arrow: hidden on Windows as a capture starts (Kiln draws its cursor; Windows sends no WM_SETCURSOR while a
+// window holds the mouse capture), shown under Wine (it ends XWayland's pointer lock), the window's cursor back after.
+void replay_arrow() {
+    pump();
+    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+    const HCURSOR arrow = GetCursor();
+    kui::g_interactive = 1;
+    kui::input_capture_changed();
+    pump();
+    const HCURSOR during = GetCursor();
+    kui::g_interactive = 0;
+    kui::input_capture_changed();
+    pump();
+    const HCURSOR after = GetCursor();
+    if (under_wine())
+        check(during == arrow, "Wine: the system arrow shows as a capture starts (it ends the pointer lock)");
+    else
+        check(arrow != nullptr && during == nullptr, "Windows: the system arrow is hidden as a capture starts (%p, was %p)",
+              static_cast<void*>(during), static_cast<void*>(arrow));
+    check(after == arrow, "the window's cursor is back after the capture (%p, was %p)", static_cast<void*>(after),
+          static_cast<void*>(arrow));
+    kui::input_replay();
+    imgui_events_taken();
+}
 
 void replay_screen_opens() {
     fresh();
@@ -1611,9 +1780,40 @@ void replay_screen_opens() {
     check(raw_only == " (150, 100)", "raw motion alone still moves Kiln's cursor:%s", raw_only.c_str());
     imgui_events_taken();
 
+    replay_pointer_cases();
+
     kui::g_interactive = 0;
     kui::input_capture_changed();
     kui::input_replay();
+    imgui_events_taken();
+    // pointer-api begin
+    // a capture with no pointer of Kiln's yet: the backend's position is Kiln's from then on, on the swapchain (here a
+    // 960x540 client area for a 1920x1080 picture); without a capture it is mapped and kept
+    send(WM_SIZE, SIZE_RESTORED, MAKELPARAM(960, 540));
+    kui::g_interactive = 1;
+    kui::input_capture_changed();
+    kui::input_replay();
+    imgui_events_taken();
+    kui::input_new_frame(1920, 1080, [] { ImGui::GetIO().AddMousePosEvent(100, 50); });
+    std::string taken = imgui_positions();
+    imgui_events_taken();
+    Sleep(300);
+    send(WM_INPUT, RIM_INPUT, raw_mouse(0, 10, 0));  // Kiln's pointer goes on from there
+    kui::input_replay();
+    taken += imgui_positions();
+    imgui_events_taken();
+    check(taken == " (200, 100) (210, 100)", "a capture's first pointer from the backend, mapped, then Kiln's own:%s", taken.c_str());
+    kui::g_interactive = 0;
+    kui::input_capture_changed();
+    kui::input_replay();
+    imgui_events_taken();
+    kui::input_new_frame(1920, 1080, [] { ImGui::GetIO().AddMousePosEvent(100, 50); });
+    taken = imgui_positions();
+    check(taken == " (200, 100)", "no capture: the backend's position, mapped onto the picture:%s", taken.c_str());
+    imgui_events_taken();
+    send(WM_SIZE, SIZE_RESTORED, MAKELPARAM(1920, 1080));
+    // pointer-api end
+    replay_arrow();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
 }
