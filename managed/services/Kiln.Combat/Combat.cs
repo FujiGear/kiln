@@ -321,7 +321,7 @@ public static unsafe partial class Combat
     /// completes on the tick thread at the next Pre after that.</summary>
     /// <remarks>Harvesting does not go through Damage: a plant, bush, tree, rock or ore vein has no health until its first
     /// real hit, so Damage gives a Dropped result there, and its hit is not the game's harvesting hit. To harvest one with
-    /// the game's own drops, credited to a player, call <c>Harvest.Hit(entity, player)</c> (Kiln.Abilities, since
+    /// the game's own drops, credited to a player, call <c>Harvesting.Hit(entity, player)</c> (Kiln.Abilities, since
     /// 0.2.0-dev.32.17; docs/kiln/services/abilities.md "Harvesting").</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Service)]

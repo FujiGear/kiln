@@ -1,5 +1,4 @@
 #nullable enable
-Kiln.Harvest
 Kiln.HarvestResource
 Kiln.HarvestResource.Other = 0 -> Kiln.HarvestResource
 Kiln.HarvestResource.Stone = 2 -> Kiln.HarvestResource
@@ -34,11 +33,12 @@ Kiln.HarvestStatus.NotLoaded = 2 -> Kiln.HarvestStatus
 Kiln.HarvestStatus.Ok = 0 -> Kiln.HarvestStatus
 Kiln.HarvestStatus.Unavailable = 4 -> Kiln.HarvestStatus
 Kiln.HarvestStatus.WrongSide = 3 -> Kiln.HarvestStatus
-const Kiln.Harvest.Capability = "abilities.harvest" -> string!
+Kiln.Harvesting
+const Kiln.Harvesting.Capability = "abilities.harvest" -> string!
 override Kiln.HarvestResult.Equals(object? obj) -> bool
 override Kiln.HarvestResult.GetHashCode() -> int
 override Kiln.HarvestResult.ToString() -> string!
-static Kiln.Harvest.Hit(Kiln.EntityId entity, Kiln.EntityId player) -> Kiln.HarvestResult!
-static Kiln.Harvest.TargetOf(Kiln.EntityId entity) -> Kiln.HarvestResult!
+static Kiln.Harvesting.Hit(Kiln.EntityId entity, Kiln.EntityId player) -> Kiln.HarvestResult!
+static Kiln.Harvesting.TargetOf(Kiln.EntityId entity) -> Kiln.HarvestResult!
 static Kiln.HarvestResult.operator !=(Kiln.HarvestResult? left, Kiln.HarvestResult? right) -> bool
 static Kiln.HarvestResult.operator ==(Kiln.HarvestResult? left, Kiln.HarvestResult? right) -> bool

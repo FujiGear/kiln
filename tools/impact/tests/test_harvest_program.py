@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Kiln's harvesting program (managed/services/Kiln.Abilities/Harvest/programs, Harvest.Hit, since 0.2.0-dev.32.17):
+"""Kiln's harvesting program (managed/services/Kiln.Abilities/Harvest/programs, Harvesting.Hit, since 0.2.0-dev.32.17):
 the .kimp assembles to the committed .bin that Kiln.Abilities embeds, passes the linter kiln.abilities' verifier
 follows, has the GUID and the variables Harvest sets through RunProgram's configs (a 4-byte target and a 16-byte weapon
 category with no default: Kiln finds the game's Skill category at run time, nothing compiled in), and calls the game's
@@ -19,9 +19,9 @@ sys.path.insert(0, str(HERE.parent.parent / "kfc"))
 from impact import asm, catalog, disasm, lint, program as P  # noqa: E402
 
 PROGRAMS = HERE.parents[2] / "managed" / "services" / "Kiln.Abilities" / "Harvest" / "programs"
-HARVEST_CS = PROGRAMS.parent / "Harvest.cs"
+HARVEST_CS = PROGRAMS.parent / "Harvesting.cs"
 CAT = catalog.Catalog.default()
-GUID = "6b696c6e-6861-7276-8000-000000000001"  # Harvest.Program
+GUID = "6b696c6e-6861-7276-8000-000000000001"  # Harvesting.Program
 
 
 def build():
@@ -50,7 +50,7 @@ class HarvestProgram(unittest.TestCase):
         cs = HARVEST_CS.read_text()
         self.assertIn(f'Program = new("{GUID}")', cs)
         m = re.search(r'TargetVariable = "([^"]+)", CategoryVariable = "([^"]+)"', cs)
-        self.assertIsNotNone(m, "Harvest.cs names its two config variables")
+        self.assertIsNotNone(m, "Harvesting.cs names its two config variables")
         p = build()
         target, category = (p.variables[p.var_index(name)] for name in m.groups())
         self.assertEqual(4, target.size)      # an EntityId

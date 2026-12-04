@@ -1,13 +1,13 @@
 .kimp 1
-; Kiln's harvesting hit (Harvest.Hit, since 0.2.0-dev.32.17): one hit on one resource node (a plant, bush, tree, rock or
-; ore vein: the game's MiningNode), credited to a player. Harvest.Hit runs it once per call with Abilities.RunProgram at
+; Kiln's harvesting hit (Harvesting.Hit, since 0.2.0-dev.32.17): one hit on one resource node (a plant, bush, tree, rock or
+; ore vein: the game's MiningNode), credited to a player. Harvesting.Hit runs it once per call with Abilities.RunProgram at
 ; the node, Root = the player, configs { "Target::value" = the node, "WeaponCategory::value" = the game's Skill weapon
 ; category (found by name in the game's item registry, never compiled in) }.
 ; The hit is the game's own ApplyDamage from the player, so the game's own drop path runs on its HitEvent
 ; (mining_node_events: the node's drops, the player's skills, into the backpack or onto the ground as the game decides;
 ; a felled tree falls). Blunt/wood/stone/metal/explosion 100000 (Kiln's number: one hit empties any node), no hit
 ; reaction, no push-back, attack category unconnected (Other), as Kiln Auto Loot's smash hit (MIT, written from scratch).
-; Its GUID is fixed: Harvest.Program. Assemble (no game files needed):
+; Its GUID is fixed: Harvesting.Program. Assemble (no game files needed):
 ;   python3 tools/impact/impact.py asm harvest_hit.kimp -o harvest_hit.bin
 program 6b696c6e-6861-7276-8000-000000000001
 stack 256

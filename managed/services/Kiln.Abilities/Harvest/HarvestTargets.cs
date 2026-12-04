@@ -100,10 +100,10 @@ internal sealed class KilnHarvestWorld : IHarvestWorld
     {
         AbilitiesCaps.Ensure();
         HarvestCaps.Refresh();  // the world may have come or gone since the last refresh
-        var row = Capabilities.Get(Harvest.Capability);
+        var row = Capabilities.Get(Harvesting.Capability);
         if (row.State == CapabilityState.Available) return null;
         return row.ReasonText.Length > 0 ? row.ReasonText
-            : row.State == CapabilityState.Pending ? $"{Harvest.Capability} is pending" : $"{Harvest.Capability} is not available";
+            : row.State == CapabilityState.Pending ? $"{Harvesting.Capability} is pending" : $"{Harvesting.Capability} is not available";
     }
 
     public bool IsPlayer(EntityId player, out string? cannotTell)
@@ -143,10 +143,10 @@ internal sealed class KilnHarvestWorld : IHarvestWorld
         if (HarvestCaps.SkillCategory() is not { } skill) return HarvestCaps.NoSkillText;
         if (World.Position(target) is not { } at) return $"{target} has no position";
         if (HarvestCaps.EnsureProgram() is { } why) return why;
-        var task = Abilities.RunProgram(Harvest.Program, at, new ImpactOptions
+        var task = Abilities.RunProgram(Harvesting.Program, at, new ImpactOptions
         {
             Root = player,
-            Configs = new ImpactConfigs { [Harvest.TargetVariable] = target, [Harvest.CategoryVariable] = skill },
+            Configs = new ImpactConfigs { [Harvesting.TargetVariable] = target, [Harvesting.CategoryVariable] = skill },
             Tag = "harvest",
         });
         if (task.IsFaulted) return $"the hit was not sent: {task.Exception?.GetBaseException().Message}";
@@ -188,12 +188,12 @@ internal static class HarvestCaps
             bool? skill = buffs.State == CapabilityState.Available ? SkillCategory() is not null : _skill is not null ? true : null;
             var (state, reason, text) = Decide(IsJoinedClient(), buffs, Players.Available, World.Available, World.HasTemplateReads,
                 NodeField() is not null && StageField() is not null, ReflectedResources.Available, skill, _refused);
-            ServiceCaps.Report(Harvest.Capability, state, reason, text);
+            ServiceCaps.Report(Harvesting.Capability, state, reason, text);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException
                                       or TypeInitializationException or FileNotFoundException or FileLoadException)
         {
-            ModLog.Warn($"kiln.abilities: {Harvest.Capability} was not reported: {e.Message}");
+            ModLog.Warn($"kiln.abilities: {Harvesting.Capability} was not reported: {e.Message}");
         }
     }
 
@@ -298,7 +298,7 @@ internal static class HarvestCaps
         catch (Exception e) when (e is ArgumentException or InvalidDataException or NotSupportedException or OverflowException
                                       or InvalidCastException or FormatException)
         {
-            ModLog.Warn($"kiln.abilities: {Harvest.Capability}: the item registry's weapon categories were not read: {e.Message}");
+            ModLog.Warn($"kiln.abilities: {Harvesting.Capability}: the item registry's weapon categories were not read: {e.Message}");
         }
         return null;
     }
@@ -321,14 +321,14 @@ internal static class HarvestCaps
     /// not. A refusal (a program kiln.abilities will not take) turns the row off for the process.</summary>
     internal static string? EnsureProgram()
     {
-        var id = Abilities.Programs.IdOf(Harvest.Program);
+        var id = Abilities.Programs.IdOf(Harvesting.Program);
         try
         {
             Abilities.EnsureProgram(() => Abilities.Programs.Info(id) is not null, static () =>
             {
                 Abilities.Programs.RegisterCore(Blob, out var waiting);
                 return waiting;
-            }, "Harvest.Hit");
+            }, "Harvesting.Hit");
         }
         catch (ArgumentException e)
         {
@@ -341,7 +341,7 @@ internal static class HarvestCaps
             return e.Message;
         }
         var vars = Abilities.Programs.Variables(id);
-        return Abilities.FindVar(vars, Harvest.TargetVariable) is { Size: 4 } && Abilities.FindVar(vars, Harvest.CategoryVariable) is { Size: 16 }
+        return Abilities.FindVar(vars, Harvesting.TargetVariable) is { Size: 4 } && Abilities.FindVar(vars, Harvesting.CategoryVariable) is { Size: 16 }
             ? null
             : "Kiln's harvest program in this world's registry is not the one Kiln ships (its variables differ)";
     }

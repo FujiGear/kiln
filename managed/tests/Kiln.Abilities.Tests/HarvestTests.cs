@@ -10,7 +10,7 @@ namespace Kiln.AbilitiesTests;
 public sealed class HarvestTests : IDisposable
 {
     private readonly IKilnBackend _backend = Backend.Current;
-    private readonly IHarvestWorld _world = Harvest.Backend;
+    private readonly IHarvestWorld _world = Harvesting.Backend;
     private readonly FakeWorld _w = new();
 
     private sealed class TickBackend(bool tick) : IKilnBackend
@@ -79,7 +79,7 @@ public sealed class HarvestTests : IDisposable
     public HarvestTests()
     {
         Backend.Current = new TickBackend(true);
-        Harvest.Backend = _w;
+        Harvesting.Backend = _w;
         _w.Players.Add(Player);
         _w.Names[Player] = "Player";
         _w.Names[Aloe] = "T4_Plant_Growth_Aloe";
@@ -98,7 +98,7 @@ public sealed class HarvestTests : IDisposable
 
     public void Dispose()
     {
-        Harvest.Backend = _world;
+        Harvesting.Backend = _world;
         Backend.Current = _backend;
     }
 
@@ -107,7 +107,7 @@ public sealed class HarvestTests : IDisposable
     [Fact]
     public void A_wild_node_is_its_own_target()
     {
-        var r = Harvest.TargetOf(Rock);
+        var r = Harvesting.TargetOf(Rock);
         Assert.Equal(HarvestStatus.Ok, r.Status);
         Assert.True(r.Ok);
         Assert.Null(r.Reason);
@@ -122,7 +122,7 @@ public sealed class HarvestTests : IDisposable
     [Fact]
     public void A_planted_crop_is_hit_at_its_current_growth_stage()
     {
-        var r = Harvest.TargetOf(Aloe);
+        var r = Harvesting.TargetOf(Aloe);
         Assert.Equal(HarvestStatus.Ok, r.Status);
         Assert.Equal((Aloe, AloeStage, true, HarvestResource.Wood), (r.Entity, r.Target, r.Planted, r.Resource));
         Assert.Equal("Scatter_Loot_Steppes_Above_Aloe_01_c_harvest", r.TemplateName);
@@ -132,43 +132,43 @@ public sealed class HarvestTests : IDisposable
     [Fact]
     public void A_creature_is_never_harvested_even_with_a_node()
     {
-        var r = Harvest.TargetOf(Wolf);
+        var r = Harvesting.TargetOf(Wolf);
         Assert.Equal(HarvestStatus.NotHarvestable, r.Status);
         Assert.Equal(HarvestTargets.ActorText, r.Reason);
         Assert.True(r.Target.IsNone);
         Assert.Equal(DisplayNames.FromDebugName("Fogger_Wolf"), r.DisplayName);
         _w.Stages[Crate] = Wolf;
-        Assert.Equal(HarvestTargets.ActorText, Harvest.TargetOf(Crate).Reason);
+        Assert.Equal(HarvestTargets.ActorText, Harvesting.TargetOf(Crate).Reason);
     }
 
     [Fact]
     public void Something_with_no_node_and_no_stage_is_not_harvestable()
     {
-        var r = Harvest.TargetOf(Crate);
+        var r = Harvesting.TargetOf(Crate);
         Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.NotANodeText), (r.Status, r.Reason));
         _w.Offers.Add(Crate);
-        Assert.Equal(HarvestTargets.ByHandText, Harvest.TargetOf(Crate).Reason);
+        Assert.Equal(HarvestTargets.ByHandText, Harvesting.TargetOf(Crate).Reason);
     }
 
     [Fact]
     public void A_crop_whose_stage_is_not_a_node_yet_says_why()
     {
         _w.Nodes.Remove(AloeStage);
-        var r = Harvest.TargetOf(Aloe);
+        var r = Harvesting.TargetOf(Aloe);
         Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.GrowingText), (r.Status, r.Reason));
         _w.Offers.Add(AloeStage);  // a seedling stage gathered with E
-        Assert.Equal(HarvestTargets.ByHandText, Harvest.TargetOf(Aloe).Reason);
+        Assert.Equal(HarvestTargets.ByHandText, Harvesting.TargetOf(Aloe).Reason);
         _w.Stages[Aloe] = EntityId.None;
-        Assert.Equal(HarvestStatus.NotHarvestable, Harvest.TargetOf(Aloe).Status);
+        Assert.Equal(HarvestStatus.NotHarvestable, Harvesting.TargetOf(Aloe).Status);
     }
 
     [Fact]
     public void Missing_entities_and_stages_are_not_loaded()
     {
-        Assert.Equal(HarvestStatus.NotLoaded, Harvest.TargetOf(Gone).Status);
-        Assert.Equal(HarvestStatus.NotLoaded, Harvest.TargetOf(EntityId.None).Status);
+        Assert.Equal(HarvestStatus.NotLoaded, Harvesting.TargetOf(Gone).Status);
+        Assert.Equal(HarvestStatus.NotLoaded, Harvesting.TargetOf(EntityId.None).Status);
         _w.Names.Remove(AloeStage);
-        var r = Harvest.TargetOf(Aloe);
+        var r = Harvesting.TargetOf(Aloe);
         Assert.Equal(HarvestStatus.NotLoaded, r.Status);
         Assert.Contains("growth stage", r.Reason);
     }
@@ -177,9 +177,9 @@ public sealed class HarvestTests : IDisposable
     public void Node_data_that_cannot_be_read_is_unavailable_not_a_guess()
     {
         _w.Nodes[Rock] = null;
-        Assert.Equal((HarvestStatus.Unavailable, HarvestTargets.UnreadableText), (Harvest.TargetOf(Rock).Status, Harvest.TargetOf(Rock).Reason));
+        Assert.Equal((HarvestStatus.Unavailable, HarvestTargets.UnreadableText), (Harvesting.TargetOf(Rock).Status, Harvesting.TargetOf(Rock).Reason));
         _w.Nodes[AloeStage] = null;
-        Assert.Equal(HarvestStatus.Unavailable, Harvest.TargetOf(Aloe).Status);
+        Assert.Equal(HarvestStatus.Unavailable, Harvesting.TargetOf(Aloe).Status);
     }
 
     // ---- the hit ----
@@ -187,13 +187,13 @@ public sealed class HarvestTests : IDisposable
     [Fact]
     public void Hit_sends_one_hit_at_the_target_credited_to_the_player()
     {
-        var r = Harvest.Hit(Aloe, Player);
+        var r = Harvesting.Hit(Aloe, Player);
         Assert.Equal(HarvestStatus.Ok, r.Status);
         Assert.Equal(new[] { (AloeStage, Player) }, _w.Hits);
         Assert.Equal(new EntityId(901), r.Impact);
         Assert.Equal((AloeStage, true), (r.Target, r.Planted));
         Assert.StartsWith("harvest hit on", r.ToString());
-        Assert.Equal(HarvestStatus.Ok, Harvest.Hit(Tree, Player).Status);
+        Assert.Equal(HarvestStatus.Ok, Harvesting.Hit(Tree, Player).Status);
         Assert.Equal((Tree, Player), _w.Hits[1]);
     }
 
@@ -201,9 +201,9 @@ public sealed class HarvestTests : IDisposable
     public void A_joined_game_is_the_wrong_side_and_hits_nothing()
     {
         _w.Joined = true;
-        var r = Harvest.Hit(Rock, Player);
+        var r = Harvesting.Hit(Rock, Player);
         Assert.Equal((HarvestStatus.WrongSide, HarvestCaps.JoinedText), (r.Status, r.Reason));
-        Assert.Equal(HarvestStatus.WrongSide, Harvest.TargetOf(Rock).Status);
+        Assert.Equal(HarvestStatus.WrongSide, Harvesting.TargetOf(Rock).Status);
         Assert.Empty(_w.Hits);
     }
 
@@ -211,37 +211,37 @@ public sealed class HarvestTests : IDisposable
     public void The_row_off_is_unavailable_with_its_reason_and_never_throws()
     {
         _w.Off = "needs abilities.programs: symbol abilities/GetProgram: 0 matches";
-        var r = Harvest.Hit(Rock, Player);
+        var r = Harvesting.Hit(Rock, Player);
         Assert.Equal((HarvestStatus.Unavailable, _w.Off), (r.Status, r.Reason));
-        Assert.Equal(HarvestStatus.Unavailable, Harvest.TargetOf(Rock).Status);
+        Assert.Equal(HarvestStatus.Unavailable, Harvesting.TargetOf(Rock).Status);
         Assert.Empty(_w.Hits);
     }
 
     [Fact]
     public void The_player_must_be_a_player_in_the_game()
     {
-        var r = Harvest.Hit(Rock, Crate);
+        var r = Harvesting.Hit(Rock, Crate);
         Assert.Equal(HarvestStatus.NotAPlayer, r.Status);
-        Assert.Equal(HarvestStatus.NotAPlayer, Harvest.Hit(Rock, EntityId.None).Status);
+        Assert.Equal(HarvestStatus.NotAPlayer, Harvesting.Hit(Rock, EntityId.None).Status);
         _w.PlayersMissing = "kiln.players is not loaded";
-        Assert.Equal((HarvestStatus.Unavailable, "kiln.players is not loaded"), (Harvest.Hit(Rock, Player).Status, Harvest.Hit(Rock, Player).Reason));
+        Assert.Equal((HarvestStatus.Unavailable, "kiln.players is not loaded"), (Harvesting.Hit(Rock, Player).Status, Harvesting.Hit(Rock, Player).Reason));
         Assert.Empty(_w.Hits);
     }
 
     [Fact]
     public void Nothing_to_harvest_is_not_hit()
     {
-        Assert.Equal(HarvestStatus.NotHarvestable, Harvest.Hit(Crate, Player).Status);
-        Assert.Equal(HarvestStatus.NotHarvestable, Harvest.Hit(Wolf, Player).Status);
-        Assert.Equal(HarvestStatus.NotLoaded, Harvest.Hit(Gone, Player).Status);
+        Assert.Equal(HarvestStatus.NotHarvestable, Harvesting.Hit(Crate, Player).Status);
+        Assert.Equal(HarvestStatus.NotHarvestable, Harvesting.Hit(Wolf, Player).Status);
+        Assert.Equal(HarvestStatus.NotLoaded, Harvesting.Hit(Gone, Player).Status);
         Assert.Empty(_w.Hits);
     }
 
     [Fact]
     public void A_hit_the_game_side_refused_is_unavailable_and_keeps_the_target()
     {
-        _w.HitFails = "Harvest.Hit: the game's ImpactRegistry is not loaded yet";
-        var r = Harvest.Hit(Aloe, Player);
+        _w.HitFails = "Harvesting.Hit: the game's ImpactRegistry is not loaded yet";
+        var r = Harvesting.Hit(Aloe, Player);
         Assert.Equal((HarvestStatus.Unavailable, _w.HitFails), (r.Status, r.Reason));
         Assert.Equal((AloeStage, true, HarvestResource.Wood), (r.Target, r.Planted, r.Resource));
         Assert.True(r.Impact.IsNone);
@@ -252,8 +252,8 @@ public sealed class HarvestTests : IDisposable
     public void Off_the_tick_thread_it_throws()
     {
         Backend.Current = new TickBackend(false);
-        Assert.Throws<InvalidOperationException>(() => Harvest.Hit(Rock, Player));
-        Assert.Throws<InvalidOperationException>(() => Harvest.TargetOf(Rock));
+        Assert.Throws<InvalidOperationException>(() => Harvesting.Hit(Rock, Player));
+        Assert.Throws<InvalidOperationException>(() => Harvesting.TargetOf(Rock));
         Assert.Empty(_w.Hits);
     }
 
@@ -276,8 +276,8 @@ public sealed class HarvestTests : IDisposable
     {
         var blob = HarvestCaps.Blob;
         Assert.True(blob.Length > 64);
-        Assert.True(blob.AsSpan().IndexOf(Harvest.Program.ToByteArray()) >= 0, "the blob carries Harvest.Program's GUID");
-        Assert.Equal("abilities.harvest", Harvest.Capability);
+        Assert.True(blob.AsSpan().IndexOf(Harvesting.Program.ToByteArray()) >= 0, "the blob carries Harvesting.Program's GUID");
+        Assert.Equal("abilities.harvest", Harvesting.Capability);
     }
 
     // ---- the row ----

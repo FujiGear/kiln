@@ -8,11 +8,11 @@
 // "Resource nodes and harvest hits"; guide: docs/kiln/services/abilities.md "Harvesting".
 namespace Kiln;
 
-/// <summary>How a <see cref="Harvest.Hit"/> or a <see cref="Harvest.TargetOf"/> went. Since 0.2.0-dev.32.17.</summary>
+/// <summary>How a <see cref="Harvesting.Hit"/> or a <see cref="Harvesting.TargetOf"/> went. Since 0.2.0-dev.32.17.</summary>
 public enum HarvestStatus
 {
-    /// <summary>The hit was sent to the game (<see cref="Harvest.Hit"/>), or the entity can be harvested now
-    /// (<see cref="Harvest.TargetOf"/>).</summary>
+    /// <summary>The hit was sent to the game (<see cref="Harvesting.Hit"/>), or the entity can be harvested now
+    /// (<see cref="Harvesting.TargetOf"/>).</summary>
     Ok = 0,
     /// <summary>Nothing to harvest with a hit: not a plant, bush, tree, rock or ore vein (the game's resource nodes), a
     /// creature, a crop still growing, or one that is gathered by hand (with E: <c>Gameplay.Inject.Loot</c>).</summary>
@@ -21,7 +21,7 @@ public enum HarvestStatus
     NotLoaded = 2,
     /// <summary>A game joined to a server: harvesting is the server's (call it from the server's mods).</summary>
     WrongSide = 3,
-    /// <summary>Harvesting does not work here now: capability <see cref="Harvest.Capability"/> is off or pending (no
+    /// <summary>Harvesting does not work here now: capability <see cref="Harvesting.Capability"/> is off or pending (no
     /// server world yet, an unknown game build, a part Kiln needs is missing). <see cref="HarvestResult.Reason"/> says
     /// why.</summary>
     Unavailable = 4,
@@ -40,7 +40,7 @@ public enum HarvestResource
     Stone = 2,
 }
 
-/// <summary>The answer of <see cref="Harvest.Hit"/> or <see cref="Harvest.TargetOf"/>: whether the entity was (or can
+/// <summary>The answer of <see cref="Harvesting.Hit"/> or <see cref="Harvesting.TargetOf"/>: whether the entity was (or can
 /// be) harvested with a hit, which entity the hit lands on, and why not. Since 0.2.0-dev.32.17.</summary>
 public sealed record HarvestResult : IKilnResult
 {
@@ -54,8 +54,8 @@ public sealed record HarvestResult : IKilnResult
     /// <summary>How it went.</summary>
     public HarvestStatus Status { get; }
 
-    /// <summary>True when the hit was sent to the game (<see cref="Harvest.Hit"/>) or the entity can be harvested now
-    /// (<see cref="Harvest.TargetOf"/>).</summary>
+    /// <summary>True when the hit was sent to the game (<see cref="Harvesting.Hit"/>) or the entity can be harvested now
+    /// (<see cref="Harvesting.TargetOf"/>).</summary>
     public bool Ok => Status == HarvestStatus.Ok;
 
     /// <summary>Why not; null when <see cref="Ok"/>.</summary>
@@ -88,8 +88,8 @@ public sealed record HarvestResult : IKilnResult
     /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
     public DisplayNameSource DisplayNameSource { get; init; } = DisplayNameSource.Derived;
 
-    /// <summary>The short-lived impact entity that delivers the hit (<see cref="Harvest.Hit"/>; it removes itself about a
-    /// second later). None for <see cref="Harvest.TargetOf"/> and when nothing was hit.</summary>
+    /// <summary>The short-lived impact entity that delivers the hit (<see cref="Harvesting.Hit"/>; it removes itself about a
+    /// second later). None for <see cref="Harvesting.TargetOf"/> and when nothing was hit.</summary>
     public EntityId Impact { get; init; }
 
     /// <summary>"harvest hit on …", or the status and the reason.</summary>
@@ -110,7 +110,7 @@ public sealed record HarvestResult : IKilnResult
 /// crop's early stages may be harvestable too and give less.</para>
 /// <para>The hit is the game's own damage from the player (Kiln's small Impact program calls the game's ApplyDamage
 /// with a hit strong enough to finish any node at once, as a weapon's or a skill's hit would; no hit reaction, no
-/// push-back, the game's "Skill" weapon category, so gems and perks that react to weapon hits stay out of it).
+/// push-back, the game's "Skill" weapon category, which Kiln's gem triggers skip).
 /// Crops gathered by hand (with E: wheat, berries, the seedling stages) are not hit-harvested: use
 /// <c>Gameplay.Inject.Loot</c> for those (<see cref="HarvestStatus.NotHarvestable"/> says so). Creatures are never hit
 /// (<see cref="Combat"/> is for those).</para>
@@ -120,11 +120,11 @@ public sealed record HarvestResult : IKilnResult
 /// </remarks>
 /// <example>
 /// <code>
-/// var r = Harvest.Hit(crop, player);
+/// var r = Harvesting.Hit(crop, player);
 /// if (!r.Ok) Log.Info($"not harvested: {r.Reason}");
 /// </code>
 /// </example>
-public static class Harvest
+public static class Harvesting
 {
     /// <summary>The capability row of <see cref="Hit"/> and <see cref="TargetOf"/>: <c>abilities.harvest</c>.</summary>
     public const string Capability = "abilities.harvest";
