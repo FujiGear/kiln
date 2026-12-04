@@ -300,6 +300,7 @@ int main() {
 
     // The actual service follows kiln.client's snapshot, world events and native owner revocation too.
     static KilnClientState client_state{};
+    static KilnResult client_rc = KILN_OK;  // what kiln.client's state answers
     static KilnClientApi client{};
     static KilnHooksApi hooks{};
     static KilnOwnerRetiringFn revoked = nullptr;
@@ -317,7 +318,7 @@ int main() {
     static uint8_t* current_play = play.data();
     static uint32_t prefix_bytes = 0x840;
     client.header = {sizeof client, 1};
-    client.state = [](KilnClientState* out) -> KilnResult { *out = client_state; return KILN_OK; };
+    client.state = [](KilnClientState* out) -> KilnResult { *out = client_state; return client_rc; };
     hooks.header = {sizeof hooks, 2};
     hooks.subscribe_owner_retiring = [](KilnOwner, KilnOwnerRetiringFn fn, void*, KilnHandle* out) -> KilnResult {
         revoked = fn; *out = 91; return KILN_OK;
@@ -378,6 +379,16 @@ int main() {
     CHECK(api->resize(h, 30, 40) == KILN_OK);
     client_state.local_player = 18;
     CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_ENDED && i.player == 17);
+    // kiln.client cannot tell the session (KILN_ERR_UNAVAILABLE after Kiln's tick faulted): no world, as in the menu.
+    // The binding ends even though the record still names a world: a preview never stays bound to one Kiln cannot see.
+    // (Before 0.2.0-dev.32.18 a refused read kept the old binding: this preview stayed open with player 18.)
+    KilnHandle unknown = 0;
+    CHECK(api->create(9, 20, 30, &unknown) == KILN_OK);
+    CHECK(api->info(unknown, &i) == KILN_OK && i.state != KILN_PREVIEW_ENDED && i.session == 3 && i.player == 18);
+    client_rc = KILN_ERR_UNAVAILABLE;
+    CHECK(api->info(unknown, &i) == KILN_OK && i.state == KILN_PREVIEW_ENDED && i.reason == KILN_PREVIEW_BINDING_CHANGED);
+    client_rc = KILN_OK;
+    CHECK(api->release(unknown) == KILN_OK);
     CHECK(api->create(8, 40, 50, &other) == KILN_OK);
     CHECK(kui::images.size() == 2);
     revoked(7, nullptr);
