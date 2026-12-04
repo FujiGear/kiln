@@ -276,7 +276,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:566 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:567 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:91 kBlock = 8 (commit granularity)"
           ],
@@ -402,7 +402,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:566 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:567 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:91 kBlock = 8 (commit granularity)"
           ],
@@ -505,12 +505,12 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/build/build.cpp:584 item.material_id and item.placed_entity must be < 0x828 (ItemInfo size bound)"
+          "native/services/build/build.cpp:585 item.material_id and item.placed_entity must be < 0x828 (ItemInfo size bound)"
         ]
       },
       "evidence": [
-        "native/services/build/build.cpp:581-586",
-        "native/services/build/props.cpp:137-148",
+        "native/services/build/build.cpp:582-587",
+        "native/services/build/props.cpp:184-195",
         "native/services/build/seh.cpp:52-60"
       ],
       "confidence": "checked",
@@ -530,7 +530,7 @@
           "world.lifecycle"
         ],
         "literals": [
-          "native/services/build/build.cpp:593 build/region.size == 0x30"
+          "native/services/build/build.cpp:594 build/region.size == 0x30"
         ]
       },
       "hooks": [
@@ -558,7 +558,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:591-594",
+        "native/services/build/build.cpp:592-595",
         "native/services/build/regions.cpp:786-810",
         "native/services/build/regions.cpp:813-837",
         "native/services/build/regions.cpp:615-640"
@@ -653,7 +653,7 @@
         "BuildOptions.Scale"
       ],
       "evidence": [
-        "native/services/build/prop_scale.h:92-122",
+        "native/services/build/prop_scale.h:92-123",
         "native/services/build/props.cpp:144-177",
         "docs/re/build.md:661-715"
       ],
@@ -674,13 +674,13 @@
           "build/world.resources"
         ],
         "literals": [
-          "native/services/build/build.cpp:566 level.stride == 40, grid.interface < 0x1000, voxel.level < 12",
+          "native/services/build/build.cpp:567 level.stride == 40, grid.interface < 0x1000, voxel.level < 12",
           "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7]: wrapper [0], read [1], ready [3]",
           "native/services/build/voxel.cpp:76 level entry read as uint32_t[4] {tile x, tile z, tiles x, tiles z}"
         ]
       },
       "evidence": [
-        "native/services/build/build.cpp:552-569",
+        "native/services/build/build.cpp:553-570",
         "native/services/build/voxel.cpp:40-95"
       ],
       "confidence": "checked",
@@ -802,7 +802,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:566 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:567 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:91 kBlock = 8 (commit granularity)"
           ],
@@ -810,7 +810,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:571-580",
+        "native/services/build/build.cpp:572-581",
         "native/services/build/voxel.cpp:242-409",
         "native/services/build/voxel.cpp:412-420",
         "native/services/build/seh.cpp:33-41"
@@ -831,7 +831,7 @@
           "build/zone.abandoned"
         ],
         "literals": [
-          "native/services/build/build.cpp:589 zone.stride >= 0x48 and zone.entity + 7 <= zone.stride"
+          "native/services/build/build.cpp:590 zone.stride >= 0x48 and zone.entity + 7 <= zone.stride"
         ]
       },
       "writes": [
@@ -849,7 +849,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:587-590",
+        "native/services/build/build.cpp:588-591",
         "native/services/build/policy.cpp:23-48"
       ],
       "confidence": "checked",
@@ -888,7 +888,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:566 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:567 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:48 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:91 kBlock = 8 (commit granularity)"
           ],
@@ -905,10 +905,10 @@
             "build/item.material_ref"
           ],
           "literals": [
-            "native/services/build/props.cpp:20 component hashes CurrentTransform 0x027ac564, UsedItem 0x0b02361d, DisableRandomLootOnDestroy 0x72462ce1, BaseId 0x4927f4e2",
-            "native/services/build/props.cpp:24 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
+            "native/services/build/props.cpp:22 component hashes CurrentTransform 0x027ac564, UsedItem 0x0b02361d, DisableRandomLootOnDestroy 0x72462ce1, BaseId 0x4927f4e2",
+            "native/services/build/props.cpp:26 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
           ],
-          "at": "native/services/build/props.cpp:227"
+          "at": "native/services/build/props.cpp:278"
         },
         {
           "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
@@ -940,8 +940,8 @@
       ],
       "evidence": [
         "native/services/build/build.cpp:496-525",
-        "native/services/build/build.cpp:620-640",
-        "native/services/build/props.cpp:159-250",
+        "native/services/build/build.cpp:621-641",
+        "native/services/build/props.cpp:206-316",
         "native/core/abi/services/kiln_build.h:48"
       ],
       "confidence": "checked",

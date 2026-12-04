@@ -46,9 +46,9 @@ std::mutex g_item_mu;
 std::map<std::array<uint8_t, 16>, uint32_t> g_tpl_item;  // template GUID -> item that places it
 uint32_t g_tpl_map_items = 0;  // how many items the map was built from: new items and clones come later
 
-// build.prop_scale (since 0.2.0-dev.32.17): Kiln's WorldTransform view and ScaleComponent.uniformScale, checked against
-// kiln.types (prop_scale.h). Decided at on_ready when the build's reflection is there; otherwise pending until the world
-// runs, then decided once.
+// build.prop_scale (since 0.2.0-dev.32.17): Kiln's WorldTransform view and ScaleComponent.uniformScale, checked
+// against kiln.types (prop_scale.h). Decided at on_ready when the build's reflection is there; otherwise pending until
+// the world runs, then decided once.
 PropScaleView g_scale_view;
 enum class ScaleRow { Unreported, Pending, Decided } g_scale_row = ScaleRow::Unreported;
 uint32_t g_scale_hash = 0;  // keen::ecs::ScaleComponent's component hash (by its name)

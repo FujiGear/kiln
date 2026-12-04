@@ -112,8 +112,9 @@ inline PropScaleView prop_scale_view(const KilnTypesApi* T, size_t transform_siz
     const uint32_t size = kiln::game_enum::type_size(T, "keen::ecs::ScaleComponent");
     uint64_t off = 0;
     uint32_t n = 0;
-    if (!size || !kiln::game_enum::field(T, "keen::ecs::ScaleComponent", "uniformScale", &off, &n) || n != 4 ||
-        off + n > size || !d::is_float32(T, d::field_type(T, "keen::ecs::ScaleComponent", "uniformScale")))
+    if (!size || !kiln::game_enum::field(T, "keen::ecs::ScaleComponent", "uniformScale", &off, &n) ||
+        n != sizeof(float) || off + n > size ||
+        !d::is_float32(T, d::field_type(T, "keen::ecs::ScaleComponent", "uniformScale")))
         return v.why = "keen::ecs::ScaleComponent has no float32 uniformScale on this build", v;
     v.ok = true;
     v.scale_component_offset = off;
