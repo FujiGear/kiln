@@ -59,11 +59,11 @@ public sealed class BuildStateHistoryTests
     public async Task State_patches_in_a_transaction_go_back_newest_first_with_the_cells_and_redo_puts_them_again()
     {
         using var kiln = Start();
-        const string owner = "player:92001";
+        const string owner = "player:92101";
         var e = new EntityId(7001);
         var tx = kiln.Run(() =>
         {
-            var t = Build.BeginTransaction(Options(92001));
+            var t = Build.BeginTransaction(Options(92101));
             Build.Write(Box, [Voxel.Of(2), Voxel.Of(2)], t.Options);
             Edit(t.Options, e, "a");
             Edit(t.Options, e, "b");
@@ -86,9 +86,9 @@ public sealed class BuildStateHistoryTests
     public async Task A_state_changed_since_is_left_alone_and_the_undo_says_so()
     {
         using var kiln = Start();
-        const string owner = "player:92002";
+        const string owner = "player:92102";
         var e = new EntityId(7002);
-        kiln.Run(() => Edit(Options(92002), e, "a"));
+        kiln.Run(() => Edit(Options(92102), e, "a"));
         MemStatePatch.Set(e, "z");  // somebody else changed it since
         var undo = await kiln.Run(() => Build.Undo(owner));
         Assert.False(undo!.Complete);
@@ -101,10 +101,10 @@ public sealed class BuildStateHistoryTests
     public async Task A_state_edit_without_a_transaction_is_its_own_entry()
     {
         using var kiln = Start();
-        const string owner = "player:92003";
+        const string owner = "player:92103";
         var e = new EntityId(7003);
         MemStatePatch.Set(e, "old");
-        kiln.Run(() => Edit(Options(92003), e, "new"));
+        kiln.Run(() => Edit(Options(92103), e, "new"));
         var info = Assert.Single(Build.History(owner));
         Assert.Equal(BuildEditKind.State, info.Kind);
         Assert.Equal("test state", info.Label);
@@ -114,7 +114,7 @@ public sealed class BuildStateHistoryTests
         Assert.Equal("old", MemStatePatch.State[e]);
         // Journal=false records nothing (and, like an unjournaled Build edit, clears the owner's redo)
         Assert.Single(Build.RedoHistory(owner));
-        kiln.Run(() => Edit(new BuildOptions { Actor = new EntityId(92003), Journal = false }, e, "other"));
+        kiln.Run(() => Edit(new BuildOptions { Actor = new EntityId(92103), Journal = false }, e, "other"));
         Assert.Empty(Build.History(owner));
         Assert.Empty(Build.RedoHistory(owner));
     }
@@ -123,10 +123,10 @@ public sealed class BuildStateHistoryTests
     public async Task State_on_a_placed_prop_goes_before_the_prop_and_comes_back_on_its_new_identity()
     {
         using var kiln = Start();
-        const string owner = "player:92004";
+        const string owner = "player:92104";
         var x = kiln.Run(() =>
         {
-            using var t = Build.BeginTransaction(Options(92004));
+            using var t = Build.BeginTransaction(Options(92104));
             var id = Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: t.Options);
             Edit(t.Options, id, "policy", prop: true);
             return id;
@@ -157,30 +157,30 @@ public sealed class BuildStateHistoryTests
     public void A_prop_removed_outside_its_open_transaction_is_forgotten_and_an_empty_transaction_commits_nothing()
     {
         using var kiln = Start();
-        const string owner = "player:92005";
+        const string owner = "player:92105";
         kiln.Run(() =>
         {
             // a failed setup: place, configure, then remove it with Journal=false
-            var t = Build.BeginTransaction(Options(92005));
+            var t = Build.BeginTransaction(Options(92105));
             var chest = Build.PlaceProp(Guid.NewGuid(), new WorldPosition(32, 52, 32), options: t.Options);
             Edit(t.Options, chest, "policy", prop: true);
-            Assert.True(Build.RemoveProp(chest, new BuildOptions { Actor = new EntityId(92005), Journal = false }));
+            Assert.True(Build.RemoveProp(chest, new BuildOptions { Actor = new EntityId(92105), Journal = false }));
             Assert.Equal(0, t.Commit());
             Assert.Empty(Build.History(owner));
 
             // with other edits in it, only the removed prop is forgotten
-            var t2 = Build.BeginTransaction(Options(92005));
+            var t2 = Build.BeginTransaction(Options(92105));
             Build.Write(Box, [Voxel.Of(4), Voxel.Of(4)], t2.Options);
             var other = Build.PlaceProp(Guid.NewGuid(), new WorldPosition(34, 52, 32), options: t2.Options);
-            Assert.True(Build.RemoveProp(other, new BuildOptions { Actor = new EntityId(92005), Journal = false }));
+            Assert.True(Build.RemoveProp(other, new BuildOptions { Actor = new EntityId(92105), Journal = false }));
             Assert.True(t2.Commit() > 0);
             var info = Assert.Single(Build.History(owner));
             Assert.Equal(0, info.PropsPlaced);
             Assert.Equal(2, info.Cells);
 
             // committed history is never changed: an entry that placed a prop keeps it after an unjournaled removal
-            var placed = Build.PlaceProp(Guid.NewGuid(), new WorldPosition(36, 52, 32), options: Options(92005));
-            Assert.True(Build.RemoveProp(placed, new BuildOptions { Actor = new EntityId(92005), Journal = false }));
+            var placed = Build.PlaceProp(Guid.NewGuid(), new WorldPosition(36, 52, 32), options: Options(92105));
+            Assert.True(Build.RemoveProp(placed, new BuildOptions { Actor = new EntityId(92105), Journal = false }));
             Assert.Equal(2, Build.History(owner).Count);
             Assert.Equal(1, Build.History(owner)[0].PropsPlaced);
         });
