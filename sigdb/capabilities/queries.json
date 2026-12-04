@@ -360,7 +360,7 @@
         {
           "symbol": "queries/WaterServerUpdate",
           "mode": "observe",
-          "at": "native/services/queries/water.cpp:78-84"
+          "at": "native/services/queries/water.cpp:77-83"
         }
       ],
       "api": [
@@ -372,7 +372,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/queries-water.json:5-32",
-        "native/services/queries/water.cpp:284-327",
+        "native/services/queries/water.cpp:283-324",
         "native/services/queries/seh.cpp:33-42"
       ],
       "confidence": "checked",
@@ -401,20 +401,20 @@
           "queries/water.size_z"
         ],
         "literals": [
-          "native/services/queries/water_core.h:122 the simulation's area: 0 <= world + origin * cell < size * cell per axis (InArea's test and ClearBox's clamp, decompiled); origin and size each read as the game's movsd reads them, x then y",
-          "native/services/queries/water.cpp:195 the server's water pointer is a handle whose first 8 bytes are the simulation (every pattern's mov reg,[rcx])"
+          "native/services/queries/water_core.h:106 the simulation's area: 0 <= world + origin * cell < size * cell per axis (InArea's test and ClearBox's clamp, decompiled); origin and size each read as the game's movsd reads them, x then y",
+          "native/services/queries/water.cpp:194 the server's water pointer is a handle whose first 8 bytes are the simulation (every pattern's mov reg,[rcx])"
         ]
       },
       "hooks": [
         {
           "symbol": "queries/WaterServerUpdate",
           "mode": "observe",
-          "at": "native/services/queries/water.cpp:78-84"
+          "at": "native/services/queries/water.cpp:77-83"
         }
       ],
       "writes": [
         {
-          "what": "water added at a point: the game's own Add (the watering can's pour), units 1..262144, radius above 0 and at most 8 m, after the game's InArea",
+          "what": "water added at a point: the game's own Add (the watering can's pour), units at least 1 (within the i32 Add reports), any radius above 0 that has a float value (no Kiln cap), after the game's InArea",
           "via": [
             "queries/WaterInArea",
             "queries/WaterAdd"
@@ -423,11 +423,11 @@
             "queries/water.add_added"
           ],
           "literals": [
-            "native/services/queries/water_core.h:30 position as i64[3] of 32.32 fixed metres (as the reader's queries/WaterInside)",
-            "native/services/queries/water_core.h:177 Add's error byte at +0 (pinned by Add's pattern, mov [rbx],al): 0 done, 2 out of memory, 3 not active; any other code turns the row off",
-            "native/services/queries/water_core.h:100 Kiln's 64-byte scratch for Add's Result (checked against queries/water.add_added at start)"
+            "native/services/queries/water_core.h:28 position as i64[3] of 32.32 fixed metres (as the reader's queries/WaterInside)",
+            "native/services/queries/water_core.h:163 Add's error byte at +0 (pinned by Add's pattern, mov [rbx],al): 0 done, 2 out of memory, 3 not active; any other code turns the row off",
+            "native/services/queries/water_core.h:79 Kiln's 64-byte scratch for Add's Result (checked against queries/water.add_added at start)"
           ],
-          "at": "native/services/queries/water.cpp:339"
+          "at": "native/services/queries/water.cpp:336"
         },
         {
           "what": "water removed at a point: the game's own Remove (the can's fill), after the game's InArea",
@@ -436,9 +436,9 @@
             "queries/WaterRemove"
           ],
           "literals": [
-            "native/services/queries/water_core.h:30 position as i64[3] of 32.32 fixed metres"
+            "native/services/queries/water_core.h:28 position as i64[3] of 32.32 fixed metres"
           ],
-          "at": "native/services/queries/water.cpp:361"
+          "at": "native/services/queries/water.cpp:358"
         },
         {
           "what": "the water in a box cleared: the game's own ClearBox (the flame altar's Remove water), the box clamped to the simulation's area first",
@@ -452,9 +452,9 @@
             "queries/water.size_z"
           ],
           "literals": [
-            "native/services/queries/water_core.h:135 ClearBox's box f32[8] {min xyz, 0, max xyz, 0}, 16-byte aligned (pinned by its pattern: movaps [rdx], movaps [rdx+0x10])"
+            "native/services/queries/water_core.h:119 ClearBox's box f32[8] {min xyz, 0, max xyz, 0}, 16-byte aligned (pinned by its pattern: movaps [rdx], movaps [rdx+0x10])"
           ],
-          "at": "native/services/queries/water.cpp:377"
+          "at": "native/services/queries/water.cpp:374"
         }
       ],
       "api": [
@@ -464,12 +464,12 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/water-write.json:5-97",
-        "native/services/queries/water.cpp:329-382",
+        "native/services/queries/water.cpp:326-379",
         "native/services/queries/seh.cpp:44-77",
-        "native/services/queries/water_core.h:143-170"
+        "native/services/queries/water_core.h:128-155"
       ],
       "confidence": "checked",
-      "note": "Kiln's own (Kiln.Queries.WaterWrites, internal, for Kiln.Build's water edits): the game's Add, Remove and ClearBox called on the tick thread only when it is the server update's thread, between updates (the reader's gate). The calls skip the game's protected-area and permission checks; Kiln.Build applies its base and zone rules first. 256 write calls a step for everyone. A fault or an answer Kiln does not know turns the row off for the process; queries.water stays on. The cell size is the float the game's own area test loads (queries/WaterCellSize). Static research only (out/water-research/FINDINGS.md); no write was seen in a lab yet."
+      "note": "Kiln's own (Kiln.Queries.WaterWrites, internal, for Kiln.Build's water edits): the game's Add, Remove and ClearBox called on the tick thread only when it is the server update's thread, between updates (the reader's gate). The calls skip the game's protected-area and permission checks; Kiln.Build applies its base and zone rules first. No Kiln cap on a radius, an amount or a box, and no count of calls a step. A fault or an answer Kiln does not know turns the row off for the process; queries.water stays on. The cell size is the float the game's own area test loads (queries/WaterCellSize). Static research only (out/water-research/FINDINGS.md); no write was seen in a lab yet."
     }
   }
 }
