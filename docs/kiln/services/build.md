@@ -141,6 +141,50 @@ Host tests: `managed/tests/Kiln.Terrain.Tests/SurfaceTests.cs` (fixed cells, exa
 thinning, compact paging, invalid data and tile waits). Actual tile streaming and rendered previews remain unverified
 in a running game.
 
+## Water (since 0.2.0-dev.32.18)
+
+`Water.Available` guards `build.water`. `Water.Pour(at, cells, radius, options)` and
+`Water.Draw(at, cells, radius, options)` call the game's water add/remove operations; amounts are full voxel cells
+(`Water.UnitsPerCell` = 256, one cell is 0.125 cubic metres on the current grid). `Water.Fill(box, options)` counts
+empty voxel cells per column, subtracts sampled water already there, and pours at the lowest empty cell.
+Unpainted building cells are occupied, not air. `Water.Clear(box, options)` uses the altar's water-clear operation.
+All world operations run on the server tick between updates, never in game hooks or world programs.
+
+Water is **not a voxel material**. It flows, drains into dirt and sand, and boils on some materials. Stone and
+building blocks hold it. Nothing makes water stay inside the selection. Lakes outside real bases can refill after
+a clear; Kiln save boxes do not disable the game's keep-lake-level rule. `Water.BehaviourOf(material)` reads the
+current reflected water resource and enum by name, not a compiled material-id list; unknown data answers `Unknown`.
+`Water.Column(x, z, yMin, yMax)` samples cells in the half-open height interval. Samples are stored in 1/256-cell units,
+but the underlying `Queries.WaterDepth` has about 2 cm precision: these are estimates, not an exact layer decoder.
+
+`WaterOptions` carries `Actor`, `Flags`, `Transaction`, `Journal`, `Label`, `LoadTimeout` and `ColumnsPerStep`.
+The default is one column per step. Missing voxel/water chunks and spent water-read budgets wait for later ticks,
+up to the timeout (default 20 seconds); wrong-thread, outside-area, memory and fault refusals have plain reasons.
+The radius is bounded for the game's cubic queue allocation, not to impose a mod's selection policy.
+A partial operation returns its actual added/removed amounts and retains its successful patches for undo.
+
+Direct water calls bypass the game's player permission checks, so Kiln checks touched bases and requested protection
+zones itself. Without `InBases`, touching a base is refused; with `RespectZones`, the actor must pass building and
+terraforming zone checks. Missing rule data refuses rather than assuming permission. `BasePermission`, when supplied,
+must allow every touched base even with `InBases`; use it for an own-bases-only policy. The predicate can call
+`Bases.MayBuild` from Kiln.Blocks without making Kiln.Build depend on the higher-level blocks assembly.
+
+By default, water edits keep the touched save region with `Build.Keep`, using the existing region limits and extra
+Flame Altar trade-off. `GameSave` and `Transient` add no region. Unlike transient **voxel** edits, transient water is
+not restored by the disk voxel journal: water inside a base or an already kept box may still save. Water that flows
+outside the kept area is not guaranteed to survive a restart. Release regions with `Build.Release` as for voxels.
+
+Water patches join `BuildTransaction` through `WaterOptions.Transaction` (retain its actor). They record sampled
+before/after column arrays and count against the owner's history cell budget. Undo reverses water **before** voxels;
+redo restores voxels **before** water. Reversal changes only the available recorded volume and preserves conflicts;
+`UndoResult.WaterRestored` and `WaterMissing` are in full-cell volumes. Missing water makes `Complete` false with
+“some water had flowed or drained away since”. Redo contains only the part undo actually restored. History is
+session-only and water undo is best effort, not an exact rewind of a flowing simulation.
+
+Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.
+No water change, replication, basin containment, inactive-chunk wakeup, or restart persistence has been observed
+in a running game by this lane. In particular, whether water notices Kiln-written voxel walls still needs lab evidence.
+
 ## Block facts, wall searches and controlled breaking
 
 Since 0.2.0-dev.30.6: `Build.BlockAt`, `Build.FindWall` and `Build.BreakBox` expose loaded cell facts, typed

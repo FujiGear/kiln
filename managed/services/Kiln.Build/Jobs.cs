@@ -131,6 +131,12 @@ public sealed class BuildJob
         ModContext.CurrentMod = _mod;
         try
         {
+            if (_transaction.PendingWater)
+            {
+                if (_cancel) _transaction.Seal();
+                Set(BuildJobState.Waiting, "waiting for the transaction's water edit");
+                return 0;
+            }
             if (_cancel && _rollback is null) BeginRollback("canceled");
             if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
             if (_rollback is not null)
@@ -143,6 +149,7 @@ public sealed class BuildJob
                 else if (count > 0) _loadingSince = null;
                 return count;
             }
+            if (_offset == _box.Count) { Finish(true, true); return 0; }
             var (box, _, count0) = Build.JobSlice(_box, _offset, budget);
             if (!Build.IsLoaded(box))
             {
@@ -170,7 +177,7 @@ public sealed class BuildJob
             if (result.Refused || !result.Verified || result.Refusal == BuildRefusal.DryRun)
                 BeginRollback(result.Reason ?? "the write was not verified (or was a dry run)");
             else if (_cancel) BeginRollback("canceled");
-            else if (_offset == _box.Count) Finish(true, true);
+            else if (_offset == _box.Count && !_transaction.PendingWater) Finish(true, true);
             _loadingSince = null;
             return count0;
         }

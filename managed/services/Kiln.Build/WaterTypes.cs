@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln;
+
+/// <summary>How a voxel material treats simulated water. Since 0.2.0-dev.32.18.</summary>
+public enum WaterBehaviour
+{
+    /// <summary>The resource or its reflected enum could not be read.</summary>
+    Unknown,
+    /// <summary>Water does not drain through this material.</summary>
+    Waterproof,
+    /// <summary>The material slowly absorbs water.</summary>
+    SlowDrain,
+    /// <summary>The material quickly absorbs water.</summary>
+    FastDrain,
+    /// <summary>Water boils away on this material.</summary>
+    Boil,
+}
+
+/// <summary>Settings for a simulated-water edit. Since 0.2.0-dev.32.18.</summary>
+public sealed record WaterOptions
+{
+    /// <summary>Player for protection checks and history ownership; none means the calling mod.</summary>
+    public EntityId Actor { get; init; }
+    /// <summary>InBases, RespectZones, DryRun, Transient or GameSave. Transient water only omits the save region;
+    /// unlike voxel transients it is not restored on restart inside existing saved areas.</summary>
+    public BuildFlags Flags { get; init; }
+    /// <summary>Optional explicit journal group, with the same actor/caller.</summary>
+    public BuildTransaction? Transaction { get; init; }
+    /// <summary>Record sampled before/after columns for best-effort undo. Default true.</summary>
+    public bool Journal { get; init; } = true;
+    /// <summary>History label; null is treated as an empty label.</summary>
+    public string Label { get; init; } = "";
+    /// <summary>Maximum wait for each missing chunk or water-read budget. Default 20 seconds.</summary>
+    public TimeSpan LoadTimeout { get; init; } = TimeSpan.FromSeconds(20);
+    /// <summary>Maximum columns processed before yielding to the next update (1 to 64). Default 1.</summary>
+    public int ColumnsPerStep { get; init; } = 1;
+    /// <summary>Optional additional check on every touched base (including with InBases). False refuses the edit.
+    /// Can call Kiln.Blocks' Bases.MayBuild for an own-bases-only policy. Null adds no check.</summary>
+    public Func<PlayerBase, bool>? BasePermission { get; init; }
+    /// <summary>Pour as a sphere through the game's Add operation. Default false.</summary>
+    public bool Sphere { get; init; }
+    /// <summary>Never-null label for a UI.</summary>
+    public string DisplayName => Label ?? "";
+    internal BuildOptions BuildOptions => new() { Actor = Actor, Flags = Flags, Transaction = Transaction,
+        Journal = Journal, Label = Label, LoadTimeout = LoadTimeout };
+}
+
+/// <summary>Outcome of a water edit; counts include successful work before a partial refusal.
+/// Since 0.2.0-dev.32.18.</summary>
+/// <param name="Ok">Every requested column or game call succeeded.</param>
+/// <param name="Reason">Plain refusal reason; empty on success, never null.</param>
+/// <param name="CellsAdded">Full-cell volume added.</param>
+/// <param name="CellsRemoved">Full-cell volume removed.</param>
+/// <param name="Columns">Columns processed.</param>
+/// <param name="ColumnsRefused">Columns not processed because of a refusal.</param>
+/// <param name="JournalId">Committed edit id; zero for an uncommitted group or unjournaled edit.</param>
+public sealed record WaterResult(bool Ok, string Reason, double CellsAdded, double CellsRemoved, int Columns,
+    int ColumnsRefused, long JournalId) : IKilnResult
+{
+    /// <summary>Never-null outcome name.</summary>
+    public string DisplayName => Ok ? "Water edited" : "Water edit incomplete";
+}
+
+/// <summary>A sampled water column; array entries cover consecutive cells from Box.Y, quantized to 1/256 cell.
+/// Sampling is approximately 2 cm precision, not an exact layer decoder. Since 0.2.0-dev.32.18.</summary>
+/// <param name="Ok">Every cell was sampled.</param>
+/// <param name="Reason">Plain refusal reason; empty on success, never null.</param>
+/// <param name="Box">One XZ column and its half-open height range.</param>
+/// <param name="Units">Read-only sampled units, 0 to UnitsPerCell per cell; empty on refusal.</param>
+public sealed record WaterColumn(bool Ok, string Reason, CellBox Box, IReadOnlyList<ushort> Units) : IKilnResult
+{
+    /// <summary>Sampled full-cell volume.</summary>
+    public double Cells => Units.Sum(x => (long)x) / (double)Water.UnitsPerCell;
+    /// <summary>Never-null UI name.</summary>
+    public string DisplayName => $"Water at {Box.X}, {Box.Z}";
+}
+
+internal enum WaterStatus { Ok, Off, WrongThread, OutsideArea, ChunkNotLoaded, OutOfMemory, BadArguments, Fault }
+internal interface IWaterWrites
+{
+    bool Available { get; }
+    (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere);
+    (WaterStatus Status, int Units) Remove(WorldPosition at, int units, double radius);
+    (WaterStatus Status, int Units) ClearBox(WorldPosition min, WorldPosition max);
+}
+internal interface IWaterWorld
+{
+    VoxelGrid Grid { get; }
+    bool IsLoaded(CellBox box);
+    Voxel[] Read(CellBox box);
+    (ushort[]? Units, string Reason) Sample(CellBox box);
+    string Check(CellBox box, WaterOptions options);
+    void Keep(CellBox box);
+    Task NextTick();
+}
+internal sealed record WaterPatch(CellBox Box, ushort[] Before, ushort[] After)
+{
+    // An after read can be refused after the game already changed water. Keep an explicit unverified patch rather
+    // than discard the edit or claim its estimated distribution was observed; reversal reports it missing.
+    internal bool Verified = true;
+}

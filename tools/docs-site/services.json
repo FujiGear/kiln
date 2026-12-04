@@ -420,6 +420,10 @@
           "members": 2
         },
         {
+          "name": "build.water",
+          "members": 5
+        },
+        {
           "name": "kiln.build",
           "members": 40
         }
