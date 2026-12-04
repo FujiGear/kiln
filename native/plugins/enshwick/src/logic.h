@@ -110,8 +110,8 @@ inline LoaderPick pick_loader(std::string_view preference, bool game_ok, bool bu
 
 // The file next to the bundled loader that names what it was built from: the tag, then the commit
 // (tools/build-runtime.sh writes it). The first line is the loader version Kiln logs and puts in its state file.
-// The bundle ships kTagFile; kOldTagFile is the name before 0.2.0-dev.32.18, which some rented-server hosts' FTP
-// refuses (G-Portal: "*version.txt"), still read for older bundles and hand uploads.
+// The bundle ships kTagFile; kOldTagFile is the name before 0.2.0-dev.32.18, which a G-Portal server's FTP refused
+// (most likely a "*version.txt" name filter), still read for older bundles and hand uploads.
 constexpr const wchar_t* kTagFile = L"enshwick.tag";
 constexpr const wchar_t* kOldTagFile = L"enshwick-version.txt";
 // The first line of the first tag file that can be read (kTagFile, then kOldTagFile), without its line end; "" when

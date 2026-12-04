@@ -81,11 +81,11 @@ Enshwick's log stays `<game>/logs/enshwick_<date>.log`. For a minute after the s
 version, the `release` answer and one line per mod folder (form, origin, action).
 
 The version of the loader Kiln ships is the first line of `kiln/plugins/enshwick/enshwick.tag` (the tag, then the
-commit, written by `build-runtime.sh`). Before 0.2.0-dev.32.18 this file was `enshwick-version.txt`; some rented-server
-hosts' FTP refuses that name (G-Portal), so it was renamed. Kiln still reads the old name when there is no
-`enshwick.tag` (an older bundle or a hand upload). Kiln's updaters (the launcher, also for rented servers, and Kiln
-Admin) clear the old file away as they do any file a new version no longer has. A server unzipped by hand keeps it,
-which does no harm. Without either file the loader still runs; only its version is missing from the log.
+commit, written by `build-runtime.sh`). Before 0.2.0-dev.32.18 this file was `enshwick-version.txt`. A G-Portal
+server's FTP refused that one file, most likely because of its name, so it was renamed. Kiln still reads the old name
+when there is no `enshwick.tag` (an older bundle or a hand upload). Kiln's updaters (the launcher, also for rented
+servers, and Kiln Admin) remove the old file, as they do any file a new version no longer has. A server unzipped by hand
+keeps it, which does no harm. Without either file the loader still runs; only its version is missing from the log.
 
 A `powrprof.dll` of another tool (SET, Shared XP, Creative Mode's server build, Ember) keeps running. Kiln never takes
 or moves that name. If the Enshwick stub is there but did not load (Proton without the override), Kiln logs that and
