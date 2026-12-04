@@ -5482,6 +5482,13 @@
           "title": "Remove replaced versions",
           "text": "The launcher can remove a mod's old version from the Library when an update replaces it, once no profile uses it and it is not kept for Roll back. Off by default.",
           "area": "launcher"
+        },
+        {
+          "title": "Creative in a paused hosted world",
+          "text": "In a world you host, Creative switches pressed from the pause menu now apply when the game resumes, and the menu says so, instead of being dropped without a word. A press that cannot be sent now says why.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
