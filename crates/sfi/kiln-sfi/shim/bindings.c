@@ -346,7 +346,8 @@ uint32_t sfi_verified_load(const SfiBinding* bs,uint32_t n,const SfiMappedProof*
             FindEntry find=nt?(FindEntry)GetProcAddress(nt,"LdrFindEntryForAddress"):NULL;if(!find){*error=ERROR_PROC_NOT_FOUND;return 0;}
             atomic_store(&ntdll_base,(uintptr_t)nt);atomic_store(&find_entry_function,find);atomic_store(&on_wine,GetProcAddress(nt,"wine_get_version")!=NULL);c.lock=(LockLoader)GetProcAddress(nt,"LdrLockLoaderLock");c.unlock=(UnlockLoader)GetProcAddress(nt,"LdrUnlockLoaderLock");if(!c.lock||!c.unlock){*error=ERROR_PROC_NOT_FOUND;return 0;}
             c.bindings=bs;c.count=n;c.copies=copies;c.copy_count=nc;c.apis=apis;c.api_count=na;c.owner=owner;c.transaction=atomic_fetch_add(&next_transaction,1)+1;c.output=output;c.foreign=foreign;c.failed=failed;c.error=error;
-            SfiLoadWindowOps ops={&c,window_lock,window_unlock,window_observe,window_scan,window_preload,window_load};completed=sfi_run_load_window(&ops);return 0;
+            /* The local's address is stored after the constant initializer: cl /W4 reports it inside one (C4204, C4221). */
+            SfiLoadWindowOps ops={NULL,window_lock,window_unlock,window_observe,window_scan,window_preload,window_load};ops.context=&c;completed=sfi_run_load_window(&ops);return 0;
         }__finally{
             /* A short hold closes callback observation before caller buffers can
              * disappear. NO LoadLibrary occurs under this hold. The copy window is
