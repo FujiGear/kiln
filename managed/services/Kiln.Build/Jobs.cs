@@ -4,7 +4,9 @@ namespace Kiln;
 /// <summary>One server-wide job budget, shared by every mod and job. Since 0.2.0-dev.32.16.</summary>
 public sealed record BuildJobSettings
 {
-    /// <summary>Maximum cells processed (including rollback) each tick. Default 8192.</summary>
+    /// <summary>Maximum cells processed (including rollback) each tick. Default 8192. Since 0.2.0-dev.32.18 each undo or
+    /// redo also goes at most this many cells a tick (its own pace, beside the jobs' shared budget), in whole engine
+    /// blocks.</summary>
     public int CellsPerTick { get; init; } = 8192;
     /// <summary>Pause writes/rollback when the observed tick rate is below this. Zero disables the pause. Default 15 Hz.</summary>
     public double MinimumTicksPerSecond { get; init; } = 15;
@@ -291,29 +293,36 @@ public static partial class Build
         var o = options ?? BuildOptions.Default;
         if (!o.Journal || o.Transaction is not null || (o.Flags & (BuildFlags.Unloaded | BuildFlags.DryRun)) != 0 || o.LoadTimeout < TimeSpan.Zero)
             throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout and no dry run", nameof(options));
-        if (_jobGeneration != ServiceTick.Generation)
-        {
-            _jobTick?.Dispose(); _jobStop?.Dispose(); Jobs.Clear(); _jobCursor = 0;
-            _jobGeneration = ServiceTick.Generation;
-            _jobTick = ServiceTick.Add("kiln.build jobs", PumpJobs);
-            // This listener belongs to the service, not the first mod that happened to queue a job.
-            var previous = ModContext.CurrentMod;
-            ModContext.CurrentMod = null;
-            try { _jobStop = Events.On<ServerStoppingEvent>(static _ => EndJobs(), EventPriority.Lowest); }
-            finally { ModContext.CurrentMod = previous; }
-        }
+        EnsurePump();
         var job = new BuildJob(box, edit, o);
         Jobs.Add(job);
         return job;
+    }
+    // The pump of queued jobs and paced undo/redo (since 0.2.0-dev.32.18), added again in each service-tick generation.
+    internal static void EnsurePump()
+    {
+        if (_jobGeneration == ServiceTick.Generation) return;
+        _jobTick?.Dispose(); _jobStop?.Dispose(); Jobs.Clear(); _jobCursor = 0;
+        _history = new();
+        _jobGeneration = ServiceTick.Generation;
+        _jobTick = ServiceTick.Add("kiln.build jobs", PumpJobs);
+        // This listener belongs to the service, not the first mod that happened to queue a job.
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try { _jobStop = Events.On<ServerStoppingEvent>(static _ => EndJobs(), EventPriority.Lowest); }
+        finally { ModContext.CurrentMod = previous; }
     }
     private static void EndJobs()
     {
         var pending = Jobs.ToArray();
         Jobs.Clear();
         foreach (var job in pending) job.EndSession();
+        EndHistory();
     }
     private static void PumpJobs(in TickInfo tick)
     {
+        // Undo/redo first: each paced reversal has its own CellsPerTick a tick, beside the jobs' shared budget.
+        RunHistorySteps();
         var budget = _jobSettings.CellsPerTick;
         var paused = _jobSettings.MinimumTicksPerSecond > 0 && tick.WallDeltaMs > 1000 / _jobSettings.MinimumTicksPerSecond;
         var visits = Jobs.Count;
