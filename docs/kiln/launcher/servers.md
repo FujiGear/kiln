@@ -7,13 +7,17 @@ admin transport: [admin-protocol.md](admin-protocol.md).
 
 ## Build & features (since 0.2.0-dev.32.15)
 
-A dedicated server's overview shows one **Build & features** panel across starting and running states: verification
-status, how many capabilities are off, and an expandable list of readable feature names and Kiln's reasons. Since
-0.2.0-dev.32.16, real gaps come first, then the separate waiting-for-session count. Wrong-side rows and known missing
-client-only services sit under a collapsed **Client features (normal on a dedicated server)** group. They do not count
-as off or turn **Verified** into **Verified with holds**. Missing server services, unknown reasons and real symbol gaps
-still count as off, even when their names start with `ui.`. This is read-only information, not a switch or permission
-to run an unverified build.
+A dedicated server's overview shows one **Build & features** panel: verification status, how many capabilities are off,
+and an expandable list of readable feature names and Kiln's reasons. While the server runs it sits at the top of the
+overview; while it starts, at the top of the start's column, above the stages. Both read one selection of the current
+run's report, and an expanded list scrolls with the page, so the numbers and the console stay within reach. In
+0.2.0-dev.32.15, a server with the web panel mod (Kilnwarden) gained another copy of the panel each time the overview
+updated, each older copy frozen at its old counts: the panel and **Open web panel** had the same React key. Since
+0.2.0-dev.32.16 the panel has no key and the page shows one. Real gaps come first, then the separate waiting-for-session
+count. Wrong-side rows and known missing client-only services sit under a collapsed **Client features (normal on a
+dedicated server)** group. They do not count as off or turn **Verified** into **Verified with holds**. Missing server
+services, unknown reasons and real symbol gaps still count as off, even when their names start with `ui.`. This is
+read-only information, not a switch or permission to run an unverified build.
 
 For local servers, `server_status.build` checks the executable now against the installed build records, even when
 stopped. `server_status.capabilities` reads `kiln/state/capabilities.json` only when `boot.json` belongs to the running
@@ -21,7 +25,9 @@ server and the two reports agree on process, executable, side, core version and 
 report means an unknown count, never zero off. After an update an old boot cannot certify the new executable. A local
 start/restart also discards the cached previous run: until a new boot and its paired snapshot arrive, the panel says
 Kiln has not reported this run's features. Windows checks the server PID; Linux does not compare a Linux PID with a
-Wine PID (the backend checks process start and file time). Ambiguous second-resolution boot times stay unknown.
+Wine PID (the backend checks process start and file time). Kiln writes `boot.json`'s `started` and `written` to the
+second: a run that starts within the same second as the launcher's Start or Restart, and whose `bootMs` cannot prove
+it started after it, stays unknown for that run rather than risk showing the previous one.
 Remote SSH and rented hosts do not currently supply this snapshot or executable check, so their overview leaves the
 panel out (it could only say "unknown") and never reuses a local server's report. See [capabilities](../services/caps.md#launcher-display-since-020-dev3215)
 for the count's meaning and the source schemas.

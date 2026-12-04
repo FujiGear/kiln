@@ -8,7 +8,7 @@
 import { BuildFeatures } from "../../components/BuildFeatures";
 import { serverPartialMode } from "../../shell/partialMode";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useParams } from "react-router-dom";
 import { useAdminState, useInAdminProvider } from "../../api/admin";
 import * as api from "../../api/commands";
@@ -37,13 +37,14 @@ export default function ServerOverviewPage() {
   const startedAfter = useServerFlows((s) => s.bootAfter[id]);
   const status = st.data;
   const s = srv.data;
-  // One owner for the panel across start/steady transitions. Remote and rented hosts supply no local report.
+  // One selection of the current run's report for both views. Remote and rented hosts supply no local report. Each view
+  // places it in its own scroll area, so an expanded list never pushes the stats and console out of reach. No React key:
+  // in Steady it sits beside OpenWebPanel (key={id}), and two siblings with one key left every older panel in the page,
+  // frozen at its old counts (the owner's two blocks, 0.2.0-dev.32.15, a server with Kilnwarden).
   const local = s && s.runner !== "remote" && s.kind !== "remote" && s.runner !== "rented";
-  return <>
-    {local && status && hasKiln(s, status) && <BuildFeatures key={id}
-      view={serverPartialMode(status, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })} />}
-    {startFlow || status?.state === "starting" ? <Starting id={id} flow={startFlow} /> : <Steady id={id} />}
-  </>;
+  const panel = local && status && hasKiln(s, status)
+    ? <BuildFeatures view={serverPartialMode(status, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })} /> : null;
+  return startFlow || status?.state === "starting" ? <Starting id={id} flow={startFlow} panel={panel} /> : <Steady id={id} panel={panel} />;
 }
 
 function useNow(on: boolean) {
@@ -56,7 +57,7 @@ function useNow(on: boolean) {
   return now;
 }
 
-function Starting({ id, flow }: { id: string; flow: Flow | undefined }) {
+function Starting({ id, flow, panel }: { id: string; flow: Flow | undefined; panel: ReactNode }) {
   const t = useT();
   const st = useServerStatus(id);
   const srv = useServer(id);
@@ -83,6 +84,7 @@ function Starting({ id, flow }: { id: string; flow: Flow | undefined }) {
         {stopping ? t("servers.overview.srStopping", { name }) : t("servers.overview.srStage", { name, stage: label(v.stage) })}
       </span>
       <div className="k-sov-live">
+        {panel}
         <ol className="k-strack" aria-label={t("servers.overview.stages")} style={{ gridTemplateColumns: `repeat(${track.length}, minmax(0, 1fr))` }}>
           {track.map((x, i) => {
             const state = i < at ? "done" : i === at ? "running" : "pending";
@@ -127,7 +129,7 @@ function Starting({ id, flow }: { id: string; flow: Flow | undefined }) {
   );
 }
 
-function Steady({ id }: { id: string }) {
+function Steady({ id, panel }: { id: string; panel: ReactNode }) {
   const t = useT();
   const srv = useServer(id);
   const st = useServerStatus(id);
@@ -168,8 +170,10 @@ function Steady({ id }: { id: string }) {
           {running ? t("servers.overview.kilnUpdateRunning", { latest: update.latest, current: update.current }) : t("servers.overview.kilnUpdateStopped", { latest: update.latest, current: update.current })}
         </Banner>
       )}
+      {panel}
       {/* (0.2.0-dev.32.15) a build pack stands in for Kiln's data of this server's game build, or Kiln withdrew one */}
       {!noKiln && <BuildPackNote pack={status?.pack} />}
+      {/* the only keyed child here: a second sibling keyed by the id keeps stale copies of it in the page */}
       {webPanel && <OpenWebPanel key={id} id={id} />}
       <dl className="k-sstats">
         <div className="k-sstat">

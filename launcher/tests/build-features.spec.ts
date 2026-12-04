@@ -188,6 +188,26 @@ test("server: restart never shows the previous run, and starting/steady own one 
   await expect(panel).toContainText("3 features off");
 });
 
+// The owner's two blocks (2026-12-03, Kiln 32.15): with Kilnwarden on the server, "Open web panel" and the panel were
+// siblings with the same React key (the server id). Every later render of the running Overview left the old panel in the
+// page, frozen at its old counts, and added a new one under it. Status updates are what re-render the page.
+test("server with the web panel mod: one panel, with the latest report, as the page updates", async ({ page }) => {
+  await page.goto("/#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.waitForFunction(() => !!(window as unknown as { __kilnMock?: unknown }).__kilnMock);
+  await page.evaluate(() => (window as unknown as { __kilnMock: { webPanelMods: { set: (l: unknown[]) => void } } })
+    .__kilnMock.webPanelMods.set([{ id: "kilnwarden", enabled: true }]));
+  await page.evaluate(() => { location.hash = "#/servers/lab/overview"; });
+  await expect(page.getByRole("button", { name: "Open web panel" })).toBeVisible({ timeout: 30_000 });
+  const panel = page.getByRole("region", { name: "Build & features", exact: true });
+  for (const n of [1, 2, 3, 4]) {
+    const rows = Array.from({ length: n }, (_, i) => ({ name: `test.gap_${i}`, state: "unavailable", reason: "symbol-missing", reasonText: "gap", source: "sigdb" }));
+    await setFixture(page, { ...holds, capabilities: { ...holds.capabilities, capabilities: rows } });
+    await expect(panel.locator("summary")).toContainText(`${n} feature${n === 1 ? "" : "s"} off`);
+    await expect(panel).toHaveCount(1);
+  }
+});
+
 test.describe("Windows panel goldens (new baselines only)", () => {
   test.skip(process.platform !== "win32", "captured by the Windows runner");
   test("server grouped, collapsed and expanded", async ({ page }) => {

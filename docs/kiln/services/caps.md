@@ -23,9 +23,13 @@ rows: `state: unavailable` with reason `wrong-side` on either side; on a dedicat
 explicit list of client-only service IDs (or a dependent row with the exact `ServiceCaps.NeedsText` grammar naming one),
 and the exact `service-older` missing-client-table messages from Kiln.Ui. Format 1 has no per-row side field. There is
 no English substring or `ui.*` prefix guess: `kiln.ui.entitycheck` is a server permission service, for example, and its
-failure still counts. Fault, policy, unknown reasons/states and real symbol gaps stay off. The normal other-side rows
-are preserved in a collapsed client/server-features group, after the real gaps and the separate pending session count.
-A verified build with real off rows is labelled **Verified with holds**. Play keeps missing client services as gaps.
+failure still counts. Fault, policy, unknown reasons/states and real symbol gaps stay off. Nothing Kiln writes marks a
+service as client-only (`sigdb/capabilities` `sides` say where a row is reported, not where it can be on), so the list
+is the launcher's, checked against each service's side check in the code; other client-only rows that a dedicated server
+reports as `service-missing` (`camera.local`, for one) still count until their producer reports `wrong-side`. The normal
+other-side rows are preserved in a collapsed client/server-features group, after the real gaps and the separate pending
+session count. A verified build with real off rows is labelled **Verified with holds**. Play keeps missing client
+services as gaps.
 This is a summary of runtime availability, not a change to its build record.
 Expand the count for readable feature names, exact IDs and the runtime's `reasonText`. Unknown future row states count
 as off. Empty reasons show a translated fallback with the reason code. Missing or unpaired snapshots mean an unknown
