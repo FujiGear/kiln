@@ -403,8 +403,16 @@ History already committed is never changed by this, so an undo never skips a ste
 
 ### Sliced jobs (since 0.2.0-dev.32.16)
 `Build.JobsAvailable` / `build.jobs` guard the managed scheduler. `Build.StartJob(box, (position, before) => after,
-options)` returns a `BuildJob`. It transforms cells x fastest on the tick thread, loading each slice's tiles first.
-The callback must only compute a voxel, not change the world. The compare runs after `BuildEditingEvent` handlers;
+options)` returns a `BuildJob`. It transforms cells on the tick thread, loading each slice's tiles first.
+The callback must only compute a voxel, not change the world.
+
+**Slices are whole engine blocks (since 0.2.0-dev.32.18).** The native writer reads, compares, commits and reads back
+whole blocks (8 cells per edge, as the native grid reports it), so a job's slice is a run of whole blocks, rows of
+blocks or block layers that grows in z up to `CellsPerTick`. A block is split only when the whole budget is smaller
+than one block. Before, a slice was at most one z plane, so each block was committed once per plane and a job did at
+most one plane per tick. **The order in which the callback sees cells is unspecified**: each cell of the box is passed
+exactly once, but not x fastest across the box (it was before). Do not depend on the order; compute each cell from its
+position and its before voxel. Rollback (cancel, failure) goes back in whole blocks too, slice by slice. The compare runs after `BuildEditingEvent` handlers;
 a changed expected cell, refusal, unverified write, timeout or kernel exception stops the job and starts rollback.
 Each slice writes (and compares) only the cells the callback changed; cells it returns unchanged are not addressed,
 so their kept/transient save state stays as it was. A success is one transaction/history entry. `Progress.NotUndoable` / `Result.NotUndoable` (with

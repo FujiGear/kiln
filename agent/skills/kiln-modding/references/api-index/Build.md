@@ -141,7 +141,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static Replace(BuildShape shape, byte from, byte to, BuildOptions? options = null) -> Task<BuildResult>` — Cells of material `from` inside become `to`.
 - `static ShapeBox(ShapeOp op, BuildShape shape, double levelY = NaN) -> CellBox` — The cells a shape edit touches.
 - `static Smooth(BuildShape shape, float strength = 0.5, int passes = 2, BuildOptions? options = null) -> Task<BuildResult>` — Blurs the surface inside the shape (`strength` 0..1 per pass, 1..8 passes).
-- `static StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions? options = null) -> BuildJob` `0.2.44` — Queues a cell transform, x fastest.
+- `static StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions? options = null) -> BuildJob` `0.2.44` — Queues a cell transform.
 - `static Status { get; } -> BuildStatus?` — kiln.build's state (any thread).
 - `static Structures { get; } -> IReadOnlyList<PackStructure>` `0.2.44` — Every structure of the loaded mods' data packs (the `"structures"` sections of their content/*.json), in pack order...
 - `static StructuresAvailable { get; } -> bool` `0.2.44` — Data-pack structures can be placed here (capability `build.structures`: kiln.build with its writes and save regions...

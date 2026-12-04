@@ -251,7 +251,10 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     private WaterPatch? _waterInverse; // the current column's redo/undo record, added once the column is done
     internal bool WaitingForWater { get; private set; }
     internal readonly JournalEntry Inverse = new(entry.Kind, entry.Owner);
-    private int _patch = entry.Cells.Count - 1, _offset;
+    private int _patch = entry.Cells.Count - 1;
+    private CellSlabs? _cells;  // the current patch's slices, whole engine blocks (since 0.2.0-dev.32.18)
+    // The last step wrote nothing because the rest of the caller's budget holds no whole block (and it allowed no split).
+    internal bool NeedsRoom { get; private set; }
     private bool _props;
     private long _restored, _kept;
     private int _removed, _putBack;
@@ -282,23 +285,27 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     internal static bool WaterShort(long missing, long recorded) =>
         missing >= 1 && (missing >= Kiln.Water.UnitsPerCell || missing * 100 >= recorded);
 
-    internal int Step(int budget)
+    // split: budget is the caller's whole per-tick budget, so a block bigger than it may go in parts (CellSlabs).
+    internal int Step(int budget, bool split = true)
     {
-        WaitingForWater = false;
+        WaitingForWater = false; NeedsRoom = false;
         // Undo/rollback drains first; redo reconstructs voxels and props before water.
         if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) return StepWater();
         if (_patch >= 0)
         {
             var c = entry.Cells[_patch];
-            var (box, offset, count) = Build.JobSlice(c.Box, _offset, budget);
+            _cells ??= new(c.Box, Build.BlockEdge);
+            if (!_cells.TryNext(budget, split, out var box)) { NeedsRoom = true; return 0; }
             if (!Build.IsLoaded(box)) return 0;
             var now = Build.Read(box);
-            var before = c.Before.AsSpan(offset, count).ToArray();
+            var before = CellSlabs.Cut(c.Box, c.Before, box);  // the recorded arrays themselves when the slice is the patch
+            var after = CellSlabs.Cut(c.Box, c.After, box);
+            var count = (int)box.Count;
             var mask = new bool[count];
             for (var k = 0; k < count; k++)
             {
-                if (c.Before[offset + k] == c.After[offset + k]) continue;
-                if (now[k] == c.After[offset + k]) mask[k] = now[k] != before[k];
+                if (before[k] == after[k]) continue;
+                if (now[k] == after[k]) mask[k] = now[k] != before[k];
                 else if (now[k] != before[k]) _kept++;
             }
             if (mask.Contains(true))
@@ -307,8 +314,8 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 _restored += r.CellsChanged;
                 _complete &= !r.Refused && r.Verified;
             }
-            _offset += count;
-            if (_offset == c.Before.Length) { _patch--; _offset = 0; }
+            _cells.Advance(box);
+            if (_cells.Finished) { _patch--; _cells = null; }
             return count;
         }
         if (!_props)
