@@ -5393,8 +5393,37 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.17",
       "status": "next",
+      "title": "Safe teleports, glider boost strength and more EMF support",
+      "summary": "Mods can teleport players safely: the player waits until the ground at the destination has loaded, then lands without fall damage. Creative's glider boost gets a strength slider that servers can cap, and EMF mods now see who joins, leaves and dies, show item names in your language and can check a player's game permissions.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Protected teleport for mods",
+          "text": "Town portal, waypoint and home mods built on Kiln's protected teleport hold the player in place until the ground at the destination has loaded, then let them land without fall damage or the glider opening; if it never loads, the player is brought back. Built for GitHub #183.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Glider boost strength",
+          "text": "Creative's Glider boost has a strength slider, from today's boost up to a very fast one. Servers can cap it, and a server that set its own top glider speed keeps it.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "EMF mods: players, item names and permissions",
+          "text": "EMF mods such as Companion and Mage Skills hear when a player joins, leaves or dies, EMF mods show the game's item names in your language, and Villager Jobs can ask for a player's game permissions.",
+          "area": "compat",
+          "kind": "improved",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
