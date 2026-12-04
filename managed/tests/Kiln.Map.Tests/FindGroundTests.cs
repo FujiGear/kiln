@@ -280,6 +280,21 @@ public sealed class FindGroundTests
         Assert.Single(c.Loads);
     }
 
+    // 32.18: Timeout.InfiniteTimeSpan (-1 ms) is .NET's "no end". The finder read it as a budget already spent: null with
+    // reason=deadline at once, no load and no retry, so on the old code the first assert fails (null). It searches without
+    // a deadline now and hands Build.Load no deadline either (InfiniteTimeSpan, not a number of milliseconds).
+    [Fact]
+    public async Task An_infinite_timeout_searches_without_a_deadline()
+    {
+        var c = new Column();
+        c.Override = (_, _) => c.Ticks < 500 ? Refused("NotLoaded") : null;  // 5 s of steps after the load
+        c.Solids.Add((-200, 800));
+        Assert.Equal(800, (await Request(c).FindGroundAsync(timeout: Timeout.InfiniteTimeSpan))!.Value.Y);
+        Assert.Equal(Timeout.InfiniteTimeSpan, Assert.Single(c.Loads));
+        Assert.Equal(500, c.Ticks);
+        Assert.Empty(c.Lines);
+    }
+
     [Fact]
     public async Task Persistently_unknown_data_retries_until_the_callers_timeout()
     {
@@ -450,6 +465,16 @@ public sealed class FindGroundTests
         var c = new Column { Override = (_, _) => Refused("NotLoaded"), CanWait = false };
         Assert.Null(await Request(c).FindGroundAsync(timeout: TimeSpan.FromMilliseconds(4000)));
         Assert.StartsWith("FindGroundAsync null: reason=no-mod-context first=NotLoaded last=NotLoaded load=not-run retries=0 ", Line(c));
+    }
+
+    // 32.18: a null under an infinite timeout says budget=infinite (and its real reason). Old code: reason=deadline
+    // first=- last=- ... budget=0ms, since -1 ms was read as no time at all.
+    [Fact]
+    public async Task An_infinite_timeouts_null_line_says_its_budget_is_infinite()
+    {
+        var c = new Column { Override = (_, _) => Refused("NotLoaded"), CanWait = false };
+        Assert.Null(await Request(c).FindGroundAsync(timeout: Timeout.InfiniteTimeSpan));
+        Assert.Equal("FindGroundAsync null: reason=no-mod-context first=NotLoaded last=NotLoaded load=not-run retries=0 elapsed=0ms budget=infinite", Line(c));
     }
 
     [Fact]

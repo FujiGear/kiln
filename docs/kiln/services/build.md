@@ -91,7 +91,9 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
 
 `Build.Surface(box, mask, faceBudget: 50_000)` reads exposed cell faces on the **server tick**, without editing,
 recording history or keeping save regions. `Build.SurfaceAsync(box, mask, faceBudget, timeout)` uses `Build.Load`
-to wait for the selection **and its six one-cell neighbour slabs**, sharing one timeout (default 20 seconds).
+to wait for the selection **and its six one-cell neighbour slabs**, sharing one timeout (default 20 seconds; it reads
+as `Build.Load`'s, so `TimeSpan.MaxValue` and `Timeout.InfiniteTimeSpan` wait without an end since 0.2.0-dev.32.18:
+before, the first threw `ArgumentOutOfRangeException` and the second had already run out).
 The synchronous call asks for missing tiles and throws `BuildException`; unreadable neighbours are never guessed to
 be air. Boxes use the normal Build limits (4,194,304 cells, 4,096 per axis). Their immediate neighbours must also be
 valid, readable grid cells; an out-of-grid neighbour refuses the query rather than inventing an exposed edge.
@@ -288,7 +290,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `Available`, `Status` | `BuildStatus`: read/write/props/persist, counters, kept chunks, `Detail` (why something is off) |
 | `Grid` | `VoxelGrid` (cell size, origin, size, tile size, level) |
 | `CellOf(pos)`, `CornerOf(cell)`, `CenterOf(cell)`, `BoxBetween(a, b)`, `BoxAround(c, hx, hy, hz)` | world metres ↔ cells |
-| `IsLoaded(box)` (asks for missing tiles), `await Load(box, timeout)` | streaming |
+| `IsLoaded(box)` (asks for missing tiles), `await Load(box, timeout)` | streaming; false after the timeout (default 20 s). Since 0.2.0-dev.32.18 a timeout longer than the clock's dates reach (`TimeSpan.MaxValue`; it threw `ArgumentOutOfRangeException` before) and `Timeout.InfiniteTimeSpan` (it had already run out before) wait without an end, as in .NET's own waits; any other negative timeout has already run out |
 | `Read(box)` / `TryRead` / `await ReadAsync` / `ReadCell(cell)` | |
 | `Write(box, cells, options, mask)` / `await WriteAsync` | exact cells; mask: false = keep the world's cell |
 | `WriteIfUnchanged(box, cells, expected, options, mask)` | compare-and-write (since dev.28): writes only if the cells it sets still hold `expected` when it commits, else `BuildRefusal.Changed` and nothing is written ([below](#compare-and-write-since-dev28)) |

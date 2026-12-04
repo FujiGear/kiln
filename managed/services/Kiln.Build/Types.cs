@@ -171,7 +171,9 @@ public sealed class BuildOptions
     /// <summary>Record the edit in the session journal so <see cref="Build.Undo"/> can revert it. Default true.</summary>
     public bool Journal { get; init; } = true;
 
-    /// <summary>How long an async edit waits for the voxel tiles to stream in. Default 20 s.</summary>
+    /// <summary>How long an async edit waits for the voxel tiles to stream in. Default 20 s. <see cref="Timeout.InfiniteTimeSpan"/>
+    /// waits without an end, as in .NET's own waits (since 0.2.0-dev.32.18, for the edits that wait through
+    /// <c>Build.Load</c> and for jobs; before, it had already run out).</summary>
     public TimeSpan LoadTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>Shown in the journal and events ("paste outpost", "/build dig").</summary>

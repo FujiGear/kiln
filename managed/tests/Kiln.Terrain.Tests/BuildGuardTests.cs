@@ -163,6 +163,24 @@ public sealed class BuildGuardTests
         Assert.False(await kiln.Run(() => Build.Load(Box, TimeSpan.MinValue)));
         Assert.False(await kiln.Run(() => Build.Load(Box, TimeSpan.FromSeconds(-1))));
     }
+
+    // 32.18: Timeout.InfiniteTimeSpan (-1 ms) is .NET's "no end". Build.Load read it as a wait already over: with the tiles
+    // missing it answered false at once, so on the old code pending is already complete (false) and the first
+    // Assert.False fails. It waits until the tiles are there now. Any other negative wait still answers false at once.
+    [Fact]
+    public async Task An_infinite_timeout_waits_for_the_tiles_without_an_end()
+    {
+        using var kiln = Start();
+        FakeBuildTable.Loaded = false;
+        var pending = kiln.Run(() => Build.Load(Box, Timeout.InfiniteTimeSpan));
+        kiln.Step(3);
+        Assert.False(pending.IsCompleted);
+        FakeBuildTable.Loaded = true;
+        kiln.StepUntil(() => pending.IsCompleted, 20);
+        Assert.True(await pending);
+        FakeBuildTable.Loaded = false;
+        Assert.False(await kiln.Run(() => Build.Load(Box, TimeSpan.FromMilliseconds(-2))));
+    }
 }
 
 /// <summary>The fake kiln.build table is one per process: its tests do not run beside each other.</summary>

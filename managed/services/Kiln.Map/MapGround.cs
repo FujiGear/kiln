@@ -134,11 +134,14 @@ internal static class MapGroundFinder
     /// loading the column once when it is unresolved (unless <paramref name="load"/> is false: then an unresolved column
     /// ends as <c>not-loaded</c>), and retrying on later mod steps until it is found or <paramref name="budget"/> (the
     /// caller's choice) runs out: no retry count of Kiln's own (before 0.2.0-dev.32.18 it gave up after 50 retries,
-    /// "retry-cap"). Every null writes one debug line (kiln#177) that starts with <paramref name="label"/>.</summary>
+    /// "retry-cap"). <see cref="Timeout.InfiniteTimeSpan"/> is no deadline, as in .NET's own waits (since
+    /// 0.2.0-dev.32.18; before, it had already run out, as any other negative budget still has). Every null writes one
+    /// debug line (kiln#177) that starts with <paramref name="label"/>.</summary>
     internal static async Task<MapGroundOutcome> FindAsync(WorldPosition position, double fromHeight, TimeSpan budget,
         IMapGroundWorld world, bool load = true, string label = "FindGroundAsync")
     {
         var start = world.NowMs;
+        var endless = budget == Timeout.InfiniteTimeSpan;
         MapGroundSearch? search = null;
         var loadState = "not-run";
         var retries = 0;
@@ -146,7 +149,8 @@ internal static class MapGroundFinder
         MapGroundOutcome Null(string reason)
         {
             world.Debug($"{label} null: reason={reason} first={search?.FirstRefusal ?? "-"} last={search?.LastRefusal ?? "-"} " +
-                $"load={loadState} retries={retries} elapsed={world.NowMs - start}ms budget={(long)Math.Max(0, budget.TotalMilliseconds)}ms");
+                $"load={loadState} retries={retries} elapsed={world.NowMs - start}ms " +
+                (endless ? "budget=infinite" : $"budget={(long)Math.Max(0, budget.TotalMilliseconds)}ms"));
             return new MapGroundOutcome(null, null, reason, reason is "no-crossing" or "invalid-range");
         }
         // At the caller's deadline: a lasting refusal that is not streaming (OutOfGrid, WorldNotReady, InvalidHit, ...) is
@@ -156,8 +160,8 @@ internal static class MapGroundFinder
         MapGroundOutcome Done(MapGroundSearch s) => s.Ground is { } g
             ? new MapGroundOutcome(g, s.GroundHit, null, true)
             : Null(s.Error is { } e ? "exception:" + e : s.InvalidRange ? "invalid-range" : "no-crossing");
-        if (budget <= TimeSpan.Zero) return Null("deadline");
-        var until = world.NowMs + (long)budget.TotalMilliseconds;
+        if (!endless && budget <= TimeSpan.Zero) return Null("deadline");
+        var until = endless ? long.MaxValue : world.NowMs + (long)budget.TotalMilliseconds;  // long.MaxValue: never reached
         search = new MapGroundSearch(position, fromHeight, world);
         search.Scan(until);
         if (world.NowMs >= until) return Expired();
@@ -180,8 +184,10 @@ internal static class MapGroundFinder
                     }
                     loaded = true;
                     loadState = "threw";
+                    // the time left, or no end for no deadline; never below 0 (-1 ms is Build.Load's "no end")
                     var ok = await world.Load(new WorldPosition(position.X - 1, MapGroundSearch.MinHeight, position.Z - 1),
-                        new WorldPosition(position.X + 1, fromHeight, position.Z + 1), TimeSpan.FromMilliseconds(until - world.NowMs));
+                        new WorldPosition(position.X + 1, fromHeight, position.Z + 1),
+                        endless ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(Math.Max(0, until - world.NowMs)));
                     loadState = ok ? "ok" : "failed";
                     if (!ok) return Null("load-failed");
                     search.Restart(); // streaming may reveal an earlier surface; recheck from the top

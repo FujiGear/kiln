@@ -192,6 +192,9 @@ public sealed class BuildJob
     }
     private bool TileWaitExpired()
     {
+        // Timeout.InfiniteTimeSpan is no deadline, as for Build.Load and the edits that wait through it (since
+        // 0.2.0-dev.32.18; before, -1 ms expired at the first wait, so the job rolled back at once)
+        if (_transaction.Options.LoadTimeout == Timeout.InfiniteTimeSpan) return false;
         var now = DateTime.UtcNow;
         _loadingSince ??= now;
         return now - _loadingSince.Value >= _transaction.Options.LoadTimeout;
