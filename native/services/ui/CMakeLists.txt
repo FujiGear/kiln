@@ -2,9 +2,13 @@
 set(KILN_IMGUI "${CMAKE_SOURCE_DIR}/third_party/imgui")
 add_library(kiln-imgui STATIC
     ${KILN_IMGUI}/imgui.cpp ${KILN_IMGUI}/imgui_draw.cpp ${KILN_IMGUI}/imgui_tables.cpp ${KILN_IMGUI}/imgui_widgets.cpp
-    ${KILN_IMGUI}/backends/imgui_impl_win32.cpp ${KILN_IMGUI}/backends/imgui_impl_vulkan.cpp)
-target_include_directories(kiln-imgui PUBLIC ${KILN_IMGUI} ${KILN_IMGUI}/vulkan-headers/include)
-target_compile_definitions(kiln-imgui PUBLIC IMGUI_IMPL_VULKAN_NO_PROTOTYPES VK_NO_PROTOTYPES IMGUI_IMPL_WIN32_DISABLE_GAMEPAD)
+    ${KILN_IMGUI}/backends/imgui_impl_win32.cpp ${KILN_IMGUI}/backends/imgui_impl_vulkan.cpp imgui_hooks.cpp)
+# Kiln's ImGui configuration (kiln_imconfig.h, 0.2.0-dev.32.17): a failed check inside ImGui goes to kiln.ui's hooks
+# (imgui_hooks.cpp, imgui_errors.h), never to a box or an abort. PUBLIC: every file that includes imgui.h with this
+# library sees the same IM_ASSERT. The vendored files stay unmodified.
+target_include_directories(kiln-imgui PUBLIC ${KILN_IMGUI} ${KILN_IMGUI}/vulkan-headers/include ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(kiln-imgui PUBLIC IMGUI_IMPL_VULKAN_NO_PROTOTYPES VK_NO_PROTOTYPES IMGUI_IMPL_WIN32_DISABLE_GAMEPAD
+    IMGUI_USER_CONFIG="kiln_imconfig.h")
 target_compile_options(kiln-imgui PRIVATE -w)
 
 # The upscaler swap (phase B, upscale.cpp) and its backends: AMD FSR (upscale_amd.cpp) and Intel XeSS (upscale_xess.cpp;

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "imgui.h"
+#include "imgui_errors.h"
 #include "imgui_internal.h"
 #include "kiln_api.h"
 #include "password_fields.h"
@@ -96,7 +97,12 @@ bool KILN_CALL t_begin(KilnStr title, bool* open, uint32_t flags) {
     IN_FRAME(false);
     return ImGui::Begin(z(title), open, static_cast<ImGuiWindowFlags>(flags));
 }
-void KILN_CALL t_end() { IN_FRAME(); ImGui::End(); }
+// An End or EndChild that would end a window begun outside the drawing (Kiln's own around a mod's) is refused and logged
+// once (imgui_errors.h end_allowed, 0.2.0-dev.32.17): ImGui would end it, and everything after would draw in the wrong window.
+void KILN_CALL t_end() {
+    IN_FRAME();
+    if (kui::imerr::end_allowed(false)) ImGui::End();
+}
 void KILN_CALL t_text(KilnStr s) { IN_FRAME(); kui::note_text(s.ptr, s.len); ImGui::TextUnformatted(s.ptr, s.ptr + s.len); }
 void KILN_CALL t_text_colored(uint32_t rgba, KilnStr s) {
     IN_FRAME();
@@ -170,7 +176,10 @@ bool KILN_CALL t_begin_child(KilnStr id, float w, float h, uint32_t flags) {
     IN_FRAME(false);
     return ImGui::BeginChild(z(id), ImVec2(w, h), ImGuiChildFlags_Borders, static_cast<ImGuiWindowFlags>(flags));
 }
-void KILN_CALL t_end_child() { IN_FRAME(); ImGui::EndChild(); }
+void KILN_CALL t_end_child() {
+    IN_FRAME();
+    if (kui::imerr::end_allowed(true)) ImGui::EndChild();
+}
 bool KILN_CALL t_is_item_hovered() { IN_FRAME(false); return ImGui::IsItemHovered(); }
 void KILN_CALL t_set_tooltip(KilnStr s) { IN_FRAME(); ImGui::SetTooltip("%s", z(s)); }
 void KILN_CALL t_draw_text(float x, float y, uint32_t rgba, float size, KilnStr s) {

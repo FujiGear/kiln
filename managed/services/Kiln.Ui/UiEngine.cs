@@ -38,16 +38,20 @@ internal static class UiModCalls
         }
     }
 
-    /// <summary>Runs <paramref name="fn"/>(<paramref name="arg"/>) as <paramref name="mod"/>; false when it threw.</summary>
+    /// <summary>Runs <paramref name="fn"/>(<paramref name="arg"/>) as <paramref name="mod"/>; false when it threw. In
+    /// kiln.ui's frame the call is the mod's draw scope (UiNativeDrawScope, 0.2.0-dev.32.17): a Dear ImGui error in its
+    /// drawing names the mod in kiln.log, and what it left open is ended when it returns or throws.</summary>
     public static bool Invoke<T>(ModContext? mod, Action<T> fn, T arg, string what)
     {
         if (mod is not null && !mod.Alive) return false;
         var prevMod = ModContext.CurrentMod;
         var prevSync = SynchronizationContext.Current;
+        var scope = 0UL;
         if (mod is not null)
         {
             ModContext.CurrentMod = mod;
             SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+            scope = UiNativeDrawScope.Begin(mod.Owner);
         }
         try
         {
@@ -62,6 +66,7 @@ internal static class UiModCalls
         }
         finally
         {
+            UiNativeDrawScope.End(scope);
             if (mod is not null)
             {
                 ModContext.CurrentMod = prevMod;
