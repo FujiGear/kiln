@@ -479,26 +479,45 @@ public sealed class WaterTests
     }
 
     [Theory]
-    [InlineData(250, true)]
-    [InlineData(255, true)]
-    [InlineData(256, false)]
-    [InlineData(300, false)]
-    public async Task An_undo_short_by_less_than_one_cell_is_complete_and_a_cell_or_more_is_not(int shortUnits, bool complete)
+    [InlineData(1, 10, true)]   // a 4-cell fill: 1024 units recorded, 1% of them 10.24
+    [InlineData(1, 11, false)]
+    [InlineData(1, 250, false)]
+    [InlineData(6, 255, true)]  // the lab's 6x6x4 basin: 36864 units recorded, 1% past a cell, so the allowance is one cell
+    [InlineData(6, 256, false)]
+    public async Task An_undo_short_by_under_1_percent_of_its_water_and_under_a_cell_is_complete(int side, int shortUnits,
+        bool complete)
     {
         // kw-lab: undoing a full basin's Fill always came out 0.98 cells short (Complete=false): the game reported every
-        // cell added while the sampled top cell read 248 of 256. A shortfall of less than one cell per undo or redo is within
-        // the sampling's precision and counts as complete; WaterMissing still says how much, and a whole cell is a real one.
+        // cell added while the sampled top cell read 248 of 256. The sampling's precision is allowed for, relative to what
+        // was recorded: short by less than 1% of it and less than a cell is complete; WaterMissing still says how much.
         using var kiln = Start(out var f);
-        var box = Box with { SizeY = 4 };
+        var box = Box with { SizeX = side, SizeY = 4, SizeZ = side };
         f.ShortOnAdd = shortUnits;
         var fill = await kiln.Run(() => Water.Fill(box, new() { Actor = new(94032) }));
-        Assert.Equal(4, fill.CellsAdded);
+        Assert.Equal(4 * side * side, fill.CellsAdded);
         var undo = await kiln.Run(() => Build.Undo("player:94032"));
         Assert.Equal(shortUnits / 256.0, undo!.WaterMissing, 6);
         Assert.Equal(complete, undo.Complete);
         if (complete) Assert.Equal("", undo.Reason);
         else Assert.Contains("water", undo.Reason);
-        Assert.Equal(0, Enumerable.Range(0, 4).Sum(i => f.Wet.GetValueOrDefault(new(box.X, box.Y + i, box.Z))));
+        Assert.Equal(0, f.Wet.Values.Sum(v => (int)v));
+    }
+
+    [Fact]
+    public async Task An_undo_of_a_small_pour_that_flowed_away_is_not_complete()
+    {
+        // review of kw-lab: a 0.75-cell Pour whose water had flowed away undid with Complete=true, an empty Reason and
+        // WaterRestored=0. Nothing of the recorded water came back, so it is incomplete, however little it was.
+        using var kiln = Start(out var f);
+        var pour = await kiln.Run(() => Water.Pour(new(32.25, 52.25, 32.25), .75, .25, new() { Actor = new(94033) }));
+        Assert.True(pour.Ok, pour.Reason);
+        Assert.Equal(192, f.Wet.Values.Sum(v => (int)v));
+        f.Wet.Clear(); // it flows away
+        var undo = await kiln.Run(() => Build.Undo("player:94033"));
+        Assert.False(undo!.Complete);
+        Assert.Equal(0, undo.WaterRestored);
+        Assert.Equal(.75, undo.WaterMissing, 6);
+        Assert.Contains("water", undo.Reason);
     }
 
     [Fact]

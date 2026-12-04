@@ -827,6 +827,36 @@ int main() {
                   !kb::fix_base_water_save_setting("{\"fixBaseWaterSave\": 0}").has_value() &&
                   !kb::fix_base_water_save_setting("not json").has_value(),
               "no key, another type or no JSON: the default (on)");
+        check(!kb::fix_base_water_save_setting("{\"other\": {\"fixBaseWaterSave\": false}}").has_value() &&
+                  !kb::fix_base_water_save_setting("[{\"fixBaseWaterSave\": false}]").has_value(),
+              "the key inside a nested object or an array is not the setting");
+        check(!kb::fix_base_water_save_setting("{\"note\": \"\\\"fixBaseWaterSave\\\": false\"}").has_value() &&
+                  !kb::fix_base_water_save_setting("{\"note\": \"fixBaseWaterSave\", \"x\": false}").has_value(),
+              "the key's text inside a string, or as a string value, is not the setting");
+        check(kb::fix_base_water_save_setting("{\"note\": \"{\\\"fixBaseWaterSave\\\": true}\", \"fixBaseWaterSave\":false}") == false,
+              "the top-level key after such a string is the setting");
+        check(!kb::fix_base_water_save_setting("{\"fixBaseWaterSave\": falsey}").has_value() &&
+                  !kb::fix_base_water_save_setting("{\"fixBaseWaterSave\": trueish}").has_value() &&
+                  kb::fix_base_water_save_setting("{\"fixBaseWaterSave\": false, \"x\": 1}") == false,
+              "a value that only starts with true or false is not one");
+
+        // ---- -0 and the edges of the save file's i32 of half metres (0x6fccd0: cvttss2si; a value past it is the
+        // game's "integer indefinite", so it goes through as handed)
+        alignas(16) const float negzero[8] = {-0.f, 1.f, -0.f, 0.f, 0.5f, 2.f, 0.5f, 0.f};
+        check(kb::water_save_box(negzero, true, w.data()) == kb::WaterSave::Rounded && w[0] == 0.f && !std::signbit(w[0]) &&
+                  !std::signbit(w[2]) && same(w.data(), loads(negzero).data()),
+              "-0 is kept as 0, as the save file keeps it");
+        const float top = 1073741760.f, past = 1073741824.f, bottom = -1073741824.f, below = -1073741952.f;
+        alignas(16) const float edge_hi[8] = {0.f, 0.f, 0.f, 0.f, top, 1.f, 1.f, 0.f};
+        alignas(16) const float edge_lo[8] = {bottom, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 0.f};
+        check(kb::water_save_box(edge_hi, true, w.data()) == kb::WaterSave::Rounded && same(w.data(), edge_hi) &&
+                  kb::water_save_box(edge_lo, true, w.data()) == kb::WaterSave::Rounded && same(w.data(), edge_lo),
+              "the last bounds the i32 holds (2 v up to 2^31 - 128, down to -2^31) are kept as they are");
+        alignas(16) const float over_hi[8] = {0.f, 0.f, 0.f, 0.f, past, 1.f, 1.f, 0.f};
+        alignas(16) const float over_lo[8] = {below, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 0.f};
+        check(kb::water_save_box(over_hi, true, w.data()) == kb::WaterSave::Game && same(w.data(), over_hi) &&
+                  kb::water_save_box(over_lo, true, w.data()) == kb::WaterSave::Game && same(w.data(), over_lo),
+              "one step past the i32 (2^31, below -2^31) goes through as the game handed it");
     }
     kb::g_chunks = kept;
     kb::g_boxes_stale = true;
